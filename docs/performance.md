@@ -21,6 +21,9 @@ The budget is twice the worst value, rounded up.
 | Full frame, 800×600 | 0.098 ms | 0.122 ms | 0.25 ms |
 | Full frame of Arabic text, 800×600 | 0.235 ms | 0.255 ms | 0.55 ms |
 | Scrolling a 100,000-row list, 800×600 | 0.192 ms | 0.235 ms | 0.50 ms |
+| Scrolling a tree of 10,000 items, 800×600 | 1.087 ms | 1.129 ms | 2.30 ms |
+| A select of 1,000 options, open, 800×600 | 0.052 ms | 0.055 ms | 0.12 ms |
+| Typing in a 10,000-line text input, 800×600 | 0.932 ms | 1.051 ms | 2.25 ms |
 | Scrolling the list, 6K full screen | 0.516 ms | 0.617 ms | 1.25 ms |
 | Full frame of the list, 6K full screen | 0.545 ms | 0.652 ms | 1.35 ms |
 

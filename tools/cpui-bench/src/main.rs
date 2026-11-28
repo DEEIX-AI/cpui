@@ -25,6 +25,11 @@ const WARMUP: usize = 20;
 const SMALL: (f32, f32) = (800.0, 600.0);
 const FULL_6K: (f32, f32) = (2764.0, 1660.0);
 
+/// p95 budgets (ms) of the scenes with large data; see [`frame_timings`].
+const TREE_BUDGET: f64 = 2.3;
+const SELECT_BUDGET: f64 = 0.12;
+const TEXTAREA_BUDGET: f64 = 2.25;
+
 /// Idle memory budget (MB) of an 800×600 window at 2×.
 const BUDGET_IDLE_MB: f64 = 30.0;
 /// CPU time budget (ms) over 5 idle seconds, with no wakeups or draws expected.
@@ -125,6 +130,81 @@ impl App for List {
     }
 }
 
+/// A tree of 10,000 files in 100 open folders.
+#[derive(Default)]
+struct Files {
+    selected: Option<(usize, usize)>,
+}
+
+impl App for Files {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.scroll().fill().children(|ui| {
+            ui.tree(&mut self.selected).children(|tree| {
+                for f in 0..100 {
+                    let folder = tree.item((f, usize::MAX), format_args!("文件夹 {f}"));
+                    folder.default_open(true).children(|tree| {
+                        for i in 0..100 {
+                            tree.item((f, i), format_args!("file-{f}-{i}.rs")).show();
+                        }
+                    });
+                }
+            });
+        });
+    }
+}
+
+/// A select of 1,000 options.
+struct Choices {
+    value: usize,
+    options: Vec<(usize, String)>,
+    field: Rect,
+}
+
+impl Default for Choices {
+    fn default() -> Self {
+        let options = (0..1000).map(|i| (i, format!("选项 {i}"))).collect();
+        Choices {
+            value: 0,
+            options,
+            field: Rect::default(),
+        }
+    }
+}
+
+impl App for Choices {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.column().p(24).children(|ui| {
+            let select = ui.select(&mut self.value, &self.options).w(240);
+            self.field = select.response().rect();
+        });
+    }
+}
+
+/// A multiline input of 10,000 lines.
+struct Notes {
+    text: String,
+    input: Rect,
+}
+
+impl Default for Notes {
+    fn default() -> Self {
+        let lines: Vec<String> =
+            (0..10_000).map(|i| format!("第 {i} 行：只重排改动的段落")).collect();
+        Notes {
+            text: lines.join("\n"),
+            input: Rect::default(),
+        }
+    }
+}
+
+impl App for Notes {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.column().p(24).children(|ui| {
+            self.input = ui.textarea(&mut self.text).multiline(20).response().rect();
+        });
+    }
+}
+
 /// In milliseconds.
 struct Timing {
     p50: f64,
@@ -215,6 +295,39 @@ fn frame_timings() -> Vec<(&'static str, f64, Timing)> {
             "list scroll 800×600",
             0.5,
             measure(SMALL, List, false, scroll),
+        ),
+        (
+            "tree scroll 10,000 rows",
+            TREE_BUDGET,
+            measure(SMALL, Files::default(), false, |ctx, _, _| {
+                ctx.input.pointer = Some((200.0, 300.0));
+                ctx.input.scroll = 7.0;
+            }),
+        ),
+        (
+            "open select 1,000 options",
+            SELECT_BUDGET,
+            measure(SMALL, Choices::default(), false, |ctx, app, i| match i {
+                0..3 => {}
+                3 => (ctx.input.pointer, ctx.input.pressed) = (Some(center(app.field)), true),
+                4 => ctx.input.released = true,
+                // The pointer moves between two options.
+                _ => {
+                    let y = app.field.bottom() + 24.0 + (i % 2) as f32 * 32.0;
+                    ctx.input.pointer = Some((app.field.x + 40.0, y));
+                }
+            }),
+        ),
+        (
+            "typing 10,000-line input",
+            TEXTAREA_BUDGET,
+            measure(SMALL, Notes::default(), false, |ctx, app, i| match i {
+                0..3 => {}
+                3 => (ctx.input.pointer, ctx.input.pressed) = (Some(center(app.input)), true),
+                4 => ctx.input.released = true,
+                _ if i % 24 == 0 => ctx.input.keys.extend([cpui::Key::Backspace; 19]),
+                _ => ctx.input.text.push('字'),
+            }),
         ),
         (
             "list scroll 6K",
