@@ -14,6 +14,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Open selects and comboboxes build only the options near view, and a select or combobox without a width measures its options only when they change, so a thousand options no longer cost several milliseconds a frame.
 - Frames that lay out more than about 500 lines of text, such as a long tree or an open select with many options, keep their shaped text between frames instead of shaping it again every frame.
 
+### Fixed
+
+- A multiline input no longer wraps its text one character per line in its first frame, which took time and kept memory for every character.
+
 ## [0.1.0] - 2026-11-28
 
 The first release.

@@ -412,7 +412,13 @@ impl Widget for TextInput<'_> {
                 },
                 password: password && !revealed,
             },
-            wrap: multiline.then_some(view.0.max(1.0)),
+            // Before the width is known, only paragraphs break: a pixel would put every
+            // character on a line of its own.
+            wrap: multiline.then_some(if last.w > 0.0 {
+                view.0.max(1.0)
+            } else {
+                f32::INFINITY
+            }),
             multiline,
             read_only,
             max_length,
