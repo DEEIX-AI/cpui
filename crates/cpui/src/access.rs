@@ -50,6 +50,10 @@ pub(crate) struct Access {
     pub(crate) sort: Option<accesskit::SortDirection>,
     /// Tree level, from 1.
     pub(crate) level: Option<usize>,
+    /// For a list: how many items it has, including those not built.
+    pub(crate) size_of_set: Option<usize>,
+    /// For a list item: its index among all, from 0.
+    pub(crate) position_in_set: Option<usize>,
 }
 
 impl Access {
@@ -77,6 +81,8 @@ impl Access {
             shortcut: None,
             sort: None,
             level: None,
+            size_of_set: None,
+            position_in_set: None,
         }
     }
 }
@@ -264,6 +270,12 @@ impl Context {
             }
             if let Some(level) = a.level {
                 node.set_level(level);
+            }
+            if let Some(size) = a.size_of_set {
+                node.set_size_of_set(size);
+            }
+            if let Some(position) = a.position_in_set {
+                node.set_position_in_set(position);
             }
             if let Some(live) = a.live {
                 node.set_live(live);

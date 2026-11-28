@@ -1,9 +1,11 @@
 //! Select: a button that lists its options under it to choose one.
 
-use std::fmt::Display;
+use std::fmt::{self, Display, Write as _};
+use std::hash::Hasher;
 
 use super::menu::MenuRow;
 use super::{Element, Response, Size, Ui, Widget};
+use crate::id::{FxHasher, Id};
 use crate::input::{Key, KeySet};
 use crate::layout::Place;
 use crate::style::{Sizing, Style};
@@ -154,10 +156,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
 
         let (px, gap, font) = (size.padding(&t) * 12.0 / 14.0, 8.0, size.font(&t));
         let width = width.unwrap_or_else(|| {
-            let widest = options.iter().fold(0.0f32, |w, (_, label)| {
-                let range = ui.push_text(label);
-                w.max(ui.measure(range, font))
-            });
+            let widest = widest(ui, button.response.id, options.iter().map(|(_, l)| l), font);
             // Two gaps around the flexible space, plus 1 px of border per side.
             Sizing::Fixed(widest + 2.0 * px + 2.0 * gap + CHEVRON.0 + 2.0)
         });
@@ -185,19 +184,40 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
             let mut chosen = None;
             let place = Place::Below(anchor);
             let style = |s: Style| s.w(anchor.w);
+            let list = button.response.id.with("options");
+            // The arrows move focus among the options built, wrapping from the first to the
+            // last: those, the chosen one, and the focused one with its neighbours are kept.
+            let near = ui.local((list, "focused"), || None::<usize>);
+            let mut focused = None;
+            // An option is a row tall, or its text's line if taller.
+            let height = t.row_height.max(ui.line_height(t.font_size));
             ui.menu_panel(place, style, accesskit::Role::ListBox, |ui| {
+                let mut rows = ui.begin_culled(list, height);
                 for (i, (_, label)) in options.iter().enumerate() {
+                    let ends = i == 0 || i + 1 == options.len();
+                    let by_focus = near.is_some_and(|f| f.abs_diff(i) <= 1);
+                    if !ui.culled_row(&mut rows, ends || by_focus || Some(i) == current) {
+                        continue;
+                    }
                     let text = ui.push_text(label);
                     let row = MenuRow {
                         text,
                         checked: Some(Some(i) == current),
                         ..MenuRow::default()
                     };
-                    if ui.key(i, |ui| ui.menu_row(row)).clicked {
+                    let row = ui.key(i, |ui| ui.menu_row(row));
+                    ui.set_position(i);
+                    if row.clicked {
                         chosen = Some(i);
                     }
+                    if row.focused {
+                        focused = Some(i);
+                    }
                 }
+                ui.end_culled(rows);
             });
+            ui.set_size(options.len());
+            ui.local_mut((list, "focused"), || None, |kept| *kept = focused);
             if let Some(i) = chosen {
                 button.response.changed = Some(i) != current;
                 *value = options[i].0.clone();
@@ -206,6 +226,43 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
         }
         ui.popup_describe(&button, node, shown, None);
         button.response
+    }
+}
+
+/// The width of the widest of `labels` at `font`, kept under `id` until a label or the fonts
+/// change: measuring many labels every frame would shape them again once they outnumber the
+/// line cache.
+pub(super) fn widest<'l, T: Display + 'l>(
+    ui: &mut Ui<'_>,
+    id: Id,
+    labels: impl Iterator<Item = &'l T> + Clone,
+    font: f32,
+) -> f32 {
+    struct Hashing<'h>(&'h mut FxHasher);
+    impl fmt::Write for Hashing<'_> {
+        fn write_str(&mut self, s: &str) -> fmt::Result {
+            self.0.write(s.as_bytes());
+            Ok(())
+        }
+    }
+    let mut hash = FxHasher::default();
+    hash.write_u32(font.to_bits());
+    for label in labels.clone() {
+        let _ = write!(Hashing(&mut hash), "{label}");
+        hash.write_u8(0xff);
+    }
+    hash.write_u64(ui.renderer.font_system().revision());
+    let key = hash.finish();
+    match ui.local((id, "widest"), || None::<(u64, f32)>) {
+        Some((kept, width)) if kept == key => width,
+        _ => {
+            let width = labels.fold(0.0f32, |w, label| {
+                let range = ui.push_text(label);
+                w.max(ui.measure(range, font))
+            });
+            ui.local_mut((id, "widest"), || None, |kept| *kept = Some((key, width)));
+            width
+        }
     }
 }
 

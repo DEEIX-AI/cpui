@@ -123,7 +123,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             (ui.ctx.last_tree_lines.iter()).any(|l| l.tree == id && Some(l.item) == focus_now);
         let node = ui.open(Style::column().w_fill(), Content::Box);
         ui.describe(id, node, accesskit::Role::Tree);
-        let window = ui.tree_window(id);
+        let window = ui.cull_window(id);
         ui.nested(id, |ui| {
             let mut tree = TreeUi {
                 ui,
@@ -149,20 +149,6 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
 }
 
 impl Ui<'_> {
-    /// The part of tree `id`'s height to build rows in: last pass's visible part and a screen's
-    /// height on each side, or the window's height before the tree was laid out.
-    fn tree_window(&self, id: Id) -> (f32, f32) {
-        match self.ctx.rects_of(id) {
-            Some((visible, full)) if visible.h > 0.0 => {
-                let top = visible.y - full.y;
-                let margin = self.renderer.logical_size().1;
-                (top - margin, top + visible.h + margin)
-            }
-            Some(_) => (0.0, 0.0),
-            None => (0.0, self.renderer.logical_size().1),
-        }
-    }
-
     /// Handles navigation keys using last pass's rows. Returns the item focus moved to.
     fn tree_navigation(&mut self, tree: Id) -> Option<Id> {
         let ctx = &mut *self.ctx;

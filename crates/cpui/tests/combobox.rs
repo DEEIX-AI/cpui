@@ -226,3 +226,36 @@ fn several_options_are_chosen_and_removed() {
     assert!(d.app.fruits.is_empty());
     assert_eq!(d.app.changes, 6);
 }
+
+/// A combobox of a thousand options.
+struct Thousand {
+    value: usize,
+    options: Vec<(usize, String)>,
+}
+
+impl App for Thousand {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.button("Other");
+        ui.combobox(&mut self.value, &self.options).w(200);
+    }
+}
+
+#[test]
+fn a_long_list_builds_the_options_near_view_and_follows_the_keyboard() {
+    let options = (0..1000).map(|i| (i, format!("Option {i}"))).collect();
+    let mut d = Driver::new(Thousand { value: 0, options });
+    let trigger = d.first(Role::ComboBox);
+    d.click_node(&trigger);
+    d.frame();
+    let built = |d: &Driver<Thousand>| {
+        let nodes = d.nodes().into_iter();
+        nodes.filter(|(_, n)| n.role() == Role::ListBoxOption).count()
+    };
+    assert!(built(&d) < 60, "built {} options", built(&d));
+    for _ in 0..100 {
+        d.key(Key::Down);
+    }
+    assert!(built(&d) < 60);
+    d.key(Key::Enter);
+    assert_eq!(d.app.value, 100);
+}
