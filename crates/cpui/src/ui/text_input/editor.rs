@@ -13,6 +13,7 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::Key;
 use crate::ui::{Response, Ui};
+use crate::wrap::Wrapped;
 
 pub(super) const DOT: &str = "•";
 
@@ -39,26 +40,9 @@ impl Layout<'_> {
         self.renderer.font_system().measure(Font::ui(self.size), s)
     }
 
-    /// Splits `text` into `lines`; without a `wrap` width it is one line.
-    pub(super) fn lines(&self, text: &str, wrap: Option<f32>, lines: &mut Vec<(usize, usize)>) {
-        lines.clear();
-        match wrap {
-            Some(width) => {
-                crate::wrap::break_lines(
-                    text,
-                    width,
-                    |s| self.width(s),
-                    |r| {
-                        lines.push((r.start, r.end));
-                    },
-                );
-            }
-            None => lines.push((0, text.len())),
-        }
-    }
-
+    /// The line `pos` is on: the last one starting at or before it.
     pub(super) fn line_of(lines: &[(usize, usize)], pos: usize) -> usize {
-        lines.iter().rposition(|&(start, _)| start <= pos).unwrap_or(0)
+        lines.partition_point(|&(start, _)| start <= pos).saturating_sub(1)
     }
 
     pub(super) fn face(&self) -> Font {
@@ -118,10 +102,13 @@ fn flatten(text: &str, multiline: bool) -> Cow<'_, str> {
 
 /// The text of an input being edited this frame: its caret, its lines and its limits.
 pub(super) struct Editor<'v, 'r> {
+    pub(super) id: Id,
     pub(super) value: &'v mut String,
     pub(super) cursor: Cursor,
     /// Byte ranges of the lines; one without wrapping.
     pub(super) lines: Vec<(usize, usize)>,
+    /// What a multiline input's `lines` were wrapped from, kept between frames.
+    pub(super) wrapped: Wrapped,
     pub(super) layout: Layout<'r>,
     /// The width lines wrap at, for a multiline input.
     pub(super) wrap: Option<f32>,
@@ -131,9 +118,21 @@ pub(super) struct Editor<'v, 'r> {
 }
 
 impl Editor<'_, '_> {
-    /// Splits the text into lines again, after it changed.
+    /// Splits the text into lines again, after it changed. A multiline input wraps again only
+    /// the paragraphs that changed since its last frame.
     pub(super) fn relayout(&mut self) {
-        self.layout.lines(self.value, self.wrap, &mut self.lines);
+        let Some(width) = self.wrap else {
+            self.lines.clear();
+            self.lines.push((0, self.value.len()));
+            return;
+        };
+        let layout = &self.layout;
+        let measure = (
+            layout.size.to_bits(),
+            layout.renderer.font_system().revision(),
+        );
+        let width_of = |s: &str| layout.width(s);
+        (self.wrapped).rewrap(self.value, width, measure, width_of, &mut self.lines);
     }
 
     /// The position of `pos` from the text area's top left, before scrolling.
@@ -427,7 +426,13 @@ impl Editor<'_, '_> {
             ctx.input_lines.extend(absolute);
         }
         let line_range = first..ctx.input_lines.len() as u32;
-        ctx.scratch_lines = lines;
+        match self.wrap {
+            Some(_) => {
+                let wrapped = std::mem::take(&mut self.wrapped);
+                ctx.wraps.insert(self.id, (wrapped, lines, ctx.frames));
+            }
+            None => ctx.scratch_lines = lines,
+        }
         let (caret, selection) = if placeholder_shown {
             (0, 0..0)
         } else {

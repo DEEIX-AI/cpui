@@ -30,6 +30,10 @@ use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
 use crate::window::Window;
+use crate::wrap::Wrapped;
+
+/// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
+pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
 
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
@@ -252,6 +256,8 @@ pub struct Context {
     inertia: Inertia,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
+    /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
+    pub(crate) wraps: IdMap<Id, KeptLines>,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
@@ -418,6 +424,7 @@ impl Context {
             scroll: IdMap::default(),
             inertia: Inertia::default(),
             carets: IdMap::default(),
+            wraps: IdMap::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
@@ -766,6 +773,7 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);
         self.popups.retain(|_, seen| *seen == frame);
         self.menus.retain(|_, &mut (_, seen)| seen == frame);

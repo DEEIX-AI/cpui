@@ -144,3 +144,50 @@ fn scripts_without_spaces_break_between_words() {
 fn scripts_without_spaces_split_anywhere_without_the_feature() {
     assert_eq!(units("สวัสดีครับ").count(), 1);
 }
+
+/// Random edits wrapped again incrementally give the lines of wrapping from scratch.
+#[test]
+fn rewrapping_after_edits_matches_wrapping_from_scratch() {
+    let mut seed = 0x2545_f491_4f6c_dd1du64;
+    let mut next = |n: usize| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        (seed % n as u64) as usize
+    };
+    let pieces = [
+        "a",
+        "word ",
+        "  ",
+        "\n",
+        "\n\n",
+        "长文字",
+        "，",
+        "é",
+        "x y z ",
+        "🙂",
+    ];
+    let piece = |next: &mut dyn FnMut(usize) -> usize| pieces[next(pieces.len())];
+    for _ in 0..200 {
+        let width = 20.0 + next(12) as f32 * 10.0;
+        let mut text: String = (0..next(30)).map(|_| piece(&mut next)).collect();
+        let (mut wrapped, mut kept) = (Wrapped::default(), Vec::new());
+        for _ in 0..20 {
+            let at = |next: &mut dyn FnMut(usize) -> usize, text: &str| {
+                let mut i = next(text.len() + 1);
+                while !text.is_char_boundary(i) {
+                    i -= 1;
+                }
+                i
+            };
+            let a = at(&mut next, &text);
+            let b = at(&mut next, &text).max(a);
+            let inserted: String = (0..next(4)).map(|_| piece(&mut next)).collect();
+            text.replace_range(a..b, &inserted);
+            wrapped.rewrap(&text, width, (0, 0), w, &mut kept);
+            let mut fresh = Vec::new();
+            break_lines(&text, width, w, |r| fresh.push((r.start, r.end)));
+            assert_eq!(kept, fresh, "{text:?} at {width}");
+        }
+    }
+}
