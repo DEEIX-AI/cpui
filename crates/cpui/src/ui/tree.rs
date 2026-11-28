@@ -65,7 +65,8 @@ impl<'a> Ui<'a> {
     /// A hierarchical list of expandable items, with the selection bound to `selected`.
     ///
     /// [`Tree::children`] declares top-level [`TreeUi::item`]s. Values identify items, preserving
-    /// expansion across insertion, removal and reordering.
+    /// expansion across insertion, removal and reordering. Every item is declared, but only the
+    /// rows near the visible part of the tree are built and drawn.
     ///
     /// A click selects; the arrow or a double click toggles. The tree is one Tab stop. Focused, Up
     /// and Down select, Right expands or enters the first child, Left collapses or goes to the
@@ -122,6 +123,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             (ui.ctx.last_tree_lines.iter()).any(|l| l.tree == id && Some(l.item) == focus_now);
         let node = ui.open(Style::column().w_fill(), Content::Box);
         ui.describe(id, node, accesskit::Role::Tree);
+        let window = ui.tree_window(id);
         ui.nested(id, |ui| {
             let mut tree = TreeUi {
                 ui,
@@ -134,14 +136,33 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
                 focused,
                 first: true,
                 closing: false,
+                y: 0.0,
+                window,
+                skipped: 0.0,
             };
             f(&mut tree);
+            tree.flush();
         });
         ui.ctx.tree.close();
+        ui.ctx.culled.push((id, node, window.0, window.1));
     }
 }
 
 impl Ui<'_> {
+    /// The part of tree `id`'s height to build rows in: last pass's visible part and a screen's
+    /// height on each side, or the window's height before the tree was laid out.
+    fn tree_window(&self, id: Id) -> (f32, f32) {
+        match self.ctx.rects_of(id) {
+            Some((visible, full)) if visible.h > 0.0 => {
+                let top = visible.y - full.y;
+                let margin = self.renderer.logical_size().1;
+                (top - margin, top + visible.h + margin)
+            }
+            Some(_) => (0.0, 0.0),
+            None => (0.0, self.renderer.logical_size().1),
+        }
+    }
+
     /// Handles navigation keys using last pass's rows. Returns the item focus moved to.
     fn tree_navigation(&mut self, tree: Id) -> Option<Id> {
         let ctx = &mut *self.ctx;
@@ -224,6 +245,22 @@ pub struct TreeUi<'t, 'a, T> {
     first: bool,
     /// The items are inside a branch that is closing: shown, but out of keyboard reach.
     closing: bool,
+    /// Top of the next row in the tree's height.
+    y: f32,
+    /// Rows outside this range of the tree's height are not built but leave their space.
+    window: (f32, f32),
+    /// Height of the rows not built since the last one built.
+    skipped: f32,
+}
+
+impl<T> TreeUi<'_, '_, T> {
+    /// Places the space of the rows not built.
+    fn flush(&mut self) {
+        let h = std::mem::take(&mut self.skipped);
+        if h > 0.0 {
+            self.ui.leaf(Style::default().w_fill().h(h), (0.0, 0.0), Content::Box);
+        }
+    }
 }
 
 impl<'t, 'a, T: PartialEq + Hash> TreeUi<'t, 'a, T> {
@@ -401,9 +438,11 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
         let id = ui.parent.with(("tree-item", &value));
         ui.ctx.check_key(id);
         let frame = ui.ctx.frames;
-        let entry = ui.ctx.toggles.entry(id).or_insert((default_open, frame));
-        entry.1 = frame;
-        let mut open = entry.0 && branch;
+        let mut open = branch && {
+            let entry = ui.ctx.toggles.entry(id).or_insert((default_open, frame));
+            entry.1 = frame;
+            entry.0
+        };
         let disabled = ui.disabled;
         let mut response = ui.respond(id);
         let (focused, ring) = ui.take_focus(id, KeySet::ACTIVATE);
@@ -421,65 +460,83 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
         let activated = response.double_clicked || enter;
         response.submitted = activated;
         let mut toggle = branch && activated;
-        let hover = (ui.ctx).animate(id, 0, if response.hovered { 1.0 } else { 0.0 });
-        // The selected row is tinted with the accent while the tree has the keyboard, and half
-        // as much while it does not; the pointer shows the plain fill of a row.
-        let on = ui.ctx.animate(id, 2, f32::from(selected));
-        let held = ui.ctx.animate(id, 3, f32::from(tree.focused));
-        let tint = t.accent.alpha(0.08 + 0.08 * held);
-        let fill = t.muted.alpha(hover).mix(tint, on);
-        // The fill stops a pixel short above and below, so that rows read apart; the guides
-        // run the whole height, and join from row to row.
-        let style = Style::stack().w_fill().h(t.row_height).dimmed(&t, disabled);
-        let node = ui.open(style, Content::Box);
-        if !disabled {
-            ui.ctx.widgets.push((id, node));
-            // The tree's one Tab stop is the selected item, or the first without a selection.
-            if !tree.closing && (selected || focused || (first && !tree.has_selected)) {
-                ui.focus_order(id, node);
+        let turn = match branch {
+            true => ui.ctx.animate_slower(id, 1, f32::from(open), REVEAL),
+            false => 0.0,
+        };
+        // The tree's one Tab stop is the selected item, or the first without a selection.
+        let tab_stop = !tree.closing && (selected || focused || (first && !tree.has_selected));
+        // Rows far from view are only counted, except the ones focus is on or moves to.
+        let top = tree.y;
+        tree.y += t.row_height;
+        let near = top + t.row_height > tree.window.0 && top < tree.window.1;
+        if !(near || tab_stop || tree.focus == Some(id)) {
+            tree.skipped += t.row_height;
+        } else {
+            tree.flush();
+            let ui = &mut *tree.ui;
+            let hover = (ui.ctx).animate(id, 0, if response.hovered { 1.0 } else { 0.0 });
+            // The selected row is tinted with the accent while the tree has the keyboard, and
+            // half as much while it does not; the pointer shows the plain fill of a row.
+            let on = ui.ctx.animate(id, 2, f32::from(selected));
+            let held = ui.ctx.animate(id, 3, f32::from(tree.focused));
+            let tint = t.accent.alpha(0.08 + 0.08 * held);
+            let fill = t.muted.alpha(hover).mix(tint, on);
+            // The fill stops a pixel short above and below, so that rows read apart; the guides
+            // run the whole height, and join from row to row.
+            let style = Style::stack().w_fill().h(t.row_height).dimmed(&t, disabled);
+            let node = ui.open(style, Content::Box);
+            if !disabled {
+                ui.ctx.widgets.push((id, node));
+                if tab_stop {
+                    ui.focus_order(id, node);
+                }
             }
+            let pill = Style::default()
+                .w_fill()
+                .h(t.row_height - 2.0)
+                .offset(0, 1)
+                .rounded(t.radius_sm)
+                .bg(fill)
+                .focus_ring(&t, ring);
+            ui.leaf(pill, (0.0, 0.0), Content::Box);
+            ui.open(Style::row().w_fill().h_fill().pl(PAD).pr(PAD), Content::Box);
+            ui.nested(id, |ui| {
+                // A line down from each open ancestor's arrow.
+                for _ in 0..tree.depth {
+                    let guide =
+                        Style::row().w(INDENT).self_stretch().items_stretch().pl(ARROW / 2.0);
+                    ui.open(guide, Content::Box);
+                    ui.leaf(Style::default().w(1).bg(t.border), (0.0, 0.0), Content::Box);
+                    ui.ctx.tree.close();
+                }
+                if branch {
+                    toggle |= ui.tree_arrow(turn).clicked;
+                } else {
+                    ui.leaf(Style::default().w(ARROW), (0.0, 0.0), Content::Box);
+                }
+                if let Some(icon) = icon {
+                    ui.icon_leaf(icon, t.font_size + 2.0, t.muted_foreground);
+                    ui.leaf(Style::default().w(6), (0.0, 0.0), Content::Box);
+                }
+                ui.text_from(label.clone()).truncate();
+            });
+            ui.ctx.tree.close();
+            ui.ctx.tree.close();
+            let access = ui.describe(id, node, accesskit::Role::TreeItem);
+            access.label = label;
+            access.selected = Some(selected);
+            access.level = Some(tree.depth + 1);
+            access.disabled = disabled;
         }
-        let pill = Style::default()
-            .w_fill()
-            .h(t.row_height - 2.0)
-            .offset(0, 1)
-            .rounded(t.radius_sm)
-            .bg(fill)
-            .focus_ring(&t, ring);
-        ui.leaf(pill, (0.0, 0.0), Content::Box);
-        let turn = ui.ctx.animate_slower(id, 1, f32::from(open), REVEAL);
-        ui.open(Style::row().w_fill().h_fill().pl(PAD).pr(PAD), Content::Box);
-        ui.nested(id, |ui| {
-            // A line down from each open ancestor's arrow.
-            for _ in 0..tree.depth {
-                let guide = Style::row().w(INDENT).self_stretch().items_stretch().pl(ARROW / 2.0);
-                ui.open(guide, Content::Box);
-                ui.leaf(Style::default().w(1).bg(t.border), (0.0, 0.0), Content::Box);
-                ui.ctx.tree.close();
-            }
-            if branch {
-                toggle |= ui.tree_arrow(turn).clicked;
-            } else {
-                ui.leaf(Style::default().w(ARROW), (0.0, 0.0), Content::Box);
-            }
-            if let Some(icon) = icon {
-                ui.icon_leaf(icon, t.font_size + 2.0, t.muted_foreground);
-                ui.leaf(Style::default().w(6), (0.0, 0.0), Content::Box);
-            }
-            ui.text_from(label.clone()).truncate();
-        });
-        ui.ctx.tree.close();
-        ui.ctx.tree.close();
+        let ui = &mut *tree.ui;
         if toggle {
             open = !open;
             ui.ctx.toggles.insert(id, (open, frame));
         }
-        let access = ui.describe(id, node, accesskit::Role::TreeItem);
-        access.label = label;
-        access.selected = Some(selected);
-        access.expanded = branch.then_some(open);
-        access.level = Some(tree.depth + 1);
-        access.disabled = disabled;
+        if let Some(access) = (ui.ctx.access.last_mut()).filter(|a| a.id == id) {
+            access.expanded = branch.then_some(open);
+        }
         let line = TreeLine {
             tree: tree.tree,
             item: id,
@@ -494,16 +551,33 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
         // The children are declared while open, and until they have closed. On the way they
         // are clipped to last frame's height times the progress, so the rows below slide.
         if let Some(f) = children.filter(|_| open || turn > 0.0) {
+            tree.flush();
             let body = Style::column().w_fill();
-            let moving = tree.ui.begin_reveal(id.with("children"), turn, body);
-            let outer = (tree.parent.replace(id), tree.depth, tree.closing);
+            let body_id = id.with("children");
+            // A moving body shows its last height times the progress, as `begin_reveal` clips.
+            let shown = tree.ui.ctx.full_rect_of(body_id).map_or(0.0, |r| r.h) * turn;
+            let moving = tree.ui.begin_reveal(body_id, turn, body);
+            let start = tree.y;
+            let outer = (
+                tree.parent.replace(id),
+                tree.depth,
+                tree.closing,
+                tree.window,
+            );
             tree.depth += 1;
             tree.closing |= !open;
+            if moving {
+                tree.window.1 = tree.window.1.min(start + shown);
+            }
             let saved = (tree.ui.parent, tree.ui.counts);
             (tree.ui.parent, tree.ui.counts) = (id, [0; super::KINDS]);
             f(tree);
+            tree.flush();
             (tree.ui.parent, tree.ui.counts) = saved;
-            (tree.parent, tree.depth, tree.closing) = outer;
+            (tree.parent, tree.depth, tree.closing, tree.window) = outer;
+            if moving {
+                tree.y = start + shown;
+            }
             tree.ui.end_reveal(moving);
         }
         response
