@@ -160,20 +160,41 @@ pub(crate) struct ShapedLine {
     pub(crate) clusters: Vec<LineCluster>,
 }
 
-/// Maximum lines per cache generation, counting each parameter set separately.
+/// Lines per cache generation, counting each parameter set separately. A fuller generation
+/// rotates when the renderer draws its next frame, so a frame that shapes more keeps what it
+/// needs.
 const LINE_ENTRIES: usize = 512;
+
+/// Lines that rotate a generation at once, bounding memory when one frame shapes more, or when
+/// text is measured without frames being drawn.
+const LINE_HARD_LIMIT: usize = 4 * LINE_ENTRIES;
 
 /// Kind, style style, quarter-pixel size and forced direction (`None`: from content).
 type LineParams = (FontKind, FontStyle, u32, Option<Direction>);
 
 type Generation = FastMap<Box<str>, Vec<(LineParams, Rc<ShapedLine>)>>;
 
-/// Two-generation cache: swaps at [`LINE_ENTRIES`] lines; reused old lines move back.
+/// Two-generation cache, rotated per frame like the glyph cache; reused old lines move back.
 #[derive(Default)]
 pub(crate) struct LineCache {
     generations: [Generation; 2],
     /// Lines, not texts, so one text at many sizes (animation) is bounded too.
     count: usize,
+}
+
+impl LineCache {
+    /// Starts a frame, rotating if the new generation holds more than [`LINE_ENTRIES`] lines.
+    pub(crate) fn new_frame(&mut self) {
+        if self.count > LINE_ENTRIES {
+            self.rotate();
+        }
+    }
+
+    fn rotate(&mut self) {
+        self.generations.swap(0, 1);
+        self.generations[0].clear();
+        self.count = 0;
+    }
 }
 
 /// Returns the x of byte `index` in cluster `c`, dividing it evenly among its characters.
@@ -302,10 +323,8 @@ impl GlyphCache {
         if let Some(found) = self.lines.generations[0].get(text).and_then(find) {
             return found;
         }
-        if self.lines.count >= LINE_ENTRIES {
-            self.lines.generations.swap(0, 1);
-            self.lines.generations[0].clear();
-            self.lines.count = 0;
+        if self.lines.count >= LINE_HARD_LIMIT {
+            self.lines.rotate();
         }
         let line = match self.lines.generations[1].get(text).and_then(find) {
             Some(kept) => kept,

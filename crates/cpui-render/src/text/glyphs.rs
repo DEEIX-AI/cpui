@@ -316,9 +316,11 @@ impl GlyphCache {
         }
     }
 
-    /// Starts a frame, rotating the glyph cache if due (see [`Generations::per_frame`]).
+    /// Starts a frame, rotating the glyph and line caches if due (see
+    /// [`Generations::per_frame`]).
     pub(crate) fn new_frame(&mut self) {
         self.glyphs.new_frame();
+        self.lines.new_frame();
     }
 
     /// Returns the metrics of `kind` at `size` logical pixels; see
