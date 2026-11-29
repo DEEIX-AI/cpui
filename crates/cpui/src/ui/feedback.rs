@@ -557,17 +557,22 @@ impl<'a> Empty<'_, 'a> {
         self.ui.container(outer).children(|ui| {
             let inner = Style::column().max_w(400).items_center();
             ui.container(inner).children(|ui| {
+                // The icon sits in a tile, as a picture of what is missing.
                 if let Some(icon) = icon {
-                    ui.icon_leaf(icon, 32.0, t.muted_foreground);
-                    ui.container(Style::default().h(t.spacing * 1.5));
+                    let tile = Style::row().w(40).h(40).center().rounded(t.radius_lg).bg(t.muted);
+                    ui.container(tile).children(|ui| {
+                        ui.icon_leaf(icon, 22.0, t.foreground);
+                    });
+                    ui.container(Style::default().h(t.spacing * 2.0));
                 }
-                ui.text_from(title).text_align(Align::Center);
+                let title = ui.text_from(title).text_size(t.font_size_heading).font_medium();
+                title.text_align(Align::Center);
                 if let Some(text) = description {
-                    ui.container(Style::default().h(t.spacing * 0.5));
+                    ui.container(Style::default().h(t.spacing * 0.75));
                     ui.text_from(text).text_sm().muted().text_align(Align::Center);
                 }
                 if actions {
-                    ui.container(Style::default().h(t.spacing * 2.0));
+                    ui.container(Style::default().h(t.spacing * 3.0));
                     ui.row().gap(t.spacing).children(f)
                 } else {
                     f(ui)
