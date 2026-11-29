@@ -492,6 +492,26 @@ fn luminance(c: Color) -> f32 {
     0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b
 }
 
+/// WCAG contrast ratio of two opaque colors, from 1 to 21.
+pub(crate) fn contrast(a: Color, b: Color) -> f32 {
+    let linear = |v: f32| match v <= 0.04045 {
+        true => v / 12.92,
+        false => ((v + 0.055) / 1.055).powf(2.4),
+    };
+    let relative = |c: Color| 0.2126 * linear(c.r) + 0.7152 * linear(c.g) + 0.0722 * linear(c.b);
+    let (a, b) = (relative(a), relative(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// `text`, moved toward `foreground` until it reads on `background` at the 4.5:1 contrast WCAG
+/// asks of body text.
+pub(crate) fn readable(text: Color, background: Color, foreground: Color) -> Color {
+    (0..=10)
+        .map(|step| text.mix(foreground, step as f32 / 10.0))
+        .find(|&c| contrast(c, background) >= 4.5)
+        .unwrap_or(foreground)
+}
+
 /// A family of grays for [`Theme::with_base_color`], after Tailwind's. The default themes are
 /// [`Zinc`](BaseColor::Zinc).
 ///
