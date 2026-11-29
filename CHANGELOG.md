@@ -2,7 +2,9 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.1.1] - 2026-11-29
+
+Faster long trees, selects and text inputs, input method text for editors that draw their own text, platform font sizes, and fixes.
 
 ### Added
 
@@ -19,7 +21,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Switches, checkboxes and radios respond to the pointer: their edge or track deepens on hover, and a held switch stretches its knob.
 - An empty state sets its icon in a tile and its title in a larger, medium weight, with more room before its actions.
 - The default font sizes follow the platform: 13, 11, 17 and 22 on macOS, as in its own interface, and 14, 12, 18 and 24 elsewhere as before. Control and row heights are unchanged. `with_font_size` sets one size on every platform.
-- `Theme::with_font_size` rounds the note, heading and title sizes to whole pixels, and keeps control and row heights for text smaller than 14 px instead of shrinking them.
+- `Theme::with_font_size` rounds the note, heading and title sizes to whole pixels, and keeps control and row heights for text smaller than 14 px instead of shrinking them. An application that sets text below 14 px gets the default control heights; set `control_height` and `row_height` to keep smaller ones.
 
 ### Fixed
 
@@ -121,5 +123,5 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...HEAD
+[0.1.1]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DEEIX-AI/cpui/releases/tag/v0.1.0

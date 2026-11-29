@@ -4,7 +4,7 @@ resolver = "3"
 members = ["crates/*", "tools/*"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.89"
 publish = false
@@ -14,9 +14,9 @@ homepage = "https://cpui.io"
 authors = ["Chenyme", "DEEIX AI"]
 
 [workspace.dependencies]
-cpui = { path = "crates/cpui", version = "0.1.0" }
-cpui-render = { path = "crates/cpui-render", version = "0.1.0" }
-cpui-icons = { path = "crates/cpui-icons", version = "0.1.0", default-features = false }
+cpui = { path = "crates/cpui", version = "0.1.1" }
+cpui-render = { path = "crates/cpui-render", version = "0.1.1" }
+cpui-icons = { path = "crates/cpui-icons", version = "0.1.1", default-features = false }
 winit = { version = "0.30", features = ["android-native-activity"] }
 swash = "0.2"
 memmap2 = "0.9"
