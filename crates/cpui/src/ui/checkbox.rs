@@ -92,6 +92,7 @@ impl Widget for Checkbox<'_> {
         let filled = *self.checked || mixed;
         let checked = ui.ctx.animate(id, 0, if filled { 1.0 } else { 0.0 });
         let mixed_t = ui.ctx.animate(id, 1, if mixed { 1.0 } else { 0.0 });
+        let hover = ui.ctx.fade(id, 2, response.hovered && !disabled, 1.0);
         let style = Style::row().gap(8).dimmed(&theme, disabled);
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
@@ -107,6 +108,7 @@ impl Widget for Checkbox<'_> {
             Content::Check {
                 checked,
                 mixed: mixed_t,
+                hover,
             },
         );
         ui.text_leaf_range(self.text.clone(), theme.font_size, theme.foreground, false);

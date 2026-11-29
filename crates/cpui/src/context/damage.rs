@@ -176,7 +176,9 @@ impl Context {
                 }
                 hash_color(Some(*color), &mut h);
             }
-            Content::Switch { on } => (6u8, on.to_bits()).hash(&mut h),
+            Content::Switch { on, hover, press } => {
+                (6u8, on.to_bits(), hover.to_bits(), press.to_bits()).hash(&mut h);
+            }
             Content::Input {
                 text: t,
                 preedit,
@@ -207,10 +209,14 @@ impl Context {
                 floats.map(f32::to_bits).hash(&mut h);
                 (placeholder, focused).hash(&mut h);
             }
-            Content::Check { checked, mixed } => {
-                (3u8, checked.to_bits(), mixed.to_bits()).hash(&mut h);
+            Content::Check {
+                checked,
+                mixed,
+                hover,
+            } => {
+                (3u8, checked.to_bits(), mixed.to_bits(), hover.to_bits()).hash(&mut h);
             }
-            Content::Radio { on } => (8u8, on.to_bits()).hash(&mut h),
+            Content::Radio { on, hover } => (8u8, on.to_bits(), hover.to_bits()).hash(&mut h),
             Content::Drawing { cmds, .. } => {
                 5u8.hash(&mut h);
                 for cmd in &self.cmds[cmds.start as usize..cmds.end as usize] {

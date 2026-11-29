@@ -237,9 +237,15 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                 frame.rect_clipped(bar, 0.0, theme.accent, area);
             }
         }
-        Content::Check { checked, mixed } => check(frame, theme, rect, clip, *checked, *mixed),
-        Content::Radio { on } => radio(frame, theme, rect, clip, *on),
-        Content::Switch { on } => switch(frame, theme, rect, clip, *on),
+        Content::Check {
+            checked,
+            mixed,
+            hover,
+        } => check(frame, theme, rect, clip, (*checked, *mixed, *hover)),
+        Content::Radio { on, hover } => radio(frame, theme, rect, clip, *on, *hover),
+        Content::Switch { on, hover, press } => {
+            switch(frame, theme, rect, clip, (*on, *hover, *press))
+        }
         Content::Drawing { cmds, .. } => {
             for cmd in &ctx.cmds[cmds.start as usize..cmds.end as usize] {
                 replay(frame, cmd, &ctx.strings, (rect.x, rect.y), visible);
@@ -332,19 +338,27 @@ fn outline(frame: &mut Frame<'_>, rect: Rect, radius: f32, width: f32, color: Co
     }
 }
 
+/// The edge of a checkbox or radio: stronger under the pointer, then the accent as it fills.
+fn choice_edge(theme: &Theme, on: f32, hover: f32) -> Color {
+    let off = theme.border_strong.mix(theme.muted_foreground, 0.5 * hover);
+    off.mix(theme.accent.mix(theme.accent_hover, hover), on)
+}
+
 /// `checked` (0–1) fades in the fill and mark.
-fn check(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, checked: f32, mixed: f32) {
+fn check(
+    frame: &mut Frame<'_>,
+    theme: &Theme,
+    rect: Rect,
+    clip: Rect,
+    (checked, mixed, hover): (f32, f32, f32),
+) {
     let r = theme.radius_sm;
-    frame.rect_clipped(
-        rect,
-        r,
-        theme.border_strong.mix(theme.accent, checked),
-        clip,
-    );
+    frame.rect_clipped(rect, r, choice_edge(theme, checked, hover), clip);
+    let fill = theme.accent.mix(theme.accent_hover, hover);
     frame.rect_clipped(
         rect.inset(1.0, 1.0),
         r - 1.0,
-        theme.surface.mix(theme.accent, checked),
+        theme.surface.mix(fill, checked),
         clip,
     );
     if checked > 0.0 {
@@ -370,11 +384,10 @@ fn check(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, checked: 
 }
 
 /// `on` (0–1) fades in the fill and dot.
-fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32) {
+fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32, hover: f32) {
     let r = rect.h / 2.0;
-    let edge = theme.border_strong.mix(theme.accent, on);
-    frame.rect_clipped(rect, r, edge, clip);
-    let fill = theme.surface.mix(theme.accent, on);
+    frame.rect_clipped(rect, r, choice_edge(theme, on, hover), clip);
+    let fill = theme.surface.mix(theme.accent.mix(theme.accent_hover, hover), on);
     frame.rect_clipped(rect.inset(1.0, 1.0), r - 1.0, fill, clip);
     if on > 0.0 {
         let d = rect.h * 0.38 * on;
@@ -389,11 +402,21 @@ fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32) 
 }
 
 /// `on` (0–1) moves the knob and blends the track.
-fn switch(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32) {
-    let track = theme.border_strong.mix(theme.accent, on);
+fn switch(
+    frame: &mut Frame<'_>,
+    theme: &Theme,
+    rect: Rect,
+    clip: Rect,
+    (on, hover, press): (f32, f32, f32),
+) {
+    // The track deepens under the pointer.
+    let off = theme.border_strong.mix(theme.muted_foreground, 0.3 * hover);
+    let track = off.mix(theme.accent.mix(theme.accent_hover, hover), on);
     frame.rect_clipped(rect, rect.h / 2.0, track, clip);
+    // Held, the knob stretches along its way, as if about to move.
     let d = rect.h - 4.0;
-    let knob = Rect::new(rect.x + 2.0 + on * (rect.w - rect.h), rect.y + 2.0, d, d);
+    let w = d + 4.0 * press;
+    let knob = Rect::new(rect.x + 2.0 + on * (rect.w - 4.0 - w), rect.y + 2.0, w, d);
     frame.within(clip, |f| {
         f.shadow(knob, d / 2.0, 2.0, 1.0, Color::hex(0).alpha(0.18), None)
     });
