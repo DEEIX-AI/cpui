@@ -3,9 +3,12 @@
 use std::fmt::Display;
 use std::ops::Range;
 
+use cpui_render::Rect;
+
 use super::{CustomOptions, Kind, Painter, Response, Ui};
+use crate::context::ImeTarget;
 use crate::element::Content;
-use crate::input::{Key, KeySet};
+use crate::input::{Input, Key, KeySet};
 use crate::style::{Length, Sizing, Style};
 
 impl<'a> Ui<'a> {
@@ -36,6 +39,7 @@ impl<'a> Ui<'a> {
             height: height.into(),
             focusable: false,
             keys: KeySet::of(&[]),
+            ime: false,
             radius: 0.0,
             role: None,
             label: None,
@@ -119,6 +123,8 @@ pub struct Canvas<'u, 'a> {
     focusable: bool,
     /// Taken from the rest of the window while it has focus.
     keys: KeySet,
+    /// Takes text through the keyboard and the input method while it has focus.
+    ime: bool,
     radius: f32,
     /// How it is described to assistive technology; not at all unless one of these is set.
     role: Option<accesskit::Role>,
@@ -171,6 +177,45 @@ impl Canvas<'_, '_> {
     pub fn keys(mut self, keys: &[Key]) -> Self {
         self.focusable = true;
         self.keys = self.keys.union(KeySet::of(keys));
+        self
+    }
+
+    /// Takes text while it has focus: typed, pasted and composed with an input method, read with
+    /// [`Ui::ime_on`] or, while drawing, [`Painter::ime`]. The canvas draws the text and the
+    /// composition itself, and tells the input method where the caret is with
+    /// [`Painter::ime_caret`], so the candidate window opens there.
+    ///
+    /// Also takes the editing keys of a text input, such as Backspace, Enter and the arrows, read
+    /// with [`Ui::key_pressed_on`], and makes it [focusable](Self::focusable).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, Key, Rect, Sizing};
+    /// # let mut note = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let font = Font::ui(14.0);
+    /// let editor = ui.canvas(Sizing::FILL, 20).ime().paint(|p| {
+    ///     let color = p.theme().foreground;
+    ///     let x = p.measure(font, &note);
+    ///     p.text(font, (0.0, 0.0), &note, color);
+    ///     if let Some(ime) = p.ime() {
+    ///         p.text(font, (x, 0.0), ime.preedit(), color);
+    ///         p.ime_caret(Rect::new(x, 0.0, 1.0, 20.0));
+    ///     }
+    /// });
+    /// if let Some(ime) = ui.ime_on(&editor) {
+    ///     note.push_str(ime.text());
+    /// }
+    /// if ui.key_pressed_on(&editor, Key::Backspace) {
+    ///     note.pop();
+    /// }
+    /// # });
+    /// ```
+    pub fn ime(mut self) -> Self {
+        self.ime = true;
+        self.focusable = true;
+        self.keys = self.keys.union(KeySet::EDITING);
         self
     }
 
@@ -291,6 +336,7 @@ impl Canvas<'_, '_> {
         let start = ui.ctx.cmds.len() as u32;
         let ctx = &mut *ui.ctx;
         let (cmds, strings, theme) = (&mut ctx.cmds, &mut ctx.strings, &ctx.theme);
+        let ime = self.ime && response.focused;
         let mut painter = Painter {
             cmds,
             strings,
@@ -299,9 +345,11 @@ impl Canvas<'_, '_> {
             size,
             response,
             opaque: false,
+            ime: ime.then_some(&ctx.input),
+            caret: None,
         };
         draw(&mut painter);
-        let opaque = painter.opaque;
+        let (opaque, caret) = (painter.opaque, painter.caret);
         let cmds = start..ui.ctx.cmds.len() as u32;
         let theme = ui.ctx.theme;
         let style = Style::default().w(self.width).h(self.height).rounded(self.radius);
@@ -310,6 +358,11 @@ impl Canvas<'_, '_> {
         ui.ctx.widgets.push((id, node));
         if self.focusable && !ui.disabled {
             ui.focus_order(id, node);
+        }
+        if ime {
+            // Without a caret, candidates open at the canvas.
+            let caret = caret.unwrap_or(Rect::new(0.0, 0.0, size.0, size.1));
+            ui.ctx.ime = Some(ImeTarget { id, node, caret });
         }
         let described = self.role.is_some()
             || self.label.is_some()
@@ -328,5 +381,97 @@ impl Canvas<'_, '_> {
             ui.ctx.opaque.push(node);
         }
         response
+    }
+}
+
+/// The text a canvas that takes text with [`Canvas::ime`] receives while it has focus; returned by
+/// [`Ui::ime_on`] and [`Painter::ime`].
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::Sizing;
+/// # let mut note = String::new();
+/// # cpui::doctest::show(move |ui| {
+/// let editor = ui.canvas(Sizing::FILL, 20).ime().paint(|_| {});
+/// if let Some(ime) = ui.ime_on(&editor) {
+///     note.push_str(ime.text());
+/// }
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct Ime<'a> {
+    pub(super) input: &'a Input,
+}
+
+impl<'a> Ime<'a> {
+    /// Text typed, pasted or committed by the input method this frame: insert it at the caret,
+    /// replacing the selection. Enter and Backspace arrive as keys, not as text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Sizing;
+    /// # let mut note = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.canvas(Sizing::FILL, 20).ime().paint(|_| {});
+    /// if let Some(ime) = ui.ime_on(&editor) {
+    ///     note.push_str(ime.text());
+    /// }
+    /// # });
+    /// ```
+    pub fn text(&self) -> &'a str {
+        &self.input.text
+    }
+
+    /// Text the input method is composing, not committed yet: draw it at the caret, usually
+    /// underlined, without adding it to the text. Empty when not composing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(Sizing::FILL, 20).ime().paint(|p| {
+    ///     if let Some(ime) = p.ime() {
+    ///         let font = Font::ui(14.0);
+    ///         let (color, width) = (p.theme().foreground, p.measure(font, ime.preedit()));
+    ///         p.text(font, (0.0, 0.0), ime.preedit(), color);
+    ///         p.line((0.0, 19.0), (width, 19.0), 1.0, color);
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn preedit(&self) -> &'a str {
+        &self.input.preedit
+    }
+
+    /// The input method's cursor in [`preedit`](Self::preedit), a byte range: empty for a caret,
+    /// otherwise the segment being converted. `None` places the caret at the end.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, Rect, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(Sizing::FILL, 20).ime().paint(|p| {
+    ///     if let Some(ime) = p.ime() {
+    ///         let font = Font::ui(14.0);
+    ///         let before = match ime.preedit_cursor() {
+    ///             Some(cursor) => &ime.preedit()[..cursor.start],
+    ///             None => ime.preedit(),
+    ///         };
+    ///         let x = p.measure(font, before);
+    ///         p.ime_caret(Rect::new(x, 0.0, 1.0, 20.0));
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn preedit_cursor(&self) -> Option<Range<usize>> {
+        let preedit = &self.input.preedit;
+        let (start, end) = self.input.preedit_cursor?;
+        let valid =
+            start <= end && preedit.is_char_boundary(start) && preedit.is_char_boundary(end);
+        valid.then_some(start..end)
     }
 }

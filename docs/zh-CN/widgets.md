@@ -244,3 +244,41 @@ fn review(ui: &mut Ui<'_>, stars: &mut u32) {
     ui.add(Stars(stars)).aria_label("评分");
 }
 ```
+
+## 6. 文字和输入法
+
+画布也可以接收文字，适合自己排版、自己绘制文字的编辑器：
+
+- `.ime()` 使它在聚焦时接收文字：键入、粘贴，以及用拼音等输入法组字。它同时接收文本框的编辑按键，例如 Backspace、Enter 和方向键，用 `ui.key_pressed_on` 读取。
+- `ui.ime_on(&response)` 返回这一帧的文字，把 `ime.text()` 插入到光标处。
+- 绘制时，`p.ime()` 返回输入法正在组字的内容 `ime.preedit()`。把它画在光标处，通常带下划线；提交之前它不属于文字。
+- `p.ime_caret(矩形)` 告诉输入法光标的位置，候选窗口会在它旁边打开。
+
+只有拥有焦点的组件会收到文字和组字内容。焦点移走后，`ui.ime_on` 返回 `None`，组字内容被丢弃。
+
+```rust
+use cpui::{Font, Key, Rect, Response, Sizing, Ui};
+
+/// 自己绘制的一行文字，接收键入和输入法。
+fn note(ui: &mut Ui<'_>, text: &mut String) -> Response {
+    let font = Font::ui(14.0);
+    let editor = ui.canvas(Sizing::FILL, 24).ime().rounded(4).paint(|p| {
+        let color = p.theme().foreground;
+        let x = 4.0 + p.measure(font, text.as_str());
+        p.text(font, (4.0, 4.0), text.as_str(), color);
+        if let Some(ime) = p.ime() {
+            let width = p.measure(font, ime.preedit());
+            p.text(font, (x, 4.0), ime.preedit(), color);
+            p.line((x, 21.0), (x + width, 21.0), 1.0, color);
+            p.ime_caret(Rect::new(x + width, 4.0, 1.0, 16.0));
+        }
+    });
+    if let Some(ime) = ui.ime_on(&editor) {
+        text.push_str(ime.text());
+    }
+    if ui.key_pressed_on(&editor, Key::Backspace) {
+        text.pop();
+    }
+    editor
+}
+```

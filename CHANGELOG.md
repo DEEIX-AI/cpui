@@ -7,6 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - `FontSystem::revision`, which changes whenever the fonts change, for caches of measurements.
+- Canvases take text with `Canvas::ime`: typing, pasting and input methods such as Pinyin, read with `Ui::ime_on` and drawn with `Painter::ime`. `Painter::ime_caret` places the candidate window, so an editor that draws its own text needs no hidden text input.
 
 ### Changed
 

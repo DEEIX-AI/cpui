@@ -47,7 +47,7 @@ pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
 pub use button::{Button, ButtonVariant};
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
-pub use canvas::Canvas;
+pub use canvas::{Canvas, Ime};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
@@ -998,6 +998,28 @@ impl<'a> Ui<'a> {
         response.focused
             && self.ctx.focus == Some(response.id)
             && self.ctx.input.keys.contains(&key)
+    }
+
+    /// The text the canvas of `response` receives: typed, pasted and composed with an input
+    /// method. `None` unless it [takes text](Canvas::ime) and has focus.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Sizing;
+    /// # let mut note = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.canvas(Sizing::FILL, 20).ime().paint(|_| {});
+    /// if let Some(ime) = ui.ime_on(&editor) {
+    ///     note.push_str(ime.text());
+    /// }
+    /// # });
+    /// ```
+    pub fn ime_on(&self, response: &Response) -> Option<Ime<'_>> {
+        let target = self.ctx.ime?;
+        (response.focused && target.id == response.id).then_some(Ime {
+            input: &self.ctx.input,
+        })
     }
 
     /// This frame's input: the pointer, the keys pressed, whether Shift is held.
