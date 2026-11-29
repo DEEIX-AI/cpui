@@ -152,10 +152,10 @@ fn assistive_technology_sees_levels_selection_and_expansion() {
     d.click_item("main.rs");
     let src = d.item("src");
     assert_eq!(src.is_expanded(), Some(true));
-    assert_eq!(src.level(), Some(1));
+    assert_eq!(src.level(), Some(0));
     assert_eq!(src.is_selected(), Some(false));
     let main = d.item("main.rs");
-    assert_eq!(main.level(), Some(2));
+    assert_eq!(main.level(), Some(1));
     assert_eq!(main.is_selected(), Some(true));
     assert_eq!(
         main.is_expanded(),

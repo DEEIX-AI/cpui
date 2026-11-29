@@ -48,7 +48,7 @@ pub(crate) struct Access {
     pub(crate) disabled: bool,
     pub(crate) shortcut: Option<Shortcut>,
     pub(crate) sort: Option<accesskit::SortDirection>,
-    /// Tree level, from 1.
+    /// Tree level, from 0 (accesskit is zero-based, unlike `aria-level`).
     pub(crate) level: Option<usize>,
     /// For a list: how many items it has, including those not built.
     pub(crate) size_of_set: Option<usize>,

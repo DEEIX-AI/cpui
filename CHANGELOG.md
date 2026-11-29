@@ -18,6 +18,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - A multiline input no longer wraps its text one character per line in its first frame, which took time and kept memory for every character.
+- Screen readers announce tree items at their real level; each item was reported one level deeper.
 
 ## [0.1.0] - 2026-11-28
 

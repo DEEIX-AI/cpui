@@ -512,7 +512,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
             let access = ui.describe(id, node, accesskit::Role::TreeItem);
             access.label = label;
             access.selected = Some(selected);
-            access.level = Some(tree.depth + 1);
+            access.level = Some(tree.depth);
             access.disabled = disabled;
         }
         let ui = &mut *tree.ui;
