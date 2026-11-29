@@ -26,6 +26,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A multiline input no longer wraps its text one character per line in its first frame, which took time and kept memory for every character.
 - Screen readers announce tree items at their real level; each item was reported one level deeper.
 - Text in tinted badges and alerts meets the 4.5:1 contrast of WCAG AA in every tone; success and warning text was below 3:1 in the light theme.
+- Without fontconfig, as on Windows and Android, a font set by name uses its family's regular face. A family with one file per weight, such as MiSans, loaded its bold file, or its medium one when its weights are numbered unusually, so regular text rendered heavier.
 
 ## [0.1.0] - 2026-11-28
 

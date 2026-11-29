@@ -83,3 +83,32 @@ fn installed_families_include_fontconfig_directories() {
         assert!(families.iter().any(|family| family.name == name), "{name}");
     }
 }
+
+#[test]
+fn a_family_found_by_its_name_uses_its_regular_face() {
+    use crate::text::test_font::{Names, named};
+    let dir = std::env::temp_dir().join(format!("cpui-scan-split-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let face = |file: &str, legacy: &str, style: &str, weight: u16| {
+        let names = Names {
+            family: legacy,
+            subfamily: "Regular",
+            typographic_family: Some("Cpui Scan"),
+            typographic_subfamily: Some(style),
+        };
+        let path = dir.join(file);
+        std::fs::write(&path, named(&names, weight, false)).unwrap();
+        path
+    };
+    // The Medium is nearer 400, and calls itself Regular in its own legacy family.
+    let paths = [
+        face("a.ttf", "Cpui Scan Medium", "Medium", 380),
+        face("b.ttf", "Cpui Scan", "Regular", 330),
+    ];
+    let families = scan(paths.iter());
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(families.len(), 1);
+    assert_eq!(families[0].name, "Cpui Scan");
+    assert_eq!(families[0].file.path, paths[1]);
+}

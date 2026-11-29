@@ -5,8 +5,8 @@
 use std::sync::OnceLock;
 
 use swash::FontRef;
-#[cfg(any(not(target_vendor = "apple"), all(test, target_os = "macos")))]
-use swash::{Style, Weight};
+#[cfg(any(not(target_vendor = "apple"), test))]
+use swash::{StringId, Style, Weight};
 
 use super::font::{load, select};
 use super::font_path::{FontFile, normalize};
@@ -119,12 +119,9 @@ pub(super) fn list() -> Vec<FontFamily> {
 fn scan<'a>(paths: impl Iterator<Item = &'a std::path::PathBuf>) -> Vec<FontFamily> {
     use std::collections::HashMap;
 
-    let mut found: HashMap<String, (u32, FontFamily)> = HashMap::new();
+    let mut found: HashMap<String, (RegularRank, FontFamily)> = HashMap::new();
     for path in paths {
-        let is_font = path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
-            ["ttf", "otf", "ttc", "otc"].iter().any(|known| e.eq_ignore_ascii_case(known))
-        });
-        if !is_font {
+        if !super::font_path::is_font_file(path) {
             continue;
         }
         let Some(data) = load(path) else {
@@ -143,7 +140,7 @@ fn scan<'a>(paths: impl Iterator<Item = &'a std::path::PathBuf>) -> Vec<FontFami
             if !usable {
                 continue;
             }
-            let distance = distance_from_regular(&font);
+            let rank = regular_rank(&font);
             let family = FontFamily {
                 name: name.clone(),
                 monospaced: is_monospace(&font),
@@ -154,9 +151,9 @@ fn scan<'a>(paths: impl Iterator<Item = &'a std::path::PathBuf>) -> Vec<FontFami
                 },
             };
             let key = normalize(&name);
-            let closer = found.get(&key).is_none_or(|(best, _)| distance < *best);
+            let closer = found.get(&key).is_none_or(|(best, _)| rank < *best);
             if closer {
-                found.insert(key, (distance, family));
+                found.insert(key, (rank, family));
             }
         }
     }
@@ -164,8 +161,8 @@ fn scan<'a>(paths: impl Iterator<Item = &'a std::path::PathBuf>) -> Vec<FontFami
 }
 
 /// Returns the family name, preferring the typographic one that groups all weights.
-#[cfg(any(not(target_vendor = "apple"), all(test, target_os = "macos")))]
-fn family_name(font: &FontRef) -> Option<String> {
+#[cfg(any(not(target_vendor = "apple"), test))]
+pub(super) fn family_name(font: &FontRef) -> Option<String> {
     let strings = font.localized_strings();
     let name = strings
         .find_by_id(swash::StringId::TypographicFamily, None)
@@ -175,14 +172,46 @@ fn family_name(font: &FontRef) -> Option<String> {
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// Returns the distance from regular; italic outweighs any weight difference.
-#[cfg(any(not(target_vendor = "apple"), all(test, target_os = "macos")))]
-fn distance_from_regular(font: &FontRef) -> u32 {
+/// How far a face is from its family's regular face, the least first: (italic, style name,
+/// distance of the weight from 400).
+#[cfg(any(not(target_vendor = "apple"), test))]
+pub(super) type RegularRank = (bool, u8, u16);
+
+/// Ranks a face of a family: upright before italic, then by its style name (see
+/// [`style_rank`]), then by weight nearest 400. The name comes first because some families
+/// number their weights unusually: a Regular at 330 and a Medium at 380.
+#[cfg(any(not(target_vendor = "apple"), test))]
+pub(super) fn regular_rank(font: &FontRef) -> RegularRank {
     let (_, weight, style) = font.attributes().parts();
-    let weight = u32::from(weight.0.abs_diff(Weight::NORMAL.0));
-    match style {
-        Style::Normal => weight,
-        _ => weight + 1000,
+    let italic = style != Style::Normal;
+    (
+        italic,
+        style_rank(font),
+        weight.0.abs_diff(Weight::NORMAL.0),
+    )
+}
+
+/// 0 for a face named Regular, 1 for Normal, Book, Roman or Standard, 2 otherwise.
+///
+/// The typographic subfamily names the style within the whole family. Without it, the legacy
+/// subfamily counts only when the legacy family is the whole family: a Medium face is often the
+/// "Regular" of a legacy family of its own, such as `MiSans Medium`.
+#[cfg(any(not(target_vendor = "apple"), test))]
+fn style_rank(font: &FontRef) -> u8 {
+    let strings = font.localized_strings();
+    let text = |id| {
+        let name = strings.find_by_id(id, Some("en")).or_else(|| strings.find_by_id(id, None))?;
+        Some(normalize(&name.chars().collect::<String>()))
+    };
+    let style = text(StringId::TypographicSubFamily).or_else(|| {
+        let whole = text(StringId::TypographicFamily)
+            .is_none_or(|family| Some(family) == text(StringId::Family));
+        whole.then(|| text(StringId::SubFamily)).flatten()
+    });
+    match style.as_deref() {
+        Some("regular") => 0,
+        Some("normal" | "book" | "roman" | "standard") => 1,
+        _ => 2,
     }
 }
 

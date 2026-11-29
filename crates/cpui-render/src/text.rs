@@ -53,6 +53,8 @@ pub(crate) mod line;
 pub(crate) mod outline;
 pub(crate) mod squeeze;
 pub(crate) mod system_outline;
+#[cfg(test)]
+pub(crate) mod test_font;
 
 use font::FontKind;
 
