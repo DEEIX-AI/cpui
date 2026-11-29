@@ -10,8 +10,8 @@ use crate::text::system_outline::GlyphPath;
 #[cfg(target_os = "linux")]
 #[test]
 fn a_collection_can_be_selected_by_index() {
-    use crate::text::fontconfig::test_fonts;
-    let data = test_fonts::collection(&[
+    use crate::text::{fontconfig::test_fonts, test_font};
+    let data = test_font::collection(&[
         (test_fonts::COLLECTION, "Regular", 400, false),
         (test_fonts::COLLECTION, "Bold", 700, false),
     ]);

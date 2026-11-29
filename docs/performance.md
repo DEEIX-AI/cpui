@@ -21,6 +21,9 @@ The budget is twice the worst value, rounded up.
 | Full frame, 800×600 | 0.098 ms | 0.122 ms | 0.25 ms |
 | Full frame of Arabic text, 800×600 | 0.235 ms | 0.255 ms | 0.55 ms |
 | Scrolling a 100,000-row list, 800×600 | 0.192 ms | 0.235 ms | 0.50 ms |
+| Scrolling a tree of 10,000 items, 800×600 | 1.087 ms | 1.129 ms | 2.30 ms |
+| A select of 1,000 options, open, 800×600 | 0.052 ms | 0.055 ms | 0.12 ms |
+| Typing in a 10,000-line text input, 800×600 | 0.932 ms | 1.051 ms | 2.25 ms |
 | Scrolling the list, 6K full screen | 0.516 ms | 0.617 ms | 1.25 ms |
 | Full frame of the list, 6K full screen | 0.545 ms | 0.652 ms | 1.35 ms |
 
@@ -53,49 +56,60 @@ buffers; the peak is about 43 MB.
 
 ## Compared with other frameworks
 
-Measured on 2026-11-18. Each framework runs the same program: a line of Chinese text, a counter
-button and a text input.
+Measured on 2026-11-28. Each framework runs the same program: a line of Chinese text, a counter
+button and a text input. GPUI ships no text input, so its program uses the one from GPUI's own
+examples.
 
 - **Memory** is the `phys_footprint` reported by `footprint`, which is the Memory column of
   Activity Monitor and includes GPU memory. It was sampled once per second for 10 seconds. The
   tables give the median, with the maximum in parentheses.
-- **CPU per frame** is the CPU time between the 2nd and the 10th second divided by the number of
-  frames. The counter changes on every frame during that interval.
+- **CPU per frame** is the process's CPU time between the 2nd and the 10th second divided by the
+  number of frames. The counter changes on every frame during that interval.
+- Each configuration ran three times, alternating with the others. The tables give the range of
+  the three runs.
 
-800×600 window:
+800×600 window on the built-in display, at 120 Hz:
 
 | | Rendering | Memory, idle | Memory, redrawing | CPU per frame |
 |---|---|---|---|---|
-| CPUI 0.1.0 | CPU | 27 MB (36) | 42–43 MB | 0.33–0.49 ms |
-| iced 0.14, tiny-skia | CPU | 52 MB | 59–60 MB | 4.7–5.0 ms, one core saturated |
-| Slint 1.19, software | CPU | 52 MB | 52 MB | not obtained, 35–58% CPU |
-| GPUI 0.2.2 | Metal | 52 MB (166) | 167 MB | 0.61–0.70 ms |
-| iced 0.14, wgpu | GPU | 43 MB (238) | 238–239 MB | 0.70–0.80 ms |
-| Slint 1.19, femtovg | GPU | 74 MB (191) | 196–199 MB | 0.7–1.2 ms |
-| egui 0.37, wgpu | GPU | 97 MB (305) | 288–298 MB | 0.92–1.13 ms |
+| CPUI 0.1.0 | CPU | 28 MB (28) | 43 MB | 0.30–0.36 ms |
+| iced 0.14, tiny-skia | CPU | 52–53 MB | 52–60 MB (67) | 4.2 ms at 240 frames per second, one core saturated |
+| Slint 1.19, software | CPU | 52 MB | 52 MB (59) | not obtained, 54–55% CPU |
+| Slint 1.19, femtovg | GPU | 75–76 MB (192) | 196–199 MB | 0.66–0.71 ms |
+| Rune, development version | Metal | 50–51 MB (256) | 263–264 MB | 1.06–1.37 ms |
+| iced 0.14, wgpu | GPU | 44–45 MB (239) | 239–240 MB | 1.07–1.68 ms |
+| egui 0.37, wgpu | GPU | 68–71 MB (273) | 266–272 MB (279) | 1.35–1.44 ms |
+| GPUI 0.2.2 | Metal | 52 MB (166) | 166–167 MB | 2.02–2.16 ms |
 
-Full screen on a 5120×2880 display, where the system limited the window to 2316×1410 logical
-pixels:
+Full screen on a 5120×2880 display at 60 Hz, where the system limited every window to 2316×1410
+logical pixels:
 
 | | Memory, idle | Memory, redrawing | Frames per second | CPU per frame |
 |---|---|---|---|---|
-| CPUI | 69 MB (118) | 167 MB | 60 | 0.37–0.45 ms |
-| iced, tiny-skia | 228 MB | 228–229 MB (255) | 36–38 | 27.8–29.4 ms, one core saturated |
-| iced, wgpu | 141 MB (337) | 336–353 MB | 60 | 1.73–1.92 ms |
-| egui, wgpu | 257 MB (464) | 392–413 MB | 60 | 1.70–1.94 ms |
-| GPUI, in a 1835×1187 window | 104–251 MB | 251–252 MB | 60 | 1.25–1.41 ms |
+| CPUI | 69–70 MB (70) | 167 MB (168) | 60 | 0.46–1.03 ms |
+| iced, tiny-skia | 228 MB | 228–277 MB (306) | 38.5 | 26.0 ms, one core saturated |
+| Slint, software | 202–218 MB | 218 MB (266) | not obtained | not obtained, 98% CPU |
+| Slint, femtovg | 325–326 MB (442) | 491 MB | 60 | 1.52–1.59 ms |
+| Rune | 190 MB (399) | 396–445 MB | 60 | 1.72–1.95 ms |
+| egui, wgpu | 164–235 MB (440) | 388–393 MB (410) | 60 | 1.78–1.80 ms |
+| iced, wgpu | 141–142 MB (337) | 353 MB (356) | 60 | 1.84–2.17 ms |
+| GPUI | 143–193 MB (308) | 258–308 MB | 60 | 3.01–3.16 ms |
 
 ### What the comparison does not show
 
 - The programs are simple and change one piece of text per frame. This favors a framework that
   redraws only what changed, as CPUI does. For the cost of a frame that changes entirely, see the
   budget table above; it is measured offscreen and excludes presentation to the window.
-- The GPUI program draws a border in place of a real text input, so it does less work than the
-  others.
-- The full-screen windows differ in size. Some programs have no full-screen data, because the
-  system moved their windows to another display.
+- CPU per frame counts only the application's own process. Work done by the GPU and by the
+  window server is not included, which leaves out part of the cost of the GPU renderers.
+- iced's tiny-skia backend is not limited to the display's refresh rate, so it drew more frames
+  than the others in the same time.
 - Slint's software backend has no render callback, so its frame rate and CPU per frame were not
-  obtained.
+  obtained; its program changes the counter on a 4 ms timer instead.
+- Rune has no released version; the measurement used commit `86df731b7` of its development
+  branch. GPUI compiled its shaders when the program started, which affects only startup.
+- One full-screen run of Slint femtovg was discarded because the system moved its window to the
+  other display.
 - All measurements come from one machine. The measurement scripts and the programs for the other
   frameworks are not in this repository, so the comparison cannot be reproduced from it.
 

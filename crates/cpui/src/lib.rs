@@ -189,7 +189,7 @@ pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,
     Button, ButtonVariant, Calendar, CalendarRange, Canvas, Checkbox, Collapsible, ColorPicker,
     Combobox, Container, ContextMenu, CustomOptions, DatePicker, DateRangePicker, Dialog, Drawer,
-    DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image, Kbd, List,
+    DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image, Ime, Kbd, List,
     Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio, RangeSlider,
     Resizable, ResizableSecond, Response, Select, Sheet, SidebarItem, Slider, Sort, SortDirection,
     Spinner, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text, TextInput, Toast,

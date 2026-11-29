@@ -199,6 +199,22 @@ fn multiline_inputs_insert_newlines_and_move_between_lines() {
     assert_eq!(d.app.value, "第一行！\n→第二行");
 }
 
+/// Lines kept from the last frame follow an edit that rewraps the paragraph above.
+#[test]
+fn moving_between_lines_follows_edits_that_rewrap() {
+    let mut d = Driver::new("top\nbottom", true);
+    d.focus();
+    d.type_text(&" wrapped".repeat(30));
+    d.keys(&[Key::Down; 12]);
+    d.keys(&[Key::Home]);
+    d.type_text("→");
+    assert!(d.app.value.ends_with("\n→bottom"), "{:?}", d.app.value);
+    d.keys(&[Key::Up; 12]);
+    d.keys(&[Key::Home]);
+    d.type_text("↑");
+    assert!(d.app.value.starts_with("↑top wrapped"), "{:?}", d.app.value);
+}
+
 #[test]
 fn dragging_selects_text() {
     let mut d = Driver::new("drag to select", false);

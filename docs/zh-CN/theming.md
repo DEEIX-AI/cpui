@@ -55,7 +55,7 @@ fn main() -> Result<(), cpui::Error> {
 
 | 字段 | 用途 |
 |---|---|
-| `font_size`、`font_size_sm`、`font_size_heading`、`font_size_title` | 正文、说明、标题、大标题的字号 |
+| `font_size`、`font_size_sm`、`font_size_heading`、`font_size_title` | 正文、说明、标题、大标题的字号：macOS 上与系统界面一致，为 13、11、17、22；其他平台为 14、12、18、24 |
 | `radius_sm`、`radius`、`radius_lg` | 圆角：各种行、复选框和标签；按钮、输入框、菜单和下拉框；卡片、对话框和 toast |
 | `control_height_sm`、`control_height`、`control_height_lg` | 小号、普通、大号的按钮、输入框和下拉框的高度（默认 24、32、40）。标签栏使用 `control_height` |
 | `row_height` | 菜单、下拉框、列表、表格、树、侧边栏和手风琴中每一行的高度（默认 28）。字号增大时行高随之增加 |
@@ -138,9 +138,11 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 
 - `with_base_color(BaseColor::Slate)` 更换灰色系：背景、文字、边框和浅色填充。可选 `Neutral`、`Stone`、`Zinc`（默认）、`Gray` 和 `Slate`；深色主题使用所选灰色系的深色色阶。
 - `with_accent(颜色)` 更换强调色。悬停、按下、焦点环和选中文字的颜色均由它计算得出。强调色上的文字按强调色的明暗取黑色或白色。
-- `with_font_size(字号)` 更换正文字号。说明、标题、大标题的字号和控件高度按相同比例缩放。
+- `with_font_size(字号)` 设置正文字号，在所有平台上相同。说明、标题、大标题的字号按相同比例缩放并取整。控件和行的高度按 14 px 以内的文字设计：字号更大时随之增高，更小时保持不变。
 - `with_radius(圆角)` 设置控件圆角，小圆角和大圆角由它计算得出。设为 0 即为直角。
 - `compact()` 将控件和行的高度降低约八分之一，间距缩小四分之一，字号不变。适用于需要显示大量内容的工具。
+
+macOS 上的字号小一号，所以在 macOS 上刚好放得下的布局，到 Windows 和 Linux 上可能换行或被截断。请在 14 px 下也检查一遍，或者用 `with_font_size` 让所有平台使用同一字号。
 
 ```rust,no_run
 use cpui::{App, Color, Options, Theme, Ui};

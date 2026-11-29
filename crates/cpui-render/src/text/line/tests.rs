@@ -125,22 +125,42 @@ fn arabic_letters_join() {
 #[test]
 fn the_line_cache_is_bounded() {
     let r = renderer();
-    for i in 0..LINE_ENTRIES * 3 {
+    for i in 0..LINE_HARD_LIMIT * 3 {
         r.font_system().measure(Font::ui(16.0), &format!("שלום {i}"));
     }
     let glyphs = r.fonts.0.borrow();
-    assert!(glyphs.lines.count <= LINE_ENTRIES);
+    assert!(glyphs.lines.count <= LINE_HARD_LIMIT);
 }
 
 /// One text at many sizes stays within the line cache limit.
 #[test]
 fn one_text_at_many_sizes_is_bounded_too() {
     let r = renderer();
-    for i in 0..LINE_ENTRIES * 3 {
+    for i in 0..LINE_HARD_LIMIT * 3 {
         r.font_system().measure(Font::ui(8.0 + i as f32 * 0.25), "שלום עולם");
     }
     let glyphs = r.fonts.0.borrow();
     let variants: usize =
         glyphs.lines.generations.iter().flat_map(|g| g.values()).map(Vec::len).sum();
-    assert!(variants <= 2 * LINE_ENTRIES, "{variants}");
+    assert!(variants <= 2 * LINE_HARD_LIMIT, "{variants}");
+}
+
+/// A frame that shows more lines than a generation holds shapes them once, not every frame.
+#[test]
+fn lines_of_a_large_frame_stay_cached_across_frames() {
+    let r = renderer();
+    let texts: Vec<String> = (0..LINE_ENTRIES * 2).map(|i| format!("Item {i}")).collect();
+    let shape = || -> Vec<Rc<ShapedLine>> {
+        let mut glyphs = r.fonts.0.borrow_mut();
+        glyphs.new_frame();
+        let style = FontStyle::default();
+        (texts.iter())
+            .map(|t| glyphs.line(FontKind::Ui, style, 16.0, t, None))
+            .collect()
+    };
+    let first = shape();
+    for _ in 0..3 {
+        let again = shape();
+        assert!(first.iter().zip(&again).all(|(a, b)| Rc::ptr_eq(a, b)));
+    }
 }

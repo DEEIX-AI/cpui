@@ -57,6 +57,9 @@ impl Widget for Switch<'_> {
         }
         let theme = ui.ctx.theme;
         let on = ui.ctx.animate(id, 0, if *self.on { 1.0 } else { 0.0 });
+        // Kept only while they move or are on, unlike `animate`.
+        let hover = ui.ctx.fade(id, 1, response.hovered && !disabled, 1.0);
+        let press = ui.ctx.fade(id, 2, response.pressed && !disabled, 1.0);
         let style = Style::row().gap(8).dimmed(&theme, disabled);
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
@@ -64,7 +67,7 @@ impl Widget for Switch<'_> {
             // The ring goes around the track, not the label.
             Style::default().w(36).h(20).rounded(10).focus_ring(&theme, ring),
             (0.0, 0.0),
-            Content::Switch { on },
+            Content::Switch { on, hover, press },
         );
         ui.text_leaf_range(self.text.clone(), theme.font_size, theme.foreground, false);
         ui.ctx.tree.close();

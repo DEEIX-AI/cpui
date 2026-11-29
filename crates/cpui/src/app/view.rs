@@ -110,8 +110,8 @@ pub(super) struct View {
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
     pub(super) ime_area: Option<Rect>,
-    /// Focused input of the previous frame.
-    pub(super) ime_field: Option<Id>,
+    /// IME target of the previous frame.
+    pub(super) ime_target: Option<Id>,
     pub(super) touch: Touch,
     /// A finger just lifted: clear the pointer after this frame, as touch has no hover.
     pub(super) lifted: bool,
@@ -155,7 +155,7 @@ impl View {
             last_frame: Instant::now(),
             ime: None,
             ime_area: None,
-            ime_field: None,
+            ime_target: None,
             touch: Touch::default(),
             lifted: false,
             minimized: false,
@@ -341,16 +341,16 @@ impl View {
         Some(output)
     }
 
-    /// Enables the IME for a focused input and places the candidate window.
+    /// Enables the IME for a focused target and places the candidate window.
     pub(super) fn sync_ime(&mut self, output: &FrameOutput, lifted: bool, trace: bool) {
         let Some(window) = self.window().map(Arc::clone) else {
             return;
         };
         let changed = self.ime != Some(output.ime);
-        // Focus moved between inputs: reset the IME so preedit does not carry over.
-        let field = self.ctx.focused_input;
-        let switched = output.ime && !changed && field != self.ime_field;
-        self.ime_field = field;
+        // Focus moved between targets: reset the IME so preedit does not carry over.
+        let target = self.ctx.ime.map(|target| target.id);
+        let switched = output.ime && !changed && target != self.ime_target;
+        self.ime_target = target;
         if switched && !self.ctx.input.preedit.is_empty() {
             self.ctx.input.preedit.clear();
             window.request_redraw();

@@ -30,6 +30,8 @@ pub struct Field<'u, 'a> {
     label: Range<u32>,
     description: Option<Range<u32>>,
     error: Option<Range<u32>>,
+    /// An error also frames the control in the danger color.
+    error_frame: bool,
     required: bool,
 }
 
@@ -55,6 +57,7 @@ impl<'a> Ui<'a> {
             label,
             description: None,
             error: None,
+            error_frame: true,
             required: false,
         }
     }
@@ -100,8 +103,10 @@ impl<'a> Field<'_, 'a> {
         self
     }
 
-    /// An error in the danger color below the control, whose value is reported as invalid. Pass
-    /// it only while there is one, as with [`when_some`](Field::when_some).
+    /// An error in the danger color below the control, whose value is reported as invalid. Text
+    /// inputs, selects, comboboxes and pickers in the field also take the danger color in their
+    /// border and focus ring, unless [`error_frame`](Field::error_frame) turns that off. Pass it
+    /// only while there is one, as with [`when_some`](Field::when_some).
     ///
     /// # Examples
     ///
@@ -116,6 +121,26 @@ impl<'a> Field<'_, 'a> {
     /// ```
     pub fn error(mut self, text: impl Display) -> Self {
         self.error = Some(self.ui.push_text(text));
+        self
+    }
+
+    /// Whether an [`error`](Field::error) also frames the control in the danger color; on by
+    /// default. Off, only the message below the control shows the error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut email = String::from("ada");
+    /// # cpui::doctest::show(move |ui| {
+    /// let problem = (!email.contains('@')).then_some("Enter an email address.");
+    /// let field = ui.field("Email").error_frame(false);
+    /// field.when_some(problem, |f, p| f.error(p)).children(|ui| {
+    ///     ui.text_input(&mut email);
+    /// });
+    /// # });
+    /// ```
+    pub fn error_frame(mut self, on: bool) -> Self {
+        self.error_frame = on;
         self
     }
 
@@ -193,6 +218,7 @@ impl<'a> Field<'_, 'a> {
             label,
             description,
             error,
+            error_frame,
             required,
         } = self;
         let t = ui.ctx.theme;
@@ -232,7 +258,9 @@ impl<'a> Field<'_, 'a> {
             ui.ctx.widgets.push((label_id, label_node));
             ui.open(Style::column().w_fill().gap(gap), Content::Box);
             let (focusables, accesses) = (ui.ctx.focusables.len(), ui.ctx.access.len());
+            let invalid = std::mem::replace(&mut ui.invalid, error.is_some() && error_frame);
             let result = f(ui);
+            ui.invalid = invalid;
             let control = ui.ctx.focusables.get(focusables).map(|&(id, _)| id);
             let muted = t.muted_foreground;
             if let Some(text) = description.clone() {

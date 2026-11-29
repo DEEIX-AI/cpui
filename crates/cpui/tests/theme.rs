@@ -301,3 +301,33 @@ fn a_theme_set_every_frame_still_arrives() {
     }
     assert_eq!(*ctx.theme(), Theme::dark());
 }
+
+#[test]
+fn a_set_font_size_is_the_same_on_every_platform() {
+    let sizes = |t: Theme| {
+        let fonts = (
+            t.font_size,
+            t.font_size_sm,
+            t.font_size_heading,
+            t.font_size_title,
+        );
+        let heights = (
+            t.control_height_sm,
+            t.control_height,
+            t.control_height_lg,
+            t.row_height,
+        );
+        (fonts, heights)
+    };
+    let heights = (24.0, 32.0, 40.0, 28.0);
+    let standard = sizes(Theme::light().with_font_size(14));
+    assert_eq!(standard, ((14.0, 12.0, 18.0, 24.0), heights));
+    let mac = sizes(Theme::dark().with_font_size(13));
+    assert_eq!(
+        mac,
+        ((13.0, 11.0, 17.0, 22.0), heights),
+        "smaller text keeps the controls"
+    );
+    let default = sizes(Theme::light());
+    assert!(default == standard || default == mac, "{default:?}");
+}

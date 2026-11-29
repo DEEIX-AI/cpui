@@ -132,6 +132,27 @@ impl FontSystem {
         self.0.borrow().metrics(font.kind, font.size)
     }
 
+    /// Returns a number that changes whenever the fonts change, through
+    /// [`Renderer::set_fonts`]. Font systems not shared never have the same one. A cache of
+    /// measurements is valid while it stays the same.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, FontSet, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(200.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// let before = renderer.font_system().revision();
+    /// renderer.set_fonts(&FontSet::default())?;
+    /// assert_ne!(renderer.font_system().revision(), before);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn revision(&self) -> u64 {
+        self.0.borrow().revision
+    }
+
     /// Returns the width of `text` in logical pixels, the same as [`Frame::measure`].
     ///
     /// # Examples

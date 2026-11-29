@@ -41,15 +41,19 @@ pub enum Tone {
 }
 
 impl Tone {
-    /// (tinted background, text color).
+    /// (tinted background, text color). The text is darkened or lightened as needed to stay
+    /// readable on the tint.
     pub(super) fn colors(self, t: &Theme) -> (Color, Color) {
-        match self {
-            Tone::Neutral => (t.muted, t.foreground),
-            Tone::Accent => (t.accent.alpha(0.14), t.accent),
-            Tone::Success => (t.success.alpha(0.14), t.success),
-            Tone::Warning => (t.warning.alpha(0.16), t.warning),
-            Tone::Danger => (t.danger.alpha(0.14), t.danger),
-        }
+        let (color, strength) = match self {
+            Tone::Neutral => return (t.muted, t.foreground),
+            Tone::Accent => (t.accent, 0.14),
+            Tone::Success => (t.success, 0.14),
+            Tone::Warning => (t.warning, 0.16),
+            Tone::Danger => (t.danger, 0.14),
+        };
+        let tint = t.background.mix(color.alpha(1.0), strength).alpha(1.0);
+        let text = crate::theme::readable(color, tint, t.foreground);
+        (color.alpha(strength), text)
     }
 
     pub(super) fn icon(self) -> IconName {
@@ -553,17 +557,22 @@ impl<'a> Empty<'_, 'a> {
         self.ui.container(outer).children(|ui| {
             let inner = Style::column().max_w(400).items_center();
             ui.container(inner).children(|ui| {
+                // The icon sits in a tile, as a picture of what is missing.
                 if let Some(icon) = icon {
-                    ui.icon_leaf(icon, 32.0, t.muted_foreground);
-                    ui.container(Style::default().h(t.spacing * 1.5));
+                    let tile = Style::row().w(40).h(40).center().rounded(t.radius_lg).bg(t.muted);
+                    ui.container(tile).children(|ui| {
+                        ui.icon_leaf(icon, 22.0, t.foreground);
+                    });
+                    ui.container(Style::default().h(t.spacing * 2.0));
                 }
-                ui.text_from(title).text_align(Align::Center);
+                let title = ui.text_from(title).text_size(t.font_size_heading).font_medium();
+                title.text_align(Align::Center);
                 if let Some(text) = description {
-                    ui.container(Style::default().h(t.spacing * 0.5));
+                    ui.container(Style::default().h(t.spacing * 0.75));
                     ui.text_from(text).text_sm().muted().text_align(Align::Center);
                 }
                 if actions {
-                    ui.container(Style::default().h(t.spacing * 2.0));
+                    ui.container(Style::default().h(t.spacing * 3.0));
                     ui.row().gap(t.spacing).children(f)
                 } else {
                     f(ui)
@@ -580,3 +589,6 @@ impl Drop for Empty<'_, '_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

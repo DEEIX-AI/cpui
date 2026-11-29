@@ -26,7 +26,10 @@ pub enum FontSpec {
     /// On Apple platforms `CoreText` resolves family, PostScript and localized names. On Linux
     /// fontconfig also resolves generic names and aliases. Elsewhere file name prefixes match,
     /// ignoring spaces, hyphens, underscores and case. Failing that, installed family names are
-    /// matched ignoring the same differences.
+    /// matched ignoring the same differences. Either way, faces of the family named come first,
+    /// then upright ones, then those whose typographic style is Regular (else Normal, Book, Roman
+    /// or Standard), then the weight nearest 400, whatever the file names. A name with a style,
+    /// such as `Arial Bold`, finds that style's file.
     Name(String),
     /// The path of a font file.
     Path(PathBuf),
@@ -241,14 +244,77 @@ pub(super) fn font_index() -> &'static [(String, PathBuf)] {
     })
 }
 
-/// Finds a font file whose name starts with `name`.
+/// Finds a font in a file whose name starts with `name`, remembering the answer: the index is
+/// read once, and ranking opens every matching file.
 #[cfg(not(target_vendor = "apple"))]
 fn resolve_file_name(name: &str) -> Option<FontFile> {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, PoisonError};
+
+    static FOUND: Mutex<Option<HashMap<String, Option<FontFile>>>> = Mutex::new(None);
+    let lock = || FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let key = normalize(name);
+    if let Some(found) = lock().as_ref().and_then(|found| found.get(&key)) {
+        return found.clone();
+    }
+    let found = by_file_name(font_index(), name);
+    lock().get_or_insert_with(HashMap::new).insert(key, found.clone());
+    found
+}
+
+/// Of the drawable faces in the `index` files whose names start with `name`, returns the one
+/// nearest the regular face (see [`regular_rank`](super::font_list::regular_rank)), preferring
+/// faces of a family named `name`. Files sort `Family-Bold` before `Family-Regular`, so the
+/// first match is not necessarily regular. Without a drawable face, returns the first match, for
+/// [`FontSpec::check`] to report.
+#[cfg(any(not(target_vendor = "apple"), test))]
+pub(super) fn by_file_name(index: &[(String, PathBuf)], name: &str) -> Option<FontFile> {
+    use super::font::{load, postscript_name, select};
+    use super::font_list::{family_name, regular_rank};
+
     let target = normalize(name);
-    font_index()
-        .iter()
-        .find(|(stem, _)| stem.starts_with(&target))
-        .map(|(_, path)| FontFile::first(path.clone()))
+    if target.is_empty() {
+        return None;
+    }
+    let mut matches = index.iter().filter(|(stem, _)| stem.starts_with(&target)).peekable();
+    let first = matches.peek().map(|(_, path)| FontFile::first(path.clone()));
+    let mut best = None;
+    for (_, path) in matches.filter(|(_, path)| is_font_file(path)) {
+        let Some(data) = load(path) else {
+            continue;
+        };
+        let count = swash::FontDataRef::new(&data).map_or(0, |d| d.len());
+        for (face, font) in
+            (0..count).filter_map(|i| swash::FontRef::from_index(&data, i).map(|font| (i, font)))
+        {
+            // A file of one face is named by its path alone, as the platform candidates are.
+            let file = match count {
+                1 => FontFile::first(path.clone()),
+                _ => FontFile {
+                    path: path.clone(),
+                    postscript: postscript_name(&font),
+                    index: Some(face as u32),
+                },
+            };
+            if select(&data, file.postscript.as_deref(), file.index).is_none() {
+                continue;
+            }
+            let other_family = family_name(&font).is_none_or(|family| normalize(&family) != target);
+            let rank = (other_family, regular_rank(&font));
+            if best.as_ref().is_none_or(|(least, _)| rank < *least) {
+                best = Some((rank, file));
+            }
+        }
+    }
+    best.map(|(_, file)| file).or(first)
+}
+
+/// Whether `path` names a TrueType or OpenType font or collection.
+#[cfg(any(not(target_vendor = "apple"), test))]
+pub(super) fn is_font_file(path: &std::path::Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        ["ttf", "otf", "ttc", "otc"].iter().any(|known| e.eq_ignore_ascii_case(known))
+    })
 }
 
 /// Returns `Fonts` under `%SystemRoot%`, which is not necessarily on drive C.

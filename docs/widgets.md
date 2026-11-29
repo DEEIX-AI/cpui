@@ -271,3 +271,46 @@ fn review(ui: &mut Ui<'_>, stars: &mut u32) {
     ui.add(Stars(stars)).aria_label("Rating");
 }
 ```
+
+## 6. Text and input methods
+
+A canvas can also take text, for an editor that lays out and draws its text itself:
+
+- `.ime()` makes it take text while focused: typed, pasted, and composed with an input method
+  such as Pinyin. It also takes the editing keys of a text input, such as Backspace, Enter and the
+  arrows, which `ui.key_pressed_on` reports.
+- `ui.ime_on(&response)` returns the text of this frame. Insert `ime.text()` at the caret.
+- While drawing, `p.ime()` returns the input method's composition, `ime.preedit()`. Draw it at the
+  caret, usually underlined; it is not part of the text until committed.
+- `p.ime_caret(rect)` tells the input method where the caret is, so its candidate window opens
+  next to it.
+
+Only the focused widget receives text and composition. When focus moves away, `ui.ime_on` returns
+`None` and the composition is discarded.
+
+```rust
+use cpui::{Font, Key, Rect, Response, Sizing, Ui};
+
+/// One line of text drawn by hand, which takes typing and input methods.
+fn note(ui: &mut Ui<'_>, text: &mut String) -> Response {
+    let font = Font::ui(14.0);
+    let editor = ui.canvas(Sizing::FILL, 24).ime().rounded(4).paint(|p| {
+        let color = p.theme().foreground;
+        let x = 4.0 + p.measure(font, text.as_str());
+        p.text(font, (4.0, 4.0), text.as_str(), color);
+        if let Some(ime) = p.ime() {
+            let width = p.measure(font, ime.preedit());
+            p.text(font, (x, 4.0), ime.preedit(), color);
+            p.line((x, 21.0), (x + width, 21.0), 1.0, color);
+            p.ime_caret(Rect::new(x + width, 4.0, 1.0, 16.0));
+        }
+    });
+    if let Some(ime) = ui.ime_on(&editor) {
+        text.push_str(ime.text());
+    }
+    if ui.key_pressed_on(&editor, Key::Backspace) {
+        text.pop();
+    }
+    editor
+}
+```

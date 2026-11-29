@@ -545,7 +545,7 @@ dependencies = [
 
 [[package]]
 name = "cpui"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -575,25 +575,25 @@ dependencies = [
 
 [[package]]
 name = "cpui-bench"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpui",
 ]
 
 [[package]]
 name = "cpui-icons"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "cpui-mobile-gallery"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpui",
 ]
 
 [[package]]
 name = "cpui-render"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fontconfig",
  "libc",
@@ -618,7 +618,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-site-live"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cpui",
  "js-sys",

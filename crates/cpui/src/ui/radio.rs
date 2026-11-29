@@ -142,6 +142,7 @@ impl<V: PartialEq> Widget for Radio<'_, V> {
         }
         let theme = ui.ctx.theme;
         let on = ui.ctx.animate(id, 0, if selected { 1.0 } else { 0.0 });
+        let hover = ui.ctx.fade(id, 1, response.hovered && !disabled, 1.0);
         let size = theme.font_size + 2.0;
         let style = Style::row().gap(8).dimmed(&theme, disabled);
         let node = ui.open(style, Content::Box);
@@ -159,7 +160,7 @@ impl<V: PartialEq> Widget for Radio<'_, V> {
             // The ring goes around the circle, not the label.
             Style::default().w(size).h(size).rounded(size / 2.0).focus_ring(&theme, ring),
             (0.0, 0.0),
-            Content::Radio { on },
+            Content::Radio { on, hover },
         );
         ui.text_leaf_range(self.text.clone(), theme.font_size, theme.foreground, false);
         ui.ctx.tree.close();

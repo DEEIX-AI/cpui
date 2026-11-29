@@ -45,18 +45,23 @@ pub(crate) enum Content {
         focused: bool,
         size: f32,
     },
-    /// `checked` is the fill progress, `mixed` the check-to-dash progress (0–1).
+    /// `checked` is the fill progress, `mixed` the check-to-dash progress and `hover` the
+    /// pointer's (0–1).
     Check {
         checked: f32,
         mixed: f32,
+        hover: f32,
     },
-    /// `on` is the selection progress (0–1).
+    /// `on` is the selection progress and `hover` the pointer's (0–1).
     Radio {
         on: f32,
+        hover: f32,
     },
-    /// `on` is the progress (0–1).
+    /// `on` is the progress, `hover` and `press` the pointer's (each 0–1).
     Switch {
         on: f32,
+        hover: f32,
+        press: f32,
     },
     /// Recorded by [`Ui::canvas`](crate::Ui::canvas) at `size`, taken from the previous frame.
     Drawing {

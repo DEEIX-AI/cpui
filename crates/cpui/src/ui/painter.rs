@@ -4,8 +4,9 @@ use std::fmt::{Display, Write as _};
 
 use cpui_render::{Color, Font, Rect, Renderer};
 
-use super::{IconName, Response};
+use super::{IconName, Ime, Response};
 use crate::element::Cmd;
+use crate::input::Input;
 use crate::theme::Theme;
 
 /// Options for [`Ui::custom`](crate::Ui::custom).
@@ -103,9 +104,12 @@ pub struct Painter<'p> {
     pub(super) size: (f32, f32),
     pub(super) response: Response,
     pub(super) opaque: bool,
+    /// The input, while the canvas takes text and has focus.
+    pub(super) ime: Option<&'p Input>,
+    pub(super) caret: Option<Rect>,
 }
 
-impl Painter<'_> {
+impl<'p> Painter<'p> {
     /// Returns the canvas size from last frame's layout, zero in the first frame.
     ///
     /// The canvas is redrawn when the size changes.
@@ -310,6 +314,46 @@ impl Painter<'_> {
     /// ```
     pub fn measure(&self, font: Font, text: &str) -> f32 {
         self.renderer.font_system().measure(font, text)
+    }
+
+    /// The text the canvas receives, while it [takes text](super::Canvas::ime) and has focus. Use
+    /// it to draw the input method's composition.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(Sizing::FILL, 20).ime().paint(|p| {
+    ///     if let Some(ime) = p.ime() {
+    ///         let color = p.theme().muted_foreground;
+    ///         p.text(Font::ui(14.0), (0.0, 0.0), ime.preedit(), color);
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn ime(&self) -> Option<Ime<'p>> {
+        self.ime.map(|input| Ime { input })
+    }
+
+    /// Tells the input method where the caret is, in canvas coordinates, for a canvas that
+    /// [takes text](super::Canvas::ime): its candidate window opens next to `rect` without
+    /// covering it. It draws nothing. Without it, candidates open at the canvas.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, Rect, Sizing};
+    /// # let note = String::from("Hello");
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(Sizing::FILL, 20).ime().paint(|p| {
+    ///     let x = p.measure(Font::ui(14.0), &note);
+    ///     p.ime_caret(Rect::new(x, 0.0, 1.0, 20.0));
+    /// });
+    /// # });
+    /// ```
+    pub fn ime_caret(&mut self, rect: Rect) {
+        self.caret = Some(rect);
     }
 
     /// Declares that the canvas is filled opaquely, so the background fill is skipped.

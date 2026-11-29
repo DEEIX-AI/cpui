@@ -60,19 +60,16 @@ impl Ui<'_> {
         let t = self.ctx.theme;
         let hovered = if button.response.hovered { 1.0 } else { 0.0 };
         let hover = self.ctx.animate(button.id, 0, hovered);
-        let border = match button.open {
-            true => t.accent,
-            false => t.border.mix(t.border_strong, hover),
-        };
+        // Open, the border takes the accent as with focus, without the ring.
+        let open = if button.open { 1.0 } else { 0.0 };
         let style = Style::row()
             .w(width)
             .gap(gap)
             .h(height)
             .px(px)
             .bg(t.surface)
-            .border(1, border)
+            .field_frame(&t, (hover, open, button.ring), self.invalid)
             .rounded(t.radius)
-            .focus_ring(&t, button.ring)
             .dimmed(&t, button.disabled);
         let node = self.open(style, Content::Box);
         self.interactive(button.id, node);

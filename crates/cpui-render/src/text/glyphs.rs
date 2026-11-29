@@ -62,6 +62,8 @@ const HINTING: bool = cfg!(not(target_vendor = "apple"));
 
 pub(crate) struct GlyphCache {
     pub(crate) fonts: Fonts,
+    /// Different for every font system and every change of its fonts.
+    pub(crate) revision: u64,
     /// Whether outlines are hinted. Only vertical positions move, so layout is unaffected. One
     /// value per cache, hence not in [`GlyphKey`].
     pub(crate) hinting: bool,
@@ -84,6 +86,12 @@ pub(crate) struct GlyphCache {
     /// (slot, run) to the run shaped with ligatures, in generations as `sequences`; `None` if the
     /// font substitutes nothing.
     ligated: [ligature::Cache; 2],
+}
+
+/// A number no font system has had, for [`GlyphCache::revision`].
+fn next_revision() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Maximum cached metrics; cleared when full.
@@ -128,6 +136,7 @@ impl GlyphCache {
     pub(crate) fn new(fonts: Fonts) -> Self {
         Self {
             fonts,
+            revision: next_revision(),
             hinting: HINTING,
             scaler: ScaleContext::new(),
             glyphs: Generations::per_frame(GLYPH_CACHE_BYTES),
@@ -144,6 +153,7 @@ impl GlyphCache {
     /// Replaces the fonts, dropping everything cached for the old ones.
     pub(crate) fn set_fonts(&mut self, fonts: Fonts) {
         self.fonts = fonts;
+        self.revision = next_revision();
         self.glyphs.clear();
         self.advances = FastMap::default();
         self.lines = LineCache::default();
@@ -316,9 +326,11 @@ impl GlyphCache {
         }
     }
 
-    /// Starts a frame, rotating the glyph cache if due (see [`Generations::per_frame`]).
+    /// Starts a frame, rotating the glyph and line caches if due (see
+    /// [`Generations::per_frame`]).
     pub(crate) fn new_frame(&mut self) {
         self.glyphs.new_frame();
+        self.lines.new_frame();
     }
 
     /// Returns the metrics of `kind` at `size` logical pixels; see

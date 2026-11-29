@@ -6,6 +6,7 @@ use std::ops::Range;
 use cpui_render::Font;
 
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use crate::context::ImeTarget;
 use crate::edit::Cursor;
 use crate::element::Content;
 use crate::input::CursorIcon;
@@ -398,11 +399,17 @@ impl Widget for TextInput<'_> {
         let ctx = &mut *ui.ctx;
         let kept = ctx.carets.get(&id).map(|&(cursor, scroll, _)| (cursor, scroll));
         let mut scroll = kept.map_or((0.0, 0.0), |(_, scroll)| scroll);
+        let (wrapped, lines) = match multiline {
+            true => ctx.wraps.remove(&id).map(|(w, l, _)| (w, l)).unwrap_or_default(),
+            false => (Default::default(), std::mem::take(&mut ctx.scratch_lines)),
+        };
         let mut editor = Editor {
+            id,
             value,
             // Placed below, once the text is this frame's.
             cursor: Cursor::at(0),
-            lines: std::mem::take(&mut ctx.scratch_lines),
+            lines,
+            wrapped,
             layout: Layout {
                 renderer: ui.renderer,
                 size,
@@ -412,7 +419,13 @@ impl Widget for TextInput<'_> {
                 },
                 password: password && !revealed,
             },
-            wrap: multiline.then_some(view.0.max(1.0)),
+            // Before the width is known, only paragraphs break: a pixel would put every
+            // character on a line of its own.
+            wrap: multiline.then_some(if last.w > 0.0 {
+                view.0.max(1.0)
+            } else {
+                f32::INFINITY
+            }),
             multiline,
             read_only,
             max_length,
@@ -459,11 +472,6 @@ impl Widget for TextInput<'_> {
         }
         if focused {
             editor.keys(ctx, &mut response);
-            // Only an editable input asks for the IME and soft keyboard; read-only text is still
-            // selected and copied through keys and touch.
-            if !read_only {
-                ctx.focused_input = Some(id);
-            }
         }
 
         let caret_point = editor.point(editor.cursor.caret);
@@ -497,7 +505,7 @@ impl Widget for TextInput<'_> {
         }
         let hover = ui.ctx.animate(id, 0, if response.hovered { 1.0 } else { 0.0 });
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
-        let border = theme.border.mix(theme.border_strong, hover).mix(theme.accent, ring);
+        let invalid = ui.invalid;
         let advance = editor.layout.advance;
         let height = line + advance * (rows.unwrap_or(1) - 1) as f32;
         let framed = |base: Style| {
@@ -506,8 +514,7 @@ impl Widget for TextInput<'_> {
                 .px(pad.0)
                 .rounded(theme.radius)
                 .bg(theme.surface)
-                .border(1, border)
-                .focus_ring(&theme, ring)
+                .field_frame(&theme, (hover, ring, ring), invalid)
                 .dimmed(&theme, disabled)
         };
         let style = if bare {
@@ -517,7 +524,7 @@ impl Widget for TextInput<'_> {
         } else {
             framed(Style::default()).py(pad.1)
         };
-        let (element, text, placeholder_shown) =
+        let (element, text, placeholder_shown, caret) =
             editor.element(ui, placeholder, focused, caret_point, scroll);
         let filled = !editor.value.is_empty();
         let muted = theme.muted_foreground;
@@ -532,6 +539,11 @@ impl Widget for TextInput<'_> {
             }
         }
         let node = ui.leaf(style, (0.0, height), element);
+        // Only an editable input asks for the IME and soft keyboard; read-only text is still
+        // selected and copied through keys and touch.
+        if focused && !read_only {
+            ui.ctx.ime = Some(ImeTarget { id, node, caret });
+        }
         // Sets the first baseline so the text aligns with labels in a row.
         let metrics = ui.renderer.font_system().metrics(Font::ui(size));
         ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));

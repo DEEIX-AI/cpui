@@ -30,9 +30,22 @@ use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
 use crate::window::Window;
+use crate::wrap::Wrapped;
+
+/// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
+pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
 
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
+
+/// The focused widget that takes input method text. The candidate window opens at `caret`, relative
+/// to the content box of `node`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ImeTarget {
+    pub(crate) id: Id,
+    pub(crate) node: u32,
+    pub(crate) caret: Rect,
+}
 
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScrollState {
@@ -80,7 +93,7 @@ pub struct FrameOutput {
     pub drawn: bool,
     /// Draw the next frame right away.
     pub repaint: bool,
-    /// An editable text input has focus: enable the input method and, on mobile, the keyboard.
+    /// A widget that takes text has focus: enable the input method and, on mobile, the keyboard.
     pub ime: bool,
     /// Input method candidate window area, in logical pixels.
     pub ime_area: Option<Rect>,
@@ -183,6 +196,9 @@ pub struct Context {
     pub(crate) popups: IdMap<Id, u64>,
     /// Containers whose available width was queried this frame.
     pub(crate) measured: Vec<(Id, u32)>,
+    /// Containers that build only the rows near their visible part: id, node, and the range of
+    /// their height built. A pass whose visible part leaves that range is rebuilt.
+    pub(crate) culled: Vec<(Id, u32, f32, f32)>,
     /// Their content width after the last layout, and the frame last queried.
     pub(crate) widths: IdMap<Id, (f32, u64)>,
     /// Context menus: position and frame last seen.
@@ -249,6 +265,8 @@ pub struct Context {
     inertia: Inertia,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
+    /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
+    pub(crate) wraps: IdMap<Id, KeptLines>,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
@@ -280,7 +298,7 @@ pub struct Context {
     pub(crate) access_click: Option<Id>,
     /// Input text set by assistive technology.
     pub(crate) access_value: Option<(Id, String)>,
-    pub(crate) focused_input: Option<Id>,
+    pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
     settle: bool,
@@ -371,6 +389,7 @@ impl Context {
             wake: None,
             popups: IdMap::default(),
             measured: Vec::new(),
+            culled: Vec::new(),
             widths: IdMap::default(),
             dialogs: IdMap::default(),
             dialog_focus: IdMap::default(),
@@ -414,6 +433,7 @@ impl Context {
             scroll: IdMap::default(),
             inertia: Inertia::default(),
             carets: IdMap::default(),
+            wraps: IdMap::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
@@ -432,7 +452,7 @@ impl Context {
             scale: 1.0,
             access_click: None,
             access_value: None,
-            focused_input: None,
+            ime: None,
             repaint: false,
             settle: false,
             relayout: false,
@@ -532,7 +552,7 @@ impl Context {
             std::mem::swap(&mut self.paints, &mut self.painted);
             self.painted_with = Some((self.theme, renderer.logical_size()));
         }
-        let ime = self.focused_input.is_some();
+        let ime = self.ime.is_some();
         let output = FrameOutput {
             drawn,
             repaint: self.repaint,
@@ -597,7 +617,7 @@ impl Context {
         self.clicked = None;
         self.secondary = None;
         self.focus_claimed = false;
-        self.focused_input = None;
+        self.ime = None;
         self.repaint = self.inertia.active();
         (self.settle, self.relayout) = (false, false);
     }
@@ -635,7 +655,7 @@ impl Context {
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.touch_begin();
         self.focus_claimed = false;
-        self.focused_input = None;
+        self.ime = None;
         self.repaint = false;
         self.relayout = false;
         self.fade_theme();
@@ -696,6 +716,7 @@ impl Context {
         self.editables.clear();
         self.menu_items.clear();
         self.measured.clear();
+        self.culled.clear();
         self.closers.clear();
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
@@ -761,6 +782,7 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);
         self.popups.retain(|_, seen| *seen == frame);
         self.menus.retain(|_, &mut (_, seen)| seen == frame);
@@ -795,6 +817,13 @@ impl Context {
             {
                 self.relayout = true;
             }
+        }
+        for &(id, node, top, bottom) in &self.culled {
+            let full = self.tree.nodes[node as usize].rect;
+            let visible = self.clips[node as usize].intersect(full);
+            self.rects.insert(id, (visible, full));
+            let (from, to) = (visible.y - full.y, visible.bottom() - full.y);
+            self.relayout |= visible.h > 0.0 && (from < top - 0.5 || to > bottom + 0.5);
         }
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
@@ -856,18 +885,14 @@ impl Context {
             self.reveal_focused();
         }
 
-        let id = self.focused_input?;
-        let &(_, node) = self.widgets.iter().find(|(w, _)| *w == id)?;
-        let Content::Input {
-            caret_at, advance, ..
-        } = &self.elements[node as usize]
-        else {
-            return None;
-        };
+        let ImeTarget { node, caret, .. } = self.ime?;
         let node = &self.tree.nodes[node as usize];
-        let (rect, px, py) = (node.rect, node.style.padding.left, node.style.padding.top);
-        let (x, y) = (rect.x + px + caret_at.0, rect.y + py + caret_at.1);
-        Some(Rect::new(x, y, 1.0, *advance))
+        let (rect, padding) = (node.rect, node.style.padding);
+        let (x, y) = (
+            rect.x + padding.left + caret.x,
+            rect.y + padding.top + caret.y,
+        );
+        Some(Rect::new(x, y, caret.w, caret.h))
     }
 
     /// Eases a transition (0–1) toward `target`; a new widget starts there.
@@ -936,6 +961,11 @@ impl Context {
     /// Full rect after the previous layout.
     pub(crate) fn full_rect_of(&self, id: Id) -> Option<Rect> {
         self.rects.get(&id).map(|&(_, full)| full)
+    }
+
+    /// The previous pass's visible and full rects of `id`.
+    pub(crate) fn rects_of(&self, id: Id) -> Option<(Rect, Rect)> {
+        self.rects.get(&id).copied()
     }
 
     /// Records a key and warns once about duplicates in debug builds.

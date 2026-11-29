@@ -25,7 +25,7 @@ CPUI is a native UI framework for Rust desktop applications. It renders entirely
   <img src="docs/images/gallery-dark.png" width="49%" alt="The widget gallery in the dark theme">
 </p>
 
-> **CPUI 0.1.0 is the first release.** Support for each platform is listed under [Platforms](#platforms).
+> **CPUI 0.1 is the first release series.** Support for each platform is listed under [Platforms](#platforms).
 
 ## Features
 
@@ -40,7 +40,7 @@ CPUI is a native UI framework for Rust desktop applications. It renders entirely
 
 ```toml
 [dependencies]
-cpui = "0.1.0"
+cpui = "0.1.1"
 ```
 
 ```rust

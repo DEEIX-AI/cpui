@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use super::collapsible::REVEAL;
 use super::menu::check_mark;
-use super::select::{CHEVRON, chevron};
+use super::select::{CHEVRON, chevron, widest};
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::input::{Key, KeySet};
@@ -334,10 +334,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             if multiple {
                 return Sizing::Fixed(MULTI_WIDTH);
             }
-            let widest = options.iter().fold(0.0f32, |w, (_, label)| {
-                let range = ui.push_text(label);
-                w.max(ui.measure(range, font))
-            });
+            let widest = widest(ui, id, options.iter().map(|(_, l)| l), font);
             let widest = widest.max(ui.measure(placeholder.clone(), font));
             // The caret, the gap, the arrow and a 1 px border on each side.
             Sizing::Fixed(widest + 2.0 * px + gap + CHEVRON.0 + 4.0)
@@ -347,7 +344,6 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         let hovered = response.hovered || ui.respond(input).hovered;
         let hover = ui.ctx.animate(id, 0, if hovered { 1.0 } else { 0.0 });
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
-        let border = t.border.mix(t.border_strong, hover).mix(t.accent, ring);
         // As the chosen options wrap onto another line the field grows smoothly, not at once.
         let natural = ui.ctx.full_rect_of(chosen_box).map(|r| r.h.max(height));
         let eased = natural.map(|h| (h, ui.ctx.animate_length(id, 2, h, REVEAL)));
@@ -364,9 +360,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             .pl(if chips { CHIP_GAP } else { px })
             .pr(px)
             .bg(t.surface)
-            .border(1, border)
+            .field_frame(&t, (hover, ring, ring), ui.invalid)
             .rounded(t.radius)
-            .focus_ring(&t, ring)
             .dimmed(&t, disabled);
         let node = ui.open(style, Content::Box);
         if !disabled {
@@ -534,28 +529,35 @@ fn panel(
     let locale = ui.ctx.locale;
     let mut chosen = None;
     let style = ui.panel_style(0.0).gap(0).w(anchor.w).rounded(t.radius);
+    // An option is a row tall, or its text's line if taller.
+    let height = t.row_height.max(ui.line_height(t.font_size));
     let (_, overlay, node) = ui.float_layer(Place::Below(anchor), style, true, |ui| {
         let list = ui.peek_id(Kind::Scroll);
         if state.reveal
             && let Some(scroll) = ui.ctx.scroll.get_mut(&list)
             && scroll.viewport > 0.0
         {
-            let top = state.active as f32 * t.row_height;
-            let lowest = top + t.row_height + 2.0 * PAD - scroll.viewport;
+            let top = state.active as f32 * height;
+            let lowest = top + height + 2.0 * PAD - scroll.viewport;
             scroll.offset = scroll.offset.min(top).max(lowest).max(0.0);
             state.reveal = false;
         }
-        let list = Style::column().w_fill().max_h(LIST_MAX).p(PAD).gap(0);
-        ui.scroll_area(list, |ui| {
+        let area = Style::column().w_fill().max_h(LIST_MAX).p(PAD).gap(0);
+        ui.scroll_area(area, |ui| {
             if matches.is_empty() {
                 ui.open(Style::row().w_fill().py(12).center(), Content::Box);
                 ui.text(locale.no_results).text_sm().muted();
                 ui.ctx.tree.close();
             }
+            let mut rows = ui.begin_culled(list.with("rows"), height);
             for (n, (i, text)) in matches.iter().enumerate() {
+                if !ui.culled_row(&mut rows, n == state.active) {
+                    continue;
+                }
                 let row = ui.key(*i, |ui| {
                     option(ui, text.clone(), is_chosen(*i), n == state.active)
                 });
+                ui.set_position(n);
                 if row.clicked {
                     chosen = Some(*i);
                 }
@@ -563,9 +565,11 @@ fn panel(
                     state.active = n;
                 }
             }
+            ui.end_culled(rows);
         });
     });
     ui.describe(overlay, node, accesskit::Role::ListBox);
+    ui.set_size(matches.len());
     chosen
 }
 
