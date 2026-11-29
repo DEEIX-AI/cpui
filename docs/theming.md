@@ -61,7 +61,7 @@ Other values:
 
 | Field | Used for |
 |---|---|
-| `font_size`, `font_size_sm`, `font_size_heading`, `font_size_title` | Font sizes of body text, notes, headings and titles |
+| `font_size`, `font_size_sm`, `font_size_heading`, `font_size_title` | Font sizes of body text, notes, headings and titles: 13, 11, 17 and 22 on macOS, as in its own interface, and 14, 12, 18 and 24 elsewhere |
 | `radius_sm`, `radius`, `radius_lg` | Corner radii: rows, checkboxes and tags; buttons, inputs, menus and dropdowns; cards, dialogs and toasts |
 | `control_height_sm`, `control_height`, `control_height_lg` | Heights of small, regular and large buttons, inputs and selects (24, 32 and 40 by default). Tab bars use `control_height` |
 | `row_height` | Height of a row in a menu, dropdown, list, table, tree, sidebar or accordion (28 by default). Rows grow with larger text |
@@ -157,12 +157,16 @@ Each common adjustment has a dedicated method:
 - `with_accent(color)` changes the accent color. The hover, pressed, focus ring and selection
   colors are derived from it. Text on the accent is black or white, depending on the accent's
   brightness.
-- `with_font_size(size)` changes the body font size. The note, heading and title sizes and the
-  control heights scale by the same ratio.
+- `with_font_size(size)` sets the body font size, the same on every platform. The note, heading
+  and title sizes scale by the same ratio, to whole pixels. Control and row heights are made for
+  text up to 14 px: they grow with larger text and stay with smaller.
 - `with_radius(radius)` sets the control radius and derives the small and large radii from it. 0
   gives square corners.
 - `compact()` reduces control and row heights by about an eighth and spacing by a quarter. Font
   sizes are unchanged. It is intended for tools that display dense content.
+
+Text is a size smaller on macOS, so a layout that only just fits there can wrap or truncate on
+Windows and Linux. Try it at 14 px, or set `with_font_size` to use one size everywhere.
 
 ```rust,no_run
 use cpui::{App, Color, Options, Theme, Ui};

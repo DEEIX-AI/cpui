@@ -18,6 +18,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A field with an error frames its control in the danger color, border and focus ring, as well as showing the message: text inputs, selects, comboboxes and pickers. `Field::error_frame(false)` keeps only the message.
 - Switches, checkboxes and radios respond to the pointer: their edge or track deepens on hover, and a held switch stretches its knob.
 - An empty state sets its icon in a tile and its title in a larger, medium weight, with more room before its actions.
+- The default font sizes follow the platform: 13, 11, 17 and 22 on macOS, as in its own interface, and 14, 12, 18 and 24 elsewhere as before. Control and row heights are unchanged. `with_font_size` sets one size on every platform.
+- `Theme::with_font_size` rounds the note, heading and title sizes to whole pixels, and keeps control and row heights for text smaller than 14 px instead of shrinking them.
 
 ### Fixed
 

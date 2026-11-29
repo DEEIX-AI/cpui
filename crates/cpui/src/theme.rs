@@ -79,7 +79,8 @@ pub struct Theme {
     /// Selected text background.
     pub selection: Color,
 
-    /// Body text, in logical pixels.
+    /// Body text, in logical pixels: 13 on macOS, as in its own interface, and 14 elsewhere.
+    /// [`Theme::with_font_size`] sets the same size on every platform.
     pub font_size: f32,
     /// Notes.
     pub font_size_sm: f32,
@@ -111,7 +112,8 @@ pub struct Theme {
 }
 
 impl Theme {
-    /// Returns the light theme.
+    /// Returns the light theme. Its font sizes follow the platform; see
+    /// [`font_size`](Theme::font_size).
     ///
     /// # Examples
     ///
@@ -154,7 +156,7 @@ impl Theme {
         }
     }
 
-    /// Returns the dark theme.
+    /// Returns the dark theme. Its font sizes follow the platform, as in [`Theme::light`].
     ///
     /// # Examples
     ///
@@ -200,6 +202,7 @@ impl Theme {
     /// Sizes shared by both themes.
     fn sizes() -> Theme {
         let none = Color::hex(0);
+        let [font_size, font_size_sm, font_size_heading, font_size_title] = TYPE_SCALE;
         Theme {
             background: none,
             foreground: none,
@@ -228,10 +231,10 @@ impl Theme {
             tooltip: none,
             tooltip_foreground: none,
             selection: none,
-            font_size: 14.0,
-            font_size_sm: 12.0,
-            font_size_heading: 18.0,
-            font_size_title: 24.0,
+            font_size,
+            font_size_sm,
+            font_size_heading,
+            font_size_title,
             radius_sm: 4.0,
             radius: 6.0,
             radius_lg: 10.0,
@@ -404,7 +407,9 @@ impl Theme {
         }
     }
 
-    /// Sets the body font size and scales other font sizes, control and row heights in proportion.
+    /// Sets the body font size and scales the other font sizes in proportion, to whole pixels.
+    /// Control and row heights are made for text up to 14 px: they grow with larger text and stay
+    /// with smaller, so `with_font_size(13)` gives the same controls on every platform.
     ///
     /// # Examples
     ///
@@ -415,20 +420,27 @@ impl Theme {
     /// assert_eq!(large.font_size, 16.0);
     /// assert!(large.font_size_heading > Theme::light().font_size_heading);
     /// assert!(large.control_height > Theme::light().control_height);
+    ///
+    /// // The macOS scale, on any platform.
+    /// let small = Theme::light().with_font_size(13);
+    /// let sizes = (small.font_size_sm, small.font_size_heading, small.font_size_title);
+    /// assert_eq!(sizes, (11.0, 17.0, 22.0));
+    /// assert_eq!(small.control_height, 32.0);
     /// ```
     #[must_use]
     pub fn with_font_size(self, size: impl Length) -> Theme {
         let size = size.px();
         let ratio = size / self.font_size;
+        let grow = size.max(HEIGHTS_FOR) / self.font_size.max(HEIGHTS_FOR);
         Theme {
             font_size: size,
-            font_size_sm: self.font_size_sm * ratio,
-            font_size_heading: self.font_size_heading * ratio,
-            font_size_title: self.font_size_title * ratio,
-            control_height_sm: even(self.control_height_sm * ratio),
-            control_height: even(self.control_height * ratio),
-            control_height_lg: even(self.control_height_lg * ratio),
-            row_height: even(self.row_height * ratio),
+            font_size_sm: (self.font_size_sm * ratio).round(),
+            font_size_heading: (self.font_size_heading * ratio).round(),
+            font_size_title: (self.font_size_title * ratio).round(),
+            control_height_sm: even(self.control_height_sm * grow),
+            control_height: even(self.control_height * grow),
+            control_height_lg: even(self.control_height_lg * grow),
+            row_height: even(self.row_height * grow),
             ..self
         }
     }
@@ -481,6 +493,17 @@ impl Theme {
         }
     }
 }
+
+/// Body, note, heading and title sizes: the platform's own on macOS, a size larger elsewhere,
+/// where Windows and GNOME set body text at about 14 px.
+const TYPE_SCALE: [f32; 4] = if cfg!(target_os = "macos") {
+    [13.0, 11.0, 17.0, 22.0]
+} else {
+    [14.0, 12.0, 18.0, 24.0]
+};
+
+/// Body text size the control and row heights are made for.
+const HEIGHTS_FOR: f32 = 14.0;
 
 /// Even control heights keep centered text off half pixels.
 fn even(v: f32) -> f32 {

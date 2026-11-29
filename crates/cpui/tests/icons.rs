@@ -68,7 +68,9 @@ impl Driver {
 #[test]
 fn an_icon_draws_inside_its_square_in_its_color() {
     let d = Driver::new();
-    assert_eq!((d.app.icon.w, d.app.icon.h), (16.0, 16.0));
+    // Two pixels larger than the text by default.
+    let side = Theme::light().font_size + 2.0;
+    assert_eq!((d.app.icon.w, d.app.icon.h), (side, side));
     assert!(d.count(d.app.icon, 0xff0000) > 20, "the icon was not drawn");
     let beside = Rect::new(d.app.icon.right() + 1.0, 0.0, 30.0, 40.0);
     assert_eq!(d.count(beside, 0xff0000), 0);

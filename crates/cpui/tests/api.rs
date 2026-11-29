@@ -205,7 +205,7 @@ fn long_labels_wrap_to_their_container() {
         y[k] = app.after.y;
     }
     // Wraps to at least three lines.
-    let line = 14.0 * 1.5;
+    let line = Theme::light().font_size * 1.5;
     assert!(
         y[1] >= y[0] + 2.0 * line,
         "before wrapping {}, after wrapping {}",

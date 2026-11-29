@@ -213,8 +213,9 @@ fn a_long_tree_builds_only_the_rows_near_view() {
     assert!(d.in_view("Folder 0") && d.in_view("File 0.0"));
     assert!(built.len() < 60, "built {} rows", built.len());
 
-    // One frame scrolls to the end, and the rows there are built in it.
-    d.ctx.input.pointer = Some((100.0, 100.0));
+    // One frame scrolls to the end, and the rows there are built in it. The scroll area is as
+    // wide as the labels, so the pointer stays near its left edge.
+    d.ctx.input.pointer = Some((40.0, 100.0));
     d.ctx.input.scroll = 1.0e9;
     d.frame();
     assert!(d.in_view("Folder 99"), "{:?}", d.built());
