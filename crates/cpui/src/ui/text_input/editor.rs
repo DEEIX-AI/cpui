@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use cpui_render::{Font, Renderer};
+use cpui_render::{Font, Rect, Renderer};
 
 use crate::context::Context;
 use crate::context::touch::{EditCommand, move_end};
@@ -370,8 +370,9 @@ impl Editor<'_, '_> {
     }
 
     /// Returns what the input draws: its text or `placeholder`, the composition of an input
-    /// method, the lines, the caret and the selection. Also returns the text shown and whether
-    /// it is the placeholder. The lines go back to the context for the next input.
+    /// method, the lines, the caret and the selection. Also returns the text shown, whether it is
+    /// the placeholder, and the caret in the text area. The lines go back to the context for the
+    /// next input.
     pub(super) fn element(
         &mut self,
         ui: &mut Ui<'_>,
@@ -379,7 +380,7 @@ impl Editor<'_, '_> {
         focused: bool,
         caret_point: (f32, f32),
         scroll: (f32, f32),
-    ) -> (Content, Range<u32>, bool) {
+    ) -> (Content, Range<u32>, bool, Rect) {
         let (value, password) = (self.value.as_str(), self.layout.password);
         let lines = std::mem::take(&mut self.lines);
         // Preedit left over from an editable input must not show in a read-only one.
@@ -447,6 +448,7 @@ impl Editor<'_, '_> {
         } else {
             (caret_point.0 - scroll.0, caret_point.1 - scroll.1)
         };
+        let caret_rect = Rect::new(caret_at.0, caret_at.1, 1.0, self.layout.advance);
         let element = Content::Input {
             text: text.clone(),
             preedit,
@@ -461,6 +463,6 @@ impl Editor<'_, '_> {
             focused,
             size: self.layout.size,
         };
-        (element, text, placeholder_shown)
+        (element, text, placeholder_shown, caret_rect)
     }
 }

@@ -268,7 +268,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         // The surface is going away: drop windows and renderers, keep interface state.
         for view in &mut self.views {
             view.surface = None;
-            (view.shown, view.ime, view.ime_area, view.ime_field) = (false, None, None, None);
+            (view.shown, view.ime, view.ime_area, view.ime_target) = (false, None, None, None);
             view.cursor = CursorIcon::Default;
         }
     }

@@ -38,6 +38,15 @@ pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
 
+/// The focused widget that takes input method text. The candidate window opens at `caret`, relative
+/// to the content box of `node`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct ImeTarget {
+    pub(crate) id: Id,
+    pub(crate) node: u32,
+    pub(crate) caret: Rect,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScrollState {
     /// Scrolled distance along the scroll axis, in logical pixels.
@@ -84,7 +93,7 @@ pub struct FrameOutput {
     pub drawn: bool,
     /// Draw the next frame right away.
     pub repaint: bool,
-    /// An editable text input has focus: enable the input method and, on mobile, the keyboard.
+    /// A widget that takes text has focus: enable the input method and, on mobile, the keyboard.
     pub ime: bool,
     /// Input method candidate window area, in logical pixels.
     pub ime_area: Option<Rect>,
@@ -289,7 +298,7 @@ pub struct Context {
     pub(crate) access_click: Option<Id>,
     /// Input text set by assistive technology.
     pub(crate) access_value: Option<(Id, String)>,
-    pub(crate) focused_input: Option<Id>,
+    pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
     settle: bool,
@@ -443,7 +452,7 @@ impl Context {
             scale: 1.0,
             access_click: None,
             access_value: None,
-            focused_input: None,
+            ime: None,
             repaint: false,
             settle: false,
             relayout: false,
@@ -543,7 +552,7 @@ impl Context {
             std::mem::swap(&mut self.paints, &mut self.painted);
             self.painted_with = Some((self.theme, renderer.logical_size()));
         }
-        let ime = self.focused_input.is_some();
+        let ime = self.ime.is_some();
         let output = FrameOutput {
             drawn,
             repaint: self.repaint,
@@ -608,7 +617,7 @@ impl Context {
         self.clicked = None;
         self.secondary = None;
         self.focus_claimed = false;
-        self.focused_input = None;
+        self.ime = None;
         self.repaint = self.inertia.active();
         (self.settle, self.relayout) = (false, false);
     }
@@ -646,7 +655,7 @@ impl Context {
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.touch_begin();
         self.focus_claimed = false;
-        self.focused_input = None;
+        self.ime = None;
         self.repaint = false;
         self.relayout = false;
         self.fade_theme();
@@ -876,18 +885,14 @@ impl Context {
             self.reveal_focused();
         }
 
-        let id = self.focused_input?;
-        let &(_, node) = self.widgets.iter().find(|(w, _)| *w == id)?;
-        let Content::Input {
-            caret_at, advance, ..
-        } = &self.elements[node as usize]
-        else {
-            return None;
-        };
+        let ImeTarget { node, caret, .. } = self.ime?;
         let node = &self.tree.nodes[node as usize];
-        let (rect, px, py) = (node.rect, node.style.padding.left, node.style.padding.top);
-        let (x, y) = (rect.x + px + caret_at.0, rect.y + py + caret_at.1);
-        Some(Rect::new(x, y, 1.0, *advance))
+        let (rect, padding) = (node.rect, node.style.padding);
+        let (x, y) = (
+            rect.x + padding.left + caret.x,
+            rect.y + padding.top + caret.y,
+        );
+        Some(Rect::new(x, y, caret.w, caret.h))
     }
 
     /// Eases a transition (0–1) toward `target`; a new widget starts there.
