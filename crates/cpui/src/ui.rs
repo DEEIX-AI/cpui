@@ -213,6 +213,8 @@ pub struct Ui<'a> {
     single_line: bool,
     /// In a disabled scope.
     disabled: bool,
+    /// In a field with an error: controls show it in their frame.
+    invalid: bool,
     text_color: Option<Color>,
     text_size: Option<f32>,
     /// Form label column: last frame's width and this frame's widest so far.
@@ -240,6 +242,7 @@ impl<'a> Ui<'a> {
             counts: [0; KINDS],
             single_line: false,
             disabled: false,
+            invalid: false,
             text_color: None,
             text_size: None,
             form: None,

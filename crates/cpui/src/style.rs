@@ -1421,6 +1421,26 @@ impl Style {
         self.ring(FOCUS_RING, theme.ring.alpha(theme.ring.a * t))
     }
 
+    /// The border and focus ring of a control that takes a value: the border strengthens under
+    /// the pointer (`hover`) and turns to the accent with focus (`focus`), the ring shows at
+    /// strength `ring`, and both are in the danger color when the value is `invalid`.
+    pub(crate) fn field_frame(
+        self,
+        theme: &Theme,
+        (hover, focus, ring): (f32, f32, f32),
+        invalid: bool,
+    ) -> Style {
+        if !invalid {
+            let border = theme.border.mix(theme.border_strong, hover).mix(theme.accent, focus);
+            return self.border(1, border).focus_ring(theme, ring);
+        }
+        let style = self.border(1, theme.danger);
+        match ring > 0.0 {
+            true => style.ring(FOCUS_RING, theme.danger.alpha(theme.ring.a * ring)),
+            false => style,
+        }
+    }
+
     /// A row as in a menu, list, tree, sidebar or accordion: the theme's row height, which grows
     /// with larger text, a small radius, and the muted fill at strength `lit` from 0 to 1, as
     /// under the pointer.

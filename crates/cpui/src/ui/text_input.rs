@@ -505,7 +505,7 @@ impl Widget for TextInput<'_> {
         }
         let hover = ui.ctx.animate(id, 0, if response.hovered { 1.0 } else { 0.0 });
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
-        let border = theme.border.mix(theme.border_strong, hover).mix(theme.accent, ring);
+        let invalid = ui.invalid;
         let advance = editor.layout.advance;
         let height = line + advance * (rows.unwrap_or(1) - 1) as f32;
         let framed = |base: Style| {
@@ -514,8 +514,7 @@ impl Widget for TextInput<'_> {
                 .px(pad.0)
                 .rounded(theme.radius)
                 .bg(theme.surface)
-                .border(1, border)
-                .focus_ring(&theme, ring)
+                .field_frame(&theme, (hover, ring, ring), invalid)
                 .dimmed(&theme, disabled)
         };
         let style = if bare {

@@ -344,7 +344,6 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         let hovered = response.hovered || ui.respond(input).hovered;
         let hover = ui.ctx.animate(id, 0, if hovered { 1.0 } else { 0.0 });
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
-        let border = t.border.mix(t.border_strong, hover).mix(t.accent, ring);
         // As the chosen options wrap onto another line the field grows smoothly, not at once.
         let natural = ui.ctx.full_rect_of(chosen_box).map(|r| r.h.max(height));
         let eased = natural.map(|h| (h, ui.ctx.animate_length(id, 2, h, REVEAL)));
@@ -361,9 +360,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             .pl(if chips { CHIP_GAP } else { px })
             .pr(px)
             .bg(t.surface)
-            .border(1, border)
+            .field_frame(&t, (hover, ring, ring), ui.invalid)
             .rounded(t.radius)
-            .focus_ring(&t, ring)
             .dimmed(&t, disabled);
         let node = ui.open(style, Content::Box);
         if !disabled {
