@@ -2,6 +2,12 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Fixed
+
+- On Windows, application windows now open. They were created hidden and waited for a paint request before their first frame, which Windows never sends to a hidden window, so no window was ever shown.
+
 ## [0.1.1] - 2026-11-29
 
 Faster long trees, selects and text inputs, input method text for editors that draw their own text, platform font sizes, and fixes.
