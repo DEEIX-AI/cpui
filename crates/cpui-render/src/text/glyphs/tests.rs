@@ -144,3 +144,138 @@ fn advances_of_unshaped_text_add_up_to_the_measured_width() {
         assert!((sum - width).abs() < 1e-3, "{text}: {sum} {width}");
     }
 }
+
+fn contextual_fonts() -> FontSet {
+    use std::sync::OnceLock;
+
+    use crate::FontSpec;
+    use crate::text::test_font::font_with_glyphs;
+
+    static LATIN: OnceLock<Vec<u8>> = OnceLock::new();
+    static CJK: OnceLock<Vec<u8>> = OnceLock::new();
+    let latin = LATIN.get_or_init(|| {
+        let glyphs: Vec<_> = "abcx01 —“”±≤★×".chars().map(|c| (c, 500, [0, 0, 500, 700])).collect();
+        font_with_glyphs("TestContextLatin", &glyphs)
+    });
+    let cjk = CJK.get_or_init(|| {
+        let glyphs: Vec<_> = "处不好仅01 —±≤★×。Ａ・ー￩"
+            .chars()
+            .map(|c| {
+                let ink = if c == '。' {
+                    [100, 0, 400, 300]
+                } else {
+                    [0, 0, 1000, 700]
+                };
+                (c, 1000, ink)
+            })
+            .chain([
+                ('“', 1000, [600, 400, 900, 700]),
+                ('”', 1000, [100, 400, 400, 700]),
+            ])
+            .collect();
+        font_with_glyphs("TestContextCJK", &glyphs)
+    });
+    FontSet {
+        ui: vec![FontSpec::Bytes(latin), FontSpec::Bytes(cjk)],
+        mono: vec![FontSpec::Bytes(latin)],
+        ..FontSet::default()
+    }
+}
+
+fn check_run(text: &str, expected: &[f32]) {
+    use crate::{Color, Font, Renderer};
+
+    let font = Font::ui(20.0);
+    let chars: Vec<_> = text.chars().collect();
+    for scale in [1.0, 2.0] {
+        let mut renderer =
+            Renderer::offscreen_with(250.0, 40.0, scale, Color::hex(0), &contextual_fonts())
+                .unwrap();
+        renderer.draw(|frame| {
+            let all = frame.bounds();
+            let width = frame.measure(font, text);
+            let advances = frame.advances(font, &chars);
+            let pen = frame.text(font, (10.0, 30.0), text, Color::hex(0xffffff), all);
+            let sum: f32 = advances.iter().sum();
+            assert!(
+                (width - sum).abs() < 0.01,
+                "{text:?} at {scale}: {width} vs {sum}"
+            );
+            assert!(
+                (width + 10.0 - pen).abs() < 0.01,
+                "{text:?} at {scale}: pen {pen}"
+            );
+            assert_eq!(advances.len(), expected.len(), "{text:?} at {scale}");
+            assert!(
+                advances.iter().zip(expected).all(|(actual, want)| (actual - want).abs() < 0.01),
+                "{text:?} at {scale}: {advances:?}, expected {expected:?}"
+            );
+            assert!((frame.advance(font, '—') - 10.0).abs() < 0.01);
+        });
+    }
+}
+
+#[test]
+fn contextual_dashes_follow_cjk_in_either_text_path() {
+    check_run("处——不", &[20.0; 4]);
+    check_run("a处——不", &[10.0, 20.0, 20.0, 20.0, 20.0]);
+}
+
+#[test]
+fn contextual_quotes_use_the_nearest_cjk_neighbour() {
+    check_run("x“好”", &[10.0, 20.0, 20.0, 20.0]);
+    check_run("“好”", &[20.0; 3]);
+    check_run("a “b” c", &[10.0; 7]);
+}
+
+#[test]
+fn contextual_punctuation_can_use_the_following_font() {
+    check_run("——不仅", &[20.0; 4]);
+    check_run("——不仅a", &[20.0, 20.0, 20.0, 20.0, 10.0]);
+    for text in ["Ａ——", "・——", "ー——"] {
+        check_run(text, &[20.0; 3]);
+    }
+    check_run("￩——a", &[20.0, 10.0, 10.0, 10.0]);
+    check_run("好1—— 好", &[20.0, 10.0, 10.0, 10.0, 10.0, 20.0]);
+}
+
+#[test]
+fn contextual_runs_keep_the_stack_order_for_other_neutral_characters() {
+    check_run("好1 ±≤★×", &[20.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0]);
+    check_run(
+        "a好1 ±≤★×",
+        &[10.0, 20.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0],
+    );
+    check_run("a好 不", &[10.0, 20.0, 10.0, 20.0]);
+    check_run("aＡ1", &[10.0, 20.0, 10.0]);
+}
+
+#[test]
+fn contextual_quotes_squeeze_using_the_drawn_glyph() {
+    check_run("好。”a", &[20.0, 10.0, 20.0, 10.0]);
+    check_run("好。”", &[20.0, 10.0, 20.0]);
+}
+
+#[test]
+fn contextual_carets_use_the_full_run() {
+    use crate::{Color, Direction, Font, Renderer};
+
+    let renderer =
+        Renderer::offscreen_with(250.0, 40.0, 1.0, Color::hex(0), &contextual_fonts()).unwrap();
+    let fonts = renderer.font_system();
+    let font = Font::ui(20.0);
+    for (text, expected) in [("——好", [0.0, 20.0, 40.0]), ("好。”", [0.0, 20.0, 30.0])] {
+        for ((at, _), x) in text.char_indices().zip(expected) {
+            let actual = fonts.caret_x(font, text, Direction::Ltr, at);
+            assert!(
+                (actual - x).abs() < 0.01,
+                "{text:?} at {at}: {actual} vs {x}"
+            );
+            assert_eq!(
+                fonts.index_at(font, text, Direction::Ltr, x),
+                at,
+                "{text:?}"
+            );
+        }
+    }
+}

@@ -18,6 +18,8 @@ use crate::cache::FastMap;
 use crate::text::FontStyle;
 use crate::text::glyphs::GlyphCache;
 use crate::text::glyphs::widening;
+use crate::text::punctuation::{PunctuationContext, contextual, is_cjk};
+use crate::text::squeeze::{self, Mark};
 
 /// The direction of a paragraph: the order in which its text runs.
 ///
@@ -453,8 +455,10 @@ impl GlyphCache {
 
     /// Splits `run` by font and script, in logical order.
     ///
-    /// Marks and format characters follow the preceding one; script-neutral characters stay in
-    /// the current piece if its font has them.
+    /// Marks and format characters follow the preceding one. Ambiguous-width punctuation takes
+    /// the font of a neighbouring CJK character, as unshaped text does. Other script-neutral
+    /// characters stay in the current piece if its font has them, except after CJK text, where
+    /// they take the first font that has them.
     fn pieces(
         &mut self,
         (kind, italic): (FontKind, bool),
@@ -462,12 +466,15 @@ impl GlyphCache {
         run: Range<usize>,
     ) -> Vec<Piece> {
         let mut pieces: Vec<Piece> = Vec::new();
+        let mut context = PunctuationContext::new(text);
+        let mut cjk_piece = false;
         for (i, c) in text[run.clone()].char_indices() {
             let at = run.start + i;
             let end = at + c.len_utf8();
             let props = c.properties();
             let script = props.script();
             let common = matches!(script, Script::Common | Script::Inherited);
+            let contextual = contextual(c);
             if let Some((range, slot, piece_script)) = pieces.last_mut() {
                 let attached = matches!(
                     props.category(),
@@ -477,27 +484,43 @@ impl GlyphCache {
                         | Category::Format
                 );
                 let kept = common
+                    && !contextual
+                    && !cjk_piece
                     && self.fonts.face(*slot).is_some_and(|f| f.font().charmap().map(c) != 0);
                 if attached || kept {
+                    if kept
+                        && !c.is_ascii()
+                        && matches!(piece_script, Script::Common | Script::Inherited)
+                    {
+                        cjk_piece = is_cjk(c, props);
+                    }
                     range.end = end;
                     continue;
                 }
-                let (next, _) = self.fonts.resolve(kind, italic, c);
-                let same_script = common || *piece_script == script;
-                if next == *slot && same_script {
-                    range.end = end;
-                    continue;
-                }
-                if next == *slot && matches!(piece_script, Script::Common | Script::Inherited) {
-                    *piece_script = script;
-                    range.end = end;
-                    continue;
-                }
-                pieces.push((at..end, next, script));
-            } else {
-                let (slot, _) = self.fonts.resolve(kind, italic, c);
-                pieces.push((at..end, slot, script));
             }
+            let found = if contextual {
+                context.glyph(&mut self.fonts, (kind, italic), at, c)
+            } else {
+                None
+            };
+            let (next, _) = found.unwrap_or_else(|| self.fonts.resolve(kind, italic, c));
+            if let Some((range, slot, piece_script)) = pieces.last_mut()
+                && next == *slot
+            {
+                let neutral_piece = matches!(piece_script, Script::Common | Script::Inherited);
+                if common || *piece_script == script || neutral_piece {
+                    if !common {
+                        *piece_script = script;
+                        cjk_piece = !c.is_ascii() && is_cjk(c, props);
+                    } else if neutral_piece && !cjk_piece && !c.is_ascii() {
+                        cjk_piece = is_cjk(c, props);
+                    }
+                    range.end = end;
+                    continue;
+                }
+            }
+            cjk_piece = !c.is_ascii() && is_cjk(c, props);
+            pieces.push((at..end, next, script));
         }
         pieces
     }
@@ -510,7 +533,7 @@ impl GlyphCache {
         text: &str,
         (range, slot, script): &Piece,
         (rtl, mut pen): (bool, f32),
-        prev: &mut Option<char>,
+        prev: &mut Option<Mark>,
         line: &mut ShapedLine,
     ) -> f32 {
         // Shape with the font's own weight where it covers the piece, else widen the strokes.
@@ -566,9 +589,11 @@ impl GlyphCache {
             let base = cluster.chars().next().unwrap_or(' ');
             let mut x = pen;
             // Trimming the previous mark's right blank also moves the boundary back.
-            let trim = (!rtl)
-                .then(|| prev.and_then(|p| self.trim(kind, style, size, p, base)))
-                .flatten();
+            let mark = |c, glyph: Option<&(u16, f32, f32, f32)>| {
+                let &(id, _, _, advance) = glyph.filter(|_| !rtl && squeeze::candidate(c))?;
+                Some((slot, id, advance + wider))
+            };
+            let trim = self.trim(size, *prev, mark(base, glyphs.first()));
             if let Some(trim) = trim {
                 pen -= trim.width;
                 if trim.first {
@@ -579,7 +604,7 @@ impl GlyphCache {
                 }
             }
             // Right-to-left pieces are placed out of logical order: nothing squeezes against them.
-            *prev = cluster.chars().next_back().filter(|_| !rtl);
+            *prev = cluster.chars().next_back().and_then(|c| mark(c, glyphs.last()));
             // Skip selectors and joiners: fonts lacking them shape missing-glyph boxes.
             let marked = cluster.chars().any(sequence::ignorable);
             for (id, dx, dy, advance) in glyphs {
@@ -623,22 +648,21 @@ impl GlyphCache {
         }
         // `pen` is where the next cluster draws; squeezing moves the boundary with it.
         let mut pen = 0.0;
-        let mut prev: Option<char> = None;
+        let face = (kind, style, size);
+        let mut context = PunctuationContext::new(text);
         for (at, g) in text.grapheme_indices(true) {
-            let first = g.chars().next().unwrap_or(' ');
             let mut left = pen;
-            if let Some(trim) = prev.and_then(|p| self.trim(kind, style, size, p, first)) {
+            if let Some(trim) = self.trim_at(face, &mut context, text, at) {
                 pen -= trim.width;
                 if trim.first {
                     left = pen;
                 }
             }
-            let right = pen + self.measure(kind, style, size, g);
+            let right = pen + self.measure_run(face, &mut context, at, g);
             if x < (left + right) / 2.0 {
                 return at;
             }
             pen = right;
-            prev = g.chars().next_back();
         }
         text.len()
     }
@@ -660,8 +684,7 @@ impl GlyphCache {
         self.prefix(kind, style, size, text, index)
     }
 
-    /// Returns the width of `text[..index]` less the blank squeezed from the previous character
-    /// at `index` (see [`crate::text::squeeze`]).
+    /// Returns the caret boundary using glyphs resolved in the full run.
     fn prefix(
         &mut self,
         kind: FontKind,
@@ -670,8 +693,11 @@ impl GlyphCache {
         text: &str,
         index: usize,
     ) -> f32 {
-        self.measure(kind, style, size, &text[..index])
-            - self.trim_before(kind, style, size, text, index)
+        let face = (kind, style, size);
+        let mut context = PunctuationContext::new(text);
+        let width = self.measure_run(face, &mut context, 0, &text[..index]);
+        let trim = self.trim_at(face, &mut context, text, index);
+        width - trim.filter(|trim| trim.first).map_or(0.0, |trim| trim.width)
     }
 
     /// Passes the horizontal spans of byte `range`, from the line start, to `span`.

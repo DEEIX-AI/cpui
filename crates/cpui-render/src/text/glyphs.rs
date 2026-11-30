@@ -16,7 +16,8 @@ use crate::FontKind;
 use crate::cache::{FastMap, Generations};
 use crate::text::font::Fonts;
 use crate::text::line::{LineCache, is_complex};
-use crate::text::squeeze::Blank;
+use crate::text::punctuation::{PunctuationContext, contextual};
+use crate::text::squeeze::{self, Blank, Mark};
 use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES};
 
 /// Soft limit of one glyph cache generation, in bytes.
@@ -134,6 +135,12 @@ pub(crate) struct Resolved {
     pub(crate) widen: u8,
 }
 
+impl Resolved {
+    pub(crate) fn mark(self, c: char) -> Option<Mark> {
+        squeeze::candidate(c).then_some((self.slot, self.glyph, self.advance))
+    }
+}
+
 impl GlyphCache {
     pub(crate) fn new(fonts: Fonts) -> Self {
         Self {
@@ -241,18 +248,36 @@ impl GlyphCache {
         if is_complex(text) {
             return self.line(kind, style, size, text, None).width;
         }
+        self.measure_run(
+            (kind, style, size),
+            &mut PunctuationContext::new(text),
+            0,
+            text,
+        )
+    }
+
+    /// Measures a slice from byte `start` using its neighbours in the full run.
+    pub(super) fn measure_run(
+        &mut self,
+        face: (FontKind, FontStyle, f32),
+        context: &mut PunctuationContext<'_>,
+        start: usize,
+        slice: &str,
+    ) -> f32 {
         let mut width = 0.0;
         let mut prev = None;
-        for unit in sequence::units(text) {
+        for (at, unit) in sequence::indexed_units(slice) {
             width += match unit {
                 sequence::Unit::Char(c) => {
-                    let trim = prev.and_then(|p| self.trim(kind, style, size, p, c));
-                    prev = Some(c);
-                    self.lookup_styled(kind, style, size, c).advance - trim.map_or(0.0, |t| t.width)
+                    let resolved = self.lookup_run(face, context, start + at, c);
+                    let mark = resolved.mark(c);
+                    let trim = self.trim(face.2, prev, mark);
+                    prev = mark;
+                    resolved.advance - trim.map_or(0.0, |t| t.width)
                 }
                 sequence::Unit::Sequence(unit) => {
                     prev = None;
-                    self.sequence_advance(kind, style, size, unit)
+                    self.sequence_advance(face, context, start + at, unit)
                 }
             };
         }
@@ -288,42 +313,45 @@ impl GlyphCache {
             }
             return;
         }
-        let mut at = 0;
-        let mut prev: Option<char> = None;
-        for unit in sequence::units(&text) {
+        let face = (kind, style, size);
+        let mut context = PunctuationContext::new(&text);
+        let mut index = 0;
+        let mut prev = None;
+        for (at, unit) in sequence::indexed_units(&text) {
             match unit {
                 sequence::Unit::Char(c) => {
-                    if let Some(trim) = prev.and_then(|p| self.trim(kind, style, size, p, c)) {
-                        entries[at - 1] -= trim.width;
+                    let resolved = self.lookup_run(face, &mut context, at, c);
+                    let mark = resolved.mark(c);
+                    if let Some(trim) = self.trim(size, prev, mark) {
+                        entries[index - 1] -= trim.width;
                     }
-                    prev = Some(c);
-                    entries[at] = self.lookup_styled(kind, style, size, c).advance;
-                    at += 1;
+                    prev = mark;
+                    entries[index] = resolved.advance;
+                    index += 1;
                 }
                 sequence::Unit::Sequence(unit) => {
                     prev = None;
-                    entries[at] = self.sequence_advance(kind, style, size, unit);
-                    at += unit.chars().count();
+                    entries[index] = self.sequence_advance(face, &mut context, at, unit);
+                    index += unit.chars().count();
                 }
             }
         }
     }
 
-    /// Returns the advance of emoji sequence `unit` in logical pixels; if it cannot be composed,
-    /// the sum of its visible characters.
+    /// Returns the sequence advance, using the visible characters when shaping fails.
     pub(crate) fn sequence_advance(
         &mut self,
-        kind: FontKind,
-        style: FontStyle,
-        size: f32,
+        face: (FontKind, FontStyle, f32),
+        context: &mut PunctuationContext<'_>,
+        at: usize,
         unit: &str,
     ) -> f32 {
         match self.shaped(unit) {
-            Some(shaped) => shaped.advance() * size,
+            Some(shaped) => shaped.advance() * face.2,
             None => unit
-                .chars()
-                .filter(|&c| !sequence::ignorable(c))
-                .map(|c| self.lookup_styled(kind, style, size, c).advance)
+                .char_indices()
+                .filter(|&(_, c)| !sequence::ignorable(c))
+                .map(|(i, c)| self.lookup_run(face, context, at + i, c).advance)
                 .sum(),
         }
     }
@@ -371,6 +399,28 @@ impl GlyphCache {
         }
     }
 
+    /// Resolves a glyph using its neighbours for ambiguous-width punctuation.
+    #[inline]
+    pub(crate) fn lookup_run(
+        &mut self,
+        (kind, style, size): (FontKind, FontStyle, f32),
+        context: &mut PunctuationContext<'_>,
+        at: usize,
+        c: char,
+    ) -> Resolved {
+        if contextual(c)
+            && let Some((slot, glyph)) = context.glyph(&mut self.fonts, (kind, style.italic), at, c)
+        {
+            let found = if style.step == 0 {
+                (slot, glyph, 0)
+            } else {
+                self.fonts.weight_glyph(slot, glyph, style.step, c)
+            };
+            return self.glyph_advance(size, c, found);
+        }
+        self.lookup_styled(kind, style, size, c)
+    }
+
     /// Returns the slot, glyph and advance of `c` at `size` logical pixels, cached.
     ///
     /// Other weights use the font's own (see [`Fonts::resolve_weighted`]); when the font cannot
@@ -382,12 +432,21 @@ impl GlyphCache {
         size: f32,
         c: char,
     ) -> Resolved {
-        let (slot, glyph, widen) = if style.step != 0 {
+        let found = if style.step != 0 {
             self.fonts.resolve_weighted(kind, style.step, style.italic, c)
         } else {
             let (slot, glyph) = self.fonts.resolve(kind, style.italic, c);
             (slot, glyph, 0)
         };
+        self.glyph_advance(size, c, found)
+    }
+
+    fn glyph_advance(
+        &mut self,
+        size: f32,
+        c: char,
+        (slot, glyph, widen): (u8, u16, u8),
+    ) -> Resolved {
         let fonts = &self.fonts;
         let (quarters, size) = crate::text::quantize(size);
         let key = (slot, glyph, quarters);

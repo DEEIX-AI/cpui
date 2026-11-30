@@ -12,6 +12,7 @@ use crate::geometry::pixel;
 use crate::parallel;
 use crate::text::glyphs::{GlyphCache, GlyphKey, Shaped};
 use crate::text::line::{Direction, is_complex, needs_line};
+use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
 use crate::{Color, Font, FontKind, Rect};
 
@@ -692,19 +693,19 @@ impl Frame<'_> {
         let mut pen = x;
         let mut prev = None;
 
-        for unit in sequence::units(text) {
-            // Past the right edge of the clip, only advance.
-            let visible = pen <= clip.right().min(self.limit.right());
+        let face = (kind, style, size);
+        let mut context = PunctuationContext::new(text);
+        let right = clip.right().min(self.limit.right());
+        for (at, unit) in sequence::indexed_units(text) {
             match unit {
                 sequence::Unit::Char(c) => {
-                    // Punctuation squeezing must match `GlyphCache::measure`.
-                    if let Some(trim) = prev.and_then(|p| self.glyphs.trim(kind, style, size, p, c))
-                    {
+                    let resolved = self.glyphs.lookup_run(face, &mut context, at, c);
+                    let mark = resolved.mark(c);
+                    if let Some(trim) = self.glyphs.trim(size, prev, mark) {
                         pen -= trim.width;
                     }
-                    prev = Some(c);
-                    let resolved = self.glyphs.lookup_styled(kind, style, size, c);
-                    if visible {
+                    prev = mark;
+                    if pen <= right {
                         let at = (pen, baseline);
                         let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
                         let found = (resolved.slot, resolved.glyph);
@@ -712,14 +713,20 @@ impl Frame<'_> {
                     }
                     pen += resolved.advance;
                 }
-                sequence::Unit::Sequence(unit) if visible => {
+                sequence::Unit::Sequence(unit) if pen <= right => {
                     prev = None;
-                    pen +=
-                        self.draw_sequence(kind, style, size, (pen, baseline), unit, color, clip);
+                    pen += self.draw_sequence(
+                        face,
+                        &mut context,
+                        (pen, baseline),
+                        (at, unit),
+                        color,
+                        clip,
+                    );
                 }
                 sequence::Unit::Sequence(unit) => {
                     prev = None;
-                    pen += self.glyphs.sequence_advance(kind, style, size, unit);
+                    pen += self.glyphs.sequence_advance(face, &mut context, at, unit);
                 }
             }
         }
@@ -867,14 +874,12 @@ impl Frame<'_> {
     }
 
     /// Draws an emoji sequence and returns its advance, falling back to its visible characters.
-    #[allow(clippy::too_many_arguments)]
     fn draw_sequence(
         &mut self,
-        kind: FontKind,
-        style: FontStyle,
-        size: f32,
+        (kind, style, size): (FontKind, FontStyle, f32),
+        context: &mut PunctuationContext<'_>,
         (x, baseline): (f32, f32),
-        unit: &str,
+        (at, unit): (usize, &str),
         color: Color,
         clip: Rect,
     ) -> f32 {
@@ -884,8 +889,8 @@ impl Frame<'_> {
             return shaped.advance() * size;
         }
         let mut pen = x;
-        for c in unit.chars().filter(|&c| !sequence::ignorable(c)) {
-            let resolved = self.glyphs.lookup_styled(kind, style, size, c);
+        for (i, c) in unit.char_indices().filter(|&(_, c)| !sequence::ignorable(c)) {
+            let resolved = self.glyphs.lookup_run((kind, style, size), context, at + i, c);
             let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
             let found = (resolved.slot, resolved.glyph);
             self.draw_glyph(synthesized, size, (pen, baseline), c, found, color, clip);
@@ -929,6 +934,9 @@ impl Frame<'_> {
     }
 
     /// Returns the advance of `c` drawn with `style`, in logical pixels.
+    ///
+    /// A run may draw contextual punctuation with a different font, and [`Self::advances`]
+    /// gives the widths of that run as drawn.
     ///
     /// # Examples
     ///

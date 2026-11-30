@@ -34,7 +34,7 @@ fn only_punctuation_is_a_candidate() {
     }
 }
 
-/// Two adjacent `PingFang` SC marks take 1.5 em; none next to Han characters or narrow quotes.
+/// Two adjacent `PingFang` SC marks take 1.5 em. A space or ideograph breaks the pair.
 #[cfg(target_os = "macos")]
 #[test]
 fn adjacent_full_width_punctuation_drops_half_a_blank() {
@@ -48,9 +48,8 @@ fn adjacent_full_width_punctuation_drops_half_a_blank() {
         let sum: f32 = apart.chars().map(|c| width(&c.to_string())).sum();
         assert!(near(width(apart), sum), "{apart}");
     }
-    // No squeeze with a narrow curly quote (from SF).
-    let sum = width("。") + width("”");
-    assert!(near(width("。”"), sum));
+    let sum = width("。") + width(" ") + width("”");
+    assert!(near(width("。 ”"), sum));
 }
 
 /// Carets and selection match drawing, and hit testing returns the same byte position.
