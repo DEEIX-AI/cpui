@@ -287,3 +287,30 @@ fn trees_are_valid_for_the_platform_adapters() {
     let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
 }
+
+#[test]
+fn duplicate_keys_keep_the_tree_valid() {
+    // Two items under one key share an id, and a screen reader is often the first to see it.
+    struct Duplicates;
+    impl App for Duplicates {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().gap(8).children(|ui| {
+                for name in ["Ada", "Ada", "Grace"] {
+                    ui.key(name, |ui| {
+                        ui.button(name);
+                        ui.text_input(&mut String::new()).placeholder(name);
+                    });
+                }
+            });
+        }
+    }
+    let mut r = Offscreen::new(300.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    ctx.frame(&mut r, &mut Duplicates);
+    ctx.frame(&mut r, &mut Duplicates);
+    let update = ctx.accessibility();
+    let buttons = (update.nodes.iter()).filter(|(_, n)| n.role() == Role::Button);
+    assert_eq!(buttons.count(), 2);
+    let tree = accesskit_consumer::Tree::new(update, true);
+    assert!(tree.state().root().children().count() > 0);
+}

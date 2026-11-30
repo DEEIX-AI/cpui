@@ -10,7 +10,7 @@ use accesskit::{
 };
 
 use crate::context::Context;
-use crate::id::Id;
+use crate::id::{Id, IdSet};
 use crate::input::{Key, Shortcut};
 use crate::layout::NONE;
 
@@ -165,10 +165,17 @@ impl Context {
             None
         };
         let parents: Vec<Option<usize>> = (0..self.access.len()).map(parent_of).collect();
+        // Items under a repeated key share ids; adapters reject a tree that lists one twice, so
+        // keep the first.
+        let mut seen = IdSet::default();
+        let repeated: Vec<bool> = self.access.iter().map(|a| !seen.insert(a.id)).collect();
         // Records anywhere inside a widget named by its text are hidden. Parents are recorded after
         // children, so walk each ancestor chain.
         let shown: Vec<bool> = (0..self.access.len())
             .map(|i| {
+                if repeated[i] {
+                    return false;
+                }
                 // Skip empty text (such as blank table cells).
                 let a = &self.access[i];
                 if matches!(a.role, Role::Label | Role::Heading)
@@ -179,7 +186,7 @@ impl Context {
                 }
                 let mut ancestor = parents[i];
                 while let Some(p) = ancestor {
-                    if speaks_for_children(self.access[p].role) {
+                    if repeated[p] || speaks_for_children(self.access[p].role) {
                         return false;
                     }
                     ancestor = parents[p];
@@ -295,7 +302,9 @@ impl Context {
         root.set_children(top);
         update.push((ROOT, root));
 
-        let focus = self.focus.filter(|id| self.access.iter().any(|a| a.id == *id));
+        // Focus on a record that is not listed, such as text inside a button, would be rejected.
+        let focus = (self.focus)
+            .filter(|id| (0..self.access.len()).any(|i| shown[i] && self.access[i].id == *id));
         TreeUpdate {
             nodes: update,
             tree: Some(TreeInfo {

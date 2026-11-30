@@ -8,6 +8,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - On Windows, application windows now open. They were created hidden and waited for a paint request before their first frame, which Windows never sends to a hidden window, so no window was ever shown.
 - Animations no longer crash an application on a display that reports a refresh rate of 0 Hz, as Windows can in a virtual machine or over Remote Desktop, and as Wayland does for an unknown rate. Such a display, or one reporting 1 Hz, animates at 60 frames a second.
+- With a screen reader on, items that share a key no longer crash the application. The accessibility tree listed both under one id, which the platform adapters reject; it now lists the first. Focus on an item the tree leaves out, such as the second of two such items, falls on the window instead.
 
 ## [0.1.1] - 2026-11-29
 
