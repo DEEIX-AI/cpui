@@ -4,6 +4,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Changed
+
+- Shaped text is measured and drawn word by word from a cache where the script allows.
+  Kerning across spaces is not applied in those runs.
+
 ### Fixed
 
 - Ambiguous-width punctuation next to CJK text keeps the same font in shaped and unshaped text.
