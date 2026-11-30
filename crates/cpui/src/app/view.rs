@@ -110,7 +110,10 @@ pub(super) struct View {
     pub(super) last_frame: Instant,
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
-    pub(super) ime_area: Option<Rect>,
+    /// Candidate window area last sent, with the scale it was sent at: Windows and X11 turn it into
+    /// pixels at once, so a new scale must send it again. Forgotten when the IME is switched, the
+    /// window gains focus or the IME starts, as the input method may have moved it.
+    pub(super) ime_area: Option<(Rect, f64)>,
     /// IME target of the previous frame.
     pub(super) ime_target: Option<Id>,
     pub(super) touch: Touch,
@@ -390,14 +393,15 @@ impl View {
             }
             window.set_ime_allowed(output.ime);
         }
-        if let Some(area) = output.ime_area
-            && self.ime_area != Some(area)
-        {
-            window.set_ime_cursor_area(
-                LogicalPosition::new(area.x, area.y),
-                LogicalSize::new(area.w, area.h),
-            );
-            self.ime_area = Some(area);
+        if let Some(area) = output.ime_area {
+            let sent = Some((area, window.scale_factor()));
+            if self.ime_area != sent {
+                window.set_ime_cursor_area(
+                    LogicalPosition::new(area.x, area.y),
+                    LogicalSize::new(area.w, area.h),
+                );
+                self.ime_area = sent;
+            }
         }
     }
 
@@ -591,7 +595,9 @@ impl View {
                         self.touched = true;
                     }
                     Ime::Disabled => self.ctx.input.preedit.clear(),
-                    Ime::Enabled => {}
+                    // The IME starts, for a composition or on focus: place the candidates again,
+                    // as another window may have moved them.
+                    Ime::Enabled => self.ime_area = None,
                 }
                 self.redraw();
             }
@@ -607,6 +613,11 @@ impl View {
                 }
                 if let Some(surface) = &mut self.surface {
                     surface.renderer.set_foreground(focused);
+                }
+                // On Windows all windows of a thread share one input context: place the
+                // candidates again, as another window may have moved them.
+                if focused && self.ime_area.take().is_some() {
+                    self.redraw();
                 }
             }
             WindowEvent::Occluded(occluded) => {
