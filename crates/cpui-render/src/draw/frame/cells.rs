@@ -2,10 +2,16 @@
 //! ligature runs, each kept on its cells so that columns stay aligned.
 
 use super::Frame;
+use crate::geometry::pixel;
+use crate::text::glyphs::GlyphKey;
 use crate::{Color, Direction, Font, Rect, TextCluster};
 
 impl Frame<'_> {
-    /// Draws `c` in `cells` cells of `cell` logical pixels from `x`, centered when narrower.
+    /// Draws `c` in `cells` cells of `cell` logical pixels from `x`.
+    ///
+    /// A narrower glyph is centered in its cells. One whose advance exceeds them is kept inside
+    /// them, shifting its ink to the center when it fits and scaling it down on the same baseline
+    /// otherwise.
     ///
     /// # Examples
     ///
@@ -37,15 +43,107 @@ impl Frame<'_> {
         let (kind, style, size) = font.parts();
         let width = cell * cells as f32;
         let resolved = self.glyphs.lookup_styled(kind, style, size, c);
-        let offset = ((width - resolved.advance) / 2.0).max(0.0);
         let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
         let found = (resolved.slot, resolved.glyph);
+        if resolved.advance <= width {
+            let offset = (width - resolved.advance) / 2.0;
+            self.draw_glyph(
+                synthesized,
+                size,
+                (x + offset, baseline),
+                c,
+                found,
+                color,
+                clip,
+            );
+        } else {
+            self.draw_wide_cell_char(
+                synthesized,
+                size,
+                (x, baseline),
+                width,
+                c,
+                found,
+                color,
+                clip,
+            );
+        }
+    }
+
+    /// Fits a glyph whose advance exceeds its cells inside `x..x + width`, centering its ink when
+    /// it fits and scaling down on the same baseline otherwise.
+    #[cold]
+    #[inline(never)]
+    #[allow(clippy::too_many_arguments)]
+    fn draw_wide_cell_char(
+        &mut self,
+        (oblique, widen): (bool, u8),
+        size: f32,
+        (x, baseline): (f32, f32),
+        width: f32,
+        c: char,
+        (slot, glyph): (u8, u16),
+        color: Color,
+        clip: Rect,
+    ) {
+        if self.faded(color).a <= 0.0 || c.is_whitespace() || c.is_control() {
+            return;
+        }
+        let s = self.scale;
+        let cell_x0 = pixel((x * s).round());
+        let room = pixel(((x + width) * s).round()) - cell_x0;
+        if room <= 0 {
+            return;
+        }
+        let (orig_q, logical) = crate::text::quantize(size);
+        let (quarters, size_px) = crate::text::quantize(logical * s);
+        let mut key = GlyphKey {
+            slot,
+            glyph,
+            size: quarters,
+            subpixel: 0,
+            oblique,
+            widen,
+            dark: self.dark,
+        };
+        let Some(measured) = self.glyphs.get(key, size_px, self.gamma) else {
+            return;
+        };
+        let (mut left, mut width_px, mut draw_size) =
+            (i32::from(measured.left), i32::from(measured.width), size);
+        let ink_x0 = pixel((x * s).floor()) + left;
+        let ink_x1 = pixel((x * s).ceil()) + left + width_px;
+        let at = if ink_x0 >= cell_x0 && ink_x1 <= cell_x0 + room {
+            (x, baseline)
+        } else {
+            if width_px > room {
+                let (q, _) = crate::text::quantize(logical * room as f32 / width_px as f32);
+                let mut q = q.min(orig_q.saturating_sub(1)).max(1);
+                for step in 0..3 {
+                    draw_size = q as f32 / 4.0;
+                    let (quarters, size_px) = crate::text::quantize(draw_size * s);
+                    key.size = quarters;
+                    let Some(scaled) = self.glyphs.get(key, size_px, self.gamma) else {
+                        return;
+                    };
+                    (left, width_px) = (i32::from(scaled.left), i32::from(scaled.width));
+                    if width_px <= room || q == 1 || step == 2 {
+                        break;
+                    }
+                    q -= 1;
+                }
+            }
+            let target = cell_x0 + (room - width_px) / 2;
+            // Whole physical pixel pen position snaps to subpixel 0 in `draw_glyph`, reusing the
+            // measured cache entry.
+            ((target - left) as f32 / s, baseline)
+        };
         self.draw_glyph(
-            synthesized,
-            size,
-            (x + offset, baseline),
+            (oblique, widen),
+            draw_size,
+            at,
             c,
-            found,
+            (slot, glyph),
             color,
             clip,
         );

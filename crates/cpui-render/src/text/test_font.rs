@@ -20,7 +20,21 @@ pub(crate) fn font_covering(
         typographic_family: Some(family),
         typographic_subfamily: Some(subfamily),
     };
-    build(&names, weight, italic, chars)
+    let glyphs: Vec<_> = chars.iter().map(|&c| (c, 500, None)).collect();
+    build(&names, weight, italic, &glyphs)
+}
+
+/// Returns a regular test font with the given `(char, advance, [x0, y0, x1, y1])` rectangles in
+/// 1000-unit em space (ascent 800, descent -200).
+pub(crate) fn font_with_glyphs(family: &str, glyphs: &[(char, u16, [i16; 4])]) -> Vec<u8> {
+    let names = Names {
+        family,
+        subfamily: "Regular",
+        typographic_family: Some(family),
+        typographic_subfamily: Some("Regular"),
+    };
+    let entries: Vec<_> = glyphs.iter().map(|&(c, adv, r)| (c, adv, Some(r))).collect();
+    build(&names, 400, false, &entries)
 }
 
 /// A face's names: the legacy family of up to four styles, and the typographic names of the whole
@@ -37,19 +51,29 @@ pub(crate) fn named(names: &Names<'_>, weight: u16, italic: bool) -> Vec<u8> {
     build(names, weight, italic, &[])
 }
 
-fn build(names: &Names<'_>, weight: u16, italic: bool, chars: &[char]) -> Vec<u8> {
+fn build(
+    names: &Names<'_>,
+    weight: u16,
+    italic: bool,
+    glyphs: &[(char, u16, Option<[i16; 4]>)],
+) -> Vec<u8> {
     let bold = weight >= 600;
-    // `.notdef`, then one glyph per character.
-    let glyphs = chars.len() as u16 + 1;
+    let mut sorted = glyphs.to_vec();
+    sorted.sort_unstable_by_key(|&(c, ..)| c);
+    let chars: Vec<char> = sorted.iter().map(|&(c, ..)| c).collect();
+    // `.notdef`, then one glyph per character in codepoint order.
+    let count = sorted.len() as u16 + 1;
+    let (glyf_table, loca_table) = glyf_and_loca(&sorted);
+    let max_advance = sorted.iter().map(|&(_, a, _)| a).max().unwrap_or(500).max(500);
     let mut tables: Vec<(&[u8; 4], Vec<u8>)> = vec![
         (b"OS/2", os2(weight, bold, italic)),
-        (b"cmap", cmap(chars)),
-        (b"glyf", Vec::new()),
+        (b"cmap", cmap(&chars)),
+        (b"glyf", glyf_table),
         (b"head", head(bold, italic)),
-        (b"hhea", hhea(glyphs)),
-        (b"hmtx", hmtx(glyphs)),
-        (b"loca", loca(glyphs)),
-        (b"maxp", maxp(glyphs)),
+        (b"hhea", hhea(count, max_advance)),
+        (b"hmtx", hmtx(&sorted)),
+        (b"loca", loca_table),
+        (b"maxp", maxp(count, sorted.iter().any(|g| g.2.is_some()))),
         (b"name", name(names)),
         (b"post", post()),
     ];
@@ -158,14 +182,14 @@ fn head(bold: bool, italic: bool) -> Vec<u8> {
     out
 }
 
-fn hhea(glyphs: u16) -> Vec<u8> {
+fn hhea(glyphs: u16, max_advance: u16) -> Vec<u8> {
     let mut out = Vec::with_capacity(36);
     be32(&mut out, 0x0001_0000);
     for value in [800i16, -200, 0] {
         be16(&mut out, value as u16);
     }
-    be16(&mut out, 500);
-    for value in [0i16, 0, 500] {
+    be16(&mut out, max_advance);
+    for value in [0i16, 0, max_advance as i16] {
         be16(&mut out, value as u16);
     }
     be16(&mut out, 1);
@@ -178,31 +202,54 @@ fn hhea(glyphs: u16) -> Vec<u8> {
     out
 }
 
-fn maxp(glyphs: u16) -> Vec<u8> {
+fn maxp(glyphs: u16, has_outlines: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(32);
     be32(&mut out, 0x0001_0000);
     be16(&mut out, glyphs);
-    out.extend_from_slice(&[0; 26]);
+    be16(&mut out, if has_outlines { 4 } else { 0 });
+    be16(&mut out, if has_outlines { 1 } else { 0 });
+    out.extend_from_slice(&[0; 22]);
     assert_eq!(out.len(), 32);
     out
 }
 
-fn hmtx(glyphs: u16) -> Vec<u8> {
-    let mut out = Vec::with_capacity(4 * usize::from(glyphs));
-    for _ in 0..glyphs {
-        be16(&mut out, 500);
-        be16(&mut out, 0);
+fn hmtx(glyphs: &[(char, u16, Option<[i16; 4]>)]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 * (glyphs.len() + 1));
+    be16(&mut out, 500);
+    be16(&mut out, 0);
+    for &(_, advance, rect) in glyphs {
+        be16(&mut out, advance);
+        be16(&mut out, rect.map_or(0, |r| r[0]) as u16);
     }
     out
 }
 
-/// `loca` table (short format) for empty glyphs.
-fn loca(glyphs: u16) -> Vec<u8> {
-    let mut out = Vec::with_capacity(2 * usize::from(glyphs) + 2);
-    for _ in 0..=glyphs {
-        be16(&mut out, 0);
+/// Returns `(glyf, loca)` in short `loca` format for `.notdef` followed by `glyphs`.
+fn glyf_and_loca(glyphs: &[(char, u16, Option<[i16; 4]>)]) -> (Vec<u8>, Vec<u8>) {
+    let mut glyf = Vec::new();
+    let mut loca = Vec::with_capacity(2 * (glyphs.len() + 2));
+    // `.notdef` is empty.
+    be16(&mut loca, 0);
+    be16(&mut loca, 0);
+    for &(_, _, rect) in glyphs {
+        if let Some([x0, y0, x1, y1]) = rect {
+            be16(&mut glyf, 1);
+            for v in [x0, y0, x1, y1] {
+                be16(&mut glyf, v as u16);
+            }
+            be16(&mut glyf, 3);
+            be16(&mut glyf, 0);
+            glyf.extend_from_slice(&[0x01; 4]);
+            for dx in [x0, 0, x1 - x0, 0] {
+                be16(&mut glyf, dx as u16);
+            }
+            for dy in [y0, y1 - y0, 0, y0 - y1] {
+                be16(&mut glyf, dy as u16);
+            }
+        }
+        be16(&mut loca, (glyf.len() / 2) as u16);
     }
-    out
+    (glyf, loca)
 }
 
 /// `cmap` table: one format 4 Windows BMP subtable mapping `chars` to glyphs 1 onward.
