@@ -26,6 +26,8 @@ pub(super) enum Event {
     Appearance,
     /// A file dialog closed: window, dialog id and paths (`None` if cancelled).
     FileDialog(Window, Id, Option<Vec<PathBuf>>),
+    /// The user quit the application (macOS).
+    Quit,
 }
 
 impl From<accesskit_winit::Event> for Event {
@@ -225,6 +227,18 @@ impl<A: App> Runner<A> {
         self.redraw_all();
     }
 
+    /// Asks each window in turn, as closing it would, and exits if all agree. One that refuses keeps
+    /// the application, and the windows asked before it, open.
+    fn quit_requested(&mut self, event_loop: &ActiveEventLoop) {
+        for view in &self.views {
+            if !self.app.close_requested(view.key) {
+                view.redraw();
+                return;
+            }
+        }
+        event_loop.exit();
+    }
+
     /// Closes a window and exits if none is left.
     fn close(&mut self, event_loop: &ActiveEventLoop, index: usize) {
         self.views.remove(index);
@@ -241,7 +255,7 @@ impl<A: App> Runner<A> {
 }
 
 impl<A: App> ApplicationHandler<Event> for Runner<A> {
-    fn user_event(&mut self, _: &ActiveEventLoop, event: Event) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         let trace = self.shared.trace;
         match event {
             Event::Wake => self.redraw_all(),
@@ -258,6 +272,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                     self.views[index].access_event(event.window_event, trace);
                 }
             }
+            Event::Quit => self.quit_requested(event_loop),
         }
     }
 
@@ -279,6 +294,10 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         let proxy = self.shared.proxy.clone();
         platform::watch_appearance(move || {
             let _ = proxy.send_event(Event::Appearance);
+        });
+        let proxy = self.shared.proxy.clone();
+        platform::ask_before_quit(move || {
+            let _ = proxy.send_event(Event::Quit);
         });
         for index in 0..self.views.len() {
             if self.views[index].surface.is_some() {

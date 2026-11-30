@@ -443,7 +443,9 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
   `ui.copy_text(text)` writes text to the system clipboard.
 - To keep a window open when the user closes it, for example to offer saving first, return false
-  from `App::close_requested(window)`. See `App` for an example.
+  from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
+  menu item, Command + Q or the Dock asks each window the same way, and the application quits only
+  if all agree.
 
 ### Actions and key bindings
 

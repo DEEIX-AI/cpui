@@ -130,6 +130,14 @@ pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
     linux::appearance::watch(changed);
 }
 
+/// Calls `request` when the user quits the application rather than closing a window: the Quit
+/// menu item, Command + Q or the Dock (macOS). Elsewhere quitting closes the windows.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn ask_before_quit(request: impl Fn() + Send + Sync + 'static) {
+    #[cfg(target_os = "macos")]
+    apple::ask_before_quit(request);
+}
+
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
 pub(crate) fn apple_keys() -> bool {
     #[cfg(target_arch = "wasm32")]

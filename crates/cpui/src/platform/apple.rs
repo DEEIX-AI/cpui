@@ -1,5 +1,5 @@
-//! Apple features winit lacks: frame pacing, clipboard, text inserted by the IME on key press and
-//! file dialogs (macOS), and system text field input (iOS).
+//! Apple features winit lacks: frame pacing, clipboard, text inserted by the IME on key press, file
+//! dialogs and asking before quitting (macOS), and system text field input (iOS).
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Objective-C messaging and runtime
@@ -10,6 +10,8 @@ mod display_link;
 mod file_dialog;
 #[cfg(target_os = "macos")]
 mod inserted;
+#[cfg(target_os = "macos")]
+mod quit;
 #[cfg(target_os = "ios")]
 mod text_field;
 
@@ -19,6 +21,8 @@ pub(crate) use display_link::DisplayLink;
 pub(crate) use file_dialog::show as show_file_dialog;
 #[cfg(target_os = "macos")]
 pub(crate) use inserted::{capture_inserted_text, with_inserted_text};
+#[cfg(target_os = "macos")]
+pub(crate) use quit::ask_before_quit;
 #[cfg(target_os = "ios")]
 pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_events};
 

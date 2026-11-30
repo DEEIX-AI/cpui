@@ -62,6 +62,10 @@ pub trait App: 'static {
     }
 
     /// Called when the user closes a window; false keeps it open. The app exits after the last.
+    ///
+    /// On macOS, quitting with the Quit menu item, Command + Q or the Dock asks each open window in
+    /// turn, and the app exits only if all agree; one that refuses keeps every window open. A
+    /// logout, restart or shutdown quits without asking.
     fn close_requested(&mut self, window: Window) -> bool {
         let _ = window;
         true
