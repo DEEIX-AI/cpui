@@ -4,6 +4,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- `Frame::text_in`, `Frame::measure_in` and `Frame::advances_in` lay out byte ranges
+  with punctuation context from the full text.
+
 ### Changed
 
 - Shaped text is measured and drawn word by word from a cache where the script allows.

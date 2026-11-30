@@ -265,6 +265,7 @@ fn word_shaping_preserves_context_sensitive_pieces() {
         let mut expected = Placement {
             text,
             context: PunctuationContext::new(text),
+            start: 0,
             size: 20.0,
             pen: 0.0,
             prev: None,

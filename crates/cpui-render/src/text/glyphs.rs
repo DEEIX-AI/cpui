@@ -1,6 +1,7 @@
 //! Glyph cache: rasterized glyphs, advances, emoji sequences, and synthesized italic and bold.
 
 use std::cell::RefCell;
+use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -245,15 +246,20 @@ impl GlyphCache {
         size: f32,
         text: &str,
     ) -> f32 {
-        if is_complex(text) {
-            return self.line(kind, style, size, text, None).width;
+        self.measure_in((kind, style, size), text, 0..text.len())
+    }
+
+    pub(crate) fn measure_in(
+        &mut self,
+        face: (FontKind, FontStyle, f32),
+        text: &str,
+        range: Range<usize>,
+    ) -> f32 {
+        let slice = &text[range.clone()];
+        if is_complex(slice) {
+            return self.line_in(face, slice, (text, range.start), None).width;
         }
-        self.measure_run(
-            (kind, style, size),
-            &mut PunctuationContext::new(text),
-            0,
-            text,
-        )
+        self.measure_run(face, &mut PunctuationContext::new(text), range.start, slice)
     }
 
     /// Measures a slice from byte `start` using its neighbours in the full run.
@@ -301,10 +307,21 @@ impl GlyphCache {
         let text: String = chars.iter().collect();
         let start = out.len();
         out.resize(start + chars.len(), 0.0);
-        let entries = &mut out[start..];
-        if is_complex(&text) {
-            let line = self.line(kind, style, size, &text, None);
-            let starts: Vec<usize> = text.char_indices().map(|(at, _)| at).collect();
+        self.fill_advances((kind, style, size), &text, 0..text.len(), &mut out[start..]);
+    }
+
+    pub(crate) fn fill_advances(
+        &mut self,
+        face: (FontKind, FontStyle, f32),
+        text: &str,
+        range: Range<usize>,
+        entries: &mut [f32],
+    ) {
+        let start = range.start;
+        let slice = &text[range];
+        if is_complex(slice) {
+            let line = self.line_in(face, slice, (text, start), None);
+            let starts: Vec<usize> = slice.char_indices().map(|(at, _)| at).collect();
             for cluster in &line.clusters {
                 let first = starts.partition_point(|&at| at < cluster.range.start as usize);
                 if let Some(entry) = entries.get_mut(first) {
@@ -313,16 +330,15 @@ impl GlyphCache {
             }
             return;
         }
-        let face = (kind, style, size);
-        let mut context = PunctuationContext::new(&text);
+        let mut context = PunctuationContext::new(text);
         let mut index = 0;
         let mut prev = None;
-        for (at, unit) in sequence::indexed_units(&text) {
+        for (at, unit) in sequence::indexed_units(slice) {
             match unit {
                 sequence::Unit::Char(c) => {
-                    let resolved = self.lookup_run(face, &mut context, at, c);
+                    let resolved = self.lookup_run(face, &mut context, start + at, c);
                     let mark = resolved.mark(c);
-                    if let Some(trim) = self.trim(size, prev, mark) {
+                    if let Some(trim) = self.trim(face.2, prev, mark) {
                         entries[index - 1] -= trim.width;
                     }
                     prev = mark;
@@ -331,7 +347,7 @@ impl GlyphCache {
                 }
                 sequence::Unit::Sequence(unit) => {
                     prev = None;
-                    entries[index] = self.sequence_advance(face, &mut context, at, unit);
+                    entries[index] = self.sequence_advance(face, &mut context, start + at, unit);
                     index += unit.chars().count();
                 }
             }

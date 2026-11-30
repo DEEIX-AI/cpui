@@ -407,6 +407,130 @@ fn contextual_carets_use_the_full_run() {
 }
 
 #[test]
+fn contextual_ranges_keep_the_whole_run_decisions() {
+    use crate::{Color, Font, Renderer};
+
+    let font = Font::ui(20.0);
+    let ink = Color::hex(0xffffff);
+    for scale in [1.0, 2.0] {
+        let mut renderer =
+            Renderer::offscreen_with(250.0, 40.0, scale, Color::hex(0), &contextual_fonts())
+                .unwrap();
+        renderer.draw(|frame| {
+            for (text, split, mark_width) in [
+                ("好——a", "好—", 20.0),
+                ("a好\n——a", "a好\n", 10.0),
+                ("a “你好” b", "a “", 10.0),
+                ("“你好”", "“你", 20.0),
+                ("你—\u{2003}好", "你", 20.0),
+            ] {
+                let all = frame.bounds();
+                let chars: Vec<_> = text.chars().collect();
+                let widths = frame.advances(font, &chars);
+                for (&c, &width) in chars.iter().zip(&widths) {
+                    if contextual(c) {
+                        assert_eq!(width, mark_width, "{text:?}");
+                    }
+                }
+                let width = frame.measure(font, text);
+                let mut pen = 0.0;
+                for range in [0..split.len(), split.len()..text.len()] {
+                    let font = if range.start == 0 {
+                        font
+                    } else {
+                        font.italic()
+                    };
+                    let start = text[..range.start].chars().count();
+                    let end = text[..range.end].chars().count();
+                    let advances = frame.advances_in(font, text, range.clone());
+                    assert_eq!(advances, widths[start..end], "{text:?} {range:?}");
+                    let measured = frame.measure_in(font, text, range.clone());
+                    assert!((measured - advances.iter().sum::<f32>()).abs() < 0.01);
+                    let next = frame.text_in(font, (pen, 30.0), text, range, ink, all);
+                    assert!((next - pen - measured).abs() < 0.01, "{text:?}");
+                    pen = next;
+                }
+                assert!((pen - width).abs() < 0.01, "{text:?}");
+            }
+        });
+    }
+}
+
+#[test]
+fn contextual_slices_do_not_share_a_line_with_different_fonts() {
+    use crate::{Color, Font, Renderer};
+
+    let font = Font::ui(20.0);
+    let ink = Color::hex(0xffffff);
+    let text = "好——a";
+    let range = "好—".len()..text.len();
+    for contextual_first in [false, true] {
+        let mut renderer =
+            Renderer::offscreen_with(250.0, 40.0, 1.0, Color::hex(0), &contextual_fonts()).unwrap();
+        renderer.draw(|frame| {
+            let all = frame.bounds();
+            for use_context in [contextual_first, !contextual_first, contextual_first] {
+                let (width, advances, pen, dash) = if use_context {
+                    (
+                        frame.measure_in(font, text, range.clone()),
+                        frame.advances_in(font, text, range.clone()),
+                        frame.text_in(font, (0.0, 30.0), text, range.clone(), ink, all),
+                        20.0,
+                    )
+                } else {
+                    let slice = &text[range.clone()];
+                    (
+                        frame.measure(font, slice),
+                        frame.advances(font, &['—', 'a']),
+                        frame.text(font, (0.0, 30.0), slice, ink, all),
+                        10.0,
+                    )
+                };
+                assert_eq!(advances, [dash, 10.0]);
+                assert_eq!(width, dash + 10.0);
+                assert_eq!(pen, width);
+            }
+        });
+    }
+}
+
+#[test]
+fn contextual_ranges_require_valid_utf8_boundaries() {
+    use std::panic::{AssertUnwindSafe, catch_unwind};
+
+    use crate::{Color, Font, Renderer};
+
+    let font = Font::ui(20.0);
+    let ink = Color::hex(0xffffff);
+    let mut renderer =
+        Renderer::offscreen_with(250.0, 40.0, 1.0, Color::hex(0), &contextual_fonts()).unwrap();
+    renderer.draw(|frame| {
+        let all = frame.bounds();
+        let text = "a好";
+        for range in [0..text.len() + 1, 0..2, Range { start: 1, end: 0 }] {
+            assert!(
+                catch_unwind(AssertUnwindSafe(|| {
+                    frame.text_in(font, (0.0, 30.0), text, range.clone(), ink, all)
+                }))
+                .is_err()
+            );
+            assert!(
+                catch_unwind(AssertUnwindSafe(|| {
+                    frame.measure_in(font, text, range.clone())
+                }))
+                .is_err()
+            );
+            assert!(
+                catch_unwind(AssertUnwindSafe(|| {
+                    frame.advances_in(font, text, range)
+                }))
+                .is_err()
+            );
+        }
+    });
+}
+
+#[test]
 fn contextual_quotes_require_both_glyphs_in_the_chosen_font() {
     use std::sync::OnceLock;
 

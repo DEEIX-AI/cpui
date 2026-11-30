@@ -2,6 +2,7 @@
 
 use crate::text::emoji as sequence;
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use crate::cache::StrokeCache;
@@ -11,7 +12,7 @@ use crate::draw::canvas::{
 use crate::geometry::pixel;
 use crate::parallel;
 use crate::text::glyphs::{GlyphCache, GlyphKey, Shaped};
-use crate::text::line::{Direction, is_complex, needs_line};
+use crate::text::line::{Direction, ShapedLine, is_complex, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
 use crate::{Color, Font, FontKind, Rect};
@@ -681,22 +682,56 @@ impl Frame<'_> {
     pub fn text(
         &mut self,
         font: Font,
-        (x, baseline): (f32, f32),
+        at: (f32, f32),
         text: &str,
         color: Color,
         clip: Rect,
     ) -> f32 {
-        let (kind, style, size) = font.parts();
-        if is_complex(text) {
-            return self.draw_line(kind, style, size, (x, baseline), text, None, color, clip);
+        self.text_in(font, at, text, 0..text.len(), color, clip)
+    }
+
+    /// Draws the byte range as [`Self::text`] does, using all of `text` for punctuation context.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let text = "中文——text";
+    /// let end = frame.text_in(
+    ///     Font::ui(14.0), (0.0, 20.0), text, "中文".len()..text.len(),
+    ///     Color::hex(0x18181b), frame.bounds(),
+    /// );
+    /// assert!(end > 0.0);
+    /// # });
+    /// ```
+    pub fn text_in(
+        &mut self,
+        font: Font,
+        (x, baseline): (f32, f32),
+        text: &str,
+        range: Range<usize>,
+        color: Color,
+        clip: Rect,
+    ) -> f32 {
+        let face @ (_, style, size) = font.parts();
+        let start = range.start;
+        let slice = &text[range];
+        if is_complex(slice) {
+            let line = self.glyphs.line_in(face, slice, (text, start), None);
+            return self.draw_line(style, size, (x, baseline), &line, color, clip);
         }
         let mut pen = x;
         let mut prev = None;
 
-        let face = (kind, style, size);
         let mut context = PunctuationContext::new(text);
         let right = clip.right().min(self.limit.right());
-        for (at, unit) in sequence::indexed_units(text) {
+        for (at, unit) in sequence::indexed_units(slice) {
+            let at = start + at;
             match unit {
                 sequence::Unit::Char(c) => {
                     let resolved = self.glyphs.lookup_run(face, &mut context, at, c);
@@ -762,7 +797,8 @@ impl Frame<'_> {
     ) -> f32 {
         let (kind, style, size) = font.parts();
         if needs_line(text, dir) {
-            self.draw_line(kind, style, size, at, text, Some(dir), color, clip)
+            let line = self.glyphs.line(kind, style, size, text, Some(dir));
+            self.draw_line(style, size, at, &line, color, clip)
         } else {
             self.text(font, at, text, color, clip)
         }
@@ -833,19 +869,15 @@ impl Frame<'_> {
     }
 
     /// Draws a shaped line and returns its right end in logical pixels.
-    #[allow(clippy::too_many_arguments)]
     fn draw_line(
         &mut self,
-        kind: FontKind,
         style: FontStyle,
         size: f32,
         (x, baseline): (f32, f32),
-        text: &str,
-        dir: Option<Direction>,
+        line: &ShapedLine,
         color: Color,
         clip: Rect,
     ) -> f32 {
-        let line = self.glyphs.line(kind, style, size, text, dir);
         let right = clip.right().min(self.limit.right());
         for g in &line.glyphs {
             let gx = x + g.x;
@@ -933,6 +965,27 @@ impl Frame<'_> {
         self.glyphs.measure(kind, style, size, text)
     }
 
+    /// Measures the byte range as [`Self::measure`] does, using all of `text` for punctuation
+    /// context.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::Font;
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let text = "中文——text";
+    /// let width = frame.measure_in(Font::ui(14.0), text, "中文".len()..text.len());
+    /// assert!(width > 0.0);
+    /// # });
+    /// ```
+    pub fn measure_in(&mut self, font: Font, text: &str, range: Range<usize>) -> f32 {
+        self.glyphs.measure_in(font.parts(), text, range)
+    }
+
     /// Returns the advance of `c` drawn with `style`, in logical pixels.
     ///
     /// A run may draw contextual punctuation with a different font, and [`Self::advances`]
@@ -976,6 +1029,29 @@ impl Frame<'_> {
         let (kind, style, size) = font.parts();
         let mut out = Vec::with_capacity(chars.len());
         self.glyphs.advances(kind, style, size, chars, &mut out);
+        out
+    }
+
+    /// Returns one advance per character in the byte range, as [`Self::advances`] does,
+    /// using all of `text` for punctuation context.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::Font;
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let text = "中文——text";
+    /// let advances = frame.advances_in(Font::ui(14.0), text, "中文".len()..text.len());
+    /// assert_eq!(advances.len(), 6);
+    /// # });
+    /// ```
+    pub fn advances_in(&mut self, font: Font, text: &str, range: Range<usize>) -> Vec<f32> {
+        let mut out = vec![0.0; text[range.clone()].chars().count()];
+        self.glyphs.fill_advances(font.parts(), text, range, &mut out);
         out
     }
 

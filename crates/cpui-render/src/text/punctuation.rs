@@ -113,6 +113,7 @@ fn neighbour(chars: impl Iterator<Item = char>, mark: char) -> Neighbour {
 /// Resolves contextual punctuation and shares decisions across pairs and repeated marks.
 pub(crate) struct PunctuationContext<'a> {
     text: &'a str,
+    used: bool,
     repeated: Range<usize>,
     repeated_glyph: Option<Glyph>,
     quotes: FastMap<usize, Option<Glyph>>,
@@ -122,10 +123,16 @@ impl<'a> PunctuationContext<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
         Self {
             text,
+            used: false,
             repeated: 0..0,
             repeated_glyph: None,
             quotes: FastMap::default(),
         }
+    }
+
+    /// Whether shaping consulted the surrounding text.
+    pub(super) fn used(&self) -> bool {
+        self.used
     }
 
     fn apostrophe(&self, at: usize) -> bool {
@@ -166,6 +173,7 @@ impl<'a> PunctuationContext<'a> {
         at: usize,
         c: char,
     ) -> Option<Glyph> {
+        self.used = true;
         if self.repeated.contains(&at) {
             return self.repeated_glyph;
         }
