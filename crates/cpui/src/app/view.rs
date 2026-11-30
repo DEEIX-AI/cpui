@@ -751,8 +751,9 @@ impl View {
             self.redraw();
             return wake;
         }
-        // Without a display link, animate on a timer at the refresh rate.
-        if self.animating && !self.has_frame_clock() {
+        // Without a display link, animate on a timer at the refresh rate. Not while minimized:
+        // frames are skipped then, so the timer would only ask for frames that draw nothing.
+        if self.animating && !self.minimized && !self.has_frame_clock() {
             let rate = (self.window())
                 .and_then(|w| w.current_monitor())
                 .and_then(|m| m.refresh_rate_millihertz());

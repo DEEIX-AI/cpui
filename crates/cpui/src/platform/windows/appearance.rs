@@ -1,4 +1,4 @@
-//! System light or dark appearance, read from the registry as Chromium does.
+//! System light or dark appearance, read from the registry.
 //!
 //! winit follows the system only for a window created without a theme, and once a theme is set
 //! its `theme()` keeps the old value and `WM_SETTINGCHANGE` restores the system's title bar. So
