@@ -564,9 +564,16 @@ impl View {
                     self.modifiers.control_key()
                 };
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 let event = platform::key_event(event);
-                if event.state == ElementState::Pressed {
+                // On gaining focus winit reports keys still held as presses (Windows, X11), before
+                // their modifiers: the Enter that closed a file dialog would act again, and the W
+                // of the Ctrl + W that closed another window would be typed.
+                if event.state == ElementState::Pressed && !is_synthetic {
                     self.key(&event);
                     self.touched = true;
                     self.redraw();

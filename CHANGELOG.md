@@ -10,6 +10,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Animations no longer crash an application on a display that reports a refresh rate of 0 Hz, as Windows can in a virtual machine or over Remote Desktop, and as Wayland does for an unknown rate. Such a display, or one reporting 1 Hz, animates at 60 frames a second.
 - With a screen reader on, items that share a key no longer crash the application. The accessibility tree listed both under one id, which the platform adapters reject; it now lists the first. Focus on a control the tree leaves out, such as an input inside a widget described as a button, no longer crashes it either and falls on the window.
 - On macOS, quitting with the Quit menu item, Command + Q or the Dock asks `App::close_requested` for each window, as closing them does, and quits only if all agree. It quit at once, so a confirmation such as "Discard changes?" was skipped. A logout, restart or shutdown still quits without asking.
+- On Windows and X11, keys still held when a window gains focus no longer act in it. winit reports them as presses, so the Enter that confirmed a file dialog could press the focused button again, and the W of a Ctrl + W that an application binds to close another window could be typed into the focused input.
 
 ## [0.1.1] - 2026-11-29
 
