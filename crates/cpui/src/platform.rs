@@ -101,33 +101,53 @@ pub(crate) fn system_dark(window: &Window) -> bool {
         let asked = linux::appearance::dark();
         asked.unwrap_or_else(|| window.theme() == Some(winit::window::Theme::Dark))
     }
+    // winit's value goes stale once a theme is set: read the registry.
+    #[cfg(windows)]
+    {
+        let _ = window;
+        windows::appearance::dark()
+    }
     // In a browser winit reads `prefers-color-scheme`.
-    #[cfg(any(target_vendor = "apple", windows, target_arch = "wasm32"))]
+    #[cfg(any(target_vendor = "apple", target_arch = "wasm32"))]
     {
         window.theme() == Some(winit::window::Theme::Dark)
     }
 }
 
-/// Appearance known without a window: the desktop portal on Linux and other Unix desktops.
+/// Appearance known without a window: the desktop portal on Linux and other Unix desktops, and
+/// the registry on Windows.
 pub(crate) fn system_dark_hint() -> Option<bool> {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
         linux::appearance::dark()
     }
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    #[cfg(windows)]
+    {
+        Some(windows::appearance::dark())
+    }
+    #[cfg(not(any(
+        windows,
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )))]
     {
         None
     }
 }
 
-/// Follows appearance changes where winit does not report them (Linux and other Unix desktops).
+/// Follows appearance changes where winit does not report them (Linux and other Unix desktops,
+/// and Windows, where windows are given a theme).
 #[cfg_attr(
-    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    not(any(
+        windows,
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )),
     allow(unused_variables)
 )]
 pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     linux::appearance::watch(changed);
+    #[cfg(windows)]
+    windows::appearance::watch(changed);
 }
 
 /// Calls `request` when the user quits the application rather than closing a window: the Quit

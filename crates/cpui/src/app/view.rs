@@ -52,7 +52,8 @@ fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
 fn window_theme(appearance: Appearance) -> Option<WinitTheme> {
     match appearance {
         // winit does not know the system appearance on Linux (X11 treats `None` as dark; Wayland
-        // blocks querying the portal at window creation), so pass the value already read.
+        // blocks querying the portal at window creation), and on Windows a window created without
+        // a theme has the system's title bar restored over a theme set later: pass the value read.
         Appearance::System => platform::system_dark_hint().map(|dark| match dark {
             true => WinitTheme::Dark,
             false => WinitTheme::Light,
