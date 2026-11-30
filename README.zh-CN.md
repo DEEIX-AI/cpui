@@ -148,6 +148,12 @@ CPUI 的诞生离不开以下项目：
 - [Tailwind CSS](https://tailwindcss.com)
 - [swash](https://github.com/dfrg/swash)、[winit](https://github.com/rust-windowing/winit)、[softbuffer](https://github.com/rust-windowing/softbuffer) 和 [AccessKit](https://accesskit.dev)。
 
+## 友链
+
+- [Winc](https://winc.si)
+- [DEEIX AI](https://deeix.com)
+- [LINUX DO](https://linux.do)
+
 ## 许可
 
 采用 [Apache License 2.0](LICENSE) 许可。渲染层拆分自 [Winc](https://github.com/DEEIX-AI/Winc)，见 [`NOTICE`](NOTICE)。

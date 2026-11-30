@@ -148,6 +148,12 @@ CPUI would not have been possible without these projects:
 - [Tailwind CSS](https://tailwindcss.com)
 - [swash](https://github.com/dfrg/swash), [winit](https://github.com/rust-windowing/winit), [softbuffer](https://github.com/rust-windowing/softbuffer) and [AccessKit](https://accesskit.dev).
 
+## Friends
+
+- [Winc](https://winc.si)
+- [DEEIX AI](https://deeix.com)
+- [LINUX DO](https://linux.do)
+
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). The renderer was split out from [Winc](https://github.com/DEEIX-AI/Winc); see [`NOTICE`](NOTICE).
