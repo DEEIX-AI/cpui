@@ -10,8 +10,9 @@ impl Frame<'_> {
     /// Draws `c` in `cells` cells of `cell` logical pixels from `x`.
     ///
     /// A narrower glyph is centered in its cells. One whose advance exceeds them is kept inside
-    /// them, shifting its ink to the center when it fits and scaling it down on the same baseline
-    /// otherwise. Box drawing and block elements keep their full size so lines join.
+    /// them, shifting its ink to the center when it fits and scaling it down otherwise. Scaled
+    /// letters and digits keep the baseline, while scaled symbols keep the vertical center of
+    /// their ink. Box drawing and block elements keep their full size so lines join.
     ///
     /// # Examples
     ///
@@ -74,7 +75,8 @@ impl Frame<'_> {
     }
 
     /// Fits a glyph whose advance exceeds its cells inside `x..x + width`, centering its ink when
-    /// it fits and scaling down on the same baseline otherwise.
+    /// it fits and scaling down otherwise. Scaled letters and digits keep the baseline, while
+    /// scaled symbols keep the vertical center of their ink.
     #[cold]
     #[inline(never)]
     #[allow(clippy::too_many_arguments)]
@@ -114,12 +116,15 @@ impl Frame<'_> {
         };
         let (mut left, mut width_px, mut draw_size) =
             (i32::from(measured.left), i32::from(measured.width), size);
+        let orig_center = f32::from(measured.top) - f32::from(measured.height) / 2.0;
         let ink_x0 = pixel((x * s).floor()) + left;
         let ink_x1 = pixel((x * s).ceil()) + left + width_px;
         let at = if ink_x0 >= cell_x0 && ink_x1 <= cell_x0 + room {
             (x, baseline)
         } else {
+            let mut draw_baseline = baseline;
             if width_px > room {
+                let mut scaled_center = orig_center;
                 let (q, _) = crate::text::quantize(logical * room as f32 / width_px as f32);
                 let mut q = q.min(orig_q.saturating_sub(1)).max(1);
                 for step in 0..3 {
@@ -130,16 +135,23 @@ impl Frame<'_> {
                         return;
                     };
                     (left, width_px) = (i32::from(scaled.left), i32::from(scaled.width));
+                    scaled_center = f32::from(scaled.top) - f32::from(scaled.height) / 2.0;
                     if width_px <= room || q == 1 || step == 2 {
                         break;
                     }
                     q -= 1;
                 }
+                if !c.is_alphanumeric() {
+                    // Keep scaled symbols vertically centered on their original ink, while letters
+                    // and digits stay on the baseline.
+                    let shift = pixel((scaled_center - orig_center).round());
+                    draw_baseline = (pixel((baseline * s).round()) + shift) as f32 / s;
+                }
             }
             let target = cell_x0 + (room - width_px) / 2;
             // Whole physical pixel pen position snaps to subpixel 0 in `draw_glyph`, reusing the
             // measured cache entry.
-            ((target - left) as f32 / s, baseline)
+            ((target - left) as f32 / s, draw_baseline)
         };
         self.draw_glyph(
             (oblique, widen),

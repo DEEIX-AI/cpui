@@ -60,6 +60,7 @@ fn wide_mono_font() -> FontSpec {
                 ('±', 1000, [300, 100, 700, 600]),
                 ('“', 1000, [600, 400, 900, 700]),
                 // Two-cell advance with ink wider than one cell, resting on the baseline (y = 0).
+                ('W', 1000, [0, 0, 1000, 700]),
                 ('★', 1000, [100, 0, 900, 700]),
                 // Two-cell joining glyphs whose ink reaches the right edge of the advance.
                 ('┌', 1000, [450, 0, 1000, 400]),
@@ -172,7 +173,7 @@ fn wide_glyph_whose_ink_fits_is_shifted_into_its_cell() {
 }
 
 #[test]
-fn wide_glyph_wider_than_cell_is_scaled_on_the_baseline() {
+fn wide_letter_wider_than_cell_is_scaled_on_the_baseline() {
     let styles = [
         Font::mono(20.0),
         Font::mono(20.0).italic(),
@@ -182,7 +183,7 @@ fn wide_glyph_wider_than_cell_is_scaled_on_the_baseline() {
         let (x0, x1) = ((20.0 * scale) as usize, (30.0 * scale) as usize);
         for font in styles {
             let reference = render_wide_cell(scale, font, 20.0, 1, 'a');
-            let scaled = render_wide_cell(scale, font, 20.0, 1, '★');
+            let scaled = render_wide_cell(scale, font, 20.0, 1, 'W');
             assert_centered(&scaled, x0, x1, &format!("scale={scale} {font:?}"));
             // Both glyphs sit on y = 0 in font units, so their lowest inked rows match on baseline.
             let ref_bottom = *rows_of(&reference).last().expect("reference ink");
@@ -190,6 +191,38 @@ fn wide_glyph_wider_than_cell_is_scaled_on_the_baseline() {
             assert!(
                 ref_bottom.abs_diff(scaled_bottom) <= 1,
                 "scale={scale} {font:?}: baseline bottom {scaled_bottom} vs {ref_bottom}"
+            );
+        }
+    }
+}
+
+#[test]
+fn wide_symbol_wider_than_cell_is_scaled_around_its_center() {
+    let font_spec = [wide_mono_font()];
+    let white = Color::hex(0xffffff);
+    let styles = [
+        Font::mono(20.0),
+        Font::mono(20.0).italic(),
+        Font::mono(20.0).bold(),
+    ];
+    let vertical_middle = |image: &Snapshot| {
+        let rows = rows_of(image);
+        (rows.first().expect("ink") + rows.last().expect("ink")) as f32 / 2.0
+    };
+    for scale in [1.0, 2.0] {
+        let (x0, x1) = ((20.0 * scale) as usize, (30.0 * scale) as usize);
+        for font in styles {
+            let unscaled = render(scale, &font_spec, |frame| {
+                let all = frame.bounds();
+                frame.text(font, (20.0, 30.0), "★", white, all);
+            });
+            let scaled = render_wide_cell(scale, font, 20.0, 1, '★');
+            assert_centered(&scaled, x0, x1, &format!("scale={scale} {font:?}"));
+            let unscaled_mid = vertical_middle(&unscaled);
+            let scaled_mid = vertical_middle(&scaled);
+            assert!(
+                (scaled_mid - unscaled_mid).abs() <= 1.0,
+                "scale={scale} {font:?}: vertical middle {scaled_mid} vs {unscaled_mid}"
             );
         }
     }
