@@ -7,6 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - On Windows, application windows now open. They were created hidden and waited for a paint request before their first frame, which Windows never sends to a hidden window, so no window was ever shown.
+- Animations no longer crash an application on a display that reports a refresh rate of 0 Hz, as Windows can in a virtual machine or over Remote Desktop, and as Wayland does for an unknown rate. Such a display, or one reporting 1 Hz, animates at 60 frames a second.
 
 ## [0.1.1] - 2026-11-29
 

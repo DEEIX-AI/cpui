@@ -731,11 +731,10 @@ impl View {
         }
         // Without a display link, animate on a timer at the refresh rate.
         if self.animating && !self.has_frame_clock() {
-            let hz = (self.window())
+            let rate = (self.window())
                 .and_then(|w| w.current_monitor())
-                .and_then(|m| m.refresh_rate_millihertz())
-                .unwrap_or(60_000);
-            let next = self.last_frame + Duration::from_micros(1_000_000_000 / u64::from(hz));
+                .and_then(|m| m.refresh_rate_millihertz());
+            let next = self.last_frame + frame_interval(rate);
             if now >= next {
                 self.redraw();
             } else {
@@ -744,6 +743,13 @@ impl View {
         }
         wake
     }
+}
+
+/// Time between frames at a refresh rate in millihertz. Windows reports 0 or 1 Hz for the
+/// hardware default and Wayland 0 for an unknown rate: use 60 Hz below 20 Hz.
+fn frame_interval(millihertz: Option<u32>) -> Duration {
+    let rate = millihertz.filter(|&mhz| mhz >= 20_000).unwrap_or(60_000);
+    Duration::from_micros(1_000_000_000 / u64::from(rate))
 }
 
 fn named_key(key: NamedKey) -> Option<Key> {
@@ -776,4 +782,18 @@ fn named_key(key: NamedKey) -> Option<Key> {
         NamedKey::F12 => Key::F12,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frame_interval_falls_back_for_unknown_rates() {
+        let sixty = Duration::from_micros(16_666);
+        for rate in [None, Some(0), Some(1), Some(1_000)] {
+            assert_eq!(frame_interval(rate), sixty);
+        }
+        assert_eq!(frame_interval(Some(120_000)), Duration::from_micros(8_333));
+    }
 }
