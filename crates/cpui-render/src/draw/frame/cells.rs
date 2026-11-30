@@ -11,7 +11,7 @@ impl Frame<'_> {
     ///
     /// A narrower glyph is centered in its cells. One whose advance exceeds them is kept inside
     /// them, shifting its ink to the center when it fits and scaling it down on the same baseline
-    /// otherwise.
+    /// otherwise. Box drawing and block elements keep their full size so lines join.
     ///
     /// # Examples
     ///
@@ -56,6 +56,8 @@ impl Frame<'_> {
                 color,
                 clip,
             );
+        } else if joins_neighbors(c) {
+            self.draw_glyph(synthesized, size, (x, baseline), c, found, color, clip);
         } else {
             self.draw_wide_cell_char(
                 synthesized,
@@ -338,6 +340,17 @@ impl Frame<'_> {
         }
         true
     }
+}
+
+/// Whether `c` is drawn to reach the cell edges and join the next cell.
+fn joins_neighbors(c: char) -> bool {
+    matches!(
+        c,
+        '\u{2500}'..='\u{257f}'
+            | '\u{2580}'..='\u{259f}'
+            | '\u{e0a0}'..='\u{e0d7}'
+            | '\u{1fb00}'..='\u{1fbff}'
+    )
 }
 
 #[cfg(test)]

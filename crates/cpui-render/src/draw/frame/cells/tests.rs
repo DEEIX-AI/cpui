@@ -60,6 +60,11 @@ fn wide_mono_font() -> FontSpec {
                 ('“', 1000, [600, 400, 900, 700]),
                 // Two-cell advance with ink wider than one cell, resting on the baseline (y = 0).
                 ('★', 1000, [100, 0, 900, 700]),
+                // Two-cell joining glyphs whose ink reaches the right edge of the advance.
+                ('┌', 1000, [450, 0, 1000, 400]),
+                ('━', 1000, [0, 300, 1000, 400]),
+                ('█', 1000, [0, 0, 1000, 700]),
+                ('\u{e0b0}', 1000, [0, 0, 1000, 700]),
             ],
         )
     });
@@ -220,5 +225,63 @@ fn glyphs_that_fit_draw_same_pixels_as_plain_text() {
                 );
             }
         }
+    }
+}
+
+#[test]
+fn wide_joining_glyphs_keep_full_size_and_reach_next_cell() {
+    let font_spec = [wide_mono_font()];
+    let font = Font::mono(20.0);
+    let white = Color::hex(0xffffff);
+    for scale in [1.0, 2.0] {
+        let next_cell = (30.0 * scale) as usize;
+        for c in ['┌', '━', '█', '\u{e0b0}'] {
+            let mut s = [0u8; 4];
+            let text = c.encode_utf8(&mut s);
+            let from_cell = render_wide_cell(scale, font, 20.0, 1, c);
+            let from_text = render(scale, &font_spec, |frame| {
+                let all = frame.bounds();
+                frame.text(font, (20.0, 30.0), text, white, all);
+            });
+            assert_eq!(
+                from_cell.pixels, from_text.pixels,
+                "joining glyph changed for scale={scale} {c:?}"
+            );
+            let right = *columns_of(&from_cell).last().expect("ink");
+            assert!(
+                right >= next_cell,
+                "scale={scale} {c:?}: right edge {right} did not reach {next_cell}"
+            );
+        }
+    }
+}
+
+#[test]
+fn joins_neighbors_covers_exact_ranges() {
+    for c in [
+        '\u{2500}',
+        '\u{257f}',
+        '\u{2580}',
+        '\u{259f}',
+        '\u{e0a0}',
+        '\u{e0d7}',
+        '\u{1fb00}',
+        '\u{1fbff}',
+    ] {
+        assert!(super::joins_neighbors(c), "{c:?}");
+    }
+    for c in [
+        '\u{24ff}',
+        '\u{25a0}',
+        '\u{e09f}',
+        '\u{e0d8}',
+        '\u{1faff}',
+        '\u{1fc00}',
+        '★',
+        '±',
+        '“',
+        'a',
+    ] {
+        assert!(!super::joins_neighbors(c), "{c:?}");
     }
 }
