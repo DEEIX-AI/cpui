@@ -42,7 +42,7 @@ The benchmark compares its results with the [performance budgets](../docs/perfor
 
 - Open pull requests against `dev`, the default branch. `main` holds released versions only.
 - Keep each pull request to one change, with tests for new behavior and fixed bugs.
-- Record user-visible changes in `CHANGELOG.md`.
+- Record user-visible changes under `[Unreleased]` in `CHANGELOG.md`: one sentence on what users notice, ending with the pull request number, such as `(#18)`. Causes and details belong in the pull request.
 - Update the guides when behavior they describe changes.
 - Sign the [Contributor License Agreement](CLA.md) once. On your first pull request, a bot asks you to sign it by commenting on the pull request; the "CLA" check passes when every commit author has signed.
 
@@ -77,7 +77,7 @@ Commit subjects and pull request titles use `type: subject` in English, such as 
 
 Releases are made by the maintainers:
 
-1. On `dev`, raise `version` under `[workspace.package]` in `Cargo.toml` and add the version's section to `CHANGELOG.md`, in a pull request titled `chore: release <version>`.
+1. On `dev`, raise `version` under `[workspace.package]` in `Cargo.toml`, and in `CHANGELOG.md` turn `[Unreleased]` into the version's section, with its date and a one-sentence summary, and update the links at the end. Do this in a pull request titled `chore: release <version>`.
 2. Open a pull request from `dev` into `main`. Its checks confirm that it comes from `dev` and that the version is not released yet.
 3. Merging it tags the commit `v<version>` and opens a draft GitHub release with the changelog section as its notes.
 4. Publishing the draft uploads `cpui-icons`, `cpui-render` and `cpui` to crates.io.

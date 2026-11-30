@@ -42,7 +42,7 @@ scripts/check.sh
 
 - pull request 请提交到默认分支 `dev`。`main` 只存放已发布的版本。
 - 每个 pull request 只做一件事，新功能和修复的问题须附带测试。
-- 用户可见的改动记入 `CHANGELOG.md`。
+- 用户可见的改动记入 `CHANGELOG.md` 的 `[Unreleased]`：用一句话写清用户能感知到的变化，末尾附 pull request 编号，如 `(#18)`。原因和实现细节写在 pull request 里。
 - 改动影响指南中描述的行为时，同步更新指南。
 - 签署一次[贡献者许可协议](CLA.md)。首次提交 pull request 时，机器人会请你在 pull request 下留言签署；所有提交作者都签署后，“CLA”检查才会通过。
 
@@ -77,7 +77,7 @@ scripts/check.sh
 
 发布由维护者进行：
 
-1. 在 `dev` 上修改 `Cargo.toml` 中 `[workspace.package]` 的 `version`，并在 `CHANGELOG.md` 中加入该版本的说明，通过标题为 `chore: release <version>` 的 pull request 合并。
+1. 在 `dev` 上修改 `Cargo.toml` 中 `[workspace.package]` 的 `version`，把 `CHANGELOG.md` 中的 `[Unreleased]` 改为该版本的章节，写上日期和一句话概述，并更新文末的链接。通过标题为 `chore: release <version>` 的 pull request 合并。
 2. 从 `dev` 向 `main` 提交 pull request。检查会确认它来自 `dev`，且该版本尚未发布。
 3. 合并后，提交被打上 `v<version>` 标签，并自动创建一个草稿 GitHub Release，说明取自改动记录中的对应章节。
 4. 发布草稿后，`cpui-icons`、`cpui-render` 和 `cpui` 会被上传到 crates.io。
