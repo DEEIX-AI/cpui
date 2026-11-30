@@ -302,7 +302,8 @@ impl Context {
         root.set_children(top);
         update.push((ROOT, root));
 
-        // Focus on a record that is not listed, such as text inside a button, would be rejected.
+        // Adapters reject focus on a record the tree leaves out, such as an input inside a widget
+        // described as a button.
         let focus = (self.focus)
             .filter(|id| (0..self.access.len()).any(|i| shown[i] && self.access[i].id == *id));
         TreeUpdate {

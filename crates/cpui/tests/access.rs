@@ -1,7 +1,7 @@
 //! The accessibility tree and actions from assistive technology.
 
 use cpui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId};
-use cpui::{App, Bitmap, Context, Key, Offscreen, Style, Theme, Ui};
+use cpui::{App, Bitmap, Context, Key, Offscreen, Response, Style, Theme, Ui, Widget};
 
 #[derive(Default)]
 struct Form {
@@ -313,4 +313,34 @@ fn duplicate_keys_keep_the_tree_valid() {
     assert_eq!(buttons.count(), 2);
     let tree = accesskit_consumer::Tree::new(update, true);
     assert!(tree.state().root().children().count() > 0);
+}
+
+#[test]
+fn focus_on_a_control_the_tree_leaves_out_falls_on_the_window() {
+    // A widget described as a button speaks for what it contains, so the input is not listed.
+    struct Card;
+    impl Widget for Card {
+        fn show(self, ui: &mut Ui<'_>) -> Response {
+            let ((), response) = ui.container(Style::column().p(8)).children_with_response(|ui| {
+                ui.text_input(&mut String::new()).placeholder("Name");
+            });
+            response
+        }
+    }
+    struct Form;
+    impl App for Form {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.add(Card).aria_role(Role::Button).aria_label("Card");
+        }
+    }
+    let mut r = Offscreen::new(300.0, 200.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    ctx.frame(&mut r, &mut Form);
+    ctx.input.keys.push(Key::Tab);
+    ctx.frame(&mut r, &mut Form);
+    ctx.frame(&mut r, &mut Form);
+    let update = ctx.accessibility();
+    assert!(update.nodes.iter().all(|(_, n)| n.role() != Role::TextInput));
+    assert_eq!(update.focus, update.tree.as_ref().unwrap().root);
+    accesskit_consumer::Tree::new(update, true);
 }
