@@ -44,6 +44,7 @@ The benchmark compares its results with the [performance budgets](../docs/perfor
 - Keep each pull request to one change, with tests for new behavior and fixed bugs.
 - Record user-visible changes in `CHANGELOG.md`.
 - Update the guides when behavior they describe changes.
+- Sign the [Contributor License Agreement](CLA.md) once. On your first pull request, a bot asks you to sign it by commenting on the pull request; the "CLA" check passes when every commit author has signed.
 
 ## Conventions
 
@@ -83,7 +84,7 @@ Releases are made by the maintainers:
 
 ## Licensing
 
-Contributions are licensed under the [Apache License 2.0](../LICENSE), as its section 5 provides, with no additional terms. By submitting, you confirm that you have the right to do so: you wrote the work, or the rights holder, such as your employer, has agreed.
+By contributing, you agree to the [Contributor License Agreement](CLA.md), and your contributions are licensed under the [Apache License 2.0](../LICENSE). You keep the copyright to your contributions. By submitting, you confirm that you have the right to do so: you wrote the work, or the rights holder, such as your employer, has agreed.
 
 Third-party code must be under a license compatible with Apache 2.0. Name its source and license in the pull request, and add any required notices to `NOTICE`.
 
