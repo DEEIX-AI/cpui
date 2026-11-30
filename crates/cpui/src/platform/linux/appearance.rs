@@ -25,9 +25,8 @@ const MAX_PART: usize = 64 * 1024;
 /// Serial of the read call, to match its reply.
 const READ_SERIAL: u32 = 3;
 
-/// `None` until answered; the inner `None` means unavailable.
-static ANSWER: Mutex<Option<Option<bool>>> = Mutex::new(None);
-static ANSWERED: Condvar = Condvar::new();
+/// The answer shared with the background thread.
+static ANSWER: Answer = Answer::new();
 
 /// Follows the appearance in the background, calling `changed`. Starts once.
 pub(crate) fn watch(changed: impl Fn() + Send + 'static) {
@@ -36,34 +35,54 @@ pub(crate) fn watch(changed: impl Fn() + Send + 'static) {
         let spawned = std::thread::Builder::new().name("cpui-appearance".into()).spawn(move || {
             let _ = follow(&changed);
             // No portal or disconnected: keep any value, else record unavailable.
-            publish(None, false);
+            ANSWER.publish(None, false);
         });
         if spawned.is_err() {
-            publish(None, false);
+            ANSWER.publish(None, false);
         }
     });
 }
 
 /// `None` if unavailable; waits up to [`FIRST_READ`] at first.
 pub(crate) fn dark() -> Option<bool> {
-    let answer = ANSWER.lock().ok()?;
-    let (mut answer, _) = ANSWERED
-        .wait_timeout_while(answer, FIRST_READ, |answer| answer.is_none())
-        .ok()?;
-    *answer.get_or_insert(None)
+    ANSWER.read(FIRST_READ)
 }
 
-/// Stores the answer and returns whether it changed; `replace` overwrites an earlier one.
-fn publish(dark: Option<bool>, replace: bool) -> bool {
-    let mut changed = false;
-    if let Ok(mut answer) = ANSWER.lock()
-        && (replace || answer.is_none())
-    {
-        changed = *answer != Some(dark);
-        *answer = Some(dark);
+/// The appearance once known: `None` until answered, and the inner `None` when unavailable.
+struct Answer {
+    value: Mutex<Option<Option<bool>>>,
+    answered: Condvar,
+}
+
+impl Answer {
+    const fn new() -> Self {
+        Self {
+            value: Mutex::new(None),
+            answered: Condvar::new(),
+        }
     }
-    ANSWERED.notify_all();
-    changed
+
+    /// Waits up to `wait` for the first answer, then records unavailable.
+    fn read(&self, wait: Duration) -> Option<bool> {
+        let value = self.value.lock().ok()?;
+        let (mut value, _) =
+            (self.answered).wait_timeout_while(value, wait, |value| value.is_none()).ok()?;
+        *value.get_or_insert(None)
+    }
+
+    /// Stores an answer; `replace` overwrites an earlier one. Returns whether a value that may have
+    /// been read changed, so windows must ask again. A first answer reaches readers still waiting.
+    fn publish(&self, dark: Option<bool>, replace: bool) -> bool {
+        let mut changed = false;
+        if let Ok(mut value) = self.value.lock()
+            && (replace || value.is_none())
+        {
+            changed = value.is_some_and(|value| value != dark);
+            *value = Some(dark);
+        }
+        self.answered.notify_all();
+        changed
+    }
 }
 
 /// Subscribes, reads and then waits for changes until an error or disconnect.
@@ -87,7 +106,10 @@ fn follow(changed: &dyn Fn()) -> Option<()> {
         match message.kind {
             Kind::Return if message.reply_to == Some(READ_SERIAL) => {
                 let dark = Body::new(&message.body, message.big).variant(0).map(is_dark);
-                publish(dark, true);
+                // Late: windows took the appearance as unavailable after `FIRST_READ`.
+                if ANSWER.publish(dark, true) {
+                    changed();
+                }
             }
             // No portal or setting: nothing to follow.
             Kind::Error if message.reply_to == Some(READ_SERIAL) => return None,
@@ -95,7 +117,7 @@ fn follow(changed: &dyn Fn()) -> Option<()> {
                 let mut body = Body::new(&message.body, message.big);
                 let named = body.string()? == NAMESPACE && body.string()? == KEY;
                 if let Some(value) = body.variant(0).filter(|_| named)
-                    && publish(Some(is_dark(value)), true)
+                    && ANSWER.publish(Some(is_dark(value)), true)
                 {
                     changed();
                 }
