@@ -47,6 +47,28 @@ impl Driver<Page> {
         self.ctx.input.keys.push(Key::Copy);
         self.frame().clipboard
     }
+
+    /// The caret's byte offset: a zero-width word joiner is typed there and deleted again.
+    fn caret(&mut self) -> usize {
+        self.type_text("\u{2060}");
+        let at = self.app.value.find('\u{2060}').expect("typed at the caret");
+        self.key(Key::Backspace);
+        at
+    }
+
+    /// Presses `key` until the caret stops moving, and returns the offsets it stopped at.
+    fn walk(&mut self, key: Key) -> Vec<usize> {
+        let mut seen = vec![self.caret()];
+        for _ in 0..self.app.value.len() + 2 {
+            self.key(key);
+            let at = self.caret();
+            if seen.last() == Some(&at) {
+                break;
+            }
+            seen.push(at);
+        }
+        seen
+    }
 }
 
 #[test]
@@ -188,4 +210,68 @@ fn typing_after_arabic_keeps_the_text_in_order() {
     d.key(Key::Home);
     d.type_text("x");
     assert_eq!(d.app.value, "xمرحبا 123");
+}
+
+#[test]
+fn arrows_reach_inside_right_to_left_runs_that_start_or_end_a_wrapped_row() {
+    // Wraps after the first Hebrew word, and puts the second one alone on a row.
+    let text = "abc אבגדהוזחטי def ghi jkl מנסעפצקרשת mno";
+    let runs = ["אבגדהוזחטי", "מנסעפצקרשת"].map(|run| {
+        let start = text.find(run).unwrap();
+        start..start + run.len()
+    });
+    let mut d = page(text);
+    d.app.wrapped = true;
+    d.frame();
+    d.focus_input();
+    for (collapse, key, from, to) in [
+        (Key::Left, Key::Right, 0, text.len()),
+        (Key::Right, Key::Left, text.len(), 0),
+    ] {
+        d.key(Key::SelectAll);
+        d.key(collapse);
+        let seen = d.walk(key);
+        assert_eq!(
+            (seen[0], seen[seen.len() - 1]),
+            (from, to),
+            "{key:?} crosses every row"
+        );
+        for run in &runs {
+            for (i, _) in text[run.clone()].char_indices().skip(1) {
+                let inside = run.start + i;
+                assert!(seen.contains(&inside), "{key:?} skips {inside} in {seen:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn arrows_cross_paragraphs_of_both_directions_without_turning_back() {
+    let text = "first line\n\nאבג דהו\nlast";
+    let mut d = page(text);
+    d.app.wrapped = true;
+    d.frame();
+    d.focus_input();
+    for (collapse, key, from, to) in [
+        (Key::Left, Key::Right, 0, text.len()),
+        (Key::Right, Key::Left, text.len(), 0),
+    ] {
+        d.key(Key::SelectAll);
+        d.key(collapse);
+        let seen = d.walk(key);
+        assert_eq!(
+            (seen[0], seen[seen.len() - 1]),
+            (from, to),
+            "{key:?} in {seen:?}"
+        );
+        let mut visited = seen.clone();
+        visited.sort_unstable();
+        visited.dedup();
+        assert_eq!(visited.len(), seen.len(), "{key:?} turns back in {seen:?}");
+        assert_eq!(
+            visited.len(),
+            text.chars().count() + 1,
+            "{key:?} skips in {seen:?}"
+        );
+    }
 }

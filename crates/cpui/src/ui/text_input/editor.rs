@@ -69,77 +69,121 @@ impl Layout<'_> {
         word: bool,
     ) -> usize {
         let mut row = Self::line_of(lines, pos);
-        let (start, end) = lines[row];
-        let line = &text[start..end];
-        let dir = crate::wrap::paragraph_dir(text, start);
-        let has_rtl = !line.is_ascii()
-            && line.chars().any(|c| {
-                matches!(
-                    unicode_bidi::bidi_class(c),
-                    BidiClass::R | BidiClass::AL | BidiClass::RLE | BidiClass::RLO | BidiClass::RLI
-                )
-            });
-        if self.password || (!dir.is_rtl() && !has_rtl) {
-            return match (right, word) {
+        // A row of left-to-right text moves logically, as long as the caret stays on it or
+        // lands on another such row; otherwise it must enter that row by its painted edge.
+        let visual = |row: usize| {
+            let (start, end) = lines[row];
+            let line = &text[start..end];
+            crate::wrap::paragraph_dir(text, start).is_rtl()
+                || (!line.is_ascii()
+                    && line.chars().any(|c| {
+                        matches!(
+                            unicode_bidi::bidi_class(c),
+                            BidiClass::R
+                                | BidiClass::AL
+                                | BidiClass::RLE
+                                | BidiClass::RLO
+                                | BidiClass::RLI
+                        )
+                    }))
+        };
+        if self.password || !visual(row) {
+            let next = match (right, word) {
                 (true, true) => edit::next_word(text, pos),
                 (false, true) => edit::prev_word(text, pos),
                 (true, false) => edit::next_grapheme(text, pos),
                 (false, false) => edit::prev_grapheme(text, pos),
             };
+            let landed = Self::line_of(lines, next);
+            if self.password || landed == row || !visual(landed) {
+                return next;
+            }
         }
 
-        let down = right != dir.is_rtl();
-        let mut at = pos;
+        // Whether a line break, not a soft wrap, separates row `r` from the next.
+        let broken = |r: usize| text[lines[r].1..lines[r + 1].0].contains(['\n', '\r']);
+        // The first and last rows of the paragraph row `r` is in.
+        let paragraph = |r: usize| {
+            let (mut first, mut last) = (r, r);
+            while first > 0 && !broken(first - 1) {
+                first -= 1;
+            }
+            while last + 1 < lines.len() && !broken(last) {
+                last += 1;
+            }
+            (first, last)
+        };
+        // Right moves down the text when the text starts left to right, and up otherwise.
+        let ahead = right != crate::wrap::paragraph_dir(text, 0).is_rtl();
+        // On the caret's row, start from where it is painted; on the next rows, from the edge
+        // the caret enters by, so that the nearest stop is the one painted closest to that edge.
+        let mut from = None;
         loop {
             let (start, end) = lines[row];
+            let line = &text[start..end];
             let dir = crate::wrap::paragraph_dir(text, start);
-            // A shared line end belongs to the following row. While moving up, taking that
-            // stop would put the caret back on the row it just left.
-            let skip_end = !down && lines.get(row + 1).is_some_and(|next| next.0 == end);
-            if let Some(next) = self.visual_neighbor(
-                &text[start..end],
-                dir,
-                at.clamp(start, end) - start,
-                right,
-                word,
-                skip_end,
-            ) {
+            let fonts = self.renderer.font_system();
+            let at = pos.clamp(start, end) - start;
+            let x = from.unwrap_or_else(|| fonts.caret_x(self.face(), line, dir, at));
+            // A soft wrap shares its offset between two rows, and the caret there is painted on
+            // the following one, wherever that row's bidi order puts it: reach it only by entering
+            // that row. The caret's own offset is never a move.
+            let shared = lines.get(row + 1).is_some_and(|next| next.0 == end);
+            let skip = |i: usize| (shared && i == line.len()) || start + i == pos;
+            if let Some(next) = self.visual_neighbor(line, dir, x, right, word, skip) {
                 return start + next;
             }
-            let next_row = if down {
-                (row + 1 < lines.len()).then_some(row + 1)
+            // An empty line has no stops to compare but its start.
+            if from.is_some() && line.is_empty() && start != pos {
+                return start;
+            }
+            // Within a paragraph the key goes on to the row its direction leads to.
+            let down = right != dir.is_rtl();
+            let within = if down {
+                (row + 1 < lines.len() && !broken(row)).then(|| row + 1)
             } else {
-                row.checked_sub(1)
+                (row > 0 && !broken(row - 1)).then(|| row - 1)
             };
-            let Some(next) = next_row else {
-                return pos;
+            row = match within {
+                Some(next) => next,
+                // At the paragraph's end it moves to the next paragraph in the text's direction,
+                // whatever that paragraph's own direction, so paragraphs of both directions
+                // cannot send the caret back and forth. It enters by the end from which the key
+                // crosses that paragraph.
+                None => {
+                    let (first, last) = paragraph(row);
+                    let next = if ahead {
+                        Some(last + 1)
+                    } else {
+                        first.checked_sub(1)
+                    };
+                    let Some(next) = next.filter(|&next| next < lines.len()) else {
+                        return pos;
+                    };
+                    let (first, last) = paragraph(next);
+                    let dir = crate::wrap::paragraph_dir(text, lines[next].0);
+                    if right != dir.is_rtl() { first } else { last }
+                }
             };
-            row = next;
-            let edge = if right {
+            from = Some(if right {
                 f32::NEG_INFINITY
             } else {
                 f32::INFINITY
-            };
-            at = self.offset(text, lines, (edge, (row as f32 + 0.5) * self.advance));
-            if at != pos && Self::line_of(lines, at) == row {
-                return at;
-            }
-            // A soft wrap can share the same byte with the adjacent row. Move one stop into
-            // that row so the next key can continue instead of returning the same offset.
+            });
         }
     }
 
+    /// The stop nearest `from` in the direction of the key, painted as the caret would be.
     fn visual_neighbor(
         &self,
         line: &str,
         dir: Direction,
-        at: usize,
+        from: f32,
         right: bool,
         word: bool,
-        skip_end: bool,
+        skip: impl Fn(usize) -> bool,
     ) -> Option<usize> {
         let fonts = self.renderer.font_system();
-        let current = fonts.caret_x(self.face(), line, dir, at);
         let mut stops = if word {
             let mut stops = vec![0];
             stops.extend(
@@ -158,16 +202,14 @@ impl Layout<'_> {
             line.grapheme_indices(true).map(|(i, _)| i).collect()
         };
         stops.push(line.len());
-        if skip_end {
-            stops.retain(|&pos| pos != line.len());
-        }
+        stops.retain(|&i| !skip(i));
         let mut neighbor = None;
         fonts.clusters(self.face(), line, dir, |cluster| {
             let a = cluster.range.start;
-            let from = stops.partition_point(|&i| i < a || (a > 0 && i == a));
+            let from_stop = stops.partition_point(|&i| i < a || (a > 0 && i == a));
             let to = stops.partition_point(|&i| i <= cluster.range.end);
             let count = line[cluster.range.clone()].chars().count().max(1);
-            for &i in &stops[from..to] {
+            for &i in &stops[from_stop..to] {
                 // Like the painted caret, a boundary belongs to the preceding logical cluster.
                 let fraction = line[a..i].chars().count() as f32 / count as f32;
                 let fraction = if cluster.rtl {
@@ -176,10 +218,12 @@ impl Layout<'_> {
                     fraction
                 };
                 let x = cluster.x + cluster.width * fraction;
-                let distance = if right { x - current } else { current - x };
-                // Two logical offsets at a direction change can paint the same caret.
-                if distance > 1.0 / 1024.0 && neighbor.is_none_or(|(best, _)| distance < best) {
-                    neighbor = Some((distance, i));
+                // Two logical offsets at a direction change can paint the same caret. Comparing
+                // positions rather than distances also works from an infinite edge.
+                let ahead = if right { x - from } else { from - x } > 1.0 / 1024.0;
+                let nearer = |best: f32| if right { x < best } else { x > best };
+                if ahead && neighbor.is_none_or(|(best, _)| nearer(best)) {
+                    neighbor = Some((x, i));
                 }
             }
         });
