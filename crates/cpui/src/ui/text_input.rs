@@ -474,7 +474,7 @@ impl Widget for TextInput<'_> {
             editor.keys(ctx, &mut response);
         }
 
-        let caret_point = editor.point(editor.cursor.caret);
+        let caret_point = editor.caret_point();
         scroll = editor.scroll_to(caret_point, scroll, view, line);
         let cursor = editor.cursor;
         ctx.carets.insert(id, (cursor, scroll, ctx.frames));
@@ -488,7 +488,11 @@ impl Widget for TextInput<'_> {
             let origin = (last.x + inset - scroll.0, last.y + pad.1 - scroll.1);
             let range = cursor.selection();
             let ends = [range.start, range.end].map(|pos| {
-                let (x, y) = editor.point(pos);
+                // The caret's handle stays with the caret, on the side it is drawn against.
+                let (x, y) = match pos == cursor.caret {
+                    true => editor.caret_point(),
+                    false => editor.point(pos),
+                };
                 let (x, y) = (origin.0 + x, origin.1 + y);
                 let inside = x >= last.x - 1.0
                     && x <= last.right() + 1.0

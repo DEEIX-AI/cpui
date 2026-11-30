@@ -48,27 +48,46 @@ impl Driver<Page> {
         self.frame().clipboard
     }
 
-    /// The caret's byte offset: a zero-width word joiner is typed there and deleted again.
+    /// The caret's byte offset: a zero-width word joiner is typed there. Typing changes where
+    /// the caret is drawn, so a walk starts over before each reading.
     fn caret(&mut self) -> usize {
         self.type_text("\u{2060}");
-        let at = self.app.value.find('\u{2060}').expect("typed at the caret");
-        self.key(Key::Backspace);
-        at
+        self.app.value.find('\u{2060}').expect("typed at the caret")
     }
 
-    /// Presses `key` until the caret stops moving, and returns the offsets it stopped at.
-    fn walk(&mut self, key: Key) -> Vec<usize> {
-        let mut seen = vec![self.caret()];
-        for _ in 0..self.app.value.len() + 2 {
-            self.key(key);
-            let at = self.caret();
-            if seen.last() == Some(&at) {
-                break;
-            }
-            seen.push(at);
-        }
-        seen
+    /// Where the caret is drawn: the input method's caret area, read without editing.
+    fn drawn(&mut self) -> (f32, f32) {
+        let area = self.frame().ime_area.expect("a focused input reports its caret");
+        (area.x, area.y)
     }
+}
+
+/// Presses the `setup` keys in an input holding `text`, then `key` until the caret stops moving.
+/// Returns each stop's offset and where its caret is drawn.
+fn walk(text: &str, wrapped: bool, setup: &[Key], key: Key) -> Vec<(usize, (f32, f32))> {
+    let start = |presses: usize| {
+        let mut d = page(text);
+        d.app.wrapped = wrapped;
+        d.frame();
+        d.focus_input();
+        for &key in setup {
+            d.key(key);
+        }
+        for _ in 0..presses {
+            d.key(key);
+        }
+        let drawn = d.drawn();
+        (d.caret(), drawn)
+    };
+    let mut seen = vec![start(0)];
+    for presses in 1..2 * text.chars().count() + 4 {
+        let stop = start(presses);
+        if seen.last() == Some(&stop) {
+            break;
+        }
+        seen.push(stop);
+    }
+    seen
 }
 
 #[test]
@@ -220,21 +239,16 @@ fn arrows_reach_inside_right_to_left_runs_that_start_or_end_a_wrapped_row() {
         let start = text.find(run).unwrap();
         start..start + run.len()
     });
-    let mut d = page(text);
-    d.app.wrapped = true;
-    d.frame();
-    d.focus_input();
     for (collapse, key, from, to) in [
         (Key::Left, Key::Right, 0, text.len()),
         (Key::Right, Key::Left, text.len(), 0),
     ] {
-        d.key(Key::SelectAll);
-        d.key(collapse);
-        let seen = d.walk(key);
+        let seen: Vec<usize> =
+            walk(text, true, &[Key::SelectAll, collapse], key).iter().map(|s| s.0).collect();
         assert_eq!(
             (seen[0], seen[seen.len() - 1]),
             (from, to),
-            "{key:?} crosses every row"
+            "{key:?} in {seen:?}"
         );
         for run in &runs {
             for (i, _) in text[run.clone()].char_indices().skip(1) {
@@ -248,30 +262,109 @@ fn arrows_reach_inside_right_to_left_runs_that_start_or_end_a_wrapped_row() {
 #[test]
 fn arrows_cross_paragraphs_of_both_directions_without_turning_back() {
     let text = "first line\n\nאבג דהו\nlast";
-    let mut d = page(text);
-    d.app.wrapped = true;
-    d.frame();
-    d.focus_input();
     for (collapse, key, from, to) in [
         (Key::Left, Key::Right, 0, text.len()),
         (Key::Right, Key::Left, text.len(), 0),
     ] {
-        d.key(Key::SelectAll);
-        d.key(collapse);
-        let seen = d.walk(key);
+        let seen = walk(text, true, &[Key::SelectAll, collapse], key);
+        let offsets: Vec<usize> = seen.iter().map(|s| s.0).collect();
         assert_eq!(
-            (seen[0], seen[seen.len() - 1]),
+            (offsets[0], offsets[offsets.len() - 1]),
             (from, to),
-            "{key:?} in {seen:?}"
+            "{key:?} in {offsets:?}"
         );
-        let mut visited = seen.clone();
+        let mut places: Vec<_> = seen.iter().map(|s| s.1).collect();
+        places.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        places.dedup();
+        assert_eq!(
+            places.len(),
+            seen.len(),
+            "{key:?} turns back in {offsets:?}"
+        );
+        let mut visited = offsets.clone();
         visited.sort_unstable();
         visited.dedup();
-        assert_eq!(visited.len(), seen.len(), "{key:?} turns back in {seen:?}");
         assert_eq!(
             visited.len(),
             text.chars().count() + 1,
-            "{key:?} skips in {seen:?}"
+            "{key:?} skips in {offsets:?}"
         );
     }
+}
+
+#[test]
+fn arrows_stop_at_both_places_where_the_direction_changes() {
+    // A right-to-left paragraph ending in Latin: after the space and before `a` are one offset
+    // drawn at two places, and after `c`, the paragraph's end, shares one of them.
+    let text = "אבגד abc";
+    let leftward = walk(text, false, &[Key::SelectAll, Key::Right], Key::Left);
+    let far_left = vec![Key::Left; leftward.len() - 1];
+    let rightward = walk(text, false, &far_left, Key::Right);
+    let mut offsets = Vec::new();
+    for (key, seen) in [(Key::Left, &leftward), (Key::Right, &rightward)] {
+        let mut places: Vec<_> = seen.iter().map(|s| s.1).collect();
+        places.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        places.dedup();
+        // Every edge of the eight characters, each once.
+        assert_eq!((seen.len(), places.len()), (9, 9), "{key:?} in {seen:?}");
+        offsets.extend(seen.iter().map(|s| s.0));
+    }
+    offsets.sort_unstable();
+    offsets.dedup();
+    assert_eq!(offsets.len(), text.chars().count() + 1, "{offsets:?}");
+}
+
+#[test]
+fn the_far_side_of_a_direction_change_takes_typing_and_clicks() {
+    let text = "אבגד abc";
+    // From the right end, Left crosses the Hebrew, the space and `c`, `b` and `a`.
+    let far_left = walk(text, false, &[Key::SelectAll, Key::Right], Key::Left)
+        .last()
+        .copied()
+        .unwrap();
+    assert_eq!(far_left.0, text.find('a').unwrap());
+    let mut d = page(text);
+    d.frame();
+    d.focus_input();
+    d.key(Key::SelectAll);
+    d.key(Key::Right);
+    for _ in 0..8 {
+        d.key(Key::Left);
+    }
+    assert_eq!(d.drawn(), far_left.1, "drawn before `a`");
+    d.type_text("x");
+    assert_eq!(d.app.value, "אבגד xabc");
+
+    // A click there puts the caret there too, not after `c`.
+    let mut d = page(text);
+    d.frame();
+    let (x, y) = far_left.1;
+    d.click_at((x + 1.0, y + 8.0));
+    assert_eq!(d.drawn(), far_left.1, "drawn where clicked");
+    d.type_text("x");
+    assert_eq!(d.app.value, "אבגד xabc");
+}
+
+#[test]
+fn a_collapsed_selection_keeps_its_edge_where_directions_meet() {
+    // Selecting from the end leftwards across `c`, `b` and `a` leaves the Hebrew and the space
+    // selected, with the caret left of `a`. Left collapses to the selection's left edge, after
+    // the space, not to where the caret was drawn outside it.
+    let text = "אבגד abc";
+    // Where the space ends, as after `c`: Select All and Left put the caret there.
+    let edge = walk(text, false, &[Key::SelectAll, Key::Left], Key::Right)[0].1;
+    let mut d = page(text);
+    d.frame();
+    d.focus_input();
+    d.key(Key::SelectAll);
+    d.ctx.input.shift = true;
+    for _ in 0..3 {
+        d.key(Key::Left);
+    }
+    d.ctx.input.shift = false;
+    assert_ne!(d.drawn(), edge, "the caret is left of `a`");
+    d.key(Key::Left);
+    assert_eq!(d.drawn(), edge);
+    d.type_text("ה");
+    assert_eq!(d.app.value, "אבגד הabc");
 }

@@ -74,10 +74,7 @@ impl Context {
                 let cursor = match self.clicks {
                     2 => {
                         let word = crate::edit::word_at(s, pos);
-                        Cursor {
-                            caret: word.end,
-                            anchor: word.start,
-                        }
+                        Cursor::span(word.start, word.end)
                     }
                     n if n >= 3 => Cursor::all(s),
                     _ => {
@@ -96,10 +93,7 @@ impl Context {
         {
             let pos = self.text_offset(renderer, node, at);
             let word = crate::edit::word_at(self.text_of_node(node), pos);
-            let cursor = Cursor {
-                caret: word.end,
-                anchor: word.start,
-            };
+            let cursor = Cursor::span(word.start, word.end);
             (self.text_selection, self.touch.owner) = (Some((id, cursor)), Some(id));
         }
         let Some((id, mut cursor)) = self.text_selection else {
@@ -129,10 +123,7 @@ impl Context {
                     self.touch.owner = None;
                 }
                 Some(EditCommand::SelectAll) => {
-                    cursor = Cursor {
-                        caret: self.text_of_node(node).len(),
-                        anchor: 0,
-                    };
+                    cursor = Cursor::all(self.text_of_node(node));
                 }
                 _ => {}
             }

@@ -104,7 +104,7 @@ pub(crate) fn move_end(cursor: Cursor, end: usize, pos: usize) -> Cursor {
         return cursor;
     }
     let anchor = if end == 0 { range.end } else { range.start };
-    Cursor { caret: pos, anchor }
+    Cursor::span(anchor, pos)
 }
 
 #[cfg(test)]

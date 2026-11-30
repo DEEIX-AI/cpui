@@ -10,7 +10,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::context::Context;
 use crate::context::touch::{EditCommand, move_end};
-use crate::edit::{self, Cursor};
+use crate::edit::{self, Affinity, Cursor};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::Key;
@@ -27,6 +27,20 @@ pub(super) fn masked(value: &str) -> Cow<'static, str> {
         Some(dots) => Cow::Borrowed(dots),
         None => Cow::Owned(DOT.repeat(count)),
     }
+}
+
+/// Whether `text[start..end]` is drawn in bidi order: in a right-to-left paragraph, or with
+/// right-to-left letters. Elsewhere visual and logical order agree.
+fn bidi(text: &str, (start, end): (usize, usize)) -> bool {
+    let line = &text[start..end];
+    crate::wrap::paragraph_dir(text, start).is_rtl()
+        || (!line.is_ascii()
+            && line.chars().any(|c| {
+                matches!(
+                    unicode_bidi::bidi_class(c),
+                    BidiClass::R | BidiClass::AL | BidiClass::RLE | BidiClass::RLO | BidiClass::RLI
+                )
+            }))
 }
 
 pub(super) struct Layout<'r> {
@@ -59,34 +73,21 @@ impl Layout<'_> {
         }
     }
 
-    /// Moves to the next visual grapheme or word in the direction of the key.
+    /// Moves to the next visual grapheme or word in the direction of the key, from `pos` drawn
+    /// against its `affinity` side. Returns the new position and the side its caret is drawn
+    /// against.
     fn horizontal(
         &self,
         text: &str,
         lines: &[(usize, usize)],
-        pos: usize,
+        (pos, affinity): (usize, Affinity),
         right: bool,
         word: bool,
-    ) -> usize {
+    ) -> (usize, Affinity) {
         let mut row = Self::line_of(lines, pos);
-        // A row of left-to-right text moves logically, as long as the caret stays on it or
-        // lands on another such row; otherwise it must enter that row by its painted edge.
-        let visual = |row: usize| {
-            let (start, end) = lines[row];
-            let line = &text[start..end];
-            crate::wrap::paragraph_dir(text, start).is_rtl()
-                || (!line.is_ascii()
-                    && line.chars().any(|c| {
-                        matches!(
-                            unicode_bidi::bidi_class(c),
-                            BidiClass::R
-                                | BidiClass::AL
-                                | BidiClass::RLE
-                                | BidiClass::RLO
-                                | BidiClass::RLI
-                        )
-                    }))
-        };
+        // A row drawn in logical order moves logically, as long as the caret stays on it or lands
+        // on another such row; otherwise it must enter that row by its painted edge.
+        let visual = |row: usize| bidi(text, lines[row]);
         if self.password || !visual(row) {
             let next = match (right, word) {
                 (true, true) => edit::next_word(text, pos),
@@ -96,7 +97,7 @@ impl Layout<'_> {
             };
             let landed = Self::line_of(lines, next);
             if self.password || landed == row || !visual(landed) {
-                return next;
+                return (next, Affinity::Before);
             }
         }
 
@@ -122,20 +123,20 @@ impl Layout<'_> {
             let (start, end) = lines[row];
             let line = &text[start..end];
             let dir = crate::wrap::paragraph_dir(text, start);
-            let fonts = self.renderer.font_system();
             let at = pos.clamp(start, end) - start;
-            let x = from.unwrap_or_else(|| fonts.caret_x(self.face(), line, dir, at));
+            let x = from.unwrap_or_else(|| self.caret_x(line, dir, at, affinity));
             // A soft wrap shares its offset between two rows, and the caret there is painted on
             // the following one, wherever that row's bidi order puts it: reach it only by entering
-            // that row. The caret's own offset is never a move.
+            // that row. Nor does entering a row land on the caret's own offset.
             let shared = lines.get(row + 1).is_some_and(|next| next.0 == end);
-            let skip = |i: usize| (shared && i == line.len()) || start + i == pos;
-            if let Some(next) = self.visual_neighbor(line, dir, x, right, word, skip) {
-                return start + next;
+            let skip =
+                |i: usize| (shared && i == line.len()) || (from.is_some() && start + i == pos);
+            if let Some((next, side)) = self.visual_neighbor(line, dir, x, right, word, skip) {
+                return (start + next, side);
             }
             // An empty line has no stops to compare but its start.
             if from.is_some() && line.is_empty() && start != pos {
-                return start;
+                return (start, Affinity::Before);
             }
             // Within a paragraph the key goes on to the row its direction leads to.
             let down = right != dir.is_rtl();
@@ -158,7 +159,7 @@ impl Layout<'_> {
                         first.checked_sub(1)
                     };
                     let Some(next) = next.filter(|&next| next < lines.len()) else {
-                        return pos;
+                        return (pos, affinity);
                     };
                     let (first, last) = paragraph(next);
                     let dir = crate::wrap::paragraph_dir(text, lines[next].0);
@@ -173,7 +174,13 @@ impl Layout<'_> {
         }
     }
 
-    /// The stop nearest `from` in the direction of the key, painted as the caret would be.
+    /// The stop nearest `from` in the direction of the key, and the side its caret is drawn
+    /// against.
+    ///
+    /// Each boundary of `line` is a stop against the character before it and one against the
+    /// character after it. They are drawn apart where those characters are, as where the
+    /// direction changes, and there every place on screen is a stop. Where two stops share a
+    /// place, the key stops against the character it just crossed, on that character's far side.
     fn visual_neighbor(
         &self,
         line: &str,
@@ -182,7 +189,8 @@ impl Layout<'_> {
         right: bool,
         word: bool,
         skip: impl Fn(usize) -> bool,
-    ) -> Option<usize> {
+    ) -> Option<(usize, Affinity)> {
+        const SAME: f32 = 1.0 / 1024.0;
         let fonts = self.renderer.font_system();
         let mut stops = if word {
             let mut stops = vec![0];
@@ -197,20 +205,28 @@ impl Layout<'_> {
                         }
                     }),
             );
+            stops.sort_unstable();
+            stops.dedup();
             stops
         } else {
             line.grapheme_indices(true).map(|(i, _)| i).collect()
         };
         stops.push(line.len());
         stops.retain(|&i| !skip(i));
-        let mut neighbor = None;
+        // The nearest stop: its x, whether it is on the far side of its character, and itself.
+        let mut best: Option<(f32, bool, usize, Affinity)> = None;
         fonts.clusters(self.face(), line, dir, |cluster| {
-            let a = cluster.range.start;
-            let from_stop = stops.partition_point(|&i| i < a || (a > 0 && i == a));
-            let to = stops.partition_point(|&i| i <= cluster.range.end);
-            let count = line[cluster.range.clone()].chars().count().max(1);
-            for &i in &stops[from_stop..to] {
-                // Like the painted caret, a boundary belongs to the preceding logical cluster.
+            let (a, b) = (cluster.range.start, cluster.range.end);
+            let first = stops.partition_point(|&i| i < a);
+            let last = stops.partition_point(|&i| i <= b);
+            let count = line[a..b].chars().count().max(1);
+            for &i in &stops[first..last] {
+                // A cluster's start is against it, its end and inner boundaries before them.
+                let side = if i == a && a < b {
+                    Affinity::After
+                } else {
+                    Affinity::Before
+                };
                 let fraction = line[a..i].chars().count() as f32 / count as f32;
                 let fraction = if cluster.rtl {
                     1.0 - fraction
@@ -218,20 +234,58 @@ impl Layout<'_> {
                     fraction
                 };
                 let x = cluster.x + cluster.width * fraction;
-                // Two logical offsets at a direction change can paint the same caret. Comparing
-                // positions rather than distances also works from an infinite edge.
-                let ahead = if right { x - from } else { from - x } > 1.0 / 1024.0;
-                let nearer = |best: f32| if right { x < best } else { x > best };
-                if ahead && neighbor.is_none_or(|(best, _)| nearer(best)) {
-                    neighbor = Some((x, i));
+                if (if right { x - from } else { from - x }) <= SAME {
+                    continue;
+                }
+                let far = if right {
+                    x >= cluster.x + cluster.width - SAME
+                } else {
+                    x <= cluster.x + SAME
+                };
+                let better = best.is_none_or(|(best_x, best_far, ..)| {
+                    let nearer = if right {
+                        x < best_x - SAME
+                    } else {
+                        x > best_x + SAME
+                    };
+                    nearer || ((x - best_x).abs() <= SAME && far && !best_far)
+                });
+                if better {
+                    best = Some((x, far, i, side));
                 }
             }
         });
-        neighbor.map(|(_, pos)| pos)
+        best.map(|(.., i, side)| (i, side))
     }
 
-    /// The position of `pos` from the text area's top left, before scrolling.
-    pub(super) fn point(&self, text: &str, lines: &[(usize, usize)], pos: usize) -> (f32, f32) {
+    /// The caret x at byte `at` of `line`, drawn against its `affinity` side.
+    fn caret_x(&self, line: &str, dir: Direction, at: usize, affinity: Affinity) -> f32 {
+        let fonts = self.renderer.font_system();
+        if affinity == Affinity::After && at < line.len() {
+            let mut after = None;
+            fonts.clusters(self.face(), line, dir, |cluster| {
+                if cluster.range.start == at {
+                    after = Some(match cluster.rtl {
+                        true => cluster.x + cluster.width,
+                        false => cluster.x,
+                    });
+                }
+            });
+            if let Some(x) = after {
+                return x;
+            }
+        }
+        fonts.caret_x(self.face(), line, dir, at)
+    }
+
+    /// The position of `pos`, drawn against its `affinity` side, from the text area's top left,
+    /// before scrolling.
+    pub(super) fn point(
+        &self,
+        text: &str,
+        lines: &[(usize, usize)],
+        (pos, affinity): (usize, Affinity),
+    ) -> (f32, f32) {
         if self.password {
             let dots = masked(text);
             let at = text[..pos.min(text.len())].chars().count() * DOT.len();
@@ -245,22 +299,45 @@ impl Layout<'_> {
         let (start, end) = lines[i];
         let dir = crate::wrap::paragraph_dir(text, start);
         let at = pos.clamp(start, end) - start;
-        let x = self.renderer.font_system().caret_x(self.face(), &text[start..end], dir, at);
-        (x, i as f32 * self.advance)
+        (
+            self.caret_x(&text[start..end], dir, at, affinity),
+            i as f32 * self.advance,
+        )
     }
 
-    /// The byte position nearest `(x, y)`, from the text area's top left, before scrolling.
-    pub(super) fn offset(&self, text: &str, lines: &[(usize, usize)], (x, y): (f32, f32)) -> usize {
+    /// The byte position nearest `(x, y)`, from the text area's top left, before scrolling, and
+    /// the side whose caret is drawn nearer.
+    pub(super) fn offset(
+        &self,
+        text: &str,
+        lines: &[(usize, usize)],
+        (x, y): (f32, f32),
+    ) -> (usize, Affinity) {
         if self.password {
             let dots = masked(text);
             let dir = crate::wrap::paragraph_dir(&dots, 0);
             let dot = self.renderer.font_system().index_at(self.face(), &dots, dir, x) / DOT.len();
-            return text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
+            let pos = text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
+            return (pos, Affinity::Before);
         }
         let i = ((y / self.advance).floor().max(0.0) as usize).min(lines.len() - 1);
         let (start, end) = lines[i];
-        let dir = crate::wrap::paragraph_dir(text, start);
-        start + self.renderer.font_system().index_at(self.face(), &text[start..end], dir, x)
+        let (line, dir) = (&text[start..end], crate::wrap::paragraph_dir(text, start));
+        let at = self.renderer.font_system().index_at(self.face(), line, dir, x);
+        // Where the direction changes, the position nearest `x` may be drawn against the
+        // character after it.
+        let side = if bidi(text, (start, end)) {
+            let before = self.caret_x(line, dir, at, Affinity::Before);
+            let after = self.caret_x(line, dir, at, Affinity::After);
+            if (x - after).abs() < (x - before).abs() {
+                Affinity::After
+            } else {
+                Affinity::Before
+            }
+        } else {
+            Affinity::Before
+        };
+        (start + at, side)
     }
 }
 
@@ -310,11 +387,20 @@ impl Editor<'_, '_> {
 
     /// The position of `pos` from the text area's top left, before scrolling.
     pub(super) fn point(&self, pos: usize) -> (f32, f32) {
-        self.layout.point(self.value, &self.lines, pos)
+        self.layout.point(self.value, &self.lines, (pos, Affinity::Before))
     }
 
-    /// The byte position nearest `at`, from the text area's top left, before scrolling.
-    fn offset(&self, at: (f32, f32)) -> usize {
+    /// The position of the caret, drawn against its side, from the text area's top left.
+    pub(super) fn caret_point(&self) -> (f32, f32) {
+        let Cursor {
+            caret, affinity, ..
+        } = self.cursor;
+        self.layout.point(self.value, &self.lines, (caret, affinity))
+    }
+
+    /// The byte position nearest `at`, from the text area's top left, before scrolling, and the
+    /// side its caret is drawn against.
+    fn offset(&self, at: (f32, f32)) -> (usize, Affinity) {
         self.layout.offset(self.value, &self.lines, at)
     }
 
@@ -345,10 +431,7 @@ impl Editor<'_, '_> {
             true => 0..self.value.len(),
             false => edit::word_at(self.value, pos),
         };
-        self.cursor = Cursor {
-            caret: word.end,
-            anchor: word.start,
-        };
+        self.cursor = Cursor::span(word.start, word.end);
     }
 
     /// Replaces the text with one set by assistive technology, within the limits of typing and
@@ -375,21 +458,21 @@ impl Editor<'_, '_> {
             ctx.focus = Some(id);
             ctx.focus_claimed = true;
             ctx.focus_visible = false;
-            let pos = self.offset(at);
+            let (pos, side) = self.offset(at);
             match ctx.clicks {
                 2 => self.select_word(pos),
                 n if n >= 3 => self.cursor = Cursor::all(self.value),
-                _ => self.cursor.move_to(pos, ctx.input.shift),
+                _ => self.cursor.move_to_side(pos, side, ctx.input.shift),
             }
         } else if ctx.active == Some(id) && ctx.dragged() {
-            let pos = self.offset(at);
-            self.cursor.move_to(pos, true);
+            let (pos, side) = self.offset(at);
+            self.cursor.move_to_side(pos, side, true);
         }
     }
 
     /// A long press at `at` selects the word there and shows the touch handles.
     pub(super) fn long_press(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
-        let pos = self.offset(at);
+        let (pos, _) = self.offset(at);
         self.select_word(pos);
         (ctx.focus, ctx.touch.owner) = (Some(id), Some(id));
     }
@@ -402,7 +485,7 @@ impl Editor<'_, '_> {
         to_text: impl Fn((f32, f32)) -> (f32, f32),
     ) -> bool {
         if let Some((end, at)) = ctx.touch.drag {
-            self.cursor = move_end(self.cursor, end, self.offset(to_text(at)));
+            self.cursor = move_end(self.cursor, end, self.offset(to_text(at)).0);
         }
         let (password, read_only) = (self.layout.password, self.read_only);
         let command = ctx.touch.command.take();
@@ -478,39 +561,45 @@ impl Editor<'_, '_> {
         let line = self.lines[Layout::line_of(&self.lines, caret)];
         match key {
             Key::Left | Key::Right if self.cursor.has_selection() && !shift => {
+                // Each end is drawn against the selected text, at the edge of the selection.
                 let range = self.cursor.selection();
-                let (x0, y0) = self.point(range.start);
-                let (x1, y1) = self.point(range.end);
+                let (x0, y0) =
+                    self.layout.point(value, &self.lines, (range.start, Affinity::After));
+                let (x1, y1) = self.layout.point(value, &self.lines, (range.end, Affinity::Before));
                 let left_is_start = if y0 == y1 {
                     x0 <= x1
                 } else {
                     !crate::wrap::paragraph_dir(value, range.start).is_rtl()
                 };
-                let keep_start = left_is_start == (key == Key::Left);
-                self.cursor = Cursor::at(if keep_start { range.start } else { range.end });
+                let (pos, side) = match left_is_start == (key == Key::Left) {
+                    true => (range.start, Affinity::After),
+                    false => (range.end, Affinity::Before),
+                };
+                self.cursor.move_to_side(pos, side, false);
             }
             Key::WordLeft if password => self.cursor.move_to(0, shift),
             Key::WordRight if password => self.cursor.move_to(value.len(), shift),
             Key::Left | Key::Right | Key::WordLeft | Key::WordRight => {
                 let right = matches!(key, Key::Right | Key::WordRight);
                 let word = matches!(key, Key::WordLeft | Key::WordRight);
-                let next = self.layout.horizontal(value, &self.lines, caret, right, word);
-                self.cursor.move_to(next, shift);
+                let from = (caret, self.cursor.affinity);
+                let (next, side) = self.layout.horizontal(value, &self.lines, from, right, word);
+                self.cursor.move_to_side(next, side, shift);
             }
             Key::Home => self.cursor.move_to(line.0, shift),
             Key::End => self.cursor.move_to(line.1, shift),
             Key::Up | Key::Down if self.multiline => {
-                let (x, y) = self.point(caret);
+                let (x, y) = self.caret_point();
                 let dy = if key == Key::Up { -1.0 } else { 1.0 };
                 let target = y + self.layout.advance * (dy + 0.5);
-                let pos = if target < 0.0 {
-                    0
+                let (pos, side) = if target < 0.0 {
+                    (0, Affinity::Before)
                 } else if target >= self.lines.len() as f32 * self.layout.advance {
-                    value.len()
+                    (value.len(), Affinity::Before)
                 } else {
                     self.offset((x, target))
                 };
-                self.cursor.move_to(pos, shift);
+                self.cursor.move_to_side(pos, side, shift);
             }
             Key::Up => self.cursor.move_to(0, shift),
             Key::Down => self.cursor.move_to(value.len(), shift),
