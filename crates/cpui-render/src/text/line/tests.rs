@@ -262,8 +262,23 @@ fn word_shaping_preserves_context_sensitive_pieces() {
         ("A\u{301} V", Script::Latin, Direction::Ltr),
     ] {
         let actual = cache.line(kind, style, 20.0, text, Some(dir));
-        let pieces = cache.pieces((kind, false), text, 0..text.len());
-        let [(_, slot, found_script)] = pieces.as_slice() else {
+        let mut expected = Placement {
+            text,
+            context: PunctuationContext::new(text),
+            size: 20.0,
+            pen: 0.0,
+            prev: None,
+            line: ShapedLine::default(),
+        };
+        let pieces = cache.pieces((kind, style), &mut expected, 0..text.len());
+        let [
+            Piece {
+                slot,
+                script: found_script,
+                ..
+            },
+        ] = pieces.as_slice()
+        else {
             panic!("expected one font piece for {text:?}");
         };
         assert_eq!(*found_script, script);
@@ -284,13 +299,6 @@ fn word_shaping_preserves_context_sensitive_pieces() {
         if rtl {
             whole.clusters.reverse();
         }
-        let mut expected = Placement {
-            text,
-            size: 20.0,
-            pen: 0.0,
-            prev: None,
-            line: ShapedLine::default(),
-        };
         cache.place_clusters(&mut expected, &whole, (0, *slot, rtl), (1.0, 0.0));
         assert_eq!(actual.width, expected.pen, "{text:?}");
         assert_eq!(actual.glyphs, expected.line.glyphs, "{text:?}");

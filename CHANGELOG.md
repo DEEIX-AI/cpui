@@ -11,7 +11,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Ambiguous-width punctuation next to CJK text keeps the same font in shaped and unshaped text.
+- Ambiguous-width punctuation chooses its font consistently in shaped and unshaped text.
+  Quotes use their pair's surroundings, and other marks use nearby characters on the same line.
 
 ## [0.1.2] - 2026-11-30
 

@@ -48,7 +48,8 @@ fn adjacent_full_width_punctuation_drops_half_a_blank() {
         let sum: f32 = apart.chars().map(|c| width(&c.to_string())).sum();
         assert!(near(width(apart), sum), "{apart}");
     }
-    let sum = width("。") + width(" ") + width("”");
+    // The closing quote takes the font of the CJK text before it in both runs.
+    let sum = width("。") + width(" ") + width("好”") - width("好");
     assert!(near(width("。 ”"), sum));
 }
 

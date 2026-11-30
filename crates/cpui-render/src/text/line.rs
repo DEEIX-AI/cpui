@@ -286,7 +286,13 @@ impl ShapedLine {
 }
 
 /// A run of one font and script: byte range, slot, script.
-type Piece = (Range<usize>, u8, Script);
+struct Piece {
+    range: Range<usize>,
+    slot: u8,
+    script: Script,
+    /// Synthesis for contextual glyphs already resolved at their requested weight.
+    widen: Option<u8>,
+}
 
 /// Part of a bidi run, by byte range: text or an emoji sequence.
 enum Segment {
@@ -464,6 +470,7 @@ fn words(text: &str, individual: bool) -> impl Iterator<Item = (usize, &str)> {
 struct Placement<'a> {
     /// The source used for font selection and shaping.
     text: &'a str,
+    context: PunctuationContext<'a>,
     /// Quantised size in logical pixels.
     size: f32,
     /// Current horizontal position.
@@ -517,7 +524,7 @@ impl GlyphCache {
         }
         let line = match self.lines.generations[1].get(text).and_then(find) {
             Some(kept) => kept,
-            None => Rc::new(self.shape_line(kind, style, size, text, dir)),
+            None => Rc::new(self.shape_line((kind, style, size), text, dir)),
         };
         let entry = self.lines.generations[0].entry(text.into()).or_default();
         entry.push((params, line.clone()));
@@ -527,14 +534,13 @@ impl GlyphCache {
 
     fn shape_line(
         &mut self,
-        kind: FontKind,
-        style: FontStyle,
-        size: f32,
+        (kind, style, size): (FontKind, FontStyle, f32),
         text: &str,
         dir: Option<Direction>,
     ) -> ShapedLine {
         let mut placement = Placement {
             text,
+            context: PunctuationContext::new(text),
             size,
             pen: 0.0,
             prev: None,
@@ -613,7 +619,12 @@ impl GlyphCache {
             }
         }
         let script = if latin { Script::Latin } else { Script::Common };
-        Some((0..text.len(), slot, script))
+        Some(Piece {
+            range: 0..text.len(),
+            slot,
+            script,
+            widen: None,
+        })
     }
 
     /// Places the font and script pieces of one bidi text segment.
@@ -624,7 +635,7 @@ impl GlyphCache {
         rtl: bool,
         placement: &mut Placement<'_>,
     ) {
-        let pieces = self.pieces((kind, style.italic), placement.text, range);
+        let pieces = self.pieces((kind, style), placement, range);
         for i in 0..pieces.len() {
             let piece = &pieces[if rtl { pieces.len() - 1 - i } else { i }];
             self.shape_piece((kind, style), piece, rtl, placement);
@@ -690,27 +701,32 @@ impl GlyphCache {
 
     /// Splits `run` by font and script, in logical order.
     ///
-    /// Marks and format characters follow the preceding one. Ambiguous-width punctuation takes
-    /// the font of a neighbouring CJK character, as unshaped text does. Other script-neutral
+    /// Marks and format characters follow the preceding one. Ambiguous-width punctuation uses
+    /// the same bounded quote and neighbour rules as unshaped text. Other script-neutral
     /// characters stay in the current piece if its font has them, except after CJK text, where
     /// they take the first font that has them.
     fn pieces(
         &mut self,
-        (kind, italic): (FontKind, bool),
-        text: &str,
+        (kind, style): (FontKind, FontStyle),
+        placement: &mut Placement<'_>,
         run: Range<usize>,
     ) -> Vec<Piece> {
         let mut pieces: Vec<Piece> = Vec::new();
-        let mut context = PunctuationContext::new(text);
         let mut cjk_piece = false;
-        for (i, c) in text[run.clone()].char_indices() {
+        for (i, c) in placement.text[run.clone()].char_indices() {
             let at = run.start + i;
             let end = at + c.len_utf8();
             let props = c.properties();
             let script = props.script();
             let common = matches!(script, Script::Common | Script::Inherited);
             let contextual = contextual(c);
-            if let Some((range, slot, piece_script)) = pieces.last_mut() {
+            if let Some(Piece {
+                range,
+                slot,
+                script: piece_script,
+                widen,
+            }) = pieces.last_mut()
+            {
                 let attached = matches!(
                     props.category(),
                     Category::NonspacingMark
@@ -721,6 +737,7 @@ impl GlyphCache {
                 let kept = common
                     && !contextual
                     && !cjk_piece
+                    && widen.is_none()
                     && self.fonts.face(*slot).is_some_and(|f| f.font().charmap().map(c) != 0);
                 if attached || kept {
                     if kept
@@ -733,14 +750,26 @@ impl GlyphCache {
                     continue;
                 }
             }
-            let found = if contextual {
-                context.glyph(&mut self.fonts, (kind, italic), at, c)
+            let selected = contextual
+                .then(|| placement.context.glyph(&mut self.fonts, (kind, style), at, c))
+                .flatten();
+            let (next, widen) = if let Some((slot, _, widen)) = selected {
+                (slot, (style.step != 0).then_some(widen))
+            } else if contextual && style.step != 0 {
+                let (slot, _, widen) =
+                    self.fonts.resolve_weighted(kind, style.step, style.italic, c);
+                (slot, Some(widen))
             } else {
-                None
+                (self.fonts.resolve(kind, style.italic, c).0, None)
             };
-            let (next, _) = found.unwrap_or_else(|| self.fonts.resolve(kind, italic, c));
-            if let Some((range, slot, piece_script)) = pieces.last_mut()
+            if let Some(Piece {
+                range,
+                slot,
+                script: piece_script,
+                widen: previous,
+            }) = pieces.last_mut()
                 && next == *slot
+                && widen == *previous
             {
                 let neutral_piece = matches!(piece_script, Script::Common | Script::Inherited);
                 if common || *piece_script == script || neutral_piece {
@@ -755,7 +784,12 @@ impl GlyphCache {
                 }
             }
             cjk_piece = !c.is_ascii() && is_cjk(c, props);
-            pieces.push((at..end, next, script));
+            pieces.push(Piece {
+                range: at..end,
+                slot: next,
+                script,
+                widen,
+            });
         }
         pieces
     }
@@ -764,21 +798,30 @@ impl GlyphCache {
     fn shape_piece(
         &mut self,
         (kind, style): (FontKind, FontStyle),
-        (range, slot, script): &Piece,
+        Piece {
+            range,
+            slot,
+            script,
+            widen,
+        }: &Piece,
         rtl: bool,
         placement: &mut Placement<'_>,
     ) {
         let source = &placement.text[range.clone()];
         // Shape with the font's own weight where it covers the piece, else widen the strokes.
-        let step = if self.fonts.is_emoji_slot(*slot) {
-            0
+        let (slot, widen) = if let Some(widen) = widen {
+            (*slot, *widen)
         } else {
-            style.step
-        };
-        let own = (step != 0).then(|| self.fonts.weighted(*slot, step)).flatten();
-        let (slot, widen) = match own.filter(|&own| self.fonts.covers(*slot, own, source)) {
-            Some(own) => (own, 0),
-            None => (*slot, step.max(0) as u8),
+            let step = if self.fonts.is_emoji_slot(*slot) {
+                0
+            } else {
+                style.step
+            };
+            let own = (step != 0).then(|| self.fonts.weighted(*slot, step)).flatten();
+            match own.filter(|&own| self.fonts.covers(*slot, own, source)) {
+                Some(own) => (own, 0),
+                None => (*slot, step.max(0) as u8),
+            }
         };
         let Some(face) = self.fonts.face(slot) else {
             return;

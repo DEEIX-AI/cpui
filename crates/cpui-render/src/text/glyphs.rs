@@ -409,13 +409,8 @@ impl GlyphCache {
         c: char,
     ) -> Resolved {
         if contextual(c)
-            && let Some((slot, glyph)) = context.glyph(&mut self.fonts, (kind, style.italic), at, c)
+            && let Some(found) = context.glyph(&mut self.fonts, (kind, style), at, c)
         {
-            let found = if style.step == 0 {
-                (slot, glyph, 0)
-            } else {
-                self.fonts.weight_glyph(slot, glyph, style.step, c)
-            };
             return self.glyph_advance(size, c, found);
         }
         self.lookup_styled(kind, style, size, c)
