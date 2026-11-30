@@ -45,8 +45,9 @@ impl Frame<'_> {
         let resolved = self.glyphs.lookup_styled(kind, style, size, c);
         let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
         let found = (resolved.slot, resolved.glyph);
-        if resolved.advance <= width {
-            let offset = (width - resolved.advance) / 2.0;
+        // Synthesized bold widens the advance, so a glyph filling its cell is judged without it.
+        if resolved.font_advance <= width {
+            let offset = ((width - resolved.advance) / 2.0).max(0.0);
             self.draw_glyph(
                 synthesized,
                 size,

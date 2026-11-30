@@ -126,8 +126,10 @@ impl Shaped {
 pub(crate) struct Resolved {
     pub(crate) slot: u8,
     pub(crate) glyph: u16,
-    /// In logical pixels.
+    /// In logical pixels, including synthesized widening.
     pub(crate) advance: f32,
+    /// Font advance before synthesized widening, in logical pixels.
+    pub(crate) font_advance: f32,
     /// Hundreds of weight units asked for that the font lacks: strokes are widened by them.
     pub(crate) widen: u8,
 }
@@ -394,7 +396,7 @@ impl GlyphCache {
             self.advances = FastMap::default();
         }
 
-        let advance = *self.advances.entry(key).or_insert_with(|| {
+        let font_advance = *self.advances.entry(key).or_insert_with(|| {
             fonts.face(slot).map_or(0.0, |face| {
                 face.font().glyph_metrics(&face.coords).scale(size).advance_width(glyph)
             })
@@ -403,10 +405,11 @@ impl GlyphCache {
             slot,
             glyph,
             advance: if c.is_whitespace() {
-                advance
+                font_advance
             } else {
-                advance + size * widening(widen)
+                font_advance + size * widening(widen)
             },
+            font_advance,
             widen,
         }
     }
