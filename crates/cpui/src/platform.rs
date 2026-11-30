@@ -41,7 +41,7 @@ use std::sync::Arc;
 use cpui_render::Rect;
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
-use winit::keyboard::ModifiersState;
+use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::Window;
 
 use crate::file_dialog::FileDialog;
@@ -153,6 +153,57 @@ pub(crate) fn mods(modifiers: ModifiersState) -> crate::Mods {
         ctrl: modifiers.control_key(),
         alt: modifiers.alt_key(),
         shift: modifiers.shift_key(),
+    }
+}
+
+/// The key a shortcut names: on a layout whose letters are not Latin, such as Cyrillic or Greek, the
+/// Latin letter or digit at the key's place on a US layout, so Control + C copies wherever C is.
+/// Only with Control or Command, as keys typed alone keep their own character.
+pub(crate) fn shortcut_char(c: char, physical: PhysicalKey, command: bool) -> char {
+    if c.is_ascii() || !command {
+        return c;
+    }
+    let PhysicalKey::Code(code) = physical else {
+        return c;
+    };
+    match code {
+        KeyCode::KeyA => 'a',
+        KeyCode::KeyB => 'b',
+        KeyCode::KeyC => 'c',
+        KeyCode::KeyD => 'd',
+        KeyCode::KeyE => 'e',
+        KeyCode::KeyF => 'f',
+        KeyCode::KeyG => 'g',
+        KeyCode::KeyH => 'h',
+        KeyCode::KeyI => 'i',
+        KeyCode::KeyJ => 'j',
+        KeyCode::KeyK => 'k',
+        KeyCode::KeyL => 'l',
+        KeyCode::KeyM => 'm',
+        KeyCode::KeyN => 'n',
+        KeyCode::KeyO => 'o',
+        KeyCode::KeyP => 'p',
+        KeyCode::KeyQ => 'q',
+        KeyCode::KeyR => 'r',
+        KeyCode::KeyS => 's',
+        KeyCode::KeyT => 't',
+        KeyCode::KeyU => 'u',
+        KeyCode::KeyV => 'v',
+        KeyCode::KeyW => 'w',
+        KeyCode::KeyX => 'x',
+        KeyCode::KeyY => 'y',
+        KeyCode::KeyZ => 'z',
+        KeyCode::Digit0 => '0',
+        KeyCode::Digit1 => '1',
+        KeyCode::Digit2 => '2',
+        KeyCode::Digit3 => '3',
+        KeyCode::Digit4 => '4',
+        KeyCode::Digit5 => '5',
+        KeyCode::Digit6 => '6',
+        KeyCode::Digit7 => '7',
+        KeyCode::Digit8 => '8',
+        KeyCode::Digit9 => '9',
+        _ => c,
     }
 }
 

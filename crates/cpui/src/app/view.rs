@@ -643,7 +643,10 @@ impl View {
         let input = &mut self.ctx.input;
         let code = match &event.logical_key {
             WinitKey::Named(named) => named_key(*named).map(KeyCode::Named),
-            WinitKey::Character(_) => platform::shortcut_key(event).map(KeyCode::Char),
+            WinitKey::Character(_) => platform::shortcut_key(event).map(|c| {
+                let command = modifiers.control_key() || modifiers.super_key();
+                KeyCode::Char(platform::shortcut_char(c, event.physical_key, command))
+            }),
             _ => None,
         };
         let mut editing = None;

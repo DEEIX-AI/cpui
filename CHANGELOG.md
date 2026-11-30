@@ -12,6 +12,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - On macOS, quitting with the Quit menu item, Command + Q or the Dock asks `App::close_requested` for each window, as closing them does, and quits only if all agree. It quit at once, so a confirmation such as "Discard changes?" was skipped. A logout, restart or shutdown still quits without asking.
 - On Windows and X11, keys still held when a window gains focus no longer act in it. winit reports them as presses, so the Enter that confirmed a file dialog could press the focused button again, and the W of a Ctrl + W that an application binds to close another window could be typed into the focused input.
 - On Linux, the dark appearance is applied when the desktop portal answers after the first window opened. A first window waits up to 100 ms for the answer, which a portal started on demand, as at the first launch after login, can miss; the later answer was stored but no window was told, so the application kept the fallback appearance, usually light, until it was resized or the appearance changed.
+- Shortcuts work on keyboard layouts whose letters are not Latin, such as Russian, Greek or Hebrew. With Ctrl or Command, a key that types such a letter or other non-ASCII character counts as the Latin letter or digit at its place on a US layout, so Ctrl + C copies and Ctrl + V pastes. They did nothing before. Keys typed alone keep their character, and Latin layouts such as Dvorak or AZERTY keep their letters.
 
 ## [0.1.1] - 2026-11-29
 
