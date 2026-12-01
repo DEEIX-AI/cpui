@@ -423,6 +423,9 @@ fn contextual_ranges_keep_the_whole_run_decisions() {
                 ("a “你好” b", "a “", 10.0),
                 ("“你好”", "“你", 20.0),
                 ("你—\u{2003}好", "你", 20.0),
+                // `。` loses its right blank against the `”` after the range.
+                ("好。”", "好。", 20.0),
+                ("a好。”", "a好。", 20.0),
             ] {
                 let all = frame.bounds();
                 let chars: Vec<_> = text.chars().collect();
@@ -492,6 +495,49 @@ fn contextual_slices_do_not_share_a_line_with_different_fonts() {
             }
         });
     }
+}
+
+#[test]
+fn contextual_slices_reuse_their_line_where_the_context_agrees() {
+    use std::rc::Rc;
+
+    let mut cache = GlyphCache::new(Fonts::load(&contextual_fonts()).unwrap());
+    let face = (FontKind::Ui, FontStyle::default(), 20.0);
+    let (slice, text, other) = ("“OK”", "他说“OK”就走了", "他说“OK” then");
+    let start = "他说".len();
+    let first = cache.line_in(face, slice, (text, start), None);
+    let again = cache.line_in(face, slice, (text, start), None);
+    assert!(Rc::ptr_eq(&first, &again));
+    // Still CJK quotes: `说` is outside the pair.
+    let agreeing = cache.line_in(face, slice, (other, start), None);
+    assert!(Rc::ptr_eq(&first, &agreeing));
+    let alone = cache.line_in(face, slice, (slice, 0), None);
+    assert!(!Rc::ptr_eq(&first, &alone));
+    assert_eq!(first.width, 60.0);
+    assert_eq!(alone.width, 40.0);
+}
+
+#[test]
+fn monospaced_text_keeps_its_own_punctuation() {
+    use crate::{Color, Font, Renderer};
+
+    let fonts = FontSet {
+        mono: contextual_fonts().ui,
+        ..contextual_fonts()
+    };
+    let font = Font::mono(20.0);
+    let mut renderer = Renderer::offscreen_with(250.0, 40.0, 1.0, Color::hex(0), &fonts).unwrap();
+    renderer.draw(|frame| {
+        for text in ["好—好“你”", "a\n好—好“你”"] {
+            let chars: Vec<_> = text.chars().collect();
+            let marks: Vec<_> = chars
+                .iter()
+                .zip(frame.advances(font, &chars))
+                .filter_map(|(&c, width)| contextual(c).then_some(width))
+                .collect();
+            assert_eq!(marks, [10.0; 3], "{text:?}");
+        }
+    });
 }
 
 #[test]

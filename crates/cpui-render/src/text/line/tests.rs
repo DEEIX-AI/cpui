@@ -269,6 +269,7 @@ fn word_shaping_preserves_context_sensitive_pieces() {
             size: 20.0,
             pen: 0.0,
             prev: None,
+            decisions: Vec::new(),
             line: ShapedLine::default(),
         };
         let pieces = cache.pieces((kind, style), &mut expected, 0..text.len());

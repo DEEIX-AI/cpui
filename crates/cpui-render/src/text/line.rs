@@ -23,7 +23,7 @@ use crate::text::FontStyle;
 use crate::text::font::Face;
 use crate::text::glyphs::GlyphCache;
 use crate::text::glyphs::widening;
-use crate::text::punctuation::{PunctuationContext, contextual, is_cjk};
+use crate::text::punctuation::{Glyph, PunctuationContext, contextual, is_cjk};
 use crate::text::squeeze::{self, Mark};
 
 /// The direction of a paragraph: the order in which its text runs.
@@ -163,8 +163,13 @@ pub(crate) struct ShapedLine {
     /// Paragraph direction.
     pub(crate) dir: Direction,
     pub(crate) width: f32,
-    /// Whether font selection consulted the surrounding text.
-    contextual: bool,
+    /// The fonts chosen for punctuation from the surrounding text, by byte position. Another
+    /// context reuses the line only if it chooses the same.
+    context: Box<[(u32, Option<Glyph>)]>,
+    /// Whether the line was shaped with its own text as the context.
+    own_context: bool,
+    /// The mark placed last, which may be squeezed against the text after the line.
+    pub(crate) last: Option<Mark>,
     /// Left to right.
     pub(crate) glyphs: Vec<LineGlyph>,
     /// Left to right.
@@ -480,6 +485,8 @@ struct Placement<'a> {
     pen: f32,
     /// Last punctuation glyph in left-to-right order.
     prev: Option<Mark>,
+    /// Fonts chosen from the surrounding text, for [`ShapedLine::context`].
+    decisions: Vec<(u32, Option<Glyph>)>,
     /// Glyphs and clusters already placed.
     line: ShapedLine,
 }
@@ -526,29 +533,57 @@ impl GlyphCache {
     ) -> Rc<ShapedLine> {
         let (quarters, size) = crate::text::quantize(size);
         let params = (kind, style, quarters, dir);
-        let whole = text.len() == context.len();
-        let find = |v: &Vec<(LineParams, Rc<ShapedLine>)>| {
-            v.iter()
-                .find(|(p, line)| *p == params && (whole || !line.contextual))
-                .map(|(_, line)| line.clone())
-        };
-        if let Some(found) = self.lines.generations[0].get(text).and_then(find) {
+        if let Some(found) = self.cached_line(0, params, text, (context, start)) {
             return found;
         }
         if self.lines.count >= LINE_HARD_LIMIT {
             self.lines.rotate();
         }
-        let line = match self.lines.generations[1].get(text).and_then(find) {
+        let line = match self.cached_line(1, params, text, (context, start)) {
             Some(kept) => kept,
             None => Rc::new(self.shape_line((kind, style, size), text, (context, start), dir)),
         };
-        // A slice with contextual glyphs may use different fonts from the same text on its own.
-        if whole || !line.contextual {
-            let entry = self.lines.generations[0].entry(text.into()).or_default();
-            entry.push((params, line.clone()));
-            self.lines.count += 1;
-        }
+        let entry = self.lines.generations[0].entry(text.into()).or_default();
+        entry.push((params, line.clone()));
+        self.lines.count += 1;
         line
+    }
+
+    /// Returns a line of `generation` shaped from `text` with `params` whose punctuation fonts
+    /// hold in `context`.
+    fn cached_line(
+        &mut self,
+        generation: usize,
+        params: LineParams,
+        text: &str,
+        (context, start): (&str, usize),
+    ) -> Option<Rc<ShapedLine>> {
+        let whole = text.len() == context.len();
+        let mut index = 0;
+        loop {
+            let line = {
+                let (found, line) = self.lines.generations[generation].get(text)?.get(index)?;
+                index += 1;
+                if *found != params {
+                    continue;
+                }
+                line.clone()
+            };
+            if line.context.is_empty() || (whole && line.own_context) {
+                return Some(line);
+            }
+            let (kind, style, ..) = params;
+            let mut punctuation = PunctuationContext::new(context);
+            let same = line.context.iter().all(|&(at, glyph)| {
+                let at = at as usize;
+                text[at..].chars().next().is_some_and(|c| {
+                    punctuation.glyph(&mut self.fonts, (kind, style), start + at, c) == glyph
+                })
+            });
+            if same {
+                return Some(line);
+            }
+        }
     }
 
     fn shape_line(
@@ -565,6 +600,7 @@ impl GlyphCache {
             size,
             pen: 0.0,
             prev: None,
+            decisions: Vec::new(),
             line: ShapedLine::default(),
         };
         if dir != Some(Direction::Rtl) && text.bytes().all(|b| (b' '..=b'~').contains(&b)) {
@@ -618,7 +654,9 @@ impl GlyphCache {
         }
         let mut line = placement.line;
         line.width = placement.pen;
-        line.contextual = placement.context.used();
+        line.context = placement.decisions.into_boxed_slice();
+        line.own_context = text.len() == context.len();
+        line.last = placement.prev;
         line.glyphs.shrink_to_fit();
         line.clusters.shrink_to_fit();
         line
@@ -735,13 +773,15 @@ impl GlyphCache {
     ) -> Vec<Piece> {
         let mut pieces: Vec<Piece> = Vec::new();
         let mut cjk_piece = false;
+        // Monospaced text keeps its own punctuation, as per-character layout does.
+        let mono = self.fonts.monospaced(kind);
         for (i, c) in placement.text[run.clone()].char_indices() {
             let at = run.start + i;
             let end = at + c.len_utf8();
             let props = c.properties();
             let script = props.script();
             let common = matches!(script, Script::Common | Script::Inherited);
-            let contextual = contextual(c);
+            let contextual = contextual(c) && !mono;
             if let Some(Piece {
                 range,
                 slot,
@@ -774,7 +814,14 @@ impl GlyphCache {
             }
             let selected = contextual
                 .then(|| {
-                    placement.context.glyph(&mut self.fonts, (kind, style), placement.start + at, c)
+                    let glyph = placement.context.glyph(
+                        &mut self.fonts,
+                        (kind, style),
+                        placement.start + at,
+                        c,
+                    );
+                    placement.decisions.push((at as u32, glyph));
+                    glyph
                 })
                 .flatten();
             let (next, widen) = if let Some((slot, _, widen)) = selected {
@@ -986,7 +1033,7 @@ impl GlyphCache {
                     left = pen;
                 }
             }
-            let right = pen + self.measure_run(face, &mut context, at, g);
+            let right = pen + self.measure_run(face, &mut context, at, g).0;
             if x < (left + right) / 2.0 {
                 return at;
             }
@@ -1023,7 +1070,7 @@ impl GlyphCache {
     ) -> f32 {
         let face = (kind, style, size);
         let mut context = PunctuationContext::new(text);
-        let width = self.measure_run(face, &mut context, 0, &text[..index]);
+        let (width, _) = self.measure_run(face, &mut context, 0, &text[..index]);
         let trim = self.trim_at(face, &mut context, text, index);
         width - trim.filter(|trim| trim.first).map_or(0.0, |trim| trim.width)
     }

@@ -5,7 +5,6 @@ use std::ops::Range;
 use swash::text::{Block, Category, Codepoint, Properties, Script};
 
 use crate::FontKind;
-use crate::cache::FastMap;
 use crate::text::FontStyle;
 use crate::text::font::Fonts;
 
@@ -49,7 +48,8 @@ pub(super) fn is_cjk(c: char, props: Properties) -> bool {
 /// Maximum characters to look in either direction for a neighbour or matching quote.
 const SCAN_LIMIT: usize = 256;
 
-type Glyph = (u8, u16, u8);
+/// A slot, glyph and synthesized widening.
+pub(crate) type Glyph = (u8, u16, u8);
 
 fn line_break(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
@@ -110,29 +110,23 @@ fn neighbour(chars: impl Iterator<Item = char>, mark: char) -> Neighbour {
     }
 }
 
-/// Resolves contextual punctuation and shares decisions across pairs and repeated marks.
+/// Resolves contextual punctuation and shares decisions across repeated marks.
+///
+/// Both quotes of a pair find each other and decide from the same text, so they agree without
+/// storing the decision.
 pub(crate) struct PunctuationContext<'a> {
     text: &'a str,
-    used: bool,
     repeated: Range<usize>,
     repeated_glyph: Option<Glyph>,
-    quotes: FastMap<usize, Option<Glyph>>,
 }
 
 impl<'a> PunctuationContext<'a> {
     pub(crate) fn new(text: &'a str) -> Self {
         Self {
             text,
-            used: false,
             repeated: 0..0,
             repeated_glyph: None,
-            quotes: FastMap::default(),
         }
-    }
-
-    /// Whether shaping consulted the surrounding text.
-    pub(super) fn used(&self) -> bool {
-        self.used
     }
 
     fn apostrophe(&self, at: usize) -> bool {
@@ -166,6 +160,7 @@ impl<'a> PunctuationContext<'a> {
         None
     }
 
+    /// Returns the font for punctuation `c` at byte `at`, or `None` for the first font with it.
     pub(super) fn glyph(
         &mut self,
         fonts: &mut Fonts,
@@ -173,7 +168,6 @@ impl<'a> PunctuationContext<'a> {
         at: usize,
         c: char,
     ) -> Option<Glyph> {
-        self.used = true;
         if self.repeated.contains(&at) {
             return self.repeated_glyph;
         }
@@ -203,9 +197,6 @@ impl<'a> PunctuationContext<'a> {
             _ => None,
         };
         if let Some((other, opening)) = quote {
-            if let Some(glyph) = self.quotes.get(&at) {
-                return *glyph;
-            }
             let mate = if opening {
                 self.mate(
                     self.text[end..].char_indices().map(|(i, c)| (end + i, c)),
@@ -226,21 +217,11 @@ impl<'a> PunctuationContext<'a> {
                     neighbour(self.text[right..].chars(), c).character,
                 ];
                 let mut select = |near| from_font(near, c, Some(other));
-                let glyph = if outer == [None, None] {
+                return if outer == [None, None] {
                     self.text[inside].chars().filter(|&near| cjk(near)).find_map(&mut select)
                 } else {
                     outer.into_iter().flatten().filter(|&near| cjk(near)).find_map(select)
                 };
-                let other_glyph = glyph.map(|(slot, _, widen)| {
-                    let face = fonts.face(slot).expect("the selected slot is loaded");
-                    (slot, face.font().charmap().map(other), widen)
-                });
-                if self.quotes.len() >= 2 * SCAN_LIMIT {
-                    self.quotes.clear();
-                }
-                self.quotes.insert(at, glyph);
-                self.quotes.insert(mate, other_glyph);
-                return glyph;
             }
             let neighbours = (
                 neighbour(before, c).character,

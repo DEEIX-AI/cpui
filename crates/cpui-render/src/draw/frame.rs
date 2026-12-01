@@ -692,6 +692,9 @@ impl Frame<'_> {
 
     /// Draws the byte range as [`Self::text`] does, using all of `text` for punctuation context.
     ///
+    /// A mark ending the range is squeezed against the character after it, measured in `font`,
+    /// so ranges drawn one after another end where all of `text` would.
+    ///
     /// # Panics
     ///
     /// Panics if the range is out of bounds, reversed, or splits a character.
@@ -719,16 +722,16 @@ impl Frame<'_> {
         clip: Rect,
     ) -> f32 {
         let face @ (_, style, size) = font.parts();
-        let start = range.start;
+        let (start, end) = (range.start, range.end);
         let slice = &text[range];
+        let mut context = PunctuationContext::new(text);
         if is_complex(slice) {
             let line = self.glyphs.line_in(face, slice, (text, start), None);
-            return self.draw_line(style, size, (x, baseline), &line, color, clip);
+            let pen = self.draw_line(style, size, (x, baseline), &line, color, clip);
+            return pen - self.glyphs.trim_after(face, &mut context, text, end, line.last);
         }
         let mut pen = x;
         let mut prev = None;
-
-        let mut context = PunctuationContext::new(text);
         let right = clip.right().min(self.limit.right());
         for (at, unit) in sequence::indexed_units(slice) {
             let at = start + at;
@@ -765,8 +768,7 @@ impl Frame<'_> {
                 }
             }
         }
-
-        pen
+        pen - self.glyphs.trim_after(face, &mut context, text, end, prev)
     }
 
     /// Draws one line of a paragraph with direction `dir` and returns the x of its right end.
@@ -966,7 +968,7 @@ impl Frame<'_> {
     }
 
     /// Measures the byte range as [`Self::measure`] does, using all of `text` for punctuation
-    /// context.
+    /// context. The end is squeezed as in [`Self::text_in`].
     ///
     /// # Panics
     ///
@@ -1033,7 +1035,8 @@ impl Frame<'_> {
     }
 
     /// Returns one advance per character in the byte range, as [`Self::advances`] does,
-    /// using all of `text` for punctuation context.
+    /// using all of `text` for punctuation context. The end is squeezed as in
+    /// [`Self::text_in`].
     ///
     /// # Panics
     ///

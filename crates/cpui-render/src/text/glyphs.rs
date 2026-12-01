@@ -16,7 +16,7 @@ use swash::zeno::{Fill, Join, Placement, Stroke, Style};
 use crate::FontKind;
 use crate::cache::{FastMap, Generations};
 use crate::text::font::Fonts;
-use crate::text::line::{LineCache, is_complex};
+use crate::text::line::{LineCache, LineCluster, is_complex};
 use crate::text::punctuation::{PunctuationContext, contextual};
 use crate::text::squeeze::{self, Blank, Mark};
 use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES};
@@ -256,20 +256,25 @@ impl GlyphCache {
         range: Range<usize>,
     ) -> f32 {
         let slice = &text[range.clone()];
-        if is_complex(slice) {
-            return self.line_in(face, slice, (text, range.start), None).width;
-        }
-        self.measure_run(face, &mut PunctuationContext::new(text), range.start, slice)
+        let mut context = PunctuationContext::new(text);
+        let (width, last) = if is_complex(slice) {
+            let line = self.line_in(face, slice, (text, range.start), None);
+            (line.width, line.last)
+        } else {
+            self.measure_run(face, &mut context, range.start, slice)
+        };
+        width - self.trim_after(face, &mut context, text, range.end, last)
     }
 
-    /// Measures a slice from byte `start` using its neighbours in the full run.
+    /// Measures a slice from byte `start` using its neighbours in the full run. Also returns the
+    /// last mark, which may be squeezed against what follows.
     pub(super) fn measure_run(
         &mut self,
         face: (FontKind, FontStyle, f32),
         context: &mut PunctuationContext<'_>,
         start: usize,
         slice: &str,
-    ) -> f32 {
+    ) -> (f32, Option<Mark>) {
         let mut width = 0.0;
         let mut prev = None;
         for (at, unit) in sequence::indexed_units(slice) {
@@ -287,7 +292,31 @@ impl GlyphCache {
                 }
             };
         }
-        width
+        (width, prev)
+    }
+
+    /// Returns the blank squeezed from mark `last`, which ends a range at byte `end` of `text`,
+    /// against the character after it, as if that character were drawn in `face` too.
+    pub(crate) fn trim_after(
+        &mut self,
+        face: (FontKind, FontStyle, f32),
+        context: &mut PunctuationContext<'_>,
+        text: &str,
+        end: usize,
+        last: Option<Mark>,
+    ) -> f32 {
+        if last.is_none() {
+            return 0.0;
+        }
+        let Some((_, sequence::Unit::Char(c))) = sequence::indexed_units(&text[end..]).next()
+        else {
+            return 0.0;
+        };
+        if !squeeze::candidate(c) {
+            return 0.0;
+        }
+        let next = self.lookup_run(face, context, end, c).mark(c);
+        self.trim(face.2, last, next).map_or(0.0, |trim| trim.width)
     }
 
     /// Appends the advance of each of `chars` in logical pixels to `out`, placing them as
@@ -317,20 +346,27 @@ impl GlyphCache {
         range: Range<usize>,
         entries: &mut [f32],
     ) {
-        let start = range.start;
+        let (start, end) = (range.start, range.end);
         let slice = &text[range];
+        let mut context = PunctuationContext::new(text);
         if is_complex(slice) {
             let line = self.line_in(face, slice, (text, start), None);
             let starts: Vec<usize> = slice.char_indices().map(|(at, _)| at).collect();
+            let entry = |cluster: &LineCluster| {
+                starts.partition_point(|&at| at < cluster.range.start as usize)
+            };
             for cluster in &line.clusters {
-                let first = starts.partition_point(|&at| at < cluster.range.start as usize);
-                if let Some(entry) = entries.get_mut(first) {
+                if let Some(entry) = entries.get_mut(entry(cluster)) {
                     *entry += cluster.w;
                 }
             }
+            // The last mark is the last cluster placed.
+            let trim = self.trim_after(face, &mut context, text, end, line.last);
+            if let Some(entry) = line.clusters.last().and_then(|c| entries.get_mut(entry(c))) {
+                *entry -= trim;
+            }
             return;
         }
-        let mut context = PunctuationContext::new(text);
         let mut index = 0;
         let mut prev = None;
         for (at, unit) in sequence::indexed_units(slice) {
@@ -351,6 +387,9 @@ impl GlyphCache {
                     index += unit.chars().count();
                 }
             }
+        }
+        if prev.is_some() {
+            entries[index - 1] -= self.trim_after(face, &mut context, text, end, prev);
         }
     }
 
@@ -415,7 +454,8 @@ impl GlyphCache {
         }
     }
 
-    /// Resolves a glyph using its neighbours for ambiguous-width punctuation.
+    /// Resolves a glyph using its neighbours for ambiguous-width punctuation, except in
+    /// monospaced text, which keeps its own.
     #[inline]
     pub(crate) fn lookup_run(
         &mut self,
@@ -425,6 +465,7 @@ impl GlyphCache {
         c: char,
     ) -> Resolved {
         if contextual(c)
+            && !self.fonts.monospaced(kind)
             && let Some(found) = context.glyph(&mut self.fonts, (kind, style), at, c)
         {
             return self.glyph_advance(size, c, found);
