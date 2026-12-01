@@ -97,6 +97,7 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
+use crate::motion::Motion;
 use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
 
@@ -876,6 +877,31 @@ impl<'a> Ui<'a> {
     pub fn animate(&mut self, key: impl Hash, target: f32) -> f32 {
         let id = self.parent.with(("animate", key));
         self.ctx.animate(id, 0, target)
+    }
+
+    /// Like [`Ui::animate`], with its own duration and curve.
+    ///
+    /// A change across the whole range, 0 to 1, takes `motion.seconds`; a shorter one takes
+    /// less. A theme with `motion` 0 turns it off too.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Motion, Rect};
+    /// # let mut open = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.checkbox(&mut open, "Show panel");
+    /// let slide = Motion::new(0.18).cubic_bezier(0.2, 0.0, 0.0, 1.0);
+    /// let t = ui.animate_with("panel", if open { 1.0 } else { 0.0 }, slide);
+    /// ui.canvas(200, 8).paint(|p| {
+    ///     let accent = p.theme().accent;
+    ///     p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);
+    /// });
+    /// # });
+    /// ```
+    pub fn animate_with(&mut self, key: impl Hash, target: f32, motion: Motion) -> f32 {
+        let id = self.parent.with(("animate", key));
+        self.ctx.animate_with(id, 0, target, motion)
     }
 
     /// Returns a copy of the state under `key`, created with `init` the first time.

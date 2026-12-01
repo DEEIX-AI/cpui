@@ -23,6 +23,7 @@ use crate::inertia::Inertia;
 use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
+use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
 use crate::paint::paint;
 use crate::style::{Direction, Style};
@@ -933,14 +934,25 @@ impl Context {
 
     /// Like [`Self::animate`], taking `factor` times the theme's motion.
     pub(crate) fn animate_slower(&mut self, id: Id, slot: u8, target: f32, factor: f32) -> f32 {
-        let (motion, frame) = (self.theme.motion * factor, self.frames);
+        let motion = Motion::new(self.theme.motion * factor);
+        self.animate_with(id, slot, target, motion)
+    }
+
+    /// Like [`Self::animate`], with its own duration and curve; off with the theme's motion.
+    pub(crate) fn animate_with(&mut self, id: Id, slot: u8, target: f32, motion: Motion) -> f32 {
+        let seconds = if self.theme.motion > 0.0 {
+            motion.seconds
+        } else {
+            0.0
+        };
+        let frame = self.frames;
         let entry = (self.anims.entry((id, slot))).or_insert((Transition::at(target), frame));
         entry.1 = frame;
         // A transition set off by this frame's input in a later pass starts as if in the first,
         // in step with those that started there: one section closing as another opens.
         let starts = entry.0.to != target;
         let dt = if starts { self.frame_dt } else { self.dt };
-        let shown = entry.0.step(target, dt, motion);
+        let shown = entry.0.step_with(target, dt, seconds, motion.easing);
         if shown != target {
             self.repaint = true;
         }
@@ -1035,6 +1047,11 @@ impl Transition {
     /// Moves `dt` seconds towards `target` and returns the value to show. A transition across
     /// the whole range, 0 to 1, takes `motion` seconds; a shorter one takes less.
     pub(crate) fn step(&mut self, target: f32, dt: f32, motion: f32) -> f32 {
+        self.step_with(target, dt, motion, Easing::EaseOut)
+    }
+
+    /// Like [`Self::step`], following `easing`.
+    pub(crate) fn step_with(&mut self, target: f32, dt: f32, motion: f32, easing: Easing) -> f32 {
         if target != self.to {
             (self.from, self.to, self.progress) = (self.shown, target, 0.0);
         }
@@ -1043,7 +1060,7 @@ impl Transition {
             true => (self.progress + dt / length).min(1.0),
             false => 1.0,
         };
-        let eased = 1.0 - (1.0 - self.progress) * (1.0 - self.progress);
+        let eased = easing.at(self.progress);
         self.shown = match self.progress >= 1.0 {
             true => self.to,
             false => self.from + (self.to - self.from) * eased,
