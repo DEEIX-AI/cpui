@@ -1,6 +1,6 @@
 //! Right-to-left text: alignment, hit testing and editing.
 
-use crate::common::Driver;
+use crate::common::{Driver, rect_center};
 use cpui::{App, Key, Rect, Style, Ui};
 
 struct Page {
@@ -220,7 +220,7 @@ fn word_arrows_move_in_the_same_visual_direction_as_character_arrows() {
 fn typing_after_arabic_keeps_the_text_in_order() {
     let mut d = page("");
     let input = d.app.input;
-    d.click_at((input.x + input.w / 2.0, input.y + input.h / 2.0));
+    d.click_at(rect_center(input));
     d.type_text("مرحبا");
     d.type_text(" 123");
     assert_eq!(d.app.value, "مرحبا 123");

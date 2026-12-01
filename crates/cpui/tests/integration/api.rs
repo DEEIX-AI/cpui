@@ -1,13 +1,10 @@
 //! API ergonomics: stable ids, keys, canvas recording and widget sizes.
 
+use crate::common::rect_center;
 use cpui::{Align, App, Color, Context, Font, Offscreen, Rect, Sizing, Style, Theme, Ui};
 
 fn renderer() -> Offscreen {
     Offscreen::new(600.0, 400.0, 1.0).unwrap()
-}
-
-fn center(r: Rect) -> (f32, f32) {
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
 fn click(ctx: &mut Context, r: &mut Offscreen, app: &mut impl App, at: (f32, f32)) {
@@ -40,7 +37,7 @@ fn conditional_label_does_not_move_focus_off_the_input() {
     let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Hint::default());
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
-    let at = center(app.input);
+    let at = rect_center(app.input);
     click(&mut ctx, &mut r, &mut app, at);
     ctx.input.text.push('张');
     ctx.frame(&mut r, &mut app);
@@ -80,7 +77,7 @@ fn keyed_items_keep_focus_when_reordered() {
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
     let second = app.inputs.iter().find(|(k, _)| *k == 2).unwrap().1;
-    click(&mut ctx, &mut r, &mut app, center(second));
+    click(&mut ctx, &mut r, &mut app, rect_center(second));
 
     // Focus follows the keyed item.
     app.items.swap(0, 1);
@@ -148,27 +145,6 @@ fn canvas_records_draws_and_skips_unchanged_frames() {
         image.pixels[(100 * image.width + 450) as usize] & 0x00ff_ffff,
         0x00ff00
     );
-}
-
-#[derive(Default)]
-struct Wide {
-    button: Rect,
-}
-
-impl App for Wide {
-    fn ui(&mut self, ui: &mut Ui<'_>) {
-        ui.container(Style::column().w(300).p(10)).children(|ui| {
-            self.button = ui.button("占满宽度").w_fill().response().rect();
-        });
-    }
-}
-
-#[test]
-fn button_builder_sets_width() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Wide::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.button.w, 280.0);
 }
 
 struct Paragraph {

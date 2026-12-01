@@ -1,13 +1,10 @@
 //! Clicks, focus, editing, scroll limits and list virtualization.
 
+use crate::common::rect_center;
 use cpui::{App, Context, Edges, Key, Offscreen, Place, Rect, Style, Theme, Ui};
 
 fn renderer() -> Offscreen {
     Offscreen::new(600.0, 400.0, 1.0).unwrap()
-}
-
-fn center(r: Rect) -> (f32, f32) {
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
 #[derive(Default)]
@@ -52,7 +49,7 @@ fn click_counts_once_and_needs_release_on_target() {
     let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
-    let at = center(app.button);
+    let at = rect_center(app.button);
     click(&mut ctx, &mut r, &mut app, at, at);
     ctx.frame(&mut r, &mut app);
     assert_eq!(app.clicks, 1);
@@ -66,7 +63,7 @@ fn input_takes_focus_and_edits_by_grapheme() {
     let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
-    let at = center(app.input);
+    let at = rect_center(app.input);
     click(&mut ctx, &mut r, &mut app, at, at);
 
     ctx.input.text.push_str("ab👍🏽c");
@@ -97,7 +94,7 @@ fn clicking_elsewhere_drops_focus() {
     let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
-    let at = center(app.input);
+    let at = rect_center(app.input);
     click(&mut ctx, &mut r, &mut app, at, at);
     assert!(ctx.frame(&mut r, &mut app).ime);
     click(&mut ctx, &mut r, &mut app, (590.0, 390.0), (590.0, 390.0));
@@ -121,7 +118,7 @@ fn tapping_elsewhere_drops_focus() {
     let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
-    let at = center(app.input);
+    let at = rect_center(app.input);
     assert!(tap(&mut ctx, &mut r, &mut app, at));
     assert!(!tap(&mut ctx, &mut r, &mut app, (590.0, 390.0)));
 }
@@ -405,7 +402,7 @@ fn overlays_receive_the_pointer_before_the_base_layer() {
     };
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
-    let at = center(app.menu);
+    let at = rect_center(app.menu);
     click(&mut ctx, &mut r, &mut app, at, at);
     assert_eq!((app.menu_clicks, app.base_clicks), (1, 0));
 
@@ -420,7 +417,7 @@ fn overlays_receive_the_pointer_before_the_base_layer() {
 fn a_release_and_the_next_press_in_one_frame_count_as_two_clicks() {
     let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
     ctx.frame(&mut r, &mut app);
-    let at = center(app.button);
+    let at = rect_center(app.button);
     ctx.input.pointer = Some(at);
     (ctx.input.pressed, ctx.input.down) = (true, true);
     ctx.frame(&mut r, &mut app);
@@ -436,7 +433,7 @@ fn a_release_and_the_next_press_in_one_frame_count_as_two_clicks() {
 fn a_press_and_release_in_one_frame_is_one_click() {
     let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
     ctx.frame(&mut r, &mut app);
-    ctx.input.pointer = Some(center(app.button));
+    ctx.input.pointer = Some(rect_center(app.button));
     (ctx.input.pressed, ctx.input.released) = (true, true);
     ctx.frame(&mut r, &mut app);
     assert_eq!(app.clicks, 1);

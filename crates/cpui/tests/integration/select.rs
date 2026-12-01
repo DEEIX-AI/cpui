@@ -1,12 +1,8 @@
 //! Selects with many options: only the options near view are built.
 
-use crate::common::Driver;
+use crate::common::{Driver, rect_center};
 use cpui::accesskit::Role;
 use cpui::{App, Key, Rect, Style, Ui};
-
-fn center(r: Rect) -> (f32, f32) {
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
 
 /// A select of a thousand options.
 struct Thousand {
@@ -43,7 +39,7 @@ fn listed(d: &Driver<Thousand>) -> Vec<String> {
 #[test]
 fn a_long_select_builds_the_options_near_view_and_its_ends() {
     let mut d = Driver::new(Thousand::new(500));
-    d.click_at(center(d.app.field));
+    d.click_at(rect_center(d.app.field));
     let listed = listed(&d);
     assert!(listed.len() < 60, "built {} options", listed.len());
     for kept in ["Option 0", "Option 1", "Option 500", "Option 999"] {
@@ -59,7 +55,7 @@ fn a_long_select_builds_the_options_near_view_and_its_ends() {
 #[test]
 fn scrolling_a_long_select_builds_the_options_it_reaches() {
     let mut d = Driver::new(Thousand::new(0));
-    d.click_at(center(d.app.field));
+    d.click_at(rect_center(d.app.field));
     let field = d.app.field;
     d.ctx.input.pointer = Some((field.x + 20.0, field.bottom() + 40.0));
     d.ctx.input.scroll = 20.0 * 28.0 * 10.0;
@@ -115,7 +111,7 @@ fn scroll_list(d: &mut Driver<Thousand>, rows: f32) {
 #[test]
 fn the_focused_option_keeps_its_place_when_scrolled_out_of_view() {
     let mut d = Driver::new(Thousand::new(0));
-    d.click_at(center(d.app.field));
+    d.click_at(rect_center(d.app.field));
     d.key(Key::Down);
     d.key(Key::Down);
     scroll_list(&mut d, 400.0);
@@ -124,7 +120,7 @@ fn the_focused_option_keeps_its_place_when_scrolled_out_of_view() {
     d.key(Key::Enter);
     assert_eq!(d.app.selected, 2);
 
-    d.click_at(center(d.app.field));
+    d.click_at(rect_center(d.app.field));
     d.key(Key::Down);
     scroll_list(&mut d, 400.0);
     d.key(Key::Enter);
@@ -137,7 +133,7 @@ fn the_focused_option_keeps_its_place_when_scrolled_out_of_view() {
 #[test]
 fn assistive_technology_hears_how_many_options_there_are() {
     let mut d = Driver::new(Thousand::new(500));
-    d.click_at(center(d.app.field));
+    d.click_at(rect_center(d.app.field));
     let list = d.last(Role::ListBox);
     assert_eq!(list.size_of_set(), Some(1000));
     let option = d.node(Role::ListBoxOption, "Option 500");

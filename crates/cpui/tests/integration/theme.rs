@@ -16,10 +16,10 @@ fn still() -> (Theme, Theme) {
     (still(Theme::light()), still(Theme::dark()))
 }
 
-/// Without alpha.
-fn corner(target: &Offscreen) -> u32 {
+/// The bottom left pixel.
+fn corner(target: &Offscreen) -> Color {
     let image = target.snapshot();
-    image.pixels[((image.height - 1) * image.width) as usize] & 0x00ff_ffff
+    Color::hex(image.pixels[((image.height - 1) * image.width) as usize] & 0x00ff_ffff)
 }
 
 #[test]
@@ -69,7 +69,7 @@ fn appearance_set_by_a_click_applies_to_the_same_frame() {
     let (light, dark) = still();
     ctx.set_themes(light, dark);
     ctx.frame(&mut r, &mut app);
-    assert_eq!(corner(&r), 0xffffff);
+    assert_eq!(corner(&r), light.background);
 
     let at = (app.button.x + 4.0, app.button.y + 4.0);
     ctx.input.pointer = Some(at);
@@ -81,7 +81,7 @@ fn appearance_set_by_a_click_applies_to_the_same_frame() {
         app.dark_at_top,
         "content before the button is still built with the old theme"
     );
-    assert_eq!(corner(&r), 0x18181b);
+    assert_eq!(corner(&r), dark.background);
 }
 
 #[test]
@@ -93,7 +93,7 @@ fn theme_set_without_input_rebuilds_within_the_frame() {
     app.switch = true;
     ctx.frame(&mut r, &mut app);
     assert!(app.dark_at_top);
-    assert_eq!(corner(&r), 0x18181b);
+    assert_eq!(corner(&r), dark.background);
 }
 
 #[derive(Default)]
@@ -269,11 +269,12 @@ fn a_new_theme_fades_in_once_something_is_shown() {
         seen.push(corner(&r));
         assert!(ms < 1000, "the fade ends");
     }
+    let (light, dark) = (Theme::light().background, Theme::dark().background);
     assert!(
-        seen.iter().any(|&c| c != 0xffffff && c != 0x18181b),
-        "in between on the way: {seen:x?}"
+        seen.iter().any(|&c| c != light && c != dark),
+        "in between on the way: {seen:?}"
     );
-    assert_eq!(corner(&r), 0x18181b);
+    assert_eq!(corner(&r), dark);
     assert_eq!(*ctx.theme(), Theme::dark());
 }
 

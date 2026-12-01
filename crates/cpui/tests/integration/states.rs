@@ -1,5 +1,6 @@
 //! Hover, press and focus-within looks with motion, and clickable containers.
 
+use crate::common::rect_center;
 use std::time::{Duration, Instant};
 
 use cpui::{App, Color, Context, Offscreen, Rect, Response, Theme, Ui};
@@ -102,10 +103,6 @@ impl Driver {
     }
 }
 
-fn center(r: Rect) -> (f32, f32) {
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
-
 #[test]
 fn hover_and_press_change_the_look_and_reach_ancestors() {
     let mut d = Driver::new(0.0);
@@ -114,7 +111,7 @@ fn hover_and_press_change_the_look_and_reach_ancestors() {
     assert_eq!(d.color(), HOVER);
     assert!(d.app.card.unwrap().hovered());
     // Over its button the card is still hovered.
-    d.pointer(center(d.app.button));
+    d.pointer(rect_center(d.app.button));
     assert_eq!(d.color(), HOVER);
     assert!(d.app.card.unwrap().hovered());
     d.press();
@@ -132,7 +129,7 @@ fn clicks_on_a_child_belong_to_the_child() {
     d.press();
     d.release();
     assert_eq!(d.app.card_clicks, 1, "a click on the card's empty area");
-    d.pointer(center(d.app.button));
+    d.pointer(rect_center(d.app.button));
     d.press();
     d.release();
     assert_eq!(d.app.button_clicks, 1);
@@ -146,7 +143,7 @@ fn clicks_on_a_child_belong_to_the_child() {
 fn focus_inside_changes_the_look() {
     let mut d = Driver::new(0.0);
     assert_eq!(d.edge(), BASE);
-    d.pointer(center(d.app.input));
+    d.pointer(rect_center(d.app.input));
     d.press();
     d.release();
     d.pointer((290.0, 190.0));

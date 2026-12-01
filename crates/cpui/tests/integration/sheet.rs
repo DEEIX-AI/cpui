@@ -42,11 +42,18 @@ fn a_sheet_floats_beside_its_edge() {
         let b = d.first(Role::Dialog).bounds().unwrap();
         (b.x0, b.y0, b.width(), b.height())
     };
-    // 8 from every edge of the window it is beside.
-    assert_eq!(rect(Side::Right), (392.0, 8.0, 200.0, 384.0));
-    assert_eq!(rect(Side::Left), (8.0, 8.0, 200.0, 384.0));
-    assert_eq!(rect(Side::Top), (8.0, 8.0, 584.0, 200.0));
-    assert_eq!(rect(Side::Bottom), (8.0, 192.0, 584.0, 200.0));
+    // In a 600 × 400 window, a sheet 200 deep keeps 8 off every edge of the window.
+    let (w, h, size, gap) = (600.0, 400.0, 200.0, 8.0);
+    assert_eq!(
+        rect(Side::Right),
+        (w - size - gap, gap, size, h - 2.0 * gap)
+    );
+    assert_eq!(rect(Side::Left), (gap, gap, size, h - 2.0 * gap));
+    assert_eq!(rect(Side::Top), (gap, gap, w - 2.0 * gap, size));
+    assert_eq!(
+        rect(Side::Bottom),
+        (gap, h - size - gap, w - 2.0 * gap, size)
+    );
 }
 
 #[test]

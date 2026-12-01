@@ -1,5 +1,6 @@
 //! Widget local state: per instance, kept across frames, dropped when no longer declared.
 
+use crate::common::rect_center;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -76,7 +77,7 @@ impl Driver {
     }
 
     fn click(&mut self, r: Rect) {
-        self.ctx.input.pointer = Some((r.x + r.w / 2.0, r.y + r.h / 2.0));
+        self.ctx.input.pointer = Some(rect_center(r));
         self.ctx.input.pressed = true;
         self.frame();
         self.ctx.input.released = true;

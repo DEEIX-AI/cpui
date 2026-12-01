@@ -4,7 +4,7 @@
 //! frame orders have their own drivers.
 
 use cpui::accesskit::{Node, NodeId, Role};
-use cpui::{App, Context, FrameOutput, Key, Offscreen, Theme};
+use cpui::{App, Context, FrameOutput, Key, Offscreen, Rect, Theme};
 
 pub struct Driver<A: App> {
     pub r: Offscreen,
@@ -91,6 +91,11 @@ impl<A: App> Driver<A> {
         self.ctx.input.text.push_str(text);
         self.frame();
     }
+}
+
+/// The middle of `r`.
+pub fn rect_center(r: Rect) -> (f32, f32) {
+    (r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
 pub fn center(node: &Node) -> (f32, f32) {

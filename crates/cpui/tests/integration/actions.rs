@@ -1,5 +1,6 @@
 //! Actions and keymaps: triggering, what blocks keys, and reading and writing key text.
 
+use crate::common::rect_center;
 use cpui::{
     Action, App, Context, Key, KeyCode, Keymap, KeymapProblem, Mods, Offscreen, Rect, Shortcut,
     Theme, Ui,
@@ -117,7 +118,7 @@ impl Driver {
     }
 
     fn click(&mut self, r: Rect) {
-        self.ctx.input.pointer = Some((r.x + r.w / 2.0, r.y + r.h / 2.0));
+        self.ctx.input.pointer = Some(rect_center(r));
         self.frame();
         (self.ctx.input.pressed, self.ctx.input.down) = (true, true);
         self.frame();
@@ -425,7 +426,7 @@ fn state_changed_by_a_clicked_action_shows_in_the_same_frame() {
     };
     ctx.frame(&mut target, &mut app);
     let r = app.button;
-    ctx.input.pointer = Some((r.x + r.w / 2.0, r.y + r.h / 2.0));
+    ctx.input.pointer = Some(rect_center(r));
     (ctx.input.pressed, ctx.input.down) = (true, true);
     ctx.frame(&mut target, &mut app);
     (ctx.input.released, ctx.input.down) = (true, false);

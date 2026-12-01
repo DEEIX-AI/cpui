@@ -1,5 +1,6 @@
 //! Partial redraws over rotating buffers match full redraws pixel for pixel.
 
+use crate::common::rect_center;
 use cpui::{
     App, Color, Context, CustomOptions, Frame, FrameOutput, Offscreen, Rect, Sizing, Style, Theme,
     Ui,
@@ -124,10 +125,6 @@ impl Pair {
     }
 }
 
-fn center(r: Rect) -> (f32, f32) {
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
-
 #[test]
 fn partial_frames_match_full_frames() {
     let mut p = Pair::new();
@@ -139,7 +136,7 @@ fn partial_frames_match_full_frames() {
     let idle = p.step(|_| {});
     assert_eq!(idle.damaged, 0.0);
 
-    let at = center(p.scene().button);
+    let at = rect_center(p.scene().button);
     let hover = p.step(|c| c.input.pointer = Some(at));
     assert!(
         hover.damaged > 0.0 && hover.damaged < window * 0.05,
@@ -154,11 +151,11 @@ fn partial_frames_match_full_frames() {
         p.step(|_| {});
     }
 
-    let at = center(p.scene().check);
+    let at = rect_center(p.scene().check);
     p.step(|c| (c.input.pointer, c.input.pressed) = (Some(at), true));
     p.step(|c| c.input.released = true);
     assert!(p.scene().agree);
-    let at = center(p.scene().input);
+    let at = rect_center(p.scene().input);
     p.step(|c| (c.input.pointer, c.input.pressed) = (Some(at), true));
     p.step(|c| c.input.released = true);
     p.step(|c| c.input.text.push_str("你好 CPUI"));

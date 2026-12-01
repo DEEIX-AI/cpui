@@ -1,6 +1,6 @@
 //! Keys handled by the focused widget or an open popup are not reported to the interface.
 
-use crate::common::Driver;
+use crate::common::{Driver, rect_center};
 use cpui::{App, Key, Rect, Style, Ui};
 
 const WATCHED: [Key; 5] = [
@@ -55,7 +55,7 @@ fn page() -> Driver<Page> {
 
 impl Driver<Page> {
     fn click_rect(&mut self, rect: Rect) {
-        self.click_at((rect.x + rect.w / 2.0, rect.y + rect.h / 2.0));
+        self.click_at(rect_center(rect));
     }
 
     fn press(&mut self, key: Key) -> Vec<Key> {

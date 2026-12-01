@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::common::Driver;
+use crate::common::{Driver, rect_center};
 use cpui::accesskit::{Action, ActionRequest, Role, TreeId};
 use cpui::{App, Context, CursorIcon, Key, Offscreen, Response, Style, Theme, Ui, Waker};
 
@@ -61,15 +61,10 @@ impl Driver<Counter> {
     }
 }
 
-fn center(r: &Response) -> (f32, f32) {
-    let r = r.rect();
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
-
 #[test]
 fn the_presented_frame_reflects_state_changed_by_its_input() {
     let mut d = counter();
-    let at = center(d.app.button.as_ref().unwrap());
+    let at = rect_center(d.app.button.as_ref().unwrap().rect());
     d.click_at(at);
     // The heading, declared first, already shows the count in the release frame.
     assert_eq!((d.app.count, d.heading().as_str()), (1, "计数 1"));
@@ -85,7 +80,7 @@ fn the_first_frame_already_knows_its_layout() {
 #[test]
 fn clicks_in_a_row_are_counted_until_a_pause() {
     let mut d = counter();
-    let at = center(d.app.button.as_ref().unwrap());
+    let at = rect_center(d.app.button.as_ref().unwrap().rect());
     let start = Instant::now();
     for ms in [0, 200, 400, 1_000] {
         d.ctx.input.time = Some(start + Duration::from_millis(ms));
@@ -102,7 +97,7 @@ fn clicks_in_a_row_are_counted_until_a_pause() {
 #[test]
 fn keyboard_and_assistive_clicks_count_one_even_after_a_double_click() {
     let mut d = counter();
-    let at = center(d.app.button.as_ref().unwrap());
+    let at = rect_center(d.app.button.as_ref().unwrap().rect());
     d.click_at(at);
     d.click_at(at);
     let target_node = d.id(Role::Button, "加一");
@@ -124,14 +119,14 @@ fn hovering_a_text_input_shows_the_text_cursor() {
     let mut d = counter();
     assert_eq!(d.frame().cursor, CursorIcon::Default);
     assert!(!d.ctx.pointer_grabbed());
-    d.ctx.input.pointer = Some(center(d.app.input.as_ref().unwrap()));
+    d.ctx.input.pointer = Some(rect_center(d.app.input.as_ref().unwrap().rect()));
     assert_eq!(d.frame().cursor, CursorIcon::Text);
 }
 
 #[test]
 fn secondary_click_opens_a_menu_that_closes_on_choice() {
     let mut d = counter();
-    let at = center(d.app.button.as_ref().unwrap());
+    let at = rect_center(d.app.button.as_ref().unwrap().rect());
     d.ctx.input.pointer = Some(at);
     d.ctx.input.secondary = true;
     d.frame();
@@ -160,7 +155,7 @@ fn secondary_click_opens_a_menu_that_closes_on_choice() {
 #[test]
 fn arrow_keys_and_enter_choose_a_menu_item() {
     let mut d = counter();
-    d.ctx.input.pointer = Some(center(d.app.button.as_ref().unwrap()));
+    d.ctx.input.pointer = Some(rect_center(d.app.button.as_ref().unwrap().rect()));
     d.ctx.input.secondary = true;
     d.frame();
     for key in [cpui::Key::Down, cpui::Key::Down, cpui::Key::Enter] {

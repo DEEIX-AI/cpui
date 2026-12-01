@@ -1,7 +1,7 @@
 //! Form fields and required marks.
 
 use cpui::accesskit::Role;
-use cpui::{App, Context, Offscreen, Theme, Ui};
+use cpui::{App, Color, Context, Offscreen, Theme, Ui};
 
 #[derive(Default)]
 struct Signup {
@@ -76,10 +76,10 @@ fn an_error_shows_on_its_control_only() {
         .map(|(_, n)| {
             let b = n.bounds().unwrap();
             let (x, y) = (b.x0.round() as u32, ((b.y0 + b.y1) / 2.0) as u32);
-            image.pixels[(y * image.width + x) as usize] & 0x00ff_ffff
+            Color::hex(image.pixels[(y * image.width + x) as usize] & 0x00ff_ffff)
         })
         .collect();
-    let danger = 0xdc2626;
+    let danger = theme.danger;
     assert_eq!(borders.len(), 3);
     assert_eq!(
         borders[0], danger,

@@ -1,12 +1,9 @@
 //! Tooltips, popovers, selects and dialogs.
 
+use crate::common::rect_center;
 use std::time::{Duration, Instant};
 
 use cpui::{App, Context, Key, Offscreen, Rect, Response, Style, Theme, Ui};
-
-fn center(r: Rect) -> (f32, f32) {
-    (r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
 
 struct Driver<A> {
     r: Offscreen,
@@ -82,7 +79,7 @@ fn tooltips_wait_before_appearing() {
         let nodes = d.ctx.accessibility().nodes;
         nodes.iter().any(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)
     };
-    d.hover(center(d.app.button));
+    d.hover(rect_center(d.app.button));
     // The tooltip delay, a tenth of a second, has not passed: frames are 16 ms apart here.
     for _ in 0..2 {
         d.frame();
@@ -104,12 +101,12 @@ fn a_press_hides_the_tooltip_until_the_pointer_leaves() {
         nodes.iter().any(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)
     };
     // Clicked as soon as the pointer arrives, as a button that opens a popover is.
-    d.click(center(d.app.button));
+    d.click(rect_center(d.app.button));
     d.wait(400);
     d.frame();
     assert!(!shown(&d), "hidden over the popup the press opened");
     d.hover((590.0, 390.0));
-    d.hover(center(d.app.button));
+    d.hover(rect_center(d.app.button));
     d.wait(400);
     d.frame();
     assert!(shown(&d), "back once the pointer has left and returned");
@@ -138,19 +135,19 @@ impl App for Pop {
 #[test]
 fn popovers_close_on_escape_or_outside_press() {
     let mut d = Driver::new(Pop::default());
-    d.click(center(d.app.toggle));
+    d.click(rect_center(d.app.toggle));
     assert!(d.app.open);
-    d.click(center(d.app.inside));
+    d.click(rect_center(d.app.inside));
     assert!(d.app.open);
     d.click((590.0, 390.0));
     assert!(!d.app.open);
-    d.click(center(d.app.toggle));
+    d.click(rect_center(d.app.toggle));
     assert!(d.app.open);
     d.key(Key::Escape);
     assert!(!d.app.open);
     // A press on the toggle is not outside; its click closes.
-    d.click(center(d.app.toggle));
-    d.click(center(d.app.toggle));
+    d.click(rect_center(d.app.toggle));
+    d.click(rect_center(d.app.toggle));
     assert!(!d.app.open);
 }
 
@@ -183,7 +180,7 @@ fn select_opens_a_menu_and_picks_an_option() {
         field.w > 100.0,
         "width follows the longest option: {field:?}"
     );
-    d.click(center(field));
+    d.click(rect_center(field));
     // The first item touches the menu's top edge.
     let first = (field.x + 20.0, field.bottom() + 4.0 + 1.0 + 4.0 + 6.0);
     d.click(first);
@@ -191,7 +188,7 @@ fn select_opens_a_menu_and_picks_an_option() {
     assert_eq!(d.app.field, field, "width stays when the selection changes");
     d.click(first);
     assert_eq!(d.app.selected, 0);
-    d.click(center(field));
+    d.click(rect_center(field));
     d.key(Key::Escape);
     d.click(first);
     assert_eq!((d.app.selected, d.app.changed), (0, 1));
@@ -232,16 +229,16 @@ fn dialogs_block_the_window_and_close_on_escape_or_scrim() {
         ..Modal::default()
     });
     d.frame();
-    d.click(center(d.app.base));
+    d.click(rect_center(d.app.base));
     assert_eq!((d.app.base_clicks, d.app.open), (0, false));
     d.app.open = true;
     d.frame();
     d.frame();
-    d.click(center(d.app.inside));
+    d.click(rect_center(d.app.inside));
     assert_eq!((d.app.inside_clicks, d.app.open), (1, true));
     d.key(Key::Escape);
     assert!(!d.app.open);
-    d.click(center(d.app.base));
+    d.click(rect_center(d.app.base));
     assert_eq!(d.app.base_clicks, 1);
 }
 
@@ -276,7 +273,7 @@ fn dialogs_fade_in_and_out_without_taking_input_while_closing() {
     assert!(!d.app.open);
     assert!(dialog(&d).is_some(), "still drawn while it fades out");
     // A click where its button is reaches nothing in it.
-    d.click(center(d.app.inside));
+    d.click(rect_center(d.app.inside));
     assert_eq!(d.app.inside_clicks, 0);
     for _ in 0..20 {
         d.frame();
@@ -315,7 +312,7 @@ fn placed(side: cpui::Side, align: cpui::Align, pad: f32) -> (Rect, Rect) {
         button: empty,
         panel: empty,
     });
-    d.click(center(d.app.button));
+    d.click(rect_center(d.app.button));
     d.frame();
     (d.app.button, d.app.panel)
 }
@@ -388,16 +385,16 @@ impl App for FormPop {
 fn a_form_in_a_popover_takes_text_and_opens_its_own_popups() {
     use cpui::accesskit::Role;
     let mut d = Driver::new(FormPop::default());
-    d.click(center(d.app.button));
+    d.click(rect_center(d.app.button));
     assert!(d.app.open);
     // Typing goes to the input, and the popover stays.
-    d.click(center(d.app.input));
+    d.click(rect_center(d.app.input));
     d.ctx.input.text.push_str("Report");
     d.frame();
     assert_eq!(d.app.name, "Report");
     assert!(d.app.open);
     // A select in it opens over it, and choosing an option closes only the select.
-    d.click(center(d.app.select));
+    d.click(rect_center(d.app.select));
     let nodes = d.ctx.accessibility().nodes;
     let pro = nodes
         .iter()
