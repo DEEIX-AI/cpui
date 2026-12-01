@@ -558,6 +558,23 @@ impl<'a> Ui<'a> {
         self.ctx.fullscreen = Some(fullscreen);
     }
 
+    /// Keeps the window above other windows, or stops doing so. Ignored on Wayland, the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut pinned = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.checkbox(&mut pinned, "Keep on top").changed() {
+    ///     ui.set_always_on_top(pinned);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_always_on_top(&mut self, always_on_top: bool) {
+        self.ctx.always_on_top = Some(always_on_top);
+    }
+
     /// Returns the files dropped onto the window this frame.
     ///
     /// # Examples

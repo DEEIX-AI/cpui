@@ -109,6 +109,8 @@ pub struct FrameOutput {
     pub title: Option<String>,
     /// Requested full screen state.
     pub fullscreen: Option<bool>,
+    /// Requested always-on-top state.
+    pub always_on_top: Option<bool>,
     /// Quit the application.
     pub quit: bool,
     /// File dialog to open. Return the result with the same id in
@@ -221,6 +223,7 @@ pub struct Context {
     pub(crate) title: Option<String>,
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
+    pub(crate) always_on_top: Option<bool>,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
     pub(crate) windows: Vec<Window>,
@@ -413,6 +416,7 @@ impl Context {
             title: None,
             quit: false,
             fullscreen: None,
+            always_on_top: None,
             file_dialog: None,
             window: Window::MAIN,
             windows: vec![Window::MAIN],
@@ -584,6 +588,7 @@ impl Context {
             clipboard: self.clipboard.take(),
             title: self.title.take(),
             fullscreen: self.fullscreen.take(),
+            always_on_top: self.always_on_top.take(),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),
