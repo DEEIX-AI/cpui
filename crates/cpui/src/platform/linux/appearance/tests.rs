@@ -193,3 +193,30 @@ fn it_follows_a_running_portal() {
         "notified after the portal switches to light"
     );
 }
+
+#[test]
+fn a_late_answer_asks_windows_again() {
+    // The first read gives up before the portal replies.
+    let answer = Answer::new();
+    assert_eq!(answer.read(Duration::ZERO), None);
+    assert!(answer.publish(Some(true), true), "dark after unavailable");
+    assert_eq!(answer.read(Duration::ZERO), Some(true));
+    assert!(!answer.publish(Some(true), true), "unchanged");
+    assert!(answer.publish(Some(false), true), "light after dark");
+    // A thread ending keeps the answer.
+    assert!(!answer.publish(None, false));
+    assert_eq!(answer.read(Duration::ZERO), Some(false));
+}
+
+#[test]
+fn a_first_answer_reaches_waiting_readers() {
+    let answer = std::sync::Arc::new(Answer::new());
+    let reader = std::thread::spawn({
+        let answer = std::sync::Arc::clone(&answer);
+        move || answer.read(Duration::from_secs(5))
+    });
+    std::thread::sleep(Duration::from_millis(20));
+    // Nothing was read yet, so windows need no second look.
+    assert!(!answer.publish(Some(true), true));
+    assert_eq!(reader.join().unwrap(), Some(true));
+}

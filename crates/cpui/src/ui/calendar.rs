@@ -559,6 +559,13 @@ impl Widget for CalendarRange<'_> {
     }
 }
 
+/// A cell beyond the supported years is blank instead of repeating the nearest date.
+fn grid_day(days: i64) -> Option<Date> {
+    (Date::FIRST_DAY..=Date::LAST_DAY)
+        .contains(&days)
+        .then(|| Date::from_days(days))
+}
+
 /// `autofocus` takes focus on first appearance. Returns the response (`changed` when the
 /// value changed) and whether the choice was made this frame: a day clicked, or a range
 /// completed.
@@ -648,10 +655,10 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
         }
     }
 
-    let start = view.month.add_days(-column(view.month));
-    let shown = |date: Date| (0..WEEKS * 7).contains(&(date.to_days() - start.to_days()));
+    let start = view.month.to_days() - column(view.month);
+    let shown = |date: Date| (0..WEEKS * 7).contains(&(date.to_days() - start));
     let hovered = (0..WEEKS * 7)
-        .map(|i| start.add_days(i))
+        .filter_map(|i| grid_day(start + i))
         .find(|date| ui.ctx.hot == Some(id.with(date.to_days())))
         .filter(|date| !disabled && limits.allows(*date));
     if hovered.is_some() && hovered != view.hovered {
@@ -719,7 +726,10 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
     for week in 0..WEEKS {
         ui.open(Style::row(), Content::Box);
         for day in 0..7 {
-            let date = start.add_days(week * 7 + day);
+            let Some(date) = grid_day(start + week * 7 + day) else {
+                ui.leaf(Style::default().w(CELL).h(CELL), (0.0, 0.0), Content::Box);
+                continue;
+            };
             let cell = id.with(date.to_days());
             let enabled = !disabled && limits.allows(date);
             let pointer = ui.respond(cell);

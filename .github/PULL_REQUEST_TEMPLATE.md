@@ -12,3 +12,4 @@ See [CONTRIBUTING.md](https://github.com/DEEIX-AI/cpui/blob/main/.github/CONTRIB
 - [ ] Guides are updated in both `docs/` and `docs/zh-CN/`, if they are affected
 - [ ] `cargo run --release -p cpui-bench` stays within budget, if per-frame code changed
 - [ ] Platforms this was run on:
+- [ ] I have read and agree to the [Contributor License Agreement](https://github.com/DEEIX-AI/cpui/blob/HEAD/.github/CLA.md)

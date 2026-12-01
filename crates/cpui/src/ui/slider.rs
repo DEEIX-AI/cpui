@@ -94,7 +94,7 @@ impl<'a> Ui<'a> {
 }
 
 impl<N: Num> Element<'_, '_, Slider<'_, N>> {
-    /// Snaps to multiples of `step` from the range's start.
+    /// Snaps to multiples of `step` from the range's start. Both endpoints are reachable.
     ///
     /// # Examples
     ///
@@ -327,7 +327,7 @@ impl<'a> Ui<'a> {
 }
 
 impl<N: Num> Element<'_, '_, RangeSlider<'_, N>> {
-    /// Snaps both values to multiples of `step` from the range's start.
+    /// Snaps both values to multiples of `step` from the range's start, with reachable endpoints.
     ///
     /// # Examples
     ///
@@ -401,9 +401,10 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
         let pointer = ui.ctx.input.pointer.map(|(x, _)| x);
         let rect = before.last_rect;
         if pressing && let Some(x) = pointer {
-            let at = value_at(x, rect, (lo, hi), None::<N>).to_f64();
-            let (to_low, to_high) = ((at - low.to_f64()).abs(), (high.to_f64() - at).abs());
-            let grab_high = to_high < to_low || (to_high == to_low && at > high.to_f64());
+            let at = position_at(x, rect);
+            let (low, high) = (fraction_of(low, lo, hi), fraction_of(high, lo, hi));
+            let (to_low, to_high) = ((at - low).abs(), (high - at).abs());
+            let grab_high = to_high < to_low || (to_high == to_low && at > high);
             ui.local_mut((id, "grabbed"), || false, |g| *g = grab_high);
         }
         let grab_high = ui.local((id, "grabbed"), || false);
@@ -513,18 +514,23 @@ fn nudged<N: Num>(ui: &Ui<'_>, mut value: N, (lo, hi): (N, N), step: Option<N>) 
 
 /// The value at pointer `x` on the slider `rect`, snapped to the step.
 fn value_at<N: Num>(x: f32, rect: Rect, (lo, hi): (N, N), step: Option<N>) -> N {
-    let (start, span) = (lo.to_f64(), hi.to_f64() - lo.to_f64());
-    let t = ((x - rect.x - THUMB / 2.0) / (rect.w - THUMB).max(1.0)).clamp(0.0, 1.0);
-    let mut v = start + f64::from(t) * span;
-    if let Some(step) = step.map(Num::to_f64) {
-        v = start + ((v - start) / step).round() * step;
+    let at = position_at(x, rect);
+    if at <= 0.0 {
+        lo
+    } else if at >= 1.0 {
+        hi
+    } else {
+        N::interpolate(lo, hi, f64::from(at), step)
     }
-    N::from_f64(v).clamp_to(lo, hi)
+}
+
+fn position_at(x: f32, rect: Rect) -> f32 {
+    ((x - rect.x - THUMB / 2.0) / (rect.w - THUMB).max(1.0)).clamp(0.0, 1.0)
 }
 
 /// The position (0–1) of `value`; 0 for an empty or unbounded range.
 fn fraction_of<N: Num>(value: N, lo: N, hi: N) -> f32 {
-    let fraction = (value.to_f64() - lo.to_f64()) / (hi.to_f64() - lo.to_f64());
+    let fraction = value.fraction(lo, hi);
     if fraction.is_finite() {
         fraction.clamp(0.0, 1.0) as f32
     } else {

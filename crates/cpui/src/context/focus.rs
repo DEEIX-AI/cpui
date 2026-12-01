@@ -30,6 +30,36 @@ impl Context {
         self.settle = true;
     }
 
+    /// Waits for layout to establish which widgets are inside an open or just closing modal.
+    pub(crate) fn request_widget_focus(&mut self, id: Id) {
+        if self.modal_before || self.modal.is_some() {
+            self.deferred_focus = Some(id);
+        } else {
+            self.deferred_focus = None;
+            self.request_focus(id);
+        }
+    }
+
+    pub(super) fn apply_deferred_focus(&mut self) {
+        let Some(id) = self.deferred_focus else {
+            return;
+        };
+        let node = self
+            .focusables
+            .iter()
+            .chain(&self.menu_items)
+            .find(|&&(target, _)| target == id)
+            .map(|&(_, node)| node);
+        let Some(node) = node else {
+            self.deferred_focus = None;
+            return;
+        };
+        if self.layers[node as usize] >= self.modal_floor() {
+            self.deferred_focus = None;
+            self.request_focus(id);
+        }
+    }
+
     /// Returns whether Escape should close this popup: it is the topmost closable one, or none was
     /// laid out last pass. Also registers it as closable and claims Escape.
     pub(crate) fn escape_closes(&mut self, closer: Id) -> bool {
@@ -38,9 +68,35 @@ impl Context {
         self.input.keys.contains(&Key::Escape) && self.escape_target.is_none_or(|t| t == closer)
     }
 
+    pub(crate) fn modal_floor(&self) -> u16 {
+        self.modal.map_or(0, |node| self.layers[node as usize])
+    }
+
+    /// Drops keyboard focus below the top modal, after its opening has saved the prior focus.
+    pub(super) fn contain_modal_focus(&mut self) {
+        if std::mem::take(&mut self.modal_focus_restored) {
+            // A button can close its own dialog after this pass laid out its scrim.
+            self.settle = true;
+            return;
+        }
+        let Some(focus) = self.focus.filter(|_| self.modal.is_some()) else {
+            return;
+        };
+        let floor = self.modal_floor();
+        let inside = self
+            .focusables
+            .iter()
+            .chain(&self.menu_items)
+            .any(|&(id, node)| id == focus && self.layers[node as usize] >= floor);
+        if !inside {
+            self.focus = None;
+            self.settle = true;
+        }
+    }
+
     /// Tab and Shift+Tab: cycles through visible focusables, within the modal dialog if any.
     pub(super) fn move_focus(&mut self) {
-        let floor = self.modal.map_or(0, |node| self.layers[node as usize]);
+        let floor = self.modal_floor();
         let (tree, clips, layers) = (&self.tree, &self.clips, &self.layers);
         let reachable = |&&(_, node): &&(Id, u32)| {
             let n = node as usize;
@@ -72,7 +128,14 @@ impl Context {
             _ => step,
         });
         let layer_of = |&(_, node): &(Id, u32)| self.layers[node as usize];
-        let Some(top) = self.menu_items.iter().map(layer_of).max().filter(|_| step != 0) else {
+        let floor = self.modal_floor();
+        let Some(top) = self
+            .menu_items
+            .iter()
+            .map(layer_of)
+            .max()
+            .filter(|&layer| step != 0 && layer >= floor)
+        else {
             return;
         };
         let items = || self.menu_items.iter().filter(|item| layer_of(item) == top);

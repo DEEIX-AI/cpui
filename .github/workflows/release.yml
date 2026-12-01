@@ -25,7 +25,8 @@ concurrency:
 jobs:
   draft:
     name: Tag and draft
-    if: github.ref == 'refs/heads/main'
+    # Only main of this repository is released: a fork would tag and draft its own copy.
+    if: github.repository == 'DEEIX-AI/cpui' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

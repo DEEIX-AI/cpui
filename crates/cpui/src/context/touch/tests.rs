@@ -2,6 +2,7 @@ use cpui_render::Rect;
 
 use crate::app::App;
 use crate::context::Context;
+use crate::input::Key;
 use crate::offscreen::Offscreen;
 use crate::theme::Theme;
 use crate::ui::{Response, Ui};
@@ -203,4 +204,33 @@ fn a_long_press_in_an_empty_input_offers_paste_at_the_caret() {
     d.frames();
     assert!(d.ctx.touch.owner.is_none());
     assert_eq!(d.app.value, "x");
+}
+
+#[test]
+fn the_caret_handle_stays_with_the_caret_where_directions_meet() {
+    // In a right-to-left paragraph ending in Latin, the left of `a` is drawn against `a`, not
+    // where the same index would be drawn against the space before it.
+    let mut d = Driver::new();
+    d.app.value = "אבגד abc".to_owned();
+    d.frames();
+    let input = d.app.input;
+    d.long_press((input.x + 14.0, input.y + input.h / 2.0));
+    d.lift(true);
+    d.ctx.input.keys.push(Key::SelectAll);
+    d.frames();
+    // From the end, after `c`, across `c`, `b` and `a`.
+    d.ctx.input.shift = true;
+    for _ in 0..3 {
+        d.ctx.input.keys.push(Key::Left);
+        d.frames();
+    }
+    let caret = d.ctx.frame(&mut d.target, &mut d.app).ime_area.unwrap();
+    let [Some(_), Some((x, ..))] = d.ctx.touch.ends else {
+        panic!("both handles of a selection");
+    };
+    assert!(
+        (x - caret.x).abs() < 0.5,
+        "handle at {x}, caret at {}",
+        caret.x
+    );
 }

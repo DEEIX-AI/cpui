@@ -218,9 +218,10 @@ fn measure_site() {
         "no site at {}: set CPUI_SITE",
         site.display()
     );
+    // The site runs in a browser, whose type scale is 14 px; this host's may be smaller.
     let theme = Theme {
         motion: 0.0,
-        ..Theme::light()
+        ..Theme::light().with_font_size(14)
     };
     let renderer = Offscreen::with_fonts(SIZE.0, SIZE.1, SCALE, &web_fonts::set()).unwrap();
     let mut renderer = renderer.with_hinting(true);

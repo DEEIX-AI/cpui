@@ -464,6 +464,7 @@ impl<'a> Ui<'a> {
             return;
         }
         ctx.request_focus(target);
+        ctx.modal_focus_restored = true;
         // The ring shows only if the keyboard was in use both when it opened and when it closed.
         ctx.focus_visible &= visible;
         // A click on the scrim must not clear it at the end of the pass.

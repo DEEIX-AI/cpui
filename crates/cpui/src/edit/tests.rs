@@ -3,10 +3,7 @@ use super::*;
 #[test]
 fn typing_replaces_the_selection() {
     let mut text = "hello world".to_owned();
-    let mut cursor = Cursor {
-        caret: 11,
-        anchor: 6,
-    };
+    let mut cursor = Cursor::span(6, 11);
     replace(&mut text, &mut cursor, "你好");
     assert_eq!((text.as_str(), cursor), ("hello 你好", Cursor::at(12)));
 }
@@ -25,10 +22,7 @@ fn backspace_and_delete_remove_whole_graphemes_or_the_selection() {
     );
 
     let mut text = "删除选中的字".to_owned();
-    let mut cursor = Cursor {
-        caret: 6,
-        anchor: 15,
-    };
+    let mut cursor = Cursor::span(15, 6);
     assert!(backspace(&mut text, &mut cursor));
     assert_eq!((text.as_str(), cursor), ("删除字", Cursor::at(6)));
 }
@@ -57,15 +51,6 @@ fn words_skip_spaces_and_punctuation() {
 
 #[test]
 fn clamp_snaps_to_char_boundaries() {
-    let cursor = Cursor {
-        caret: 2,
-        anchor: 99,
-    };
-    assert_eq!(
-        cursor.clamp("中文"),
-        Cursor {
-            caret: 0,
-            anchor: 6
-        }
-    );
+    let cursor = Cursor::span(99, 2);
+    assert_eq!(cursor.clamp("中文"), Cursor::span(6, 0));
 }

@@ -28,6 +28,8 @@ concurrency:
 jobs:
   crates:
     name: crates.io
+    # crates.io trusts this repository alone to publish, so a fork's release has nothing to upload.
+    if: github.repository == 'DEEIX-AI/cpui'
     runs-on: ubuntu-latest
     # Required reviewers can be set on this environment in the repository settings.
     environment: crates-io

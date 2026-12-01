@@ -10,7 +10,7 @@ use accesskit::{
 };
 
 use crate::context::Context;
-use crate::id::Id;
+use crate::id::{Id, IdSet};
 use crate::input::{Key, Shortcut};
 use crate::layout::NONE;
 
@@ -85,6 +85,13 @@ impl Access {
             position_in_set: None,
         }
     }
+
+    fn actions(&self) -> impl Iterator<Item = Action> + '_ {
+        actions(self.role)
+            .iter()
+            .copied()
+            .filter(|&action| !self.disabled && (!self.read_only || action != Action::SetValue))
+    }
 }
 
 fn node_id(id: Id) -> NodeId {
@@ -145,11 +152,13 @@ impl Context {
     pub fn accessibility(&self) -> TreeUpdate {
         let text = |r: &Range<u32>| &self.strings[r.start as usize..r.end as usize];
         let nodes = &self.tree.nodes;
-        // Record of each node, to find the nearest recorded ancestor.
+        let floor = self.modal_floor();
+        // Find ancestors within the active layer. A modal can be declared inside a background
+        // row or accordion item, but its accessibility subtree belongs above that background.
         let mut owner = vec![usize::MAX; nodes.len()];
         for (i, a) in self.access.iter().enumerate() {
             let slot = &mut owner[a.node as usize];
-            if *slot == usize::MAX {
+            if *slot == usize::MAX && self.layers[a.node as usize] >= floor {
                 *slot = i;
             }
         }
@@ -165,10 +174,21 @@ impl Context {
             None
         };
         let parents: Vec<Option<usize>> = (0..self.access.len()).map(parent_of).collect();
+        // Items under a repeated key share ids; adapters reject a tree that lists one twice, so
+        // keep the first.
+        let mut seen = IdSet::default();
+        let hidden: Vec<bool> = self
+            .access
+            .iter()
+            .map(|a| self.layers[a.node as usize] < floor || !seen.insert(a.id))
+            .collect();
         // Records anywhere inside a widget named by its text are hidden. Parents are recorded after
         // children, so walk each ancestor chain.
         let shown: Vec<bool> = (0..self.access.len())
             .map(|i| {
+                if hidden[i] {
+                    return false;
+                }
                 // Skip empty text (such as blank table cells).
                 let a = &self.access[i];
                 if matches!(a.role, Role::Label | Role::Heading)
@@ -179,7 +199,7 @@ impl Context {
                 }
                 let mut ancestor = parents[i];
                 while let Some(p) = ancestor {
-                    if speaks_for_children(self.access[p].role) {
+                    if hidden[p] || speaks_for_children(self.access[p].role) {
                         return false;
                     }
                     ancestor = parents[p];
@@ -282,10 +302,9 @@ impl Context {
             }
             if a.disabled {
                 node.set_disabled();
-            } else {
-                for action in actions(a.role) {
-                    node.add_action(*action);
-                }
+            }
+            for action in a.actions() {
+                node.add_action(action);
             }
             node.set_children(std::mem::take(&mut children[i]));
             update.push((node_id(a.id), node));
@@ -295,7 +314,10 @@ impl Context {
         root.set_children(top);
         update.push((ROOT, root));
 
-        let focus = self.focus.filter(|id| self.access.iter().any(|a| a.id == *id));
+        // Adapters reject focus on a record the tree leaves out, such as an input inside a widget
+        // described as a button.
+        let focus = (self.focus)
+            .filter(|id| (0..self.access.len()).any(|i| shown[i] && self.access[i].id == *id));
         TreeUpdate {
             nodes: update,
             tree: Some(TreeInfo {
@@ -343,27 +365,39 @@ impl Context {
     /// ```
     pub fn accessibility_action(&mut self, request: ActionRequest) -> bool {
         // Only supported actions; disabled widgets ignore them.
+        let floor = self.modal_floor();
         let Some(target) = (self.access.iter())
+            .filter(|a| self.layers[a.node as usize] >= floor)
             .find(|a| node_id(a.id) == request.target_node)
-            .filter(|a| !a.disabled && actions(a.role).contains(&request.action))
-            .map(|a| a.id)
+            .filter(|a| a.actions().any(|action| action == request.action))
         else {
             return false;
         };
         match request.action {
-            Action::Click => self.access_click = Some(target),
+            Action::Click => self.access_click = Some(target.id),
             Action::Focus => {
-                self.focus = Some(target);
+                self.focus = Some(target.id);
                 self.focus_visible = true;
             }
             Action::SetValue => {
-                let Some(ActionData::Value(value)) = request.data else {
-                    return false;
+                let value = match request.data {
+                    Some(ActionData::Value(text)) => text.into(),
+                    Some(ActionData::NumericValue(n))
+                        if target.role == Role::SpinButton && n.is_finite() =>
+                    {
+                        // A shortest decimal can name a different integer above 2^53.
+                        if n.fract() == 0.0 {
+                            format!("{n:.0}")
+                        } else {
+                            n.to_string()
+                        }
+                    }
+                    _ => return false,
                 };
-                self.access_value = Some((target, value.into()));
+                self.access_value = Some((target.id, value));
             }
             Action::Increment | Action::Decrement => {
-                self.focus = Some(target);
+                self.focus = Some(target.id);
                 // Sliders and number inputs step with Up and Down; Left and Right move the caret.
                 let key = if request.action == Action::Increment {
                     Key::Up

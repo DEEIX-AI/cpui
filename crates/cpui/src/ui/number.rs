@@ -9,7 +9,10 @@ use crate::input::Key;
 use crate::style::{Sizing, Style};
 
 mod sealed {
-    pub trait Sealed {}
+    pub trait Sealed: Sized {
+        fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self;
+        fn fraction(self, lo: Self, hi: Self) -> f64;
+    }
 }
 
 /// A number [`Ui::number_input`] and [`Ui::slider`] can edit: any integer, `f32` or `f64`.
@@ -54,7 +57,25 @@ pub trait Num: Copy + PartialOrd + sealed::Sealed {
 
 macro_rules! integers {
     ($($t:ty),*) => {$(
-        impl sealed::Sealed for $t {}
+        impl sealed::Sealed for $t {
+            fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self {
+                // Only relative distances go through f64; adjacent large integers stay distinct.
+                let span = hi as i128 - lo as i128;
+                let step = step.map_or(1, |step| step as i128);
+                let raw = at * span as f64;
+                // The range can end between steps. Give that final, shorter interval its own
+                // midpoint, just like the intervals between full steps.
+                if raw >= span as f64 - (span % step) as f64 * 0.5 {
+                    return hi;
+                }
+                let offset = (raw / step as f64).round() as i128 * step;
+                (lo as i128 + offset.clamp(0, span)) as Self
+            }
+            fn fraction(self, lo: Self, hi: Self) -> f64 {
+                let span = hi as i128 - lo as i128;
+                (self as i128 - lo as i128) as f64 / span as f64
+            }
+        }
         impl Num for $t {
             const INTEGER: bool = true;
             fn to_f64(self) -> f64 {
@@ -98,7 +119,24 @@ integers!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
 macro_rules! floats {
     ($($t:ty),*) => {$(
-        impl sealed::Sealed for $t {}
+        impl sealed::Sealed for $t {
+            fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self {
+                let (start, end) = (lo.to_f64(), hi.to_f64());
+                let span = end - start;
+                let offset = at * span;
+                let Some(step) = step.map(Num::to_f64) else {
+                    return Num::clamp_to(Self::from_f64(start + offset), lo, hi);
+                };
+                if offset >= span - (span % step) * 0.5 {
+                    return hi;
+                }
+                let offset = (offset / step).round() * step;
+                Num::clamp_to(Self::from_f64(start + offset), lo, hi)
+            }
+            fn fraction(self, lo: Self, hi: Self) -> f64 {
+                (self.to_f64() - lo.to_f64()) / (hi.to_f64() - lo.to_f64())
+            }
+        }
         impl Num for $t {
             const INTEGER: bool = false;
             fn to_f64(self) -> f64 {

@@ -40,7 +40,7 @@ CPUI is a native UI framework for Rust desktop applications. It renders entirely
 
 ```toml
 [dependencies]
-cpui = "0.1.1"
+cpui = "0.1.2"
 ```
 
 ```rust
@@ -147,6 +147,12 @@ CPUI would not have been possible without these projects:
 - [SwiftUI](https://developer.apple.com/swiftui/)
 - [Tailwind CSS](https://tailwindcss.com)
 - [swash](https://github.com/dfrg/swash), [winit](https://github.com/rust-windowing/winit), [softbuffer](https://github.com/rust-windowing/softbuffer) and [AccessKit](https://accesskit.dev).
+
+## Friends
+
+- [Winc](https://winc.si)
+- [DEEIX AI](https://deeix.com)
+- [LINUX DO](https://linux.do)
 
 ## License
 

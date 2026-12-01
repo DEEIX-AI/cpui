@@ -197,24 +197,25 @@ impl Date {
         era * 146_097 + days - 719_468
     }
 
+    pub(crate) const FIRST_DAY: i64 = Date {
+        year: 1,
+        month: 1,
+        day: 1,
+    }
+    .to_days();
+    pub(crate) const LAST_DAY: i64 = Date {
+        year: 9999,
+        month: 12,
+        day: 31,
+    }
+    .to_days();
+
     /// The date `days` after 1970-01-01, clamped to the years 1–9999.
     pub(crate) const fn from_days(days: i64) -> Date {
-        const FIRST: i64 = Date {
-            year: 1,
-            month: 1,
-            day: 1,
-        }
-        .to_days();
-        const LAST: i64 = Date {
-            year: 9999,
-            month: 12,
-            day: 31,
-        }
-        .to_days();
-        let days = if days < FIRST {
-            FIRST
-        } else if days > LAST {
-            LAST
+        let days = if days < Self::FIRST_DAY {
+            Self::FIRST_DAY
+        } else if days > Self::LAST_DAY {
+            Self::LAST_DAY
         } else {
             days
         };

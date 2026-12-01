@@ -4,6 +4,18 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
+/// The character a caret is drawn against where its two neighbors are drawn apart, as where
+/// right-to-left and left-to-right text meet: there one byte index has two places on screen, and
+/// two indices can share one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Affinity {
+    /// Against the character before it, as after typing.
+    #[default]
+    Before,
+    /// Against the character after it.
+    After,
+}
+
 /// A selection from `anchor` to `caret`, in byte indices; empty if equal.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Cursor {
@@ -11,6 +23,8 @@ pub(crate) struct Cursor {
     pub(crate) caret: usize,
     /// The other end.
     pub(crate) anchor: usize,
+    /// Where the caret is drawn; typing and deleting depend on `caret` alone.
+    pub(crate) affinity: Affinity,
 }
 
 impl Cursor {
@@ -18,15 +32,22 @@ impl Cursor {
         Cursor {
             caret: pos,
             anchor: pos,
+            affinity: Affinity::Before,
+        }
+    }
+
+    /// Selects from `anchor` to `caret`.
+    pub(crate) fn span(anchor: usize, caret: usize) -> Cursor {
+        Cursor {
+            caret,
+            anchor,
+            affinity: Affinity::Before,
         }
     }
 
     /// Selects all of `text`, with the caret at its end.
     pub(crate) fn all(text: &str) -> Cursor {
-        Cursor {
-            caret: text.len(),
-            anchor: 0,
-        }
+        Cursor::span(0, text.len())
     }
 
     pub(crate) fn selection(self) -> Range<usize> {
@@ -39,7 +60,12 @@ impl Cursor {
 
     /// `extend` keeps the anchor.
     pub(crate) fn move_to(&mut self, pos: usize, extend: bool) {
-        self.caret = pos;
+        self.move_to_side(pos, Affinity::Before, extend);
+    }
+
+    /// Same, drawing the caret against the character on the `affinity` side.
+    pub(crate) fn move_to_side(&mut self, pos: usize, affinity: Affinity, extend: bool) {
+        (self.caret, self.affinity) = (pos, affinity);
         if !extend {
             self.anchor = pos;
         }
@@ -57,6 +83,7 @@ impl Cursor {
         Cursor {
             caret: fit(self.caret),
             anchor: fit(self.anchor),
+            affinity: self.affinity,
         }
     }
 }

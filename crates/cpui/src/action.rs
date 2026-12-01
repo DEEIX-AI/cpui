@@ -418,8 +418,7 @@ impl Ui<'_> {
         if ctx.triggered.contains(&action) {
             return true;
         }
-        let modal = (ctx.modal.is_some() || ctx.modal_before) && !self.in_modal;
-        !modal
+        self.keyboard_in_scope()
             && ctx.input.shortcuts.iter().any(|&shortcut| {
                 shortcut.available()
                     && ctx.keymap().action(shortcut) == Some(action)

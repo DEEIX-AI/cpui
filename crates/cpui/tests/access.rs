@@ -1,7 +1,7 @@
 //! The accessibility tree and actions from assistive technology.
 
 use cpui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId};
-use cpui::{App, Bitmap, Context, Key, Offscreen, Style, Theme, Ui};
+use cpui::{App, Bitmap, Context, Key, Offscreen, Response, Style, Theme, Ui, Widget};
 
 #[derive(Default)]
 struct Form {
@@ -12,6 +12,7 @@ struct Form {
     fruit: usize,
     tab: usize,
     dialog: bool,
+    read_only: bool,
 }
 
 impl App for Form {
@@ -19,7 +20,9 @@ impl App for Form {
         ui.container(Style::column().p(20).gap(10).w(300)).children(|ui| {
             ui.heading("设置");
             ui.text("说明文字");
-            ui.text_input(&mut self.name).placeholder("名字");
+            ui.text_input(&mut self.name)
+                .placeholder("名字")
+                .when(self.read_only, |input| input.read_only());
             self.clicks += u32::from(ui.button("提交").clicked());
             ui.checkbox(&mut self.agree, "同意条款");
             ui.slider(&mut self.volume, 0.0..=10.0).step(1.0);
@@ -35,6 +38,37 @@ impl App for Form {
             self.dialog = ui.is_dialog_open("confirm");
         });
     }
+}
+
+#[test]
+fn a_modal_blocks_background_typing_and_accessibility_and_restores_focus() {
+    let mut d = Driver::new(Form {
+        name: "original".into(),
+        ..Form::default()
+    });
+    d.act(Role::TextInput, Action::Focus, None);
+    let (field, _) = d.find(Role::TextInput);
+    let (target_node, _) = d.find(Role::Button);
+    d.app.dialog = true;
+    d.frame();
+    assert!(d.nodes().iter().all(|(id, _)| *id != field && *id != target_node));
+    assert!(!d.ctx.accessibility_action(ActionRequest {
+        action: Action::Click,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: None,
+    }));
+    d.ctx.input.text.push_str("background");
+    d.frame();
+    assert_eq!(d.app.name, "original");
+    assert_eq!(d.app.clicks, 0);
+
+    // Stop sending the open request, then dismiss the dialog as a user would.
+    d.app.dialog = false;
+    d.ctx.input.keys.push(Key::Escape);
+    d.frame();
+    d.frame();
+    assert_eq!(d.ctx.accessibility().focus, field);
 }
 
 struct Driver {
@@ -280,10 +314,89 @@ fn trees_are_valid_for_the_platform_adapters() {
     let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
     d.app.dialog = false;
+    d.ctx.input.keys.push(Key::Escape);
     d.frame();
     d.act(Role::ComboBox, Action::Click, None);
     assert_eq!(d.find(Role::ComboBox).1.is_expanded(), Some(true));
     assert_eq!(d.find(Role::ListBox).1.children().len(), 2);
     let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
+}
+
+#[test]
+fn duplicate_keys_keep_the_tree_valid() {
+    // Two items under one key share an id, and a screen reader is often the first to see it.
+    struct Duplicates;
+    impl App for Duplicates {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().gap(8).children(|ui| {
+                for name in ["Ada", "Ada", "Grace"] {
+                    ui.key(name, |ui| {
+                        ui.button(name);
+                        ui.text_input(&mut String::new()).placeholder(name);
+                    });
+                }
+            });
+        }
+    }
+    let mut r = Offscreen::new(300.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    ctx.frame(&mut r, &mut Duplicates);
+    ctx.frame(&mut r, &mut Duplicates);
+    let update = ctx.accessibility();
+    let buttons = (update.nodes.iter()).filter(|(_, n)| n.role() == Role::Button);
+    assert_eq!(buttons.count(), 2);
+    let tree = accesskit_consumer::Tree::new(update, true);
+    assert!(tree.state().root().children().count() > 0);
+}
+
+#[test]
+fn focus_on_a_control_the_tree_leaves_out_falls_on_the_window() {
+    // A widget described as a button speaks for what it contains, so the input is not listed.
+    struct Card;
+    impl Widget for Card {
+        fn show(self, ui: &mut Ui<'_>) -> Response {
+            let ((), response) = ui.container(Style::column().p(8)).children_with_response(|ui| {
+                ui.text_input(&mut String::new()).placeholder("Name");
+            });
+            response
+        }
+    }
+    struct Form;
+    impl App for Form {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.add(Card).aria_role(Role::Button).aria_label("Card");
+        }
+    }
+    let mut r = Offscreen::new(300.0, 200.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    ctx.frame(&mut r, &mut Form);
+    ctx.input.keys.push(Key::Tab);
+    ctx.frame(&mut r, &mut Form);
+    ctx.frame(&mut r, &mut Form);
+    let update = ctx.accessibility();
+    assert!(update.nodes.iter().all(|(_, n)| n.role() != Role::TextInput));
+    assert_eq!(update.focus, update.tree.as_ref().unwrap().root);
+    accesskit_consumer::Tree::new(update, true);
+}
+
+#[test]
+fn read_only_inputs_only_advertise_and_accept_focus() {
+    let mut d = Driver::new(Form {
+        name: "original".into(),
+        read_only: true,
+        ..Form::default()
+    });
+    let (target_node, node) = d.find(Role::TextInput);
+    assert!(node.supports_action(Action::Focus));
+    assert!(!node.supports_action(Action::SetValue));
+    let accepted = d.ctx.accessibility_action(ActionRequest {
+        action: Action::SetValue,
+        target_tree: TreeId::ROOT,
+        target_node,
+        data: Some(ActionData::Value("replacement".into())),
+    });
+    assert!(!accepted);
+    d.frame();
+    assert_eq!(d.app.name, "original");
 }

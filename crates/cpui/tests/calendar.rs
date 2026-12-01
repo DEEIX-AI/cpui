@@ -72,6 +72,28 @@ fn it_shows_six_weeks_around_the_selected_month() {
 }
 
 #[test]
+fn days_outside_the_supported_years_leave_blank_cells() {
+    let first = Driver::new(Month::on(date(1, 1, 1)));
+    let last = Driver::new(Month::on(date(9999, 12, 31)));
+    let day_bounds = |d: &Driver<Month>, date| d.node(Role::Button, date).bounds().unwrap();
+    let first_day = day_bounds(&first, "0001-01-01");
+    let last_day = day_bounds(&last, "9999-12-31");
+    assert_eq!(
+        first_day.x0,
+        first_day.x1 - first_day.x0,
+        "Monday is in the second column"
+    );
+    assert_eq!(
+        last_day.x0,
+        5.0 * (last_day.x1 - last_day.x0),
+        "Friday is in the sixth column"
+    );
+    assert_eq!(days(&first).len(), 41);
+    assert_eq!(days(&last).len(), 34);
+    let _ = accesskit_consumer::Tree::new(last.ctx.accessibility(), true);
+}
+
+#[test]
 fn clicking_a_day_selects_it_and_the_arrows_turn_the_month() {
     let mut d = Driver::new(Month::on(date(2026, 3, 9)));
     d.click(Role::Button, "2026-03-20");

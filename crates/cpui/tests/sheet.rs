@@ -72,10 +72,14 @@ fn escape_the_scrim_and_its_own_button_close_it() {
 
 #[test]
 fn what_is_under_an_open_sheet_takes_no_clicks() {
-    let mut d = open(Side::Right);
+    let mut d = Driver::with_size(Page(Side::Right), 600.0, 400.0);
+    let trigger = common::center(&d.node(Role::Button, "Open"));
+    d.click_at(trigger);
+    d.frame();
+    assert!(is_open(&d));
     // The button that opened it is under the scrim: the click closes the sheet, and does not
     // open it again.
-    d.click(Role::Button, "Open");
+    d.click_at(trigger);
     d.frame();
     assert!(!is_open(&d));
 }

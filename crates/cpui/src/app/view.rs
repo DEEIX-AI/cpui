@@ -52,7 +52,8 @@ fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
 fn window_theme(appearance: Appearance) -> Option<WinitTheme> {
     match appearance {
         // winit does not know the system appearance on Linux (X11 treats `None` as dark; Wayland
-        // blocks querying the portal at window creation), so pass the value already read.
+        // blocks querying the portal at window creation), and on Windows a window created without
+        // a theme has the system's title bar restored over a theme set later: pass the value read.
         Appearance::System => platform::system_dark_hint().map(|dark| match dark {
             true => WinitTheme::Dark,
             false => WinitTheme::Light,
@@ -97,7 +98,7 @@ pub(super) struct View {
     pub(super) surface: Option<Surface>,
     /// Cursor last sent to the window.
     pub(super) cursor: CursorIcon,
-    pub(super) dialog_open: bool,
+    dialog_open: Option<Arc<Id>>,
     /// Appearance last sent to the window.
     pub(super) appearance: Appearance,
     pub(super) modifiers: ModifiersState,
@@ -109,7 +110,10 @@ pub(super) struct View {
     pub(super) last_frame: Instant,
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
-    pub(super) ime_area: Option<Rect>,
+    /// Candidate window area last sent, with the scale it was sent at: Windows and X11 turn it into
+    /// pixels at once, so a new scale must send it again. Forgotten when the IME is switched, the
+    /// window gains focus or the IME starts, as the input method may have moved it.
+    pub(super) ime_area: Option<(Rect, f64)>,
     /// IME target of the previous frame.
     pub(super) ime_target: Option<Id>,
     pub(super) touch: Touch,
@@ -146,7 +150,7 @@ impl View {
             ctx,
             surface: None,
             cursor: CursorIcon::Default,
-            dialog_open: false,
+            dialog_open: None,
             appearance,
             modifiers: ModifiersState::empty(),
             shown: false,
@@ -224,8 +228,15 @@ impl View {
     }
 
     /// Chosen paths are read next frame by `Ui::file_dialog_result`.
-    pub(super) fn file_dialog_closed(&mut self, id: Id, paths: Option<Vec<PathBuf>>, trace: bool) {
-        self.dialog_open = false;
+    pub(super) fn file_dialog_closed(
+        &mut self,
+        request: &Arc<Id>,
+        paths: Option<Vec<PathBuf>>,
+        trace: bool,
+    ) {
+        let Some(id) = finish_file_dialog(&mut self.dialog_open, request) else {
+            return;
+        };
         if trace {
             let count = paths.as_ref().map_or(0, Vec::len);
             eprintln!("cpui: file dialog closed, {count} paths");
@@ -296,15 +307,16 @@ impl View {
         }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()
-            && !self.dialog_open
+            && self.dialog_open.is_none()
         {
-            self.dialog_open = true;
+            let request = Arc::new(id);
+            self.dialog_open = Some(Arc::clone(&request));
             if trace {
                 eprintln!("cpui: file dialog {:?}", dialog.kind);
             }
             let (proxy, key) = (shared.proxy.clone(), self.key);
             let done = move |paths| {
-                let _ = proxy.send_event(Event::FileDialog(key, id, paths));
+                let _ = proxy.send_event(Event::FileDialog(key, request, paths));
             };
             platform::show_file_dialog(&window, dialog, Box::new(done));
         }
@@ -389,14 +401,15 @@ impl View {
             }
             window.set_ime_allowed(output.ime);
         }
-        if let Some(area) = output.ime_area
-            && self.ime_area != Some(area)
-        {
-            window.set_ime_cursor_area(
-                LogicalPosition::new(area.x, area.y),
-                LogicalSize::new(area.w, area.h),
-            );
-            self.ime_area = Some(area);
+        if let Some(area) = output.ime_area {
+            let sent = Some((area, window.scale_factor()));
+            if self.ime_area != sent {
+                window.set_ime_cursor_area(
+                    LogicalPosition::new(area.x, area.y),
+                    LogicalSize::new(area.w, area.h),
+                );
+                self.ime_area = sent;
+            }
         }
     }
 
@@ -564,9 +577,16 @@ impl View {
                     self.modifiers.control_key()
                 };
             }
-            WindowEvent::KeyboardInput { event, .. } => {
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic,
+                ..
+            } => {
                 let event = platform::key_event(event);
-                if event.state == ElementState::Pressed {
+                // On gaining focus winit reports keys still held as presses (Windows, X11), before
+                // their modifiers: the Enter that closed a file dialog would act again, and the W
+                // of the Ctrl + W that closed another window would be typed.
+                if event.state == ElementState::Pressed && !is_synthetic {
                     self.key(&event);
                     self.touched = true;
                     self.redraw();
@@ -583,7 +603,9 @@ impl View {
                         self.touched = true;
                     }
                     Ime::Disabled => self.ctx.input.preedit.clear(),
-                    Ime::Enabled => {}
+                    // The IME starts, for a composition or on focus: place the candidates again,
+                    // as another window may have moved them.
+                    Ime::Enabled => self.ime_area = None,
                 }
                 self.redraw();
             }
@@ -599,6 +621,11 @@ impl View {
                 }
                 if let Some(surface) = &mut self.surface {
                     surface.renderer.set_foreground(focused);
+                }
+                // On Windows all windows of a thread share one input context: place the
+                // candidates again, as another window may have moved them.
+                if focused && self.ime_area.take().is_some() {
+                    self.redraw();
                 }
             }
             WindowEvent::Occluded(occluded) => {
@@ -636,7 +663,10 @@ impl View {
         let input = &mut self.ctx.input;
         let code = match &event.logical_key {
             WinitKey::Named(named) => named_key(*named).map(KeyCode::Named),
-            WinitKey::Character(_) => platform::shortcut_key(event).map(KeyCode::Char),
+            WinitKey::Character(_) => platform::shortcut_key(event).map(|c| {
+                let command = modifiers.control_key() || modifiers.super_key();
+                KeyCode::Char(platform::shortcut_char(c, event.physical_key, command))
+            }),
             _ => None,
         };
         let mut editing = None;
@@ -729,13 +759,13 @@ impl View {
             self.redraw();
             return wake;
         }
-        // Without a display link, animate on a timer at the refresh rate.
-        if self.animating && !self.has_frame_clock() {
-            let hz = (self.window())
+        // Without a display link, animate on a timer at the refresh rate. Not while minimized:
+        // frames are skipped then, so the timer would only ask for frames that draw nothing.
+        if self.animating && !self.minimized && !self.has_frame_clock() {
+            let rate = (self.window())
                 .and_then(|w| w.current_monitor())
-                .and_then(|m| m.refresh_rate_millihertz())
-                .unwrap_or(60_000);
-            let next = self.last_frame + Duration::from_micros(1_000_000_000 / u64::from(hz));
+                .and_then(|m| m.refresh_rate_millihertz());
+            let next = self.last_frame + frame_interval(rate);
             if now >= next {
                 self.redraw();
             } else {
@@ -744,6 +774,18 @@ impl View {
         }
         wake
     }
+}
+
+/// A late answer can arrive after another window took the same name and opened the same dialog.
+fn finish_file_dialog(pending: &mut Option<Arc<Id>>, request: &Arc<Id>) -> Option<Id> {
+    pending.take_if(|current| Arc::ptr_eq(current, request)).map(|id| *id)
+}
+
+/// Time between frames at a refresh rate in millihertz. Windows reports 0 or 1 Hz for the
+/// hardware default and Wayland 0 for an unknown rate: use 60 Hz below 20 Hz.
+fn frame_interval(millihertz: Option<u32>) -> Duration {
+    let rate = millihertz.filter(|&mhz| mhz >= 20_000).unwrap_or(60_000);
+    Duration::from_micros(1_000_000_000 / u64::from(rate))
 }
 
 fn named_key(key: NamedKey) -> Option<Key> {
@@ -776,4 +818,29 @@ fn named_key(key: NamedKey) -> Option<Key> {
         NamedKey::F12 => Key::F12,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_old_dialog_cannot_consume_a_new_request_with_the_same_id() {
+        let id = Id::ROOT.with("open");
+        let old = Arc::new(id);
+        let current = Arc::new(id);
+        let mut pending = Some(Arc::clone(&current));
+        assert_eq!(finish_file_dialog(&mut pending, &old), None);
+        assert_eq!(finish_file_dialog(&mut pending, &current), Some(id));
+        assert_eq!(finish_file_dialog(&mut pending, &current), None);
+    }
+
+    #[test]
+    fn frame_interval_falls_back_for_unknown_rates() {
+        let sixty = Duration::from_micros(16_666);
+        for rate in [None, Some(0), Some(1), Some(1_000)] {
+            assert_eq!(frame_interval(rate), sixty);
+        }
+        assert_eq!(frame_interval(Some(120_000)), Duration::from_micros(8_333));
+    }
 }
