@@ -136,3 +136,95 @@ fn moving_focus_away_turns_the_input_method_off() {
     d.type_text("a");
     assert_eq!(d.app.note, "");
 }
+
+#[derive(Default)]
+struct CustomDoc {
+    text: String,
+    preedit: String,
+    caret: bool,
+    painted_tag: Option<u32>,
+    revision: u64,
+    backspaces: u32,
+}
+
+impl App for CustomDoc {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(20).gap(10).w(320)).children(|ui| {
+            let editor = ui
+                .custom_area(7, 280, 48)
+                .opaque()
+                .revision(self.revision)
+                .ime()
+                .aria_label("Doc")
+                .response();
+            self.preedit.clear();
+            if let Some(ime) = ui.ime_on(&editor) {
+                if !ime.text().is_empty() {
+                    self.text.push_str(ime.text());
+                    self.revision += 1;
+                }
+                self.preedit.push_str(ime.preedit());
+                if self.caret {
+                    ui.set_ime_caret(&editor, Rect::new(32.0, 6.0, 1.0, 18.0));
+                }
+            }
+            if ui.key_pressed_on(&editor, Key::Backspace) {
+                self.text.pop();
+                self.revision += 1;
+            }
+            if ui.key_pressed(Key::Backspace) {
+                self.backspaces += 1;
+            }
+        });
+    }
+
+    fn paint(&mut self, tag: u32, _frame: &mut cpui::Frame<'_>, _rect: Rect) {
+        self.painted_tag = Some(tag);
+    }
+}
+
+#[test]
+fn a_focused_custom_area_supports_ime_caret_keys_and_paint() {
+    let mut d = Driver::new(CustomDoc {
+        caret: true,
+        ..CustomDoc::default()
+    });
+    assert_eq!(d.app.painted_tag, Some(7));
+    let node = d.node(Role::Image, "Doc");
+    d.click_node(&node);
+
+    d.ctx.input.preedit = "zhong".to_owned();
+    d.ctx.input.preedit_cursor = Some((5, 5));
+    let out = d.frame();
+    let b = d.first(Role::Image).bounds().unwrap();
+    let rect = Rect::new(
+        b.x0 as f32,
+        b.y0 as f32,
+        b.width() as f32,
+        b.height() as f32,
+    );
+    assert!(out.ime);
+    assert_eq!(
+        out.ime_area,
+        Some(Rect::new(rect.x + 32.0, rect.y + 6.0, 1.0, 18.0))
+    );
+    assert_eq!(d.app.preedit, "zhong");
+
+    d.ctx.input.preedit.clear();
+    d.type_text("中文");
+    d.key(Key::Backspace);
+    assert_eq!(d.app.text, "中");
+    assert_eq!(d.app.backspaces, 0, "custom area claims editing keys");
+
+    // Without calling set_ime_caret, candidates fall back to the custom area's bounds.
+    d.app.caret = false;
+    let out = d.frame();
+    assert_eq!(out.ime_area, Some(rect));
+
+    // Clicking outside releases focus and turns IME off.
+    d.click_at((390.0, 290.0));
+    let out = d.frame();
+    assert!(!out.ime && out.ime_area.is_none());
+    d.type_text("x");
+    assert_eq!(d.app.text, "中");
+}

@@ -282,3 +282,25 @@ fn note(ui: &mut Ui<'_>, text: &mut String) -> Response {
     editor
 }
 ```
+
+如果编辑器需要在 `App::paint` 中通过 `Frame` 直接绘制，可用 `ui.custom_area` 配合 `.ime()`，并用
+`ui.set_ime_caret` 告知输入法光标位置：
+
+```rust
+use cpui::{Key, Rect, Response, Sizing, Ui};
+
+/// 通过 `App::paint` 绘制、接收键入、编辑键和输入法组字的自定义区域。
+fn custom_editor(ui: &mut Ui<'_>, text: &mut String, preedit: &mut String) -> Response {
+    let editor = ui.custom_area(0, Sizing::FILL, 120).opaque().ime().response();
+    if let Some(ime) = ui.ime_on(&editor) {
+        text.push_str(ime.text());
+        preedit.clear();
+        preedit.push_str(ime.preedit());
+        ui.set_ime_caret(&editor, Rect::new(4.0, 4.0, 1.0, 16.0));
+    }
+    if ui.key_pressed_on(&editor, Key::Backspace) {
+        text.pop();
+    }
+    editor
+}
+```

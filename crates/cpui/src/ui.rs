@@ -47,7 +47,7 @@ pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
 pub use button::{Button, ButtonVariant};
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
-pub use canvas::{Canvas, Ime};
+pub use canvas::{Canvas, Custom, Ime};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
@@ -1104,8 +1104,9 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
-    /// The text the canvas of `response` receives: typed, pasted and composed with an input
-    /// method. `None` unless it [takes text](Canvas::ime) and has focus.
+    /// Returns the text the widget of `response` receives: typed, pasted and composed with an
+    /// input method. `None` unless the [canvas](Canvas::ime) or [custom area](Ui::custom_area)
+    /// takes text and has focus.
     ///
     /// # Examples
     ///
@@ -1124,6 +1125,30 @@ impl<'a> Ui<'a> {
         (response.focused && target.id == response.id).then_some(Ime {
             input: &self.ctx.input,
         })
+    }
+
+    /// Sets the caret rectangle, in widget coordinates, for the focused [canvas](Canvas::ime) or
+    /// [custom area](Ui::custom_area) of `response` so the input method's candidate window opens
+    /// next to `rect` without covering it. Ignored unless `response` is the active IME target.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Rect, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.custom_area(0, Sizing::FILL, 24).ime().response();
+    /// if ui.ime_on(&editor).is_some() {
+    ///     ui.set_ime_caret(&editor, Rect::new(40.0, 2.0, 1.0, 20.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn set_ime_caret(&mut self, response: &Response, rect: cpui_render::Rect) {
+        if let Some(target) = &mut self.ctx.ime
+            && response.focused
+            && target.id == response.id
+        {
+            target.caret = rect;
+        }
     }
 
     /// This frame's input: the pointer, the keys pressed, whether Shift is held.

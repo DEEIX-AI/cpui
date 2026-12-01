@@ -867,7 +867,9 @@ impl<W: Widget> Element<'_, '_, W> {
             Some(at) => described + at,
             None if first < ctx.tree.nodes.len() => {
                 let role = self.role.unwrap_or(accesskit::Role::Image);
-                ctx.access.push(crate::access::Access::new(id, first as u32, role));
+                let mut access = crate::access::Access::new(id, first as u32, role);
+                access.disabled = self.disabled || self.ui.disabled;
+                ctx.access.push(access);
                 ctx.access.len() - 1
             }
             None => return,

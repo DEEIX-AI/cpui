@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use cpui_render::Rect;
 
-use super::{CustomOptions, Kind, Painter, Response, Ui};
+use super::{CustomOptions, Element, Kind, Painter, Response, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::element::Content;
 use crate::input::{Input, Key, KeySet};
@@ -83,20 +83,250 @@ impl<'a> Ui<'a> {
         height: impl Into<Sizing>,
         options: CustomOptions,
     ) -> Response {
-        let id = self.next_id(Kind::Custom);
-        let response = self.respond(id);
-        let style = Style::default().w(width).h(height);
-        let node = self.leaf(
+        Custom {
+            tag,
+            width: width.into(),
+            height: height.into(),
+            opaque: options.opaque,
+            revision: options.revision,
+            focusable: false,
+            keys: KeySet::of(&[]),
+            ime: false,
+            radius: 0.0,
+        }
+        .show(self)
+    }
+
+    /// Declares an area drawn directly by [`crate::App::paint`] with a [`cpui_render::Frame`],
+    /// configurable with chained methods including [`focusable`](Element::focusable),
+    /// [`keys`](Element::keys), [`ime`](Element::ime), [`opaque`](Element::opaque) and
+    /// [`revision`](Element::revision).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{App, Color, Frame, Key, Rect, Sizing, Ui};
+    ///
+    /// #[derive(Default)]
+    /// struct Editor {
+    ///     text: String,
+    ///     revision: u64,
+    /// }
+    ///
+    /// impl App for Editor {
+    ///     fn ui(&mut self, ui: &mut Ui<'_>) {
+    ///         let area = ui
+    ///             .custom_area(0, Sizing::FILL, 120)
+    ///             .opaque()
+    ///             .revision(self.revision)
+    ///             .ime()
+    ///             .response();
+    ///         if let Some(ime) = ui.ime_on(&area) {
+    ///             if !ime.text().is_empty() {
+    ///                 self.text.push_str(ime.text());
+    ///                 self.revision += 1;
+    ///             }
+    ///             ui.set_ime_caret(&area, Rect::new(4.0, 4.0, 1.0, 16.0));
+    ///         }
+    ///         if ui.key_pressed_on(&area, Key::Backspace) {
+    ///             self.text.pop();
+    ///             self.revision += 1;
+    ///         }
+    ///     }
+    ///
+    ///     fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, rect: Rect) {
+    ///         frame.rect(rect, Color::hex(0xffffff));
+    ///     }
+    /// }
+    /// # cpui::doctest::run(Editor::default());
+    /// ```
+    pub fn custom_area(
+        &mut self,
+        tag: u32,
+        width: impl Into<Sizing>,
+        height: impl Into<Sizing>,
+    ) -> Element<'_, 'a, Custom> {
+        Element::new(
+            self,
+            Custom {
+                tag,
+                width: width.into(),
+                height: height.into(),
+                opaque: false,
+                revision: None,
+                focusable: false,
+                keys: KeySet::of(&[]),
+                ime: false,
+                radius: 0.0,
+            },
+        )
+    }
+}
+
+/// A custom-drawn area painted by [`crate::App::paint`]; created by [`Ui::custom_area`].
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::Sizing;
+/// # cpui::doctest::show(move |ui| {
+/// ui.custom_area(0, Sizing::FILL, 80).opaque().focusable();
+/// # });
+/// ```
+#[derive(Debug)]
+pub struct Custom {
+    tag: u32,
+    width: Sizing,
+    height: Sizing,
+    opaque: bool,
+    revision: Option<u64>,
+    focusable: bool,
+    keys: KeySet,
+    ime: bool,
+    radius: f32,
+}
+
+impl Element<'_, '_, Custom> {
+    /// Declares that [`crate::App::paint`] fills the whole area opaquely, skipping the
+    /// background fill.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 200, 100).opaque();
+    /// # });
+    /// ```
+    pub fn opaque(mut self) -> Self {
+        self.spec().opaque = true;
+        self
+    }
+
+    /// Sets the content revision; redraw is skipped while the revision and position stay the same.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let version = 3_u64;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 200, 100).revision(version);
+    /// # });
+    /// ```
+    pub fn revision(mut self, revision: u64) -> Self {
+        self.spec().revision = Some(revision);
+        self
+    }
+
+    /// Takes keyboard focus: it is a Tab stop, a press focuses it, and while focused from the
+    /// keyboard it shows the theme's focus ring. Disabled, it takes none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let area = ui.custom_area(0, 120, 40).focusable().response();
+    /// assert!(!area.focused());
+    /// # });
+    /// ```
+    pub fn focusable(mut self) -> Self {
+        self.spec().focusable = true;
+        self
+    }
+
+    /// Keys the area handles while it has focus, read with [`Ui::key_pressed_on`]; the rest of
+    /// the window no longer sees them then. Also makes it [focusable](Self::focusable).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Key;
+    /// # cpui::doctest::show(move |ui| {
+    /// let area = ui.custom_area(0, 120, 40).keys(&[Key::Left, Key::Right]).response();
+    /// if ui.key_pressed_on(&area, Key::Right) {
+    ///     // Step forward.
+    /// }
+    /// # });
+    /// ```
+    pub fn keys(mut self, keys: &[Key]) -> Self {
+        let custom = self.spec();
+        custom.focusable = true;
+        custom.keys = custom.keys.union(KeySet::of(keys));
+        self
+    }
+
+    /// Takes text while it has focus: typed, pasted and composed with an input method, read with
+    /// [`Ui::ime_on`]. Report the caret rectangle with [`Ui::set_ime_caret`] so the candidate
+    /// window opens next to it. Also claims the editing keys and makes it
+    /// [focusable](Self::focusable).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Rect, Sizing};
+    /// # let mut note = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let area = ui.custom_area(0, Sizing::FILL, 24).ime().response();
+    /// if let Some(ime) = ui.ime_on(&area) {
+    ///     note.push_str(ime.text());
+    ///     ui.set_ime_caret(&area, Rect::new(4.0, 2.0, 1.0, 20.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn ime(mut self) -> Self {
+        let custom = self.spec();
+        custom.ime = true;
+        custom.focusable = true;
+        custom.keys = custom.keys.union(KeySet::EDITING);
+        self
+    }
+
+    /// Sets the corner radius of the box, which its focus ring follows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 120, 40).focusable().rounded(6);
+    /// # });
+    /// ```
+    pub fn rounded(mut self, radius: impl Length) -> Self {
+        self.spec().radius = radius.px().max(0.0);
+        self
+    }
+}
+
+impl Widget for Custom {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let id = ui.next_id(Kind::Custom);
+        let mut response = ui.respond(id);
+        if self.focusable {
+            (response.focused, response.ring) = ui.take_focus(id, self.keys);
+        }
+        let size = ui.ctx.full_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
+        let theme = ui.ctx.theme;
+        let style = Style::default()
+            .w(self.width)
+            .h(self.height)
+            .rounded(self.radius)
+            .focus_ring(&theme, response.ring);
+        let node = ui.leaf(
             style,
             (0.0, 0.0),
             Content::Custom {
-                key: tag,
-                revision: options.revision,
+                key: self.tag,
+                revision: self.revision,
             },
         );
-        self.ctx.widgets.push((id, node));
-        if options.opaque {
-            self.ctx.opaque.push(node);
+        ui.ctx.widgets.push((id, node));
+        if self.focusable && !ui.disabled {
+            ui.focus_order(id, node);
+        }
+        if self.ime && response.focused {
+            let caret = Rect::new(0.0, 0.0, size.0, size.1);
+            ui.ctx.ime = Some(ImeTarget { id, node, caret });
+        }
+        if self.opaque {
+            ui.ctx.opaque.push(node);
         }
         response
     }

@@ -314,3 +314,25 @@ fn note(ui: &mut Ui<'_>, text: &mut String) -> Response {
     editor
 }
 ```
+
+For an editor that draws directly through a `Frame` in `App::paint`, use `ui.custom_area` with
+`.ime()` and report the caret position with `ui.set_ime_caret`:
+
+```rust
+use cpui::{Key, Rect, Response, Sizing, Ui};
+
+/// A custom-painted editor area that receives text, editing keys and IME composition.
+fn custom_editor(ui: &mut Ui<'_>, text: &mut String, preedit: &mut String) -> Response {
+    let editor = ui.custom_area(0, Sizing::FILL, 120).opaque().ime().response();
+    if let Some(ime) = ui.ime_on(&editor) {
+        text.push_str(ime.text());
+        preedit.clear();
+        preedit.push_str(ime.preedit());
+        ui.set_ime_caret(&editor, Rect::new(4.0, 4.0, 1.0, 16.0));
+    }
+    if ui.key_pressed_on(&editor, Key::Backspace) {
+        text.pop();
+    }
+    editor
+}
+```
