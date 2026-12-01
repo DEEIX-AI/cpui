@@ -8,11 +8,12 @@ mod text;
 pub(crate) mod touch;
 
 use crate::platform::Instant;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use cpui_render::{Color, Rect, Renderer};
 
-use crate::access::Access;
+use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
 use crate::app::{App, Appearance, Options, Waker};
 use crate::edit::Cursor;
@@ -302,9 +303,9 @@ pub struct Context {
     pub(crate) access: Vec<Access>,
     /// Physical per logical pixel, for accessibility coordinates.
     pub(crate) scale: f32,
-    /// Click requested by assistive technology, applied next frame.
-    pub(crate) access_click: Option<Id>,
-    /// Input text set by assistive technology.
+    /// Requests from assistive technology, applied in order, one per pass.
+    pub(crate) access_requests: VecDeque<(Id, AccessRequest)>,
+    /// Input text set by assistive technology for its target to take this pass.
     pub(crate) access_value: Option<(Id, String)>,
     pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
@@ -465,7 +466,7 @@ impl Context {
             modal: None,
             access: Vec::new(),
             scale: 1.0,
-            access_click: None,
+            access_requests: VecDeque::new(),
             access_value: None,
             ime: None,
             repaint: false,
@@ -546,26 +547,33 @@ impl Context {
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
         self.scale = renderer.scale();
-        // Input that has to follow a key's effect waits for a later pass.
+        // Input that has to follow a key's effect waits for a later pass, as do requests from
+        // assistive technology after the first.
         let mut held = self.input.hold_later();
         self.begin();
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
-        while (held || self.unsettled()) && passes < MAX_PASSES {
+        while (held || self.unsettled() || !self.access_requests.is_empty()) && passes < MAX_PASSES
+        {
             self.input.end_frame();
             self.resume();
             if self.input.release_held() {
                 held = self.input.hold_later();
                 self.settle = true;
             }
+            self.settle |= self.apply_access_request();
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
         // A row request for a list that was not declared expires with the frame.
         self.row_requests.clear();
-        // Not stable at the limit, input still held or a theme still fading: continue next frame.
-        self.repaint |= held || self.unsettled() || self.theme_fade.is_some();
+        // Not stable at the limit, input or requests still waiting or a theme still fading:
+        // continue next frame.
+        self.repaint |= held
+            || self.unsettled()
+            || !self.access_requests.is_empty()
+            || self.theme_fade.is_some();
         if self.background != Some(self.theme.background) {
             renderer.set_background(self.theme.background);
             self.background = Some(self.theme.background);
@@ -642,6 +650,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
+        self.access_value = None;
         self.secondary = None;
         self.focus_claimed = false;
         self.ime = None;
@@ -679,6 +688,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
+        self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.touch_begin();
         self.focus_claimed = false;
@@ -697,9 +707,7 @@ impl Context {
             || !input.text.is_empty()
             || !input.shortcuts.is_empty()
             || !input.dropped.is_empty()
-            || input.file_dialog.is_some()
-            || self.access_click.is_some()
-            || self.access_value.is_some();
+            || input.file_dialog.is_some();
         self.last_pointer = input.pointer;
         // Press and release in one frame: release first if still held, else it is a full click.
         let release_first = input.pressed && input.released && input.down;
@@ -718,9 +726,7 @@ impl Context {
         if self.input.released && !release_first {
             self.release();
         }
-        if let Some(id) = self.access_click.take() {
-            self.clicked = Some(id);
-        }
+        self.settle |= self.apply_access_request();
         self.route_scroll(top, now);
         if self.input.released {
             self.inertia.release(now);
