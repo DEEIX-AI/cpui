@@ -33,7 +33,7 @@ pub struct Response {
     pub(crate) hovered: bool,
     pub(crate) pressed: bool,
     pub(crate) clicked: bool,
-    pub(crate) double_clicked: bool,
+    pub(crate) clicks: u32,
     pub(crate) secondary_clicked: bool,
     pub(crate) focused: bool,
     /// Strength of the focus ring, 0 to 1: it fades in while focus is visible.
@@ -157,6 +157,38 @@ impl Response {
         self.clicked
     }
 
+    /// Returns the click count of a click completed this frame, or 0 when not clicked.
+    ///
+    /// A single click returns 1, a double click 2, a triple click 3, and so on. Keyboard and
+    /// assistive activations count as 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let area = ui.canvas(120, 24).paint(|_| {});
+    /// match area.clicks() {
+    ///     1 => { /* place caret */ }
+    ///     2 => { /* select word */ }
+    ///     3.. => { /* select paragraph */ }
+    ///     _ => {}
+    /// }
+    /// # });
+    /// ```
+    pub fn clicks(&self) -> u32 {
+        self.clicks
+    }
+
+    pub(crate) fn activate(&mut self) {
+        self.clicked = true;
+        self.clicks = self.clicks.max(1);
+    }
+
+    pub(crate) fn merge_clicks(&mut self, other: &Response) {
+        self.clicked |= other.clicked;
+        self.clicks = self.clicks.max(other.clicks);
+    }
+
     /// This frame's click is a double click.
     ///
     /// # Examples
@@ -169,7 +201,7 @@ impl Response {
     /// # });
     /// ```
     pub fn double_clicked(&self) -> bool {
-        self.double_clicked
+        self.clicks() == 2
     }
 
     /// The secondary (right) button was pressed on the widget this frame.
@@ -742,7 +774,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
     /// # });
     /// ```
     pub fn double_clicked(self) -> bool {
-        self.response().double_clicked
+        self.response().double_clicked()
     }
 
     /// Places the widget and returns whether it got a secondary (right) button press this frame.

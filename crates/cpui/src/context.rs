@@ -720,6 +720,7 @@ impl Context {
         }
         if let Some(id) = self.access_click.take() {
             self.clicked = Some(id);
+            self.clicks = 1;
         }
         self.route_scroll(top, now);
         if self.input.released {

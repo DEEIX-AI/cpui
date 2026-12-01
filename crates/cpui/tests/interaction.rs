@@ -510,3 +510,73 @@ fn a_scroll_area_that_disappears_forgets_its_offset() {
     ctx.frame(&mut r, &mut app);
     assert_eq!(app.first.y, top, "starts from the top when it reappears");
 }
+
+#[test]
+fn response_clicks_reports_single_double_and_triple_clicks() {
+    #[derive(Default)]
+    struct Target {
+        disabled: bool,
+        canvas: Rect,
+        button: Rect,
+        canvas_clicks: Vec<u32>,
+        button_clicks: Vec<u32>,
+        doubles: u32,
+    }
+    impl App for Target {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().gap(8).children(|ui| {
+                let r = ui
+                    .column()
+                    .disabled(self.disabled)
+                    .children(|ui| ui.canvas(120, 40).paint(|_| {}));
+                self.canvas = r.rect();
+                if r.clicks() > 0 {
+                    self.canvas_clicks.push(r.clicks());
+                }
+                if r.double_clicked() {
+                    self.doubles += 1;
+                }
+                let btn = ui.button("Act").response();
+                self.button = btn.rect();
+                if btn.clicks() > 0 {
+                    self.button_clicks.push(btn.clicks());
+                }
+            });
+        }
+    }
+    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Target::default());
+    ctx.frame(&mut r, &mut app);
+    let at = center(app.canvas);
+    let start = std::time::Instant::now();
+    let click_at = |ctx: &mut Context, r: &mut Offscreen, app: &mut Target, ms: u64| {
+        ctx.input.time = Some(start + std::time::Duration::from_millis(ms));
+        ctx.input.pointer = Some(at);
+        ctx.input.pressed = true;
+        ctx.frame(r, app);
+        ctx.input.time = Some(start + std::time::Duration::from_millis(ms + 20));
+        ctx.input.pointer = Some(at);
+        ctx.input.released = true;
+        ctx.frame(r, app);
+    };
+    for step in 0..3u64 {
+        click_at(&mut ctx, &mut r, &mut app, step * 100);
+    }
+    assert_eq!(app.canvas_clicks, [1, 2, 3]);
+    assert_eq!(app.doubles, 1);
+
+    // Waiting past the double-click window resets the count to 1.
+    click_at(&mut ctx, &mut r, &mut app, 2_000);
+    assert_eq!(app.canvas_clicks, [1, 2, 3, 1]);
+
+    // Disabled widgets report 0 clicks.
+    app.disabled = true;
+    click_at(&mut ctx, &mut r, &mut app, 2_100);
+    assert_eq!(app.canvas_clicks, [1, 2, 3, 1]);
+
+    // Keyboard activation counts as 1 click.
+    ctx.input.keys.push(Key::Tab);
+    ctx.frame(&mut r, &mut app);
+    ctx.input.keys.push(Key::Space);
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(app.button_clicks, [1]);
+}
