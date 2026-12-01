@@ -446,6 +446,31 @@ impl<'a> Ui<'a> {
         self.ctx.request_widget_focus(response.id);
     }
 
+    /// Scrolls the enclosing scroll areas just enough to show the widget of `response`, this or
+    /// the previous frame's, without focusing it.
+    ///
+    /// Takes effect this frame. A row of a [list](Ui::list) far from the view is not declared;
+    /// scroll to it with [`Ui::scroll_to_row`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut show_last = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().w_fill().h(120).children(|ui| {
+    ///     for n in 1..=20 {
+    ///         let item = ui.button(format_args!("Item {n}")).response();
+    ///         if n == 20 && std::mem::take(&mut show_last) {
+    ///             ui.scroll_into_view(&item);
+    ///         }
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn scroll_into_view(&mut self, response: &Response) {
+        self.ctx.reveal = Some(response.id);
+    }
+
     /// A modal's scrim keeps the keyboard in the dialog as well as the pointer.
     pub(crate) fn keyboard_in_scope(&self) -> bool {
         self.in_modal || !(self.ctx.modal.is_some() || self.ctx.modal_before)

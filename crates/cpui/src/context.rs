@@ -283,6 +283,10 @@ pub struct Context {
     pub(crate) focus_claimed: bool,
     /// Focus did not come from the pointer, or the usable area changed: scroll it into view.
     pub(crate) reveal_focus: bool,
+    /// A widget to scroll into view after layout, with `Ui::scroll_into_view`.
+    pub(crate) reveal: Option<Id>,
+    /// Rows to scroll lists to when they are next declared, with `Ui::scroll_to_row`.
+    pub(crate) row_requests: Vec<(Id, usize)>,
     /// Focus came from the keyboard: show the focus ring.
     pub(crate) focus_visible: bool,
     /// Widget just focused with Tab; an input selects all.
@@ -448,6 +452,8 @@ impl Context {
             focus: None,
             focus_claimed: false,
             reveal_focus: false,
+            reveal: None,
+            row_requests: Vec::new(),
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
@@ -551,6 +557,8 @@ impl Context {
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
+        // A row request for a list that was not declared expires with the frame.
+        self.row_requests.clear();
         // Not stable at the limit, input still held or a theme still fading: continue next frame.
         self.repaint |= held || self.unsettled() || self.theme_fade.is_some();
         if self.background != Some(self.theme.background) {
@@ -898,6 +906,9 @@ impl Context {
         self.move_in_menu();
         if std::mem::take(&mut self.reveal_focus) {
             self.reveal_focused();
+        }
+        if let Some(id) = self.reveal.take() {
+            self.reveal_widget(id);
         }
 
         let ImeTarget { node, caret, .. } = self.ime?;

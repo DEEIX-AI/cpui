@@ -176,6 +176,107 @@ fn virtual_list_builds_only_visible_rows_and_clamps_scroll() {
     assert_eq!(app.built.first(), Some(&0));
 }
 
+/// A list of buttons that scrolls to `jump` when set.
+struct Jump {
+    built: Vec<usize>,
+    jump: Option<usize>,
+}
+
+impl App for Jump {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.built.clear();
+        let built = &mut self.built;
+        let list = ui.list(100_000).row_height(32.0).style(Style::column().fill()).show(|ui, i| {
+            built.push(i);
+            ui.button(format_args!("Row {i}"));
+        });
+        if let Some(row) = self.jump.take() {
+            ui.scroll_to_row(&list, row);
+        }
+    }
+}
+
+/// The vertical extent of the button labelled `label`, if it was built.
+fn extent(ctx: &mut Context, label: &str) -> Option<(f64, f64)> {
+    let tree = ctx.accessibility();
+    let (_, node) = tree.nodes.iter().find(|(_, n)| n.label() == Some(label))?;
+    node.bounds().map(|b| (b.y0, b.y1))
+}
+
+#[test]
+fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
+    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
+    let mut app = Jump {
+        built: Vec::new(),
+        jump: None,
+    };
+    ctx.frame(&mut r, &mut app);
+    ctx.frame(&mut r, &mut app);
+
+    // Below the view: the row ends at the bottom, in the same frame.
+    app.jump = Some(90_000);
+    ctx.frame(&mut r, &mut app);
+    assert!(app.built.contains(&90_000), "built {:?}", app.built);
+    assert!(app.built.len() <= 15, "built {} rows", app.built.len());
+    let (top, bottom) = extent(&mut ctx, "Row 90000").unwrap();
+    assert!(
+        top >= 0.0 && (bottom - 400.0).abs() < 0.5,
+        "{top}..{bottom}"
+    );
+
+    // Already in view: nothing moves.
+    let first = app.built[0];
+    app.jump = Some(89_995);
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(app.built[0], first);
+
+    // Above the view: the row starts at the top.
+    app.jump = Some(10);
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(app.built.first(), Some(&10));
+    assert_eq!(extent(&mut ctx, "Row 10").map(|e| e.0), Some(0.0));
+
+    // Past the end: the last row.
+    app.jump = Some(usize::MAX);
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(app.built.last(), Some(&99_999));
+    let (_, bottom) = extent(&mut ctx, "Row 99999").unwrap();
+    assert!((bottom - 400.0).abs() < 0.5, "{bottom}");
+}
+
+#[test]
+fn scroll_into_view_shows_a_widget_without_focusing_it() {
+    struct Items {
+        reveal: Option<usize>,
+    }
+    impl App for Items {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().w_fill().h(100).children(|ui| {
+                for n in 0..20 {
+                    let item = ui.button(format_args!("Item {n}")).response();
+                    if self.reveal == Some(n) {
+                        ui.scroll_into_view(&item);
+                    }
+                }
+            });
+            self.reveal = None;
+        }
+    }
+    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
+    let mut app = Items { reveal: None };
+    ctx.frame(&mut r, &mut app);
+    let (top, _) = extent(&mut ctx, "Item 15").unwrap();
+    assert!(top > 100.0, "starts below the area: {top}");
+
+    app.reveal = Some(15);
+    ctx.frame(&mut r, &mut app);
+    let (top, bottom) = extent(&mut ctx, "Item 15").unwrap();
+    assert!(top >= 0.0 && bottom <= 100.0, "{top}..{bottom}");
+    let tree = ctx.accessibility();
+    let item = tree.nodes.iter().find(|(_, n)| n.label() == Some("Item 15")).unwrap();
+    assert_ne!(item.0, tree.focus, "the item is not focused");
+}
+
 /// Drags the list `step` per 16 ms frame for `steps` frames, then releases.
 struct Flick {
     r: Offscreen,
