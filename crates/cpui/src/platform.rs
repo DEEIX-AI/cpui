@@ -158,6 +158,15 @@ pub(crate) fn ask_before_quit(request: impl Fn() + Send + Sync + 'static) {
     apple::ask_before_quit(request);
 }
 
+/// Safe-area insets of an integrated window title bar in logical pixels.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {
+    #[cfg(target_os = "macos")]
+    return apple::title_bar_insets(window);
+    #[cfg(not(target_os = "macos"))]
+    crate::window::TitleBarInsets::default()
+}
+
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
 pub(crate) fn apple_keys() -> bool {
     #[cfg(target_arch = "wasm32")]

@@ -198,4 +198,4 @@ pub use ui::{
     ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi,
     Ui, Widget,
 };
-pub use window::Window;
+pub use window::{TitleBarInsets, Window};

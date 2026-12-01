@@ -112,6 +112,10 @@ pub struct FrameOutput {
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
+    /// Start dragging the window with the pointer.
+    pub drag_window: bool,
+    /// Toggle the window's maximized (or macOS zoomed) state.
+    pub toggle_maximize: bool,
     /// Quit the application.
     pub quit: bool,
     /// File dialog to open. Return the result with the same id in
@@ -225,6 +229,8 @@ pub struct Context {
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
+    pub(crate) drag_window: bool,
+    pub(crate) toggle_maximize: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
     pub(crate) windows: Vec<Window>,
@@ -331,6 +337,8 @@ pub struct Context {
     painted_with: Option<(Theme, (f32, f32))>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
     pub(crate) insets: crate::style::Edges,
+    /// Integrated title-bar safe-area insets.
+    pub(crate) title_bar_insets: crate::window::TitleBarInsets,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
     /// Pass count. Also varies the hash of always-redrawn custom areas.
@@ -418,6 +426,8 @@ impl Context {
             quit: false,
             fullscreen: None,
             always_on_top: None,
+            drag_window: false,
+            toggle_maximize: false,
             file_dialog: None,
             window: Window::MAIN,
             windows: vec![Window::MAIN],
@@ -481,6 +491,7 @@ impl Context {
             painted: Vec::new(),
             painted_with: None,
             insets: crate::style::Edges::default(),
+            title_bar_insets: crate::window::TitleBarInsets::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
             frames: 0,
@@ -590,6 +601,8 @@ impl Context {
             title: self.title.take(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
+            drag_window: std::mem::take(&mut self.drag_window),
+            toggle_maximize: std::mem::take(&mut self.toggle_maximize),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),

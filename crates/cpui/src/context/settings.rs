@@ -225,6 +225,21 @@ impl Context {
         self.insets = insets;
     }
 
+    /// Sets the safe-area insets of an integrated window title bar in logical pixels, read by
+    /// [`Ui::title_bar_insets`](crate::Ui::title_bar_insets).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme, TitleBarInsets};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_title_bar_insets(TitleBarInsets::new(78.0, 0.0, 28.0));
+    /// ```
+    pub fn set_title_bar_insets(&mut self, insets: crate::window::TitleBarInsets) {
+        self.title_bar_insets = insets;
+    }
+
     /// Returns the application's keymap. See [`Keymap`].
     ///
     /// # Examples

@@ -6,6 +6,52 @@ use crate::app::Options;
 use crate::id::Id;
 use crate::ui::Ui;
 
+/// Safe-area insets of an [integrated title bar](Options::integrated_title_bar), in logical
+/// pixels.
+///
+/// Use [`left`](Self::left) and [`right`](Self::right) to keep title-bar controls clear of the
+/// system window buttons, and [`height`](Self::height) as the minimum bar height. All fields are
+/// zero when the window uses a standard title bar or is full screen.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::TitleBarInsets;
+///
+/// let insets = TitleBarInsets::new(78.0, 0.0, 28.0);
+/// assert_eq!((insets.left, insets.right, insets.height), (78.0, 0.0, 28.0));
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[non_exhaustive]
+pub struct TitleBarInsets {
+    /// Width reserved on the left for window controls (such as macOS traffic lights).
+    pub left: f32,
+    /// Width reserved on the right for window controls.
+    pub right: f32,
+    /// Height of the integrated title bar.
+    pub height: f32,
+}
+
+impl TitleBarInsets {
+    /// Returns title-bar insets with the given left, right and height in logical pixels.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::TitleBarInsets;
+    ///
+    /// let insets = TitleBarInsets::new(72.0, 0.0, 28.0);
+    /// assert_eq!(insets.height, 28.0);
+    /// ```
+    pub const fn new(left: f32, right: f32, height: f32) -> TitleBarInsets {
+        TitleBarInsets {
+            left,
+            right,
+            height,
+        }
+    }
+}
+
 /// A window of the application.
 ///
 /// The main window opened by [`run`](crate::run) is [`Window::MAIN`]. Other windows are opened by
@@ -134,5 +180,64 @@ impl Ui<'_> {
     /// ```
     pub fn is_window_open(&self, window: Window) -> bool {
         self.ctx.windows.contains(&window)
+    }
+
+    /// Returns the safe-area insets of an [integrated title bar](Options::integrated_title_bar),
+    /// in logical pixels. All fields are zero with a standard title bar or in full screen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let inset = ui.title_bar_insets();
+    /// ui.row()
+    ///     .h(inset.height.max(36.0))
+    ///     .pl(inset.left)
+    ///     .pr(inset.right)
+    ///     .drag_window()
+    ///     .children(|ui| {
+    ///         ui.text("Notes");
+    ///     });
+    /// # });
+    /// ```
+    pub fn title_bar_insets(&self) -> TitleBarInsets {
+        self.ctx.title_bar_insets
+    }
+
+    /// Starts dragging this window with the pointer. Call it in response to a primary button drag
+    /// on empty title-bar space, or use [`Container::drag_window`](crate::Container::drag_window).
+    ///
+    /// Ignored on mobile and the web.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let bar = ui.canvas(200, 32).paint(|_| {});
+    /// if bar.pressed() {
+    ///     ui.drag_window();
+    /// }
+    /// # });
+    /// ```
+    pub fn drag_window(&mut self) {
+        self.ctx.drag_window = true;
+    }
+
+    /// Toggles the window's maximized (or macOS zoomed) state.
+    ///
+    /// Ignored on mobile and the web.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let bar = ui.canvas(200, 32).paint(|_| {});
+    /// if bar.double_clicked() {
+    ///     ui.toggle_maximize();
+    /// }
+    /// # });
+    /// ```
+    pub fn toggle_maximize(&mut self) {
+        self.ctx.toggle_maximize = true;
     }
 }

@@ -234,6 +234,14 @@ impl View {
                 attributes = attributes.with_position(LogicalPosition::new(x, y));
             }
         }
+        #[cfg(target_os = "macos")]
+        if options.integrated_title_bar {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            attributes = attributes
+                .with_titlebar_transparent(true)
+                .with_fullsize_content_view(true)
+                .with_title_hidden(true);
+        }
         #[cfg(target_arch = "wasm32")]
         let attributes = platform::web::attach(attributes, options.canvas.as_deref());
         attributes
@@ -319,6 +327,13 @@ impl View {
         }
         if let Some(always_on_top) = output.always_on_top {
             window.set_window_level(window_level(always_on_top));
+        }
+        if output.drag_window {
+            let _ = window.drag_window();
+            self.ctx.input.down = false;
+        }
+        if output.toggle_maximize {
+            window.set_maximized(!window.is_maximized());
         }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()
@@ -428,12 +443,23 @@ impl View {
         }
     }
 
-    /// Applies the mobile safe area and returns whether it changed. iOS uses winit's inner area;
-    /// Android the area covered by system bars, cutouts and the keyboard.
+    /// Applies the mobile safe area and integrated title-bar insets, returning whether they
+    /// changed.
     pub(super) fn sync_insets(&mut self) -> bool {
-        let Some(window) = self.window().filter(|_| MOBILE) else {
+        let Some(window) = self.window().cloned() else {
             return false;
         };
+        let mut changed = false;
+        if self.options.integrated_title_bar {
+            let bar = platform::title_bar_insets(&window);
+            if self.ctx.title_bar_insets != bar {
+                self.ctx.set_title_bar_insets(bar);
+                changed = true;
+            }
+        }
+        if !MOBILE {
+            return changed;
+        }
         let scale = window.scale_factor();
         let px = |v: i64| (v.max(0) as f64 / scale) as f32;
         #[cfg(target_os = "android")]
@@ -449,7 +475,7 @@ impl View {
             },
         );
         let Some([left, top, right, bottom]) = sides else {
-            return false;
+            return changed;
         };
         let insets = crate::style::Edges {
             left: px(left),
@@ -457,8 +483,10 @@ impl View {
             top: px(top),
             bottom: px(bottom),
         };
-        let changed = self.ctx.insets != insets;
-        self.ctx.set_insets(insets);
+        if self.ctx.insets != insets {
+            self.ctx.set_insets(insets);
+            changed = true;
+        }
         changed
     }
 

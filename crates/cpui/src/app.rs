@@ -188,6 +188,8 @@ pub struct Options {
     pub fullscreen: bool,
     /// Keep above other windows. See [`Options::always_on_top`].
     pub always_on_top: bool,
+    /// Extend content into the window title bar. See [`Options::integrated_title_bar`].
+    pub integrated_title_bar: bool,
     /// Title bar and taskbar icon (Windows, Linux). macOS uses the app bundle's.
     pub icon: Option<Bitmap>,
     /// Appearance.
@@ -216,6 +218,7 @@ impl Default for Options {
             resizable: true,
             fullscreen: false,
             always_on_top: false,
+            integrated_title_bar: false,
             icon: None,
             appearance: Appearance::System,
             themes: (Theme::light(), Theme::dark()),
@@ -380,6 +383,27 @@ impl Options {
     #[must_use]
     pub fn always_on_top(mut self, always_on_top: bool) -> Options {
         self.always_on_top = always_on_top;
+        self
+    }
+
+    /// Sets whether the window content extends into the title bar.
+    ///
+    /// On macOS this hides the title text, makes the title bar transparent and extends the content
+    /// behind the traffic-light buttons; query [`Ui::title_bar_insets`](crate::Ui::title_bar_insets)
+    /// for the button area and mark the bar with [`Container::drag_window`](crate::Container::drag_window).
+    /// Other platforms currently keep the standard title bar and report zero insets.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Notes").size(960, 640).integrated_title_bar(true);
+    /// assert!(options.integrated_title_bar);
+    /// ```
+    #[must_use]
+    pub fn integrated_title_bar(mut self, integrated: bool) -> Options {
+        self.integrated_title_bar = integrated;
         self
     }
 

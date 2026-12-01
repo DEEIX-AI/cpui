@@ -40,6 +40,7 @@ pub struct Container<'u, 'a> {
     hover: Look,
     active: Look,
     focus: Look,
+    drag_window: bool,
     placed: bool,
 }
 
@@ -74,6 +75,7 @@ impl<'u, 'a> Container<'u, 'a> {
             hover: Look::default(),
             active: Look::default(),
             focus: Look::default(),
+            drag_window: false,
             placed: false,
         }
     }
@@ -402,6 +404,30 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// Makes empty space inside this container drag the window when dragged, and toggle the
+    /// maximized (or macOS zoomed) state on double click. Interactive widgets inside remain
+    /// clickable. Scroll areas and overlays ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let inset = ui.title_bar_insets();
+    /// ui.row()
+    ///     .w_fill()
+    ///     .h(inset.height.max(36.0))
+    ///     .pl(inset.left)
+    ///     .drag_window()
+    ///     .children(|ui| {
+    ///         ui.button("Sidebar").ghost();
+    ///     });
+    /// # });
+    /// ```
+    pub fn drag_window(mut self) -> Self {
+        self.drag_window = true;
+        self
+    }
+
     /// Applies `f` when `condition` is true.
     ///
     /// # Examples
@@ -560,11 +586,20 @@ impl<'u, 'a> Container<'u, 'a> {
                 let mut response = ui.respond(id);
                 let node = ui.open(self.style, Content::Box);
                 let (widgets, focusables) = (ui.ctx.widgets.len(), ui.ctx.focusables.len());
-                if (respond || states) && !disabled {
+                let interactive = respond || states || self.drag_window;
+                if interactive && !disabled {
                     ui.ctx.widgets.push((id, node));
                 }
                 let result = ui.nested(id, f);
                 ui.ctx.tree.close();
+                if self.drag_window && !disabled {
+                    if ui.ctx.active == Some(id) && ui.ctx.dragged() {
+                        ui.drag_window();
+                        ui.ctx.active = None;
+                    } else if response.double_clicked() {
+                        ui.toggle_maximize();
+                    }
+                }
                 if respond || states {
                     let live = !disabled;
                     response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
