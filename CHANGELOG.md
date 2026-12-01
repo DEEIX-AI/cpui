@@ -11,6 +11,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Changed
 
 - Text is shaped word by word from a cache, so long text measures faster, and kerning no longer applies across spaces (#43).
+- On Windows and Wayland, a frame now hands only the areas it changed to the system instead of the whole window, and in browsers each changed area is sent on its own (#49).
 
 ### Fixed
 
