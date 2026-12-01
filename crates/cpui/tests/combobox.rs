@@ -80,6 +80,21 @@ fn typing_filters_the_options_ignoring_case() {
 }
 
 #[test]
+fn keys_the_list_takes_leave_the_typing_order_intact() {
+    let mut d = Driver::new(Page::default());
+    open(&mut d);
+    // In one frame: the list takes Down, and Backspace still removes the `x` typed before it.
+    d.ctx.input.text.push_str("ap");
+    d.ctx.input.push_key(Key::Down);
+    d.ctx.input.text.push('x');
+    d.ctx.input.push_key(Key::Backspace);
+    d.ctx.input.text.push('r');
+    d.frame();
+    d.frame();
+    assert_eq!(d.first(Role::ComboBox).value(), Some("apr"));
+}
+
+#[test]
 fn arrows_move_through_the_matches_and_enter_chooses() {
     let mut d = Driver::new(Page::default());
     open(&mut d);

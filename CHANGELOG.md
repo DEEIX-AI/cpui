@@ -4,8 +4,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- `Input::push_key` adds an editing key after the text typed so far, so frames driven by hand keep the order of keys and text. (#53)
+
 ### Fixed
 
+- Keys and text that arrive before the same frame take effect in the order they were typed, so Backspace no longer removes a later character, text typed after Tab goes to the next field, and text typed after Enter follows what Enter did. (#53)
 - Pressing an arrow key right after Home or End on tabs no longer lands on the wrong tab. (#52)
 
 ## [0.1.2] - 2026-11-30

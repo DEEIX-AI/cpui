@@ -535,18 +535,24 @@ impl Context {
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
         self.scale = renderer.scale();
+        // Input that has to follow a key's effect waits for a later pass.
+        let mut held = self.input.hold_later();
         self.begin();
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
-        while self.unsettled() && passes < MAX_PASSES {
+        while (held || self.unsettled()) && passes < MAX_PASSES {
             self.input.end_frame();
             self.resume();
+            if self.input.release_held() {
+                held = self.input.hold_later();
+                self.settle = true;
+            }
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
-        // Not stable at the limit, or a theme still fading: continue next frame.
-        self.repaint |= self.unsettled() || self.theme_fade.is_some();
+        // Not stable at the limit, input still held or a theme still fading: continue next frame.
+        self.repaint |= held || self.unsettled() || self.theme_fade.is_some();
         if self.background != Some(self.theme.background) {
             renderer.set_background(self.theme.background);
             self.background = Some(self.theme.background);
@@ -576,6 +582,7 @@ impl Context {
             close_window: std::mem::take(&mut self.close_window),
         };
         self.input.end_frame();
+        self.input.release_held();
         output
     }
 

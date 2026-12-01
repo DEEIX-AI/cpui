@@ -685,7 +685,7 @@ impl View {
             }
         }
         if let Some(key) = editing {
-            input.keys.push(key);
+            input.push_key(key);
             if key == Key::Space {
                 input.text.push(' ');
             }
