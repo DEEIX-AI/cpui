@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::scale_factor` and `Ui::font_system` expose the display scale factor and font system during layout, and `FontSystem::measure_in` measures a range with full-string punctuation context.
 - `Ui::animate_with` gives a transition its own duration and curve, set with `Motion` and `Easing`, including cubic Bézier curves. (#57)
 - `Ui::clipboard_text` reads text from the clipboard. (#56)
 - `Options::max_size` limits how large the user can make a window, and `Options::always_on_top` with `Ui::set_always_on_top` keeps a window above others. (#55)

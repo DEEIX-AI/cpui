@@ -660,6 +660,39 @@ impl<'a> Ui<'a> {
         self.renderer.logical_size()
     }
 
+    /// Returns the display scale factor: physical pixels per logical pixel.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let scale = ui.scale_factor();
+    /// assert!(scale > 0.0);
+    /// # });
+    /// ```
+    pub fn scale_factor(&self) -> f32 {
+        self.renderer.scale()
+    }
+
+    /// Returns the window's font system, for measuring text, hit-testing carets, and reading font
+    /// metrics during layout before drawing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, TextDirection};
+    /// # cpui::doctest::show(move |ui| {
+    /// let font = Font::ui(14.0);
+    /// let fonts = ui.font_system();
+    /// let width = fonts.measure(font, "Hello");
+    /// let index = fonts.index_at(font, "Hello", TextDirection::Ltr, width / 2.0);
+    /// assert!(width > 0.0 && index <= "Hello".len());
+    /// # });
+    /// ```
+    pub fn font_system(&self) -> &cpui_render::FontSystem {
+        self.renderer.font_system()
+    }
+
     /// Returns the time since the interface started, as of this frame. A clock for animations
     /// that also works in the browser, where `std::time::Instant` does not.
     ///
