@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::clipboard_text` reads text from the clipboard. (#56)
 - `Options::max_size` limits how large the user can make a window, and `Options::always_on_top` with `Ui::set_always_on_top` keeps a window above others. (#55)
 - `Ui::scroll_to_row` scrolls a list to a row, even one far from the view, and `Ui::scroll_into_view` scrolls a widget into view without focusing it. (#54)
 - `Input::push_key` adds an editing key after the text typed so far, so frames driven by hand keep the order of keys and text. (#53)

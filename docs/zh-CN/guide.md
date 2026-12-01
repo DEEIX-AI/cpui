@@ -389,7 +389,7 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 ```
 
 - `ui.key_pressed(Key::Escape)` 和 `ui.shortcut_pressed(Shortcut::command('s'))` 用于检测按键。已由有焦点的组件或打开的弹出层处理的键不会再报告。例如，在输入框中按退格键只删除一个字符，不会同时触发应用自身的退格处理。实现命令时优先使用动作（见下文）。
-- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`ui.copy_text(文字)` 将文字写入系统剪贴板。
+- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。
 - 如需在用户关闭窗口时保持窗口打开（例如先询问是否保存），在 `App::close_requested(窗口)` 中返回 false。示例见 `App`。在 macOS 上，通过“退出”菜单项、⌘Q 或程序坞退出时，也会这样逐个询问每个窗口，全部同意才退出。
 
 ### 动作和键位

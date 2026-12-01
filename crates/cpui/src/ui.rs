@@ -492,6 +492,30 @@ impl<'a> Ui<'a> {
         self.ctx.clipboard = Some(text.to_string());
     }
 
+    /// Reads the clipboard's text (the X11 clipboard on Linux), `None` if it holds none. Text
+    /// copied earlier in this frame is returned, though it is written only after the frame.
+    ///
+    /// Read it when the user asks, such as from a Paste button, not every frame: the system can
+    /// take a moment to answer, up to half a second on Linux, and iOS asks the user for permission
+    /// when the text comes from another app. On the web, only text the application copied is
+    /// returned. Newlines are `\n`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut link = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Paste link").clicked()
+    ///     && let Some(text) = ui.clipboard_text()
+    /// {
+    ///     link = text.trim().to_owned();
+    /// }
+    /// # });
+    /// ```
+    pub fn clipboard_text(&self) -> Option<String> {
+        (self.ctx.clipboard.clone()).or_else(crate::platform::clipboard_text)
+    }
+
     /// Sets the pointer shape. Call it every frame that needs it.
     ///
     /// # Examples

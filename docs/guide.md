@@ -444,7 +444,8 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   Backspace in a text input deletes a character and does not also trigger the app's own
   Backspace handling. For commands, prefer actions (below).
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
-  `ui.copy_text(text)` writes text to the system clipboard.
+  `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
+  Read it when the user asks, such as from a Paste button, not every frame.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only
