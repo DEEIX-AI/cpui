@@ -7,7 +7,7 @@ mod common;
 
 use common::Driver;
 use cpui::accesskit::Role;
-use cpui::{App, Context, CursorIcon, Offscreen, Response, Style, Theme, Ui, Waker};
+use cpui::{App, Attention, Context, CursorIcon, Offscreen, Response, Style, Theme, Ui, Waker};
 
 #[derive(Default)]
 struct Counter {
@@ -160,6 +160,50 @@ fn always_on_top_requests_reach_the_frame_they_were_made_in() {
     assert_eq!(ctx.frame(&mut r, &mut app).always_on_top, None, "sent once");
     app.0 = Some(false);
     assert_eq!(ctx.frame(&mut r, &mut app).always_on_top, Some(false));
+}
+
+#[test]
+fn focus_attention_and_badge_requests_reach_the_frame_they_were_made_in() {
+    #[derive(Default)]
+    struct Waiting(u32);
+    impl App for Waiting {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            match std::mem::take(&mut self.0) {
+                1 => {
+                    ui.request_attention(Attention::Critical);
+                    ui.set_badge(3);
+                }
+                2 => {
+                    // The last request of the frame wins.
+                    ui.request_attention(Attention::Informational);
+                    ui.cancel_attention();
+                    ui.clear_badge();
+                    ui.focus_window();
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut r = Offscreen::new(100.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Waiting(0);
+    let idle = ctx.frame(&mut r, &mut app);
+    assert!(!idle.focus_window && idle.attention.is_none() && idle.badge.is_none());
+    app.0 = 1;
+    let asked = ctx.frame(&mut r, &mut app);
+    assert_eq!(asked.attention, Some(Some(Attention::Critical)));
+    assert_eq!(asked.badge, Some(Some("3".to_owned())));
+    assert!(!asked.focus_window);
+    let next = ctx.frame(&mut r, &mut app);
+    assert!(
+        next.attention.is_none() && next.badge.is_none(),
+        "sent once"
+    );
+    app.0 = 2;
+    let done = ctx.frame(&mut r, &mut app);
+    assert_eq!((done.attention, done.badge), (Some(None), Some(None)));
+    assert!(done.focus_window);
+    assert!(!ctx.frame(&mut r, &mut app).focus_window, "sent once");
 }
 
 #[test]

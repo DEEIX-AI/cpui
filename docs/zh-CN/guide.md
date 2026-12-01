@@ -368,6 +368,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 
 - `ui.set_title(…)` 设置标题，`ui.set_fullscreen(true)` 进入全屏，`ui.quit()` 关闭所有窗口并退出。
 - `Options::min_size` 和 `Options::max_size` 限制用户能把窗口缩放到多小和多大。`Options::always_on_top(true)` 让窗口保持在其他窗口之上，之后可以用 `ui.set_always_on_top(…)` 切换，例如做一个固定按钮。Wayland、网页和移动端不支持置顶。
+- `ui.focus_window()` 把窗口带到最前面，例如用户点了关于它的通知时。`ui.request_attention(Attention::Critical)` 在不抢焦点的情况下提醒用户：macOS 上 Dock 图标跳动，Windows 上任务栏按钮闪烁，直到窗口获得焦点或调用 `ui.cancel_attention()`。`ui.set_badge(3)` 在应用图标上显示一个数字：macOS 在 Dock 图标上，Windows 在任务栏按钮上；`ui.clear_badge()` 去掉它。网页和移动端都不支持这三项，Linux 不支持角标。
 - `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。
 - `ui.dropped_files()` 返回本帧拖放到窗口上的文件。`ui.files_hovering()` 返回是否有文件正被拖过窗口上方，可用于显示拖放提示。
 - 文件对话框不阻塞界面。`ui.show_file_dialog(键, 对话框)` 在本帧结束后打开对话框。用户选择后，`ui.file_dialog_result(键)` 在之后的某一帧返回路径。用户取消时不返回结果。

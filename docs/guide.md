@@ -414,6 +414,12 @@ content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` fo
 - `Options::min_size` and `Options::max_size` limit how far the user can resize the window.
   `Options::always_on_top(true)` keeps it above other windows, and `ui.set_always_on_top(…)`
   changes that later, for example from a pin button. Wayland, the web and mobile ignore it.
+- `ui.focus_window()` brings the window to the front, for example when the user picks a
+  notification about it. `ui.request_attention(Attention::Critical)` asks for the user's
+  attention without taking focus: the Dock icon bounces on macOS and the taskbar button flashes
+  on Windows, until the window is focused or `ui.cancel_attention()`. `ui.set_badge(3)` shows a
+  count on the application's icon in the Dock (macOS) or on the taskbar button (Windows), and
+  `ui.clear_badge()` removes it. The web and mobile ignore all three, and Linux the badge.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.

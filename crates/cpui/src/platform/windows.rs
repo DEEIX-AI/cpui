@@ -1,9 +1,11 @@
-//! Windows features winit lacks: clipboard text, file dialogs and the system appearance.
+//! Windows features winit lacks: clipboard text, file dialogs, the system appearance and the
+//! taskbar badge.
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
-#![allow(unsafe_code)] // Win32 clipboard, dialog and registry APIs
+#![allow(unsafe_code)] // Win32 clipboard, dialog, registry and taskbar APIs
 
 pub(crate) mod appearance;
+pub(crate) mod badge;
 mod file_dialog;
 
 pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialog};

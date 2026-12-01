@@ -31,7 +31,7 @@ use crate::style::{Direction, Style};
 use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
-use crate::window::Window;
+use crate::window::{Attention, Window};
 use crate::wrap::Wrapped;
 
 /// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
@@ -113,6 +113,12 @@ pub struct FrameOutput {
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
+    /// Bring the window to the front.
+    pub focus_window: bool,
+    /// Requested attention; `Some(None)` stops asking.
+    pub attention: Option<Option<Attention>>,
+    /// Requested application badge; `Some(None)` removes it.
+    pub badge: Option<Option<String>>,
     /// Quit the application.
     pub quit: bool,
     /// File dialog to open. Return the result with the same id in
@@ -226,6 +232,9 @@ pub struct Context {
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
+    pub(crate) focus_window: bool,
+    pub(crate) attention: Option<Option<Attention>>,
+    pub(crate) badge: Option<Option<String>>,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
     pub(crate) windows: Vec<Window>,
@@ -419,6 +428,9 @@ impl Context {
             quit: false,
             fullscreen: None,
             always_on_top: None,
+            focus_window: false,
+            attention: None,
+            badge: None,
             file_dialog: None,
             window: Window::MAIN,
             windows: vec![Window::MAIN],
@@ -598,6 +610,9 @@ impl Context {
             title: self.title.take(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
+            focus_window: std::mem::take(&mut self.focus_window),
+            attention: self.attention.take(),
+            badge: self.badge.take(),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),

@@ -320,6 +320,12 @@ impl View {
         if let Some(always_on_top) = output.always_on_top {
             window.set_window_level(window_level(always_on_top));
         }
+        if output.focus_window {
+            platform::focus_window(&window);
+        }
+        if let Some(attention) = output.attention {
+            platform::request_attention(&window, attention);
+        }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()
             && self.dialog_open.is_none()

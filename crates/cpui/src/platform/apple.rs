@@ -1,11 +1,13 @@
 //! Apple features winit lacks: frame pacing, clipboard, text inserted by the IME on key press, file
-//! dialogs and asking before quitting (macOS), and system text field input (iOS).
+//! dialogs, asking before quitting and the Dock (macOS), and system text field input (iOS).
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Objective-C messaging and runtime
 
 mod clipboard;
 mod display_link;
+#[cfg(target_os = "macos")]
+pub(crate) mod dock;
 #[cfg(target_os = "macos")]
 mod file_dialog;
 #[cfg(target_os = "macos")]

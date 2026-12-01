@@ -1,5 +1,7 @@
-//! Multiple windows: window identity, opening and closing.
+//! Windows: identity, opening and closing, focus, asking for attention, and the application
+//! badge.
 
+use std::fmt::Display;
 use std::hash::Hash;
 
 use crate::app::Options;
@@ -84,8 +86,8 @@ impl Ui<'_> {
     ///
     /// The title, size, position, minimum size, resizability, full screen and icon in `options`
     /// apply to the new window. All windows share the theme, appearance, fonts, keymap and
-    /// locale, and these settings in `options` are ignored. iOS and Android have a single window, and the request is
-    /// ignored there.
+    /// locale, and these settings in `options` are ignored. iOS and Android have a single window,
+    /// and the request is ignored there.
     ///
     /// # Examples
     ///
@@ -135,4 +137,117 @@ impl Ui<'_> {
     pub fn is_window_open(&self, window: Window) -> bool {
         self.ctx.windows.contains(&window)
     }
+
+    /// Brings this window to the front and gives it the keyboard after the frame, restoring it if
+    /// it is minimized: for example when the user picks a notification about it.
+    ///
+    /// Wayland lets a window take focus only from the user's own action, so there the window
+    /// asks for attention instead, as with [`Attention::Informational`]. Ignored on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut picked_notification = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// if std::mem::take(&mut picked_notification) {
+    ///     ui.focus_window();
+    /// }
+    /// # });
+    /// ```
+    pub fn focus_window(&mut self) {
+        self.ctx.focus_window = true;
+    }
+
+    /// Asks for the user's attention without taking focus, for example while waiting for their
+    /// approval. The request ends when the window is focused or with [`Self::cancel_attention`];
+    /// it has no effect while the window is focused. See [`Attention`] for what each system shows.
+    /// Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Attention;
+    /// # let mut waiting = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// if waiting {
+    ///     ui.request_attention(Attention::Critical);
+    /// }
+    /// # });
+    /// ```
+    pub fn request_attention(&mut self, attention: Attention) {
+        self.ctx.attention = Some(Some(attention));
+    }
+
+    /// Stops asking for attention, as requested with [`Self::request_attention`]. Wayland ends a
+    /// request only when the window is focused.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Approve").clicked() {
+    ///     ui.cancel_attention();
+    /// }
+    /// # });
+    /// ```
+    pub fn cancel_attention(&mut self) {
+        self.ctx.attention = Some(None);
+    }
+
+    /// Shows `text`, such as a count of unread items, on the application's icon after the frame:
+    /// in the Dock on macOS, and over each window's taskbar button on Windows, where it fits
+    /// about two characters. The badge stays until changed or [`Self::clear_badge`]. Ignored on
+    /// Linux, which has no common badge, on the web and on mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let unread = 3;
+    /// # cpui::doctest::show(move |ui| {
+    /// if unread > 0 {
+    ///     ui.set_badge(unread);
+    /// } else {
+    ///     ui.clear_badge();
+    /// }
+    /// # });
+    /// ```
+    pub fn set_badge(&mut self, text: impl Display) {
+        self.ctx.badge = Some(Some(text.to_string()));
+    }
+
+    /// Removes the badge shown with [`Self::set_badge`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Mark all as read").clicked() {
+    ///     ui.clear_badge();
+    /// }
+    /// # });
+    /// ```
+    pub fn clear_badge(&mut self) {
+        self.ctx.badge = Some(None);
+    }
+}
+
+/// How a window asks for attention with [`Ui::request_attention`].
+///
+/// # Examples
+///
+/// ```
+/// use cpui::Attention;
+///
+/// assert_ne!(Attention::Informational, Attention::Critical);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Attention {
+    /// A passing signal: the Dock icon bounces once on macOS, and the taskbar button flashes on
+    /// Windows. Linux marks the window as urgent.
+    Informational,
+    /// Until the user responds: the Dock icon bounces until the application is active on macOS,
+    /// and the window and its taskbar button flash on Windows. Linux marks the window as urgent.
+    Critical,
 }
