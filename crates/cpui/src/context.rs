@@ -336,6 +336,9 @@ pub struct Context {
     pub(crate) waker: Waker,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
+    /// `DisCometix` patch: passive nodes register no hits but still measure —
+    /// a fill-sized canvas learns its size from the previous frame's rect.
+    pub(crate) passive: Vec<(Id, u32)>,
     /// Labels with selectable text.
     pub(crate) selectables: Vec<(Id, u32)>,
     /// Selection in a label, in byte positions.
@@ -584,6 +587,7 @@ impl Context {
             close_window: false,
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
+            passive: Vec::new(),
             selectables: Vec::new(),
             text_selection: None,
             editables: Vec::new(),
@@ -978,6 +982,7 @@ impl Context {
         self.elements.clear();
         self.strings.clear();
         self.widgets.clear();
+        self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
         self.menu_items.clear();
@@ -1130,6 +1135,17 @@ impl Context {
             self.hits.push((id, visible, self.layers[node as usize]));
             self.rects.insert(id, (visible, full));
             // Canvas commands depend on the size known at build time.
+            if let Content::Drawing { size, .. } = self.elements[node as usize]
+                && size != (full.w, full.h)
+            {
+                self.relayout = true;
+            }
+        }
+        // DisCometix patch: passive nodes measure like widgets but never hit.
+        for &(id, node) in &self.passive {
+            let full = self.tree.nodes[node as usize].rect;
+            let visible = self.clips[node as usize].intersect(full);
+            self.rects.insert(id, (visible, full));
             if let Content::Drawing { size, .. } = self.elements[node as usize]
                 && size != (full.w, full.h)
             {

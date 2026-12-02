@@ -310,7 +310,13 @@ impl Widget for CustomArea {
             revision: self.revision,
         };
         let node = ui.leaf(style, (0.0, 0.0), content);
-        ui.ctx.widgets.push((id, node));
+        // DisCometix patch: decorative canvases in a passive scope register no hits,
+        // but still measure.
+        if ui.passive {
+            ui.ctx.passive.push((id, node));
+        } else {
+            ui.ctx.widgets.push((id, node));
+        }
         if self.focusable && !ui.disabled {
             ui.focus_order(id, node);
         }
@@ -580,7 +586,13 @@ impl Canvas<'_, '_> {
         let style = Style::default().w(self.width).h(self.height).rounded(self.radius);
         let style = style.focus_ring(&theme, response.ring);
         let node = ui.leaf(style, (0.0, 0.0), Content::Drawing { cmds, size });
-        ui.ctx.widgets.push((id, node));
+        // DisCometix patch: decorative canvases in a passive scope register no hits,
+        // but still measure.
+        if ui.passive {
+            ui.ctx.passive.push((id, node));
+        } else {
+            ui.ctx.widgets.push((id, node));
+        }
         if self.focusable && !ui.disabled {
             ui.focus_order(id, node);
         }
