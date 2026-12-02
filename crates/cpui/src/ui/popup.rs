@@ -289,6 +289,9 @@ impl<'a> Ui<'a> {
             ui: self,
             id: dialog_id(key),
             title: None,
+            width: None,
+            padding: None,
+            top: None,
         }
     }
 
@@ -517,16 +520,31 @@ impl<'a> Ui<'a> {
         self.ctx.fade(id, 0, open, REVEAL)
     }
 
-    /// The panel of a dialog `width` wide: in the middle of the window, fading and rising in
-    /// with `shown`.
-    fn dialog_panel(&self, width: f32, shown: f32) -> (Place, Style, Option<f32>) {
+    /// The panel of a dialog `width` wide: in the middle of the window, or with `top` down from
+    /// its top edge, fading and rising in with `shown`.
+    fn dialog_panel(
+        &self,
+        width: f32,
+        shown: f32,
+        padding: Option<f32>,
+        top: Option<f32>,
+    ) -> (Place, Style, Option<f32>) {
         let t = self.ctx.theme;
-        let (window, _) = self.renderer.logical_size();
+        let (window, height) = self.renderer.logical_size();
         let width = width.min(window - 2.0 * DIALOG_MARGIN).max(0.0);
-        let style = self.panel_style(t.spacing * 2.5).w(width).gap(t.spacing * 2.0);
+        // DisCometix patch: a top fraction (gpui puts its user card at 10% of the window)
+        // keeps the dialog horizontally centered but not vertically.
+        let place = match top {
+            Some(fraction) => Place::At((window - width) / 2.0, height * fraction.clamp(0.0, 1.0)),
+            None => Place::Center,
+        };
+        let style = self
+            .panel_style(padding.unwrap_or(t.spacing * 2.5))
+            .w(width)
+            .gap(t.spacing * 2.0);
         let style = style.shadow(40, 16, self.modal_shadow());
         let style = style.opacity(shown).offset(0, (1.0 - shown) * DIALOG_RISE);
-        (Place::Center, style, Some(DIALOG_MARGIN))
+        (place, style, Some(DIALOG_MARGIN))
     }
 
     /// Over the scrim a panel needs a deeper shadow than a popover to stand off it.
@@ -951,6 +969,13 @@ pub struct Dialog<'u, 'a> {
     ui: &'u mut Ui<'a>,
     id: Id,
     title: Option<Range<u32>>,
+    /// `DisCometix` patch: a dialog wider than the default (user cards are 34rem).
+    width: Option<f32>,
+    /// `DisCometix` patch: panel padding override (0 for cards that pad their own content).
+    padding: Option<f32>,
+    /// `DisCometix` patch: how far down from the top edge the panel starts, as a fraction of the
+    /// window height; `None` centers it vertically.
+    top: Option<f32>,
 }
 
 impl<'a> Dialog<'_, 'a> {
@@ -967,6 +992,26 @@ impl<'a> Dialog<'_, 'a> {
     /// ```
     pub fn title(mut self, title: impl Display) -> Self {
         self.title = Some(self.ui.push_text(title));
+        self
+    }
+
+    /// `DisCometix` patch: overrides the default dialog width.
+    pub fn w(mut self, width: impl crate::style::Length) -> Self {
+        self.width = Some(width.px());
+        self
+    }
+
+    /// `DisCometix` patch: overrides the panel padding.
+    pub fn p(mut self, padding: impl crate::style::Length) -> Self {
+        self.padding = Some(padding.px());
+        self
+    }
+
+    /// `DisCometix` patch: starts the panel `fraction` of the window height below its top edge,
+    /// still horizontally centered, instead of centering it vertically. gpui's user card sits at
+    /// `0.1`. Values outside 0–1 are clamped.
+    pub fn top(mut self, fraction: f32) -> Self {
+        self.top = Some(fraction);
         self
     }
 
@@ -994,7 +1039,12 @@ impl<'a> Dialog<'_, 'a> {
         if shown <= 0.0 {
             return None;
         }
-        let panel = ui.dialog_panel(ui.ctx.theme.wider(DIALOG_WIDTH), shown);
+        let panel = ui.dialog_panel(
+            ui.ctx.theme.wider(self.width.unwrap_or(DIALOG_WIDTH)),
+            shown,
+            self.padding,
+            self.top,
+        );
         let result = ui.modal(panel, (self.title, None), (open, shown), f).0;
         open.then_some(result)
     }
@@ -1440,7 +1490,7 @@ impl AlertDialog<'_, '_> {
         );
         let danger = self.danger;
         let header = (Some(self.title.clone()), description);
-        let frame = ui.dialog_panel(ui.ctx.theme.wider(ALERT_WIDTH), shown);
+        let frame = ui.dialog_panel(ui.ctx.theme.wider(ALERT_WIDTH), shown, None, None);
         let gap = ui.ctx.theme.spacing;
         let (answer, panel) = ui.modal(frame, header, (open, shown), |ui| {
             ui.row().w_fill().gap(gap).justify_end().children(|ui| {

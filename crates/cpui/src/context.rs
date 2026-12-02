@@ -457,6 +457,9 @@ pub struct Context {
     pub(crate) title_bar_insets: crate::window::TitleBarInsets,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
+    /// `DisCometix` patch: extra distance from the vertical edge the toasts are anchored at, to
+    /// keep them below a self-drawn title bar.
+    pub(crate) toast_offset: f32,
     /// Pass count. Also varies the hash of always-redrawn custom areas.
     pub(crate) frames: u64,
     /// Effective opacity of each node.
@@ -637,6 +640,7 @@ impl Context {
             title_bar_insets: crate::window::TitleBarInsets::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
+            toast_offset: 0.0,
             frames: 0,
             opacities: Vec::new(),
             anims: IdMap::default(),
