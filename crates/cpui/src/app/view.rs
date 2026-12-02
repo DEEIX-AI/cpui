@@ -10,9 +10,7 @@ use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
-use winit::window::{
-    Fullscreen, ResizeDirection, Theme as WinitTheme, Window as WinitWindow, WindowLevel,
-};
+use winit::window::{Fullscreen, Theme as WinitTheme, Window as WinitWindow, WindowLevel};
 
 use super::runner::Event;
 use super::touch::Touch;
@@ -23,21 +21,15 @@ use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native};
 use crate::theme::Theme;
-use crate::window::{Attention, Window};
+use crate::window::{Attention, Window, WindowEdge};
 
 /// Logical pixels per wheel line.
 const LINE_SCROLL: f32 = 40.0;
 
-/// Whether a window without decorations is resized by its edges here, in [`EDGE`]. macOS does
-/// it itself, and the web and mobile have no windows to resize.
-const RESIZES_BY_EDGES: bool =
-    !MOBILE && cfg!(not(any(target_os = "macos", target_arch = "wasm32")));
-
-/// Logical pixels along the edges of a window without decorations where a press resizes it.
-const EDGE: f32 = 5.0;
-
-/// Logical pixels along an edge, from a corner, where a press resizes by that corner.
-const CORNER: f32 = 14.0;
+/// How close to a window edge the pointer must be for the window-level resize
+/// grips, in logical pixels. The interface keeps the grip wherever it covers the band, so only
+/// the blank float gap at a window edge resizes; at 100% scale it is 4 physical pixels.
+const RESIZE_GRIP: f32 = 4.0;
 
 /// Android: interval for re-reading the insets.
 #[cfg(target_os = "android")]
@@ -57,7 +49,97 @@ fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
         CursorIcon::Grabbing => W::Grabbing,
         CursorIcon::ResizeHorizontal => W::EwResize,
         CursorIcon::ResizeVertical => W::NsResize,
+        CursorIcon::ResizeNwSe => W::NwseResize,
+        CursorIcon::ResizeNeSw => W::NeswResize,
         CursorIcon::NotAllowed => W::NotAllowed,
+    }
+}
+
+/// The cursor a window-level resize grip on `edge` shows.
+fn grip_cursor(edge: WindowEdge) -> CursorIcon {
+    match edge {
+        WindowEdge::North | WindowEdge::South => CursorIcon::ResizeVertical,
+        WindowEdge::East | WindowEdge::West => CursorIcon::ResizeHorizontal,
+        WindowEdge::NorthWest | WindowEdge::SouthEast => CursorIcon::ResizeNwSe,
+        WindowEdge::NorthEast | WindowEdge::SouthWest => CursorIcon::ResizeNeSw,
+    }
+}
+
+/// The edge or corner of a physical `width` × `height` window that the
+/// pointer at `at` is within `grip` of, for the window-level resize grips.
+fn edge_at(width: f64, height: f64, at: (f64, f64), grip: f64) -> Option<WindowEdge> {
+    let (x, y) = at;
+    if width <= 0.0 || height <= 0.0 || !(0.0..=width).contains(&x) || !(0.0..=height).contains(&y)
+    {
+        return None;
+    }
+    let grip = grip.min(width / 3.0).min(height / 3.0);
+    let (left, right) = (x <= grip, x >= width - grip);
+    let (top, bottom) = (y <= grip, y >= height - grip);
+    match (top, left, right, bottom) {
+        (true, true, _, _) => Some(WindowEdge::NorthWest),
+        (true, _, true, _) => Some(WindowEdge::NorthEast),
+        (_, true, _, true) => Some(WindowEdge::SouthWest),
+        (_, _, true, true) => Some(WindowEdge::SouthEast),
+        (true, _, _, _) => Some(WindowEdge::North),
+        (_, _, _, true) => Some(WindowEdge::South),
+        (_, true, _, _) => Some(WindowEdge::West),
+        (_, _, true, _) => Some(WindowEdge::East),
+        _ => None,
+    }
+}
+
+/// The window edge or corner under the pointer, for the window-level resize
+/// grips. Only restored, resizable, borderless desktop windows have grips, and only where the
+/// interface leaves the band empty: a widget or scrollbar there keeps the pointer. macOS resizes
+/// by hand, as winit's `drag_resize_window` is unsupported there, so only the edges that keep
+/// the window's top-left corner get grips.
+fn window_grip(
+    decorations: bool,
+    resizable: bool,
+    ctx: &Context,
+    window: &WinitWindow,
+) -> Option<WindowEdge> {
+    if MOBILE || cfg!(target_arch = "wasm32") || decorations || !resizable {
+        return None;
+    }
+    let (x, y) = ctx.input.pointer?;
+    if window.is_maximized() || window.fullscreen().is_some() {
+        return None;
+    }
+    let size = (window.inner_size()).to_logical::<f64>(window.scale_factor());
+    let edge = edge_at(
+        size.width,
+        size.height,
+        (f64::from(x), f64::from(y)),
+        f64::from(RESIZE_GRIP),
+    )?;
+    // The interface wins: a widget or scrollbar in the band keeps the pointer.
+    if ctx.pointer_on_ui() {
+        return None;
+    }
+    #[cfg(target_os = "macos")]
+    if !matches!(
+        edge,
+        WindowEdge::East | WindowEdge::South | WindowEdge::SouthEast
+    ) {
+        return None;
+    }
+    Some(edge)
+}
+
+/// Our window edge as winit's resize direction.
+fn resize_direction(edge: WindowEdge) -> winit::window::ResizeDirection {
+    use winit::window::ResizeDirection as W;
+    match edge {
+        WindowEdge::North => W::North,
+        WindowEdge::South => W::South,
+        WindowEdge::West => W::West,
+        WindowEdge::East => W::East,
+        WindowEdge::NorthWest => W::NorthWest,
+        WindowEdge::NorthEast => W::NorthEast,
+        WindowEdge::SouthWest => W::SouthWest,
+        WindowEdge::SouthEast => W::SouthEast,
     }
 }
 
@@ -76,29 +158,6 @@ fn window_theme(appearance: Appearance) -> Option<WinitTheme> {
     }
 }
 
-/// The edge or corner by which a press at `at` resizes a `size` window, in logical pixels.
-fn edge_at(at: (f32, f32), size: (f32, f32)) -> Option<ResizeDirection> {
-    use ResizeDirection as To;
-    let ((x, y), (w, h)) = (at, size);
-    let within = |reach: f32| (x < reach, x >= w - reach, y < reach, y >= h - reach);
-    let (left, right, top, bottom) = within(EDGE);
-    if !(left || right || top || bottom) || !(0.0..w).contains(&x) || !(0.0..h).contains(&y) {
-        return None;
-    }
-    // Along an edge, the ends reach further than the edge is thick.
-    let (left, right, top, bottom) = within(CORNER);
-    Some(match (left, right, top, bottom) {
-        (true, _, true, _) => To::NorthWest,
-        (_, true, true, _) => To::NorthEast,
-        (true, _, _, true) => To::SouthWest,
-        (_, true, _, true) => To::SouthEast,
-        (true, ..) => To::West,
-        (_, true, ..) => To::East,
-        (_, _, true, _) => To::North,
-        _ => To::South,
-    })
-}
-
 /// Where `window` is on the screen in logical pixels, where the system tells.
 fn position_of(window: &WinitWindow) -> Option<(f32, f32)> {
     if MOBILE || cfg!(target_arch = "wasm32") {
@@ -114,6 +173,21 @@ fn window_level(always_on_top: bool) -> WindowLevel {
     } else {
         WindowLevel::Normal
     }
+}
+
+/// A window resize dragged by the pointer, for platforms where winit cannot
+/// start a system resize drag. The window's top-left corner stays put, so the pointer moving
+/// from where it was pressed gives the size directly.
+#[cfg(target_os = "macos")]
+struct ResizeDrag {
+    edge: WindowEdge,
+    /// Pointer at the press, logical and relative to the window.
+    start_pointer: (f32, f32),
+    /// Inner size at the press, logical.
+    start_size: (f32, f32),
+    /// The window's top-left on screen at the press. `AppKit` keeps a window's bottom-left corner
+    /// when the content size changes, so it is put back after each resize step.
+    start_outer: winit::dpi::PhysicalPosition<i32>,
 }
 
 /// Light theme, dark theme, appearance, locale and text size.
@@ -152,12 +226,17 @@ pub(super) struct View {
     /// Cursor the interface last asked for, sent to the window unless an [`Self::edge`] shows
     /// its own.
     pub(super) cursor: CursorIcon,
+    /// The window edge or corner under the pointer, for the window-level
+    /// resize grips of a borderless window.
+    grip: Option<WindowEdge>,
+    /// The pointer-driven window resize in progress on macOS, where winit
+    /// cannot start a system resize drag.
+    #[cfg(target_os = "macos")]
+    resize_drag: Option<ResizeDrag>,
     /// Whether the window keeps alpha: asked for in the options and shown by the system.
     pub(super) transparent: bool,
     /// Whether the pointer goes through the window, as last sent to it.
     click_through: bool,
-    /// The edge of a window without decorations under the pointer, which a press resizes by.
-    edge: Option<ResizeDirection>,
     dialog_open: Option<Arc<Id>>,
     /// Appearance last sent to the window.
     pub(super) appearance: Appearance,
@@ -242,9 +321,11 @@ impl View {
             ctx,
             surface: None,
             cursor: CursorIcon::Default,
+            grip: None,
+            #[cfg(target_os = "macos")]
+            resize_drag: None,
             transparent: false,
             click_through: false,
-            edge: None,
             dialog_open: None,
             appearance,
             modifiers: ModifiersState::empty(),
@@ -271,10 +352,100 @@ impl View {
         self.surface.as_ref().map(|s| &s.window)
     }
 
+    /// Keeps the cross-thread [`crate::window_state`] current from the system
+    /// window on the events that change focus or visibility. Unlike `Ui::window_focused` and
+    /// `Ui::is_minimized` it is also updated while minimized, when no frame is drawn.
+    fn publish_window_state(&self) {
+        if self.key != Window::MAIN {
+            return;
+        }
+        let Some(window) = self.window() else {
+            return;
+        };
+        let minimized = window.is_minimized().unwrap_or(self.minimized);
+        crate::window_state::set_state(window.has_focus(), minimized);
+    }
+
     pub(super) fn redraw(&self) {
         if let Some(window) = self.window() {
             window.request_redraw();
         }
+    }
+
+    /// The window-level grip under the pointer, if any.
+    fn grip_at(&self) -> Option<WindowEdge> {
+        window_grip(
+            self.options.decorations,
+            self.options.resizable,
+            &self.ctx,
+            self.window()?,
+        )
+    }
+
+    /// Starts a resize drag on `edge`, as a native window border does. The
+    /// left button was just pressed. Windows and X11 hand it to the system; on macOS the window
+    /// layer resizes by hand, as winit cannot start a system resize drag there.
+    fn start_resize(&mut self, edge: WindowEdge, trace: bool) {
+        let Some(window) = self.window().cloned() else {
+            return;
+        };
+        #[cfg(not(target_os = "macos"))]
+        {
+            if let Err(error) = window.drag_resize_window(resize_direction(edge))
+                && trace
+            {
+                eprintln!("cpui: window resize drag failed: {error}");
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            let (Some(pointer), Ok(outer)) = (self.ctx.input.pointer, window.outer_position())
+            else {
+                return;
+            };
+            let size = (window.inner_size()).to_logical::<f32>(window.scale_factor());
+            self.resize_drag = Some(ResizeDrag {
+                edge,
+                start_pointer: pointer,
+                start_size: (size.width, size.height),
+                start_outer: outer,
+            });
+            if trace {
+                eprintln!("cpui: window resize by hand from {edge:?}");
+            }
+        }
+    }
+
+    /// macOS: one pointer move of the resize in progress. The window keeps its top-left corner,
+    /// so the pointer's movement from the press is the size change.
+    #[cfg(target_os = "macos")]
+    fn drag_resize(&self, position: winit::dpi::PhysicalPosition<f64>) {
+        let Some(drag) = &self.resize_drag else {
+            return;
+        };
+        let Some(window) = self.window() else {
+            return;
+        };
+        let scale = window.scale_factor();
+        let pointer = (position.x / scale, position.y / scale);
+        let (dx, dy) = (
+            pointer.0 - f64::from(drag.start_pointer.0),
+            pointer.1 - f64::from(drag.start_pointer.1),
+        );
+        let (mut width, mut height) = (f64::from(drag.start_size.0), f64::from(drag.start_size.1));
+        if matches!(drag.edge, WindowEdge::East | WindowEdge::SouthEast) {
+            width += dx;
+        }
+        if matches!(drag.edge, WindowEdge::South | WindowEdge::SouthEast) {
+            height += dy;
+        }
+        let (min_width, min_height) = self.options.min_size.unwrap_or((1.0, 1.0));
+        width = width.max(f64::from(min_width));
+        height = height.max(f64::from(min_height));
+        let _ = window.request_inner_size(LogicalSize::new(width, height));
+        // AppKit grows a window from its bottom-left corner for `request_inner_size`: put the
+        // top-left back, or dragging the south edge would move the window upward.
+        window.set_outer_position(drag.start_outer);
     }
 
     /// Re-reads the appearance and the text size, and updates the title bar.
@@ -386,6 +557,17 @@ impl View {
     pub(super) fn frame<A: App>(&mut self, app: &mut A, shared: &Shared) -> Option<FrameOutput> {
         let trace = shared.trace;
         let startup = trace && !self.shown && self.key == Window::MAIN;
+        // Publish the window's maximized and minimized states for
+        // `Ui::is_maximized` and `Ui::is_minimized`, also on a frame that draws nothing.
+        if let Some(surface) = &self.surface {
+            let minimized = surface.window.is_minimized().unwrap_or(false);
+            self.ctx.set_maximized(surface.window.is_maximized());
+            self.ctx.set_minimized(minimized);
+            // The same state for readers off the interface thread.
+            if self.key == Window::MAIN {
+                crate::window_state::set_state(surface.window.has_focus(), minimized);
+            }
+        }
         if self.minimized {
             return None;
         }
@@ -409,6 +591,18 @@ impl View {
         if lifted {
             ctx.input.pointer = None;
         }
+        // The window-level resize grips own the cursor at the window edges.
+        // They follow this frame's interface, so a control that appears under a resting pointer
+        // keeps the band, and the cursor stays right as the interface moves under it.
+        self.grip = window_grip(
+            self.options.decorations,
+            self.options.resizable,
+            ctx,
+            &surface.window,
+        );
+        if let Some(edge) = self.grip {
+            output.cursor = grip_cursor(edge);
+        }
         if trace {
             eprintln!(
                 "cpui: frame drawn={} damaged={:.0} repaint={}",
@@ -416,6 +610,20 @@ impl View {
             );
         }
         let window = Arc::clone(&surface.window);
+        // Window control asked by the frame, for a self-drawn title bar.
+        // Not supported by winit on mobile.
+        if output.minimize && !MOBILE {
+            window.set_minimized(true);
+        }
+        if let Some(maximized) = output.maximize.filter(|_| !MOBILE) {
+            window.set_maximized(maximized);
+        }
+        if let Some(edge) = output.resize
+            && let Err(error) = window.drag_resize_window(resize_direction(edge))
+            && trace
+        {
+            eprintln!("cpui: window resize drag failed: {error}");
+        }
         if !self.shown {
             if startup {
                 shared.mark("first frame drawn");
@@ -427,9 +635,7 @@ impl View {
             }
         }
         if output.cursor != self.cursor {
-            if self.edge.is_none() {
-                window.set_cursor(winit_cursor(output.cursor));
-            }
+            window.set_cursor(winit_cursor(output.cursor));
             self.cursor = output.cursor;
             if trace {
                 eprintln!("cpui: cursor {:?}", output.cursor);
@@ -535,6 +741,12 @@ impl View {
         // Keep the layout while minimized.
         let size = self.window().map(|window| window.inner_size());
         self.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
+        // Keep `Ui::is_minimized` and the cross-thread window state current between frames:
+        // no frame is drawn while minimized, but background readers still need them.
+        self.ctx.set_minimized(
+            self.window().and_then(|window| window.is_minimized()).unwrap_or(self.minimized),
+        );
+        self.publish_window_state();
         if self.minimized {
             return;
         }
@@ -560,41 +772,6 @@ impl View {
         let changed = position != self.ctx.window_position;
         self.ctx.set_window_position(position);
         changed && self.ctx.position_read.get()
-    }
-
-    /// Whether a press on an edge resizes the window: one without decorations that the user may
-    /// resize, not while it fills the screen or a press that began elsewhere is held.
-    fn resizes_by_edges(&self) -> bool {
-        RESIZES_BY_EDGES
-            && !self.decorated(self.transparent)
-            && self.options.resizable
-            && !self.ctx.input.down
-            && (self.window()).is_some_and(|w| w.fullscreen().is_none() && !w.is_maximized())
-    }
-
-    /// Follows the pointer at `at` onto and off the edges that resize the window, which show
-    /// their own cursor. Returns whether it is on one: the interface then has no pointer.
-    fn track_edge(&mut self, at: Option<(f32, f32)>) -> bool {
-        let at = at.filter(|_| self.resizes_by_edges());
-        let Some(window) = self.window().filter(|_| at.is_some() || self.edge.is_some()).cloned()
-        else {
-            return false;
-        };
-        let edge = at.and_then(|at| {
-            let size = window.inner_size().to_logical::<f32>(window.scale_factor());
-            edge_at(at, (size.width, size.height))
-        });
-        if edge != self.edge {
-            self.edge = edge;
-            match edge {
-                Some(edge) => window.set_cursor(winit::window::CursorIcon::from(edge)),
-                None => window.set_cursor(winit_cursor(self.cursor)),
-            }
-        }
-        if edge.is_some() && self.ctx.input.pointer.take().is_some() && self.ctx.hover_changed() {
-            self.redraw();
-        }
-        edge.is_some()
     }
 
     /// Enables the IME for a focused target and places the candidate window.
@@ -742,20 +919,36 @@ impl View {
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
-                let p = position.to_logical::<f32>(scale);
-                if self.track_edge(Some((p.x, p.y))) {
+                // A resize in progress takes the pointer, as a system resize
+                // drag does on the other desktops.
+                #[cfg(target_os = "macos")]
+                if self.resize_drag.is_some() {
+                    self.drag_resize(position);
                     return;
                 }
+                let p = position.to_logical::<f32>(scale);
                 self.ctx.input.pointer = Some((p.x, p.y));
                 // A mouse moved after a touch hovers again.
                 let was_touch = std::mem::take(&mut self.ctx.input.touch);
-                // Pointer motion redraws only on hover change or drag.
-                if was_touch || self.ctx.hover_changed() || self.ctx.input.down {
+                // Follow the window-level resize grips, which cover the band
+                // the interface leaves empty at the window edges.
+                let grip = self.grip_at();
+                let grip_changed = self.grip != grip;
+                self.grip = grip;
+                // Pointer motion redraws only on hover change, drag, or a new grip.
+                if was_touch || grip_changed || self.ctx.hover_changed() || self.ctx.input.down {
                     self.redraw();
                 }
             }
             WindowEvent::CursorLeft { .. } => {
-                self.track_edge(None);
+                // The pointer is gone: drop the grip and its resize cursor with it, or a
+                // re-entry over a plain area could keep showing it.
+                if self.grip.take().is_some() {
+                    self.cursor = CursorIcon::Default;
+                    if let Some(window) = self.window() {
+                        window.set_cursor(winit_cursor(CursorIcon::Default));
+                    }
+                }
                 self.ctx.input.pointer = None;
                 if self.ctx.hover_changed() {
                     self.redraw();
@@ -766,13 +959,24 @@ impl View {
                 button: MouseButton::Left,
                 ..
             } => {
-                // The system resizes the window and keeps the release.
-                if let Some(edge) = self.edge {
-                    if state == ElementState::Pressed
-                        && let Some(window) = self.window()
-                    {
-                        let _ = window.drag_resize_window(edge);
+                // The release ends a resize by hand, as it ends a system
+                // resize drag elsewhere.
+                #[cfg(target_os = "macos")]
+                if self.resize_drag.is_some() {
+                    if state == ElementState::Released {
+                        self.resize_drag = None;
                     }
+                    return;
+                }
+                // A press on a window-level resize grip starts a system
+                // resize drag, as a native border does, without reaching the interface. The
+                // grip is worked out again here, so a widget that appeared under a resting
+                // pointer keeps its press.
+                self.grip = self.grip_at();
+                if state == ElementState::Pressed
+                    && let Some(edge) = self.grip
+                {
+                    self.start_resize(edge, trace);
                     return;
                 }
                 let input = &mut self.ctx.input;
@@ -877,6 +1081,15 @@ impl View {
                 #[cfg(target_os = "macos")]
                 let focused = self.window().map_or(focused, |window| window.has_focus());
                 self.attention.focus(focused);
+                // A resize by hand ends if the release may go elsewhere.
+                #[cfg(target_os = "macos")]
+                if !focused {
+                    self.resize_drag = None;
+                }
+                // Publish the focus state for `Ui::window_focused`.
+                self.ctx.focused = focused;
+                // And for readers off the interface thread.
+                self.publish_window_state();
                 // Activated while a file dialog is open (taskbar, Alt+Tab): raise the dialog.
                 #[cfg(windows)]
                 if focused && let Some(window) = self.window() {
@@ -899,6 +1112,8 @@ impl View {
                 }
             }
             WindowEvent::Occluded(occluded) => {
+                // Minimization shows up as occlusion on some platforms.
+                self.publish_window_state();
                 if let Some(surface) = &mut self.surface {
                     surface.renderer.set_occluded(occluded);
                 }
@@ -1093,6 +1308,8 @@ fn named_key(key: NamedKey) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::offscreen::Offscreen;
+    use crate::ui::Ui;
 
     #[test]
     fn an_old_dialog_cannot_consume_a_new_request_with_the_same_id() {
@@ -1121,25 +1338,68 @@ mod tests {
     }
 
     #[test]
-    fn the_edges_of_a_window_resize_by_the_nearest_edge_or_corner() {
-        use ResizeDirection as To;
-        let at = |x, y| edge_at((x, y), (400.0, 300.0));
-        assert_eq!(at(200.0, 150.0), None);
-        assert_eq!(at(200.0, EDGE), None, "just inside the top edge");
-        assert_eq!(at(200.0, 2.0), Some(To::North));
-        assert_eq!(at(398.0, 150.0), Some(To::East));
-        // A corner reaches along both edges.
-        assert_eq!(at(2.0, 10.0), Some(To::NorthWest));
-        assert_eq!(at(390.0, 298.0), Some(To::SouthEast));
-        assert_eq!(at(-1.0, 150.0), None, "outside the window");
-    }
-
-    #[test]
     fn frame_interval_falls_back_for_unknown_rates() {
         let sixty = Duration::from_micros(16_666);
         for rate in [None, Some(0), Some(1), Some(1_000)] {
             assert_eq!(frame_interval(rate), sixty);
         }
         assert_eq!(frame_interval(Some(120_000)), Duration::from_micros(8_333));
+    }
+
+    /// The resize band gives way to the interface, so a control in it keeps
+    /// the pointer, and only the blank band is a grip.
+    #[test]
+    fn a_widget_in_the_resize_band_keeps_the_pointer() {
+        struct Page;
+
+        impl App for Page {
+            fn ui(&mut self, ui: &mut Ui<'_>) {
+                // A 10×10 control at the window's top-left corner, inside the resize band.
+                ui.canvas(10, 10).paint(|_| {});
+            }
+        }
+
+        let mut target = Offscreen::new(200.0, 100.0, 1.0).unwrap();
+        let mut ctx = Context::new(Theme::light());
+        ctx.input.pointer = Some((2.0, 2.0));
+        ctx.frame(&mut target, &mut Page);
+        // The band is there, but the control wins over it.
+        assert_eq!(
+            edge_at(200.0, 100.0, (2.0, 2.0), f64::from(RESIZE_GRIP)),
+            Some(WindowEdge::NorthWest)
+        );
+        assert!(ctx.pointer_on_ui());
+        // The empty band further down is still a grip.
+        ctx.input.pointer = Some((2.0, 50.0));
+        assert!(!ctx.pointer_on_ui());
+        assert_eq!(
+            edge_at(200.0, 100.0, (2.0, 50.0), f64::from(RESIZE_GRIP)),
+            Some(WindowEdge::West)
+        );
+    }
+
+    /// The window-level grips cover the band along each edge and corner.
+    #[test]
+    fn window_grips_cover_the_edges_and_corners() {
+        let (w, h, grip) = (800.0, 600.0, 4.0);
+        // The middle of the window, and just inside the band, are not grips.
+        assert_eq!(edge_at(w, h, (400.0, 300.0), grip), None);
+        assert_eq!(edge_at(w, h, (400.0, grip + 0.5), grip), None);
+        // Each side, including its last pixel.
+        assert_eq!(edge_at(w, h, (0.0, 300.0), grip), Some(WindowEdge::West));
+        assert_eq!(edge_at(w, h, (w, 300.0), grip), Some(WindowEdge::East));
+        assert_eq!(edge_at(w, h, (400.0, 0.0), grip), Some(WindowEdge::North));
+        assert_eq!(edge_at(w, h, (400.0, h), grip), Some(WindowEdge::South));
+        // Corners win over the sides.
+        assert_eq!(edge_at(w, h, (0.0, 0.0), grip), Some(WindowEdge::NorthWest));
+        assert_eq!(edge_at(w, h, (w, 0.0), grip), Some(WindowEdge::NorthEast));
+        assert_eq!(edge_at(w, h, (0.0, h), grip), Some(WindowEdge::SouthWest));
+        assert_eq!(edge_at(w, h, (w, h), grip), Some(WindowEdge::SouthEast));
+        // The pointer outside the window, and a degenerate window, have no grips.
+        assert_eq!(edge_at(w, h, (-1.0, 300.0), grip), None);
+        assert_eq!(edge_at(w, h, (400.0, h + 1.0), grip), None);
+        assert_eq!(edge_at(0.0, 0.0, (0.0, 0.0), grip), None);
+        // A band wider than a third would overlap itself, so it is capped at a third.
+        assert_eq!(edge_at(60.0, 60.0, (30.0, 30.0), 40.0), None);
     }
 }
