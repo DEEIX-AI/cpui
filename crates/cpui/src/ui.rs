@@ -48,7 +48,7 @@ pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
 pub use button::{Button, ButtonVariant};
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
-pub use canvas::{Canvas, Ime};
+pub use canvas::{Canvas, CustomArea, Ime};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
@@ -88,7 +88,7 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Renderer};
+use cpui_render::{Color, Font, FontSystem, Rect, Renderer};
 
 use accesskit::Role;
 
@@ -662,6 +662,49 @@ impl<'a> Ui<'a> {
         self.renderer.logical_size()
     }
 
+    /// Returns the display's scale: physical pixels per logical pixel, as [`Frame::scale`] gives
+    /// while drawing. During layout it tells the size in pixels to prepare an image at, such as
+    /// a diagram rendered in the background. It changes when the window moves to another
+    /// display, which brings a new frame.
+    ///
+    /// [`Frame::scale`]: crate::Frame::scale
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let (w, h) = (240.0, 160.0);
+    /// let scale = ui.scale_factor();
+    /// let pixels = ((w * scale).round() as u32, (h * scale).round() as u32);
+    /// # let _ = pixels;
+    /// # });
+    /// ```
+    pub fn scale_factor(&self) -> f32 {
+        self.renderer.scale()
+    }
+
+    /// Returns the fonts the window draws with, to measure text, place carets and read font
+    /// metrics during layout: the results equal those of the [`Frame`](crate::Frame) that draws,
+    /// so text laid out here can be drawn by [`Ui::custom`] or a canvas. The fonts are shared
+    /// with CPUI, and [`FontSystem::revision`] changes when they do, so measurements can be kept
+    /// until then.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, TextDirection};
+    /// # cpui::doctest::show(move |ui| {
+    /// let font = Font::ui(14.0);
+    /// let fonts = ui.font_system();
+    /// let width = fonts.measure(font, "Hello");
+    /// let index = fonts.index_at(font, "Hello", TextDirection::Ltr, width / 2.0);
+    /// assert!(width > 0.0 && index <= "Hello".len());
+    /// # });
+    /// ```
+    pub fn font_system(&self) -> &FontSystem {
+        self.renderer.font_system()
+    }
+
     /// Returns the time since the interface started, as of this frame. A clock for animations
     /// that also works in the browser, where `std::time::Instant` does not.
     ///
@@ -1106,8 +1149,9 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
-    /// The text the canvas of `response` receives: typed, pasted and composed with an input
-    /// method. `None` unless it [takes text](Canvas::ime) and has focus.
+    /// The text the canvas or custom area of `response` receives: typed, pasted and composed
+    /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
+    /// [`custom_area`](Self::custom_area), and has focus.
     ///
     /// # Examples
     ///
@@ -1126,6 +1170,31 @@ impl<'a> Ui<'a> {
         (response.focused && target.id == response.id).then_some(Ime {
             input: &self.ctx.input,
         })
+    }
+
+    /// Tells the input method where the caret of the canvas or custom area of `response` is, in
+    /// its own coordinates: the candidate window opens next to `rect` without covering it.
+    /// Without it, candidates open at the whole widget. Does nothing unless the widget
+    /// [takes text](Self::ime_on) this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Rect, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.custom_area(0, Sizing::FILL, 24).ime().response();
+    /// if ui.ime_on(&editor).is_some() {
+    ///     ui.set_ime_caret(&editor, Rect::new(40.0, 2.0, 1.0, 20.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn set_ime_caret(&mut self, response: &Response, rect: Rect) {
+        if let Some(target) = &mut self.ctx.ime
+            && response.focused
+            && target.id == response.id
+        {
+            target.caret = rect;
+        }
     }
 
     /// This frame's input: the pointer, the keys pressed, whether Shift is held.
@@ -1207,13 +1276,14 @@ impl<'a> Ui<'a> {
     fn respond(&self, id: Id) -> Response {
         let ctx = &*self.ctx;
         let live = !self.disabled;
+        let clicked = live && ctx.clicked == Some(id);
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
             hovered: live && ctx.hot == Some(id),
             pressed: live && ctx.active == Some(id),
-            clicked: live && ctx.clicked == Some(id),
-            double_clicked: live && ctx.clicked == Some(id) && ctx.clicks == 2,
+            clicked,
+            clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
             focused: live && ctx.focus == Some(id),
             ring: 0.0,

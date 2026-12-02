@@ -107,6 +107,7 @@ The following results are available on the widget and on its `Response`:
 |---|---|
 | `clicked()` | A click completed this frame, or Space or Enter activated the focused widget |
 | `double_clicked()` | The click that completed this frame is a double click |
+| `clicks()` | How many clicks in a row the click that completed this frame makes, such as 3 for a triple click; 0 without a click |
 | `secondary_clicked()` | The secondary (right) button was pressed this frame; on touch screens, a long press |
 | `hovered()`, `pressed()` | The pointer is over the widget; the primary button is held on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
@@ -201,7 +202,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
-| Custom drawing | `canvas`, `custom` |
+| Custom drawing | `canvas`, `custom`, `custom_area` |
 | Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |
 
 `disabled(true)` disables a widget. On a container, it disables all of its contents.
@@ -443,6 +444,12 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 
 Use `ui.custom` for the full drawing API (bitmaps, polygons, clipping) or for large content. Its
 content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` for an example.
+`ui.custom_area` declares the same area with chained methods, and can take focus, keys and text.
+
+Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
+Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
+`ui.scale_factor()` gives the physical pixels per logical pixel, to prepare images at the size they
+are drawn.
 
 ## 10. Windows
 
@@ -451,6 +458,11 @@ content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` fo
 - `Options::min_size` and `Options::max_size` limit how far the user can resize the window.
   `Options::always_on_top(true)` keeps it above other windows, and `ui.set_always_on_top(…)`
   changes that later, for example from a pin button. Wayland, the web and mobile ignore it.
+- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
+  then shows only the window buttons. Keep a bar of your own clear of them with
+  `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
+  window, and a double click there does what it does on the title bar. Other platforms keep the
+  system title bar.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.

@@ -56,7 +56,7 @@ pub trait App: 'static {
     /// Declares the interface of this frame.
     fn ui(&mut self, ui: &mut Ui<'_>);
 
-    /// Paints a [`Ui::custom`] area.
+    /// Paints an area declared with [`Ui::custom`] or [`Ui::custom_area`].
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
         let _ = (tag, frame, rect);
     }
@@ -188,6 +188,8 @@ pub struct Options {
     pub fullscreen: bool,
     /// Keep above other windows. See [`Options::always_on_top`].
     pub always_on_top: bool,
+    /// Extend the content into the title bar. See [`Options::integrated_title_bar`].
+    pub integrated_title_bar: bool,
     /// Title bar and taskbar icon (Windows, Linux). macOS uses the app bundle's.
     pub icon: Option<Bitmap>,
     /// Appearance.
@@ -216,6 +218,7 @@ impl Default for Options {
             resizable: true,
             fullscreen: false,
             always_on_top: false,
+            integrated_title_bar: false,
             icon: None,
             appearance: Appearance::System,
             themes: (Theme::light(), Theme::dark()),
@@ -380,6 +383,26 @@ impl Options {
     #[must_use]
     pub fn always_on_top(mut self, always_on_top: bool) -> Options {
         self.always_on_top = always_on_top;
+        self
+    }
+
+    /// Extends the content into the title bar (macOS): the title bar turns transparent and shows
+    /// only the window buttons, over the top of the content. Keep controls clear of the buttons
+    /// with [`Ui::title_bar_insets`](crate::Ui::title_bar_insets), and let a bar of your own move
+    /// the window with [`Container::drag_window`](crate::Container::drag_window). Other platforms
+    /// keep the system title bar, with zero insets.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Notes").size(960, 640).integrated_title_bar(true);
+    /// assert!(options.integrated_title_bar);
+    /// ```
+    #[must_use]
+    pub fn integrated_title_bar(mut self, integrated: bool) -> Options {
+        self.integrated_title_bar = integrated;
         self
     }
 

@@ -14,6 +14,8 @@ mod inserted;
 mod quit;
 #[cfg(target_os = "ios")]
 mod text_field;
+#[cfg(target_os = "macos")]
+mod title_bar;
 
 pub(crate) use clipboard::{set_text as set_clipboard_text, text as clipboard_text};
 pub(crate) use display_link::DisplayLink;
@@ -25,15 +27,42 @@ pub(crate) use inserted::{capture_inserted_text, with_inserted_text};
 pub(crate) use quit::ask_before_quit;
 #[cfg(target_os = "ios")]
 pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_events};
+#[cfg(target_os = "macos")]
+pub(crate) use title_bar::{
+    DoubleClick, double_click as title_bar_double_click, keep_window_drags, title_bar_insets,
+};
 
 use std::ffi::{CStr, c_char};
 
+use objc2::encode::{Encode, Encoding};
 use objc2::msg_send;
 use objc2::runtime::AnyObject;
 #[cfg(target_os = "macos")]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(target_os = "macos")]
 use winit::window::Window;
+
+/// In logical pixels; `CGFloat` is 64-bit. `NSRect` is the same type on 64-bit macOS.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CGRect {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+}
+
+// SAFETY: matches CoreGraphics' 64-bit `CGRect`: `CGPoint` and `CGSize` of two `double`s each,
+// `#[repr(C)]`, same order.
+unsafe impl Encode for CGRect {
+    const ENCODING: Encoding = Encoding::Struct(
+        "CGRect",
+        &[
+            Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]),
+            Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]),
+        ],
+    );
+}
 
 #[cfg(target_os = "macos")]
 fn ns_view(window: &Window) -> Option<&AnyObject> {
