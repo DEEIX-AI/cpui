@@ -271,6 +271,21 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 
 需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。
 
+聊天记录或日志的最新内容在末尾。在滚动区或列表上加 `.stick_to_end()`，它在末尾时就保持在末尾：末尾新增的内容始终可见；用户往回翻阅时停止跟随，翻回末尾后继续跟随。`ui.is_scrolled_to_end(&area)` 返回末尾是否可见，`ui.scroll_to_end(&area)` 滚动到末尾，例如做一个跳到最新内容的按钮。
+
+```rust
+use cpui::Ui;
+
+fn messages(ui: &mut Ui<'_>, lines: &[String]) {
+    let log = ui.list(lines.len()).h(320).stick_to_end().show(|ui, row| {
+        ui.text(&lines[row]);
+    });
+    if !ui.is_scrolled_to_end(&log) && ui.button("最新").clicked() {
+        ui.scroll_to_end(&log);
+    }
+}
+```
+
 ## 7. 浮层
 
 `ui.overlay(位置)` 声明一个浮于其他内容之上的容器。它不占用父容器的空间，不受父容器裁剪，超出窗口时会被移回窗口内。位置由 `Place` 指定：

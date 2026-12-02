@@ -155,7 +155,7 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-内容较大，或需要位图、多边形、裁剪时，改用 `ui.custom`。其内容在 `App::paint` 中通过 `Frame` 直接绘制。
+内容较大，或需要位图、多边形、裁剪时，改用 `ui.custom`。其内容在 `App::paint` 中通过 `Frame` 直接绘制。`ui.custom_area` 用链式方法声明同样的区域，并且像画布一样接收焦点、按键和文字。
 
 ## 4. 状态放在哪里
 
@@ -275,6 +275,27 @@ fn note(ui: &mut Ui<'_>, text: &mut String) -> Response {
     });
     if let Some(ime) = ui.ime_on(&editor) {
         text.push_str(ime.text());
+    }
+    if ui.key_pressed_on(&editor, Key::Backspace) {
+        text.pop();
+    }
+    editor
+}
+```
+
+需要完整绘制接口的编辑器，用 `ui.custom_area(标签, 宽, 高).ime()` 以同样的方式接收文字。它在 `App::paint` 中绘制，因此由 `ui` 保存组字内容供绘制使用，并用 `ui.set_ime_caret(&response, 矩形)` 告诉输入法光标的位置：
+
+```rust
+use cpui::{Key, Rect, Response, Sizing, Ui};
+
+/// 在 `App::paint` 中绘制的编辑器，光标位置 `caret` 用 `ui.font_system()` 测得。
+fn editor(ui: &mut Ui<'_>, text: &mut String, preedit: &mut String, caret: Rect) -> Response {
+    let editor = ui.custom_area(0, Sizing::FILL, 120).ime().response();
+    preedit.clear();
+    if let Some(ime) = ui.ime_on(&editor) {
+        text.push_str(ime.text());
+        preedit.push_str(ime.preedit());
+        ui.set_ime_caret(&editor, caret);
     }
     if ui.key_pressed_on(&editor, Key::Backspace) {
         text.pop();

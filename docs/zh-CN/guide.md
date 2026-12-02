@@ -91,6 +91,7 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 |---|---|
 | `clicked()` | 本帧完成了一次点击，或在组件有焦点时按下了空格或回车 |
 | `double_clicked()` | 本帧完成的点击是双击 |
+| `clicks()` | 本帧完成的点击是连续的第几次点击，例如三击为 3；没有点击时为 0 |
 | `secondary_clicked()` | 本帧在组件上按下了次键（右键）；触屏上是长按 |
 | `hovered()`、`pressed()` | 指针位于组件上方；主键在组件上保持按下（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
@@ -102,6 +103,38 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 - 组件在放入界面之前一直借用 `ui`，因此应在一条语句中完成声明。如需在之后使用，将 `.response()` 存入变量。
 - 只声明组件的闭包必须写成语句块：`|ui| { ui.text("…"); }`。闭包不能返回借用自身参数的组件。`match` 各分支声明不同类型的组件时同理。
 - 所有接受文字的位置都可以使用 `format_args!`。文字在创建组件时复制。
+
+### 多种样式的文字
+
+`ui.rich_text` 排版由若干片段组成的一段文字，每个片段有自己的样式：`text`、`bold`、`italic`、`code`、链接 `link` 或标签 `tag`，样式可以叠加，例如 `t.bold("现在").italic()`。各片段像普通文字一样一起折行，加上 `selectable()` 后可以跨片段选中，复制得到纯文本。Markdown 等标记由应用自己解析成片段。
+
+链接和标签带有应用指定的键。它们可以用 Tab 到达，用回车或空格激活，读屏软件把它们列为链接。`clicked_key()` 返回被点击的那一个的键：
+
+```rust
+use cpui::Ui;
+
+#[derive(Clone, Copy)]
+enum Target {
+    User(u32),
+    Plan,
+}
+
+fn message(ui: &mut Ui<'_>) -> Option<Target> {
+    ui.rich_text(|t| {
+        t.text("指派给 ");
+        t.tag("@alice", Target::User(7));
+        t.text("，见");
+        t.link("计划", Target::Plan);
+        t.text("，并运行 ");
+        t.code("cargo test");
+        t.text("。");
+    })
+    .selectable()
+    .clicked_key()
+}
+```
+
+没有链接和标签的段落也要写明键的类型，例如 `ui.rich_text::<()>(…)`。同一段里的片段字号相同，用 `text_size` 或 `text_sm` 设置。
 
 ## 5. 值和组件
 
@@ -128,7 +161,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 
 | 组件 | 方法 |
 |---|---|
-| 文字 | `text`、`heading`、`title` |
+| 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
 | 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
 | 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus` |
@@ -143,7 +176,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
-| 自定义绘制 | `canvas`、`custom` |
+| 自定义绘制 | `canvas`、`custom`、`custom_area` |
 | 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list` |
 
 `disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。
@@ -362,13 +395,16 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 }
 ```
 
-如需完整的绘制接口（位图、多边形、裁剪），或内容规模较大，使用 `ui.custom`。其内容由 `App::paint` 通过 `Frame` 直接绘制。示例见 `Ui::custom`。
+如需完整的绘制接口（位图、多边形、裁剪），或内容规模较大，使用 `ui.custom`。其内容由 `App::paint` 通过 `Frame` 直接绘制。示例见 `Ui::custom`。`ui.custom_area` 用链式方法声明同样的区域，并且可以接收焦点、按键和文字。
+
+自行排版的文字（例如编辑器中的文字）在 `ui` 中用 `ui.font_system()` 测量，得到的宽度、光标位置和字体度量与绘制它的 `Frame` 一致。`ui.scale_factor()` 给出每个逻辑像素对应的物理像素数，可用来按绘制时的尺寸准备图片。
 
 ## 10. 窗口
 
 - `ui.set_title(…)` 设置标题，`ui.set_fullscreen(true)` 进入全屏，`ui.quit()` 关闭所有窗口并退出。
 - `Options::min_size` 和 `Options::max_size` 限制用户能把窗口缩放到多小和多大。`Options::always_on_top(true)` 让窗口保持在其他窗口之上，之后可以用 `ui.set_always_on_top(…)` 切换，例如做一个固定按钮。Wayland、网页和移动端不支持置顶。
 - `ui.focus_window()` 把窗口带到最前面，例如用户点了关于它的通知时。`ui.request_attention(Attention::Critical)` 在不抢焦点的情况下提醒用户：macOS 上 Dock 图标跳动，Windows 上任务栏按钮闪烁，直到窗口获得焦点或调用 `ui.cancel_attention()`。`ui.set_badge(3)` 在应用图标上显示一个数字：macOS 在 Dock 图标上，Windows 在任务栏按钮上；`ui.clear_badge()` 去掉它。网页和移动端都不支持这三项，Linux 不支持角标。
+- `Options::integrated_title_bar(true)` 在 macOS 上让内容延伸到标题栏，标题栏只保留窗口按钮。用 `ui.title_bar_insets()` 让自己的顶栏避开这些按钮，并给顶栏加上 `.drag_window()`：拖动其中的空白处会移动窗口，双击空白处的效果与双击标题栏相同。其他平台保留系统标题栏。
 - `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。
 - `ui.dropped_files()` 返回本帧拖放到窗口上的文件。`ui.files_hovering()` 返回是否有文件正被拖过窗口上方，可用于显示拖放提示。
 - 文件对话框不阻塞界面。`ui.show_file_dialog(键, 对话框)` 在本帧结束后打开对话框。用户选择后，`ui.file_dialog_result(键)` 在之后的某一帧返回路径。用户取消时不返回结果。

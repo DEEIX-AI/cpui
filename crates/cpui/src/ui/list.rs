@@ -108,6 +108,7 @@ impl<'a> Ui<'a> {
             count,
             row_height,
             style: Style::column().w_fill(),
+            stick_to_end: false,
         }
     }
 
@@ -229,6 +230,7 @@ pub struct List<'u, 'a> {
     count: usize,
     row_height: f32,
     style: Style,
+    stick_to_end: bool,
 }
 
 impl<'a> List<'_, 'a> {
@@ -366,6 +368,25 @@ impl<'a> List<'_, 'a> {
         self
     }
 
+    /// Keeps the list at its last row while it is there. Rows added at the end stay in view, as
+    /// in a chat or a log, until the user scrolls away, and follow again once they scroll back.
+    /// The list starts at its end.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let messages = vec!["Started", "Waiting for approval"];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(messages.len()).h(240).stick_to_end().show(|ui, row| {
+    ///     ui.text(messages[row]);
+    /// });
+    /// # });
+    /// ```
+    pub fn stick_to_end(mut self) -> Self {
+        self.stick_to_end = true;
+        self
+    }
+
     /// Places the list and returns its interaction result. `row` is called only for the visible
     /// rows, each keyed by its index. At any scroll position only one screen of rows is built,
     /// laid out and drawn.
@@ -390,6 +411,9 @@ impl<'a> List<'_, 'a> {
         let ui = self.ui;
         let live = !ui.disabled;
         let (id, widgets) = ui.virtual_list(self.count, self.row_height, self.style, live, row);
+        if self.stick_to_end {
+            ui.ctx.sticky.push(id);
+        }
         let mut response = ui.respond(id);
         response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
         response.pressed = live && ui.within(id, widgets, ui.ctx.active);

@@ -1394,7 +1394,7 @@ impl Look {
 }
 
 /// Width of the focus ring, in logical pixels.
-const FOCUS_RING: f32 = 3.0;
+pub(crate) const FOCUS_RING: f32 = 3.0;
 
 /// Horizontal padding of a row, in logical pixels.
 pub(crate) const ITEM_PADDING: f32 = 8.0;

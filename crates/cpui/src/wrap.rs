@@ -4,8 +4,10 @@
 //! spaces (see [`words`]) and at `\n`, only between grapheme clusters.
 //! Closing punctuation never starts a line and opening punctuation never ends one. An unbreakable
 //! run wider than the line is split by grapheme. Trailing spaces take no width. Punctuation
-//! squeezed across a seam is measured squeezed (see [`joint`]).
+//! squeezed across a seam is measured squeezed (see [`joint`]). Text in styled runs measures
+//! each range by its runs and may keep a run on one line (see [`Measure`]).
 
+use std::iter::Peekable;
 use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -68,15 +70,34 @@ pub(crate) fn align_offset(
     }
 }
 
+/// Measures byte ranges of the text being wrapped, and says where a line must not break.
+///
+/// A plain `FnMut(&str) -> f32` measures the text of each range on its own.
+pub(crate) trait Measure {
+    /// Returns the width of `text[range]` on one line.
+    fn width(&mut self, text: &str, range: Range<usize>) -> f32;
+
+    /// Returns whether a line must not break before byte `at` of the text.
+    fn glued(&self, _at: usize) -> bool {
+        false
+    }
+}
+
+impl<F: FnMut(&str) -> f32> Measure for F {
+    fn width(&mut self, text: &str, range: Range<usize>) -> f32 {
+        self(&text[range])
+    }
+}
+
 /// Returns the bytes kept when truncating to `width`, without trailing spaces.
-pub(crate) fn truncate(text: &str, width: f32, mut width_of: impl FnMut(&str) -> f32) -> usize {
+pub(crate) fn truncate(text: &str, width: f32, mut width_of: impl Measure) -> usize {
     let mut used = 0.0;
     let mut end = 0;
     let mut prev = None;
     for (at, g) in text.grapheme_indices(true) {
         let here = at..at + g.len();
         let seam = prev.map_or(0.0, |prev| joint(text, prev, here.clone(), &mut width_of));
-        used += width_of(g) + seam;
+        used += width_of.width(text, here.clone()) + seam;
         if used > width {
             break;
         }
@@ -90,12 +111,7 @@ pub(crate) fn truncate(text: &str, width: f32, mut width_of: impl FnMut(&str) ->
 ///
 /// Full-width punctuation is squeezed across the seam (see `cpui-render`). Measured only when both
 /// sides are non-ASCII punctuation barred from a line start or end; otherwise 0.
-fn joint(
-    text: &str,
-    a: Range<usize>,
-    b: Range<usize>,
-    width_of: &mut impl FnMut(&str) -> f32,
-) -> f32 {
+fn joint(text: &str, a: Range<usize>, b: Range<usize>, width_of: &mut impl Measure) -> f32 {
     let punct = |c: char| !c.is_ascii() && (no_break_before(c) || no_break_after(c));
     let (Some(p), Some(n)) = (
         text[a.clone()].chars().next_back(),
@@ -107,22 +123,26 @@ fn joint(
         return 0.0;
     }
     let (from, to) = (a.end - p.len_utf8(), b.start + n.len_utf8());
-    width_of(&text[from..to]) - width_of(&text[from..a.end]) - width_of(&text[b.start..to])
+    let whole = width_of.width(text, from..to);
+    whole - width_of.width(text, from..a.end) - width_of.width(text, b.start..to)
 }
 
 /// Returns the single-line width (widest paragraph) and minimum width (widest unbreakable part).
 /// Leading indent counts with the first word.
-pub(crate) fn measure(text: &str, mut width_of: impl FnMut(&str) -> f32) -> (f32, f32) {
+pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
     let (mut widest_line, mut widest_unit) = (0.0f32, 0.0f32);
+    let mut base = 0;
     for paragraph in text.split('\n') {
         let (mut line, mut indent) = (0.0, Some(0.0));
         let mut prev: Option<Range<usize>> = None;
-        for unit in units(paragraph) {
+        let mut units = units(paragraph, base).peekable();
+        while let Some(unit) = units.next() {
+            let unit = glue(unit, &mut units, &width_of);
             if let Some(prev) = prev.replace(unit.clone()) {
-                line += joint(paragraph, prev, unit.clone(), &mut width_of);
+                line += joint(text, prev, unit.clone(), &mut width_of);
             }
-            let full = width_of(&paragraph[unit.clone()]);
-            let visible = width_of(paragraph[unit].trim_end_matches(' '));
+            let full = width_of.width(text, unit.clone());
+            let visible = width_of.width(text, trim_end(text, unit));
             match indent {
                 // Still in the leading spaces.
                 Some(lead) if visible == 0.0 => indent = Some(lead + full),
@@ -135,8 +155,26 @@ pub(crate) fn measure(text: &str, mut width_of: impl FnMut(&str) -> f32) -> (f32
             line += full;
         }
         widest_line = widest_line.max(line);
+        base += paragraph.len() + 1;
     }
     (widest_line, widest_unit)
+}
+
+/// `range` without its trailing spaces.
+fn trim_end(text: &str, range: Range<usize>) -> Range<usize> {
+    range.start..range.start + text[range].trim_end_matches(' ').len()
+}
+
+/// Extends `unit` over the units after it that `measure` keeps on its line.
+fn glue(
+    mut unit: Range<usize>,
+    rest: &mut Peekable<impl Iterator<Item = Range<usize>>>,
+    measure: &impl Measure,
+) -> Range<usize> {
+    while let Some(next) = rest.next_if(|next| measure.glued(next.start)) {
+        unit.end = next.end;
+    }
+    unit
 }
 
 /// Passes each line's byte range, without trailing spaces or `\n`, to `line`.
@@ -145,13 +183,12 @@ pub(crate) fn measure(text: &str, mut width_of: impl FnMut(&str) -> f32) -> (f32
 pub(crate) fn break_lines(
     text: &str,
     width: f32,
-    mut width_of: impl FnMut(&str) -> f32,
+    mut width_of: impl Measure,
     mut line: impl FnMut(Range<usize>),
 ) -> usize {
     let mut lines = 0;
     let mut emit = |r: Range<usize>| {
-        let end = r.start + text[r.clone()].trim_end_matches(' ').len();
-        line(r.start..end);
+        line(trim_end(text, r));
         lines += 1;
     };
     let mut base = 0;
@@ -159,9 +196,10 @@ pub(crate) fn break_lines(
         // `ink`: the line has visible text. `prev`: its last unit.
         let (mut start, mut used, mut ink) = (base, 0.0f32, false);
         let mut prev: Option<Range<usize>> = None;
-        for unit in units(paragraph) {
-            let unit = base + unit.start..base + unit.end;
-            let visible = width_of(text[unit.clone()].trim_end_matches(' '));
+        let mut units = units(paragraph, base).peekable();
+        while let Some(unit) = units.next() {
+            let unit = glue(unit, &mut units, &width_of);
+            let visible = width_of.width(text, trim_end(text, unit.clone()));
             let mut seam = (prev.replace(unit.clone()))
                 .map_or(0.0, |prev| joint(text, prev, unit.clone(), &mut width_of));
             if ink && used + seam + visible > width {
@@ -172,7 +210,7 @@ pub(crate) fn break_lines(
                 // Too wide alone: split by grapheme, keeping the indent with the first character.
                 for (at, g) in text[unit.clone()].grapheme_indices(true) {
                     let at = unit.start + at;
-                    let w = width_of(g);
+                    let w = width_of.width(text, at..at + g.len());
                     let visible = !g.trim().is_empty();
                     if ink && visible && used + w > width {
                         emit(start..at);
@@ -183,7 +221,7 @@ pub(crate) fn break_lines(
                 }
                 continue;
             }
-            used += width_of(&text[unit]) + seam;
+            used += width_of.width(text, unit) + seam;
             ink |= visible > 0.0;
         }
         emit(start..base + paragraph.len());
@@ -271,8 +309,9 @@ fn common_suffix(a: &[u8], b: &[u8]) -> usize {
     same + (a.iter().rev().zip(b.iter().rev())).take_while(|(x, y)| x == y).count()
 }
 
-/// Byte ranges of unbreakable units, each with its trailing spaces.
-fn units(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
+/// Byte ranges of the unbreakable units of the paragraph `text`, each with its trailing spaces,
+/// offset by `base`.
+fn units(text: &str, base: usize) -> impl Iterator<Item = Range<usize>> + '_ {
     let mut graphemes = text.grapheme_indices(true).peekable();
     let words = words::Words::of(text);
     let mut start = 0;
@@ -281,14 +320,14 @@ fn units(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
         let mut prev = first;
         while let Some(&(at, next)) = graphemes.peek() {
             if breaks_between(prev, next) || words.breaks_at(at) {
-                let unit = start..at;
+                let unit = base + start..base + at;
                 start = at;
                 return Some(unit);
             }
             prev = next;
             graphemes.next();
         }
-        let unit = start..text.len();
+        let unit = base + start..base + text.len();
         start = text.len();
         Some(unit)
     })

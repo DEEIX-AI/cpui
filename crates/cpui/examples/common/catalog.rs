@@ -466,6 +466,27 @@ impl Catalog {
                 ui.text("中文与 English 混排，标点「挤压」、（括号）与折行；一行放不下时自动换到下一行。");
             });
         });
+        row(
+            ui,
+            "ui.rich_text",
+            "Styled runs, links and tags in one paragraph",
+            |ui| {
+                ui.rich_text(|t| {
+                    t.text("Runs in ");
+                    t.bold("bold");
+                    t.text(", ");
+                    t.italic("italic");
+                    t.text(" and ");
+                    t.code("code");
+                    t.text(", with a ");
+                    t.link("link", 0);
+                    t.text(" and a ");
+                    t.tag("#tag", 1);
+                    t.text(", wrap and select as one paragraph.");
+                })
+                .selectable();
+            },
+        );
         row(ui, "ui.heading", "Section heading", |ui| {
             ui.heading("Heading");
         });
