@@ -33,7 +33,7 @@ Depending on what you change, also run the following:
 | Light and dark appearance on Linux | `scripts/portal-test.sh`, which needs `dbus`, `python3-dbus` and `python3-gi` |
 | Windows, input or clipboard on Linux | `scripts/x11-test.sh`, which needs Xvfb, openbox, xdotool, xclip and ImageMagick |
 | iOS or Android | `scripts/ios-sim.sh` or `scripts/android.sh`; the comment at the top of each script lists its requirements |
-| Drawing or layout | `cargo test -p cpui --test snapshots -- --ignored`, then inspect the images in `target/tmp/cpui-snapshots/` |
+| Drawing or layout | `cargo run -p cpui-snapshots`, then inspect the images in `target/snapshots/` |
 | Code that runs every frame | `cargo build --release -p cpui --example hello` and `cargo run --release -p cpui-bench` |
 
 The benchmark compares its results with the [performance budgets](../docs/performance.md). Its window measurements open a real window: keep the window in front, do not touch the pointer or keyboard during the run, and rerun any result marked as disturbed or covered.
@@ -51,7 +51,7 @@ The benchmark compares its results with the [performance budgets](../docs/perfor
 ### Code
 
 - **Layout.** Published crates live in `crates/` and development tools in `tools/`. Each file covers one topic: one file per widget in `crates/cpui/src/ui/`, and platform code grouped by platform in `platform/`.
-- **Tests.** Unit tests sit next to their module in `module/tests.rs`. Behavior tests live in `crates/cpui/tests/` and use the `Driver` in `tests/common` to run an application, click, type and find widgets through the accessibility tree. Helpers specific to one test file go in an `impl Driver<App>` block. Tests that need a clock, animation or a particular frame sequence use their own driver.
+- **Tests.** Unit tests sit next to their module in `module/tests.rs`. Behavior tests are modules of `crates/cpui/tests/integration/`, which builds as one test program, and use the `Driver` in its `common` module to run an application, click, type and find widgets through the accessibility tree. Helpers specific to one test file go in an `impl Driver<App>` block. Tests that need a clock, animation or a particular frame sequence use their own driver. A test that changes state shared by the whole process, such as installed translations or the allocator, is a file of its own in `crates/cpui/tests/`.
 - **Dependencies.** Versions are declared once, in `[workspace.dependencies]` in the root `Cargo.toml`. A new dependency needs a reason, because executable size is a budget.
 - **Unsafe code** is denied. A platform module that needs it allows it at the top of the module and documents every `unsafe` block with a `// SAFETY:` comment.
 - **Comments** are in English and brief. They state what the code cannot: purpose, contract, limits and the reason for anything unobvious. They do not restate the code or record history, measurements or design discussions.

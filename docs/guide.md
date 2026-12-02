@@ -107,6 +107,7 @@ The following results are available on the widget and on its `Response`:
 |---|---|
 | `clicked()` | A click completed this frame, or Space or Enter activated the focused widget |
 | `double_clicked()` | The click that completed this frame is a double click |
+| `clicks()` | How many clicks in a row the click that completed this frame makes, such as 3 for a triple click; 0 without a click |
 | `secondary_clicked()` | The secondary (right) button was pressed this frame; on touch screens, a long press |
 | `hovered()`, `pressed()` | The pointer is over the widget; the primary button is held on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
@@ -406,6 +407,11 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 
 Use `ui.custom` for the full drawing API (bitmaps, polygons, clipping) or for large content. Its
 content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` for an example.
+
+Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
+Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
+`ui.scale_factor()` gives the physical pixels per logical pixel, to prepare images at the size they
+are drawn.
 
 ## 10. Windows
 

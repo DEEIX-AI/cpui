@@ -142,8 +142,9 @@ pub use app::AndroidApp;
 pub use app::{App, Appearance, Error, Options, Waker, run};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
-    Color, Covered, Font, FontError, FontKind, FontSet, FontSpec, FontStack, FontWeight,
-    FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot, Stroke,
+    Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,
+    FontStack, FontSystem, FontWeight, FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot,
+    Stroke, TextCluster,
 };
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};
