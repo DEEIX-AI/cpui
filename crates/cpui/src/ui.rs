@@ -187,9 +187,9 @@ pub(crate) struct TextSpec {
     shrink: bool,
     align: Align,
     width: Sizing,
-    /// `DisCometix` patch: the most wrapped lines to keep, the last shortened with an ellipsis.
+    /// The most wrapped lines to keep, the last shortened with an ellipsis.
     max_lines: Option<u32>,
-    /// `DisCometix` patch: a line under each line's text, as gpui's `underline`.
+    /// A line under each line's text, as gpui's `underline`.
     underline: bool,
 }
 
@@ -221,7 +221,7 @@ pub struct Ui<'a> {
     single_line: bool,
     /// In a disabled scope.
     disabled: bool,
-    /// `DisCometix` patch: in a passive scope, where decorative images and canvases
+    /// In a passive scope, where decorative images and canvases
     /// register no hits, so the click of a control they decorate stays with the control.
     passive: bool,
     /// In a field with an error: controls show it in their frame.
@@ -563,8 +563,19 @@ impl<'a> Ui<'a> {
         self.ctx.waker.clone()
     }
 
-    /// `DisCometix` patch: asks for one more pass after `delay`, for hover-driven UI
+    /// Asks for one more pass after `delay`, for hover-driven UI
     /// that closes on a timer after the pointer leaves.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// // Look again shortly after a click, for work that finishes on its own.
+    /// if ui.button("Refresh").clicked() {
+    ///     ui.wake_in(std::time::Duration::from_millis(250));
+    /// }
+    /// # });
+    /// ```
     pub fn wake_in(&mut self, delay: std::time::Duration) {
         self.ctx.wake_at(crate::platform::Instant::now() + delay);
     }
@@ -1248,9 +1259,21 @@ impl<'a> Ui<'a> {
         &self.ctx.input
     }
 
-    /// `DisCometix` patch: mutable access to this frame's input, so a completion-style feature
+    /// Mutable access to this frame's input, so a completion-style feature
     /// can intercept keys (removing them from `keys`) before the widget that would otherwise
     /// handle them is declared. Use sparingly: widgets declared earlier this pass already ran.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Key;
+    /// # cpui::doctest::show(move |ui| {
+    /// // Take Tab before a text input declared below can insert it.
+    /// ui.input_mut().keys.retain(|key| *key != Key::Tab);
+    /// let mut text = String::new();
+    /// ui.text_input(&mut text);
+    /// # });
+    /// ```
     pub fn input_mut(&mut self) -> &mut crate::input::Input {
         &mut self.ctx.input
     }
@@ -1313,10 +1336,28 @@ impl<'a> Ui<'a> {
         self.ctx.input.shortcuts.contains(&shortcut) && !self.ctx.shortcut_claimed(shortcut)
     }
 
-    /// `DisCometix` patch: declares content that must not intercept pointer input, for
+    /// Declares content that must not intercept pointer input, for
     /// decorative glyphs inside a clickable row. Images and canvases declared in the scope
     /// register no hits, so a click on the glyph reaches the control it decorates instead of
     /// dying on the decoration. Interactive widgets keep their behavior either way.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let card = ui.card();
+    /// let (_, card) = card.children_with_response(|ui| {
+    ///     ui.passive(|ui| {
+    ///         let glyph = ui.canvas(16, 16).paint(|_| {});
+    ///         drop(glyph);
+    ///     });
+    ///     ui.text("Report");
+    /// });
+    /// if card.clicked() {
+    ///     // Open the report.
+    /// }
+    /// # });
+    /// ```
     pub fn passive<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let outer = std::mem::replace(&mut self.passive, true);
         let result = f(self);
@@ -1328,7 +1369,7 @@ impl<'a> Ui<'a> {
     fn respond(&self, id: Id) -> Response {
         let ctx = &*self.ctx;
         let live = !self.disabled;
-        // DisCometix patch: a held press on the widget that has since moved.
+        // A held press on the widget that has since moved.
         let dragging = live && ctx.active == Some(id) && ctx.input.down && ctx.dragged();
         let clicked = live && ctx.clicked == Some(id);
         Response {

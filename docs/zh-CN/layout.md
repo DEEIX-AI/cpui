@@ -269,7 +269,7 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 
 行数多且行高相同时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。
 
-需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。
+需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。`ui.scroll_metrics(id)` 返回滚动区或列表的滚动状态，即包含偏移、可视长度、内容长度和矩形的 `ScrollMetrics`；`ui.scroll_offset(id)` 只返回偏移，`ui.scroll_to(id, 偏移)` 滚动到指定的像素位置。id 来自 `Response::id`，例如 `list.id()`。容器上的 `.on_scroll(…)` 接管其区域内的滚轮事件，使平移的浮层不会滚动背后的页面。
 
 聊天记录或日志的最新内容在末尾。在滚动区或列表上加 `.stick_to_end()`，它在末尾时就保持在末尾：末尾新增的内容始终可见；用户往回翻阅时停止跟随，翻回末尾后继续跟随。`ui.is_scrolled_to_end(&area)` 返回末尾是否可见，`ui.scroll_to_end(&area)` 滚动到末尾，例如做一个跳到最新内容的按钮。
 

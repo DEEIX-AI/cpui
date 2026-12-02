@@ -217,7 +217,7 @@ impl<'a> Ui<'a> {
             if check {
                 check_mark(ui);
             } else if row.toggled.is_some() || row.checked.is_some() {
-                // DisCometix patch: `selected` items reserve the same room as switched ones.
+                // `selected` items reserve the same room as switched ones.
                 let (w, h) = CHECK;
                 ui.leaf(Style::default().w(w).h(h), (0.0, 0.0), Content::Box);
             }
@@ -355,7 +355,7 @@ impl Element<'_, '_, MenuItem> {
         self.with(|m| m.row.toggled = Some(checked))
     }
 
-    /// `DisCometix` patch: makes the item one choice of a set, with a check at its end while
+    /// Makes the item one choice of a set, with a check at its end while
     /// `selected`. Unlike [`checked`](Self::checked) choosing it closes the menu: single-choice
     /// menus such as picking a reaction emoji.
     ///

@@ -215,7 +215,7 @@ pub(crate) fn text() -> Option<String> {
 
 /// The selection's `image/png` bytes, if it has any.
 ///
-/// DisCometix patch: pasting a copied image into the composer. None when we own the clipboard (we
+/// Pasting a copied image into the composer. None when we own the clipboard (we
 /// only ever put text there) or the owner has no PNG.
 pub(crate) fn image() -> Option<Vec<u8>> {
     let x = (*X.get_or_init(connect))?;

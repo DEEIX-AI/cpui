@@ -62,11 +62,11 @@ pub struct Button {
     width: Sizing,
     variant: ButtonVariant,
     size: Size,
-    /// `DisCometix` patch: a horizontal padding other than the size's own.
+    /// A horizontal padding other than the size's own.
     padding: Option<f32>,
-    /// `DisCometix` patch: a height other than the size's own.
+    /// A height other than the size's own.
     height: Option<f32>,
-    /// `DisCometix` patch: a text and icon color other than the variant's own.
+    /// A text and icon color other than the variant's own.
     text_color: Option<Color>,
     icon: Option<IconName>,
     icon_end: Option<IconName>,
@@ -231,7 +231,7 @@ impl Element<'_, '_, Button> {
 
     /// The horizontal padding, instead of the one the size sets.
     ///
-    /// `DisCometix` patch: the app lines its buttons up with gpui's, whose padding differs from the
+    /// The app lines its buttons up with gpui's, whose padding differs from the
     /// theme's; defaults to the size's own, so buttons without it look as before.
     ///
     /// # Examples
@@ -247,7 +247,7 @@ impl Element<'_, '_, Button> {
 
     /// The height, instead of the one the size sets.
     ///
-    /// `DisCometix` patch: the app's buttons follow gpui's control heights; defaults to the size's
+    /// The app's buttons follow gpui's control heights; defaults to the size's
     /// own, so buttons without it look as before.
     ///
     /// # Examples
@@ -263,7 +263,7 @@ impl Element<'_, '_, Button> {
 
     /// The text and icon color, instead of the variant's own.
     ///
-    /// `DisCometix` patch: the app's quiet actions (such as clearing the search history) use the
+    /// The app's quiet actions (such as clearing the search history) use the
     /// theme's secondary text color the way gpui's buttons do; defaults to the variant's own, so
     /// buttons without it look as before.
     ///
@@ -470,14 +470,14 @@ impl Widget for Button {
             bg.mix(over, hover)
         };
         let mut text = text;
-        // DisCometix patch: a disabled primary button fades to a tint of the accent with muted
+        // A disabled primary button fades to a tint of the accent with muted
         // text, matching gpui's, instead of the whole button at half opacity.
         let primary_disabled = disabled && !self.loading && self.variant == ButtonVariant::Primary;
         if primary_disabled {
             background = t.accent.alpha(0.15);
             text = t.muted_foreground.alpha(0.5);
         }
-        // DisCometix patch: an explicit text color replaces the variant's own.
+        // An explicit text color replaces the variant's own.
         if let Some(color) = self.text_color {
             text = color;
         }
@@ -514,7 +514,7 @@ impl Widget for Button {
         if icon_only {
             style = style.w(height).p(0);
         } else if has_icon || self.icon_end.is_some() {
-            // DisCometix patch: the gap between the icon and the text follows gpui's button,
+            // The gap between the icon and the text follows gpui's button,
             // 4 px small and 8 px medium or large, instead of the theme's spacing.
             style = style.gap(match self.size {
                 Size::Small => 4.0,

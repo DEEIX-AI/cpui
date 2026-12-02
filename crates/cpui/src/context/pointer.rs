@@ -42,7 +42,7 @@ impl Context {
             || self.scrollers_under_pointer() != self.hot_scroll
     }
 
-    /// `DisCometix` patch: whether the pointer is over the interface: an interactive widget of the
+    /// Whether the pointer is over the interface: an interactive widget of the
     /// last frame, or the thumb of a scrollbar of a scroll area under it. The window-edge resize
     /// grips give way to these, so only the blank band the interface leaves at an edge resizes
     /// the window.
@@ -100,7 +100,7 @@ impl Context {
         self.inertia.target()
     }
 
-    /// `DisCometix` patch: the scroll sink under the pointer that takes the wheel this frame.
+    /// The scroll sink under the pointer that takes the wheel this frame.
     ///
     /// `top` is the topmost widget under the pointer and its layer. A sink covered by a higher
     /// layer gives way. So does a scroll area on top of it, or declared after it in the same
@@ -172,7 +172,7 @@ impl Context {
             );
         }
         self.active = None;
-        // DisCometix patch: the drag ends with the press.
+        // The drag ends with the press.
         self.drag_start = None;
     }
 

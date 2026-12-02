@@ -338,7 +338,7 @@ impl Widget for Image {
         let style = Style::default().w(self.width).h(self.height);
         let content = (self.bitmap.width as f32, self.bitmap.height as f32);
         let node = ui.leaf(style, content, Content::Image(self.bitmap));
-        // DisCometix patch: decorative images in a passive scope register no hits,
+        // Decorative images in a passive scope register no hits,
         // but still measure.
         if ui.passive {
             ui.ctx.passive.push((id, node));

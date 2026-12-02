@@ -61,7 +61,7 @@ impl Context {
                     lines.push((range.start + r.start as u32, range.start + r.end as u32))
                 })
             };
-            // DisCometix patch: keep at most `max_lines`, shortening the last kept line to
+            // Keep at most `max_lines`, shortening the last kept line to
             // leave room for an ellipsis, as gpui's line_clamp does.
             let mut clamped = false;
             if let Some(max) = max_lines {
@@ -636,7 +636,7 @@ mod tests {
         (kept as usize, ellipsis)
     }
 
-    // DisCometix patch: line_clamp keeps the requested lines and marks the ellipsis.
+    // line_clamp keeps the requested lines and marks the ellipsis.
     #[test]
     fn line_clamp_keeps_two_lines_and_adds_an_ellipsis() {
         let text = "A long paragraph that wraps over several lines and needs the clamp";

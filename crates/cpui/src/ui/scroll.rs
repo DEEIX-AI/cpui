@@ -14,7 +14,7 @@ const BAR: f32 = 6.0;
 const BAR_INSET: f32 = 2.0;
 const BAR_MIN: f32 = 24.0;
 
-/// `DisCometix` patch: the state of a scroll area, list or popup list last laid out, as
+/// The state of a scroll area, list or popup list last laid out, as
 /// [`Ui::scroll_metrics`] reports it.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ScrollMetrics {
@@ -30,11 +30,29 @@ pub struct ScrollMetrics {
 
 impl ScrollMetrics {
     /// The longest offset the content allows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::ScrollMetrics;
+    ///
+    /// let metrics = ScrollMetrics { offset: 40.0, viewport: 100.0, extent: 300.0, ..Default::default() };
+    /// assert_eq!(metrics.max_offset(), 200.0);
+    /// ```
     pub fn max_offset(self) -> f32 {
         (self.extent - self.viewport).max(0.0)
     }
 
     /// How far the area is scrolled, from 0 at the start to 1 at the end.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::ScrollMetrics;
+    ///
+    /// let metrics = ScrollMetrics { offset: 100.0, viewport: 100.0, extent: 300.0, ..Default::default() };
+    /// assert_eq!(metrics.ratio(), 0.5);
+    /// ```
     pub fn ratio(self) -> f32 {
         let max = self.max_offset();
         if max > 0.0 {
@@ -45,7 +63,7 @@ impl ScrollMetrics {
     }
 }
 
-/// `DisCometix` patch: where the thumb is, whether or not the scrollbar has faded in. The
+/// Where the thumb is, whether or not the scrollbar has faded in. The
 /// window-edge resize grips give way to it, so a press on the thumb's outer pixels scrolls
 /// instead of resizing the window.
 pub(crate) fn thumb_rect(state: &ScrollState) -> Option<Rect> {
@@ -140,12 +158,26 @@ impl<'a> Ui<'a> {
         self.ctx.relayout = true;
     }
 
-    /// `DisCometix` patch: the last layout's scroll state of the area or list `id`, as returned
+    /// The last layout's scroll state of the area or list `id`, as returned
     /// by [`Response::id`](crate::Response::id) for [`Ui::scroll`] and [`Ui::list`]; `None`
     /// for an id that is not a scroll area, or before it was first laid out.
     ///
     /// Read it to drive something that follows the scroll position, such as a timeline slider
     /// next to the list.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let messages = vec!["Started", "Waiting for approval"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let list = ui.list(messages.len()).h(240).show(|ui, row| {
+    ///     ui.text(messages[row]);
+    /// });
+    /// if let Some(metrics) = ui.scroll_metrics(list.id()) {
+    ///     ui.text(format!("{:.0}%", metrics.ratio() * 100.0));
+    /// }
+    /// # });
+    /// ```
     pub fn scroll_metrics(&self, id: Id) -> Option<ScrollMetrics> {
         self.ctx.scroll.get(&id).map(|state| ScrollMetrics {
             offset: state.offset,
@@ -155,18 +187,46 @@ impl<'a> Ui<'a> {
         })
     }
 
-    /// `DisCometix` patch: the area or list `id`'s scrolled distance, in logical pixels, as of
+    /// The area or list `id`'s scrolled distance, in logical pixels, as of
     /// the last layout; `None` for an id that is not a scroll area.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let messages = vec!["Started", "Waiting for approval"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let list = ui.list(messages.len()).h(240).show(|ui, row| {
+    ///     ui.text(messages[row]);
+    /// });
+    /// if let Some(offset) = ui.scroll_offset(list.id()) {
+    ///     ui.text(format!("{offset:.0} px from the top"));
+    /// }
+    /// # });
+    /// ```
     pub fn scroll_offset(&self, id: Id) -> Option<f32> {
         self.scroll_metrics(id).map(|metrics| metrics.offset)
     }
 
-    /// `DisCometix` patch: scrolls the area or list `id` to `offset`, in logical pixels from the
+    /// Scrolls the area or list `id` to `offset`, in logical pixels from the
     /// start, clamped to what the content allows. It applies with the next layout, before or
     /// after the area declares itself in the same pass.
     ///
     /// Use it to follow another view's scroll position or to bring an item into view, rather
     /// than rebuilding the interface.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let messages = vec!["Started", "Waiting for approval"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let list = ui.list(messages.len()).h(240).show(|ui, row| {
+    ///     ui.text(messages[row]);
+    /// });
+    /// if ui.button("Back to top").clicked() {
+    ///     ui.scroll_to(list.id(), 0.0);
+    /// }
+    /// # });
+    /// ```
     pub fn scroll_to(&mut self, id: Id, offset: f32) {
         if offset.is_finite() {
             self.ctx.pending_scroll.insert(id, offset);

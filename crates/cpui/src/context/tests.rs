@@ -1,4 +1,4 @@
-//! Tests of transitions, and of the `DisCometix` window, drag and scroll patches.
+//! Tests of transitions, and of the window, drag and scroll patches.
 
 use super::Transition;
 use crate::app::App;
@@ -64,7 +64,7 @@ fn without_motion_the_target_is_shown_at_once() {
     assert_eq!(t.step(0.0, 0.016, 0.0), 0.0);
 }
 
-/// `DisCometix` patch: window control asks reach `FrameOutput`; the defaults stay off.
+/// Window control asks reach `FrameOutput`; the defaults stay off.
 #[test]
 fn window_control_requests_are_reported_in_the_frame_output() {
     struct Controls {
@@ -104,7 +104,7 @@ fn window_control_requests_are_reported_in_the_frame_output() {
     assert!(output.focus_window);
 }
 
-/// `DisCometix` patch: a press on a widget that moves reports its start and per-frame delta, and
+/// A press on a widget that moves reports its start and per-frame delta, and
 /// stops on release.
 #[test]
 fn a_drag_reports_its_start_and_each_frame_delta() {
@@ -153,7 +153,7 @@ fn a_drag_reports_its_start_and_each_frame_delta() {
     assert_eq!(app.seen.last(), Some(&(false, None, (0.0, 0.0))));
 }
 
-/// `DisCometix` patch: a container with `on_scroll` takes the wheel over its area and the scroll
+/// A container with `on_scroll` takes the wheel over its area and the scroll
 /// area below does not move; without it the page scrolls again.
 #[test]
 fn a_scroll_sink_takes_the_wheel_and_the_page_stays() {
@@ -204,7 +204,7 @@ fn a_scroll_sink_takes_the_wheel_and_the_page_stays() {
     assert_eq!(scrolled(&ctx), 30.0);
 }
 
-/// `DisCometix` patch: `Ui::scroll_to` sets an area's offset after layout, clamped to the
+/// `Ui::scroll_to` sets an area's offset after layout, clamped to the
 /// content, and `Ui::scroll_offset` and `Ui::scroll_metrics` read the applied offset back.
 #[test]
 fn scroll_to_sets_the_offset_and_the_metrics_report_it() {
@@ -258,7 +258,7 @@ fn scroll_to_sets_the_offset_and_the_metrics_report_it() {
     assert_eq!(metrics.offset, (metrics.extent - metrics.viewport).max(0.0));
 }
 
-/// `DisCometix` patch: a scroll area declared inside a sink is inner, so the wheel goes to it and
+/// A scroll area declared inside a sink is inner, so the wheel goes to it and
 /// not to the sink's handler nor to the page below.
 #[test]
 fn a_scroll_area_inside_a_sink_keeps_scrolling() {

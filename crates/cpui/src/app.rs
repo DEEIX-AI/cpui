@@ -184,7 +184,7 @@ pub struct Options {
     pub max_size: Option<(f32, f32)>,
     /// User resizable.
     pub resizable: bool,
-    /// `DisCometix` patch: whether the system draws the title bar and borders (the default).
+    /// Whether the system draws the title bar and borders (the default).
     /// Turn off for a self-drawn title bar, dragged with
     /// [`Container::drag_window`](crate::Container::drag_window).
     pub decorations: bool,
@@ -356,7 +356,7 @@ impl Options {
         self
     }
 
-    /// `DisCometix` patch: sets whether the system draws the title bar and borders, the default.
+    /// Sets whether the system draws the title bar and borders, the default.
     ///
     /// Without them, draw a title bar of your own and make a container of it draggable with
     /// [`Container::drag_window`](crate::Container::drag_window). System title bar buttons and

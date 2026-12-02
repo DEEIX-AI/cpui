@@ -200,7 +200,7 @@ impl Ui<'_> {
         self.ctx.close_window = true;
     }
 
-    /// `DisCometix` patch: minimizes this window, as its title bar button does.
+    /// Minimizes this window, as its title bar button does.
     ///
     /// Mobile and browser windows ignore it.
     ///
@@ -217,7 +217,7 @@ impl Ui<'_> {
         self.ctx.minimize = true;
     }
 
-    /// `DisCometix` patch: maximizes this window, as its title bar button does. A maximized window
+    /// Maximizes this window, as its title bar button does. A maximized window
     /// restores with [`Ui::toggle_maximize_window`].
     ///
     /// Mobile and browser windows ignore it. iOS and Android have one window that fills the screen.
@@ -235,7 +235,7 @@ impl Ui<'_> {
         self.ctx.maximize = Some(true);
     }
 
-    /// `DisCometix` patch: maximizes this window, or restores it if already maximized, for a
+    /// Maximizes this window, or restores it if already maximized, for a
     /// self-drawn title bar whose maximize button changes meaning with [`Ui::is_maximized`].
     ///
     /// Mobile and browser windows ignore it.
@@ -254,7 +254,7 @@ impl Ui<'_> {
         self.ctx.maximize = Some(!self.ctx.maximized);
     }
 
-    /// `DisCometix` patch: whether this window is maximized, as of its last frame. The window layer
+    /// Whether this window is maximized, as of its last frame. The window layer
     /// refreshes it before each frame, so a title bar can draw its maximize or restore icon.
     ///
     /// Always false on mobile and in browsers, and in offscreen tests.
@@ -274,7 +274,7 @@ impl Ui<'_> {
         self.ctx.maximized
     }
 
-    /// `DisCometix` patch: whether this window is minimized, as of its last frame. The window
+    /// Whether this window is minimized, as of its last frame. The window
     /// layer refreshes it before each frame, so an app can hold back system notifications while
     /// the window is out of sight, also on platforms where a background thread cannot ask the
     /// system.
@@ -294,7 +294,7 @@ impl Ui<'_> {
         self.ctx.minimized
     }
 
-    /// `DisCometix` patch: resizes this window by dragging `edge` with the primary button, as a
+    /// Resizes this window by dragging `edge` with the primary button, as a
     /// native border does. Call it on the press frame of a grip or border drawn by the app, for a
     /// borderless window ([`Options::decorations(false)`](crate::Options::decorations)).
     ///

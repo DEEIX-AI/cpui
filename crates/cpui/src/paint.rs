@@ -157,7 +157,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                         let line_rect = Rect::new(x, baseline + 2.0, end - x, 1.0);
                         frame.rect_clipped(line_rect, 0.0, *color, clip);
                     }
-                    // DisCometix patch: a line_clamp keeps the ellipsis on the last line.
+                    // A line_clamp keeps the ellipsis on the last line.
                     if *ellipsis && i + 1 == lines.len() {
                         let ell = crate::wrap::ELLIPSIS;
                         frame.text(face, (end, baseline), ell, *color, clip);

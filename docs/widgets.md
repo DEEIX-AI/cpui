@@ -91,8 +91,8 @@ result with `children_with_response` (see [Interaction states](layout.md#interac
 
 When the required look cannot be composed from built-in widgets, draw it with `ui.canvas`:
 
-- **Input.** The canvas returns a `Response` with clicks, hover and presses. During drawing,
-  `Painter::response` provides the same state.
+- **Input.** The canvas returns a `Response` with clicks, hover, presses and drags (`dragging`,
+  `drag_start` and `drag_delta`). During drawing, `Painter::response` provides the same state.
 - **Colors.** Take colors and radii from `Painter::theme`, so that light and dark mode and custom
   themes work without extra code.
 - **Value.** Pass the value the widget edits as `&mut`. When the value changes, call

@@ -14,7 +14,7 @@ enum Mode {
     Overlay(Place),
 }
 
-/// `DisCometix` patch: the wheel handler of a container that takes scrolling (see
+/// The wheel handler of a container that takes scrolling (see
 /// [`Container::on_scroll`]).
 type ScrollHandler<'u> = Box<dyn FnOnce((f32, f32)) + 'u>;
 
@@ -47,7 +47,7 @@ pub struct Container<'u, 'a> {
     /// A scroll area keeps to its end while there.
     stick_to_end: bool,
     drag_window: bool,
-    /// `DisCometix` patch: takes wheel scrolling over the container, see `on_scroll`.
+    /// Takes wheel scrolling over the container, see `on_scroll`.
     scroll: Option<ScrollHandler<'u>>,
     placed: bool,
 }
@@ -90,7 +90,7 @@ impl<'u, 'a> Container<'u, 'a> {
         }
     }
 
-    /// `DisCometix` patch: takes wheel scrolling over this container, like gpui's `on_scroll` with
+    /// Takes wheel scrolling over this container, like gpui's `on_scroll` with
     /// `stop_propagation`. `f` gets the wheel delta `(x, y)` in logical pixels, positive
     /// downwards, once per frame while the pointer is over the container, and scroll areas
     /// below it or in lower overlays do not scroll.
@@ -644,7 +644,7 @@ impl<'u, 'a> Container<'u, 'a> {
                 if interactive && !disabled {
                     ui.ctx.widgets.push((id, node));
                 }
-                // DisCometix patch: register the wheel sink, and run its handler before the
+                // Register the wheel sink, and run its handler before the
                 // children so they see the new state, when it took this frame's wheel.
                 if self.scroll.is_some() {
                     ui.ctx.scroll_sinks.push((id, node));
@@ -694,7 +694,7 @@ impl<'u, 'a> Container<'u, 'a> {
                 (ui.scroll_area(self.style, f), response)
             }
             Mode::Overlay(place) => {
-                // DisCometix patch: same wheel sink as plain containers; the id is known before
+                // Same wheel sink as plain containers; the id is known before
                 // the children so the handler runs first.
                 let scroll = self.scroll.take();
                 let sink = scroll.is_some();

@@ -1,6 +1,6 @@
 //! Per-input state kept in the context: undo and redo history, and the scrollbar's grab.
 //!
-//! `DisCometix` patch: upstream 0.1.1 has neither undo nor a scrollbar in text inputs. The state is
+//! Upstream 0.1.1 has neither undo nor a scrollbar in text inputs. The state is
 //! keyed by the input's id and dropped by the context once the input is no longer shown.
 
 use std::any::Any;

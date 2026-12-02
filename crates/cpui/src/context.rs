@@ -175,12 +175,12 @@ pub struct FrameOutput {
     /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
     /// System Settings, and maximize or restore elsewhere.
     pub title_bar_double_click: bool,
-    /// `DisCometix` patch: minimize this window, as [`Ui::minimize_window`] asks.
+    /// Minimize this window, as [`Ui::minimize_window`] asks.
     pub minimize: bool,
-    /// `DisCometix` patch: maximize (`true`) or restore (`false`) this window, as
+    /// Maximize (`true`) or restore (`false`) this window, as
     /// [`Ui::maximize_window`] and [`Ui::toggle_maximize_window`] ask.
     pub maximize: Option<bool>,
-    /// `DisCometix` patch: resize this window by dragging this edge, as
+    /// Resize this window by dragging this edge, as
     /// [`Ui::drag_resize_window`] asks.
     pub resize: Option<WindowEdge>,
     /// Quit the application.
@@ -303,17 +303,17 @@ pub struct Context {
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
     pub(crate) title_bar_double_click: bool,
-    /// `DisCometix` patch: window control asked this frame; the window layer applies it.
+    /// Window control asked this frame; the window layer applies it.
     pub(crate) minimize: bool,
     pub(crate) maximize: Option<bool>,
     pub(crate) resize: Option<WindowEdge>,
-    /// `DisCometix` patch: whether the window is maximized, refreshed by the window layer before
+    /// Whether the window is maximized, refreshed by the window layer before
     /// each frame for [`Ui::is_maximized`].
     pub(crate) maximized: bool,
-    /// `DisCometix` patch: whether the window is minimized, refreshed by the window layer before
+    /// Whether the window is minimized, refreshed by the window layer before
     /// each frame for [`Ui::is_minimized`].
     pub(crate) minimized: bool,
-    /// `DisCometix` patch: whether the window has the keyboard focus, refreshed by the window
+    /// Whether the window has the keyboard focus, refreshed by the window
     /// layer on focus changes for [`Ui::window_focused`].
     pub(crate) focused: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
@@ -324,7 +324,7 @@ pub struct Context {
     pub(crate) waker: Waker,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
-    /// `DisCometix` patch: passive nodes register no hits but still measure —
+    /// Passive nodes register no hits but still measure —
     /// a fill-sized canvas learns its size from the previous frame's rect.
     pub(crate) passive: Vec<(Id, u32)>,
     /// Labels with selectable text.
@@ -346,7 +346,7 @@ pub struct Context {
     pub(crate) sticky: Vec<Id>,
     /// Scroll areas to bring to their end this frame.
     pub(crate) end_requests: Vec<Id>,
-    /// `DisCometix` patch: containers that take the wheel over their area and stop it from
+    /// Containers that take the wheel over their area and stop it from
     /// reaching scroll areas below (see [`crate::Container::on_scroll`]).
     pub(crate) scroll_sinks: Vec<(Id, u32)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
@@ -376,12 +376,12 @@ pub struct Context {
     scroll_hits_x: Vec<(Id, Rect, u16)>,
     /// Previous frame: scroll sinks with their visible rect and layer.
     scroll_sink_hits: Vec<(Id, Rect, u16)>,
-    /// `DisCometix` patch: node of each scroll area and sink, to order nested ones.
+    /// Node of each scroll area and sink, to order nested ones.
     scroll_nodes: IdMap<Id, u32>,
-    /// `DisCometix` patch: the scroll sink that took this frame's wheel, if any.
+    /// The scroll sink that took this frame's wheel, if any.
     pub(crate) scroll_capture: Option<Id>,
     pub(crate) scroll: IdMap<Id, ScrollState>,
-    /// `DisCometix` patch: offsets asked for through [`crate::Ui::scroll_to`], applied by the
+    /// Offsets asked for through [`crate::Ui::scroll_to`], applied by the
     /// next layout instead of the offset a scroll area declared.
     pub(crate) pending_scroll: IdMap<Id, f32>,
     inertia: Inertia,
@@ -399,9 +399,9 @@ pub struct Context {
     pub(crate) hot: Option<Id>,
     /// Topmost vertical and horizontal scroll areas under the pointer.
     pub(crate) hot_scroll: [Option<Id>; 2],
-    /// `DisCometix` patch: where the press that started the current drag landed.
+    /// Where the press that started the current drag landed.
     pub(crate) drag_start: Option<(f32, f32)>,
-    /// `DisCometix` patch: pointer movement since the previous frame, for `Response::drag_delta`.
+    /// Pointer movement since the previous frame, for `Response::drag_delta`.
     pub(crate) drag_delta: (f32, f32),
     pub(crate) active: Option<Id>,
     pub(crate) clicked: Option<Id>,
@@ -457,7 +457,7 @@ pub struct Context {
     pub(crate) title_bar_insets: crate::window::TitleBarInsets,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
-    /// `DisCometix` patch: extra distance from the vertical edge the toasts are anchored at, to
+    /// Extra distance from the vertical edge the toasts are anchored at, to
     /// keep them below a self-drawn title bar.
     pub(crate) toast_offset: f32,
     /// Pass count. Also varies the hash of always-redrawn custom areas.
@@ -861,7 +861,7 @@ impl Context {
         self.fade_theme();
         let input = &self.input;
         let dragged = input.down && input.pointer != self.last_pointer;
-        // DisCometix patch: pointer movement this frame, for `Response::drag_delta`.
+        // Pointer movement this frame, for `Response::drag_delta`.
         self.drag_delta = match (input.pointer, self.last_pointer) {
             (Some((x, y)), Some((x0, y0))) if input.down => (x - x0, y - y0),
             _ => (0.0, 0.0),
@@ -887,7 +887,7 @@ impl Context {
             // A press that stops a fling is not a click.
             let caught = self.inertia.catch();
             self.active = self.hot.filter(|_| !caught);
-            // DisCometix patch: remember the press position for `Response::drag_start`.
+            // Remember the press position for `Response::drag_start`.
             self.drag_start = self.active.and(self.input.pointer);
             if self.trace {
                 let at = self.input.pointer;
@@ -918,7 +918,7 @@ impl Context {
             self.release();
         }
         self.settle |= self.apply_access_request();
-        // DisCometix patch: a scroll sink at or above the scroll areas under the pointer takes
+        // A scroll sink at or above the scroll areas under the pointer takes
         // the wheel instead, so overlays do not scroll the page behind them.
         let scrolled = self.input.scroll != 0.0 || self.input.scroll_x != 0.0;
         self.scroll_capture = if scrolled {
@@ -1064,7 +1064,7 @@ impl Context {
                 self.relayout = true;
             }
         }
-        // DisCometix patch: passive nodes measure like widgets but never hit.
+        // Passive nodes measure like widgets but never hit.
         for &(id, node) in &self.passive {
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
@@ -1091,7 +1091,7 @@ impl Context {
             .map(|(_, id)| id);
         self.scroll_hits.clear();
         self.scroll_hits_x.clear();
-        // DisCometix patch: previous frame's scroll sinks, for the next frame's routing.
+        // Previous frame's scroll sinks, for the next frame's routing.
         self.scroll_sink_hits.clear();
         self.scroll_nodes.clear();
         for &(id, node) in &self.scroll_sinks {
@@ -1121,7 +1121,7 @@ impl Context {
             } else {
                 n.scroll.clamp(0.0, max)
             };
-            // DisCometix patch: an offset asked for through `Ui::scroll_to` wins over the one
+            // An offset asked for through `Ui::scroll_to` wins over the one
             // the area declared, clamped to what this layout allows.
             if let Some(target) = self.pending_scroll.remove(&id) {
                 offset = target.clamp(0.0, max);
@@ -1149,7 +1149,7 @@ impl Context {
             hits.push((id, visible, self.layers[node as usize]));
             self.scroll_nodes.insert(id, node);
         }
-        // DisCometix patch: requests for areas not declared this pass go stale.
+        // Requests for areas not declared this pass go stale.
         self.pending_scroll.clear();
         let inertia = &mut self.inertia;
         self.scroll.retain(|&id, state| {
@@ -1249,12 +1249,12 @@ impl Context {
         shown
     }
 
-    /// `DisCometix` patch: records the window's maximized state, read by [`Ui::is_maximized`].
+    /// Records the window's maximized state, read by [`Ui::is_maximized`].
     pub(crate) fn set_maximized(&mut self, maximized: bool) {
         self.maximized = maximized;
     }
 
-    /// `DisCometix` patch: records the window's minimized state, read by [`Ui::is_minimized`].
+    /// Records the window's minimized state, read by [`Ui::is_minimized`].
     pub(crate) fn set_minimized(&mut self, minimized: bool) {
         self.minimized = minimized;
     }

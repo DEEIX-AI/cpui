@@ -26,7 +26,7 @@ use crate::window::{Attention, Window, WindowEdge};
 /// Logical pixels per wheel line.
 const LINE_SCROLL: f32 = 40.0;
 
-/// `DisCometix` patch: how close to a window edge the pointer must be for the window-level resize
+/// How close to a window edge the pointer must be for the window-level resize
 /// grips, in logical pixels. The interface keeps the grip wherever it covers the band, so only
 /// the blank float gap at a window edge resizes; at 100% scale it is 4 physical pixels.
 const RESIZE_GRIP: f32 = 4.0;
@@ -55,7 +55,7 @@ fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
     }
 }
 
-/// `DisCometix` patch: the cursor a window-level resize grip on `edge` shows.
+/// The cursor a window-level resize grip on `edge` shows.
 fn grip_cursor(edge: WindowEdge) -> CursorIcon {
     match edge {
         WindowEdge::North | WindowEdge::South => CursorIcon::ResizeVertical,
@@ -65,7 +65,7 @@ fn grip_cursor(edge: WindowEdge) -> CursorIcon {
     }
 }
 
-/// `DisCometix` patch: the edge or corner of a physical `width` × `height` window that the
+/// The edge or corner of a physical `width` × `height` window that the
 /// pointer at `at` is within `grip` of, for the window-level resize grips.
 fn edge_at(width: f64, height: f64, at: (f64, f64), grip: f64) -> Option<WindowEdge> {
     let (x, y) = at;
@@ -89,7 +89,7 @@ fn edge_at(width: f64, height: f64, at: (f64, f64), grip: f64) -> Option<WindowE
     }
 }
 
-/// `DisCometix` patch: the window edge or corner under the pointer, for the window-level resize
+/// The window edge or corner under the pointer, for the window-level resize
 /// grips. Only restored, resizable, borderless desktop windows have grips, and only where the
 /// interface leaves the band empty: a widget or scrollbar there keeps the pointer. macOS resizes
 /// by hand, as winit's `drag_resize_window` is unsupported there, so only the edges that keep
@@ -128,7 +128,7 @@ fn window_grip(
     Some(edge)
 }
 
-/// `DisCometix` patch: our window edge as winit's resize direction.
+/// Our window edge as winit's resize direction.
 fn resize_direction(edge: WindowEdge) -> winit::window::ResizeDirection {
     use winit::window::ResizeDirection as W;
     match edge {
@@ -166,7 +166,7 @@ fn window_level(always_on_top: bool) -> WindowLevel {
     }
 }
 
-/// DisCometix patch: a window resize dragged by the pointer, for platforms where winit cannot
+/// A window resize dragged by the pointer, for platforms where winit cannot
 /// start a system resize drag. The window's top-left corner stays put, so the pointer moving
 /// from where it was pressed gives the size directly.
 #[cfg(target_os = "macos")]
@@ -216,10 +216,10 @@ pub(super) struct View {
     pub(super) surface: Option<Surface>,
     /// Cursor last sent to the window.
     pub(super) cursor: CursorIcon,
-    /// `DisCometix` patch: the window edge or corner under the pointer, for the window-level
+    /// The window edge or corner under the pointer, for the window-level
     /// resize grips of a borderless window.
     grip: Option<WindowEdge>,
-    /// DisCometix patch: the pointer-driven window resize in progress on macOS, where winit
+    /// The pointer-driven window resize in progress on macOS, where winit
     /// cannot start a system resize drag.
     #[cfg(target_os = "macos")]
     resize_drag: Option<ResizeDrag>,
@@ -334,7 +334,7 @@ impl View {
         self.surface.as_ref().map(|s| &s.window)
     }
 
-    /// `DisCometix` patch: keeps the cross-thread [`crate::window_state`] current from the system
+    /// Keeps the cross-thread [`crate::window_state`] current from the system
     /// window on the events that change focus or visibility. Unlike `Ui::window_focused` and
     /// `Ui::is_minimized` it is also updated while minimized, when no frame is drawn.
     fn publish_window_state(&self) {
@@ -354,7 +354,7 @@ impl View {
         }
     }
 
-    /// `DisCometix` patch: the window-level grip under the pointer, if any.
+    /// The window-level grip under the pointer, if any.
     fn grip_at(&self) -> Option<WindowEdge> {
         window_grip(
             self.options.decorations,
@@ -364,7 +364,7 @@ impl View {
         )
     }
 
-    /// `DisCometix` patch: starts a resize drag on `edge`, as a native window border does. The
+    /// Starts a resize drag on `edge`, as a native window border does. The
     /// left button was just pressed. Windows and X11 hand it to the system; on macOS the window
     /// layer resizes by hand, as winit cannot start a system resize drag there.
     fn start_resize(&mut self, edge: WindowEdge, trace: bool) {
@@ -450,7 +450,7 @@ impl View {
         let mut attributes = WinitWindow::default_attributes()
             .with_title(options.title.clone())
             .with_resizable(options.resizable)
-            // DisCometix patch: self-drawn title bars in borderless windows.
+            // Self-drawn title bars in borderless windows.
             .with_decorations(options.decorations)
             .with_visible(false)
             .with_theme(window_theme(self.appearance))
@@ -515,13 +515,13 @@ impl View {
     pub(super) fn frame<A: App>(&mut self, app: &mut A, shared: &Shared) -> Option<FrameOutput> {
         let trace = shared.trace;
         let startup = trace && !self.shown && self.key == Window::MAIN;
-        // DisCometix patch: publish the window's maximized and minimized states for
+        // Publish the window's maximized and minimized states for
         // `Ui::is_maximized` and `Ui::is_minimized`, also on a frame that draws nothing.
         if let Some(surface) = &self.surface {
             let minimized = surface.window.is_minimized().unwrap_or(false);
             self.ctx.set_maximized(surface.window.is_maximized());
             self.ctx.set_minimized(minimized);
-            // DisCometix patch: the same state for readers off the interface thread.
+            // The same state for readers off the interface thread.
             if self.key == Window::MAIN {
                 crate::window_state::set_state(surface.window.has_focus(), minimized);
             }
@@ -549,7 +549,7 @@ impl View {
         if lifted {
             ctx.input.pointer = None;
         }
-        // DisCometix patch: the window-level resize grips own the cursor at the window edges.
+        // The window-level resize grips own the cursor at the window edges.
         // They follow this frame's interface, so a control that appears under a resting pointer
         // keeps the band, and the cursor stays right as the interface moves under it.
         self.grip = window_grip(
@@ -568,7 +568,7 @@ impl View {
             );
         }
         let window = Arc::clone(&surface.window);
-        // DisCometix patch: window control asked by the frame, for a self-drawn title bar.
+        // Window control asked by the frame, for a self-drawn title bar.
         // Not supported by winit on mobile.
         if output.minimize && !MOBILE {
             window.set_minimized(true);
@@ -813,14 +813,14 @@ impl View {
                 // Keep the layout while minimized.
                 let size = self.window().map(|window| window.inner_size());
                 self.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
-                // DisCometix patch: also keep `Ui::is_minimized` current between frames, for the
+                // Also keep `Ui::is_minimized` current between frames, for the
                 // platforms that send no frame while minimized.
                 self.ctx.set_minimized(
                     self.window()
                         .and_then(|window| window.is_minimized())
                         .unwrap_or(self.minimized),
                 );
-                // DisCometix patch: a minimize between frames lands here; background readers
+                // A minimize between frames lands here; background readers
                 // (system notifications) must see it.
                 self.publish_window_state();
                 if self.minimized {
@@ -838,7 +838,7 @@ impl View {
                 self.redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
-                // DisCometix patch: a resize in progress takes the pointer, as a system resize
+                // A resize in progress takes the pointer, as a system resize
                 // drag does on the other desktops.
                 #[cfg(target_os = "macos")]
                 if self.resize_drag.is_some() {
@@ -847,7 +847,7 @@ impl View {
                 }
                 let p = position.to_logical::<f32>(scale);
                 self.ctx.input.pointer = Some((p.x, p.y));
-                // DisCometix patch: follow the window-level resize grips, which cover the band
+                // Follow the window-level resize grips, which cover the band
                 // the interface leaves empty at the window edges.
                 let grip = self.grip_at();
                 let grip_changed = self.grip != grip;
@@ -876,7 +876,7 @@ impl View {
                 button: MouseButton::Left,
                 ..
             } => {
-                // DisCometix patch: the release ends a resize by hand, as it ends a system
+                // The release ends a resize by hand, as it ends a system
                 // resize drag elsewhere.
                 #[cfg(target_os = "macos")]
                 if self.resize_drag.is_some() {
@@ -885,7 +885,7 @@ impl View {
                     }
                     return;
                 }
-                // DisCometix patch: a press on a window-level resize grip starts a system
+                // A press on a window-level resize grip starts a system
                 // resize drag, as a native border does, without reaching the interface. The
                 // grip is worked out again here, so a widget that appeared under a resting
                 // pointer keeps its press.
@@ -951,7 +951,7 @@ impl View {
                 self.redraw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
-                // DisCometix patch: trace modifier transitions.
+                // Trace modifier transitions.
                 if self.ctx.trace {
                     eprintln!("cpui: modifiers changed {:?}", modifiers.state());
                 }
@@ -1001,14 +1001,14 @@ impl View {
                 #[cfg(target_os = "macos")]
                 let focused = self.window().map_or(focused, |window| window.has_focus());
                 self.attention.focus(focused);
-                // DisCometix patch: a resize by hand ends if the release may go elsewhere.
+                // A resize by hand ends if the release may go elsewhere.
                 #[cfg(target_os = "macos")]
                 if !focused {
                     self.resize_drag = None;
                 }
-                // DisCometix patch: publish the focus state for `Ui::window_focused`.
+                // Publish the focus state for `Ui::window_focused`.
                 self.ctx.focused = focused;
-                // DisCometix patch: and for readers off the interface thread.
+                // And for readers off the interface thread.
                 self.publish_window_state();
                 // Activated while a file dialog is open (taskbar, Alt+Tab): raise the dialog.
                 #[cfg(windows)]
@@ -1025,7 +1025,7 @@ impl View {
                 }
             }
             WindowEvent::Occluded(occluded) => {
-                // DisCometix patch: minimization shows up as occlusion on some platforms.
+                // Minimization shows up as occlusion on some platforms.
                 self.publish_window_state();
                 if let Some(surface) = &mut self.surface {
                     surface.renderer.set_occluded(occluded);
@@ -1057,7 +1057,7 @@ impl View {
     }
 
     pub(super) fn key(&mut self, event: &winit::event::KeyEvent) {
-        // DisCometix patch: trace incoming key events, winit logical key included.
+        // Trace incoming key events, winit logical key included.
         if self.ctx.trace {
             eprintln!(
                 "cpui: raw key logical={:?} physical={:?} state={:?} text={:?}",
@@ -1080,7 +1080,7 @@ impl View {
                 mods: platform::mods(modifiers),
                 key,
             };
-            // DisCometix patch: trace the shortcut as it is built, modifiers included.
+            // Trace the shortcut as it is built, modifiers included.
             if self.ctx.trace {
                 eprintln!(
                     "cpui: key {:?} mods {:?} state {:?}",
@@ -1273,7 +1273,7 @@ mod tests {
         assert_eq!(frame_interval(Some(120_000)), Duration::from_micros(8_333));
     }
 
-    /// `DisCometix` patch: the resize band gives way to the interface, so a control in it keeps
+    /// The resize band gives way to the interface, so a control in it keeps
     /// the pointer, and only the blank band is a grip.
     #[test]
     fn a_widget_in_the_resize_band_keeps_the_pointer() {
@@ -1305,7 +1305,7 @@ mod tests {
         );
     }
 
-    /// `DisCometix` patch: the resize band gives way to a scrollbar thumb even before it fades in.
+    /// The resize band gives way to a scrollbar thumb even before it fades in.
     #[test]
     fn a_scrollbar_thumb_in_the_resize_band_keeps_the_pointer() {
         struct Page;
@@ -1331,7 +1331,7 @@ mod tests {
         assert!(!ctx.pointer_on_ui());
     }
 
-    /// `DisCometix` patch: the window-level grips cover the band along each edge and corner.
+    /// The window-level grips cover the band along each edge and corner.
     #[test]
     fn window_grips_cover_the_edges_and_corners() {
         let (w, h, grip) = (800.0, 600.0, 4.0);

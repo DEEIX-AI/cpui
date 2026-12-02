@@ -367,7 +367,7 @@ pub(super) struct Editor<'v, 'r> {
     pub(super) multiline: bool,
     pub(super) read_only: bool,
     pub(super) max_length: Option<usize>,
-    /// `DisCometix` patch: the id under which the undo and redo history is kept in the context.
+    /// The id under which the undo and redo history is kept in the context.
     pub(super) history: Id,
 }
 
@@ -499,7 +499,7 @@ impl Editor<'_, '_> {
         if matches!(command, Some(EditCommand::Copy | EditCommand::Cut)) {
             ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
         }
-        // DisCometix patch: the menu's edits go into the undo history too.
+        // The menu's edits go into the undo history too.
         let before = matches!(command, Some(EditCommand::Cut | EditCommand::Paste))
             .then(|| (self.value.clone(), self.cursor));
         let edited = match command {
@@ -537,7 +537,7 @@ impl Editor<'_, '_> {
         let mut changed = false;
         if !read_only {
             let typed = flatten(&ctx.input.text, multiline);
-            // DisCometix patch: keep what an edit replaced, unless nothing changed. The copy
+            // Keep what an edit replaced, unless nothing changed. The copy
             // is only made when there is text, so that a settled frame allocates nothing.
             let before = (!typed.is_empty()).then(|| (self.value.clone(), self.cursor));
             if self.insert(&typed) {
@@ -553,7 +553,7 @@ impl Editor<'_, '_> {
         let shift = ctx.input.shift;
         for i in 0..ctx.input.keys.len() {
             let key = ctx.input.keys[i];
-            // DisCometix patch: undo and redo move the text and the selection between steps.
+            // Undo and redo move the text and the selection between steps.
             if !read_only && matches!(key, Key::Undo | Key::Redo) {
                 let edited = match key {
                     Key::Undo => state::undo(ctx, self.history, self.value, &mut self.cursor),

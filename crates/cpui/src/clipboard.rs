@@ -1,6 +1,6 @@
 //! Reading an image from the system clipboard.
 //!
-//! `DisCometix` patch: composer paste (Ctrl+V with a screenshot or a copied image) needs the
+//! Composer paste (Ctrl+V with a screenshot or a copied image) needs the
 //! clipboard's image, which the text-only clipboard of upstream 0.1.1 never reads. The image is
 //! returned encoded, so callers decode it with whatever codec they already link (`Bitmap::from_png`
 //! with the `png` feature, or an image crate).
@@ -23,7 +23,7 @@ pub enum ClipboardImageFormat {
 
 /// An image read from the system clipboard, still encoded.
 ///
-/// `DisCometix` patch: paste an image with `read_clipboard_image()`, decode
+/// Paste an image with `read_clipboard_image()`, decode
 /// [`data`](ClipboardImage::data) with `Bitmap::from_png` for PNG (the `png` feature) or an image
 /// decoder for the other formats, then upload or show it. The dimensions are known without
 /// decoding.
@@ -41,10 +41,20 @@ pub struct ClipboardImage {
 
 /// Reads plain text from the system clipboard, with `\n` newlines.
 ///
-/// `DisCometix` patch: the selection quote bar's "copy quote" memory must compare the
+/// The selection quote bar's "copy quote" memory must compare the
 /// clipboard's current text with the copied block before auto-inserting it into the
 /// composer, which the write-only clipboard of upstream 0.1.1 cannot do. Returns `None`
 /// when the clipboard holds no text.
+///
+/// # Examples
+///
+/// ```no_run
+/// # fn main() {
+/// if let Some(text) = cpui::read_clipboard_text() {
+///     println!("{text}");
+/// }
+/// # }
+/// ```
 pub fn read_clipboard_text() -> Option<String> {
     clipboard_text()
 }

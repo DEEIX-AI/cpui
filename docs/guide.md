@@ -343,8 +343,10 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
-them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
-on every widget: `.tooltip("…")`.
+them. `ui.is_dialog_open(key)` reports whether a dialog is open. `ui.popover_open(&trigger)`
+reports whether a popover is open before it is declared, and `.open(true)` opens one on hover
+rather than on a click; `Dialog::w`, `.p` and `.top` size, pad and place a dialog. A tooltip is a
+setting available on every widget: `.tooltip("…")`.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that
@@ -376,6 +378,7 @@ close it with `ui.close_toast(key)` when the work is done.
 Toasts appear at the bottom right, the newest in front, with the two previous toasts visible
 behind it. When the pointer is over the stack, the stack expands to show each toast in full.
 `ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
+`ui.set_toast_offset(34)` keeps them clear of a self-drawn title bar or a footer.
 
 ## 8. Background work
 
@@ -473,6 +476,15 @@ are drawn.
   `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
   window, and a double click there does what it does on the title bar. Other platforms keep the
   system title bar.
+- `Options::decorations(false)` draws a window without the system title bar and borders. Draw a
+  bar of your own and move the window from it with `.drag_window()`; minimize, maximize or
+  restore the window with `ui.minimize_window()`, `ui.maximize_window()` and
+  `ui.toggle_maximize_window()`, and draw its buttons from `ui.is_maximized()` and
+  `ui.is_minimized()`. `ui.drag_resize_window(WindowEdge::SouthEast)` resizes the window from a
+  grip of your own, and its edges and corners also resize without one (on macOS, the right,
+  bottom and bottom-right ones). From any thread,
+  `cpui::window_state()` reports whether the window is focused or minimized. Desktop windows
+  only; mobile and the web ignore the window controls.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
@@ -504,7 +516,9 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   Backspace handling. For commands, prefer actions (below).
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
-  Read it when the user asks, such as from a Paste button, not every frame.
+  Read it when the user asks, such as from a Paste button, not every frame. Outside a frame,
+  `cpui::read_clipboard_text()` and `cpui::read_clipboard_image()` read text or an encoded
+  image, the size of a pasted screenshot included.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only

@@ -395,8 +395,8 @@ impl Element<'_, '_, Text> {
         self.with(|t| t.spec.wrap = false)
     }
 
-    /// Underlines this text: a line under each line's text, in its color. `DisCometix` patch:
-    /// gpui's `underline`, for links that underline on hover.
+    /// Underlines this text: a line under each line's text, in its color, like gpui's `underline`,
+    /// for links that underline on hover.
     ///
     /// # Examples
     ///
@@ -411,7 +411,7 @@ impl Element<'_, '_, Text> {
     }
 
     /// At most `lines` wrapped lines, the last shortened with an ellipsis when the text is
-    /// longer. `DisCometix` patch: gpui's `line_clamp` for multi-line summaries.
+    /// longer, like gpui's `line_clamp` for multi-line summaries.
     ///
     /// # Examples
     ///

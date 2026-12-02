@@ -115,5 +115,5 @@ logical pixels:
 
 ## Finding unnecessary redraws
 
-Set `CPUI_TRACE=1` to write window events and every frame to standard error. An idle window
-writes nothing.
+Set `CPUI_TRACE=1` to write window events, input events, the hit stack under the pointer and each
+frame's damage to standard error. An idle window writes nothing.

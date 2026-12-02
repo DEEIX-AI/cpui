@@ -49,7 +49,7 @@ pub(crate) fn text() -> Option<String> {
 
 /// The pasteboard's PNG image, if it holds one.
 ///
-/// DisCometix patch: pasting a copied image into the composer. Only PNG is read; a pasteboard
+/// Pasting a copied image into the composer. Only PNG is read; a pasteboard
 /// with just TIFF or a file URL reports no image.
 pub(crate) fn image() -> Option<Vec<u8>> {
     // SAFETY: public pasteboard methods on the main thread; nil results are checked, and the

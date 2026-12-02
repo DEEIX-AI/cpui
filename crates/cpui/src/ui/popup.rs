@@ -115,7 +115,7 @@ impl<'a> Ui<'a> {
 
     /// Whether the popover opened from `trigger` is showing, as of the previous frame.
     ///
-    /// `DisCometix` patch: lets a select-style trigger show an open state (a flipped chevron)
+    /// Lets a select-style trigger show an open state (a flipped chevron)
     /// before [`popover`](Self::popover) is declared for this frame.
     ///
     /// # Examples
@@ -531,7 +531,7 @@ impl<'a> Ui<'a> {
         let t = self.ctx.theme;
         let (window, height) = self.renderer.logical_size();
         let width = width.min(window - 2.0 * DIALOG_MARGIN).max(0.0);
-        // DisCometix patch: a top fraction (gpui puts its user card at 10% of the window)
+        // A top fraction (gpui puts its user card at 10% of the window)
         // keeps the dialog horizontally centered but not vertically.
         let place = match top {
             Some(fraction) => Place::At((window - width) / 2.0, height * fraction.clamp(0.0, 1.0)),
@@ -710,8 +710,20 @@ impl<'a> Popover<'_, 'a> {
         self
     }
 
-    /// `DisCometix` patch: forces the popover open or closed this pass, for a trigger that opens
+    /// Forces the popover open or closed this pass, for a trigger that opens
     /// on hover rather than on a click. The default (`None`) keeps click-to-toggle behavior.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let trigger = ui.button("Hover me").response();
+    /// let hovered = trigger.hovered();
+    /// ui.popover(&trigger).open(hovered).children(|ui| {
+    ///     ui.text("Shown while hovered");
+    /// });
+    /// # });
+    /// ```
     pub fn open(mut self, open: bool) -> Self {
         self.forced = Some(open);
         self
@@ -751,7 +763,7 @@ impl<'a> Popover<'_, 'a> {
         if !open {
             return None;
         }
-        // DisCometix patch: with a forced open the trigger owns the lifecycle, so the
+        // With a forced open the trigger owns the lifecycle, so the
         // click-dismiss path would only flash the panel closed for one frame. When closed,
         // `popup_dismissed` is not asked, as before, since it settles other popovers too.
         let dismissed =
@@ -968,11 +980,11 @@ pub struct Dialog<'u, 'a> {
     ui: &'u mut Ui<'a>,
     id: Id,
     title: Option<Range<u32>>,
-    /// `DisCometix` patch: a dialog wider than the default (user cards are 34rem).
+    /// A dialog wider than the default (user cards are 34rem).
     width: Option<f32>,
-    /// `DisCometix` patch: panel padding override (0 for cards that pad their own content).
+    /// Panel padding override (0 for cards that pad their own content).
     padding: Option<f32>,
-    /// `DisCometix` patch: how far down from the top edge the panel starts, as a fraction of the
+    /// How far down from the top edge the panel starts, as a fraction of the
     /// window height; `None` centers it vertically.
     top: Option<f32>,
 }
@@ -994,21 +1006,51 @@ impl<'a> Dialog<'_, 'a> {
         self
     }
 
-    /// `DisCometix` patch: overrides the default dialog width.
+    /// Overrides the default dialog width.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("help").title("About").w(420).children(|ui| {
+    ///     ui.text("Version 1.0");
+    /// });
+    /// # });
+    /// ```
     pub fn w(mut self, width: impl crate::style::Length) -> Self {
         self.width = Some(width.px());
         self
     }
 
-    /// `DisCometix` patch: overrides the panel padding.
+    /// Overrides the panel padding.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("preview").title("Preview").p(0).children(|ui| {
+    ///     ui.text("Edge to edge");
+    /// });
+    /// # });
+    /// ```
     pub fn p(mut self, padding: impl crate::style::Length) -> Self {
         self.padding = Some(padding.px());
         self
     }
 
-    /// `DisCometix` patch: starts the panel `fraction` of the window height below its top edge,
+    /// Starts the panel `fraction` of the window height below its top edge,
     /// still horizontally centered, instead of centering it vertically. gpui's user card sits at
     /// `0.1`. Values outside 0–1 are clamped.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("user").title("Profile").top(0.1).children(|ui| {
+    ///     ui.text("Ada Lovelace");
+    /// });
+    /// # });
+    /// ```
     pub fn top(mut self, fraction: f32) -> Self {
         self.top = Some(fraction);
         self

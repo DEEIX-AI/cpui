@@ -1,4 +1,4 @@
-//! `DisCometix` patch: the main window's focus and minimized state, readable from any thread.
+//! The main window's focus and minimized state, readable from any thread.
 //!
 //! [`Ui::window_focused`](crate::Ui::window_focused) and [`Ui::is_minimized`](crate::Ui::is_minimized)
 //! only exist while a frame is built, and no frame is built while the window is minimized. A
@@ -19,6 +19,15 @@ pub struct WindowState {
 
 impl WindowState {
     /// Whether the window is the visible foreground window: focused and not minimized.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::window_state;
+    ///
+    /// let state = window_state();
+    /// assert_eq!(state.is_foreground(), state.focused && !state.minimized);
+    /// ```
     pub fn is_foreground(self) -> bool {
         self.focused && !self.minimized
     }

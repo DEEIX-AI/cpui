@@ -181,7 +181,7 @@ impl<'a> Ui<'a> {
         self.ctx.toast_position = position;
     }
 
-    /// `DisCometix` patch: keeps the toasts `offset` logical pixels further from the vertical edge
+    /// Keeps the toasts `offset` logical pixels further from the vertical edge
     /// they are anchored at, so that they clear a self-drawn title bar (34 matches gpui's bar)
     /// or a footer. The 16 px margin applies on top of it. 0 by default.
     ///
@@ -526,7 +526,7 @@ impl Ui<'_> {
         let (window, height) = self.renderer.logical_size();
         let narrow = window < NARROW;
         let position = self.ctx.toast_position;
-        // DisCometix patch: the offset applies to the vertical edge the toasts sit on.
+        // The offset applies to the vertical edge the toasts sit on.
         let offset = self.ctx.toast_offset;
         let (top_offset, bottom_offset) = if position.top() {
             (offset, 0.0)

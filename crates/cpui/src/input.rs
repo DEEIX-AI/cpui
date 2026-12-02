@@ -43,11 +43,11 @@ pub enum Key {
     Cut,
     /// Undo (Command / Ctrl + Z).
     ///
-    /// `DisCometix` patch: text inputs keep an undo history; apps do not usually handle this key.
+    /// Text inputs keep an undo history; apps do not usually handle this key.
     Undo,
     /// Redo (Command / Ctrl + Shift + Z, or Command / Ctrl + Y).
     ///
-    /// `DisCometix` patch: text inputs keep a redo history; apps do not usually handle this key.
+    /// Text inputs keep a redo history; apps do not usually handle this key.
     Redo,
     /// Home, or Command + Left on macOS.
     Home,
@@ -212,9 +212,9 @@ pub enum CursorIcon {
     ResizeHorizontal,
     /// Vertical resize.
     ResizeVertical,
-    /// `DisCometix` patch: diagonal resize toward the top left and the bottom right.
+    /// Diagonal resize toward the top left and the bottom right.
     ResizeNwSe,
-    /// `DisCometix` patch: diagonal resize toward the top right and the bottom left.
+    /// Diagonal resize toward the top right and the bottom left.
     ResizeNeSw,
     /// Not allowed.
     NotAllowed,
@@ -574,7 +574,7 @@ impl Shortcut {
             KeyCode::Named(Key::Left) if word => Some(Key::WordLeft),
             KeyCode::Named(Key::Right) if word => Some(Key::WordRight),
             KeyCode::Named(Key::Space) if command => None,
-            // DisCometix patch: Command/Control+Enter is the common "submit" shortcut in
+            // Command/Control+Enter is the common "submit" shortcut in
             // composers. Not an editing key: it must not insert a newline, and it stays
             // visible to `Ui::shortcut_pressed` instead of being claimed by the input.
             KeyCode::Named(Key::Enter) if command => None,
@@ -582,7 +582,7 @@ impl Shortcut {
             KeyCode::Char('a') if command => Some(Key::SelectAll),
             KeyCode::Char('c') if command => Some(Key::Copy),
             KeyCode::Char('x') if command => Some(Key::Cut),
-            // DisCometix patch: undo and redo, with the platform's command key. Both redo
+            // Undo and redo, with the platform's command key. Both redo
             // bindings work on every platform; Command + Y is as common as Shift's on some.
             KeyCode::Char('z') if command && shift => Some(Key::Redo),
             KeyCode::Char('z') if command => Some(Key::Undo),

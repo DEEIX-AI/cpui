@@ -29,7 +29,7 @@ pub struct Avatar<'v> {
     name: Range<u32>,
     image: Option<&'v Bitmap>,
     size: f32,
-    /// `DisCometix` patch: the initials' disc color without a picture, such as an identity color.
+    /// The initials' disc color without a picture, such as an identity color.
     placeholder: Option<Color>,
 }
 
@@ -161,7 +161,7 @@ impl<'u> Element<'u, '_, Avatar<'u>> {
     /// The disc color behind the initials while there is no [`image`](Self::image), such as the
     /// user's identity color; the initials are drawn in a shade of its hue that stays readable.
     ///
-    /// `DisCometix` patch: gpui's avatars place initials on the user's identity color. The default
+    /// gpui's avatars place initials on the user's identity color. The default
     /// stays the theme's muted fill, so avatars without it look as before.
     ///
     /// # Examples
@@ -322,7 +322,7 @@ fn disc(size: f32) -> Style {
     Style::row().w(size).h(size).center().rounded(9999)
 }
 
-/// `DisCometix` patch: the 1px border of an avatar with an identity-colored placeholder, as
+/// The 1px border of an avatar with an identity-colored placeholder, as
 /// gpui-component's `IdentityColor` draws it: a shade of the identity hue, light in the light
 /// theme and dark in the dark one.
 fn identity_border(t: &Theme, disc: Color) -> Color {

@@ -32,7 +32,7 @@ pub struct Response {
     pub(crate) last_rect: Rect,
     pub(crate) hovered: bool,
     pub(crate) pressed: bool,
-    /// `DisCometix` patch: held after a press on the widget with the pointer moved since.
+    /// Held after a press on the widget with the pointer moved since.
     pub(crate) dragging: bool,
     pub(crate) drag_start: Option<(f32, f32)>,
     pub(crate) drag_delta: (f32, f32),
@@ -143,7 +143,7 @@ impl Response {
         self.pressed
     }
 
-    /// `DisCometix` patch: the primary button is held after a press on the widget and the pointer
+    /// The primary button is held after a press on the widget and the pointer
     /// has moved since, so a press on an image or canvas pans it. The press still counts as a
     /// click on release, as before.
     ///
@@ -168,7 +168,7 @@ impl Response {
         self.dragging
     }
 
-    /// `DisCometix` patch: where the press that started the drag landed, in logical pixels; `None`
+    /// Where the press that started the drag landed, in logical pixels; `None`
     /// while not [`dragging`](Response::dragging). The current position is
     /// [`Ui::pointer`](crate::Ui::pointer).
     ///
@@ -186,7 +186,7 @@ impl Response {
         self.drag_start
     }
 
-    /// `DisCometix` patch: pointer movement since the previous frame while
+    /// Pointer movement since the previous frame while
     /// [dragging](Response::dragging), in logical pixels; `(0, 0)` otherwise. Add it to the pan
     /// offset for smooth, frame-rate independent motion.
     ///

@@ -99,7 +99,7 @@ pub(crate) fn set_text(text: &str) {
 
 /// The clipboard image: a registered `PNG` format if one is there, else a DIB as a BMP file.
 ///
-/// `DisCometix` patch: screenshots and copied images are pasted into the composer.
+/// Screenshots and copied images are pasted into the composer.
 pub(crate) fn image() -> Option<super::ClipboardImageData> {
     use super::ClipboardImageData;
     with_clipboard(|| {

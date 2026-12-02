@@ -6,6 +6,18 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Options::decorations(false)` opens a window without the system title bar and borders, and `Ui::minimize_window`, `Ui::maximize_window`, `Ui::toggle_maximize_window`, `Ui::is_maximized`, `Ui::is_minimized` and `Ui::drag_resize_window` with `WindowEdge` let the app's own title bar and edge grips control it. `window_state()` reports whether the window is focused or minimized from any thread, also while no frame is drawn. (#48)
+- `cpui::read_clipboard_image` reads an image from the system clipboard as encoded PNG or BMP together with its pixel size, alongside `cpui::read_clipboard_text`. (#48)
+- `Ui::scroll_metrics` returns the `ScrollMetrics` of a scroll area or list (offset, viewport, extent and rectangle), `Ui::scroll_offset` reads its distance scrolled, and `Ui::scroll_to` scrolls it to a pixel offset. `.on_scroll()` on a container takes the wheel over its area, so an overlay can pan without scrolling the page behind it. (#48)
+- `Response::dragging`, `Response::drag_start` and `Response::drag_delta` report a pointer held on a widget and moved, for image viewers, timeline sliders and other dragged surfaces. (#48)
+- `Ui::passive` declares decorations that take no pointer hits, so icons and painted glyphs inside a clickable row no longer steal its clicks. (#48)
+- `Ui::input_mut` gives a frame mutable access to its input, so a feature can take keys before the widget below handles them. Text inputs keep an undo and redo history; `TextInput::edit_slot` applies a `SelectionEdit` at the caret, `.report_caret()`, `.report_edit_anchor()` and `.report_scroll()` report the caret (`EditAnchor`), the selection and the visible range, and `.scrollbar()` shows a draggable scrollbar in multiline inputs. (#48)
+- `Text::underline` draws a line under text, `Text::line_clamp` cuts it after a number of wrapped lines with an ellipsis, and `TextInput::unframed` draws an input without its own frame for containers that draw it. (#48)
+- `Ui::popover_open` reports whether a popover is open before it is declared, `Popover::open` opens or closes one for a hover-driven trigger, and `Ui::wake_in` asks for another pass after a delay, so a hover panel can close on a timer. (#48)
+- Menus mark the current choice of a single-choice group with `.selected(true)` on a menu item. (#48)
+- `Dialog::w`, `Dialog::p` and `Dialog::top` size, pad and place a dialog, and `Ui::set_toast_offset` keeps toasts clear of a self-drawn title bar or a footer. (#48)
+- `.padding()`, `.height()` and `.text_color()` on a button adjust it beyond the defaults of its size, and `.placeholder_color()` on an avatar tints the disc behind initials and draws its border in the same hue. (#48)
+- Setting `CPUI_TRACE` logs input events, the hit stack under the pointer and per-frame damage, for debugging input across platforms. (#48)
 - The new `cpui-notify` crate shows system notifications on macOS, iOS, Windows and Linux, replaces or removes them by key, and reports which one the user clicked. (#78)
 - `Ui::focus_window` brings a window to the front, `Ui::request_attention` asks for the user's attention with a bouncing Dock icon or a flashing taskbar button, and `Ui::set_badge` shows a count on the application's icon. (#77)
 - `Ui::rich_text` lays out one paragraph of bold, italic, inline code, colored text, links and tags that wraps, selects and copies as one text, with links and tags reachable by keyboard and screen readers and reporting the key they were given when clicked. (#76)
@@ -22,6 +34,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Images scaled down for display are averaged over the source area instead of sampled nearest-neighbour, so thumbnails and emoji no longer alias; upscaling is unchanged. (#48)
+- Avatars draw a 1 px border in the theme's border color, or in a shade of the identity hue when a placeholder color is set. (#48)
 - Setting the same window title again, as a frame may, no longer allocates or sets it on the window again. (#77)
 - Comboboxes search large option lists faster for queries containing Han characters. (#60)
 - Opening large combobox lists is faster when the search field is empty. (#59)

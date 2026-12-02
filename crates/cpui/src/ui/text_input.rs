@@ -27,7 +27,7 @@ const BAR_MIN: f32 = 24.0;
 
 /// A programmatic edit of a text input's content, applied at its caret.
 ///
-/// `DisCometix` patch: composer's markdown toolbar, emoji completion and upload insertion
+/// Composer's markdown toolbar, emoji completion and upload insertion
 /// need to edit the text where the caret is, which only the input itself knows.
 /// Queue one with [`Element::edit_slot`]; the input applies and takes it in its next pass.
 ///
@@ -80,7 +80,7 @@ pub enum SelectionEdit {
 /// What a text input reports about its caret every pass, for completion popovers and
 /// Markdown editing rules.
 ///
-/// `DisCometix` patch: the screen position of the caret is computed by the input itself; apps
+/// The screen position of the caret is computed by the input itself; apps
 /// place a caret-following popover below [`rect`](EditAnchor::rect) and edit the line around
 /// [`caret`](EditAnchor::caret).
 #[derive(Debug, Clone, Copy, Default)]
@@ -120,17 +120,17 @@ pub struct TextInput<'v> {
     icon_end: Option<IconName>,
     clearable: bool,
     size: Size,
-    /// `DisCometix` patch: a programmatic edit queued by the app, applied and taken once.
+    /// A programmatic edit queued by the app, applied and taken once.
     edit_slot: Option<&'v mut Option<SelectionEdit>>,
-    /// `DisCometix` patch: the caret's byte position is written here every pass.
+    /// The caret's byte position is written here every pass.
     report: Option<&'v mut usize>,
-    /// `DisCometix` patch: the caret, selection and caret rectangle are written here every pass.
+    /// The caret, selection and caret rectangle are written here every pass.
     anchor: Option<&'v mut EditAnchor>,
-    /// `DisCometix` patch: the visible scroll range of the text is written here every pass.
+    /// The visible scroll range of the text is written here every pass.
     report_scroll: Option<&'v mut ScrollMetrics>,
-    /// `DisCometix` patch: no frame, background or padding, like `bare`, but still a text input.
+    /// No frame, background or padding, like `bare`, but still a text input.
     unframed: bool,
-    /// `DisCometix` patch: show a scrollbar while a multiline input's text overflows.
+    /// Show a scrollbar while a multiline input's text overflows.
     scrollbar: bool,
 }
 
@@ -306,7 +306,7 @@ impl Element<'_, '_, TextInput<'_>> {
     /// Draws the input without its own background, border and padding, for a text area inside
     /// a container that draws them.
     ///
-    /// `DisCometix` patch: unlike the combobox's internal `bare`, it stays a text input to
+    /// Unlike the combobox's internal `bare`, it stays a text input to
     /// assistive technology.
     ///
     /// # Examples
@@ -326,7 +326,7 @@ impl Element<'_, '_, TextInput<'_>> {
     /// Shows a scrollbar at the end of a multiline input while its text overflows (the default),
     /// and hides it while `show` is false.
     ///
-    /// `DisCometix` patch: the thumb fades in while the input is hovered, focused or dragged, and
+    /// The thumb fades in while the input is hovered, focused or dragged, and
     /// can be dragged; it scrolls the text without moving the caret, until typing or a click in
     /// the text brings the caret back into view. Single-line inputs never show one.
     ///
@@ -464,7 +464,7 @@ impl Element<'_, '_, TextInput<'_>> {
     }
 }
 
-// DisCometix patch: these two tie the slot's lifetime to the input's value lifetime,
+// These two tie the slot's lifetime to the input's value lifetime,
 // which the shared anonymous-lifetime impl above cannot express.
 impl<'u, 'a> Element<'u, 'a, TextInput<'u>> {
     /// Applies the queued [`SelectionEdit`] at the caret and takes it out of the slot.
@@ -510,7 +510,7 @@ impl<'u, 'a> Element<'u, 'a, TextInput<'u>> {
     /// Writes the caret's byte position, the selection's byte range and the caret's rectangle
     /// in window logical pixels into `slot` every pass.
     ///
-    /// `DisCometix` patch: caret-following completion popovers place themselves at
+    /// Caret-following completion popovers place themselves at
     /// [`EditAnchor::rect`]; Markdown editing rules read the caret and selection.
     ///
     /// # Examples
@@ -528,7 +528,7 @@ impl<'u, 'a> Element<'u, 'a, TextInput<'u>> {
 
     /// Writes the text's visible scroll range into `slot` every pass.
     ///
-    /// `DisCometix` patch: the markdown editor's split preview follows the source's scroll
+    /// The markdown editor's split preview follows the source's scroll
     /// position, which only a multiline input knows.
     ///
     /// # Examples
@@ -619,7 +619,7 @@ impl Widget for TextInput<'_> {
 
         // The text and its caret, as the pointer, touch and keys change them this frame.
         let ctx = &mut *ui.ctx;
-        // DisCometix patch: keep the undo history alive across this frame's build passes.
+        // Keep the undo history alive across this frame's build passes.
         let history = id.with("history");
         state::keep(&mut *ctx, history);
         let kept = ctx.carets.get(&id).map(|&(cursor, scroll, _)| (cursor, scroll));
@@ -654,7 +654,7 @@ impl Widget for TextInput<'_> {
             multiline,
             read_only,
             max_length,
-            // DisCometix patch: undo and redo, kept per input in the context.
+            // Undo and redo, kept per input in the context.
             history,
         };
         editor.cursor = match kept {
@@ -677,7 +677,7 @@ impl Widget for TextInput<'_> {
             }
         }
         if cleared && !editor.value.is_empty() {
-            // DisCometix patch: clearing is undoable like a cut.
+            // Clearing is undoable like a cut.
             let before = (editor.value.clone(), editor.cursor);
             editor.value.clear();
             editor.cursor = editor.cursor.clamp(editor.value);
@@ -693,7 +693,7 @@ impl Widget for TextInput<'_> {
         if focus_group && !disabled {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);
         }
-        // DisCometix patch: a queued programmatic edit applies once, before typed input.
+        // A queued programmatic edit applies once, before typed input.
         if !read_only
             && let Some(slot) = edit_slot
             && let Some(edit) = slot.take()
@@ -740,7 +740,7 @@ impl Widget for TextInput<'_> {
             editor.keys(ctx, &mut response);
         }
 
-        // DisCometix patch: a scrollbar while a multiline input's text overflows. Its thumb is
+        // A scrollbar while a multiline input's text overflows. Its thumb is
         // dragged without moving the caret; the caret comes back into view on typing or a click.
         let typed = !ctx.input.text.is_empty() || !ctx.input.keys.is_empty();
         let caret_point = editor.caret_point();
@@ -790,7 +790,7 @@ impl Widget for TextInput<'_> {
         } else {
             scroll = editor.scroll_to(caret_point, scroll, view, line);
         }
-        // DisCometix patch: report the visible scroll range, for split-preview syncing.
+        // Report the visible scroll range, for split-preview syncing.
         if let Some(slot) = report_scroll {
             *slot = ScrollMetrics {
                 offset: scroll.1,
@@ -800,11 +800,11 @@ impl Widget for TextInput<'_> {
             };
         }
         let cursor = editor.cursor;
-        // DisCometix patch: report the caret's byte position to the app.
+        // Report the caret's byte position to the app.
         if let Some(slot) = report {
             *slot = cursor.caret;
         }
-        // DisCometix patch: report the caret, the selection and the caret's window rectangle.
+        // Report the caret, the selection and the caret's window rectangle.
         if let Some(slot) = anchor {
             let range = cursor.selection();
             *slot = EditAnchor {
@@ -882,7 +882,7 @@ impl Widget for TextInput<'_> {
                 ui.icon_leaf(icon, glyph, muted);
             }
         }
-        // DisCometix patch: the scrollbar's thumb, shown while the input is hovered, focused or
+        // The scrollbar's thumb, shown while the input is hovered, focused or
         // dragged.
         let bar_thumb = if bar {
             thumb_of(view.1, extent, scroll.1)
@@ -898,7 +898,7 @@ impl Widget for TextInput<'_> {
         // the text under it.
         let mut bar_node = None;
         let node = if multiline {
-            // DisCometix patch: a container, so that the thumb can sit inside the frame.
+            // A container, so that the thumb can sit inside the frame.
             let outer = ui.open(style, Content::Box);
             let inner = Style::default().w(Sizing::FILL).h(height);
             let node = ui.leaf(inner, (0.0, height), element);
@@ -1019,7 +1019,7 @@ fn thumb_of(view: f32, extent: f32, scroll: f32) -> Option<(f32, f32, f32)> {
     Some((top, len, track))
 }
 
-// DisCometix patch: applies a queued programmatic edit to the editor's text and caret.
+// Applies a queued programmatic edit to the editor's text and caret.
 fn apply_selection_edit(editor: &mut Editor<'_, '_>, edit: SelectionEdit) {
     let (value, cursor) = (&mut *editor.value, &mut editor.cursor);
     match edit {
@@ -1100,7 +1100,7 @@ mod tests {
 
     impl App for Page {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            // DisCometix patch: exercises the undo history and the scrollbar a multiline input
+            // Exercises the undo history and the scrollbar a multiline input
             // grows on overflow.
             self.id = Some(ui.textarea(&mut self.value).autofocus().response().id());
         }
@@ -1146,7 +1146,7 @@ mod tests {
         assert!(visible.h > 0.0);
     }
 
-    /// `DisCometix` patch: a multiline input reports the scroll range its text occupies, for
+    /// A multiline input reports the scroll range its text occupies, for
     /// split-preview syncing.
     #[test]
     fn a_multiline_input_reports_its_scroll_range() {
