@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Renderer::scroll_next_frame` shifts unchanged pixels inside a scroll area in place across single- and multi-buffered frames.
 - The new `cpui-notify` crate shows system notifications on macOS, iOS, Windows and Linux, replaces or removes them by key, and reports which one the user clicked. (#78)
 - `Ui::focus_window` brings a window to the front, `Ui::request_attention` asks for the user's attention with a bouncing Dock icon or a flashing taskbar button, and `Ui::set_badge` shows a count on the application's icon. (#77)
 - `Ui::rich_text` lays out one paragraph of bold, italic, inline code, colored text, links and tags that wraps, selects and copies as one text, with links and tags reachable by keyboard and screen readers and reporting the key they were given when clicked. (#76)
@@ -22,6 +23,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Scrolling reuses unchanged pixels via multi-frame in-place scroll-blit, parallelizes large vertical blits and row bands, avoids redundant hover and relayout passes during touch drags and nested scrolls, and keeps scroll-blit active across virtual list and culled tree row boundaries.
 - Setting the same window title again, as a frame may, no longer allocates or sets it on the window again. (#77)
 - Comboboxes search large option lists faster for queries containing Han characters. (#60)
 - Opening large combobox lists is faster when the search field is empty. (#59)

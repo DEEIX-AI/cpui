@@ -1,7 +1,6 @@
 //! Multithreaded drawing matches single-threaded drawing pixel for pixel.
 
-#[path = "../../examples/common/gallery.rs"]
-mod gallery;
+use crate::gallery;
 
 use cpui::{App, Color, Context, CustomOptions, Frame, Offscreen, Rect, Sizing, Style, Theme, Ui};
 

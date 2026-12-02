@@ -3,6 +3,8 @@
 //! installs translations for the whole process, the other replaces its allocator.
 
 mod common;
+#[path = "../../examples/common/gallery.rs"]
+mod gallery;
 
 mod access;
 mod accordion;
