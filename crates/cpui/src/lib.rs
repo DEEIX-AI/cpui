@@ -193,6 +193,7 @@ pub use style::{Align, Direction, Edges, Length, Shadow, Sizing, Style};
 pub use theme::{BaseColor, Theme};
 #[cfg(any(feature = "png", feature = "jpeg"))]
 pub use ui::ImageError;
+pub use ui::ScrollMetrics;
 pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,
     Button, ButtonVariant, Calendar, CalendarRange, Canvas, Checkbox, Collapsible, ColorPicker,

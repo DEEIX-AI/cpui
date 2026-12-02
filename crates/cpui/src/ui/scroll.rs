@@ -7,10 +7,66 @@ use crate::id::Id;
 use crate::layout::Pin;
 use crate::style::Style;
 
+use cpui_render::Rect;
+
 /// Logical pixels, as are the two below.
 const BAR: f32 = 6.0;
 const BAR_INSET: f32 = 2.0;
 const BAR_MIN: f32 = 24.0;
+
+/// `DisCometix` patch: the state of a scroll area, list or popup list last laid out, as
+/// [`Ui::scroll_metrics`] reports it.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct ScrollMetrics {
+    /// Scrolled distance along the axis, in logical pixels.
+    pub offset: f32,
+    /// Visible length along the axis.
+    pub viewport: f32,
+    /// Content length along the axis.
+    pub extent: f32,
+    /// The area's rectangle in the window.
+    pub frame: Rect,
+}
+
+impl ScrollMetrics {
+    /// The longest offset the content allows.
+    pub fn max_offset(self) -> f32 {
+        (self.extent - self.viewport).max(0.0)
+    }
+
+    /// How far the area is scrolled, from 0 at the start to 1 at the end.
+    pub fn ratio(self) -> f32 {
+        let max = self.max_offset();
+        if max > 0.0 {
+            (self.offset / max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
+/// `DisCometix` patch: where the thumb is, whether or not the scrollbar has faded in. The
+/// window-edge resize grips give way to it, so a press on the thumb's outer pixels scrolls
+/// instead of resizing the window.
+pub(crate) fn thumb_rect(state: &ScrollState) -> Option<Rect> {
+    let (start, len, _) = thumb_of(state)?;
+    let frame = state.frame;
+    Some(if state.horizontal {
+        Rect::new(
+            frame.x + BAR_INSET + start,
+            frame.bottom() - BAR_INSET - BAR,
+            len,
+            BAR,
+        )
+    } else {
+        Rect::new(
+            frame.right() - BAR_INSET - BAR,
+            frame.y + BAR_INSET + start,
+            BAR,
+            len,
+        )
+    })
+}
 
 /// The thumb's offset and length and the track length; `None` if the content fits.
 fn thumb_of(state: &ScrollState) -> Option<(f32, f32, f32)> {
@@ -82,6 +138,39 @@ impl<'a> Ui<'a> {
             self.ctx.end_requests.push(area.id);
         }
         self.ctx.relayout = true;
+    }
+
+    /// `DisCometix` patch: the last layout's scroll state of the area or list `id`, as returned
+    /// by [`Response::id`](crate::Response::id) for [`Ui::scroll`] and [`Ui::list`]; `None`
+    /// for an id that is not a scroll area, or before it was first laid out.
+    ///
+    /// Read it to drive something that follows the scroll position, such as a timeline slider
+    /// next to the list.
+    pub fn scroll_metrics(&self, id: Id) -> Option<ScrollMetrics> {
+        self.ctx.scroll.get(&id).map(|state| ScrollMetrics {
+            offset: state.offset,
+            viewport: state.viewport,
+            extent: state.extent,
+            frame: state.frame,
+        })
+    }
+
+    /// `DisCometix` patch: the area or list `id`'s scrolled distance, in logical pixels, as of
+    /// the last layout; `None` for an id that is not a scroll area.
+    pub fn scroll_offset(&self, id: Id) -> Option<f32> {
+        self.scroll_metrics(id).map(|metrics| metrics.offset)
+    }
+
+    /// `DisCometix` patch: scrolls the area or list `id` to `offset`, in logical pixels from the
+    /// start, clamped to what the content allows. It applies with the next layout, before or
+    /// after the area declares itself in the same pass.
+    ///
+    /// Use it to follow another view's scroll position or to bring an item into view, rather
+    /// than rebuilding the interface.
+    pub fn scroll_to(&mut self, id: Id, offset: f32) {
+        if offset.is_finite() {
+            self.ctx.pending_scroll.insert(id, offset);
+        }
     }
 
     pub(crate) fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {

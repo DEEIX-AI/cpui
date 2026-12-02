@@ -78,6 +78,28 @@ impl Context {
         self.inertia.target()
     }
 
+    /// `DisCometix` patch: the scroll sink under the pointer that takes the wheel this frame.
+    ///
+    /// `top` is the topmost widget under the pointer and its layer. A sink covered by a higher
+    /// layer gives way. So does a scroll area on top of it, or declared after it in the same
+    /// layer (one inside the sink): the innermost scrollable thing under the pointer gets the
+    /// wheel, and the sink takes it only where nothing else would.
+    pub(super) fn scroll_sink(&self, top: Option<(Id, u16)>) -> Option<Id> {
+        let (id, layer) = self.topmost(&self.scroll_sink_hits)?;
+        if top.is_some_and(|(_, above)| layer < above) {
+            return None;
+        }
+        let node = self.scroll_nodes.get(&id).copied().unwrap_or(u32::MAX);
+        let scrolls = [&self.scroll_hits, &self.scroll_hits_x]
+            .iter()
+            .filter_map(|hits| self.topmost(hits))
+            .any(|(scroll, scroll_layer)| {
+                let inner = self.scroll_nodes.get(&scroll).is_some_and(|&n| n > node);
+                scroll_layer > layer || (scroll_layer == layer && inner)
+            });
+        (!scrolls).then_some(id)
+    }
+
     /// `top` is the topmost widget under the pointer and its layer.
     pub(super) fn route_scroll(&mut self, top: Option<(Id, u16)>, now: Instant) {
         let (mut dx, mut dy) = (self.input.scroll_x, self.input.scroll);

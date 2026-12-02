@@ -320,6 +320,9 @@ pub struct Context {
     pub(crate) sticky: Vec<Id>,
     /// Scroll areas to bring to their end this frame.
     pub(crate) end_requests: Vec<Id>,
+    /// `DisCometix` patch: containers that take the wheel over their area and stop it from
+    /// reaching scroll areas below (see [`crate::Container::on_scroll`]).
+    pub(crate) scroll_sinks: Vec<(Id, u32)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
@@ -345,7 +348,16 @@ pub struct Context {
     scroll_hits: Vec<(Id, Rect, u16)>,
     /// Previous frame: horizontal scroll areas.
     scroll_hits_x: Vec<(Id, Rect, u16)>,
+    /// Previous frame: scroll sinks with their visible rect and layer.
+    scroll_sink_hits: Vec<(Id, Rect, u16)>,
+    /// `DisCometix` patch: node of each scroll area and sink, to order nested ones.
+    scroll_nodes: IdMap<Id, u32>,
+    /// `DisCometix` patch: the scroll sink that took this frame's wheel, if any.
+    pub(crate) scroll_capture: Option<Id>,
     pub(crate) scroll: IdMap<Id, ScrollState>,
+    /// `DisCometix` patch: offsets asked for through [`crate::Ui::scroll_to`], applied by the
+    /// next layout instead of the offset a scroll area declared.
+    pub(crate) pending_scroll: IdMap<Id, f32>,
     inertia: Inertia,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
@@ -523,6 +535,7 @@ impl Context {
             scrollers: Vec::new(),
             sticky: Vec::new(),
             end_requests: Vec::new(),
+            scroll_sinks: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
             lines: Vec::new(),
@@ -536,7 +549,11 @@ impl Context {
             rects: IdMap::default(),
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
+            scroll_sink_hits: Vec::new(),
+            scroll_nodes: IdMap::default(),
+            scroll_capture: None,
             scroll: IdMap::default(),
+            pending_scroll: IdMap::default(),
             inertia: Inertia::default(),
             carets: IdMap::default(),
             wraps: IdMap::default(),
@@ -826,7 +843,17 @@ impl Context {
             self.release();
         }
         self.settle |= self.apply_access_request();
-        self.route_scroll(top, now);
+        // DisCometix patch: a scroll sink at or above the scroll areas under the pointer takes
+        // the wheel instead, so overlays do not scroll the page behind them.
+        let scrolled = self.input.scroll != 0.0 || self.input.scroll_x != 0.0;
+        self.scroll_capture = if scrolled {
+            self.scroll_sink(top)
+        } else {
+            None
+        };
+        if self.scroll_capture.is_none() {
+            self.route_scroll(top, now);
+        }
         if self.input.released {
             self.inertia.release(now);
         }
@@ -855,6 +882,7 @@ impl Context {
         self.grabbers.clear();
         self.scrollers.clear();
         self.sticky.clear();
+        self.scroll_sinks.clear();
         self.opaque.clear();
         self.cmds.clear();
         self.runs.clear();
@@ -976,6 +1004,15 @@ impl Context {
             .map(|(_, id)| id);
         self.scroll_hits.clear();
         self.scroll_hits_x.clear();
+        // DisCometix patch: previous frame's scroll sinks, for the next frame's routing.
+        self.scroll_sink_hits.clear();
+        self.scroll_nodes.clear();
+        for &(id, node) in &self.scroll_sinks {
+            let n = &self.tree.nodes[node as usize];
+            let visible = self.clips[node as usize].intersect(n.rect);
+            self.scroll_sink_hits.push((id, visible, self.layers[node as usize]));
+            self.scroll_nodes.insert(id, node);
+        }
         for &(id, node) in &self.scrollers {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;
@@ -992,11 +1029,16 @@ impl Context {
             // At the end before this layout: a sticky area stays there as its content grows.
             let to_end =
                 self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
-            let offset = if to_end {
+            let mut offset = if to_end {
                 max
             } else {
                 n.scroll.clamp(0.0, max)
             };
+            // DisCometix patch: an offset asked for through `Ui::scroll_to` wins over the one
+            // the area declared, clamped to what this layout allows.
+            if let Some(target) = self.pending_scroll.remove(&id) {
+                offset = target.clamp(0.0, max);
+            }
             let resized =
                 (state.viewport, state.extent, state.frame) != (viewport, n.extent, n.rect);
             *state = ScrollState {
@@ -1018,7 +1060,10 @@ impl Context {
                 &mut self.scroll_hits
             };
             hits.push((id, visible, self.layers[node as usize]));
+            self.scroll_nodes.insert(id, node);
         }
+        // DisCometix patch: requests for areas not declared this pass go stale.
+        self.pending_scroll.clear();
         let inertia = &mut self.inertia;
         self.scroll.retain(|&id, state| {
             let kept = state.seen == frame;
