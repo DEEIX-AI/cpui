@@ -1,6 +1,7 @@
 //! What a widget made outside CPUI can do through the public API: take focus and keys, describe
 //! itself to assistive technology, chain its own settings, show a tooltip that follows the
-//! pointer, and measure text during layout as it is drawn.
+//! pointer, and measure text during layout as it is drawn. Areas drawn in `App::paint` take focus
+//! and keys too.
 
 use std::ops::Range;
 use std::time::{Duration, Instant};
@@ -62,6 +63,9 @@ struct Page {
     /// Seen by the rest of the window through `key_pressed`.
     window_right: bool,
     chart: Rect,
+    /// Seen by the area drawn in `App::paint`.
+    map_right: bool,
+    map_off: bool,
 }
 
 impl App for Page {
@@ -83,6 +87,9 @@ impl App for Page {
                 let at = ((x - chart.rect().x) / 20.0).floor();
                 ui.tooltip(&chart, format_args!("Point {at}"));
             }
+            let map = ui.custom_area(0, 200, 40).keys(&[Key::Right]).aria_label("Map");
+            let map = map.disabled(self.map_off).response();
+            self.map_right |= ui.key_pressed_on(&map, Key::Right);
             // Any pass of the frame: keys are read in its first.
             self.window_right |= ui.key_pressed(Key::Right);
         });
@@ -134,6 +141,29 @@ fn a_canvas_describes_itself() {
     assert_eq!(node(&d, "Price").max_numeric_value(), Some(3.0));
     // A name alone makes it an image.
     assert_eq!(node(&d, "Chart").role(), Role::Image);
+}
+
+#[test]
+fn a_custom_area_takes_focus_and_keys_unless_disabled() {
+    let mut d = Driver::new(Page::default());
+    let map = d.id(Role::Image, "Map");
+    for _ in 0..3 {
+        d.key(Key::Tab);
+    }
+    assert!(d.ctx.accessibility().focus == map);
+    d.app.window_right = false;
+    d.key(Key::Right);
+    assert!(d.app.map_right && !d.app.window_right);
+
+    let mut d = Driver::new(Page {
+        map_off: true,
+        ..Page::default()
+    });
+    assert!(node(&d, "Map").is_disabled());
+    for _ in 0..3 {
+        d.key(Key::Tab);
+    }
+    assert!(d.ctx.accessibility().focus != map, "not a Tab stop");
 }
 
 #[test]

@@ -144,7 +144,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
-| 自定义绘制 | `canvas`、`custom` |
+| 自定义绘制 | `canvas`、`custom`、`custom_area` |
 | 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list` |
 
 `disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。
@@ -363,7 +363,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 }
 ```
 
-如需完整的绘制接口（位图、多边形、裁剪），或内容规模较大，使用 `ui.custom`。其内容由 `App::paint` 通过 `Frame` 直接绘制。示例见 `Ui::custom`。
+如需完整的绘制接口（位图、多边形、裁剪），或内容规模较大，使用 `ui.custom`。其内容由 `App::paint` 通过 `Frame` 直接绘制。示例见 `Ui::custom`。`ui.custom_area` 用链式方法声明同样的区域，并且可以接收焦点、按键和文字。
 
 自行排版的文字（例如编辑器中的文字）在 `ui` 中用 `ui.font_system()` 测量，得到的宽度、光标位置和字体度量与绘制它的 `Frame` 一致。`ui.scale_factor()` 给出每个逻辑像素对应的物理像素数，可用来按绘制时的尺寸准备图片。
 

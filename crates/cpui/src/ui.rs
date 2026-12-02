@@ -47,7 +47,7 @@ pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
 pub use button::{Button, ButtonVariant};
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
-pub use canvas::{Canvas, Custom, Ime};
+pub use canvas::{Canvas, CustomArea, Ime};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
@@ -86,7 +86,7 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, FontSystem, Renderer};
+use cpui_render::{Color, Font, FontSystem, Rect, Renderer};
 
 use accesskit::Role;
 
@@ -1147,9 +1147,9 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
-    /// Returns the text the widget of `response` receives: typed, pasted and composed with an
-    /// input method. `None` unless the [canvas](Canvas::ime) or [custom area](Ui::custom_area)
-    /// takes text and has focus.
+    /// The text the canvas or custom area of `response` receives: typed, pasted and composed
+    /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
+    /// [`custom_area`](Self::custom_area), and has focus.
     ///
     /// # Examples
     ///
@@ -1170,9 +1170,10 @@ impl<'a> Ui<'a> {
         })
     }
 
-    /// Sets the caret rectangle, in widget coordinates, for the focused [canvas](Canvas::ime) or
-    /// [custom area](Ui::custom_area) of `response` so the input method's candidate window opens
-    /// next to `rect` without covering it. Ignored unless `response` is the active IME target.
+    /// Tells the input method where the caret of the canvas or custom area of `response` is, in
+    /// its own coordinates: the candidate window opens next to `rect` without covering it.
+    /// Without it, candidates open at the whole widget. Does nothing unless the widget
+    /// [takes text](Self::ime_on) this frame.
     ///
     /// # Examples
     ///
@@ -1185,7 +1186,7 @@ impl<'a> Ui<'a> {
     /// }
     /// # });
     /// ```
-    pub fn set_ime_caret(&mut self, response: &Response, rect: cpui_render::Rect) {
+    pub fn set_ime_caret(&mut self, response: &Response, rect: Rect) {
         if let Some(target) = &mut self.ctx.ime
             && response.focused
             && target.id == response.id
