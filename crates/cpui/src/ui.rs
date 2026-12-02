@@ -827,6 +827,12 @@ impl<'a> Ui<'a> {
         if interactive {
             self.ctx.widgets.push((id, node));
         }
+        if self.ctx.trace {
+            eprintln!(
+                "cpui: float id={:?} place={:?} interactive={}",
+                id, place, interactive
+            );
+        }
         let inherited = (
             self.text_color.take(),
             self.text_size.take(),

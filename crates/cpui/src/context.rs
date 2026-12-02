@@ -231,6 +231,8 @@ pub struct FrameOutput {
 /// ```
 pub struct Context {
     pub(crate) theme: Theme,
+    /// Whether `CPUI_TRACE` is set, read once so that tracing costs nothing per frame.
+    pub(crate) trace: bool,
     pub(crate) locale: Locale,
     /// Light and dark.
     themes: [Theme; 2],
@@ -503,6 +505,7 @@ impl Context {
     pub fn new(theme: Theme) -> Context {
         Context {
             theme,
+            trace: std::env::var_os("CPUI_TRACE").is_some(),
             locale: Locale::en(),
             themes: [theme; 2],
             appearance: Appearance::System,
@@ -886,6 +889,26 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
             // DisCometix patch: remember the press position for `Response::drag_start`.
             self.drag_start = self.active.and(self.input.pointer);
+            if self.trace {
+                let at = self.input.pointer;
+                let under: Vec<_> = self
+                    .hits
+                    .iter()
+                    .filter(|(_, r, _)| at.is_some_and(|(x, y)| r.contains(x, y)))
+                    .collect();
+                eprintln!(
+                    "cpui: press at {:?} hot={:?} active={:?} caught={} under={} hits={}",
+                    at,
+                    self.hot,
+                    self.active,
+                    caught,
+                    under.len(),
+                    self.hits.len()
+                );
+                for (id, rect, layer) in under.iter().rev().take(6) {
+                    eprintln!("cpui:   hit id={:?} rect={:?} layer={}", id, rect, layer);
+                }
+            }
         }
         if self.input.cancel {
             self.active = None;

@@ -951,6 +951,10 @@ impl View {
                 self.redraw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
+                // DisCometix patch: trace modifier transitions.
+                if self.ctx.trace {
+                    eprintln!("cpui: modifiers changed {:?}", modifiers.state());
+                }
                 self.modifiers = modifiers.state();
                 self.ctx.input.shift = self.modifiers.shift_key();
                 self.ctx.input.command = if platform::apple_keys() {
@@ -1053,6 +1057,13 @@ impl View {
     }
 
     pub(super) fn key(&mut self, event: &winit::event::KeyEvent) {
+        // DisCometix patch: trace incoming key events, winit logical key included.
+        if self.ctx.trace {
+            eprintln!(
+                "cpui: raw key logical={:?} physical={:?} state={:?} text={:?}",
+                event.logical_key, event.physical_key, event.state, event.text
+            );
+        }
         let modifiers = self.modifiers;
         let input = &mut self.ctx.input;
         let code = match &event.logical_key {
@@ -1069,6 +1080,13 @@ impl View {
                 mods: platform::mods(modifiers),
                 key,
             };
+            // DisCometix patch: trace the shortcut as it is built, modifiers included.
+            if self.ctx.trace {
+                eprintln!(
+                    "cpui: key {:?} mods {:?} state {:?}",
+                    key, shortcut.mods, modifiers
+                );
+            }
             input.shortcuts.push(shortcut);
             editing = shortcut.editing();
             if shortcut.mods.command() && key == KeyCode::Char('v') {

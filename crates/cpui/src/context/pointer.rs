@@ -165,6 +165,12 @@ impl Context {
     /// Releasing on the pressed widget clicks it.
     pub(super) fn release(&mut self) {
         self.clicked = self.active.filter(|&a| self.hot == Some(a));
+        if self.trace {
+            eprintln!(
+                "cpui: release at {:?} hot={:?} active={:?} clicked={:?}",
+                self.input.pointer, self.hot, self.active, self.clicked
+            );
+        }
         self.active = None;
         // DisCometix patch: the drag ends with the press.
         self.drag_start = None;
