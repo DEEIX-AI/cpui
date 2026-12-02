@@ -3,7 +3,7 @@
 #[path = "../../examples/common/gallery.rs"]
 mod gallery;
 
-use cpui::{App, Color, Context, CustomOptions, Frame, Offscreen, Rect, Sizing, Style, Theme, Ui};
+use cpui::{App, Color, Context, Frame, Offscreen, Rect, Sizing, Style, Theme, Ui};
 
 struct Rows;
 
@@ -22,12 +22,7 @@ impl App for Rows {
                     "第 {i} 行：文字与 emoji 😀 一起混合，English too"
                 ));
                 ui.spacer();
-                ui.custom(
-                    0,
-                    Sizing::Fixed(60.0),
-                    Sizing::Fixed(10.0),
-                    CustomOptions::new(),
-                );
+                ui.custom_area(0, Sizing::Fixed(60.0), Sizing::Fixed(10.0));
             });
         });
     }

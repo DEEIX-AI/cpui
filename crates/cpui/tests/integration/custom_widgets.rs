@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 use crate::common::Driver;
 use cpui::accesskit::Role;
 use cpui::{
-    App, Context, CustomOptions, Element, Font, Frame, Key, Offscreen, Rect, Response, Sizing,
-    Style, TextCluster, TextDirection, Theme, Ui, Widget,
+    App, Context, Element, Font, Frame, Key, Offscreen, Rect, Response, Sizing, Style, TextCluster,
+    TextDirection, Theme, Ui, Widget,
 };
 
 /// Stars from 0 to `max`, set with the arrow keys.
@@ -237,7 +237,7 @@ impl App for Editor {
             spans,
             clusters,
         };
-        ui.custom(0, Sizing::FILL, 40, CustomOptions::new());
+        ui.custom_area(0, Sizing::FILL, 40);
     }
 
     fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, _rect: Rect) {
