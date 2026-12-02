@@ -536,14 +536,16 @@ impl Editor<'_, '_> {
             (self.multiline, self.read_only, self.layout.password);
         let mut changed = false;
         if !read_only {
+            // Keep what an edit replaced, unless nothing changed. A run of typing joins one
+            // undo step, so the copy is made only when this edit opens a step: a merged edit
+            // hands back the same text uncloned and the history drops it.
+            let cursor_before = self.cursor;
+            let opens = state::opens_step(ctx, self.history, EditKind::Typing, cursor_before);
             let typed = flatten(&ctx.input.text, multiline);
-            // Keep what an edit replaced, unless nothing changed. The copy
-            // is only made when there is text, so that a settled frame allocates nothing.
-            let before = (!typed.is_empty()).then(|| (self.value.clone(), self.cursor));
+            let snapshot = (!typed.is_empty() && opens).then(|| self.value.clone());
             if self.insert(&typed) {
-                if let Some(before) = before
-                    && *self.value != before.0
-                {
+                if snapshot.as_ref().is_none_or(|before| *self.value != *before) {
+                    let before = (snapshot.unwrap_or_default(), cursor_before);
                     state::record(ctx, self.history, EditKind::Typing, before, self.cursor);
                 }
                 changed = true;

@@ -43,11 +43,22 @@ struct Group {
     end: Cursor,
 }
 
+/// Whether an edit of `kind`, starting at `before`, would open a new undo step rather than join
+/// the previous one. Callers snapshot the text only when it does, so runs of typing do not clone
+/// on every frame.
+pub(super) fn opens_step(ctx: &mut Context, key: Id, kind: EditKind, before: Cursor) -> bool {
+    let now = ctx.now();
+    !history(ctx, key).group.is_some_and(|group| {
+        group.kind == kind && group.end == before && now.saturating_duration_since(group.at) < GROUP
+    })
+}
+
 /// Keeps `before`, the text and selection as they were before an edit, so that undo can return
 /// to them; `after` is where the edit left the selection.
 ///
 /// Consecutive edits of one kind, within a second and with nothing moving the selection between
-/// them, form one undo step.
+/// them, form one undo step. `before` is only stored when the edit opens a step, so a merged
+/// edit may pass the same text back without the caller having cloned it.
 pub(super) fn record(
     ctx: &mut Context,
     key: Id,
