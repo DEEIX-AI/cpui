@@ -322,6 +322,25 @@ To scroll from code, `ui.scroll_into_view(&response)` shows a widget without foc
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not
 built yet. Both scroll just enough and take effect in the same frame.
 
+A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
+list keeps it at its end while it is there: lines added at the end stay in view, until the user
+scrolls away to read, and follow again once they scroll back. `ui.is_scrolled_to_end(&area)`
+tells whether the end is in view, and `ui.scroll_to_end(&area)` goes there, for example from a
+button to the newest lines.
+
+```rust
+use cpui::Ui;
+
+fn messages(ui: &mut Ui<'_>, lines: &[String]) {
+    let log = ui.list(lines.len()).h(320).stick_to_end().show(|ui, row| {
+        ui.text(&lines[row]);
+    });
+    if !ui.is_scrolled_to_end(&log) && ui.button("Newest").clicked() {
+        ui.scroll_to_end(&log);
+    }
+}
+```
+
 ## 7. Overlays
 
 `ui.overlay(place)` declares a container that floats above other content. It takes no space in

@@ -49,6 +49,10 @@ pub(crate) struct ImeTarget {
     pub(crate) caret: Rect,
 }
 
+/// How far from the end, in logical pixels, an area still counts as at its end: layout rounding
+/// can leave it a fraction short.
+const END_SLACK: f32 = 1.0;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScrollState {
     /// Scrolled distance along the scroll axis, in logical pixels.
@@ -63,6 +67,13 @@ pub(crate) struct ScrollState {
     pub(crate) horizontal: bool,
     /// The last pass that declared it.
     seen: u64,
+}
+
+impl ScrollState {
+    /// Whether the end of the content is in view, or all of it; an area not laid out yet is.
+    pub(crate) fn at_end(&self) -> bool {
+        self.offset >= self.extent - self.viewport - END_SLACK
+    }
 }
 
 /// The result of a frame, which the window layer applies.
@@ -249,6 +260,10 @@ pub struct Context {
     /// Widgets that handle drags themselves: dragging on them does not scroll.
     pub(crate) grabbers: Vec<Id>,
     pub(crate) scrollers: Vec<(Id, u32)>,
+    /// Scroll areas that keep to their end while there, this pass.
+    pub(crate) sticky: Vec<Id>,
+    /// Scroll areas to bring to their end this frame.
+    pub(crate) end_requests: Vec<Id>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
@@ -435,6 +450,8 @@ impl Context {
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
             scrollers: Vec::new(),
+            sticky: Vec::new(),
+            end_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
             lines: Vec::new(),
@@ -566,8 +583,9 @@ impl Context {
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
-        // A row request for a list that was not declared expires with the frame.
+        // A row or end request for an area that was not declared expires with the frame.
         self.row_requests.clear();
+        self.end_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
         self.repaint |= held
@@ -755,6 +773,7 @@ impl Context {
         self.tree_lines.clear();
         self.grabbers.clear();
         self.scrollers.clear();
+        self.sticky.clear();
         self.opaque.clear();
         self.cmds.clear();
         self.input_lines.clear();
@@ -876,9 +895,16 @@ impl Context {
             };
             let viewport = viewport.max(0.0);
             let max = (n.extent - viewport).max(0.0);
-            let offset = n.scroll.clamp(0.0, max);
             let visible = self.clips[node as usize].intersect(n.rect);
             let state = self.scroll.entry(id).or_default();
+            // At the end before this layout: a sticky area stays there as its content grows.
+            let to_end =
+                self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
+            let offset = if to_end {
+                max
+            } else {
+                n.scroll.clamp(0.0, max)
+            };
             let resized =
                 (state.viewport, state.extent, state.frame) != (viewport, n.extent, n.rect);
             *state = ScrollState {
