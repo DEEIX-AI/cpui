@@ -54,6 +54,8 @@ pub(crate) struct Access {
     pub(crate) size_of_set: Option<usize>,
     /// For a list item: its index among all, from 0.
     pub(crate) position_in_set: Option<usize>,
+    /// Bounds from its own hit areas rather than its node: a link inside a paragraph.
+    pub(crate) own_rect: bool,
 }
 
 impl Access {
@@ -83,6 +85,7 @@ impl Access {
             level: None,
             size_of_set: None,
             position_in_set: None,
+            own_rect: false,
         }
     }
 
@@ -124,6 +127,12 @@ fn speaks_for_children(role: Role) -> bool {
 }
 
 impl Context {
+    /// Whether `a` is a link inside text that nothing shows, such as one an ellipsis cuts off.
+    /// It is left out: its text stays in the paragraph's, and nobody can act on what is unseen.
+    fn cut(&self, a: &Access) -> bool {
+        a.own_rect && self.rects_of(a.id).is_none()
+    }
+
     /// Returns this frame's accessibility tree as a full AccessKit tree update.
     ///
     /// # Examples
@@ -180,7 +189,7 @@ impl Context {
         let hidden: Vec<bool> = self
             .access
             .iter()
-            .map(|a| self.layers[a.node as usize] < floor || !seen.insert(a.id))
+            .map(|a| self.layers[a.node as usize] < floor || self.cut(a) || !seen.insert(a.id))
             .collect();
         // Records anywhere inside a widget named by its text are hidden. Parents are recorded after
         // children, so walk each ancestor chain.
@@ -224,6 +233,7 @@ impl Context {
             }
             let mut node = Node::new(a.role);
             let r = nodes[a.node as usize].rect;
+            let r = (self.rects_of(a.id).map(|(_, full)| full)).filter(|_| a.own_rect).unwrap_or(r);
             node.set_bounds(Rect {
                 x0: f64::from(r.x),
                 y0: f64::from(r.y),
@@ -368,7 +378,7 @@ impl Context {
         // Only supported actions; disabled widgets ignore them.
         let floor = self.modal_floor();
         let Some(target) = (self.access.iter())
-            .filter(|a| self.layers[a.node as usize] >= floor)
+            .filter(|a| self.layers[a.node as usize] >= floor && !self.cut(a))
             .find(|a| node_id(a.id) == request.target_node)
             .filter(|a| a.actions().any(|action| action == request.action))
         else {

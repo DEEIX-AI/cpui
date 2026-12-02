@@ -107,11 +107,15 @@ impl Context {
         let node = &self.tree.nodes[i];
         let clip = self.clips[i];
         // Shadows and focus rings draw outside; 2 more pixels cover text antialiasing.
-        let out = node.style.outset() + 2.0;
+        let mut out = node.style.outset() + 2.0;
         let mut r = node.rect;
         // Squeezed text still draws all lines: size by content.
-        if let Content::Text { .. } = self.elements[i] {
+        if let Content::Text { .. } | Content::Rich { .. } = self.elements[i] {
             (r.w, r.h) = (r.w.max(node.content.0), r.h.max(node.content.1));
+        }
+        // The focus ring of a link inside text reaches past it.
+        if let Content::Rich { .. } = self.elements[i] {
+            out += crate::style::FOCUS_RING + crate::rich::RING_GAP;
         }
         let ink = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out).intersect(clip);
         let ink = if ink.w > 0.0 && ink.h > 0.0 {
@@ -221,6 +225,37 @@ impl Context {
                 5u8.hash(&mut h);
                 for cmd in &self.cmds[cmds.start as usize..cmds.end as usize] {
                     hash_cmd(cmd, &self.strings, &mut h);
+                }
+            }
+            Content::Rich {
+                text: t,
+                font,
+                color,
+                runs,
+                pieces,
+                ellipsis,
+                align,
+                selection,
+                ..
+            } => {
+                9u8.hash(&mut h);
+                (text(t), selection, *align as u8).hash(&mut h);
+                hash_font(*font, &mut h);
+                hash_color(Some(*color), &mut h);
+                ellipsis.map(f32::to_bits).hash(&mut h);
+                for run in &self.runs[runs.start as usize..runs.end as usize] {
+                    let look = &run.look;
+                    (run.text.0 - t.start, run.text.1 - t.start).hash(&mut h);
+                    hash_font(look.font, &mut h);
+                    hash_color(Some(look.color), &mut h);
+                    hash_color(look.background, &mut h);
+                    let sizes = [look.pad, look.radius, look.underline, run.ring];
+                    sizes.map(f32::to_bits).hash(&mut h);
+                    look.line_through.hash(&mut h);
+                }
+                for p in &self.pieces[pieces.start as usize..pieces.end as usize] {
+                    (p.text.0 - t.start, p.text.1 - t.start, p.row, p.rtl).hash(&mut h);
+                    [p.x, p.w, p.pads.0, p.pads.1].map(f32::to_bits).hash(&mut h);
                 }
             }
             Content::Image(bitmap) => (7u8, bitmap.key(), bitmap.size()).hash(&mut h),

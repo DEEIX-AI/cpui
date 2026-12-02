@@ -1,6 +1,6 @@
 //! Scroll areas and scrollbars, shared by `Ui::scroll`, virtual lists, tables and popups.
 
-use super::{Kind, Ui};
+use super::{Kind, Response, Ui};
 use crate::context::ScrollState;
 use crate::element::Content;
 use crate::id::Id;
@@ -30,6 +30,60 @@ fn thumb_of(state: &ScrollState) -> Option<(f32, f32, f32)> {
 }
 
 impl<'a> Ui<'a> {
+    /// Returns whether the scroll area or list of `area` shows the end of its content, or all of
+    /// it, as of the last layout: for example to offer a way to the newest messages when the
+    /// user has scrolled away from them. An area not laid out yet is at its end.
+    ///
+    /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
+    /// [`Container::children_with_response`](crate::Container::children_with_response).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let messages = vec!["Started", "Waiting for approval"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let list = ui.list(messages.len()).h(240).stick_to_end().show(|ui, row| {
+    ///     ui.text(messages[row]);
+    /// });
+    /// if !ui.is_scrolled_to_end(&list) && ui.button("Newest").clicked() {
+    ///     ui.scroll_to_end(&list);
+    /// }
+    /// # });
+    /// ```
+    pub fn is_scrolled_to_end(&self, area: &Response) -> bool {
+        self.ctx.scroll.get(&area.id).is_none_or(ScrollState::at_end)
+    }
+
+    /// Scrolls the scroll area or list of `area` to the end of its content, including content
+    /// added this frame. Takes effect this frame. An area that sticks to its end follows again
+    /// from there.
+    ///
+    /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
+    /// [`Container::children_with_response`](crate::Container::children_with_response), this or
+    /// the previous frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut jump = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// let (_, log) = ui.scroll().w_fill().h(160).children_with_response(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Line {n}"));
+    ///     }
+    /// });
+    /// if std::mem::take(&mut jump) {
+    ///     ui.scroll_to_end(&log);
+    /// }
+    /// # });
+    /// ```
+    pub fn scroll_to_end(&mut self, area: &Response) {
+        if !self.ctx.end_requests.contains(&area.id) {
+            self.ctx.end_requests.push(area.id);
+        }
+        self.ctx.relayout = true;
+    }
+
     pub(crate) fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
         let id = self.next_id(Kind::Scroll);
         let state = self.scroll_state(id);

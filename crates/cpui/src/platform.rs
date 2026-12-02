@@ -4,6 +4,8 @@
 pub(crate) mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
+#[cfg(any(windows, test))]
+mod badge_icon;
 #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
 mod linux;
 mod time;
@@ -38,7 +40,7 @@ pub(crate) use windows::raise_file_dialog;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use cpui_render::Rect;
+use cpui_render::{Color, Rect};
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
@@ -46,6 +48,7 @@ use winit::window::Window;
 
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
+use crate::window::Attention;
 
 /// Clipboard text with `\n` newlines; a pasted `\r` would stay invisible in inputs.
 pub(crate) fn clipboard_text() -> Option<String> {
@@ -150,12 +153,100 @@ pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
     windows::appearance::watch(changed);
 }
 
+/// Brings `window` to the front with the keyboard, restoring it if minimized. Wayland lets a
+/// window take focus only from the user's own action, so there it asks for attention instead.
+#[cfg_attr(
+    any(target_os = "ios", target_os = "android", target_arch = "wasm32"),
+    allow(unused_variables)
+)]
+pub(crate) fn focus_window(window: &Window) {
+    #[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
+    {
+        window.set_minimized(false);
+        // A window comes forward only in the active application.
+        #[cfg(target_os = "macos")]
+        apple::dock::activate();
+        window.focus_window();
+        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        if linux::is_wayland(window) {
+            window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
+        }
+    }
+}
+
+/// Asks for attention for `window`, or stops asking (except on Wayland, where only focus ends a
+/// request).
+#[cfg_attr(
+    any(target_vendor = "apple", target_os = "android", target_arch = "wasm32"),
+    allow(unused_variables)
+)]
+pub(crate) fn request_attention(window: &Window, attention: Option<Attention>) {
+    // winit cannot cancel a request on macOS.
+    #[cfg(target_os = "macos")]
+    apple::dock::request_attention(attention);
+    #[cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))]
+    window.request_user_attention(attention.map(|attention| match attention {
+        Attention::Informational => winit::window::UserAttentionType::Informational,
+        Attention::Critical => winit::window::UserAttentionType::Critical,
+    }));
+}
+
+/// Shows `text` as the application badge, on its icon or on the taskbar buttons of `targets`,
+/// drawn in `ink` on `fill` where CPUI draws it (Windows); `None` removes it.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_badge<'a>(
+    targets: impl Iterator<Item = &'a Window>,
+    text: Option<&str>,
+    fill: Color,
+    ink: Color,
+) {
+    #[cfg(target_os = "macos")]
+    apple::dock::set_badge(text);
+    #[cfg(windows)]
+    windows::badge::set(
+        targets,
+        text.map(|text| windows::badge::Badge {
+            text: text.to_owned(),
+            fill,
+            ink,
+        }),
+    );
+}
+
+/// Prepares a new window to show the application badge.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn attach_badge(window: &Window) {
+    #[cfg(windows)]
+    windows::badge::attach(window);
+}
+
 /// Calls `request` when the user quits the application rather than closing a window: the Quit
 /// menu item, Command + Q or the Dock (macOS). Elsewhere quitting closes the windows.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn ask_before_quit(request: impl Fn() + Send + Sync + 'static) {
     #[cfg(target_os = "macos")]
     apple::ask_before_quit(request);
+}
+
+/// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {
+    #[cfg(target_os = "macos")]
+    return apple::title_bar_insets(window);
+    #[cfg(not(target_os = "macos"))]
+    crate::window::TitleBarInsets::default()
+}
+
+/// Does what a double click on the title bar does: on macOS what System Settings choose (zoom,
+/// minimize or nothing), elsewhere maximize or restore.
+pub(crate) fn title_bar_double_click(window: &Window) {
+    #[cfg(target_os = "macos")]
+    match apple::title_bar_double_click() {
+        apple::DoubleClick::Zoom => {}
+        apple::DoubleClick::Minimize => return window.set_minimized(true),
+        apple::DoubleClick::Nothing => return,
+    }
+    window.set_maximized(!window.is_maximized());
 }
 
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
@@ -176,9 +267,9 @@ pub(crate) fn mods(modifiers: ModifiersState) -> crate::Mods {
     }
 }
 
-/// The key a shortcut names: on a layout whose letters are not Latin, such as Cyrillic or Greek, the
-/// Latin letter or digit at the key's place on a US layout, so Control + C copies wherever C is.
-/// Only with Control or Command, as keys typed alone keep their own character.
+/// The key a shortcut names: on a layout whose letters are not Latin, such as Cyrillic or Greek,
+/// the Latin letter or digit at the key's place on a US layout, so Control + C copies wherever C
+/// is. Only with Control or Command, as keys typed alone keep their own character.
 pub(crate) fn shortcut_char(c: char, physical: PhysicalKey, command: bool) -> char {
     if c.is_ascii() || !command {
         return c;
@@ -269,7 +360,10 @@ impl Native {
     #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
     pub(crate) fn attach(window: &Arc<Window>) -> Native {
         #[cfg(target_os = "macos")]
-        apple::capture_inserted_text(window);
+        {
+            apple::capture_inserted_text(window);
+            apple::keep_window_drags(window);
+        }
         Native {
             #[cfg(target_vendor = "apple")]
             link: {

@@ -138,6 +138,7 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 | Popover, dialog | `surface`, `border`, `radius_lg`, `shadow`; dialogs also use `scrim` |
 | Tooltip | `tooltip`, `tooltip_foreground` |
 | Text, icon | `foreground` by default, or the color set on their container |
+| Rich text | As text; links `accent` and `accent_hover`; inline code `muted` and `radius_sm`; tags as a neutral badge; `selection` |
 | Focus ring (all widgets) | `ring` |
 
 A disabled widget is faded as a whole and has no colors of its own.

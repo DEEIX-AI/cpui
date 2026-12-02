@@ -1,5 +1,7 @@
 //! Keyboard: focus movement, revealing the focused widget, claimed keys and Escape.
 
+use cpui_render::Rect;
+
 use super::Context;
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
@@ -98,10 +100,11 @@ impl Context {
     pub(super) fn move_focus(&mut self) {
         let floor = self.modal_floor();
         let (tree, clips, layers) = (&self.tree, &self.clips, &self.layers);
-        let reachable = |&&(_, node): &&(Id, u32)| {
+        // A link inside text counts by its own part shown, not its paragraph's.
+        let reachable = |&&(id, node): &&(Id, u32)| {
             let n = node as usize;
             let seen = clips[n].intersect(tree.nodes[n].rect);
-            layers[n] >= floor && seen.w > 0.0 && seen.h > 0.0
+            layers[n] >= floor && seen.w > 0.0 && seen.h > 0.0 && self.link_shown(id, node)
         };
         let count = self.focusables.iter().filter(reachable).count();
         if count == 0 {
@@ -160,7 +163,7 @@ impl Context {
         // Menu items are not tab stops but arrows focus them.
         let mut candidates = self.focusables.iter().chain(&self.menu_items);
         if let Some(&(_, node)) = candidates.find(|&&(id, _)| id == focus) {
-            self.reveal_node(node);
+            self.reveal_link_or_node(focus, node);
         }
     }
 
@@ -169,14 +172,14 @@ impl Context {
     pub(super) fn reveal_widget(&mut self, id: Id) {
         let mut candidates = self.widgets.iter().chain(&self.focusables);
         if let Some(&(_, node)) = candidates.find(|&&(widget, _)| widget == id) {
-            self.reveal_node(node);
+            self.reveal_link_or_node(id, node);
         }
     }
 
-    fn reveal_node(&mut self, node: u32) {
+    /// Scrolls the scroll areas around `node` minimally to show `rect`, part of it.
+    pub(super) fn reveal_rect(&mut self, node: u32, mut rect: Rect) {
         /// Margin to the scroll area edge.
         const MARGIN: f32 = 8.0;
-        let mut rect = self.tree.nodes[node as usize].rect;
         let mut parent = self.tree.nodes[node as usize].parent;
         while parent != NONE {
             let n = &self.tree.nodes[parent as usize];

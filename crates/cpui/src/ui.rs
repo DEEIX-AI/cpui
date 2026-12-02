@@ -27,6 +27,7 @@ mod popup;
 mod popup_button;
 mod radio;
 mod resizable;
+mod rich_text;
 mod scroll;
 mod select;
 mod sidebar;
@@ -70,6 +71,7 @@ pub use painter::Painter;
 pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover, Sheet};
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
+pub use rich_text::{RichText, RichTextUi, TextRun};
 pub use select::Select;
 pub use sidebar::SidebarItem;
 pub use slider::{Progress, RangeSlider, Slider};
@@ -634,7 +636,7 @@ impl<'a> Ui<'a> {
         self.ctx.input.file_hover
     }
 
-    /// Sets the window title.
+    /// Sets the window title. Setting the same title again, as every frame may, costs nothing.
     ///
     /// # Examples
     ///
@@ -645,7 +647,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn set_title(&mut self, title: impl Display) {
-        self.ctx.title = Some(title.to_string());
+        self.ctx.title.set(title);
     }
 
     /// Returns the window content size in logical pixels.

@@ -21,7 +21,7 @@ use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native};
 use crate::theme::Theme;
-use crate::window::Window;
+use crate::window::{Attention, Window};
 
 /// Logical pixels per wheel line.
 const LINE_SCROLL: f32 = 40.0;
@@ -138,6 +138,36 @@ pub(super) struct View {
     pub(super) bars_dark: Option<bool>,
     /// Got input that may change app state: redraw the other windows too.
     pub(super) touched: bool,
+    attention: Asked,
+}
+
+/// The attention a window asked the system for, so that asking again every frame does not
+/// restart the request.
+#[derive(Debug, Default)]
+struct Asked {
+    /// Asked for and not yet ended by focus.
+    on: Option<Attention>,
+    focused: bool,
+}
+
+impl Asked {
+    /// What to ask the system after a frame that asked for `wanted`, if anything. A focused
+    /// window does not ask.
+    fn ask(&mut self, wanted: Option<Attention>) -> Option<Option<Attention>> {
+        if wanted == self.on || (wanted.is_some() && self.focused) {
+            return None;
+        }
+        self.on = wanted;
+        Some(wanted)
+    }
+
+    /// Focus ends a request.
+    fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        if focused {
+            self.on = None;
+        }
+    }
 }
 
 impl View {
@@ -172,6 +202,7 @@ impl View {
             lifted: false,
             minimized: false,
             touched: false,
+            attention: Asked::default(),
             #[cfg(target_os = "android")]
             insets_polled: (Instant::now(), Instant::now()),
             #[cfg(target_os = "android")]
@@ -233,6 +264,14 @@ impl View {
             if let Some((x, y)) = options.position {
                 attributes = attributes.with_position(LogicalPosition::new(x, y));
             }
+        }
+        #[cfg(target_os = "macos")]
+        if options.integrated_title_bar {
+            use winit::platform::macos::WindowAttributesExtMacOS;
+            attributes = attributes
+                .with_titlebar_transparent(true)
+                .with_fullsize_content_view(true)
+                .with_title_hidden(true);
         }
         #[cfg(target_arch = "wasm32")]
         let attributes = platform::web::attach(attributes, options.canvas.as_deref());
@@ -319,6 +358,22 @@ impl View {
         }
         if let Some(always_on_top) = output.always_on_top {
             window.set_window_level(window_level(always_on_top));
+        }
+        if output.focus_window {
+            platform::focus_window(&window);
+        }
+        if let Some(wanted) = output.attention
+            && let Some(attention) = self.attention.ask(wanted)
+        {
+            platform::request_attention(&window, attention);
+        }
+        if output.drag_window {
+            let _ = window.drag_window();
+            // The system moves the window and keeps the release.
+            self.ctx.input.down = false;
+        }
+        if output.title_bar_double_click {
+            platform::title_bar_double_click(&window);
         }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()
@@ -428,12 +483,23 @@ impl View {
         }
     }
 
-    /// Applies the mobile safe area and returns whether it changed. iOS uses winit's inner area;
-    /// Android the area covered by system bars, cutouts and the keyboard.
+    /// Applies the mobile safe area and integrated title-bar insets, returning whether they
+    /// changed.
     pub(super) fn sync_insets(&mut self) -> bool {
-        let Some(window) = self.window().filter(|_| MOBILE) else {
+        let Some(window) = self.window().cloned() else {
             return false;
         };
+        let mut changed = false;
+        if self.options.integrated_title_bar {
+            let bar = platform::title_bar_insets(&window);
+            if self.ctx.title_bar_insets != bar {
+                self.ctx.set_title_bar_insets(bar);
+                changed = true;
+            }
+        }
+        if !MOBILE {
+            return changed;
+        }
         let scale = window.scale_factor();
         let px = |v: i64| (v.max(0) as f64 / scale) as f32;
         #[cfg(target_os = "android")]
@@ -449,7 +515,7 @@ impl View {
             },
         );
         let Some([left, top, right, bottom]) = sides else {
-            return false;
+            return changed;
         };
         let insets = crate::style::Edges {
             left: px(left),
@@ -457,8 +523,10 @@ impl View {
             top: px(top),
             bottom: px(bottom),
         };
-        let changed = self.ctx.insets != insets;
-        self.ctx.set_insets(insets);
+        if self.ctx.insets != insets {
+            self.ctx.set_insets(insets);
+            changed = true;
+        }
         changed
     }
 
@@ -629,6 +697,7 @@ impl View {
                 // `Focused(false)` and no `true` after it: ask the window instead.
                 #[cfg(target_os = "macos")]
                 let focused = self.window().map_or(focused, |window| window.has_focus());
+                self.attention.focus(focused);
                 // Activated while a file dialog is open (taskbar, Alt+Tab): raise the dialog.
                 #[cfg(windows)]
                 if focused && let Some(window) = self.window() {
@@ -848,6 +917,21 @@ mod tests {
         assert_eq!(finish_file_dialog(&mut pending, &old), None);
         assert_eq!(finish_file_dialog(&mut pending, &current), Some(id));
         assert_eq!(finish_file_dialog(&mut pending, &current), None);
+    }
+
+    #[test]
+    fn asking_for_attention_every_frame_asks_once_until_the_window_is_focused() {
+        let mut asked = Asked::default();
+        let (critical, passing) = (Some(Attention::Critical), Some(Attention::Informational));
+        assert_eq!(asked.ask(critical), Some(critical));
+        assert_eq!(asked.ask(critical), None, "not restarted");
+        assert_eq!(asked.ask(passing), Some(passing));
+        asked.focus(true);
+        assert_eq!(asked.ask(passing), None, "a focused window does not ask");
+        asked.focus(false);
+        assert_eq!(asked.ask(passing), Some(passing), "focus ended it");
+        assert_eq!(asked.ask(None), Some(None));
+        assert_eq!(asked.ask(None), None);
     }
 
     #[test]

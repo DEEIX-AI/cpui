@@ -53,11 +53,12 @@ libc.workspace = true
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2.workspace = true
 
-# Clipboard and file dialogs: Win32 on Windows. Other Unix desktops use X11 for the clipboard
-# (x11rb, already a softbuffer dependency) and zenity or kdialog for dialogs.
+# Clipboard, file dialogs and the taskbar badge: Win32 on Windows. Other Unix desktops use X11 for
+# the clipboard (x11rb, already a softbuffer dependency) and zenity or kdialog for dialogs.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
+    "Win32_Graphics_Gdi",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_DataExchange",

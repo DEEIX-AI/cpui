@@ -123,7 +123,7 @@ fn punctuation_squeezed_across_units_counts_once_joined() {
 #[cfg(feature = "word-break")]
 #[test]
 fn scripts_without_spaces_break_between_words() {
-    let words = |text| -> Vec<&str> { units(text).map(|r| &text[r]).collect() };
+    let words = |text| -> Vec<&str> { units(text, 0).map(|r| &text[r]).collect() };
     assert_eq!(words("สวัสดีครับ"), ["สวัสดี", "ครับ"]);
     assert_eq!(words("ສະບາຍດີພາສາລາວ"), ["ສະບາຍດີ", "ພາສາ", "ລາວ"]);
     assert_eq!(words("ភាសាខ្មែរជា").len(), 2);
@@ -142,7 +142,7 @@ fn scripts_without_spaces_break_between_words() {
 #[cfg(not(feature = "word-break"))]
 #[test]
 fn scripts_without_spaces_split_anywhere_without_the_feature() {
-    assert_eq!(units("สวัสดีครับ").count(), 1);
+    assert_eq!(units("สวัสดีครับ", 0).count(), 1);
 }
 
 /// Random edits wrapped again incrementally give the lines of wrapping from scratch.
@@ -190,4 +190,31 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
             assert_eq!(kept, fresh, "{text:?} at {width}");
         }
     }
+}
+
+/// Every character 10 pixels wide; no break inside the bytes it holds.
+struct Glued(std::ops::Range<usize>);
+
+impl Measure for Glued {
+    fn width(&mut self, text: &str, range: std::ops::Range<usize>) -> f32 {
+        w(&text[range])
+    }
+
+    fn glued(&self, at: usize) -> bool {
+        self.0.start < at && at < self.0.end
+    }
+}
+
+#[test]
+fn glued_text_moves_to_the_next_line_whole() {
+    let text = "see ada lovelace now";
+    let mut out = Vec::new();
+    break_lines(text, 120.0, Glued(4..16), |r| out.push(&text[r]));
+    assert_eq!(out, ["see", "ada lovelace", "now"]);
+    // The narrowest the text can be is the glued part.
+    assert_eq!(measure(text, Glued(4..16)), (200.0, 120.0));
+    // Wider than a line, it is split by grapheme, as a long word is.
+    let mut out = Vec::new();
+    break_lines(text, 80.0, Glued(4..16), |r| out.push(&text[r]));
+    assert_eq!(out, ["see", "ada love", "lace now"]);
 }

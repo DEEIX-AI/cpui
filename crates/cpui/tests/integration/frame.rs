@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use crate::common::{Driver, rect_center};
 use cpui::accesskit::{Action, ActionRequest, Role, TreeId};
-use cpui::{App, Context, CursorIcon, Key, Offscreen, Response, Style, Theme, Ui, Waker};
+use cpui::{
+    App, Attention, Context, CursorIcon, Key, Offscreen, Response, Style, Theme, Ui, Waker,
+};
 
 #[derive(Default)]
 struct Counter {
@@ -187,6 +189,75 @@ fn always_on_top_requests_reach_the_frame_they_were_made_in() {
     assert_eq!(ctx.frame(&mut r, &mut app).always_on_top, None, "sent once");
     app.0 = Some(false);
     assert_eq!(ctx.frame(&mut r, &mut app).always_on_top, Some(false));
+}
+
+#[test]
+fn focus_and_attention_requests_reach_the_frame_they_were_made_in() {
+    #[derive(Default)]
+    struct Waiting(u32);
+    impl App for Waiting {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            match std::mem::take(&mut self.0) {
+                1 => ui.request_attention(Attention::Critical),
+                2 => {
+                    // The last request of the frame wins.
+                    ui.request_attention(Attention::Informational);
+                    ui.cancel_attention();
+                    ui.focus_window();
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut r = Offscreen::new(100.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Waiting(0);
+    let idle = ctx.frame(&mut r, &mut app);
+    assert!(!idle.focus_window && idle.attention.is_none());
+    app.0 = 1;
+    let asked = ctx.frame(&mut r, &mut app);
+    assert_eq!(asked.attention, Some(Some(Attention::Critical)));
+    assert!(!asked.focus_window);
+    assert!(ctx.frame(&mut r, &mut app).attention.is_none(), "sent once");
+    app.0 = 2;
+    let done = ctx.frame(&mut r, &mut app);
+    assert_eq!(done.attention, Some(None));
+    assert!(done.focus_window);
+    assert!(!ctx.frame(&mut r, &mut app).focus_window, "sent once");
+}
+
+#[test]
+fn a_title_and_badge_set_every_frame_reach_the_window_when_they_change() {
+    struct Inbox(u32);
+    impl App for Inbox {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.set_title(format_args!("Inbox ({})", self.0));
+            if self.0 > 0 {
+                ui.set_badge(self.0);
+            } else {
+                ui.clear_badge();
+            }
+        }
+    }
+    let mut r = Offscreen::new(100.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Inbox(3);
+    let first = ctx.frame(&mut r, &mut app);
+    assert_eq!(first.title.as_deref(), Some("Inbox (3)"));
+    assert_eq!(first.badge, Some(Some("3".to_owned())));
+    let again = ctx.frame(&mut r, &mut app);
+    assert_eq!((again.title, again.badge), (None, None), "unchanged");
+    app.0 = 12;
+    let more = ctx.frame(&mut r, &mut app);
+    assert_eq!(more.title.as_deref(), Some("Inbox (12)"));
+    assert_eq!(more.badge, Some(Some("12".to_owned())), "a longer text");
+    app.0 = 1;
+    let fewer = ctx.frame(&mut r, &mut app);
+    assert_eq!(fewer.badge, Some(Some("1".to_owned())), "a shorter one");
+    app.0 = 0;
+    let read = ctx.frame(&mut r, &mut app);
+    assert_eq!(read.badge, Some(None));
+    assert_eq!(ctx.frame(&mut r, &mut app).badge, None, "cleared once");
 }
 
 #[test]

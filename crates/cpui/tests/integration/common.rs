@@ -65,12 +65,13 @@ impl<A: App> Driver<A> {
         found.unwrap_or_else(|| panic!("no {role:?}")).1
     }
 
-    pub fn click_at(&mut self, at: (f32, f32)) {
+    /// Presses and releases at `at`; returns the output of the release.
+    pub fn click_at(&mut self, at: (f32, f32)) -> FrameOutput {
         self.ctx.input.pointer = Some(at);
         (self.ctx.input.pressed, self.ctx.input.down) = (true, true);
         self.frame();
         (self.ctx.input.released, self.ctx.input.down) = (true, false);
-        self.frame();
+        self.frame()
     }
 
     pub fn click_node(&mut self, node: &Node) {

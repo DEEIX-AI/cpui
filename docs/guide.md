@@ -124,6 +124,43 @@ This placement model has three consequences:
 - `format_args!` is accepted wherever text is expected. The text is copied when the widget is
   created.
 
+### Text in several styles
+
+`ui.rich_text` lays out one paragraph made of runs, each with its own style: `text`, `bold`,
+`italic`, `code`, a `link` or a `tag`, whose settings combine, as in `t.bold("now").italic()`.
+The runs wrap together as plain text does, and `selectable()` selects and copies them as plain
+text. Your application turns its own markup, such as Markdown, into runs.
+
+Links and tags take a key of your choice. They are reached with Tab and activated with Enter or
+Space, and screen readers list them as links. `clicked_key()` returns the key of the one clicked:
+
+```rust
+use cpui::Ui;
+
+#[derive(Clone, Copy)]
+enum Target {
+    User(u32),
+    Plan,
+}
+
+fn message(ui: &mut Ui<'_>) -> Option<Target> {
+    ui.rich_text(|t| {
+        t.text("Assigned to ");
+        t.tag("@alice", Target::User(7));
+        t.text(". See ");
+        t.link("the plan", Target::Plan);
+        t.text(" and run ");
+        t.code("cargo test");
+        t.text(".");
+    })
+    .selectable()
+    .clicked_key()
+}
+```
+
+A paragraph without links or tags names any key type, such as `ui.rich_text::<()>(…)`. All runs
+of a paragraph share its size, set with `text_size` or `text_sm`.
+
 ## 5. Values and widgets
 
 Form widgets take the value they edit as `&mut`. When the user changes it, the widget writes the
@@ -150,7 +187,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 
 | Widget | Method |
 |---|---|
-| Text | `text`, `heading`, `title` |
+| Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)` |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus` |
@@ -421,6 +458,19 @@ are drawn.
 - `Options::min_size` and `Options::max_size` limit how far the user can resize the window.
   `Options::always_on_top(true)` keeps it above other windows, and `ui.set_always_on_top(…)`
   changes that later, for example from a pin button. Wayland, the web and mobile ignore it.
+- `ui.focus_window()` brings the window to the front, for example when the user picks a
+  notification about it. `ui.request_attention(Attention::Critical)` asks for the user's
+  attention without taking focus: the Dock icon bounces on macOS and the taskbar button flashes
+  on Windows, until the window is focused or `ui.cancel_attention()`. `ui.set_badge(3)` shows a
+  count on the application's icon in the Dock (macOS) or on the taskbar button (Windows), and
+  `ui.clear_badge()` removes it. Both can be called every frame, as with `if waiting { … }`: an
+  unchanged badge or request costs nothing. The web and mobile ignore all three, and Linux the
+  badge.
+- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
+  then shows only the window buttons. Keep a bar of your own clear of them with
+  `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
+  window, and a double click there does what it does on the title bar. Other platforms keep the
+  system title bar.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
