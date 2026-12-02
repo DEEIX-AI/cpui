@@ -1,4 +1,4 @@
-//! Clipboard text: `NSPasteboard` on macOS, `UIPasteboard` on iOS.
+//! Clipboard text and images: `NSPasteboard` on macOS, `UIPasteboard` on iOS.
 
 use std::ffi::c_void;
 
@@ -14,9 +14,10 @@ const UTF8: usize = 4;
 
 #[cfg(target_os = "macos")]
 #[link(name = "AppKit", kind = "framework")]
-// SAFETY: matches AppKit's symbol, a global NSString pointer valid for the whole process.
+// SAFETY: matches AppKit's symbols, global NSString pointers valid for the whole process.
 unsafe extern "C" {
     static NSPasteboardTypeString: &'static AnyObject;
+    static NSPasteboardTypePNG: &'static AnyObject;
 }
 
 pub(super) fn ns_string(text: &str) -> Option<Retained<AnyObject>> {
@@ -43,6 +44,34 @@ pub(crate) fn text() -> Option<String> {
             msg_send![board, string]
         };
         (!string.is_null()).then(|| rust_string(string))
+    }
+}
+
+/// The pasteboard's PNG image, if it holds one.
+///
+/// DisCometix patch: pasting a copied image into the composer. Only PNG is read; a pasteboard
+/// with just TIFF or a file URL reports no image.
+pub(crate) fn image() -> Option<Vec<u8>> {
+    // SAFETY: public pasteboard methods on the main thread; nil results are checked, and the
+    // data's bytes are copied while the autoreleased NSData is alive.
+    unsafe {
+        #[cfg(target_os = "macos")]
+        let data: *mut AnyObject = {
+            let board: *mut AnyObject = msg_send![class!(NSPasteboard), generalPasteboard];
+            msg_send![board, dataForType: NSPasteboardTypePNG]
+        };
+        #[cfg(target_os = "ios")]
+        let data: *mut AnyObject = {
+            let png = ns_string("public.png")?;
+            let board: *mut AnyObject = msg_send![class!(UIPasteboard), generalPasteboard];
+            msg_send![board, dataForPasteboardType: &*png]
+        };
+        if data.is_null() {
+            return None;
+        }
+        let len: usize = msg_send![data, length];
+        let bytes: *const u8 = msg_send![data, bytes];
+        (len > 0 && !bytes.is_null()).then(|| std::slice::from_raw_parts(bytes, len).to_vec())
     }
 }
 

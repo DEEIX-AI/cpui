@@ -111,6 +111,7 @@ mod guides {
 mod access;
 mod action;
 mod app;
+mod clipboard;
 mod context;
 mod date;
 #[doc(hidden)]
@@ -141,6 +142,9 @@ pub use action::{Action, Keymap, KeymapProblem};
 #[cfg(target_os = "android")]
 pub use app::AndroidApp;
 pub use app::{App, Appearance, Error, Options, Waker, run};
+pub use clipboard::{
+    ClipboardImage, ClipboardImageFormat, read_clipboard_image, read_clipboard_text,
+};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
     Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,
