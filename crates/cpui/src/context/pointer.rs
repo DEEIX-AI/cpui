@@ -159,6 +159,8 @@ impl Context {
     pub(super) fn release(&mut self) {
         self.clicked = self.active.filter(|&a| self.hot == Some(a));
         self.active = None;
+        // DisCometix patch: the drag ends with the press.
+        self.drag_start = None;
     }
 
     /// The widget the mouse pointer hovers. A touch does not hover.

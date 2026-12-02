@@ -32,6 +32,10 @@ pub struct Response {
     pub(crate) last_rect: Rect,
     pub(crate) hovered: bool,
     pub(crate) pressed: bool,
+    /// `DisCometix` patch: held after a press on the widget with the pointer moved since.
+    pub(crate) dragging: bool,
+    pub(crate) drag_start: Option<(f32, f32)>,
+    pub(crate) drag_delta: (f32, f32),
     pub(crate) clicked: bool,
     pub(crate) clicks: u32,
     pub(crate) secondary_clicked: bool,
@@ -139,6 +143,69 @@ impl Response {
     /// ```
     pub fn pressed(&self) -> bool {
         self.pressed
+    }
+
+    /// `DisCometix` patch: the primary button is held after a press on the widget and the pointer
+    /// has moved since, so a press on an image or canvas pans it. The press still counts as a
+    /// click on release, as before.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Rect;
+    /// # let mut pan = (0.0_f32, 0.0_f32);
+    /// # cpui::doctest::show(move |ui| {
+    /// let photo = ui.canvas(320, 200).paint(|p| {
+    ///     let (w, h) = p.size();
+    ///     let color = p.theme().muted;
+    ///     p.rect(Rect::new(0.0, 0.0, w, h), color);
+    /// });
+    /// if photo.dragging() {
+    ///     let (dx, dy) = photo.drag_delta();
+    ///     pan = (pan.0 + dx, pan.1 + dy);
+    /// }
+    /// # });
+    /// ```
+    pub fn dragging(&self) -> bool {
+        self.dragging
+    }
+
+    /// `DisCometix` patch: where the press that started the drag landed, in logical pixels; `None`
+    /// while not [`dragging`](Response::dragging). The current position is
+    /// [`Ui::pointer`](crate::Ui::pointer).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let photo = ui.canvas(320, 200).paint(|_| {});
+    /// if let Some((x, y)) = photo.drag_start() {
+    ///     ui.text(format_args!("drag from {x:.0}, {y:.0}"));
+    /// }
+    /// # });
+    /// ```
+    pub fn drag_start(&self) -> Option<(f32, f32)> {
+        self.drag_start
+    }
+
+    /// `DisCometix` patch: pointer movement since the previous frame while
+    /// [dragging](Response::dragging), in logical pixels; `(0, 0)` otherwise. Add it to the pan
+    /// offset for smooth, frame-rate independent motion.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut pan = (0.0_f32, 0.0_f32);
+    /// # cpui::doctest::show(move |ui| {
+    /// let photo = ui.canvas(320, 200).paint(|_| {});
+    /// if photo.dragging() {
+    ///     let (dx, dy) = photo.drag_delta();
+    ///     pan = (pan.0 + dx, pan.1 + dy);
+    /// }
+    /// # });
+    /// ```
+    pub fn drag_delta(&self) -> (f32, f32) {
+        self.drag_delta
     }
 
     /// A click completed this frame.
