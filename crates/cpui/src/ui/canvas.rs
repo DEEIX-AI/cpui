@@ -1,11 +1,12 @@
-//! `Ui::canvas`, recorded draw commands, and `Ui::custom`, drawn by `App::paint`.
+//! `Ui::canvas`, recorded draw commands, and `Ui::custom` and `Ui::custom_area`, drawn by
+//! `App::paint`.
 
 use std::fmt::Display;
 use std::ops::Range;
 
 use cpui_render::Rect;
 
-use super::{CustomOptions, Kind, Painter, Response, Ui};
+use super::{CustomOptions, Element, Kind, Painter, Response, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::element::Content;
 use crate::input::{Input, Key, KeySet};
@@ -53,7 +54,8 @@ impl<'a> Ui<'a> {
     /// when painting to tell the areas apart.
     ///
     /// It is redrawn every frame by default. With [`CustomOptions::revision`] it is redrawn only
-    /// when the revision or its position changes.
+    /// when the revision or its position changes. To take focus, keys or text, use
+    /// [`custom_area`](Self::custom_area).
     ///
     /// # Examples
     ///
@@ -83,20 +85,240 @@ impl<'a> Ui<'a> {
         height: impl Into<Sizing>,
         options: CustomOptions,
     ) -> Response {
-        let id = self.next_id(Kind::Custom);
-        let response = self.respond(id);
-        let style = Style::default().w(width).h(height);
-        let node = self.leaf(
-            style,
-            (0.0, 0.0),
-            Content::Custom {
-                key: tag,
-                revision: options.revision,
-            },
-        );
-        self.ctx.widgets.push((id, node));
-        if options.opaque {
-            self.ctx.opaque.push(node);
+        let mut area = CustomArea::new(tag, width.into(), height.into());
+        (area.opaque, area.revision) = (options.opaque, options.revision);
+        area.show(self)
+    }
+
+    /// An area that [`crate::App::paint`] draws directly, like [`custom`](Self::custom), set up
+    /// with chained methods. It can also take keyboard focus, keys and text, as a canvas can: an
+    /// editor that needs the full drawing API takes its text here.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{App, Color, Frame, Key, Rect, Sizing, Ui};
+    ///
+    /// #[derive(Default)]
+    /// struct Editor {
+    ///     text: String,
+    /// }
+    ///
+    /// impl App for Editor {
+    ///     fn ui(&mut self, ui: &mut Ui<'_>) {
+    ///         let editor = ui.custom_area(0, Sizing::FILL, 120).ime().response();
+    ///         if let Some(ime) = ui.ime_on(&editor) {
+    ///             self.text.push_str(ime.text());
+    ///             // Where `paint` draws the caret.
+    ///             ui.set_ime_caret(&editor, Rect::new(4.0, 4.0, 1.0, 16.0));
+    ///         }
+    ///         if ui.key_pressed_on(&editor, Key::Backspace) {
+    ///             self.text.pop();
+    ///         }
+    ///     }
+    ///
+    ///     fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, rect: Rect) {
+    ///         frame.rect(rect, Color::hex(0xffffff));
+    ///         // Then the text, the composition and the caret.
+    ///     }
+    /// }
+    /// # cpui::doctest::run(Editor::default());
+    /// ```
+    pub fn custom_area(
+        &mut self,
+        tag: u32,
+        width: impl Into<Sizing>,
+        height: impl Into<Sizing>,
+    ) -> Element<'_, 'a, CustomArea> {
+        Element::new(self, CustomArea::new(tag, width.into(), height.into()))
+    }
+}
+
+/// An area drawn by [`crate::App::paint`]; created by [`Ui::custom_area`].
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::Sizing;
+/// # cpui::doctest::show(move |ui| {
+/// ui.custom_area(0, Sizing::FILL, 80).opaque().focusable().aria_label("Map");
+/// # });
+/// ```
+#[derive(Debug)]
+pub struct CustomArea {
+    tag: u32,
+    width: Sizing,
+    height: Sizing,
+    opaque: bool,
+    revision: Option<u64>,
+    focusable: bool,
+    /// Taken from the rest of the window while it has focus.
+    keys: KeySet,
+    /// Takes text through the keyboard and the input method while it has focus.
+    ime: bool,
+    radius: f32,
+}
+
+impl CustomArea {
+    fn new(tag: u32, width: Sizing, height: Sizing) -> CustomArea {
+        CustomArea {
+            tag,
+            width,
+            height,
+            opaque: false,
+            revision: None,
+            focusable: false,
+            keys: KeySet::of(&[]),
+            ime: false,
+            radius: 0.0,
+        }
+    }
+}
+
+impl Element<'_, '_, CustomArea> {
+    /// Declares that painting fills the whole area opaquely, so the background fill is skipped.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 200, 100).opaque();
+    /// # });
+    /// ```
+    pub fn opaque(mut self) -> Self {
+        self.spec().opaque = true;
+        self
+    }
+
+    /// The content revision: the area is redrawn only when it or the area's position changes.
+    /// Without one, it is redrawn every frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let version = 3_u64;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 200, 100).revision(version);
+    /// # });
+    /// ```
+    pub fn revision(mut self, revision: u64) -> Self {
+        self.spec().revision = Some(revision);
+        self
+    }
+
+    /// Takes keyboard focus: it is a Tab stop, a press focuses it, and while focused from the
+    /// keyboard it shows the theme's focus ring around its box. [`Response::focused`] tells
+    /// whether it has focus. Disabled, it takes none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let map = ui.custom_area(0, 200, 120).focusable().response();
+    /// if map.focused() {
+    ///     // Pan with the arrow keys.
+    /// }
+    /// # });
+    /// ```
+    pub fn focusable(mut self) -> Self {
+        self.spec().focusable = true;
+        self
+    }
+
+    /// Keys the area handles while it has focus, read with [`Ui::key_pressed_on`]; the rest of
+    /// the window, through [`Ui::key_pressed`], no longer sees them then. Also makes it
+    /// [focusable](Self::focusable).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Key;
+    /// # let mut x = 0_i32;
+    /// # cpui::doctest::show(move |ui| {
+    /// let map = ui.custom_area(0, 200, 120).keys(&[Key::Left, Key::Right]).response();
+    /// if ui.key_pressed_on(&map, Key::Right) {
+    ///     x += 10;
+    /// }
+    /// # });
+    /// ```
+    pub fn keys(mut self, keys: &[Key]) -> Self {
+        let area = self.spec();
+        area.focusable = true;
+        area.keys = area.keys.union(KeySet::of(keys));
+        self
+    }
+
+    /// Takes text while it has focus: typed, pasted and composed with an input method, read with
+    /// [`Ui::ime_on`]. The area draws the text and the composition itself, and tells the input
+    /// method where the caret is with [`Ui::set_ime_caret`], so the candidate window opens there.
+    ///
+    /// Also takes the editing keys of a text input, such as Backspace, Enter and the arrows, read
+    /// with [`Ui::key_pressed_on`], and makes it [focusable](Self::focusable). With a
+    /// [revision](Self::revision), change it when the text or the composition changes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Rect, Sizing};
+    /// # let mut note = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.custom_area(0, Sizing::FILL, 24).ime().response();
+    /// if let Some(ime) = ui.ime_on(&editor) {
+    ///     note.push_str(ime.text());
+    ///     ui.set_ime_caret(&editor, Rect::new(4.0, 2.0, 1.0, 20.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn ime(mut self) -> Self {
+        let area = self.spec();
+        area.ime = true;
+        area.focusable = true;
+        area.keys = area.keys.union(KeySet::EDITING);
+        self
+    }
+
+    /// The corner radius of the box, which its focus ring follows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 120, 40).focusable().rounded(6);
+    /// # });
+    /// ```
+    pub fn rounded(mut self, radius: impl Length) -> Self {
+        self.spec().radius = radius.px().max(0.0);
+        self
+    }
+}
+
+impl Widget for CustomArea {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let id = ui.next_id(Kind::Custom);
+        let mut response = ui.respond(id);
+        if self.focusable {
+            (response.focused, response.ring) = ui.take_focus(id, self.keys);
+        }
+        let theme = ui.ctx.theme;
+        let style = Style::default().w(self.width).h(self.height).rounded(self.radius);
+        let style = style.focus_ring(&theme, response.ring);
+        let content = Content::Custom {
+            key: self.tag,
+            revision: self.revision,
+        };
+        let node = ui.leaf(style, (0.0, 0.0), content);
+        ui.ctx.widgets.push((id, node));
+        if self.focusable && !ui.disabled {
+            ui.focus_order(id, node);
+        }
+        if self.ime && response.focused {
+            // Until `Ui::set_ime_caret`, candidates open at the area.
+            let size = ui.ctx.full_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
+            let caret = Rect::new(0.0, 0.0, size.0, size.1);
+            ui.ctx.ime = Some(ImeTarget { id, node, caret });
+        }
+        if self.opaque {
+            ui.ctx.opaque.push(node);
         }
         response
     }
@@ -384,7 +606,7 @@ impl Canvas<'_, '_> {
     }
 }
 
-/// The text a canvas that takes text with [`Canvas::ime`] receives while it has focus; returned by
+/// The text a canvas or custom area that takes text receives while it has focus; returned by
 /// [`Ui::ime_on`] and [`Painter::ime`].
 ///
 /// # Examples

@@ -173,7 +173,8 @@ fn main() -> Result<(), cpui::Error> {
 ```
 
 For large content, or when you need bitmaps, polygons or clipping, use `ui.custom`. Its content is
-drawn in `App::paint`, directly through a `Frame`.
+drawn in `App::paint`, directly through a `Frame`. `ui.custom_area` declares the same area with
+chained methods, and it takes focus, keys and text as a canvas does.
 
 ## 4. Where state lives
 
@@ -307,6 +308,30 @@ fn note(ui: &mut Ui<'_>, text: &mut String) -> Response {
     });
     if let Some(ime) = ui.ime_on(&editor) {
         text.push_str(ime.text());
+    }
+    if ui.key_pressed_on(&editor, Key::Backspace) {
+        text.pop();
+    }
+    editor
+}
+```
+
+An editor that needs the full drawing API takes text the same way with
+`ui.custom_area(tag, width, height).ime()`. It is drawn in `App::paint`, so `ui` keeps the
+composition for it to draw, and `ui.set_ime_caret(&response, rect)` tells the input method where
+the caret is:
+
+```rust
+use cpui::{Key, Rect, Response, Sizing, Ui};
+
+/// An editor drawn in `App::paint`, at `caret` as measured with `ui.font_system()`.
+fn editor(ui: &mut Ui<'_>, text: &mut String, preedit: &mut String, caret: Rect) -> Response {
+    let editor = ui.custom_area(0, Sizing::FILL, 120).ime().response();
+    preedit.clear();
+    if let Some(ime) = ui.ime_on(&editor) {
+        text.push_str(ime.text());
+        preedit.push_str(ime.preedit());
+        ui.set_ime_caret(&editor, caret);
     }
     if ui.key_pressed_on(&editor, Key::Backspace) {
         text.pop();
