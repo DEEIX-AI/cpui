@@ -176,7 +176,7 @@ struct ResizeDrag {
     start_pointer: (f32, f32),
     /// Inner size at the press, logical.
     start_size: (f32, f32),
-    /// The window's top-left on screen at the press. AppKit keeps a window's bottom-left corner
+    /// The window's top-left on screen at the press. `AppKit` keeps a window's bottom-left corner
     /// when the content size changes, so it is put back after each resize step.
     start_outer: winit::dpi::PhysicalPosition<i32>,
 }

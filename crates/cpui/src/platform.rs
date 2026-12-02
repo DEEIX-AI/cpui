@@ -54,7 +54,9 @@ use crate::window::Attention;
 pub(crate) enum ClipboardImageData {
     /// PNG bytes.
     Png(Vec<u8>),
-    /// BMP file bytes, made from a clipboard DIB.
+    /// BMP file bytes, made from a clipboard DIB. Only Windows reads images this way; other
+    /// platforms keep the variant so the shared match stays whole.
+    #[cfg_attr(not(windows), allow(dead_code))]
     Bmp(Vec<u8>),
 }
 
