@@ -70,6 +70,15 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
     );
     match &ctx.elements[i] {
         Content::Box => {}
+        content @ Content::Rich { pieces, .. } => {
+            let parts = crate::rich::Paint {
+                theme,
+                strings: &ctx.strings,
+                runs: &ctx.runs,
+                pieces: &ctx.pieces[pieces.start as usize..pieces.end as usize],
+            };
+            crate::rich::paint(frame, &parts, content, inner, clip);
+        }
         Content::Text {
             text,
             font,
@@ -489,7 +498,7 @@ fn replay(frame: &mut Frame<'_>, cmd: &Cmd, strings: &str, (ox, oy): (f32, f32),
 }
 
 /// Returns the selection's x spans in a line, at most [`SPANS`]; the rest are not drawn.
-fn spans(
+pub(crate) fn spans(
     frame: &mut Frame<'_>,
     face: Font,
     s: &str,
@@ -515,7 +524,7 @@ const SPANS: usize = 16;
 ///
 /// A whole logical pixel would be sharp too, but on a dense screen it moves the text up or down
 /// by half a pixel depending on where the box happens to start, and off the icon beside it.
-fn baseline_of(frame: &Frame<'_>, top: f32, m: &cpui_render::Metrics, line: f32) -> f32 {
+pub(crate) fn baseline_of(frame: &Frame<'_>, top: f32, m: &cpui_render::Metrics, line: f32) -> f32 {
     let scale = frame.scale();
     ((top + baseline_in(m, line)) * scale).round() / scale
 }

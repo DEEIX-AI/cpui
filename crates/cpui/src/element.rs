@@ -25,6 +25,28 @@ pub(crate) enum Content {
         /// Selected bytes of `text`; empty without a selection.
         selection: Range<u32>,
     },
+    /// A paragraph of styled runs (see [`crate::rich`]).
+    Rich {
+        text: Range<u32>,
+        /// The paragraph's font, for its line metrics and the ellipsis.
+        font: Font,
+        /// The paragraph's color, for the ellipsis.
+        color: Color,
+        wrap: bool,
+        /// Its runs in `Context::runs` and links in `Context::links`.
+        runs: Range<u32>,
+        links: Range<u32>,
+        /// Its lines in `Context::lines` and their pieces in `Context::pieces`.
+        lines: Range<u32>,
+        pieces: Range<u32>,
+        /// Line height and the distance between baselines.
+        metrics: (f32, f32),
+        /// Where a truncated line's ellipsis starts, from the content left.
+        ellipsis: Option<f32>,
+        align: Align,
+        /// Selected bytes of `text`; empty without a selection.
+        selection: Range<u32>,
+    },
     Input {
         text: Range<u32>,
         preedit: Range<u32>,

@@ -8,37 +8,14 @@
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
-use objc2::encode::{Encode, Encoding};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::{class, msg_send, sel};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use super::rust_string;
+use super::{CGRect, rust_string};
 use crate::platform::TextEvent;
-
-/// In logical pixels; `CGFloat` is 64-bit.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CGRect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
-}
-
-// SAFETY: matches CoreGraphics' 64-bit `CGRect`: `CGPoint` and `CGSize` of two `double`s each,
-// `#[repr(C)]`, same order.
-unsafe impl Encode for CGRect {
-    const ENCODING: Encoding = Encoding::Struct(
-        "CGRect",
-        &[
-            Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]),
-            Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]),
-        ],
-    );
-}
 
 const EDITING_CHANGED: usize = 1 << 17;
 

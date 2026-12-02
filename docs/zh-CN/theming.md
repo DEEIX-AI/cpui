@@ -124,6 +124,7 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 | 弹出面板、对话框 | `surface`、`border`、`radius_lg`、`shadow`；对话框另用 `scrim` |
 | 提示 | `tooltip`、`tooltip_foreground` |
 | 文字、图标 | 默认 `foreground`，或所在容器设定的颜色 |
+| 富文本 | 同文字；链接用 `accent` 和 `accent_hover`；行内代码用 `muted` 和 `radius_sm`；标签同中性徽章；`selection` |
 | 焦点环（所有组件） | `ring` |
 
 停用的组件整体变淡，没有单独的颜色。

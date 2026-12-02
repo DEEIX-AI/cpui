@@ -37,8 +37,8 @@
 //! - Widgets return results in place: `if ui.button("OK").clicked() { … }`.
 //! - Styles chain short methods: `Style::row().p(16).gap(8).bg(color).rounded(6)`.
 //! - Widget builders take further settings: `ui.button("OK").w_fill()`.
-//! - [`Ui::canvas`] redraws only when its commands change. [`Ui::custom`] draws directly through
-//!   [`Frame`] in [`App::paint`].
+//! - [`Ui::canvas`] redraws only when its commands change. [`Ui::custom`] and [`Ui::custom_area`]
+//!   draw directly through [`Frame`] in [`App::paint`].
 //! - Key the items of changing lists with [`Ui::key`].
 //! - [`Ui::flow`] wraps full rows; [`Ui::grid`] fits the number of columns to the width.
 //! - From a background thread, request a redraw with the [`Waker`] from [`Ui::waker`].
@@ -129,6 +129,7 @@ mod motion;
 mod offscreen;
 mod paint;
 mod platform;
+mod rich;
 mod style;
 mod theme;
 mod ui;
@@ -142,8 +143,9 @@ pub use app::AndroidApp;
 pub use app::{App, Appearance, Error, Options, Waker, run};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
-    Color, Covered, Font, FontError, FontKind, FontSet, FontSpec, FontStack, FontWeight,
-    FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot, Stroke,
+    Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,
+    FontStack, FontSystem, FontWeight, FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot,
+    Stroke, TextCluster,
 };
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};
@@ -190,12 +192,12 @@ pub use ui::ImageError;
 pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,
     Button, ButtonVariant, Calendar, CalendarRange, Canvas, Checkbox, Collapsible, ColorPicker,
-    Combobox, Container, ContextMenu, CustomOptions, DatePicker, DateRangePicker, Dialog, Drawer,
-    DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image, Ime, Kbd, List,
-    Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio, RangeSlider,
-    Resizable, ResizableSecond, Response, Select, Sheet, SidebarItem, Slider, Sort, SortDirection,
-    Spinner, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text, TextInput, Toast,
-    ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi,
-    Ui, Widget,
+    Combobox, Container, ContextMenu, CustomArea, CustomOptions, DatePicker, DateRangePicker,
+    Dialog, Drawer, DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image,
+    Ime, Kbd, List, Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio,
+    RangeSlider, Resizable, ResizableSecond, Response, RichText, RichTextUi, Select, Sheet,
+    SidebarItem, Slider, Sort, SortDirection, Spinner, Switch, Table, TableColumn, TableResponse,
+    TableRow, Tabs, Text, TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup,
+    ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
-pub use window::{Attention, Window};
+pub use window::{Attention, TitleBarInsets, Window};
