@@ -181,6 +181,23 @@ impl<'a> Ui<'a> {
         self.ctx.toast_position = position;
     }
 
+    /// `DisCometix` patch: keeps the toasts `offset` logical pixels further from the vertical edge
+    /// they are anchored at, so that they clear a self-drawn title bar (34 matches gpui's bar)
+    /// or a footer. The 16 px margin applies on top of it. 0 by default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::ToastPosition;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.set_toast_position(ToastPosition::TopRight);
+    /// ui.set_toast_offset(34.0);
+    /// # });
+    /// ```
+    pub fn set_toast_offset(&mut self, offset: f32) {
+        self.ctx.toast_offset = offset.max(0.0);
+    }
+
     /// Closes the toast with the key `key`, which without [`Toast::key`] is its text.
     ///
     /// # Examples
@@ -509,11 +526,18 @@ impl Ui<'_> {
         let (window, height) = self.renderer.logical_size();
         let narrow = window < NARROW;
         let position = self.ctx.toast_position;
+        // DisCometix patch: the offset applies to the vertical edge the toasts sit on.
+        let offset = self.ctx.toast_offset;
+        let (top_offset, bottom_offset) = if position.top() {
+            (offset, 0.0)
+        } else {
+            (0.0, offset)
+        };
         let padding = Edges {
             left: insets.left + MARGIN,
-            top: insets.top + MARGIN,
+            top: insets.top + MARGIN + top_offset,
             right: insets.right + MARGIN,
-            bottom: insets.bottom + MARGIN,
+            bottom: insets.bottom + MARGIN + bottom_offset,
         };
         let inner = (
             (window - padding.left - padding.right).max(0.0),
