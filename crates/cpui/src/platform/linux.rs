@@ -1,6 +1,6 @@
-//! Clipboard text on Linux and other Unix desktops via the X11 `CLIPBOARD` selection (through
-//! `XWayland` on Wayland). File dialogs are in [`file_dialog`], and the desktop's settings come from
-//! the [`portal`] and, on X11, from [`xsettings`].
+//! Clipboard text and images on Linux and other Unix desktops via the X11 `CLIPBOARD` selection
+//! (through `XWayland` on Wayland). File dialogs are in [`file_dialog`], and the desktop's
+//! settings come from the [`portal`] and, on X11, from [`xsettings`].
 //!
 //! A background thread owns the connection, serving our text and receiving others'. Incremental
 //! transfer of text over the X11 request limit is not supported.
@@ -55,6 +55,10 @@ struct Atoms {
     incr: Atom,
     /// Window property receiving the text.
     property: Atom,
+    /// `image/png`, asked for when pasting an image.
+    png: Atom,
+    /// Window property receiving the image bytes.
+    image_property: Atom,
 }
 
 /// The connection and the window receiving selection events.
@@ -64,8 +68,8 @@ struct X11 {
     atoms: Atoms,
     /// Text while we own the clipboard.
     owned: Mutex<Option<String>>,
-    /// The owner's text or refusal, from the background thread.
-    replies: Mutex<Receiver<Option<String>>>,
+    /// The owner's reply: the property it was written to, and the bytes; empty for a refusal.
+    replies: Mutex<Receiver<(Atom, Vec<u8>)>>,
 }
 
 /// Connected on first use; a failure is not retried.
@@ -96,6 +100,8 @@ fn connect() -> Option<&'static X11> {
         targets: atom(b"TARGETS")?,
         incr: atom(b"INCR")?,
         property: atom(b"CPUI_CLIPBOARD")?,
+        png: atom(b"image/png")?,
+        image_property: atom(b"CPUI_CLIPBOARD_IMAGE")?,
     };
     conn.flush().ok()?;
     let (send, replies) = channel();
@@ -114,7 +120,7 @@ fn connect() -> Option<&'static X11> {
 }
 
 /// Handles selection events until disconnected.
-fn serve(x: &X11, replies: &Sender<Option<String>>) {
+fn serve(x: &X11, replies: &Sender<(Atom, Vec<u8>)>) {
     while let Ok(event) = x.conn.wait_for_event() {
         match event {
             Event::SelectionRequest(request) => answer(x, &request),
@@ -172,14 +178,45 @@ fn answer(x: &X11, request: &SelectionRequestEvent) {
     let _ = x.conn.flush();
 }
 
-/// Reads and deletes `property`; `None` if refused or incremental.
-fn received(x: &X11, property: Atom) -> Option<String> {
+/// Reads and deletes `property`; empty if refused or incremental.
+fn received(x: &X11, property: Atom) -> (Atom, Vec<u8>) {
     if property == NONE {
-        return None;
+        return (property, Vec::new());
     }
     let request = x.conn.get_property(true, x.window, property, AtomEnum::ANY, 0, u32::MAX);
-    let reply = request.ok()?.reply().ok()?;
-    (reply.type_ != x.atoms.incr).then(|| String::from_utf8_lossy(&reply.value).into_owned())
+    let Some(reply) = request.ok().and_then(|cookie| cookie.reply().ok()) else {
+        return (property, Vec::new());
+    };
+    let value = if reply.type_ == x.atoms.incr {
+        Vec::new()
+    } else {
+        reply.value
+    };
+    (property, value)
+}
+
+/// Asks the selection owner for `target`, written to `property`.
+fn convert(x: &X11, target: Atom, property: Atom) -> Option<Vec<u8>> {
+    let replies = x.replies.lock().unwrap_or_else(PoisonError::into_inner);
+    // Drop replies that arrived after a timeout.
+    while replies.try_recv().is_ok() {}
+    let convert =
+        x.conn
+            .convert_selection(x.window, x.atoms.clipboard, target, property, CURRENT_TIME);
+    convert.ok()?;
+    x.conn.flush().ok()?;
+    // Another request's reply may arrive first; only this property's answer counts.
+    let deadline = std::time::Instant::now() + TIMEOUT;
+    loop {
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        let (at, bytes) = replies.recv_timeout(left).ok()?;
+        if at == property {
+            return Some(bytes);
+        }
+        if std::time::Instant::now() >= deadline {
+            return None;
+        }
+    }
 }
 
 pub(crate) fn text() -> Option<String> {
@@ -187,17 +224,21 @@ pub(crate) fn text() -> Option<String> {
     if let Some(text) = x.owned.lock().unwrap_or_else(PoisonError::into_inner).clone() {
         return Some(text);
     }
-    let replies = x.replies.lock().unwrap_or_else(PoisonError::into_inner);
-    // Drop replies that arrived after a timeout.
-    while replies.try_recv().is_ok() {}
     let atoms = &x.atoms;
-    let (window, property) = (x.window, atoms.property);
-    let convert =
-        x.conn
-            .convert_selection(window, atoms.clipboard, atoms.utf8, property, CURRENT_TIME);
-    convert.ok()?;
-    x.conn.flush().ok()?;
-    replies.recv_timeout(TIMEOUT).ok()?
+    convert(x, atoms.utf8, atoms.property).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+}
+
+/// The selection's `image/png` bytes, if it has any.
+///
+/// DisCometix patch: pasting a copied image into the composer. None when we own the clipboard (we
+/// only ever put text there) or the owner has no PNG.
+pub(crate) fn image() -> Option<Vec<u8>> {
+    let x = (*X.get_or_init(connect))?;
+    if x.owned.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
+        return None;
+    }
+    let atoms = &x.atoms;
+    convert(x, atoms.png, atoms.image_property).filter(|bytes| !bytes.is_empty())
 }
 
 pub(crate) fn set_text(text: &str) {

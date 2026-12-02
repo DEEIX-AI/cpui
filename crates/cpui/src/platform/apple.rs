@@ -19,7 +19,9 @@ mod text_field;
 #[cfg(target_os = "macos")]
 mod title_bar;
 
-pub(crate) use clipboard::{set_text as set_clipboard_text, text as clipboard_text};
+pub(crate) use clipboard::{
+    image as clipboard_image, set_text as set_clipboard_text, text as clipboard_text,
+};
 #[cfg(target_os = "macos")]
 pub(crate) use delegate::handle_app_events;
 pub(crate) use display_link::DisplayLink;
