@@ -109,7 +109,28 @@ impl<'a> Ui<'a> {
             side: Side::Bottom,
             align: Align::Start,
             width: None,
+            forced: None,
         }
+    }
+
+    /// Whether the popover opened from `trigger` is showing, as of the previous frame.
+    ///
+    /// `DisCometix` patch: lets a select-style trigger show an open state (a flipped chevron)
+    /// before [`popover`](Self::popover) is declared for this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let trigger = ui.button("Select").response();
+    /// let open = ui.popover_open(&trigger);
+    /// ui.popover(&trigger).children(|ui| {
+    ///     ui.text(if open { "Open" } else { "Opening" });
+    /// });
+    /// # });
+    /// ```
+    pub fn popover_open(&self, trigger: &Response) -> bool {
+        self.ctx.popups.contains_key(&trigger.id)
     }
 
     /// Closes the popover being declared.
@@ -610,6 +631,7 @@ pub struct Popover<'u, 'a> {
     side: Side,
     align: Align,
     width: Option<Sizing>,
+    forced: Option<bool>,
 }
 
 impl<'a> Popover<'_, 'a> {
@@ -670,6 +692,13 @@ impl<'a> Popover<'_, 'a> {
         self
     }
 
+    /// `DisCometix` patch: forces the popover open or closed this pass, for a trigger that opens
+    /// on hover rather than on a click. The default (`None`) keeps click-to-toggle behavior.
+    pub fn open(mut self, open: bool) -> Self {
+        self.forced = Some(open);
+        self
+    }
+
     /// Declares the content with `f` while open.
     ///
     /// Returns the result of `f`, or `None` when closed.
@@ -689,8 +718,27 @@ impl<'a> Popover<'_, 'a> {
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
         let ui = self.ui;
         let (id, clicked) = (self.trigger.id, self.trigger.clicked);
-        let (open, _) = ui.popup_toggle(id, clicked);
-        if !open || (!clicked && ui.popup_dismissed(id, self.trigger.last_rect)) {
+        let open = match self.forced {
+            Some(forced) => {
+                let frame = ui.ctx.frames;
+                if forced {
+                    ui.ctx.popups.insert(id, frame);
+                } else {
+                    ui.ctx.popups.remove(&id);
+                }
+                forced
+            }
+            None => ui.popup_toggle(id, clicked).0,
+        };
+        if !open {
+            return None;
+        }
+        // DisCometix patch: with a forced open the trigger owns the lifecycle, so the
+        // click-dismiss path would only flash the panel closed for one frame. When closed,
+        // `popup_dismissed` is not asked, as before, since it settles other popovers too.
+        let dismissed =
+            self.forced.is_none() && !clicked && ui.popup_dismissed(id, self.trigger.last_rect);
+        if dismissed {
             return None;
         }
         // Room for a short form: more inside and between its parts than a menu has.

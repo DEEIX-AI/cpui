@@ -563,6 +563,12 @@ impl<'a> Ui<'a> {
         self.ctx.waker.clone()
     }
 
+    /// `DisCometix` patch: asks for one more pass after `delay`, for hover-driven UI
+    /// that closes on a timer after the pointer leaves.
+    pub fn wake_in(&mut self, delay: std::time::Duration) {
+        self.ctx.wake_at(crate::platform::Instant::now() + delay);
+    }
+
     /// Closes all windows and returns from [`run`](crate::run).
     ///
     /// # Examples
