@@ -28,7 +28,7 @@ mod popup_button;
 mod radio;
 mod resizable;
 mod rich_text;
-mod scroll;
+pub(crate) mod scroll;
 mod select;
 mod sidebar;
 mod slider;
@@ -72,6 +72,7 @@ pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover,
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
+pub use scroll::ScrollMetrics;
 pub use select::Select;
 pub use sidebar::SidebarItem;
 pub use slider::{Progress, RangeSlider, Slider};

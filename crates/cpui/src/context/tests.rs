@@ -2,6 +2,12 @@
 //! from where the value is shown.
 
 use super::Transition;
+use crate::app::App;
+use crate::context::Context;
+use crate::layout::Place;
+use crate::offscreen::Offscreen;
+use crate::theme::Theme;
+use crate::ui::Ui;
 
 /// Values shown at each step of `dt` seconds towards `target`, `motion` 0.2 seconds.
 fn run(t: &mut Transition, target: f32, steps: usize) -> Vec<f32> {
@@ -56,4 +62,152 @@ fn without_motion_the_target_is_shown_at_once() {
     let mut t = Transition::at(0.0);
     assert_eq!(t.step(1.0, 0.016, 0.0), 1.0);
     assert_eq!(t.step(0.0, 0.016, 0.0), 0.0);
+}
+/// `DisCometix` patch: a container with `on_scroll` takes the wheel over its area and the scroll
+/// area below does not move; without it the page scrolls again.
+#[test]
+fn a_scroll_sink_takes_the_wheel_and_the_page_stays() {
+    #[derive(Default)]
+    struct Page {
+        sink: bool,
+        taken: Vec<(f32, f32)>,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().w(200).h(100).children(|ui| {
+                for row in 0..20 {
+                    ui.text(format_args!("row {row}"));
+                }
+            });
+            if self.sink {
+                let taken = &mut self.taken;
+                ui.overlay(Place::Fill).on_scroll(|delta| taken.push(delta)).children(|ui| {
+                    ui.text("overlay");
+                });
+            }
+        }
+    }
+
+    let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Page {
+        sink: true,
+        ..Page::default()
+    };
+    let scrolled =
+        |ctx: &Context| (ctx.scroll.values()).map(|state| state.offset.abs()).sum::<f32>();
+
+    // The overlay's sink is registered by the first frame.
+    ctx.input.pointer = Some((50.0, 50.0));
+    ctx.frame(&mut target, &mut app);
+    ctx.input.scroll = 30.0;
+    ctx.frame(&mut target, &mut app);
+    assert_eq!(app.taken, vec![(0.0, 30.0)]);
+    assert_eq!(scrolled(&ctx), 0.0, "the page behind the overlay scrolled");
+
+    // Without the overlay, the wheel reaches the page's scroll area.
+    app.sink = false;
+    ctx.frame(&mut target, &mut app);
+    ctx.input.scroll = 30.0;
+    ctx.frame(&mut target, &mut app);
+    assert_eq!(scrolled(&ctx), 30.0);
+}
+
+/// `DisCometix` patch: `Ui::scroll_to` sets an area's offset after layout, clamped to the
+/// content, and `Ui::scroll_offset` and `Ui::scroll_metrics` read the applied offset back.
+#[test]
+fn scroll_to_sets_the_offset_and_the_metrics_report_it() {
+    use crate::id::Id;
+
+    #[derive(Default)]
+    struct Page {
+        id: Option<Id>,
+        seen: Vec<Option<f32>>,
+        target: Option<f32>,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let (_, scroll) = ui.scroll().w(200).h(100).children_with_response(|ui| {
+                for row in 0..20 {
+                    ui.text(format_args!("row {row}"));
+                }
+            });
+            self.id = Some(scroll.id());
+            self.seen.push(ui.scroll_offset(scroll.id()));
+            if let Some(target) = self.target.take() {
+                ui.scroll_to(scroll.id(), target);
+            }
+        }
+    }
+
+    let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Page::default();
+    ctx.frame(&mut target, &mut app);
+    let max = app
+        .id
+        .and_then(|id| ctx.scroll.get(&id))
+        .map(|state| (state.extent - state.viewport).max(0.0))
+        .expect("the list is laid out");
+    assert!(max > 100.0, "the list overflows: {max}");
+    assert_eq!(app.seen.last().copied().flatten(), Some(0.0));
+
+    // Requested after the area declared itself: the next layout applies it.
+    app.target = Some(40.0);
+    ctx.frame(&mut target, &mut app);
+    assert_eq!(app.seen.last().copied().flatten(), Some(40.0));
+    let metrics = ctx.scroll.get(&app.id.unwrap()).unwrap();
+    assert_eq!(metrics.offset, 40.0);
+
+    // Past the end, the content clamps it.
+    app.target = Some(1_000_000.0);
+    ctx.frame(&mut target, &mut app);
+    let metrics = ctx.scroll.get(&app.id.unwrap()).unwrap();
+    assert_eq!(metrics.offset, (metrics.extent - metrics.viewport).max(0.0));
+}
+
+/// `DisCometix` patch: a scroll area declared inside a sink is inner, so the wheel goes to it and
+/// not to the sink's handler nor to the page below.
+#[test]
+fn a_scroll_area_inside_a_sink_keeps_scrolling() {
+    #[derive(Default)]
+    struct Page {
+        taken: Vec<(f32, f32)>,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().w(200).h(100).children(|ui| {
+                for row in 0..20 {
+                    ui.text(format_args!("page {row}"));
+                }
+            });
+            let taken = &mut self.taken;
+            ui.overlay(Place::Fill).on_scroll(|delta| taken.push(delta)).children(|ui| {
+                ui.scroll().w(100).h(50).children(|ui| {
+                    for row in 0..20 {
+                        ui.text(format_args!("inner {row}"));
+                    }
+                });
+            });
+        }
+    }
+
+    let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Page::default();
+
+    ctx.input.pointer = Some((50.0, 25.0));
+    ctx.frame(&mut target, &mut app);
+    ctx.input.scroll = 30.0;
+    ctx.frame(&mut target, &mut app);
+    let scrolled: f32 = (ctx.scroll.values()).map(|state| state.offset.abs()).sum();
+    assert_eq!(
+        app.taken,
+        Vec::new(),
+        "the sink took the inner list's wheel"
+    );
+    assert_eq!(scrolled, 30.0, "exactly the inner list scrolled");
 }

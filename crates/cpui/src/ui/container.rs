@@ -14,6 +14,10 @@ enum Mode {
     Overlay(Place),
 }
 
+/// `DisCometix` patch: the wheel handler of a container that takes scrolling (see
+/// [`Container::on_scroll`]).
+type ScrollHandler<'u> = Box<dyn FnOnce((f32, f32)) + 'u>;
+
 /// A container being declared: chain style methods, then call [`children`](Container::children).
 ///
 /// Dropped without `children`, it is placed empty.
@@ -44,6 +48,8 @@ pub struct Container<'u, 'a> {
     /// A scroll area keeps to its end while there.
     stick_to_end: bool,
     drag_window: bool,
+    /// `DisCometix` patch: takes wheel scrolling over the container, see `on_scroll`.
+    scroll: Option<ScrollHandler<'u>>,
     placed: bool,
 }
 
@@ -81,8 +87,35 @@ impl<'u, 'a> Container<'u, 'a> {
             focus: Look::default(),
             stick_to_end: false,
             drag_window: false,
+            scroll: None,
             placed: false,
         }
+    }
+
+    /// `DisCometix` patch: takes wheel scrolling over this container, like gpui's `on_scroll` with
+    /// `stop_propagation`. `f` gets the wheel delta `(x, y)` in logical pixels, positive
+    /// downwards, once per frame while the pointer is over the container, and scroll areas
+    /// below it or in lower overlays do not scroll.
+    ///
+    /// A scroll area declared inside the container still scrolls it. Use it for overlays that pan
+    /// or zoom with the wheel, so the page behind them stays still.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Place;
+    /// # let mut zoom = 1.0_f32;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.overlay(Place::Center).w(480).h(360).on_scroll(|(_, dy)| {
+    ///     zoom = (zoom * (1.0 - dy * 0.002)).clamp(0.25, 4.0);
+    /// }).children(|ui| {
+    ///     ui.canvas(480, 360).paint(|_| {});
+    /// });
+    /// # });
+    /// ```
+    pub fn on_scroll(mut self, f: impl FnOnce((f32, f32)) + 'u) -> Self {
+        self.scroll = Some(Box::new(f));
+        self
     }
 
     styled! {
@@ -635,6 +668,16 @@ impl<'u, 'a> Container<'u, 'a> {
                 if interactive && !disabled {
                     ui.ctx.widgets.push((id, node));
                 }
+                // DisCometix patch: register the wheel sink, and run its handler before the
+                // children so they see the new state, when it took this frame's wheel.
+                if self.scroll.is_some() {
+                    ui.ctx.scroll_sinks.push((id, node));
+                    if ui.ctx.scroll_capture.take() == Some(id)
+                        && let Some(f) = self.scroll.take()
+                    {
+                        f((ui.ctx.input.scroll_x, ui.ctx.input.scroll));
+                    }
+                }
                 let result = ui.nested(id, f);
                 ui.ctx.tree.close();
                 if self.drag_window && !disabled {
@@ -676,7 +719,22 @@ impl<'u, 'a> Container<'u, 'a> {
                 (ui.scroll_area(self.style, f), response)
             }
             Mode::Overlay(place) => {
-                let (result, id, _) = ui.float_layer(place, self.style, true, f);
+                // DisCometix patch: same wheel sink as plain containers; the id is known before
+                // the children so the handler runs first.
+                let scroll = self.scroll.take();
+                let sink = scroll.is_some();
+                if sink {
+                    let id = ui.peek_id(Kind::Overlay);
+                    if ui.ctx.scroll_capture.take() == Some(id)
+                        && let Some(f) = scroll
+                    {
+                        f((ui.ctx.input.scroll_x, ui.ctx.input.scroll));
+                    }
+                }
+                let (result, id, node) = ui.float_layer(place, self.style, true, f);
+                if sink {
+                    ui.ctx.scroll_sinks.push((id, node));
+                }
                 (result, ui.respond(id))
             }
         };
