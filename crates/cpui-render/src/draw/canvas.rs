@@ -916,7 +916,10 @@ impl Canvas<'_> {
         }
     }
 
-    /// Scales a non-premultiplied RGBA bitmap of `size` into `area` by nearest neighbor.
+    /// Scales a non-premultiplied RGBA bitmap of `size` into `area` with a box filter:
+    /// each target pixel averages the source pixels it covers, and when upscaling it takes
+    /// the nearest source pixel alone. Averages weight colors by alpha so translucent edges
+    /// do not darken.
     ///
     /// # Panics
     ///
@@ -936,19 +939,48 @@ impl Canvas<'_> {
             return;
         }
         let (w, h) = (area.width(), area.height());
-        // 32-bit fraction fixed point. The step must round up, or pixels on a source boundary
-        // take the previous pixel, unlike the vertical integer division.
-        let step = ((width as u64) << 32).div_ceil(w as u64);
-        let first = (v.x0 - area.x0) as u64 * step;
+        // Unscaled images (the common case: photos drawn at their own size) copy straight.
+        if width == w && height == h {
+            self.rgba(area, data, opacity, clip);
+            return;
+        }
         for y in v.y0..v.y1 {
-            let row = ((y - area.y0) as usize * height / h).min(height - 1);
-            let line = &data[row * width * 4..(row + 1) * width * 4];
-            let mut at = first;
-            for p in self.row(y, v) {
-                let x = ((at >> 32) as usize).min(width - 1) * 4;
-                let [r, g, b, a] = [line[x], line[x + 1], line[x + 2], line[x + 3]].map(u32::from);
+            let ty = (y - area.y0) as usize;
+            let sy0 = ty * height / h;
+            let sy1 = ((ty + 1) * height / h).max(sy0 + 1).min(height);
+            for (x, p) in (v.x0..v.x1).zip(self.row(y, v).iter_mut()) {
+                let tx = (x - area.x0) as usize;
+                let sx0 = tx * width / w;
+                let sx1 = ((tx + 1) * width / w).max(sx0 + 1).min(width);
+                // One source pixel (upscaling): take it alone, with no averaging arithmetic.
+                if sx1 == sx0 + 1 && sy1 == sy0 + 1 {
+                    let i = (sy0 * width + sx0) * 4;
+                    let [r, g, b, a] =
+                        [data[i], data[i + 1], data[i + 2], data[i + 3]].map(u32::from);
+                    *p = blend(*p, (a << 24) | (r << 16) | (g << 8) | b, opacity);
+                    continue;
+                }
+                let count = (sy1 - sy0) * (sx1 - sx0);
+                let (mut r, mut g, mut b, mut asum) = (0u64, 0u64, 0u64, 0u64);
+                for sy in sy0..sy1 {
+                    let line = &data[sy * width * 4..(sy + 1) * width * 4];
+                    for sx in sx0..sx1 {
+                        let i = sx * 4;
+                        let a = u64::from(line[i + 3]);
+                        r += u64::from(line[i]) * a;
+                        g += u64::from(line[i + 1]) * a;
+                        b += u64::from(line[i + 2]) * a;
+                        asum += a;
+                    }
+                }
+                // A fully transparent area weighs nothing; max(1) keeps the division safe.
+                let a = (asum / count as u64) as u32;
+                let [r, g, b] = [
+                    (r / asum.max(1)) as u32,
+                    (g / asum.max(1)) as u32,
+                    (b / asum.max(1)) as u32,
+                ];
                 *p = blend(*p, (a << 24) | (r << 16) | (g << 8) | b, opacity);
-                at += step;
             }
         }
     }
