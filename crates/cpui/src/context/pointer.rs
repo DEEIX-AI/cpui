@@ -42,6 +42,28 @@ impl Context {
             || self.scrollers_under_pointer() != self.hot_scroll
     }
 
+    /// `DisCometix` patch: whether the pointer is over the interface: an interactive widget of the
+    /// last frame, or the thumb of a scrollbar of a scroll area under it. The window-edge resize
+    /// grips give way to these, so only the blank band the interface leaves at an edge resizes
+    /// the window.
+    pub(crate) fn pointer_on_ui(&self) -> bool {
+        let Some((x, y)) = self.input.pointer else {
+            return false;
+        };
+        if self.topmost(&self.hits).is_some() {
+            return true;
+        }
+        // A faded-out thumb is no hit yet: count its place, or the first press on the outer
+        // pixels of a scrollbar would resize the window instead.
+        let on_thumb = |hits: &[(Id, Rect, u16)]| {
+            self.topmost(hits)
+                .and_then(|(id, _)| self.scroll.get(&id))
+                .and_then(crate::ui::scroll::thumb_rect)
+                .is_some_and(|thumb| thumb.contains(x, y))
+        };
+        on_thumb(&self.scroll_hits) || on_thumb(&self.scroll_hits_x)
+    }
+
     pub(super) fn scrollers_under_pointer(&self) -> [Option<Id>; 2] {
         [&self.scroll_hits, &self.scroll_hits_x].map(|hits| self.topmost(hits).map(|(id, _)| id))
     }

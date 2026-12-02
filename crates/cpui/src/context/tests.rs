@@ -1,5 +1,4 @@
-//! Tests of transitions: both directions start fast and settle slowly, and a reversal carries on
-//! from where the value is shown.
+//! Tests of transitions, and of the `DisCometix` window, drag and scroll patches.
 
 use super::Transition;
 use crate::app::App;
@@ -8,6 +7,7 @@ use crate::layout::Place;
 use crate::offscreen::Offscreen;
 use crate::theme::Theme;
 use crate::ui::Ui;
+use crate::window::WindowEdge;
 
 /// Values shown at each step of `dt` seconds towards `target`, `motion` 0.2 seconds.
 fn run(t: &mut Transition, target: f32, steps: usize) -> Vec<f32> {
@@ -63,6 +63,47 @@ fn without_motion_the_target_is_shown_at_once() {
     assert_eq!(t.step(1.0, 0.016, 0.0), 1.0);
     assert_eq!(t.step(0.0, 0.016, 0.0), 0.0);
 }
+
+/// `DisCometix` patch: window control asks reach `FrameOutput`; the defaults stay off.
+#[test]
+fn window_control_requests_are_reported_in_the_frame_output() {
+    struct Controls {
+        ask: bool,
+    }
+
+    impl App for Controls {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            assert!(!ui.is_maximized());
+            assert!(!ui.is_minimized());
+            // No window layer here: focus starts off and only the window layer turns it on.
+            assert!(!ui.window_focused());
+            if self.ask {
+                ui.minimize_window();
+                ui.maximize_window();
+                ui.drag_resize_window(WindowEdge::East);
+                ui.focus_window();
+            }
+        }
+    }
+
+    let mut target = Offscreen::new(200.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+
+    let mut quiet = Controls { ask: false };
+    let output = ctx.frame(&mut target, &mut quiet);
+    assert!(!output.minimize);
+    assert_eq!(output.maximize, None);
+    assert_eq!(output.resize, None);
+    assert!(!output.focus_window);
+
+    let mut loud = Controls { ask: true };
+    let output = ctx.frame(&mut target, &mut loud);
+    assert!(output.minimize);
+    assert_eq!(output.maximize, Some(true));
+    assert_eq!(output.resize, Some(WindowEdge::East));
+    assert!(output.focus_window);
+}
+
 /// `DisCometix` patch: a press on a widget that moves reports its start and per-frame delta, and
 /// stops on release.
 #[test]

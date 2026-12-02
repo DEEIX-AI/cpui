@@ -212,6 +212,10 @@ pub enum CursorIcon {
     ResizeHorizontal,
     /// Vertical resize.
     ResizeVertical,
+    /// `DisCometix` patch: diagonal resize toward the top left and the bottom right.
+    ResizeNwSe,
+    /// `DisCometix` patch: diagonal resize toward the top right and the bottom left.
+    ResizeNeSw,
     /// Not allowed.
     NotAllowed,
 }

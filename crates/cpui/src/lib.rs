@@ -135,6 +135,7 @@ mod style;
 mod theme;
 mod ui;
 mod window;
+mod window_state;
 mod wrap;
 
 pub use accesskit;
@@ -206,4 +207,5 @@ pub use ui::{
     ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use ui::{EditAnchor, SelectionEdit};
-pub use window::{Attention, TitleBarInsets, Window};
+pub use window::{Attention, TitleBarInsets, Window, WindowEdge};
+pub use window_state::{WindowState, window_state};

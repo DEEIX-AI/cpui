@@ -720,6 +720,19 @@ impl<'a> Ui<'a> {
         self.renderer.font_system()
     }
 
+    /// Returns whether the window has the keyboard focus, as the platform reports it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text(if ui.window_focused() { "In the foreground" } else { "In the background" });
+    /// # });
+    /// ```
+    pub fn window_focused(&self) -> bool {
+        self.ctx.focused
+    }
+
     /// Returns the time since the interface started, as of this frame. A clock for animations
     /// that also works in the browser, where `std::time::Instant` does not.
     ///
