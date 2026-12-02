@@ -217,6 +217,9 @@ pub struct Ui<'a> {
     single_line: bool,
     /// In a disabled scope.
     disabled: bool,
+    /// `DisCometix` patch: in a passive scope, where decorative images and canvases
+    /// register no hits, so the click of a control they decorate stays with the control.
+    passive: bool,
     /// In a field with an error: controls show it in their frame.
     invalid: bool,
     text_color: Option<Color>,
@@ -246,6 +249,7 @@ impl<'a> Ui<'a> {
             counts: [0; KINDS],
             single_line: false,
             disabled: false,
+            passive: false,
             invalid: false,
             text_color: None,
             text_size: None,
@@ -1273,6 +1277,16 @@ impl<'a> Ui<'a> {
         self.ctx.input.shortcuts.contains(&shortcut) && !self.ctx.shortcut_claimed(shortcut)
     }
 
+    /// `DisCometix` patch: declares content that must not intercept pointer input, for
+    /// decorative glyphs inside a clickable row. Images and canvases declared in the scope
+    /// register no hits, so a click on the glyph reaches the control it decorates instead of
+    /// dying on the decoration. Interactive widgets keep their behavior either way.
+    pub fn passive<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = std::mem::replace(&mut self.passive, true);
+        let result = f(self);
+        self.passive = outer;
+        result
+    }
 
     /// Interaction from the previous frame's position and the input so far; disabled gets none.
     fn respond(&self, id: Id) -> Response {
