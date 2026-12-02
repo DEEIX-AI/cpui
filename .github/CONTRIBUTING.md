@@ -30,6 +30,7 @@ Depending on what you change, also run the following:
 | Change | Command |
 |---|---|
 | Platform code | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
+| Notifications (`cpui-notify`) | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
 | Light and dark appearance on Linux | `scripts/portal-test.sh`, which needs `dbus`, `python3-dbus` and `python3-gi` |
 | Windows, input or clipboard on Linux | `scripts/x11-test.sh`, which needs Xvfb, openbox, xdotool, xclip and ImageMagick |
 | iOS or Android | `scripts/ios-sim.sh` or `scripts/android.sh`; the comment at the top of each script lists its requirements |
@@ -80,7 +81,7 @@ Releases are made by the maintainers:
 1. On `dev`, raise `version` under `[workspace.package]` in `Cargo.toml`, and in `CHANGELOG.md` turn `[Unreleased]` into the version's section, with its date and a one-sentence summary, and update the links at the end. Do this in a pull request titled `chore: release <version>`.
 2. Open a pull request from `dev` into `main`. Its checks confirm that it comes from `dev` and that the version is not released yet.
 3. Merging it tags the commit `v<version>` and opens a draft GitHub release with the changelog section as its notes.
-4. Publishing the draft uploads `cpui-icons`, `cpui-render` and `cpui` to crates.io.
+4. Publishing the draft uploads `cpui-icons`, `cpui-render`, `cpui` and `cpui-notify` to crates.io, in that order. The first version of a new crate is published by hand, since crates.io trusts the workflow only for crates that exist.
 
 ## Licensing
 

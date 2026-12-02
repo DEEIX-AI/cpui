@@ -1,6 +1,6 @@
 # Publishing a release uploads its crates to crates.io, in dependency order: cpui-icons,
-# cpui-render, then cpui. Crates whose version is on crates.io already are skipped, so a failed run
-# can be repeated.
+# cpui-render, cpui, then cpui-notify. Crates whose version is on crates.io already are skipped,
+# so a failed run can be repeated.
 #
 # Authentication uses crates.io trusted publishing: the job exchanges its GitHub OIDC token for a
 # short-lived crates.io token, and the repository stores no secret. Each crate must list this
@@ -59,7 +59,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           pending=""
-          for crate in cpui-icons cpui-render cpui; do
+          for crate in cpui-icons cpui-render cpui cpui-notify; do
             status="$(curl -s -o /dev/null -w '%{http_code}' \
               -A "cpui-release (https://github.com/$GITHUB_REPOSITORY)" \
               "https://crates.io/api/v1/crates/$crate/$VERSION")"

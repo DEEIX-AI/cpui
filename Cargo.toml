@@ -17,6 +17,7 @@ authors = ["Chenyme", "DEEIX AI"]
 cpui = { path = "crates/cpui", version = "0.1.2" }
 cpui-render = { path = "crates/cpui-render", version = "0.1.2" }
 cpui-icons = { path = "crates/cpui-icons", version = "0.1.2", default-features = false }
+cpui-notify = { path = "crates/cpui-notify", version = "0.1.2" }
 winit = { version = "0.30", features = ["android-native-activity"] }
 swash = "0.2"
 memmap2 = "0.9"
@@ -24,6 +25,13 @@ libc = "0.2"
 fontconfig = { version = "0.11", features = ["dlopen"] }
 yeslogic-fontconfig-sys = { version = "6.0", features = ["dlopen"] }
 windows-sys = "0.59"
+# WinRT projections, for toast notifications.
+windows = "0.62"
+# The session bus, for notifications on Linux; already in every Linux build through the
+# accessibility layer.
+zbus = { version = "5.19", default-features = false, features = ["async-io"] }
+async-channel = "2"
+futures-lite = { version = "2", default-features = false }
 unicode-segmentation = "1"
 # Word boundaries of scripts written without spaces (Thai, Lao, Khmer, Myanmar).
 icu_segmenter = { version = "2", default-features = false, features = ["compiled_data"] }
@@ -44,6 +52,8 @@ accesskit_consumer = "0.39"
 x11rb = { version = "0.13", default-features = false }
 jni = "0.22"
 objc2 = "0.6"
+# Objective-C blocks, for completion handlers.
+block2 = "0.6"
 objc2-core-foundation = { version = "0.3", default-features = false }
 objc2-core-text = { version = "0.3", default-features = false }
 objc2-core-graphics = { version = "0.3", default-features = false }

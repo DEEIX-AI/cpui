@@ -420,6 +420,8 @@ content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` fo
   on Windows, until the window is focused or `ui.cancel_attention()`. `ui.set_badge(3)` shows a
   count on the application's icon in the Dock (macOS) or on the taskbar button (Windows), and
   `ui.clear_badge()` removes it. The web and mobile ignore all three, and Linux the badge.
+- System notifications come from the optional `cpui-notify` crate; see
+  [Notifications](notifications.md).
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.

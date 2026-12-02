@@ -48,6 +48,7 @@ These items are independent of each other and are scheduled as needed:
 - margins, absolute positioning with anchors, and gradients;
 - unstyled base widgets that provide only focus, keyboard and accessibility behavior;
 - embedding GPU content such as video as a child layer;
-- native integration as optional crates: system menus, tray icons, notifications, global
-  shortcuts, single instance, deep links, and file pickers on phones;
+- native integration as optional crates: system menus, tray icons, global shortcuts, single
+  instance, deep links, and file pickers on phones. Notifications are available in
+  `cpui-notify` (see [Notifications](notifications.md));
 - more widgets.
