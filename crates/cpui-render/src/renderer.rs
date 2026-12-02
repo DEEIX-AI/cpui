@@ -172,6 +172,30 @@ impl FontSystem {
         self.0.borrow_mut().measure(kind, style, size, text)
     }
 
+    /// Returns the width of the byte `range` of `text` in logical pixels, using all of `text` for
+    /// punctuation context, as [`Frame::measure_in`] does.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `range` is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Font, FontSet, FontSystem};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let fonts = FontSystem::new(&FontSet::default())?;
+    /// let text = "中文——text";
+    /// let width = fonts.measure_in(Font::ui(14.0), text, "中文".len()..text.len());
+    /// assert!(width > 0.0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn measure_in(&self, font: Font, text: &str, range: std::ops::Range<usize>) -> f32 {
+        self.0.borrow_mut().measure_in(font.parts(), text, range)
+    }
+
     /// Passes the clusters of `text`, shaped as one line of a paragraph with direction `dir`,
     /// to `each`, from left to right; see [`TextCluster`].
     ///

@@ -56,7 +56,7 @@ pub trait App: 'static {
     /// Declares the interface of this frame.
     fn ui(&mut self, ui: &mut Ui<'_>);
 
-    /// Paints a [`Ui::custom`] area.
+    /// Paints an area declared with [`Ui::custom`] or [`Ui::custom_area`].
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
         let _ = (tag, frame, rect);
     }
