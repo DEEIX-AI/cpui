@@ -254,6 +254,14 @@ pub struct Context {
     pub(crate) cmds: Vec<Cmd>,
     /// Byte ranges in `strings` of wrapped text lines.
     pub(crate) lines: Vec<(u32, u32)>,
+    /// Runs of paragraphs of styled text, in declaration order.
+    pub(crate) runs: Vec<crate::rich::Run>,
+    /// Links and tags in such paragraphs: id and index in `runs`.
+    pub(crate) links: Vec<(Id, u32)>,
+    /// What the lines of such paragraphs draw, line by line.
+    pub(crate) pieces: Vec<crate::rich::Piece>,
+    /// Scratch: the parts of a line in one direction, in visual order.
+    pub(crate) line_order: Vec<(u32, u32, bool)>,
     /// Keys used this frame, checked for duplicates in debug builds.
     keys: IdSet<Id>,
     warned: IdSet<Id>,
@@ -438,6 +446,10 @@ impl Context {
             opaque: Vec::new(),
             cmds: Vec::new(),
             lines: Vec::new(),
+            runs: Vec::new(),
+            links: Vec::new(),
+            pieces: Vec::new(),
+            line_order: Vec::new(),
             keys: IdSet::default(),
             warned: IdSet::default(),
             hits: Vec::new(),
@@ -757,6 +769,8 @@ impl Context {
         self.scrollers.clear();
         self.opaque.clear();
         self.cmds.clear();
+        self.runs.clear();
+        self.links.clear();
         self.input_lines.clear();
         self.focusables.clear();
         self.modal_before = self.modal.is_some();
@@ -839,7 +853,14 @@ impl Context {
 
         self.hits.clear();
         self.rects.clear();
-        for &(id, node) in &self.widgets {
+        let mut next = 0;
+        while let Some(&(id, node)) = self.widgets.get(next) {
+            next += 1;
+            if let Some(count) = self.link_hits(next - 1, id, node) {
+                // The paragraph's other links follow its first, which placed them all.
+                next += count - 1;
+                continue;
+            }
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
             self.hits.push((id, visible, self.layers[node as usize]));
@@ -858,6 +879,8 @@ impl Context {
             let (from, to) = (visible.y - full.y, visible.bottom() - full.y);
             self.relayout |= visible.h > 0.0 && (from < top - 0.5 || to > bottom + 0.5);
         }
+        self.link_rects();
+        self.drop_focus_from_cut_links();
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
             .filter_map(|id| Some((layer_of(id)?, id)))

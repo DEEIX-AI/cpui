@@ -103,6 +103,38 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 - 只声明组件的闭包必须写成语句块：`|ui| { ui.text("…"); }`。闭包不能返回借用自身参数的组件。`match` 各分支声明不同类型的组件时同理。
 - 所有接受文字的位置都可以使用 `format_args!`。文字在创建组件时复制。
 
+### 多种样式的文字
+
+`ui.rich_text` 排版由若干片段组成的一段文字，每个片段有自己的样式：`text`、`bold`、`italic`、`code`、链接 `link` 或标签 `tag`，样式可以叠加，例如 `t.bold("现在").italic()`。各片段像普通文字一样一起折行，加上 `selectable()` 后可以跨片段选中，复制得到纯文本。Markdown 等标记由应用自己解析成片段。
+
+链接和标签带有应用指定的键。它们可以用 Tab 到达，用回车或空格激活，读屏软件把它们列为链接。`clicked_key()` 返回被点击的那一个的键：
+
+```rust
+use cpui::Ui;
+
+#[derive(Clone, Copy)]
+enum Target {
+    User(u32),
+    Plan,
+}
+
+fn message(ui: &mut Ui<'_>) -> Option<Target> {
+    ui.rich_text(|t| {
+        t.text("指派给 ");
+        t.tag("@alice", Target::User(7));
+        t.text("，见");
+        t.link("计划", Target::Plan);
+        t.text("，并运行 ");
+        t.code("cargo test");
+        t.text("。");
+    })
+    .selectable()
+    .clicked_key()
+}
+```
+
+没有链接和标签的段落也要写明键的类型，例如 `ui.rich_text::<()>(…)`。同一段里的片段字号相同，用 `text_size` 或 `text_sm` 设置。
+
 ## 5. 值和组件
 
 表单组件以 `&mut` 接收所编辑的值。用户修改后，组件在返回之前写入新值。需要响应变化时使用 `changed()`：
@@ -128,7 +160,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 
 | 组件 | 方法 |
 |---|---|
-| 文字 | `text`、`heading`、`title` |
+| 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
 | 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
 | 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus` |

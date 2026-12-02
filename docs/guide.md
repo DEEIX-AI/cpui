@@ -123,6 +123,43 @@ This placement model has three consequences:
 - `format_args!` is accepted wherever text is expected. The text is copied when the widget is
   created.
 
+### Text in several styles
+
+`ui.rich_text` lays out one paragraph made of runs, each with its own style: `text`, `bold`,
+`italic`, `code`, a `link` or a `tag`, whose settings combine, as in `t.bold("now").italic()`.
+The runs wrap together as plain text does, and `selectable()` selects and copies them as plain
+text. Your application turns its own markup, such as Markdown, into runs.
+
+Links and tags take a key of your choice. They are reached with Tab and activated with Enter or
+Space, and screen readers list them as links. `clicked_key()` returns the key of the one clicked:
+
+```rust
+use cpui::Ui;
+
+#[derive(Clone, Copy)]
+enum Target {
+    User(u32),
+    Plan,
+}
+
+fn message(ui: &mut Ui<'_>) -> Option<Target> {
+    ui.rich_text(|t| {
+        t.text("Assigned to ");
+        t.tag("@alice", Target::User(7));
+        t.text(". See ");
+        t.link("the plan", Target::Plan);
+        t.text(" and run ");
+        t.code("cargo test");
+        t.text(".");
+    })
+    .selectable()
+    .clicked_key()
+}
+```
+
+A paragraph without links or tags names any key type, such as `ui.rich_text::<()>(…)`. All runs
+of a paragraph share its size, set with `text_size` or `text_sm`.
+
 ## 5. Values and widgets
 
 Form widgets take the value they edit as `&mut`. When the user changes it, the widget writes the
@@ -149,7 +186,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 
 | Widget | Method |
 |---|---|
-| Text | `text`, `heading`, `title` |
+| Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)` |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus` |
