@@ -404,23 +404,19 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
-    /// Makes empty space inside this container drag the window when dragged, and toggle the
-    /// maximized (or macOS zoomed) state on double click. Interactive widgets inside remain
-    /// clickable. Scroll areas and overlays ignore it.
+    /// Makes the container work as a title bar: dragging its empty space moves the window, and a
+    /// double click there does what it does on the title bar, such as zoom or maximize. The
+    /// widgets inside keep their clicks. Disabled, it does neither; a scroll area or an overlay
+    /// ignores it.
     ///
     /// # Examples
     ///
     /// ```
     /// # cpui::doctest::show(move |ui| {
-    /// let inset = ui.title_bar_insets();
-    /// ui.row()
-    ///     .w_fill()
-    ///     .h(inset.height.max(36.0))
-    ///     .pl(inset.left)
-    ///     .drag_window()
-    ///     .children(|ui| {
-    ///         ui.button("Sidebar").ghost();
-    ///     });
+    /// let bar = ui.title_bar_insets();
+    /// ui.row().w_fill().min_h(bar.height).pl(bar.left).drag_window().children(|ui| {
+    ///     ui.button("Sidebar").ghost();
+    /// });
     /// # });
     /// ```
     pub fn drag_window(mut self) -> Self {
@@ -597,7 +593,7 @@ impl<'u, 'a> Container<'u, 'a> {
                         ui.drag_window();
                         ui.ctx.active = None;
                     } else if response.double_clicked() {
-                        ui.toggle_maximize();
+                        ui.ctx.title_bar_double_click = true;
                     }
                 }
                 if respond || states {

@@ -113,10 +113,11 @@ pub struct FrameOutput {
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
-    /// Start dragging the window with the pointer.
+    /// Move the window with the pointer, which is held down, until it is released.
     pub drag_window: bool,
-    /// Toggle the window's maximized (or macOS zoomed) state.
-    pub toggle_maximize: bool,
+    /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
+    /// System Settings, and maximize or restore elsewhere.
+    pub title_bar_double_click: bool,
     /// Quit the application.
     pub quit: bool,
     /// File dialog to open. Return the result with the same id in
@@ -231,7 +232,7 @@ pub struct Context {
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
     pub(crate) drag_window: bool,
-    pub(crate) toggle_maximize: bool,
+    pub(crate) title_bar_double_click: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
     pub(crate) windows: Vec<Window>,
@@ -428,7 +429,7 @@ impl Context {
             fullscreen: None,
             always_on_top: None,
             drag_window: false,
-            toggle_maximize: false,
+            title_bar_double_click: false,
             file_dialog: None,
             window: Window::MAIN,
             windows: vec![Window::MAIN],
@@ -610,7 +611,7 @@ impl Context {
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
             drag_window: std::mem::take(&mut self.drag_window),
-            toggle_maximize: std::mem::take(&mut self.toggle_maximize),
+            title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),

@@ -1,11 +1,16 @@
-//! Integrated title-bar safe-area insets from `NSWindow` (macOS).
+//! The integrated title bar of a macOS window: where its buttons are, and what a double click on
+//! it does.
 
-use objc2::encode::{Encode, Encoding};
-use objc2::msg_send;
-use objc2::runtime::AnyObject;
+use std::ffi::CString;
+
+use objc2::encode::Encode;
+use objc2::ffi;
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
+use objc2::{class, msg_send, sel};
 use winit::window::Window;
 
-use super::ns_view;
+use super::clipboard::ns_string;
+use super::{CGRect, ns_view, rust_string};
 use crate::window::TitleBarInsets;
 
 /// `NSWindowStyleMaskFullScreen`.
@@ -13,44 +18,48 @@ const FULL_SCREEN: usize = 1 << 14;
 /// `NSWindowStyleMaskFullSizeContentView`.
 const FULL_SIZE_CONTENT_VIEW: usize = 1 << 15;
 
-/// `NSWindowButton`: close (0), miniaturize (1), zoom (2).
-const TRAFFIC_LIGHTS: [usize; 3] = [0, 1, 2];
+/// `NSWindowButton`: close, minimize and zoom.
+const BUTTONS: [usize; 3] = [0, 1, 2];
 
-/// In logical pixels; matches `NSRect` on 64-bit macOS.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct NsRect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+/// Leaves moving the window to CPUI. macOS moves a window by a press anywhere under its title
+/// bar whose view allows it, as winit's view does, so a button in an integrated title bar would
+/// move the window too. The method is added to winit's view class, not to `NSView`.
+pub(crate) fn keep_window_drags(window: &Window) {
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    let class: *const AnyClass = view.class();
+    let Ok(types) = CString::new(format!("{}@:", Bool::ENCODING)) else {
+        return;
+    };
+    // SAFETY: `class` is winit's view class, valid for the process. `class_addMethod` adds only
+    // where the class itself has no such method, so it is added once and `NSView` is unchanged.
+    // `cannot_move_window` matches the types given and, like `Imp`, is `extern "C-unwind"`.
+    unsafe {
+        let imp = std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(
+            cannot_move_window,
+        );
+        let _ = ffi::class_addMethod(
+            class.cast_mut(),
+            sel!(mouseDownCanMoveWindow),
+            imp,
+            types.as_ptr(),
+        );
+    }
 }
 
-#[cfg(target_arch = "aarch64")]
-const RECT_ENCODING: (&str, &str, &str) = ("CGRect", "CGPoint", "CGSize");
-#[cfg(not(target_arch = "aarch64"))]
-const RECT_ENCODING: (&str, &str, &str) = ("_NSRect", "_NSPoint", "_NSSize");
-
-// SAFETY: matches AppKit's 64-bit `NSRect`: origin (`NSPoint`) and size (`NSSize`) of two
-// `double`s each, `#[repr(C)]`, same order, with the architecture's Objective-C struct names.
-unsafe impl Encode for NsRect {
-    const ENCODING: Encoding = Encoding::Struct(
-        RECT_ENCODING.0,
-        &[
-            Encoding::Struct(RECT_ENCODING.1, &[Encoding::Double, Encoding::Double]),
-            Encoding::Struct(RECT_ENCODING.2, &[Encoding::Double, Encoding::Double]),
-        ],
-    );
+extern "C-unwind" fn cannot_move_window(_: *mut AnyObject, _: Sel) -> Bool {
+    Bool::NO
 }
 
-/// Returns the integrated title-bar insets for `window`, or zero when not using a full-size
-/// content view or while full screen.
+/// The insets of `window`'s title bar; zero unless the content extends under it, or in full
+/// screen.
 pub(crate) fn title_bar_insets(window: &Window) -> TitleBarInsets {
     let Some(view) = ns_view(window) else {
         return TitleBarInsets::default();
     };
-    // SAFETY: `view` is a live `NSView` on the main thread; every returned Objective-C object
-    // pointer is null-checked before messaging.
+    // SAFETY: public AppKit methods on a live view's window, on the main thread; each object
+    // returned is null-checked before it is messaged.
     unsafe {
         let ns_window: *mut AnyObject = msg_send![view, window];
         let Some(ns_window) = ns_window.as_ref() else {
@@ -60,29 +69,54 @@ pub(crate) fn title_bar_insets(window: &Window) -> TitleBarInsets {
         if mask & FULL_SIZE_CONTENT_VIEW == 0 || mask & FULL_SCREEN != 0 {
             return TitleBarInsets::default();
         }
-        let frame: NsRect = msg_send![ns_window, frame];
-        let layout: NsRect = msg_send![ns_window, contentLayoutRect];
-        let height = (frame.h - layout.h).max(0.0) as f32;
-        let mut min_x = f64::INFINITY;
-        let mut max_right = 0.0_f64;
-        for kind in TRAFFIC_LIGHTS {
+        let frame: CGRect = msg_send![ns_window, frame];
+        let content: CGRect = msg_send![ns_window, contentLayoutRect];
+        let height = (frame.h - content.h).max(0.0) as f32;
+        // From the window's edge to past the last button, by as much again as before the first.
+        let (mut first, mut last) = (f64::INFINITY, 0.0_f64);
+        for kind in BUTTONS {
             let button: *mut AnyObject = msg_send![ns_window, standardWindowButton: kind];
             let Some(button) = button.as_ref() else {
                 continue;
             };
             let hidden: bool = msg_send![button, isHidden];
-            if hidden {
-                continue;
+            if !hidden {
+                let rect: CGRect = msg_send![button, frame];
+                (first, last) = (first.min(rect.x), last.max(rect.x + rect.w));
             }
-            let rect: NsRect = msg_send![button, frame];
-            min_x = min_x.min(rect.x);
-            max_right = max_right.max(rect.x + rect.w);
         }
-        let left = if max_right > 0.0 && min_x.is_finite() {
-            (max_right + min_x.max(0.0)).max(0.0) as f32
+        let left = if first.is_finite() {
+            (last + first.max(0.0)) as f32
         } else {
             0.0
         };
         TitleBarInsets::new(left, 0.0, height)
+    }
+}
+
+/// What a double click on the title bar does, as set in System Settings.
+pub(crate) enum DoubleClick {
+    Zoom,
+    Minimize,
+    Nothing,
+}
+
+pub(crate) fn double_click() -> DoubleClick {
+    let Some(key) = ns_string("AppleActionOnDoubleClick") else {
+        return DoubleClick::Zoom;
+    };
+    // SAFETY: public Foundation methods; the result is nil or a valid NSString, copied at once.
+    let action = unsafe {
+        let defaults: *mut AnyObject = msg_send![class!(NSUserDefaults), standardUserDefaults];
+        match defaults.as_ref() {
+            Some(defaults) => rust_string(msg_send![defaults, stringForKey: &*key]),
+            None => String::new(),
+        }
+    };
+    match action.as_str() {
+        "Minimize" => DoubleClick::Minimize,
+        "None" => DoubleClick::Nothing,
+        // Zoom, the default, also stands in for settings that cannot be performed here.
+        _ => DoubleClick::Zoom,
     }
 }

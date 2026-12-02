@@ -330,10 +330,11 @@ impl View {
         }
         if output.drag_window {
             let _ = window.drag_window();
+            // The system moves the window and keeps the release.
             self.ctx.input.down = false;
         }
-        if output.toggle_maximize {
-            window.set_maximized(!window.is_maximized());
+        if output.title_bar_double_click {
+            platform::title_bar_double_click(&window);
         }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()

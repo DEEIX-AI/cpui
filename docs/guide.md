@@ -421,6 +421,11 @@ are drawn.
 - `Options::min_size` and `Options::max_size` limit how far the user can resize the window.
   `Options::always_on_top(true)` keeps it above other windows, and `ui.set_always_on_top(…)`
   changes that later, for example from a pin button. Wayland, the web and mobile ignore it.
+- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
+  then shows only the window buttons. Keep a bar of your own clear of them with
+  `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
+  window, and a double click there does what it does on the title bar. Other platforms keep the
+  system title bar.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.

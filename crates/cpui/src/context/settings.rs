@@ -225,8 +225,9 @@ impl Context {
         self.insets = insets;
     }
 
-    /// Sets the safe-area insets of an integrated window title bar in logical pixels, read by
-    /// [`Ui::title_bar_insets`](crate::Ui::title_bar_insets).
+    /// Sets where the window buttons of an integrated title bar are, in logical pixels, for
+    /// [`Ui::title_bar_insets`](crate::Ui::title_bar_insets). Update it when the window resizes
+    /// or enters full screen.
     ///
     /// # Examples
     ///

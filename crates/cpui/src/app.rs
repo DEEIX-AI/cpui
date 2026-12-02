@@ -188,7 +188,7 @@ pub struct Options {
     pub fullscreen: bool,
     /// Keep above other windows. See [`Options::always_on_top`].
     pub always_on_top: bool,
-    /// Extend content into the window title bar. See [`Options::integrated_title_bar`].
+    /// Extend the content into the title bar. See [`Options::integrated_title_bar`].
     pub integrated_title_bar: bool,
     /// Title bar and taskbar icon (Windows, Linux). macOS uses the app bundle's.
     pub icon: Option<Bitmap>,
@@ -386,12 +386,11 @@ impl Options {
         self
     }
 
-    /// Sets whether the window content extends into the title bar.
-    ///
-    /// On macOS this hides the title text, makes the title bar transparent and extends the content
-    /// behind the traffic-light buttons; query [`Ui::title_bar_insets`](crate::Ui::title_bar_insets)
-    /// for the button area and mark the bar with [`Container::drag_window`](crate::Container::drag_window).
-    /// Other platforms currently keep the standard title bar and report zero insets.
+    /// Extends the content into the title bar (macOS): the title bar turns transparent and shows
+    /// only the window buttons, over the top of the content. Keep controls clear of the buttons
+    /// with [`Ui::title_bar_insets`](crate::Ui::title_bar_insets), and let a bar of your own move
+    /// the window with [`Container::drag_window`](crate::Container::drag_window). Other platforms
+    /// keep the system title bar, with zero insets.
     ///
     /// # Examples
     ///
