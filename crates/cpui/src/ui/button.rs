@@ -3,11 +3,13 @@
 use std::fmt::Display;
 use std::ops::Range;
 
+use cpui_render::Color;
+
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::action::{Action, ActionKey};
 use crate::element::Content;
 use crate::input::{KeySet, Shortcut};
-use crate::style::{Sizing, Style};
+use crate::style::{Length, Sizing, Style};
 
 /// The look of a button.
 ///
@@ -60,6 +62,12 @@ pub struct Button {
     width: Sizing,
     variant: ButtonVariant,
     size: Size,
+    /// `DisCometix` patch: a horizontal padding other than the size's own.
+    padding: Option<f32>,
+    /// `DisCometix` patch: a height other than the size's own.
+    height: Option<f32>,
+    /// `DisCometix` patch: a text and icon color other than the variant's own.
+    text_color: Option<Color>,
     icon: Option<IconName>,
     icon_end: Option<IconName>,
     icon_only: bool,
@@ -94,6 +102,9 @@ impl<'a> Ui<'a> {
             width: Sizing::Fit,
             variant: ButtonVariant::default(),
             size: Size::Medium,
+            padding: None,
+            height: None,
+            text_color: None,
             icon: None,
             icon_end: None,
             icon_only: false,
@@ -216,6 +227,56 @@ impl Element<'_, '_, Button> {
     /// The size of the widget this button belongs to.
     pub(crate) fn control_size(self, size: Size) -> Self {
         self.with(|b| b.size = size)
+    }
+
+    /// The horizontal padding, instead of the one the size sets.
+    ///
+    /// `DisCometix` patch: the app lines its buttons up with gpui's, whose padding differs from the
+    /// theme's; defaults to the size's own, so buttons without it look as before.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.button("Reply").primary().padding(16);
+    /// # });
+    /// ```
+    pub fn padding(self, padding: impl Length) -> Self {
+        self.with(|b| b.padding = Some(padding.px().max(0.0)))
+    }
+
+    /// The height, instead of the one the size sets.
+    ///
+    /// `DisCometix` patch: the app's buttons follow gpui's control heights; defaults to the size's
+    /// own, so buttons without it look as before.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.button("Post").primary().height(32);
+    /// # });
+    /// ```
+    pub fn height(self, height: impl Length) -> Self {
+        self.with(|b| b.height = Some(height.px().max(1.0)))
+    }
+
+    /// The text and icon color, instead of the variant's own.
+    ///
+    /// `DisCometix` patch: the app's quiet actions (such as clearing the search history) use the
+    /// theme's secondary text color the way gpui's buttons do; defaults to the variant's own, so
+    /// buttons without it look as before.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let muted = ui.theme().muted_foreground;
+    /// ui.button("Clear").ghost().text_color(muted);
+    /// # });
+    /// ```
+    pub fn text_color(self, color: Color) -> Self {
+        self.with(|b| b.text_color = Some(color))
     }
 
     /// The width; a plain length is a fixed width.
@@ -403,17 +464,29 @@ impl Widget for Button {
                 None,
             ),
         };
-        let background = if response.pressed {
+        let mut background = if response.pressed {
             down
         } else {
             bg.mix(over, hover)
         };
+        let mut text = text;
+        // DisCometix patch: a disabled primary button fades to a tint of the accent with muted
+        // text, matching gpui's, instead of the whole button at half opacity.
+        let primary_disabled = disabled && !self.loading && self.variant == ButtonVariant::Primary;
+        if primary_disabled {
+            background = t.accent.alpha(0.15);
+            text = t.muted_foreground.alpha(0.5);
+        }
+        // DisCometix patch: an explicit text color replaces the variant's own.
+        if let Some(color) = self.text_color {
+            text = color;
+        }
         let (height, px, size) = (
-            self.size.height(&t),
-            self.size.padding(&t),
+            self.height.unwrap_or_else(|| self.size.height(&t)),
+            self.padding.unwrap_or_else(|| self.size.padding(&t)),
             self.size.font(&t),
         );
-        let px = if self.variant == ButtonVariant::Link {
+        let px = if self.variant == ButtonVariant::Link && self.padding.is_none() {
             2.0
         } else {
             px
@@ -428,7 +501,7 @@ impl Widget for Button {
         if let Some(border) = border {
             style = style.border(1, border);
         }
-        style = style.dimmed(&t, disabled && !self.loading);
+        style = style.dimmed(&t, disabled && !self.loading && !primary_disabled);
         style = style.focus_ring(&t, ring);
         let icon_size = size + 2.0;
         let icon = if self.loading { None } else { self.icon };
@@ -441,7 +514,12 @@ impl Widget for Button {
         if icon_only {
             style = style.w(height).p(0);
         } else if has_icon || self.icon_end.is_some() {
-            style = style.gap(t.spacing * 0.75);
+            // DisCometix patch: the gap between the icon and the text follows gpui's button,
+            // 4 px small and 8 px medium or large, instead of the theme's spacing.
+            style = style.gap(match self.size {
+                Size::Small => 4.0,
+                Size::Medium | Size::Large => 8.0,
+            });
         }
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
