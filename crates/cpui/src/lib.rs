@@ -144,7 +144,7 @@ pub use context::{Context, FrameOutput};
 pub use cpui_render::{
     Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,
     FontStack, FontSystem, FontWeight, FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot,
-    Stroke,
+    Stroke, TextCluster,
 };
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};

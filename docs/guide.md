@@ -408,6 +408,11 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 Use `ui.custom` for the full drawing API (bitmaps, polygons, clipping) or for large content. Its
 content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` for an example.
 
+Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
+Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
+`ui.scale_factor()` gives the physical pixels per logical pixel, to prepare images at the size they
+are drawn.
+
 ## 10. Windows
 
 - `ui.set_title(…)` sets the title, `ui.set_fullscreen(true)` enters full screen, and

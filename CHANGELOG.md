@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::scale_factor` and `Ui::font_system` expose the display scale factor and font system during layout, and `FontSystem::measure_in` measures a range with full-string punctuation context.
+- `Ui::font_system` measures text and places carets during layout with the fonts the window draws with, `Ui::scale_factor` gives the display scale before drawing, and `cpui` exports `FontSystem`, `TextDirection` and `TextCluster`. (#67)
 - `clicks()` on a widget or its `Response` returns how many clicks in a row this frame's click completes, so custom widgets can tell single, double and triple clicks apart. (#66)
 - `Ui::animate_with` gives a transition its own duration and curve, set with `Motion` and `Easing`, including cubic Bézier curves. (#57)
 - `Ui::clipboard_text` reads text from the clipboard. (#56)

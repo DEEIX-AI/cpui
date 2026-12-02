@@ -1,14 +1,18 @@
 //! What a widget made outside CPUI can do through the public API: take focus and keys, describe
-//! itself to assistive technology, chain its own settings and show a tooltip that follows the
-//! pointer.
+//! itself to assistive technology, chain its own settings, show a tooltip that follows the
+//! pointer, and measure text during layout as it is drawn.
 
 mod common;
 
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use common::Driver;
 use cpui::accesskit::Role;
-use cpui::{App, Element, Key, Rect, Response, Style, Ui, Widget};
+use cpui::{
+    App, Context, CustomOptions, Element, Font, Frame, Key, Offscreen, Rect, Response, Sizing,
+    Style, TextCluster, TextDirection, Theme, Ui, Widget,
+};
 
 /// Stars from 0 to `max`, set with the arrow keys.
 struct Stars<'v> {
@@ -155,4 +159,94 @@ fn a_tooltip_can_follow_the_pointer() {
     d.ctx.input.pointer = Some((chart.x + 125.0, chart.y + 10.0));
     d.frame();
     assert_eq!(tip(&d).as_deref(), Some("Point 6"));
+}
+
+const FONT: Font = Font::ui(14.0);
+const TEXT: &str = "中文——text";
+
+/// The part after "中文", whose punctuation is measured in context.
+fn part() -> Range<usize> {
+    "中文".len()..TEXT.len()
+}
+
+/// What an editor measures of its text.
+#[derive(Debug, Default, PartialEq)]
+struct Measures {
+    scale: f32,
+    width: f32,
+    part: f32,
+    caret: f32,
+    index: usize,
+    ascent: f32,
+    spans: Vec<(f32, f32)>,
+    clusters: Vec<TextCluster>,
+}
+
+/// Measures its text while laying out, and again in the frame that draws it.
+#[derive(Default)]
+struct Editor {
+    layout: Measures,
+    drawn: Measures,
+}
+
+impl App for Editor {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let fonts = ui.font_system();
+        let caret = fonts.caret_x(FONT, TEXT, TextDirection::Ltr, part().start);
+        let mut spans = Vec::new();
+        fonts.selection_spans(FONT, TEXT, TextDirection::Ltr, part(), |a, b| {
+            spans.push((a, b))
+        });
+        let mut clusters = Vec::new();
+        fonts.clusters(FONT, TEXT, TextDirection::Ltr, |c| clusters.push(c));
+        self.layout = Measures {
+            scale: ui.scale_factor(),
+            width: fonts.measure(FONT, TEXT),
+            part: fonts.measure_in(FONT, TEXT, part()),
+            caret,
+            index: fonts.index_at(FONT, TEXT, TextDirection::Ltr, caret),
+            ascent: fonts.metrics(FONT).ascent,
+            spans,
+            clusters,
+        };
+        ui.custom(0, Sizing::FILL, 40, CustomOptions::new());
+    }
+
+    fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, _rect: Rect) {
+        let caret = frame.caret_x(FONT, TEXT, TextDirection::Ltr, part().start);
+        let mut spans = Vec::new();
+        frame.selection_spans(FONT, TEXT, TextDirection::Ltr, part(), |a, b| {
+            spans.push((a, b))
+        });
+        let mut clusters = Vec::new();
+        frame.clusters(FONT, TEXT, TextDirection::Ltr, |c| clusters.push(c));
+        self.drawn = Measures {
+            scale: frame.scale(),
+            width: frame.measure(FONT, TEXT),
+            part: frame.measure_in(FONT, TEXT, part()),
+            caret,
+            index: frame.index_at(FONT, TEXT, TextDirection::Ltr, caret),
+            ascent: frame.metrics(FONT).ascent,
+            spans,
+            clusters,
+        };
+    }
+}
+
+#[test]
+fn layout_measures_text_as_the_frame_draws_it_at_any_scale() {
+    for scale in [1.0, 2.0] {
+        let mut window = Offscreen::new(300.0, 120.0, scale).unwrap();
+        let mut editor = Editor::default();
+        Context::new(Theme::light()).frame(&mut window, &mut editor);
+        let layout = &editor.layout;
+        assert_eq!(layout.scale, scale);
+        assert_eq!(layout.index, part().start);
+        assert!(0.0 < layout.part && layout.part < layout.width);
+        assert_eq!(
+            layout.clusters.last().map(|c| c.range.end),
+            Some(TEXT.len())
+        );
+        assert_eq!(editor.layout, editor.drawn, "at scale {scale}");
+    }
 }

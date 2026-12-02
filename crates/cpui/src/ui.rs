@@ -86,7 +86,7 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Renderer};
+use cpui_render::{Color, Font, FontSystem, Renderer};
 
 use accesskit::Role;
 
@@ -660,22 +660,32 @@ impl<'a> Ui<'a> {
         self.renderer.logical_size()
     }
 
-    /// Returns the display scale factor: physical pixels per logical pixel.
+    /// Returns the display's scale: physical pixels per logical pixel, as [`Frame::scale`] gives
+    /// while drawing. During layout it tells the size in pixels to prepare an image at, such as
+    /// a diagram rendered in the background. It changes when the window moves to another
+    /// display, which brings a new frame.
+    ///
+    /// [`Frame::scale`]: crate::Frame::scale
     ///
     /// # Examples
     ///
     /// ```
     /// # cpui::doctest::show(move |ui| {
+    /// let (w, h) = (240.0, 160.0);
     /// let scale = ui.scale_factor();
-    /// assert!(scale > 0.0);
+    /// let pixels = ((w * scale).round() as u32, (h * scale).round() as u32);
+    /// # let _ = pixels;
     /// # });
     /// ```
     pub fn scale_factor(&self) -> f32 {
         self.renderer.scale()
     }
 
-    /// Returns the window's font system, for measuring text, hit-testing carets, and reading font
-    /// metrics during layout before drawing.
+    /// Returns the fonts the window draws with, to measure text, place carets and read font
+    /// metrics during layout: the results equal those of the [`Frame`](crate::Frame) that draws,
+    /// so text laid out here can be drawn by [`Ui::custom`] or a canvas. The fonts are shared
+    /// with CPUI, and [`FontSystem::revision`] changes when they do, so measurements can be kept
+    /// until then.
     ///
     /// # Examples
     ///
@@ -689,7 +699,7 @@ impl<'a> Ui<'a> {
     /// assert!(width > 0.0 && index <= "Hello".len());
     /// # });
     /// ```
-    pub fn font_system(&self) -> &cpui_render::FontSystem {
+    pub fn font_system(&self) -> &FontSystem {
         self.renderer.font_system()
     }
 
