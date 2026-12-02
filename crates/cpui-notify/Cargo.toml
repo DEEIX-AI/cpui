@@ -38,7 +38,9 @@ windows = { workspace = true, features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
-# The session bus, with a queue and the streams that feed the thread making the calls.
+# The session bus, with a queue and the streams that feed the thread making the calls. All three
+# are in every CPUI program on Linux already, through the accessibility layer, so nothing more is
+# built.
 [target.'cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))'.dependencies]
 zbus.workspace = true
 async-channel.workspace = true
