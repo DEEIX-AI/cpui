@@ -1273,16 +1273,22 @@ impl<'a> Ui<'a> {
         self.ctx.input.shortcuts.contains(&shortcut) && !self.ctx.shortcut_claimed(shortcut)
     }
 
+
     /// Interaction from the previous frame's position and the input so far; disabled gets none.
     fn respond(&self, id: Id) -> Response {
         let ctx = &*self.ctx;
         let live = !self.disabled;
+        // DisCometix patch: a held press on the widget that has since moved.
+        let dragging = live && ctx.active == Some(id) && ctx.input.down && ctx.dragged();
         let clicked = live && ctx.clicked == Some(id);
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
             hovered: live && ctx.hot == Some(id),
             pressed: live && ctx.active == Some(id),
+            dragging,
+            drag_start: if dragging { ctx.drag_start } else { None },
+            drag_delta: if dragging { ctx.drag_delta } else { (0.0, 0.0) },
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),

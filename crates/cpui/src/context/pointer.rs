@@ -144,6 +144,8 @@ impl Context {
     pub(super) fn release(&mut self) {
         self.clicked = self.active.filter(|&a| self.hot == Some(a));
         self.active = None;
+        // DisCometix patch: the drag ends with the press.
+        self.drag_start = None;
     }
 
     /// Extends the click count if within [`DOUBLE_CLICK_TIME`] and [`DOUBLE_CLICK_DISTANCE`].

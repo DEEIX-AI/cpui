@@ -63,6 +63,55 @@ fn without_motion_the_target_is_shown_at_once() {
     assert_eq!(t.step(1.0, 0.016, 0.0), 1.0);
     assert_eq!(t.step(0.0, 0.016, 0.0), 0.0);
 }
+/// `DisCometix` patch: a press on a widget that moves reports its start and per-frame delta, and
+/// stops on release.
+#[test]
+fn a_drag_reports_its_start_and_each_frame_delta() {
+    type Seen = (bool, Option<(f32, f32)>, (f32, f32));
+
+    #[derive(Default)]
+    struct Page {
+        seen: Vec<Seen>,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let photo = ui.canvas(100, 100).paint(|_| {});
+            let seen = (photo.dragging(), photo.drag_start(), photo.drag_delta());
+            self.seen.push(seen);
+        }
+    }
+
+    let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Page::default();
+    let mut frame = |ctx: &mut Context, app: &mut Page| ctx.frame(&mut target, app);
+
+    // Lay out, then press, then move twice, then release.
+    ctx.input.pointer = Some((10.0, 10.0));
+    frame(&mut ctx, &mut app);
+    ctx.input.pressed = true;
+    ctx.input.down = true;
+    frame(&mut ctx, &mut app);
+    assert_eq!(app.seen.last(), Some(&(false, None, (0.0, 0.0))));
+    ctx.input.pointer = Some((14.0, 20.0));
+    frame(&mut ctx, &mut app);
+    assert_eq!(
+        app.seen.last(),
+        Some(&(true, Some((10.0, 10.0)), (4.0, 10.0)))
+    );
+    ctx.input.pointer = Some((18.0, 26.0));
+    frame(&mut ctx, &mut app);
+    assert_eq!(
+        app.seen.last(),
+        Some(&(true, Some((10.0, 10.0)), (4.0, 6.0)))
+    );
+    ctx.input.released = true;
+    ctx.input.down = false;
+    frame(&mut ctx, &mut app);
+    assert_eq!(app.seen.last(), Some(&(false, None, (0.0, 0.0))));
+}
+
 /// `DisCometix` patch: a container with `on_scroll` takes the wheel over its area and the scroll
 /// area below does not move; without it the page scrolls again.
 #[test]

@@ -373,6 +373,10 @@ pub struct Context {
     pub(crate) hot: Option<Id>,
     /// Topmost vertical and horizontal scroll areas under the pointer.
     pub(crate) hot_scroll: [Option<Id>; 2],
+    /// `DisCometix` patch: where the press that started the current drag landed.
+    pub(crate) drag_start: Option<(f32, f32)>,
+    /// `DisCometix` patch: pointer movement since the previous frame, for `Response::drag_delta`.
+    pub(crate) drag_delta: (f32, f32),
     pub(crate) active: Option<Id>,
     pub(crate) clicked: Option<Id>,
     pub(crate) focus: Option<Id>,
@@ -562,6 +566,8 @@ impl Context {
             scratch_lines: Vec::new(),
             hot: None,
             hot_scroll: [None; 2],
+            drag_start: None,
+            drag_delta: (0.0, 0.0),
             active: None,
             clicked: None,
             focus: None,
@@ -814,6 +820,11 @@ impl Context {
         self.fade_theme();
         let input = &self.input;
         let dragged = input.down && input.pointer != self.last_pointer;
+        // DisCometix patch: pointer movement this frame, for `Response::drag_delta`.
+        self.drag_delta = match (input.pointer, self.last_pointer) {
+            (Some((x, y)), Some((x0, y0))) if input.down => (x - x0, y - y0),
+            _ => (0.0, 0.0),
+        };
         self.settle = input.pressed
             || input.secondary
             || input.released
@@ -835,9 +846,12 @@ impl Context {
             // A press that stops a fling is not a click.
             let caught = self.inertia.catch();
             self.active = self.hot.filter(|_| !caught);
+            // DisCometix patch: remember the press position for `Response::drag_start`.
+            self.drag_start = self.active.and(self.input.pointer);
         }
         if self.input.cancel {
             self.active = None;
+            self.drag_start = None;
         }
         if self.input.released && !release_first {
             self.release();
