@@ -21,6 +21,10 @@ pub(crate) enum Content {
         lines: Range<u32>,
         /// Truncated with a trailing ellipsis.
         ellipsis: bool,
+        /// `DisCometix` patch: the most wrapped lines kept; the last is shortened with an ellipsis.
+        max_lines: Option<u32>,
+        /// `DisCometix` patch: a line under each line's text, as gpui's `underline`.
+        underline: bool,
         align: Align,
         /// Selected bytes of `text`; empty without a selection.
         selection: Range<u32>,

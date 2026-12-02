@@ -56,6 +56,8 @@ impl<'a> Ui<'a> {
             shrink: true,
             align: Align::Start,
             width: Sizing::Fit,
+            max_lines: None,
+            underline: false,
         };
         let text = Text {
             id,
@@ -391,6 +393,39 @@ impl Element<'_, '_, Text> {
     /// ```
     pub fn truncate(self) -> Self {
         self.with(|t| t.spec.wrap = false)
+    }
+
+    /// Underlines this text: a line under each line's text, in its color. `DisCometix` patch:
+    /// gpui's `underline`, for links that underline on hover.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let link = ui.text("Open the topic").underline(true);
+    /// drop(link);
+    /// # });
+    /// ```
+    pub fn underline(self, underline: bool) -> Self {
+        self.with(|t| t.spec.underline = underline)
+    }
+
+    /// At most `lines` wrapped lines, the last shortened with an ellipsis when the text is
+    /// longer. `DisCometix` patch: gpui's `line_clamp` for multi-line summaries.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text("A long description that wraps and is cut after two lines with an ellipsis.")
+    ///     .line_clamp(2);
+    /// # });
+    /// ```
+    pub fn line_clamp(self, lines: u32) -> Self {
+        self.with(|t| {
+            t.spec.wrap = true;
+            t.spec.max_lines = Some(lines.max(1));
+        })
     }
 
     /// The width; a plain length is a fixed width.

@@ -187,6 +187,10 @@ pub(crate) struct TextSpec {
     shrink: bool,
     align: Align,
     width: Sizing,
+    /// `DisCometix` patch: the most wrapped lines to keep, the last shortened with an ellipsis.
+    max_lines: Option<u32>,
+    /// `DisCometix` patch: a line under each line's text, as gpui's `underline`.
+    underline: bool,
 }
 
 /// The handle used to build an interface.
@@ -1352,6 +1356,8 @@ impl<'a> Ui<'a> {
             shrink: false,
             align: Align::Start,
             width: Sizing::Fit,
+            max_lines: None,
+            underline: false,
         })
     }
 
@@ -1391,6 +1397,8 @@ impl<'a> Ui<'a> {
             wrap,
             lines: 0..0,
             ellipsis: false,
+            max_lines: spec.max_lines,
+            underline: spec.underline,
             align: spec.align,
             selection: 0..0,
         });

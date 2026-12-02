@@ -21,12 +21,16 @@ impl Context {
                 continue;
             }
             let Content::Text {
-                text, font, wrap, ..
+                text,
+                font,
+                wrap,
+                max_lines,
+                ..
             } = &self.elements[i]
             else {
                 continue;
             };
-            let (range, face, wrap) = (text.clone(), *font, *wrap);
+            let (range, face, wrap, max_lines) = (text.clone(), *font, *wrap, *max_lines);
             let node = &self.tree.nodes[i];
             let width = node.rect.w - node.style.padding.left - node.style.padding.right;
             let s = &self.strings[range.start as usize..range.end as usize];
@@ -51,16 +55,40 @@ impl Context {
                 continue;
             }
             let start = self.lines.len() as u32;
-            let lines = &mut self.lines;
-            let count = crate::wrap::break_lines(s, width + 0.5, width_of, |r| {
-                lines.push((range.start + r.start as u32, range.start + r.end as u32))
-            });
+            let mut count = {
+                let lines = &mut self.lines;
+                crate::wrap::break_lines(s, width + 0.5, width_of, |r| {
+                    lines.push((range.start + r.start as u32, range.start + r.end as u32))
+                })
+            };
+            // DisCometix patch: keep at most `max_lines`, shortening the last kept line to
+            // leave room for an ellipsis, as gpui's line_clamp does.
+            let mut clamped = false;
+            if let Some(max) = max_lines {
+                let max = max.max(1) as usize;
+                if count > max {
+                    clamped = true;
+                    self.lines.truncate(start as usize + max);
+                    let last = start as usize + max - 1;
+                    let (a, b) = self.lines[last];
+                    let measure = |t: &str| renderer.font_system().measure(face, t);
+                    let room = (width + 0.5 - measure(crate::wrap::ELLIPSIS)).max(0.0);
+                    let cut =
+                        crate::wrap::truncate(&self.strings[a as usize..b as usize], room, measure);
+                    self.lines[last] = (a, a + cut as u32);
+                    count = max;
+                }
+            }
             let m = renderer.font_system().metrics(face);
             let line = (m.ascent + m.descent).ceil();
             self.tree.nodes[i].content.1 =
                 line + crate::wrap::line_advance(line, face.size) * (count - 1) as f32;
-            if let Content::Text { lines, .. } = &mut self.elements[i] {
+            if let Content::Text {
+                lines, ellipsis, ..
+            } = &mut self.elements[i]
+            {
                 *lines = start..self.lines.len() as u32;
+                *ellipsis = clamped;
             }
         }
     }
@@ -563,4 +591,60 @@ struct LinkLayout {
     top: f32,
     line: f32,
     advance: f32,
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::App;
+    use crate::context::Context;
+    use crate::element::Content;
+    use crate::offscreen::Offscreen;
+    use crate::theme::Theme;
+    use crate::ui::Ui;
+
+    struct Page(&'static str, u32);
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let text = self.0;
+            let lines = self.1;
+            ui.column().w(120).children(|ui| {
+                ui.text(text).line_clamp(lines);
+            });
+        }
+    }
+
+    fn clamped(text: &'static str, lines: u32) -> (usize, bool) {
+        let mut target = Offscreen::new(200.0, 200.0, 1.0).unwrap();
+        let mut ctx = Context::new(Theme::light());
+        let mut app = Page(text, lines);
+        ctx.frame(&mut target, &mut app);
+        let (range, ellipsis) = ctx
+            .elements
+            .iter()
+            .find_map(|e| match e {
+                Content::Text {
+                    lines,
+                    ellipsis,
+                    max_lines,
+                    ..
+                } if max_lines.is_some() => Some((lines.clone(), *ellipsis)),
+                _ => None,
+            })
+            .expect("the clamped text is declared");
+        let kept = range.end - range.start;
+        (kept as usize, ellipsis)
+    }
+
+    // DisCometix patch: line_clamp keeps the requested lines and marks the ellipsis.
+    #[test]
+    fn line_clamp_keeps_two_lines_and_adds_an_ellipsis() {
+        let text = "A long paragraph that wraps over several lines and needs the clamp";
+        assert_eq!(clamped(text, 2), (2, true));
+    }
+
+    #[test]
+    fn line_clamp_leaves_a_fitting_text_alone() {
+        assert_eq!(clamped("Short", 2), (1, false));
+    }
 }

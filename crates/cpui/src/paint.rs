@@ -85,6 +85,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
             color,
             lines,
             ellipsis,
+            underline,
             align,
             selection,
             ..
@@ -136,6 +137,10 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                 };
                 highlight(frame, (a, s), dir, x + lead, top);
                 let end = frame.text_line(face, (x + lead, baseline), s, dir, *color, clip);
+                if *underline && end > x + lead {
+                    let line_rect = Rect::new(x + lead, baseline + 2.0, end - x - lead, 1.0);
+                    frame.rect_clipped(line_rect, 0.0, *color, clip);
+                }
                 if *ellipsis && !dir.is_rtl() {
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
@@ -147,7 +152,16 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                     let dir = dir_of(a);
                     let x = start(frame, s, dir, false);
                     highlight(frame, (a, s), dir, x, inner.y + i as f32 * advance);
-                    frame.text_line(face, (x, baseline), s, dir, *color, clip);
+                    let end = frame.text_line(face, (x, baseline), s, dir, *color, clip);
+                    if *underline && end > x {
+                        let line_rect = Rect::new(x, baseline + 2.0, end - x, 1.0);
+                        frame.rect_clipped(line_rect, 0.0, *color, clip);
+                    }
+                    // DisCometix patch: a line_clamp keeps the ellipsis on the last line.
+                    if *ellipsis && i + 1 == lines.len() {
+                        let ell = crate::wrap::ELLIPSIS;
+                        frame.text(face, (end, baseline), ell, *color, clip);
+                    }
                     baseline += advance;
                 }
             }
