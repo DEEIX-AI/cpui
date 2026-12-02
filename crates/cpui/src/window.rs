@@ -1,5 +1,5 @@
-//! Windows: identity, opening and closing, focus, asking for attention, and the application
-//! badge.
+//! Windows: identity, opening and closing, the title bar, focus, asking for attention, and the
+//! application badge.
 
 use std::fmt::Display;
 use std::hash::Hash;
@@ -222,7 +222,8 @@ impl Ui<'_> {
     }
 
     /// Brings this window to the front and gives it the keyboard after the frame, restoring it if
-    /// it is minimized: for example when the user picks a notification about it.
+    /// it is minimized: for example when the user picks a notification about it. Call it once,
+    /// when that happens.
     ///
     /// Wayland lets a window take focus only from the user's own action, so there the window
     /// asks for attention instead, as with [`Attention::Informational`]. Ignored on the web and
@@ -243,15 +244,18 @@ impl Ui<'_> {
     }
 
     /// Asks for the user's attention without taking focus, for example while waiting for their
-    /// approval. The request ends when the window is focused or with [`Self::cancel_attention`];
-    /// it has no effect while the window is focused. See [`Attention`] for what each system shows.
-    /// Ignored on the web and mobile.
+    /// approval. See [`Attention`] for what each system shows. The request ends when the window
+    /// is focused or with [`Self::cancel_attention`].
+    ///
+    /// Asking again while a request is on does not restart it, so it can be asked every frame
+    /// while waiting; once the window has been focused, asking again makes a new request. A
+    /// focused window does not ask. Ignored on the web and mobile.
     ///
     /// # Examples
     ///
     /// ```
     /// # use cpui::Attention;
-    /// # let mut waiting = true;
+    /// # let waiting = true;
     /// # cpui::doctest::show(move |ui| {
     /// if waiting {
     ///     ui.request_attention(Attention::Critical);
@@ -280,8 +284,9 @@ impl Ui<'_> {
 
     /// Shows `text`, such as a count of unread items, on the application's icon after the frame:
     /// in the Dock on macOS, and over each window's taskbar button on Windows, where it fits
-    /// about two characters. The badge stays until changed or [`Self::clear_badge`]. Ignored on
-    /// Linux, which has no common badge, on the web and on mobile.
+    /// about two characters. The badge stays until changed or [`Self::clear_badge`]. Setting the
+    /// same text again, as every frame may, costs nothing. Ignored on Linux, which has no common
+    /// badge, on the web and on mobile.
     ///
     /// # Examples
     ///
@@ -296,7 +301,7 @@ impl Ui<'_> {
     /// # });
     /// ```
     pub fn set_badge(&mut self, text: impl Display) {
-        self.ctx.badge = Some(Some(text.to_string()));
+        self.ctx.badge.set(text);
     }
 
     /// Removes the badge shown with [`Self::set_badge`].
@@ -311,7 +316,7 @@ impl Ui<'_> {
     /// # });
     /// ```
     pub fn clear_badge(&mut self) {
-        self.ctx.badge = Some(None);
+        self.ctx.badge.clear();
     }
 }
 

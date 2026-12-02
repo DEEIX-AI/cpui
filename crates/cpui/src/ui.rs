@@ -634,7 +634,7 @@ impl<'a> Ui<'a> {
         self.ctx.input.file_hover
     }
 
-    /// Sets the window title.
+    /// Sets the window title. Setting the same title again, as every frame may, costs nothing.
     ///
     /// # Examples
     ///
@@ -645,7 +645,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn set_title(&mut self, title: impl Display) {
-        self.ctx.title = Some(title.to_string());
+        self.ctx.title.set(title);
     }
 
     /// Returns the window content size in logical pixels.

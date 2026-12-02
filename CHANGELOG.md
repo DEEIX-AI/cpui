@@ -21,6 +21,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Setting the same window title again, as a frame may, no longer allocates or sets it on the window again. (#77)
 - Comboboxes search large option lists faster for queries containing Han characters. (#60)
 - Opening large combobox lists is faster when the search field is empty. (#59)
 - Searching large combobox lists is faster when labels start with ASCII text. (#58)

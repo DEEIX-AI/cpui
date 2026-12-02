@@ -463,7 +463,9 @@ are drawn.
   attention without taking focus: the Dock icon bounces on macOS and the taskbar button flashes
   on Windows, until the window is focused or `ui.cancel_attention()`. `ui.set_badge(3)` shows a
   count on the application's icon in the Dock (macOS) or on the taskbar button (Windows), and
-  `ui.clear_badge()` removes it. The web and mobile ignore all three, and Linux the badge.
+  `ui.clear_badge()` removes it. Both can be called every frame, as with `if waiting { … }`: an
+  unchanged badge or request costs nothing. The web and mobile ignore all three, and Linux the
+  badge.
 - `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
   then shows only the window buttons. Keep a bar of your own clear of them with
   `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the

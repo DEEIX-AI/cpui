@@ -86,6 +86,9 @@ impl App for Everything {
             ui.toast("已保存").description("所有更改都已写入磁盘。").persistent();
         }
         ui.set_action_enabled(Command::Rescan, self.saved > 0);
+        // Set again each frame, unchanged.
+        ui.set_title(format_args!("点了 {} 次", self.count));
+        ui.set_badge(self.count);
         if ui.action(Command::Save) {
             self.saved += 1;
         }

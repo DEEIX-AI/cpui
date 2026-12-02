@@ -21,7 +21,7 @@ use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native};
 use crate::theme::Theme;
-use crate::window::Window;
+use crate::window::{Attention, Window};
 
 /// Logical pixels per wheel line.
 const LINE_SCROLL: f32 = 40.0;
@@ -138,6 +138,36 @@ pub(super) struct View {
     pub(super) bars_dark: Option<bool>,
     /// Got input that may change app state: redraw the other windows too.
     pub(super) touched: bool,
+    attention: Asked,
+}
+
+/// The attention a window asked the system for, so that asking again every frame does not
+/// restart the request.
+#[derive(Debug, Default)]
+struct Asked {
+    /// Asked for and not yet ended by focus.
+    on: Option<Attention>,
+    focused: bool,
+}
+
+impl Asked {
+    /// What to ask the system after a frame that asked for `wanted`, if anything. A focused
+    /// window does not ask.
+    fn ask(&mut self, wanted: Option<Attention>) -> Option<Option<Attention>> {
+        if wanted == self.on || (wanted.is_some() && self.focused) {
+            return None;
+        }
+        self.on = wanted;
+        Some(wanted)
+    }
+
+    /// Focus ends a request.
+    fn focus(&mut self, focused: bool) {
+        self.focused = focused;
+        if focused {
+            self.on = None;
+        }
+    }
 }
 
 impl View {
@@ -172,6 +202,7 @@ impl View {
             lifted: false,
             minimized: false,
             touched: false,
+            attention: Asked::default(),
             #[cfg(target_os = "android")]
             insets_polled: (Instant::now(), Instant::now()),
             #[cfg(target_os = "android")]
@@ -331,7 +362,9 @@ impl View {
         if output.focus_window {
             platform::focus_window(&window);
         }
-        if let Some(attention) = output.attention {
+        if let Some(wanted) = output.attention
+            && let Some(attention) = self.attention.ask(wanted)
+        {
             platform::request_attention(&window, attention);
         }
         if output.drag_window {
@@ -664,6 +697,7 @@ impl View {
                 // `Focused(false)` and no `true` after it: ask the window instead.
                 #[cfg(target_os = "macos")]
                 let focused = self.window().map_or(focused, |window| window.has_focus());
+                self.attention.focus(focused);
                 // Activated while a file dialog is open (taskbar, Alt+Tab): raise the dialog.
                 #[cfg(windows)]
                 if focused && let Some(window) = self.window() {
@@ -883,6 +917,21 @@ mod tests {
         assert_eq!(finish_file_dialog(&mut pending, &old), None);
         assert_eq!(finish_file_dialog(&mut pending, &current), Some(id));
         assert_eq!(finish_file_dialog(&mut pending, &current), None);
+    }
+
+    #[test]
+    fn asking_for_attention_every_frame_asks_once_until_the_window_is_focused() {
+        let mut asked = Asked::default();
+        let (critical, passing) = (Some(Attention::Critical), Some(Attention::Informational));
+        assert_eq!(asked.ask(critical), Some(critical));
+        assert_eq!(asked.ask(critical), None, "not restarted");
+        assert_eq!(asked.ask(passing), Some(passing));
+        asked.focus(true);
+        assert_eq!(asked.ask(passing), None, "a focused window does not ask");
+        asked.focus(false);
+        assert_eq!(asked.ask(passing), Some(passing), "focus ended it");
+        assert_eq!(asked.ask(None), Some(None));
+        assert_eq!(asked.ask(None), None);
     }
 
     #[test]

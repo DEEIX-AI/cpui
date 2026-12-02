@@ -49,6 +49,45 @@ pub(crate) struct ImeTarget {
     pub(crate) caret: Rect,
 }
 
+/// Text the app shows on its window or icon, such as the title: kept, so that setting the same
+/// text again, as every frame may, neither allocates nor reaches the system.
+#[derive(Debug, Default)]
+pub(crate) struct Shown {
+    text: Option<String>,
+    changed: bool,
+}
+
+impl Shown {
+    pub(crate) fn set(&mut self, text: impl std::fmt::Display) {
+        if !self.text.as_deref().is_some_and(|shown| writes(&text, shown)) {
+            self.text = Some(text.to_string());
+            self.changed = true;
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.changed |= self.text.take().is_some();
+    }
+
+    /// The text, if it changed since the last call: `Some(None)` once cleared.
+    fn take_change(&mut self) -> Option<Option<String>> {
+        std::mem::take(&mut self.changed).then(|| self.text.clone())
+    }
+}
+
+/// Whether `text` writes exactly `shown`, compared as it is written.
+fn writes(text: impl std::fmt::Display, shown: &str) -> bool {
+    struct Rest<'a>(&'a str);
+    impl std::fmt::Write for Rest<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 = self.0.strip_prefix(s).ok_or(std::fmt::Error)?;
+            Ok(())
+        }
+    }
+    let mut rest = Rest(shown);
+    std::fmt::write(&mut rest, format_args!("{text}")).is_ok() && rest.0.is_empty()
+}
+
 /// How far from the end, in logical pixels, an area still counts as at its end: layout rounding
 /// can leave it a fraction short.
 const END_SLACK: f32 = 1.0;
@@ -118,7 +157,7 @@ pub struct FrameOutput {
     pub cursor: CursorIcon,
     /// Copied or cut text for the system clipboard.
     pub clipboard: Option<String>,
-    /// Requested window title.
+    /// New window title, sent only when it changes.
     pub title: Option<String>,
     /// Requested full screen state.
     pub fullscreen: Option<bool>,
@@ -126,9 +165,10 @@ pub struct FrameOutput {
     pub always_on_top: Option<bool>,
     /// Bring the window to the front.
     pub focus_window: bool,
-    /// Requested attention; `Some(None)` stops asking.
+    /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
+    /// it when it changes, and count a request as ended once the window is focused.
     pub attention: Option<Option<Attention>>,
-    /// Requested application badge; `Some(None)` removes it.
+    /// New application badge, sent only when it changes; `Some(None)` removes it.
     pub badge: Option<Option<String>>,
     /// Move the window with the pointer, which is held down, until it is released.
     pub drag_window: bool,
@@ -244,13 +284,13 @@ pub struct Context {
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
     pub(crate) clipboard: Option<String>,
-    pub(crate) title: Option<String>,
+    pub(crate) title: Shown,
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
     pub(crate) focus_window: bool,
     pub(crate) attention: Option<Option<Attention>>,
-    pub(crate) badge: Option<Option<String>>,
+    pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
     pub(crate) title_bar_double_click: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
@@ -456,13 +496,13 @@ impl Context {
             clicks: 0,
             last_press: None,
             clipboard: None,
-            title: None,
+            title: Shown::default(),
             quit: false,
             fullscreen: None,
             always_on_top: None,
             focus_window: false,
             attention: None,
-            badge: None,
+            badge: Shown::default(),
             drag_window: false,
             title_bar_double_click: false,
             file_dialog: None,
@@ -649,12 +689,12 @@ impl Context {
             wake: self.wake,
             cursor: self.cursor,
             clipboard: self.clipboard.take(),
-            title: self.title.take(),
+            title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
-            badge: self.badge.take(),
+            badge: self.badge.take_change(),
             drag_window: std::mem::take(&mut self.drag_window),
             title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
             quit: std::mem::take(&mut self.quit),

@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::ptr;
 
 use objc2::runtime::{AnyObject, Bool};
-use objc2::{class, msg_send};
+use objc2::{class, msg_send, sel};
 
 use super::clipboard::ns_string;
 use crate::window::Attention;
@@ -26,9 +26,16 @@ fn app() -> *mut AnyObject {
 
 /// Makes the application active, so that its window can come to the front.
 pub(crate) fn activate() {
-    // SAFETY: a public NSApplication method on the main thread.
+    // SAFETY: public NSApplication methods on the main thread. `activate` replaces
+    // `activateIgnoringOtherApps:` from macOS 14; earlier systems have only the latter.
     unsafe {
-        let _: () = msg_send![app(), activateIgnoringOtherApps: Bool::YES];
+        let app = app();
+        let current: Bool = msg_send![app, respondsToSelector: sel!(activate)];
+        if current.as_bool() {
+            let _: () = msg_send![app, activate];
+        } else {
+            let _: () = msg_send![app, activateIgnoringOtherApps: Bool::YES];
+        }
     }
 }
 
