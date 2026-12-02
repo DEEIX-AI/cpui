@@ -216,7 +216,8 @@ impl<'a> Ui<'a> {
             let check = row.checked == Some(true) || row.toggled == Some(true);
             if check {
                 check_mark(ui);
-            } else if row.toggled.is_some() {
+            } else if row.toggled.is_some() || row.checked.is_some() {
+                // DisCometix patch: `selected` items reserve the same room as switched ones.
                 let (w, h) = CHECK;
                 ui.leaf(Style::default().w(w).h(h), (0.0, 0.0), Content::Box);
             }
@@ -352,6 +353,29 @@ impl Element<'_, '_, MenuItem> {
     /// ```
     pub fn checked(self, checked: bool) -> Self {
         self.with(|m| m.row.toggled = Some(checked))
+    }
+
+    /// `DisCometix` patch: makes the item one choice of a set, with a check at its end while
+    /// `selected`. Unlike [`checked`](Self::checked) choosing it closes the menu: single-choice
+    /// menus such as picking a reaction emoji.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut size = 1;
+    /// # cpui::doctest::show(move |ui| {
+    /// let format = ui.button("Format").response();
+    /// ui.dropdown_menu(&format).children(|ui| {
+    ///     for (i, name) in ["Small", "Large"].iter().enumerate() {
+    ///         if ui.menu_item(name).selected(size == i).clicked() {
+    ///             size = i;
+    ///         }
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn selected(self, selected: bool) -> Self {
+        self.with(|m| m.row.checked = Some(selected))
     }
 
     /// A destructive command: the text and icon take the danger color.
