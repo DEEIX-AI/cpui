@@ -6,6 +6,54 @@ use crate::app::Options;
 use crate::id::Id;
 use crate::ui::Ui;
 
+/// Where the window buttons of an [integrated title bar](Options::integrated_title_bar) are, in
+/// logical pixels; returned by [`Ui::title_bar_insets`].
+///
+/// Keep the controls of a bar at the top of the window [`left`](Self::left) and
+/// [`right`](Self::right) clear of the buttons, and make the bar at least [`height`](Self::height)
+/// tall so that its contents line up with them. All are zero with the system title bar and in
+/// full screen.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::TitleBarInsets;
+///
+/// let insets = TitleBarInsets::new(78.0, 0.0, 28.0);
+/// assert_eq!((insets.left, insets.right, insets.height), (78.0, 0.0, 28.0));
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[non_exhaustive]
+pub struct TitleBarInsets {
+    /// The width the window buttons take at the left, with their margins.
+    pub left: f32,
+    /// The width the window buttons take at the right, with their margins.
+    pub right: f32,
+    /// The height of the title bar.
+    pub height: f32,
+}
+
+impl TitleBarInsets {
+    /// Insets of `left`, `right` and `height`, as a host sets with
+    /// [`Context::set_title_bar_insets`](crate::Context::set_title_bar_insets).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::TitleBarInsets;
+    ///
+    /// let insets = TitleBarInsets::new(72.0, 0.0, 28.0);
+    /// assert_eq!(insets.height, 28.0);
+    /// ```
+    pub const fn new(left: f32, right: f32, height: f32) -> TitleBarInsets {
+        TitleBarInsets {
+            left,
+            right,
+            height,
+        }
+    }
+}
+
 /// A window of the application.
 ///
 /// The main window opened by [`run`](crate::run) is [`Window::MAIN`]. Other windows are opened by
@@ -134,5 +182,40 @@ impl Ui<'_> {
     /// ```
     pub fn is_window_open(&self, window: Window) -> bool {
         self.ctx.windows.contains(&window)
+    }
+
+    /// Where the window buttons of an [integrated title bar](Options::integrated_title_bar) are.
+    /// All are zero with the system title bar and in full screen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let bar = ui.title_bar_insets();
+    /// ui.row().min_h(bar.height).pl(bar.left).pr(bar.right).drag_window().children(|ui| {
+    ///     ui.text("Notes");
+    /// });
+    /// # });
+    /// ```
+    pub fn title_bar_insets(&self) -> TitleBarInsets {
+        self.ctx.title_bar_insets
+    }
+
+    /// Moves the window with the pointer while it is held down, as dragging a title bar does. Call
+    /// it when a press on a drawn handle starts; for a container, use
+    /// [`Container::drag_window`](crate::Container::drag_window). Mobile and the web ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let handle = ui.canvas(200, 28).paint(|_| {});
+    /// if handle.pressed() {
+    ///     ui.drag_window();
+    /// }
+    /// # });
+    /// ```
+    pub fn drag_window(&mut self) {
+        self.ctx.drag_window = true;
     }
 }

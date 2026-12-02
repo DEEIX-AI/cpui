@@ -158,6 +158,27 @@ pub(crate) fn ask_before_quit(request: impl Fn() + Send + Sync + 'static) {
     apple::ask_before_quit(request);
 }
 
+/// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {
+    #[cfg(target_os = "macos")]
+    return apple::title_bar_insets(window);
+    #[cfg(not(target_os = "macos"))]
+    crate::window::TitleBarInsets::default()
+}
+
+/// Does what a double click on the title bar does: on macOS what System Settings choose (zoom,
+/// minimize or nothing), elsewhere maximize or restore.
+pub(crate) fn title_bar_double_click(window: &Window) {
+    #[cfg(target_os = "macos")]
+    match apple::title_bar_double_click() {
+        apple::DoubleClick::Zoom => {}
+        apple::DoubleClick::Minimize => return window.set_minimized(true),
+        apple::DoubleClick::Nothing => return,
+    }
+    window.set_maximized(!window.is_maximized());
+}
+
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
 pub(crate) fn apple_keys() -> bool {
     #[cfg(target_arch = "wasm32")]
@@ -269,7 +290,10 @@ impl Native {
     #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
     pub(crate) fn attach(window: &Arc<Window>) -> Native {
         #[cfg(target_os = "macos")]
-        apple::capture_inserted_text(window);
+        {
+            apple::capture_inserted_text(window);
+            apple::keep_window_drags(window);
+        }
         Native {
             #[cfg(target_vendor = "apple")]
             link: {
