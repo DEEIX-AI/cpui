@@ -206,3 +206,4 @@ pub use ui::{
     ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, TitleBarInsets, Window};
+pub use ui::{EditAnchor, SelectionEdit};

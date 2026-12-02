@@ -41,6 +41,14 @@ pub enum Key {
     Copy,
     /// Cut (Command / Ctrl + X).
     Cut,
+    /// Undo (Command / Ctrl + Z).
+    ///
+    /// `DisCometix` patch: text inputs keep an undo history; apps do not usually handle this key.
+    Undo,
+    /// Redo (Command / Ctrl + Shift + Z, or Command / Ctrl + Y).
+    ///
+    /// `DisCometix` patch: text inputs keep a redo history; apps do not usually handle this key.
+    Redo,
     /// Home, or Command + Left on macOS.
     Home,
     /// End, or Command + Right on macOS.
@@ -83,9 +91,11 @@ pub enum Key {
     F12,
 }
 
-const KEY_NAMES: [(&str, Key); 28] = [
+const KEY_NAMES: [(&str, Key); 30] = [
     ("backspace", Key::Backspace),
     ("delete", Key::Delete),
+    ("undo", Key::Undo),
+    ("redo", Key::Redo),
     ("left", Key::Left),
     ("right", Key::Right),
     ("up", Key::Up),
@@ -136,6 +146,8 @@ impl KeySet {
             Key::SelectAll,
             Key::Copy,
             Key::Cut,
+            Key::Undo,
+            Key::Redo,
             Key::Home,
             Key::End,
             Key::Enter,
@@ -362,6 +374,8 @@ fn key_label(key: Key) -> &'static str {
         Key::SelectAll => ("A", "A"),
         Key::Copy => ("C", "C"),
         Key::Cut => ("X", "X"),
+        Key::Undo => ("Undo", "Undo"),
+        Key::Redo => ("Redo", "Redo"),
         Key::F1 => ("F1", "F1"),
         Key::F2 => ("F2", "F2"),
         Key::F3 => ("F3", "F3"),
@@ -541,7 +555,13 @@ impl Shortcut {
     }
 
     pub(crate) fn editing(self) -> Option<Key> {
-        let Mods { cmd, ctrl, alt, .. } = self.mods;
+        let Mods {
+            cmd,
+            ctrl,
+            alt,
+            shift,
+            ..
+        } = self.mods;
         let command = self.mods.command();
         let word = if apple() { alt } else { ctrl };
         match self.key {
@@ -550,10 +570,19 @@ impl Shortcut {
             KeyCode::Named(Key::Left) if word => Some(Key::WordLeft),
             KeyCode::Named(Key::Right) if word => Some(Key::WordRight),
             KeyCode::Named(Key::Space) if command => None,
+            // DisCometix patch: Command/Control+Enter is the common "submit" shortcut in
+            // composers. Not an editing key: it must not insert a newline, and it stays
+            // visible to `Ui::shortcut_pressed` instead of being claimed by the input.
+            KeyCode::Named(Key::Enter) if command => None,
             KeyCode::Named(key) => Some(key),
             KeyCode::Char('a') if command => Some(Key::SelectAll),
             KeyCode::Char('c') if command => Some(Key::Copy),
             KeyCode::Char('x') if command => Some(Key::Cut),
+            // DisCometix patch: undo and redo, with the platform's command key. Both redo
+            // bindings work on every platform; Command + Y is as common as Shift's on some.
+            KeyCode::Char('z') if command && shift => Some(Key::Redo),
+            KeyCode::Char('z') if command => Some(Key::Undo),
+            KeyCode::Char('y') if command => Some(Key::Redo),
             KeyCode::Char(_) => None,
         }
     }

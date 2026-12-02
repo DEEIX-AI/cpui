@@ -78,7 +78,7 @@ pub use switch::Switch;
 pub use table::{Sort, SortDirection, Table, TableColumn, TableResponse, TableRow};
 pub use tabs::Tabs;
 pub use text::Text;
-pub use text_input::TextInput;
+pub use text_input::{EditAnchor, SelectionEdit, TextInput};
 pub use toast::{Toast, ToastPosition};
 pub use toggle::Toggle;
 pub use toggle_group::{ToggleGroup, ToggleGroupUi, ToggleItem};
@@ -1217,6 +1217,13 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn input(&self) -> &crate::input::Input {
         &self.ctx.input
+    }
+
+    /// `DisCometix` patch: mutable access to this frame's input, so a completion-style feature
+    /// can intercept keys (removing them from `keys`) before the widget that would otherwise
+    /// handle them is declared. Use sparingly: widgets declared earlier this pass already ran.
+    pub fn input_mut(&mut self) -> &mut crate::input::Input {
+        &mut self.ctx.input
     }
 
     /// Shows the tooltip `text` once the pointer rests on the widget of `response`, as

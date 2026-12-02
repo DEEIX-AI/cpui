@@ -3,19 +3,95 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use cpui_render::Font;
+use cpui_render::{Font, Rect};
 
+use super::scroll::ScrollMetrics;
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::edit::Cursor;
 use crate::element::Content;
 use crate::input::CursorIcon;
 use crate::input::KeySet;
+use crate::layout::Pin;
 use crate::style::{Sizing, Style};
 
 mod editor;
+mod state;
 
 use editor::{Editor, Layout};
+
+/// The scrollbar of a multiline input, sized and colored as in scroll areas.
+const BAR: f32 = 6.0;
+const BAR_INSET: f32 = 2.0;
+const BAR_MIN: f32 = 24.0;
+
+/// A programmatic edit of a text input's content, applied at its caret.
+///
+/// `DisCometix` patch: composer's markdown toolbar, emoji completion and upload insertion
+/// need to edit the text where the caret is, which only the input itself knows.
+/// Queue one with [`Element::edit_slot`]; the input applies and takes it in its next pass.
+///
+/// # Examples
+///
+/// ```
+/// # let mut notes = String::new();
+/// # let mut edit = Some(cpui::SelectionEdit::Insert("**bold**".into()));
+/// # cpui::doctest::show(move |ui| {
+/// ui.text_input(&mut notes).multiline(3).edit_slot(&mut edit);
+/// # });
+/// ```
+#[derive(Debug, Clone)]
+pub enum SelectionEdit {
+    /// Inserts `text` at the caret, replacing the selection; the caret moves after it.
+    Insert(String),
+    /// Wraps the selection in `before`/`after`. An empty selection inserts the fallback
+    /// between them and selects it, so typing replaces it.
+    Wrap {
+        /// In front of the selection.
+        before: String,
+        /// Behind the selection.
+        after: String,
+        /// Inserted and selected when the selection is empty.
+        fallback: String,
+    },
+    /// Removes up to `len` bytes before the caret, then inserts `text`: an autocomplete
+    /// replacing the partial word it was triggered on. The selection is collapsed first.
+    ReplaceBefore {
+        /// How many bytes before the caret to remove; clamped to a char boundary.
+        len: usize,
+        /// What replaces them; the caret moves after it.
+        text: String,
+    },
+    /// Replaces the byte range `start..end` with `text` and puts the caret at byte `caret` of
+    /// the text as it is after the edit: a Markdown rule that rewrites the line around the
+    /// caret (list continuation, fences, indentation).
+    Replace {
+        /// First byte to replace; clamped to a char boundary and to the value's length.
+        start: usize,
+        /// End of the replaced range; clamped the same way, never before `start`.
+        end: usize,
+        /// What replaces them.
+        text: String,
+        /// Where the caret goes, in bytes of the text after the edit.
+        caret: usize,
+    },
+}
+
+/// What a text input reports about its caret every pass, for completion popovers and
+/// Markdown editing rules.
+///
+/// `DisCometix` patch: the screen position of the caret is computed by the input itself; apps
+/// place a caret-following popover below [`rect`](EditAnchor::rect) and edit the line around
+/// [`caret`](EditAnchor::caret).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EditAnchor {
+    /// The caret's byte position in the value.
+    pub caret: usize,
+    /// The selection's byte range, start to end; both equal to the caret when collapsed.
+    pub selection: (usize, usize),
+    /// The caret's rectangle in window logical pixels, one line high.
+    pub rect: Rect,
+}
 
 /// A text input, declared with [`Ui::text_input`].
 ///
@@ -44,6 +120,18 @@ pub struct TextInput<'v> {
     icon_end: Option<IconName>,
     clearable: bool,
     size: Size,
+    /// `DisCometix` patch: a programmatic edit queued by the app, applied and taken once.
+    edit_slot: Option<&'v mut Option<SelectionEdit>>,
+    /// `DisCometix` patch: the caret's byte position is written here every pass.
+    report: Option<&'v mut usize>,
+    /// `DisCometix` patch: the caret, selection and caret rectangle are written here every pass.
+    anchor: Option<&'v mut EditAnchor>,
+    /// `DisCometix` patch: the visible scroll range of the text is written here every pass.
+    report_scroll: Option<&'v mut ScrollMetrics>,
+    /// `DisCometix` patch: no frame, background or padding, like `bare`, but still a text input.
+    unframed: bool,
+    /// `DisCometix` patch: show a scrollbar while a multiline input's text overflows.
+    scrollbar: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -95,6 +183,12 @@ impl<'a> Ui<'a> {
             icon_end: None,
             clearable: false,
             size: Size::Medium,
+            edit_slot: None,
+            report: None,
+            anchor: None,
+            report_scroll: None,
+            unframed: false,
+            scrollbar: true,
         };
         Element::new(self, input)
     }
@@ -207,6 +301,45 @@ impl Element<'_, '_, TextInput<'_>> {
     /// ```
     pub fn autofocus(self) -> Self {
         self.with(|i| i.autofocus = true)
+    }
+
+    /// Draws the input without its own background, border and padding, for a text area inside
+    /// a container that draws them.
+    ///
+    /// `DisCometix` patch: unlike the combobox's internal `bare`, it stays a text input to
+    /// assistive technology.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut body = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().p(12).bg_surface().bordered().rounded_lg().children(|ui| {
+    ///     ui.textarea(&mut body).unframed();
+    /// });
+    /// # });
+    /// ```
+    pub fn unframed(self) -> Self {
+        self.with(|i| i.unframed = true)
+    }
+
+    /// Shows a scrollbar at the end of a multiline input while its text overflows (the default),
+    /// and hides it while `show` is false.
+    ///
+    /// `DisCometix` patch: the thumb fades in while the input is hovered, focused or dragged, and
+    /// can be dragged; it scrolls the text without moving the caret, until typing or a click in
+    /// the text brings the caret back into view. Single-line inputs never show one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut body = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.textarea(&mut body).scrollbar(false);
+    /// # });
+    /// ```
+    pub fn scrollbar(self, show: bool) -> Self {
+        self.with(|i| i.scrollbar = show)
     }
 
     /// The placeholder, as text already in the frame's strings.
@@ -331,6 +464,87 @@ impl Element<'_, '_, TextInput<'_>> {
     }
 }
 
+// DisCometix patch: these two tie the slot's lifetime to the input's value lifetime,
+// which the shared anonymous-lifetime impl above cannot express.
+impl<'u, 'a> Element<'u, 'a, TextInput<'u>> {
+    /// Applies the queued [`SelectionEdit`] at the caret and takes it out of the slot.
+    ///
+    /// Ignored while [`read_only`](Self::read_only). Applied before the frame's typed input,
+    /// at most once even across rebuild passes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::new();
+    /// # let mut edit = None;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Bold").clicked() {
+    ///     edit = Some(cpui::SelectionEdit::Wrap {
+    ///         before: "**".into(), after: "**".into(), fallback: "bold".into(),
+    ///     });
+    /// }
+    /// ui.text_input(&mut notes).multiline(3).edit_slot(&mut edit);
+    /// # });
+    /// ```
+    pub fn edit_slot(self, slot: &'u mut Option<SelectionEdit>) -> Self {
+        self.with(|i| i.edit_slot = Some(slot))
+    }
+
+    /// Writes the caret's byte position into `slot` every pass.
+    ///
+    /// Completion-style features use it to find the text being typed at the caret.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::new();
+    /// # let mut caret = 0;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut notes).multiline(3).report_caret(&mut caret);
+    /// # });
+    /// ```
+    pub fn report_caret(self, slot: &'u mut usize) -> Self {
+        self.with(|i| i.report = Some(slot))
+    }
+
+    /// Writes the caret's byte position, the selection's byte range and the caret's rectangle
+    /// in window logical pixels into `slot` every pass.
+    ///
+    /// `DisCometix` patch: caret-following completion popovers place themselves at
+    /// [`EditAnchor::rect`]; Markdown editing rules read the caret and selection.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::new();
+    /// # let mut anchor = cpui::EditAnchor::default();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut notes).multiline(3).report_edit_anchor(&mut anchor);
+    /// # });
+    /// ```
+    pub fn report_edit_anchor(self, slot: &'u mut EditAnchor) -> Self {
+        self.with(|i| i.anchor = Some(slot))
+    }
+
+    /// Writes the text's visible scroll range into `slot` every pass.
+    ///
+    /// `DisCometix` patch: the markdown editor's split preview follows the source's scroll
+    /// position, which only a multiline input knows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::new();
+    /// # let mut scroll = cpui::ScrollMetrics::default();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut notes).multiline(3).report_scroll(&mut scroll);
+    /// # });
+    /// ```
+    pub fn report_scroll(self, slot: &'u mut ScrollMetrics) -> Self {
+        self.with(|i| i.report_scroll = Some(slot))
+    }
+}
+
 impl Widget for TextInput<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let TextInput {
@@ -348,6 +562,12 @@ impl Widget for TextInput<'_> {
             icon_end,
             clearable,
             size: control,
+            edit_slot,
+            report,
+            anchor,
+            report_scroll,
+            unframed,
+            scrollbar,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -363,12 +583,14 @@ impl Widget for TextInput<'_> {
             control.padding(&theme) * 10.0 / 14.0,
             ((control.height(&theme) - line) / 2.0).max(2.0),
         );
-        let pad = if bare { (0.0, 0.0) } else { pad };
         let multiline = rows.is_some();
         // Icons or a clear button move the border to the outer row and drop the side padding.
         let revealable = password && revealable;
         let grouped =
             !multiline && (icon.is_some() || icon_end.is_some() || clearable || revealable);
+        // A bare frame has no room for the icons of a grouped input: keep the frame then.
+        let unframed = unframed && !grouped;
+        let pad = if bare || unframed { (0.0, 0.0) } else { pad };
         let inset = if grouped { 0.0 } else { pad.0 };
         let (group, clear) = (id.with("group"), id.with("clear"));
         let clear_response = ui.respond(clear);
@@ -397,6 +619,9 @@ impl Widget for TextInput<'_> {
 
         // The text and its caret, as the pointer, touch and keys change them this frame.
         let ctx = &mut *ui.ctx;
+        // DisCometix patch: keep the undo history alive across this frame's build passes.
+        let history = id.with("history");
+        state::keep(&mut *ctx, history);
         let kept = ctx.carets.get(&id).map(|&(cursor, scroll, _)| (cursor, scroll));
         let mut scroll = kept.map_or((0.0, 0.0), |(_, scroll)| scroll);
         let (wrapped, lines) = match multiline {
@@ -429,22 +654,63 @@ impl Widget for TextInput<'_> {
             multiline,
             read_only,
             max_length,
+            // DisCometix patch: undo and redo, kept per input in the context.
+            history,
         };
-        let set_by_access = ctx.access_value.take_if(|(target, _)| *target == id);
-        if let Some((_, text)) = set_by_access.filter(|_| !read_only) {
-            response.changed |= editor.set(text);
-        }
-        if cleared && !editor.value.is_empty() {
-            editor.value.clear();
-            response.changed = true;
-        }
-        if focus_group && !disabled {
-            (ctx.focus, ctx.focus_claimed) = (Some(id), true);
-        }
         editor.cursor = match kept {
             Some((cursor, _)) => cursor.clamp(editor.value),
             None => Cursor::at(editor.value.len()),
         };
+        let set_by_access = ctx.access_value.take_if(|(target, _)| *target == id);
+        if let Some((_, text)) = set_by_access.filter(|_| !read_only) {
+            let before = (editor.value.clone(), editor.cursor);
+            if editor.set(text) {
+                response.changed = true;
+                editor.cursor = editor.cursor.clamp(editor.value);
+                state::record(
+                    &mut *ctx,
+                    history,
+                    state::EditKind::Other,
+                    before,
+                    editor.cursor,
+                );
+            }
+        }
+        if cleared && !editor.value.is_empty() {
+            // DisCometix patch: clearing is undoable like a cut.
+            let before = (editor.value.clone(), editor.cursor);
+            editor.value.clear();
+            editor.cursor = editor.cursor.clamp(editor.value);
+            response.changed = true;
+            state::record(
+                &mut *ctx,
+                history,
+                state::EditKind::Other,
+                before,
+                editor.cursor,
+            );
+        }
+        if focus_group && !disabled {
+            (ctx.focus, ctx.focus_claimed) = (Some(id), true);
+        }
+        // DisCometix patch: a queued programmatic edit applies once, before typed input.
+        if !read_only
+            && let Some(slot) = edit_slot
+            && let Some(edit) = slot.take()
+        {
+            let before = (editor.value.clone(), editor.cursor);
+            apply_selection_edit(&mut editor, edit);
+            if *editor.value != before.0 {
+                state::record(
+                    &mut *ctx,
+                    history,
+                    state::EditKind::Other,
+                    before,
+                    editor.cursor,
+                );
+            }
+            response.changed = true;
+        }
         editor.relayout();
         let to_text =
             |(x, y): (f32, f32)| (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1);
@@ -474,13 +740,87 @@ impl Widget for TextInput<'_> {
             editor.keys(ctx, &mut response);
         }
 
+        // DisCometix patch: a scrollbar while a multiline input's text overflows. Its thumb is
+        // dragged without moving the caret; the caret comes back into view on typing or a click.
+        let typed = !ctx.input.text.is_empty() || !ctx.input.keys.is_empty();
         let caret_point = editor.caret_point();
-        scroll = editor.scroll_to(caret_point, scroll, view, line);
+        let extent = editor.lines.len() as f32 * editor.layout.advance;
+        let bar = multiline && scrollbar && !disabled;
+        let thumb = if bar {
+            thumb_of(view.1, extent, scroll.1)
+        } else {
+            None
+        };
+        let thumb_id = id.with("thumb");
+        let grab_key = id.with("thumb-grab");
+        let lock_key = id.with("scroll-lock");
+        // Both locals are touched every pass, so the context does not drop them between builds.
+        let mut locked = state::local_mut(&mut *ctx, lock_key, || false, |locked| *locked);
+        let mut grab = state::local_mut(&mut *ctx, grab_key, || 0.0, |grab| *grab);
+        if thumb.is_none() {
+            locked = false;
+        }
+        let press_on_thumb = thumb.is_some() && ctx.input.pressed && ctx.hot == Some(thumb_id);
+        if press_on_thumb {
+            // Keep the input focused: its keys stay live while the thumb is dragged.
+            (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
+            let top = thumb.map_or(0.0, |(top, _, _)| top);
+            let at = ctx.input.pointer.map_or(top, |(_, y)| y - (last.y + pad.1 + BAR_INSET));
+            grab = at - top;
+            locked = true;
+        }
+        if ctx.active == Some(thumb_id)
+            && ctx.dragged()
+            && let Some((_, len, track)) = thumb
+        {
+            let at = ctx.input.pointer.map_or(0.0, |(_, y)| y - (last.y + pad.1 + BAR_INSET));
+            if track > len {
+                let t = ((at - grab) / (track - len)).clamp(0.0, 1.0);
+                scroll.1 = t * (extent - view.1).max(0.0);
+                locked = true;
+            }
+        }
+        if typed || (ctx.input.pressed && !press_on_thumb) {
+            locked = false;
+        }
+        state::local_mut(&mut *ctx, grab_key, || 0.0, |stored| *stored = grab);
+        state::local_mut(&mut *ctx, lock_key, || false, |held| *held = locked);
+        if locked {
+            scroll.1 = scroll.1.clamp(0.0, (extent - view.1).max(0.0));
+        } else {
+            scroll = editor.scroll_to(caret_point, scroll, view, line);
+        }
+        // DisCometix patch: report the visible scroll range, for split-preview syncing.
+        if let Some(slot) = report_scroll {
+            *slot = ScrollMetrics {
+                offset: scroll.1,
+                viewport: view.1,
+                extent,
+                frame: last,
+            };
+        }
         let cursor = editor.cursor;
+        // DisCometix patch: report the caret's byte position to the app.
+        if let Some(slot) = report {
+            *slot = cursor.caret;
+        }
+        // DisCometix patch: report the caret, the selection and the caret's window rectangle.
+        if let Some(slot) = anchor {
+            let range = cursor.selection();
+            *slot = EditAnchor {
+                caret: cursor.caret,
+                selection: (range.start, range.end),
+                rect: Rect::new(
+                    last.x + inset - scroll.0 + caret_point.0,
+                    last.y + pad.1 - scroll.1 + caret_point.1,
+                    1.0,
+                    editor.layout.advance,
+                ),
+            };
+        }
         ctx.carets.insert(id, (cursor, scroll, ctx.frames));
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
         // long press on no text leaves only a caret, until typing or a key press.
-        let typed = !ctx.input.text.is_empty() || !ctx.input.keys.is_empty();
         let collapsed = !cursor.has_selection();
         let keep =
             !collapsed || (!typed && (ctx.touch.long_press == Some(id) || ctx.touch.collapsed));
@@ -521,7 +861,7 @@ impl Widget for TextInput<'_> {
                 .field_frame(&theme, (hover, ring, ring), invalid)
                 .dimmed(&theme, disabled)
         };
-        let style = if bare {
+        let style = if bare || unframed {
             Style::default().w(width).h(height)
         } else if grouped {
             Style::default().w(Sizing::FILL).h(height + 2.0 * pad.1).py(pad.1)
@@ -542,16 +882,63 @@ impl Widget for TextInput<'_> {
                 ui.icon_leaf(icon, glyph, muted);
             }
         }
-        let node = ui.leaf(style, (0.0, height), element);
+        // DisCometix patch: the scrollbar's thumb, shown while the input is hovered, focused or
+        // dragged.
+        let bar_thumb = if bar {
+            thumb_of(view.1, extent, scroll.1)
+        } else {
+            None
+        };
+        let shown = focused
+            || response.hovered
+            || ui.ctx.hot == Some(thumb_id)
+            || ui.ctx.active == Some(thumb_id);
+        let bar_alpha = ui.ctx.animate(thumb_id, 0, if shown { 1.0 } else { 0.0 });
+        // The thumb is registered as a widget after the input, so that it wins the pointer over
+        // the text under it.
+        let mut bar_node = None;
+        let node = if multiline {
+            // DisCometix patch: a container, so that the thumb can sit inside the frame.
+            let outer = ui.open(style, Content::Box);
+            let inner = Style::default().w(Sizing::FILL).h(height);
+            let node = ui.leaf(inner, (0.0, height), element);
+            // Sets the first baseline so the text aligns with labels in a row.
+            let metrics = ui.renderer.font_system().metrics(Font::ui(size));
+            ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
+            if let Some((top, len, _)) = bar_thumb
+                && bar_alpha > 0.0
+            {
+                let hovered = ui.ctx.hot == Some(thumb_id) || ui.ctx.active == Some(thumb_id);
+                let strength = if hovered { 0.5 } else { 0.3 };
+                let color = theme.foreground.alpha(strength * bar_alpha);
+                let bar_style = Style::default().bg(color).rounded(BAR / 2.0);
+                let pin = Pin::Right {
+                    right: BAR_INSET,
+                    top: pad.1 + BAR_INSET + top,
+                };
+                let leaf = ui.ctx.tree.pinned(bar_style, (BAR, len), pin);
+                ui.ctx.elements.push(Content::Box);
+                bar_node = Some(leaf);
+            }
+            ui.ctx.tree.close();
+            outer
+        } else {
+            let node = ui.leaf(style, (0.0, height), element);
+            // Sets the first baseline so the text aligns with labels in a row.
+            let metrics = ui.renderer.font_system().metrics(Font::ui(size));
+            ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
+            node
+        };
         // Only an editable input asks for the IME and soft keyboard; read-only text is still
         // selected and copied through keys and touch.
         if focused && !read_only {
             ui.ctx.ime = Some(ImeTarget { id, node, caret });
         }
-        // Sets the first baseline so the text aligns with labels in a row.
-        let metrics = ui.renderer.font_system().metrics(Font::ui(size));
-        ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
         ui.interactive(id, node);
+        if let Some(bar_node) = bar_node {
+            ui.ctx.widgets.push((thumb_id, bar_node));
+            ui.ctx.grabbers.push(thumb_id);
+        }
         if grouped {
             if clearable && !read_only && filled {
                 let color = if clear_hover { theme.foreground } else { muted };
@@ -617,5 +1004,192 @@ impl Widget for TextInput<'_> {
         }
         (access.disabled, access.read_only) = (disabled, read_only);
         response
+    }
+}
+
+/// The scrollbar's thumb: `(top, length, track)` within the text view, or `None` while the text
+/// fits. The same geometry as scroll areas, which overlay their padding.
+fn thumb_of(view: f32, extent: f32, scroll: f32) -> Option<(f32, f32, f32)> {
+    let track = view - 2.0 * BAR_INSET;
+    if extent <= view || view <= 0.0 || track <= 0.0 {
+        return None;
+    }
+    let len = (track * view / extent).max(BAR_MIN).min(track);
+    let top = (track - len) * (scroll / (extent - view)).clamp(0.0, 1.0);
+    Some((top, len, track))
+}
+
+// DisCometix patch: applies a queued programmatic edit to the editor's text and caret.
+fn apply_selection_edit(editor: &mut Editor<'_, '_>, edit: SelectionEdit) {
+    let (value, cursor) = (&mut *editor.value, &mut editor.cursor);
+    match edit {
+        SelectionEdit::Insert(text) => {
+            crate::edit::replace(value, cursor, &text);
+        }
+        SelectionEdit::Wrap {
+            before,
+            after,
+            fallback,
+        } => {
+            let range = cursor.selection();
+            let empty = range.is_empty();
+            let start = range.start;
+            let inner = if empty {
+                fallback
+            } else {
+                value[start..range.end].to_owned()
+            };
+            let inner_len = inner.len();
+            let before_len = before.len();
+            crate::edit::replace(value, cursor, &format!("{before}{inner}{after}"));
+            if empty {
+                // Select the fallback so typing replaces it.
+                *cursor = Cursor::span(start + before_len, start + before_len + inner_len);
+            }
+        }
+        SelectionEdit::ReplaceBefore { len, text } => {
+            let caret = cursor.caret;
+            let mut start = caret.saturating_sub(len);
+            while start < caret && !value.is_char_boundary(start) {
+                start += 1;
+            }
+            *cursor = Cursor::span(start, caret);
+            crate::edit::replace(value, cursor, &text);
+        }
+        SelectionEdit::Replace {
+            start,
+            end,
+            text,
+            caret,
+        } => {
+            let len = value.len();
+            let mut start = start.min(len);
+            while start > 0 && !value.is_char_boundary(start) {
+                start -= 1;
+            }
+            let mut end = end.min(len).max(start);
+            while end < len && !value.is_char_boundary(end) {
+                end += 1;
+            }
+            value.replace_range(start..end, &text);
+            let mut caret = caret.min(value.len());
+            while caret > 0 && !value.is_char_boundary(caret) {
+                caret -= 1;
+            }
+            *cursor = Cursor::at(caret);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{BAR, BAR_MIN, thumb_of};
+
+    use crate::app::App;
+    use crate::context::Context;
+    use crate::id::Id;
+    use crate::input::Key;
+    use crate::offscreen::Offscreen;
+    use crate::theme::Theme;
+    use crate::ui::Ui;
+
+    struct Page {
+        value: String,
+        id: Option<Id>,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            // DisCometix patch: exercises the undo history and the scrollbar a multiline input
+            // grows on overflow.
+            self.id = Some(ui.textarea(&mut self.value).autofocus().response().id());
+        }
+    }
+
+    #[test]
+    fn undo_and_redo_keys_restore_what_was_typed() {
+        let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+        let mut ctx = Context::new(Theme::light());
+        let mut app = Page {
+            value: String::new(),
+            id: None,
+        };
+        // Focus the input and lay it out.
+        for _ in 0..2 {
+            ctx.frame(&mut target, &mut app);
+        }
+        ctx.input.text.push_str("hello");
+        ctx.frame(&mut target, &mut app);
+        assert_eq!(app.value, "hello");
+        ctx.input.keys.push(Key::Undo);
+        ctx.frame(&mut target, &mut app);
+        assert_eq!(app.value, "");
+        ctx.input.keys.push(Key::Redo);
+        ctx.frame(&mut target, &mut app);
+        assert_eq!(app.value, "hello");
+    }
+
+    #[test]
+    fn a_multiline_input_registers_its_scrollbar_on_overflow() {
+        let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+        let mut ctx = Context::new(Theme::light());
+        let mut app = Page {
+            value: "line\n".repeat(12),
+            id: None,
+        };
+        for _ in 0..3 {
+            ctx.frame(&mut target, &mut app);
+        }
+        let thumb = app.id.expect("the input is shown").with("thumb");
+        let (visible, full) = ctx.rects_of(thumb).expect("the scrollbar is drawn");
+        assert!(full.w >= BAR && full.h >= BAR_MIN);
+        assert!(visible.h > 0.0);
+    }
+
+    /// `DisCometix` patch: a multiline input reports the scroll range its text occupies, for
+    /// split-preview syncing.
+    #[test]
+    fn a_multiline_input_reports_its_scroll_range() {
+        struct Page {
+            value: String,
+            read: crate::ui::ScrollMetrics,
+        }
+
+        impl App for Page {
+            fn ui(&mut self, ui: &mut Ui<'_>) {
+                ui.textarea(&mut self.value)
+                    .multiline(3)
+                    .autofocus()
+                    .report_scroll(&mut self.read);
+            }
+        }
+
+        let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+        let mut ctx = Context::new(Theme::light());
+        let mut app = Page {
+            value: "line\n".repeat(12),
+            read: crate::ui::ScrollMetrics::default(),
+        };
+        for _ in 0..3 {
+            ctx.frame(&mut target, &mut app);
+        }
+        assert!(app.read.viewport > 0.0, "{:?}", app.read);
+        assert!(app.read.extent > app.read.viewport, "{:?}", app.read);
+        assert!(
+            app.read.offset > 0.0,
+            "the caret's line is scrolled into view"
+        );
+        assert!(app.read.frame.h > 0.0);
+    }
+
+    #[test]
+    fn the_scrollbar_thumb_appears_only_on_overflow() {
+        assert_eq!(thumb_of(100.0, 100.0, 0.0), None);
+        let (top, len, track) = thumb_of(100.0, 400.0, 0.0).unwrap();
+        assert_eq!(top, 0.0);
+        assert!(len >= BAR_MIN && len < track);
+        // Halfway through the text puts the thumb halfway down its track.
+        let (half, ..) = thumb_of(100.0, 400.0, 150.0).unwrap();
+        assert!(half > 0.0 && half < track - len);
     }
 }

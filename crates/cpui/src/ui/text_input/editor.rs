@@ -17,6 +17,8 @@ use crate::input::Key;
 use crate::ui::{Response, Ui};
 use crate::wrap::Wrapped;
 
+use super::state::{self, EditKind};
+
 pub(super) const DOT: &str = "•";
 
 /// One dot per character. Does not allocate up to the length of the built-in dot string.
@@ -365,6 +367,8 @@ pub(super) struct Editor<'v, 'r> {
     pub(super) multiline: bool,
     pub(super) read_only: bool,
     pub(super) max_length: Option<usize>,
+    /// `DisCometix` patch: the id under which the undo and redo history is kept in the context.
+    pub(super) history: Id,
 }
 
 impl Editor<'_, '_> {
@@ -495,6 +499,9 @@ impl Editor<'_, '_> {
         if matches!(command, Some(EditCommand::Copy | EditCommand::Cut)) {
             ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
         }
+        // DisCometix patch: the menu's edits go into the undo history too.
+        let before = matches!(command, Some(EditCommand::Cut | EditCommand::Paste))
+            .then(|| (self.value.clone(), self.cursor));
         let edited = match command {
             Some(EditCommand::Cut) => edit::delete(self.value, &mut self.cursor),
             Some(EditCommand::Paste) => {
@@ -514,6 +521,9 @@ impl Editor<'_, '_> {
             ctx.touch.owner = None;
         }
         if edited {
+            if let Some(before) = before {
+                state::record(ctx, self.history, EditKind::Other, before, self.cursor);
+            }
             self.relayout();
         }
         edited
@@ -525,23 +535,67 @@ impl Editor<'_, '_> {
         let (multiline, read_only, password) =
             (self.multiline, self.read_only, self.layout.password);
         let mut changed = false;
-        if !read_only && self.insert(&flatten(&ctx.input.text, multiline)) {
-            changed = true;
-            self.relayout();
+        if !read_only {
+            let typed = flatten(&ctx.input.text, multiline);
+            // DisCometix patch: keep what an edit replaced, unless nothing changed. The copy
+            // is only made when there is text, so that a settled frame allocates nothing.
+            let before = (!typed.is_empty()).then(|| (self.value.clone(), self.cursor));
+            if self.insert(&typed) {
+                if let Some(before) = before
+                    && *self.value != before.0
+                {
+                    state::record(ctx, self.history, EditKind::Typing, before, self.cursor);
+                }
+                changed = true;
+                self.relayout();
+            }
         }
         let shift = ctx.input.shift;
         for i in 0..ctx.input.keys.len() {
             let key = ctx.input.keys[i];
+            // DisCometix patch: undo and redo move the text and the selection between steps.
+            if !read_only && matches!(key, Key::Undo | Key::Redo) {
+                let edited = match key {
+                    Key::Undo => state::undo(ctx, self.history, self.value, &mut self.cursor),
+                    _ => state::redo(ctx, self.history, self.value, &mut self.cursor),
+                };
+                if edited {
+                    changed = true;
+                    self.relayout();
+                }
+                continue;
+            }
             let edited = match key {
                 Key::Backspace | Key::Delete | Key::Cut if read_only => false,
                 Key::Enter if multiline && read_only => false,
-                Key::Backspace => edit::backspace(self.value, &mut self.cursor),
-                Key::Delete => edit::delete(self.value, &mut self.cursor),
-                Key::Cut if self.cursor.has_selection() && !password => {
-                    ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
-                    edit::delete(self.value, &mut self.cursor)
+                Key::Backspace | Key::Delete => {
+                    let before = (self.value.clone(), self.cursor);
+                    let edited = match key {
+                        Key::Backspace => edit::backspace(self.value, &mut self.cursor),
+                        _ => edit::delete(self.value, &mut self.cursor),
+                    };
+                    if edited {
+                        state::record(ctx, self.history, EditKind::Deleting, before, self.cursor);
+                    }
+                    edited
                 }
-                Key::Enter if multiline => self.insert("\n"),
+                Key::Cut if self.cursor.has_selection() && !password => {
+                    let before = (self.value.clone(), self.cursor);
+                    ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
+                    let edited = edit::delete(self.value, &mut self.cursor);
+                    if edited {
+                        state::record(ctx, self.history, EditKind::Other, before, self.cursor);
+                    }
+                    edited
+                }
+                Key::Enter if multiline => {
+                    let before = (self.value.clone(), self.cursor);
+                    let edited = self.insert("\n");
+                    if edited {
+                        state::record(ctx, self.history, EditKind::Typing, before, self.cursor);
+                    }
+                    edited
+                }
                 _ => false,
             };
             if edited {

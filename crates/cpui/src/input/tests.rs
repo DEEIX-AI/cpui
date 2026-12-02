@@ -61,3 +61,15 @@ fn text_after_a_space_still_follows_the_key_before_it() {
         ("", &[Key::Backspace][..])
     );
 }
+
+#[test]
+fn undo_and_redo_shortcuts_are_editing_keys() {
+    assert_eq!(Shortcut::command('z').editing(), Some(Key::Undo));
+    assert_eq!(Shortcut::command('z').shift().editing(), Some(Key::Redo));
+    assert_eq!(Shortcut::command('y').editing(), Some(Key::Redo));
+    // A bare z still types.
+    assert_eq!(Shortcut::new('z').editing(), None);
+    // Focused text inputs claim them, so apps' bindings do not also fire.
+    assert!(KeySet::EDITING.contains(Key::Undo));
+    assert!(KeySet::EDITING.contains(Key::Redo));
+}
