@@ -40,7 +40,7 @@ CPUI 是用于 Rust 桌面应用的原生界面框架。它完全在 CPU 上渲�
 
 ```toml
 [dependencies]
-cpui = "0.1.2"
+cpui = "0.1.3"
 ```
 
 ```rust

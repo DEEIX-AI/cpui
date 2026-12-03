@@ -172,9 +172,9 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-For large content, or when you need bitmaps, polygons or clipping, use `ui.custom`. Its content is
-drawn in `App::paint`, directly through a `Frame`. `ui.custom_area` declares the same area with
-chained methods, and it takes focus, keys and text as a canvas does.
+For large content, or when you need bitmaps, polygons or clipping, use `ui.custom_area`. Its
+content is drawn in `App::paint`, directly through a `Frame`, and it takes focus, keys and text as
+a canvas does.
 
 ## 4. Where state lives
 

@@ -1,4 +1,5 @@
-//! The painter of [`Ui::canvas`](crate::Ui::canvas) and [`Ui::custom`](crate::Ui::custom) options.
+//! The painter of [`Ui::canvas`](crate::Ui::canvas), and the options of the deprecated
+//! [`Ui::custom`](crate::Ui::custom).
 
 use std::fmt::{Display, Write as _};
 
@@ -9,17 +10,23 @@ use crate::element::Cmd;
 use crate::input::Input;
 use crate::theme::Theme;
 
+/// Use [`Ui::custom_area`](crate::Ui::custom_area) instead, whose
+/// [`opaque`](crate::Element::opaque) and [`revision`](crate::Element::revision) take these
+/// settings.
+///
 /// Options for [`Ui::custom`](crate::Ui::custom).
 ///
 /// # Examples
 ///
 /// ```
+/// # #![allow(deprecated)]
 /// # use cpui::CustomOptions;
 /// # let version = 1;
 /// # cpui::doctest::show(move |ui| {
 /// ui.custom(0, 200, 120, CustomOptions::new().opaque().revision(version));
 /// # });
 /// ```
+#[deprecated(since = "0.1.3", note = "use `Ui::custom_area` instead")]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct CustomOptions {
     /// Whether painting fills the whole area opaquely, so the background fill is skipped.
@@ -28,12 +35,14 @@ pub struct CustomOptions {
     pub revision: Option<u64>,
 }
 
+#[allow(deprecated)]
 impl CustomOptions {
     /// Not opaque, redrawn every frame.
     ///
     /// # Examples
     ///
     /// ```
+    /// # #![allow(deprecated)]
     /// # use cpui::CustomOptions;
     /// # cpui::doctest::show(move |ui| {
     /// ui.custom(0, 200, 100, CustomOptions::new());
@@ -48,6 +57,7 @@ impl CustomOptions {
     /// # Examples
     ///
     /// ```
+    /// # #![allow(deprecated)]
     /// # use cpui::CustomOptions;
     /// # cpui::doctest::show(move |ui| {
     /// // The painted area is fully opaque, which saves a background fill.
@@ -64,6 +74,7 @@ impl CustomOptions {
     /// # Examples
     ///
     /// ```
+    /// # #![allow(deprecated)]
     /// # use cpui::CustomOptions;
     /// # let data_version = 7;
     /// # cpui::doctest::show(move |ui| {

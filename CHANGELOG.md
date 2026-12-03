@@ -4,6 +4,15 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+
+- A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
+- After `Renderer::set_fonts`, text in a variable font with an optical-size axis uses the optical sizes of the new font, not those cached for the old one. (#96)
+
+## [0.1.3] - 2026-12-03
+
+System notifications, bringing windows forward with badges and attention requests, rich text paragraphs, scroll areas that stay at their end, integrated title bars on macOS, custom areas that take focus and text, macOS text at the width the system draws it, and keys and assistive technology requests handled in the order they arrive.
+
 ### Added
 
 - `Renderer::scroll_next_frame` shifts unchanged pixels inside a scroll area in place across single- and multi-buffered frames.
@@ -30,8 +39,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Searching large combobox lists is faster when labels start with ASCII text. (#58)
 - Closed, unfocused comboboxes take less time to redraw. (#50)
 
+### Deprecated
+
+- `Ui::custom` and `CustomOptions` are deprecated in favor of `Ui::custom_area`, whose `opaque` and `revision` take the same settings, and will be removed in 0.2.0 at the earliest. (#84)
+
 ### Fixed
 
+- Text in variable fonts with an optical-size axis, such as the macOS system font, now uses the design the font has for its size, so small text is no longer about 10% narrower than in other apps. (#83)
 - A disabled widget whose only accessible description comes from its `aria_*` settings is reported to assistive technology as disabled. (#70)
 - Several requests from assistive technology before the same frame each apply to their own control, in the order they arrived, instead of one replacing another or stepping the wrong slider. (#61)
 - Keys and text that arrive before the same frame take effect in the order they were typed, so Backspace no longer removes a later character, text typed after Tab goes to the next field, and text typed after Enter follows what Enter did. (#53)
@@ -192,7 +206,8 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/DEEIX-AI/cpui/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DEEIX-AI/cpui/releases/tag/v0.1.0

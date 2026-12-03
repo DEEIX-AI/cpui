@@ -37,8 +37,8 @@
 //! - Widgets return results in place: `if ui.button("OK").clicked() { … }`.
 //! - Styles chain short methods: `Style::row().p(16).gap(8).bg(color).rounded(6)`.
 //! - Widget builders take further settings: `ui.button("OK").w_fill()`.
-//! - [`Ui::canvas`] redraws only when its commands change. [`Ui::custom`] and [`Ui::custom_area`]
-//!   draw directly through [`Frame`] in [`App::paint`].
+//! - [`Ui::canvas`] redraws only when its commands change. [`Ui::custom_area`] draws directly
+//!   through [`Frame`] in [`App::paint`].
 //! - Key the items of changing lists with [`Ui::key`].
 //! - [`Ui::flow`] wraps full rows; [`Ui::grid`] fits the number of columns to the width.
 //! - From a background thread, request a redraw with the [`Waker`] from [`Ui::waker`].
@@ -187,17 +187,19 @@ macro_rules! t {
 pub use offscreen::Offscreen;
 pub use style::{Align, Direction, Edges, Length, Shadow, Sizing, Style};
 pub use theme::{BaseColor, Theme};
+#[allow(deprecated)]
+pub use ui::CustomOptions;
 #[cfg(any(feature = "png", feature = "jpeg"))]
 pub use ui::ImageError;
 pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,
     Button, ButtonVariant, Calendar, CalendarRange, Canvas, Checkbox, Collapsible, ColorPicker,
-    Combobox, Container, ContextMenu, CustomArea, CustomOptions, DatePicker, DateRangePicker,
-    Dialog, Drawer, DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image,
-    Ime, Kbd, List, Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio,
-    RangeSlider, Resizable, ResizableSecond, Response, RichText, RichTextUi, Select, Sheet,
-    SidebarItem, Slider, Sort, SortDirection, Spinner, Switch, Table, TableColumn, TableResponse,
-    TableRow, Tabs, Text, TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup,
-    ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
+    Combobox, Container, ContextMenu, CustomArea, DatePicker, DateRangePicker, Dialog, Drawer,
+    DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image, Ime, Kbd, List,
+    Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio, RangeSlider,
+    Resizable, ResizableSecond, Response, RichText, RichTextUi, Select, Sheet, SidebarItem, Slider,
+    Sort, SortDirection, Spinner, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text,
+    TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone,
+    Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, TitleBarInsets, Window};

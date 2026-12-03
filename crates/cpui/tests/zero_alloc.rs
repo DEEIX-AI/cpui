@@ -6,8 +6,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use cpui::{
-    App, Color, Context, CustomOptions, Frame, Keymap, Offscreen, Rect, Shortcut, Sizing, Style,
-    Theme, Ui,
+    App, Color, Context, Frame, Keymap, Offscreen, Rect, Shortcut, Sizing, Style, Theme, Ui,
 };
 
 cpui::actions! {
@@ -173,12 +172,7 @@ impl App for Everything {
         ui.list(1000).row_height(24.0).style(Style::column().fill()).show(|ui, i| {
             ui.button(format_args!("第 {i} 行"));
         });
-        ui.custom(
-            7,
-            Sizing::Fixed(200.0),
-            Sizing::Fixed(80.0),
-            CustomOptions::new().opaque(),
-        );
+        ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
     }
 
     fn paint(&mut self, _key: u32, frame: &mut Frame<'_>, rect: Rect) {

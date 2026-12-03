@@ -65,7 +65,9 @@ pub use list::List;
 pub use menu::MenuItem;
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
-pub use painter::{CustomOptions, Painter};
+#[allow(deprecated)]
+pub use painter::CustomOptions;
+pub use painter::Painter;
 pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover, Sheet};
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
@@ -685,7 +687,7 @@ impl<'a> Ui<'a> {
 
     /// Returns the fonts the window draws with, to measure text, place carets and read font
     /// metrics during layout: the results equal those of the [`Frame`](crate::Frame) that draws,
-    /// so text laid out here can be drawn by [`Ui::custom`] or a canvas. The fonts are shared
+    /// so text laid out here can be drawn by [`Ui::custom_area`] or a canvas. The fonts are shared
     /// with CPUI, and [`FontSystem::revision`] changes when they do, so measurements can be kept
     /// until then.
     ///

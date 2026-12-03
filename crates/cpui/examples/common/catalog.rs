@@ -4,8 +4,8 @@
 mod picture;
 
 use cpui::{
-    Align, App, Bitmap, Color, CustomOptions, Date, Font, Frame, IconName, Place, Rect, Shortcut,
-    Side, Sort, SortDirection, Style, TableColumn, ToastPosition, Ui,
+    Align, App, Bitmap, Color, Date, Font, Frame, IconName, Place, Rect, Shortcut, Side, Sort,
+    SortDirection, Style, TableColumn, ToastPosition, Ui,
 };
 
 cpui::actions! {
@@ -237,7 +237,7 @@ const LABEL_WIDTH: f32 = 220.0;
 /// Width of the area a row's widget is laid out in, in logical pixels.
 const CONTENT: f32 = 400.0;
 
-/// Tags of the [`Ui::custom`] areas: a gradient, a waveform and a grid of cells.
+/// Tags of the [`Ui::custom_area`] areas: a gradient, a waveform and a grid of cells.
 const CUSTOM_TAG: u32 = 0;
 const WAVE_TAG: u32 = 1;
 const CELLS_TAG: u32 = 2;
@@ -2177,17 +2177,17 @@ impl Catalog {
         });
         row(
             ui,
-            "ui.custom",
+            "ui.custom_area",
             "Custom widget: drawn in App::paint",
             |ui| {
                 // `App::paint` gets the tag back and draws into the area.
-                ui.custom(CUSTOM_TAG, 400, 24, CustomOptions::new());
+                ui.custom_area(CUSTOM_TAG, 400, 24);
             },
         );
-        row(ui, "ui.custom", "Animated: a waveform", |ui| {
+        row(ui, "ui.custom_area", "Animated: a waveform", |ui| {
             // `App::paint` draws 200 bars straight into the frame; none of them is a widget.
             self.ink = ui.theme().accent;
-            ui.custom(WAVE_TAG, 400, 56, CustomOptions::new());
+            ui.custom_area(WAVE_TAG, 400, 56);
             let now = ui.elapsed().as_secs_f32();
             if self.wave_playing {
                 // The wave moves with the clock, and asks for the next frame only while playing.
@@ -2202,12 +2202,11 @@ impl Catalog {
         });
         row(
             ui,
-            "ui.custom",
+            "ui.custom_area",
             "Drawn again only when the data changes",
             |ui| {
                 // With a revision, the area is repainted only when the number changes.
-                let options = CustomOptions::new().revision(self.cells_version);
-                ui.custom(CELLS_TAG, 400, 64, options);
+                ui.custom_area(CELLS_TAG, 400, 64).revision(self.cells_version);
                 if ui.button("Shuffle").small().clicked() {
                     self.cells_version += 1;
                 }

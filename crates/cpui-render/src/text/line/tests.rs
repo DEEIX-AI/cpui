@@ -296,6 +296,7 @@ fn word_shaping_preserves_context_sensitive_pieces() {
             slot: *slot,
             script,
             ligatures: 1,
+            optical: face.optical_size(20.0),
         };
         let mut whole = shape_clusters(&mut reference, face, shape, direction, 20.0, text);
         if rtl {

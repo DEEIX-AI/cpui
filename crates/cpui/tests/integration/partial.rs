@@ -1,10 +1,7 @@
 //! Partial redraws over rotating buffers match full redraws pixel for pixel.
 
 use crate::common::rect_center;
-use cpui::{
-    App, Color, Context, CustomOptions, Frame, FrameOutput, Offscreen, Rect, Sizing, Style, Theme,
-    Ui,
-};
+use cpui::{App, Color, Context, Frame, FrameOutput, Offscreen, Rect, Sizing, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Scene {
@@ -34,12 +31,9 @@ impl App for Scene {
                 self.check = ui.checkbox(&mut self.agree, "同意").response().rect();
             });
             self.input = ui.text_input(&mut self.name).placeholder("输入文字").response().rect();
-            ui.custom(
-                1,
-                Sizing::Fixed(120.0),
-                Sizing::Fixed(40.0),
-                CustomOptions::new().opaque().revision(self.level),
-            );
+            ui.custom_area(1, Sizing::Fixed(120.0), Sizing::Fixed(40.0))
+                .opaque()
+                .revision(self.level);
         });
         ui.list(500).row_height(22.0).style(Style::column().fill()).show(|ui, i| {
             let bg = if i % 2 == 0 {
