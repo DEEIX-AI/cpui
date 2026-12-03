@@ -386,14 +386,22 @@ pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android
 
 /// Platform features of one window.
 pub(crate) struct Native {
-    /// `None` if creation failed.
-    #[cfg(target_vendor = "apple")]
-    link: Option<apple::DisplayLink>,
+    /// Requests a redraw on each display refresh while running. `None` if creation failed.
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    clock: Option<FrameClock>,
 }
 
+#[cfg(target_os = "android")]
+use android::FrameClock;
+#[cfg(target_vendor = "apple")]
+use apple::DisplayLink as FrameClock;
+
 impl Native {
-    /// The display link requests a redraw on each refresh.
-    #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
+    /// The frame clock requests a redraw on each refresh (Apple platforms and Android).
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android")),
+        allow(unused_variables)
+    )]
     pub(crate) fn attach(window: &Arc<Window>) -> Native {
         #[cfg(target_os = "macos")]
         {
@@ -402,26 +410,31 @@ impl Native {
         }
         Native {
             #[cfg(target_vendor = "apple")]
-            link: {
+            clock: {
                 let tick = Arc::clone(window);
-                apple::DisplayLink::new(window, move || tick.request_redraw())
+                FrameClock::new(window, move || tick.request_redraw())
             },
+            #[cfg(target_os = "android")]
+            clock: FrameClock::new(window),
         }
     }
 
     /// Without it the caller animates on a timer.
     pub(crate) fn has_frame_clock(&self) -> bool {
-        #[cfg(target_vendor = "apple")]
-        return self.link.is_some();
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        return self.clock.is_some();
+        #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
         false
     }
 
-    #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android")),
+        allow(unused_variables)
+    )]
     pub(crate) fn set_animating(&mut self, animating: bool) {
-        #[cfg(target_vendor = "apple")]
-        if let Some(link) = &mut self.link {
-            link.set_running(animating);
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        if let Some(clock) = &mut self.clock {
+            clock.set_running(animating);
         }
     }
 }

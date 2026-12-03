@@ -24,6 +24,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Android, `request_repaint` redraws on each display refresh instead of on a 60 Hz timer, and on Windows and Linux the time between animation frames no longer grows by the time a frame takes to draw. (#132)
 - The Copy icon draws its back sheet's edges at full length, so it reads as two stacked sheets at small sizes, as the Files icon does. (#129)
 - A canvas or custom area declared opaque inside a container with opacity below 1 blends over the window background instead of black or an earlier frame. (#122)
 - Clicking the close button on a toast with an action no longer triggers its action, conflates hover and focus between the two buttons, or hides the close button from assistive technology. (#104)

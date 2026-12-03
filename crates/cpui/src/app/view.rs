@@ -115,6 +115,7 @@ pub(super) struct View {
     /// Continuous drawing requested.
     pub(super) animating: bool,
     pub(super) wake: Option<Instant>,
+    /// When the last frame started, from which the animation timer counts.
     pub(super) last_frame: Instant,
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
@@ -311,13 +312,12 @@ impl View {
         if startup {
             shared.mark("first frame started");
         }
-        #[cfg(target_arch = "wasm32")]
-        let started = Instant::now();
+        // The timer counts from the start, so that drawing does not lengthen the interval.
+        self.last_frame = Instant::now();
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let mut output = ctx.draw(&mut surface.renderer, app);
-        self.last_frame = Instant::now();
         #[cfg(target_arch = "wasm32")]
-        platform::web::frame_drawn(started.elapsed(), output.drawn, output.damaged);
+        platform::web::frame_drawn(self.last_frame.elapsed(), output.drawn, output.damaged);
         // Build the accessibility tree only when assistive technology is active.
         if output.drawn {
             surface.access.update_if_active(|| ctx.accessibility());
