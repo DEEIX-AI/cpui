@@ -1,5 +1,7 @@
 //! Draws the layout tree in preorder.
 
+use std::hash::{Hash, Hasher};
+
 use cpui_render::{Color, Direction, Font, Frame, Rect, Stroke};
 
 use crate::app::App;
@@ -8,6 +10,58 @@ use crate::element::{Cmd, Content};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
+
+/// What painting reads from a theme. Everything else is resolved into styles while building, so
+/// damage compares these for a node built under a scoped theme.
+pub(crate) struct Ink {
+    foreground: Color,
+    muted_foreground: Color,
+    surface: Color,
+    border_strong: Color,
+    accent: Color,
+    accent_hover: Color,
+    accent_foreground: Color,
+    pub(crate) ring: Color,
+    pub(crate) selection: Color,
+    radius_sm: f32,
+}
+
+impl Ink {
+    pub(crate) fn of(theme: &Theme) -> Ink {
+        Ink {
+            foreground: theme.foreground,
+            muted_foreground: theme.muted_foreground,
+            surface: theme.surface,
+            border_strong: theme.border_strong,
+            accent: theme.accent,
+            accent_hover: theme.accent_hover,
+            accent_foreground: theme.accent_foreground,
+            ring: theme.ring,
+            selection: theme.selection,
+            radius_sm: theme.radius_sm,
+        }
+    }
+}
+
+impl Hash for Ink {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        let colors = [
+            self.foreground,
+            self.muted_foreground,
+            self.surface,
+            self.border_strong,
+            self.accent,
+            self.accent_hover,
+            self.accent_foreground,
+            self.ring,
+            self.selection,
+        ];
+        for c in colors {
+            [c.r, c.g, c.b, c.a].map(f32::to_bits).hash(h);
+        }
+        self.radius_sm.to_bits().hash(h);
+    }
+}
 
 pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
     // Base rects go first; the renderer skips them when filling the background.
@@ -53,7 +107,7 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
 }
 
 fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usize) {
-    let theme = &ctx.theme;
+    let theme = ctx.ink(i);
     let node = &ctx.tree.nodes[i];
     let (style, rect, clip) = (&node.style, node.rect, ctx.clips[i]);
     let visible = clip.intersect(rect);
@@ -348,7 +402,7 @@ fn outline(frame: &mut Frame<'_>, rect: Rect, radius: f32, width: f32, color: Co
 }
 
 /// The edge of a checkbox or radio: stronger under the pointer, then the accent as it fills.
-fn choice_edge(theme: &Theme, on: f32, hover: f32) -> Color {
+fn choice_edge(theme: &Ink, on: f32, hover: f32) -> Color {
     let off = theme.border_strong.mix(theme.muted_foreground, 0.5 * hover);
     off.mix(theme.accent.mix(theme.accent_hover, hover), on)
 }
@@ -356,7 +410,7 @@ fn choice_edge(theme: &Theme, on: f32, hover: f32) -> Color {
 /// `checked` (0–1) fades in the fill and mark.
 fn check(
     frame: &mut Frame<'_>,
-    theme: &Theme,
+    theme: &Ink,
     rect: Rect,
     clip: Rect,
     (checked, mixed, hover): (f32, f32, f32),
@@ -393,7 +447,7 @@ fn check(
 }
 
 /// `on` (0–1) fades in the fill and dot.
-fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32, hover: f32) {
+fn radio(frame: &mut Frame<'_>, theme: &Ink, rect: Rect, clip: Rect, on: f32, hover: f32) {
     let r = rect.h / 2.0;
     frame.rect_clipped(rect, r, choice_edge(theme, on, hover), clip);
     let fill = theme.surface.mix(theme.accent.mix(theme.accent_hover, hover), on);
@@ -413,7 +467,7 @@ fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32, 
 /// `on` (0–1) moves the knob and blends the track.
 fn switch(
     frame: &mut Frame<'_>,
-    theme: &Theme,
+    theme: &Ink,
     rect: Rect,
     clip: Rect,
     (on, hover, press): (f32, f32, f32),

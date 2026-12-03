@@ -22,8 +22,9 @@ use crate::window::Window;
 pub(super) enum Event {
     Access(accesskit_winit::Event),
     Wake,
-    /// The system appearance changed (from the desktop portal on Linux and other Unix desktops).
-    Appearance,
+    /// The desktop's appearance or text settings changed (from the desktop portal or XSETTINGS on
+    /// Linux and other Unix desktops, and the registry on Windows).
+    Settings,
     /// A file dialog closed: window, the request that opened it, and the selected paths.
     FileDialog(Window, Arc<Id>, Option<Vec<PathBuf>>),
     /// The user quit the application (macOS).
@@ -92,6 +93,24 @@ impl<A: App> Runner<A> {
         self.views.iter().for_each(View::redraw);
     }
 
+    /// Gives the fonts, which all windows share, the desktop's text settings, and redraws every
+    /// window if they changed.
+    fn desktop_text_changed(&mut self) {
+        let Some(surface) = self.views.iter().find_map(|v| v.surface.as_ref()) else {
+            return;
+        };
+        let settings = platform::desktop_text(&surface.window);
+        if !surface.renderer.font_system().set_desktop_settings(settings) {
+            return;
+        }
+        for view in &mut self.views {
+            if let Some(surface) = &mut view.surface {
+                surface.renderer.invalidate();
+            }
+            view.redraw();
+        }
+    }
+
     fn sync_windows(&mut self) {
         let open: Vec<Window> = self.views.iter().map(|v| v.key).collect();
         for view in &mut self.views {
@@ -124,6 +143,12 @@ impl<A: App> Runner<A> {
         if main {
             self.shared.mark("renderer created");
         }
+        let proxy = self.shared.proxy.clone();
+        platform::watch_desktop_text(&window, move || {
+            let _ = proxy.send_event(Event::Settings);
+        });
+        // Windows share the fonts, which the first window gives the settings before drawing.
+        (renderer.font_system()).set_desktop_settings(platform::desktop_text(&window));
         platform::attach_badge(&window);
         let native = Native::attach(&window);
         // Must attach before the window is first shown.
@@ -272,8 +297,9 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         let trace = self.shared.trace;
         match event {
             Event::Wake => self.redraw_all(),
-            Event::Appearance => {
+            Event::Settings => {
                 self.views.iter_mut().for_each(View::system_appearance_changed);
+                self.desktop_text_changed();
             }
             Event::FileDialog(key, request, paths) => {
                 if let Some(view) = self.views.iter_mut().find(|v| v.key == key) {
@@ -306,7 +332,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         // Read the appearance before creating windows, for the right first theme.
         let proxy = self.shared.proxy.clone();
         platform::watch_appearance(move || {
-            let _ = proxy.send_event(Event::Appearance);
+            let _ = proxy.send_event(Event::Settings);
         });
         let proxy = self.shared.proxy.clone();
         platform::ask_before_quit(move || {

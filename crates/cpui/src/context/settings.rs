@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use cpui_render::TextAntialias;
+
 use super::Context;
 use crate::action::Keymap;
 use crate::app::{Appearance, Waker};
@@ -140,6 +142,21 @@ impl Context {
         self.resolve_theme();
     }
 
+    /// Sets how text is antialiased. A window follows the system until this is called.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, TextAntialias, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// // Grayscale whatever the system's settings.
+    /// ctx.set_text_antialias(TextAntialias::Grayscale);
+    /// ```
+    pub fn set_text_antialias(&mut self, antialias: TextAntialias) {
+        self.text_antialias = Some(antialias);
+    }
+
     /// Sets whether the system currently uses a dark appearance.
     ///
     /// It applies when the appearance follows the system.
@@ -170,22 +187,27 @@ impl Context {
             Appearance::Dark => true,
         };
         let theme = self.themes[usize::from(dark)];
+        // Within a scoped theme, the app's theme waits for the scope to end.
+        let shown = self.app_theme.unwrap_or(self.theme);
         // Already there, or on the way.
-        let heading = self.theme_fade.map_or(self.theme, |(_, to, _)| to);
+        let heading = self.theme_fade.map_or(shown, |(_, to, _)| to);
         if theme == heading {
             return;
         }
         self.settle = true;
         // Once something is on screen, colors fade from what it shows; sizes change at once.
-        let shown = self.theme;
         let recolored = theme.blend(&shown, 0.0) != shown;
         let fades = theme.motion > 0.0 && self.painted_with.is_some() && recolored;
         self.theme_fade = fades.then_some((shown, theme, 0.0));
-        self.theme = if fades {
+        let next = if fades {
             shown.blend(&theme, 0.0)
         } else {
             theme
         };
+        match &mut self.app_theme {
+            Some(app) => *app = next,
+            None => self.theme = next,
+        }
     }
 
     /// Moves a theme fade on by the frame's time, over twice the theme's motion.

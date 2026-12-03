@@ -614,7 +614,8 @@ pub struct Input {
     pub scroll_x: f32,
     /// The scroll is a finger drag. Content keeps scrolling after release.
     pub touch_scroll: bool,
-    /// A finger: a long press sets [`secondary`](Input::secondary), or selects a word.
+    /// The pointer is a touch, which does not hover: a long press sets
+    /// [`secondary`](Input::secondary), or selects a word.
     pub touch: bool,
     /// Editing keys pressed.
     pub keys: Vec<Key>,

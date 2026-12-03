@@ -6,16 +6,21 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- On Linux, text also follows the desktop's font settings, such as those its settings app changes, and updates as soon as they change, while fontconfig's rules for a font still take precedence. (#123)
+- On Linux, text follows fontconfig's settings for each font and size, including subpixel antialiasing on LCD displays, and `Ui::set_text_antialias` chooses grayscale or subpixel text for a window. (#107)
+- `Ui::with_theme` builds and paints part of the window with another theme, such as a denser toolbar, without changing the app's themes or costing another build pass. (#105)
 - `Renderer::scroll_next_frame` declares that the pixels of an area move in the next frame, so that they are copied instead of drawn again, and only what comes into view is drawn. (#97)
 
 ### Changed
 
-- Controls under a scrolling finger no longer look hovered, and scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
+- A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)
+- Scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
 - Scrolling content covered largely by shadows, such as a feed of cards, at a scale of 1, 2 or 4, copies the pixels already drawn and draws only what comes into view, which makes it more than 4 times faster at 6K. (#97)
 
 ### Fixed
 
 - Clicking the close button on a toast with an action no longer triggers its action, conflates hover and focus between the two buttons, or hides the close button from assistive technology. (#104)
+- Images rebuilt in the same pixel allocation now show their new pixels immediately. (#117)
 - Starting input method composition or moving to the end of a line after trailing spaces in a multiline text input no longer panics or places the caret before the spaces. (#94)
 - Starting to scroll with a finger on a text input or another control no longer presses or focuses it, and a control now looks pressed while a finger rests on it and briefly after a tap. (#98)
 - A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)

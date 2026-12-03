@@ -582,8 +582,10 @@ impl View {
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(scale);
                 self.ctx.input.pointer = Some((p.x, p.y));
+                // A mouse moved after a touch hovers again.
+                let was_touch = std::mem::take(&mut self.ctx.input.touch);
                 // Pointer motion redraws only on hover change or drag.
-                if self.ctx.hover_changed() || self.ctx.input.down {
+                if was_touch || self.ctx.hover_changed() || self.ctx.input.down {
                     self.redraw();
                 }
             }

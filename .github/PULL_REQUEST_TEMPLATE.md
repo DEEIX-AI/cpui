@@ -1,6 +1,6 @@
 ## What this changes
 
-<!-- What the change does and why. Link the issue it closes, if any. Pull requests go into `dev`, with a `type: subject` title. -->
+<!-- What the change does and why. Link the issue it resolves with `Fixes #123`; without one, the pull request stays a draft. Pull requests go into `dev`, with a `type: subject` title. -->
 
 ## Checks
 

@@ -6,7 +6,7 @@ use super::*;
 use crate::text::{self, FontStyle};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
-use crate::{FontSpec, FontWeight, FontWeights, Stroke};
+use crate::{FontSpec, FontWeight, FontWeights, Stroke, SubpixelOrder};
 
 /// Returns the default fonts with `ui` and `mono` set.
 fn fonts(ui: &[FontSpec], mono: &[FontSpec]) -> FontSet {
@@ -930,4 +930,41 @@ fn moves_missed_by_a_buffer_add_up_to_one() {
     let (region, moved) = plan(strip(390, 10), Some((inner, (0, -10))), 2);
     assert_eq!(moved, None);
     assert!(region.area() >= list.pixels() as i64);
+}
+
+#[test]
+fn subpixel_text_colors_edges_in_the_stripe_order_except_on_transparent_images() {
+    let text = |frame: &mut Frame<'_>, color: u32| {
+        let clip = frame.bounds();
+        frame.text(
+            Font::ui(16.0),
+            (4.0, 22.0),
+            "Hello",
+            Color::hex(color),
+            clip,
+        );
+    };
+    let draw = |antialias| {
+        let mut renderer = Renderer::offscreen(60.0, 30.0, 1.0, Color::hex(0xffffff)).unwrap();
+        renderer.set_text_antialias(antialias);
+        renderer.draw(|frame| text(frame, 0x000000));
+        renderer.snapshot().unwrap().pixels.clone()
+    };
+    let neutral = |&p: &u32| (p >> 16) & 0xff == p & 0xff && (p >> 8) & 0xff == p & 0xff;
+    assert!(draw(TextAntialias::Grayscale).iter().all(neutral));
+    let rgb = draw(TextAntialias::Subpixel(SubpixelOrder::Rgb));
+    assert!(!rgb.iter().all(neutral));
+    // The same coverage, with red and blue stripes swapped.
+    let swapped: Vec<u32> = rgb
+        .iter()
+        .map(|&p| p & 0xff00_ff00 | (p >> 16) & 0xff | (p & 0xff) << 16)
+        .collect();
+    assert_eq!(draw(TextAntialias::Subpixel(SubpixelOrder::Bgr)), swapped);
+
+    // Without a backdrop, coverage per channel would tint the edges.
+    let mut renderer = Renderer::offscreen(60.0, 30.0, 1.0, Color::hex(0xffffff)).unwrap();
+    renderer.set_text_antialias(TextAntialias::Subpixel(SubpixelOrder::Rgb));
+    let image = renderer.draw_transparent(60.0, 30.0, |frame| text(frame, 0xffffff));
+    assert!(image.pixels.iter().any(|&p| p >> 24 > 0));
+    assert!(image.pixels.iter().all(neutral));
 }

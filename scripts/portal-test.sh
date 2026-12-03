@@ -1,5 +1,6 @@
 #!/bin/sh
-# Tests following the system appearance on Linux against a mock desktop portal:
+# Tests following the desktop's appearance and font settings on Linux against a mock desktop
+# portal:
 #   scripts/portal-test.sh
 # Needs dbus (dbus-run-session), python3-dbus and python3-gi.
 set -eu
@@ -8,7 +9,7 @@ dbus-run-session -- sh -c '
     python3 scripts/mock_portal.py &
     portal=$!
     sleep 1
-    cargo test -p cpui --lib platform::linux::appearance -- --include-ignored
+    cargo test -p cpui --lib platform::linux::portal -- --include-ignored
     status=$?
     kill $portal
     exit $status

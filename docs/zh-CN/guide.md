@@ -93,7 +93,7 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `double_clicked()` | 本帧完成的点击是双击 |
 | `clicks()` | 本帧完成的点击是连续的第几次点击，例如三击为 3；没有点击时为 0 |
 | `secondary_clicked()` | 本帧在组件上按下了次键（右键）；触屏上是长按 |
-| `hovered()`、`pressed()` | 指针位于组件上方；主键在组件上保持按下（`pressed` 只在 `Response` 上） |
+| `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
 | `submitted()` | 在单行输入框中按下了回车 |
 | `response()` | 放入组件并返回其 `Response`，用于读取多项结果或 `rect()`（组件在上一帧布局后的位置） |

@@ -136,7 +136,7 @@ impl<'a> Ui<'a> {
         // Read directly rather than through `respond`: like `scroll_state`, a disabled scope
         // still scrolls.
         let ctx = &mut *self.ctx;
-        let (hovered, pressed) = (ctx.hot == Some(thumb), ctx.active == Some(thumb));
+        let (hovered, pressed) = (ctx.hovered() == Some(thumb), ctx.active == Some(thumb));
         let shown = ctx.hot_scroll.contains(&Some(id)) || pressed || ctx.scrolling() == Some(id);
         let alpha = ctx.animate(thumb, 0, if shown { 1.0 } else { 0.0 });
         if alpha <= 0.0 {

@@ -416,7 +416,7 @@ impl<'a> List<'_, 'a> {
             ui.ctx.sticky.push(id);
         }
         let mut response = ui.respond(id);
-        response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
+        response.hovered = live && ui.within(id, widgets, ui.ctx.hovered());
         response.pressed = live && ui.within(id, widgets, ui.ctx.active.or(ui.ctx.touched));
         response.secondary_clicked = live && ui.within(id, widgets, ui.ctx.secondary);
         response

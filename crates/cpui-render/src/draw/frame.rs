@@ -11,11 +11,12 @@ use crate::draw::canvas::{
 };
 use crate::geometry::pixel;
 use crate::parallel;
-use crate::text::glyphs::{GlyphCache, GlyphKey, RangeLine, Shaped};
+use crate::text::antialias::Raster;
+use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::{Color, Font, FontKind, Rect};
+use crate::{Color, Font, FontKind, Rect, TextAntialias};
 
 mod cells;
 mod effects;
@@ -30,9 +31,9 @@ pub(crate) struct GlyphOp {
     /// Bitmap area in physical pixels.
     area: IRect,
     clip: IRect,
-    /// `0xAARRGGBB` for monochrome glyphs, opacity (0–255) for color glyphs.
+    /// `0xAARRGGBB`, or opacity (0–255) for color glyphs.
     color: u32,
-    rgba: bool,
+    format: GlyphFormat,
 }
 
 /// Glyphs queued for parallel blending; blend them before drawing anything that overlaps.
@@ -68,6 +69,9 @@ pub struct Frame<'a> {
     pub(crate) gamma: &'a [u8; 256],
     /// Whether `gamma` is the dark table; part of the glyph key.
     pub(crate) dark: bool,
+    pub(crate) antialias: TextAntialias,
+    /// Whether the canvas is opaque, as subpixel text needs.
+    pub(crate) opaque: bool,
     /// Scale factor.
     pub(crate) scale: f32,
     /// In logical pixels.
@@ -112,11 +116,7 @@ impl Frame<'_> {
         parallel::bands(lines, stride, threads, work, |first, band| {
             let mut band = Canvas::band(band, bounds.y0 as usize + first, shape);
             for op in ops {
-                if op.rgba {
-                    band.rgba(op.area, &op.data, op.color, op.clip);
-                } else {
-                    band.coverage(op.area, &op.data, op.color, op.clip);
-                }
+                band.glyph(op.format, op.area, &op.data, op.color, op.clip);
             }
         });
         pending.ops.clear();
@@ -1120,6 +1120,8 @@ impl Frame<'_> {
             oblique: self.slanted(style, resolved.slot),
             widen: resolved.widen,
             dark: self.dark,
+            raster: Raster::Grayscale,
+            hinted: self.glyphs.hinting,
         };
         let glyph = self.glyphs.get(key, size_px, size, self.gamma)?;
         (glyph.height > 0).then(|| {
@@ -1207,6 +1209,7 @@ impl Frame<'_> {
         // Quantize the size as measuring does, so glyphs match their advances.
         let (_, logical) = crate::text::quantize(size);
         let (quarters, size_px) = crate::text::quantize(logical * s);
+        let (raster, hinted) = (self.glyphs).raster(slot, quarters, self.antialias, self.opaque);
         let key = GlyphKey {
             slot,
             glyph,
@@ -1215,6 +1218,8 @@ impl Frame<'_> {
             oblique,
             widen,
             dark: self.dark,
+            raster,
+            hinted,
         };
         let Some(glyph) = self.glyphs.get(key, size_px, optical_size, self.gamma) else {
             return;
@@ -1227,17 +1232,13 @@ impl Frame<'_> {
             glyph.height as i32,
         );
 
-        let (rgba, color) = if glyph.color {
-            (true, (color.a.clamp(0.0, 1.0) * 255.0) as u32)
-        } else {
-            (false, color.argb())
+        let format = glyph.format;
+        let color = match format {
+            GlyphFormat::Color => (color.a.clamp(0.0, 1.0) * 255.0) as u32,
+            _ => color.argb(),
         };
         let Some(pending) = self.pending.as_deref_mut() else {
-            if rgba {
-                self.canvas.rgba(area, &glyph.data, color, clip);
-            } else {
-                self.canvas.coverage(area, &glyph.data, color, clip);
-            }
+            self.canvas.glyph(format, area, &glyph.data, color, clip);
             return;
         };
         let seen = area.intersect(clip).intersect(self.canvas.region);
@@ -1251,7 +1252,7 @@ impl Frame<'_> {
             area,
             clip,
             color,
-            rgba,
+            format,
         });
         if pending.ops.len() >= PENDING_LIMIT {
             self.flush();

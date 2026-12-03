@@ -397,7 +397,8 @@ impl Context {
         if self.touch.owner == Some(id) && !range.is_empty() {
             let ends = [(range.start, false), (range.end, true)]
                 .map(|(pos, end)| Some(self.text_point(renderer, node, pos, end)));
-            self.touch.write(false, ends, false);
+            let theme = self.theme_of(node as usize);
+            self.touch.write(theme, false, ends, false);
         }
         self.text_selection = Some((id, cursor));
         if let Content::Text { selection, .. } | Content::Rich { selection, .. } =

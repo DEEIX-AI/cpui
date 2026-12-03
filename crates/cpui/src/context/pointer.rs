@@ -41,14 +41,17 @@ impl Context {
         self.under_pointer() != (self.hot, self.hot_scroll)
     }
 
-    /// The widget, and the vertical and horizontal scroll areas, under the pointer. A finger that
-    /// scrolls hovers nothing.
+    /// The widget under the pointer, and the vertical and horizontal scroll areas it hovers, which
+    /// a touch does not. A finger that scrolls is over nothing.
     pub(super) fn under_pointer(&self) -> (Option<Id>, [Option<Id>; 2]) {
         if self.touch_scrolling {
             return (None, [None; 2]);
         }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
-        let scrollers = [top(&self.scroll_hits), top(&self.scroll_hits_x)];
+        let scrollers = match self.input.touch {
+            true => [None; 2],
+            false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
+        };
         (top(&self.hits), scrollers)
     }
 
@@ -133,6 +136,11 @@ impl Context {
     pub(super) fn release(&mut self) {
         self.clicked = self.active.filter(|&a| self.hot == Some(a));
         self.active = None;
+    }
+
+    /// The widget the mouse pointer hovers. A touch does not hover.
+    pub(crate) fn hovered(&self) -> Option<Id> {
+        self.hot.filter(|_| !self.input.touch)
     }
 
     /// Extends the click count if within [`DOUBLE_CLICK_TIME`] and [`DOUBLE_CLICK_DISTANCE`].

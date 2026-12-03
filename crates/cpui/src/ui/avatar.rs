@@ -262,18 +262,16 @@ impl Widget for Avatar<'_> {
         ui.ctx.widgets.push((id, node));
         let picture = self.image.and_then(|source| {
             let side = (size * ui.renderer.scale()).round().max(1.0) as u32;
-            // Made once for this picture at this size. Keeping the source keeps its address,
-            // which tells pictures apart, from being reused by another.
-            type Kept = Option<(Bitmap, u32, Bitmap)>;
+            // Made once for this picture at this size.
+            type Kept = Option<(u64, u32, Bitmap)>;
             ui.local_mut(
                 (id, "avatar"),
                 || None,
                 |kept: &mut Kept| {
-                    let stale = |(of, at, _): &(Bitmap, u32, Bitmap)| {
-                        of.key() != source.key() || *at != side
-                    };
+                    let stale =
+                        |&(of, at, _): &(u64, u32, Bitmap)| of != source.key() || at != side;
                     if kept.as_ref().is_none_or(stale) {
-                        *kept = circle(source, side).map(|round| (source.clone(), side, round));
+                        *kept = circle(source, side).map(|round| (source.key(), side, round));
                     }
                     kept.as_ref().map(|(_, _, round)| round.clone())
                 },

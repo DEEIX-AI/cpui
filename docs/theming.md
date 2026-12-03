@@ -251,7 +251,32 @@ The `theme` example (`cargo run --release -p cpui --example theme`) is a complet
 switches the appearance, accent color, font size, radius and density; its color swatches are a
 custom-drawn widget.
 
-### 5.4 Driving a `Context` yourself
+### 5.4 A theme for part of the window
+
+`ui.with_theme(theme, |ui| ...)` builds and paints what the closure adds with another theme, such
+as a denser toolbar or a panel in another accent color. Menus and tooltips opened inside use it
+too. The rest of the window and the app's themes stay as they are, and no extra build pass is
+needed. A theme derived from `ui.theme()` follows appearance changes and fades with them.
+
+```rust
+use cpui::{Theme, Ui};
+
+fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
+    let dense = Theme {
+        control_height: 28.0,
+        font_size: 12.0,
+        ..ui.theme()
+    };
+    ui.with_theme(dense, |ui| {
+        ui.row().gap(4).children(|ui| {
+            ui.text_input(query).placeholder("Search");
+            ui.button("Filter");
+        });
+    });
+}
+```
+
+### 5.5 Driving a `Context` yourself
 
 A `Context` driven directly (in tests, for screenshots or from a custom event loop) provides
 methods with the same names. It must also be told whether the system is in dark mode:
@@ -343,6 +368,33 @@ let article = move |ui: &mut Ui<'_>| {
 
 A text widget selects its kind with `.font(kind)`. A canvas draws and measures text with a `Font`,
 which combines the kind, size and style: `p.text(Font::new(body, 16.0).bold(), at, text, color)`.
+
+### 6.2 Antialiasing
+
+On Linux, text follows the system's font settings, as the desktop's own applications do: whether
+it is antialiased, and whether in grayscale or with subpixel antialiasing; for subpixel
+antialiasing, the order of the red, green and blue stripes in each pixel of the display and how
+much their colors are softened; and whether glyphs are hinted. The desktop's settings come
+first, then fontconfig's rules for each font and size. Changes made in the desktop's settings
+apply at once. Subpixel antialiasing samples each stripe separately, which sharpens text on LCD
+displays of normal density. Elsewhere, text is grayscale.
+
+`ui.set_text_antialias` chooses for a window instead, for example from a setting of the app:
+
+```rust
+use cpui::{SubpixelOrder, TextAntialias, Ui};
+
+fn apply(ui: &mut Ui<'_>, subpixel: bool) {
+    ui.set_text_antialias(match subpixel {
+        true => TextAntialias::Subpixel(SubpixelOrder::Rgb),
+        false => TextAntialias::Grayscale,
+    });
+}
+```
+
+Subpixel text suits only displays whose stripes are in the given order; most have red on the
+left. On other displays, and in screenshots viewed elsewhere, its edges show colored fringes.
+Text drawn into an image with a transparent background is always grayscale.
 
 ## 7. Motion
 

@@ -396,7 +396,8 @@ A container can change its appearance while the pointer is over it, while it is 
 while a control inside it has keyboard focus. The closure can change the background, border,
 radius, shadow, ring and opacity. The change transitions over the theme's motion duration. Call
 these methods after all other style methods. The pointer over a widget inside the container
-counts as over the container.
+counts as over the container. A touch does not hover: a finger resting on the container, or a
+tap, shows its pressed look.
 
 For a card or row that is clicked as a whole, use `children_with_response`, which also returns
 the container's `Response`. A click on a widget inside goes to that widget.

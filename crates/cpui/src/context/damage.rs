@@ -402,6 +402,8 @@ impl Context {
         }
         self.opacities[i].to_bits().hash(&mut h);
         self.based.get(i).hash(&mut h);
+        // A change of the app's theme redraws everything; a scoped one counts per node.
+        self.scoped_ink(i).hash(&mut h);
         let text = |r: &std::ops::Range<u32>| &self.strings[r.start as usize..r.end as usize];
         match &self.elements[i] {
             Content::Box => 0u8.hash(&mut h),

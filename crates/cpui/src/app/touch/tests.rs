@@ -359,3 +359,19 @@ fn a_scrolling_finger_hovers_nothing_and_builds_once_per_frame() {
         assert_eq!((d.app.passes, d.app.hovered), (passes + 1, false), "{to:?}");
     }
 }
+
+#[test]
+fn a_finger_touches_without_hovering() {
+    let mut d = TouchDriver::new();
+    let at = center(d.app.button_rect);
+    d.start(1, at);
+    assert!(!d.app.hovered, "touch down");
+    d.wait(100);
+    assert_eq!((d.app.pressed, d.app.hovered), (true, false), "resting");
+    d.end(1, at);
+
+    // A mouse over the same place hovers it.
+    (d.ctx.input.touch, d.ctx.input.pointer) = (false, Some(at));
+    d.frame(16);
+    assert!(d.app.hovered);
+}

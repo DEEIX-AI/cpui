@@ -207,7 +207,7 @@ impl<'u, 'a> Resizable<'u, 'a> {
         if let (Some((x, y)), Some(r)) = (ui.ctx.input.pointer, whole) {
             let along = if vertical { y - r.y } else { x - r.x };
             // Where on the divider it was grabbed, so that it does not jump to the pointer.
-            if ui.ctx.input.pressed && response.hovered {
+            if ui.ctx.input.pressed && ui.ctx.hot == Some(handle) {
                 let at = response.last_rect;
                 let grab = if vertical { y - at.y } else { x - at.x };
                 ui.local_mut((id, "grab"), || grab, |kept| *kept = grab);

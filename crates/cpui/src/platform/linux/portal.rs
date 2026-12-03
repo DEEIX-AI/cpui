@@ -1,44 +1,56 @@
-//! System light or dark appearance from the XDG desktop portal (`org.freedesktop.portal.Settings`).
+//! Desktop settings from the XDG desktop portal (`org.freedesktop.portal.Settings`): the light or
+//! dark appearance, and GNOME's font settings.
 //!
-//! winit does not know it on X11 or report changes on Wayland. Only one read and one signal are
-//! needed, so D-Bus messages are encoded here without a library. A background thread reads
-//! `color-scheme` and waits for `SettingChanged`; without a bus or portal it ends and the
-//! appearance is light.
+//! winit does not know the appearance on X11 or report changes on Wayland, and nothing else gives
+//! GNOME's font settings on Wayland. Only a few reads and one signal are needed, so D-Bus messages
+//! are encoded here without a library. A background thread reads the settings and waits for
+//! `SettingChanged`; without a bus or portal it ends, the appearance is light and the font
+//! settings are unknown.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::sync::{Condvar, Mutex, Once};
 use std::time::Duration;
 
+use cpui_render::{DesktopAntialias, DesktopTextSettings, SubpixelOrder};
+
 const NAMESPACE: &str = "org.freedesktop.appearance";
 const KEY: &str = "color-scheme";
+/// GNOME's interface settings, which hold its font settings.
+const INTERFACE: &str = "org.gnome.desktop.interface";
+const FONT_KEYS: [&str; 3] = ["font-antialiasing", "font-rgba-order", "font-hinting"];
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
 
-/// Longest [`dark`] waits for the first read, before the first window.
+/// Longest [`dark`] and [`fonts`] wait for the first read, before the first window.
 const FIRST_READ: Duration = Duration::from_millis(100);
 /// Read and write timeout while connecting and authenticating.
 const HANDSHAKE: Duration = Duration::from_secs(2);
 /// Limit for a message's header fields and body; portal replies are tiny.
 const MAX_PART: usize = 64 * 1024;
-/// Serial of the read call, to match its reply.
-const READ_SERIAL: u32 = 3;
+/// Serial of the first font setting's read; the others follow.
+const FONT_SERIAL: u32 = 3;
+/// Serial of the appearance's read, sent after the font settings', whose replies so arrive first.
+const READ_SERIAL: u32 = FONT_SERIAL + FONT_KEYS.len() as u32;
 
-/// The answer shared with the background thread.
-static ANSWER: Answer = Answer::new();
+/// The answers shared with the background thread.
+static ANSWER: Answer<bool> = Answer::new();
+static FONTS: Answer<DesktopTextSettings> = Answer::new();
 
-/// Follows the appearance in the background, calling `changed`. Starts once.
+/// Follows the settings in the background, calling `changed`. Starts once.
 pub(crate) fn watch(changed: impl Fn() + Send + 'static) {
     static STARTED: Once = Once::new();
     STARTED.call_once(|| {
-        let spawned = std::thread::Builder::new().name("cpui-appearance".into()).spawn(move || {
+        let spawned = std::thread::Builder::new().name("cpui-portal".into()).spawn(move || {
             let _ = follow(&changed);
             // No portal or disconnected: keep any value, else record unavailable.
             ANSWER.publish(None, false);
+            FONTS.publish(None, false);
         });
         if spawned.is_err() {
             ANSWER.publish(None, false);
+            FONTS.publish(None, false);
         }
     });
 }
@@ -48,14 +60,19 @@ pub(crate) fn dark() -> Option<bool> {
     ANSWER.read(FIRST_READ)
 }
 
-/// The appearance once known: `None` until answered, and the inner `None` when unavailable.
-struct Answer {
-    value: Mutex<Option<Option<bool>>>,
+/// GNOME's font settings; `None` if unavailable. Waits up to [`FIRST_READ`] at first.
+pub(crate) fn fonts() -> Option<DesktopTextSettings> {
+    FONTS.read(FIRST_READ)
+}
+
+/// A value once known: `None` until answered, and the inner `None` when unavailable.
+pub(super) struct Answer<T> {
+    value: Mutex<Option<Option<T>>>,
     answered: Condvar,
 }
 
-impl Answer {
-    const fn new() -> Self {
+impl<T: Copy + PartialEq> Answer<T> {
+    pub(super) const fn new() -> Self {
         Self {
             value: Mutex::new(None),
             answered: Condvar::new(),
@@ -63,7 +80,7 @@ impl Answer {
     }
 
     /// Waits up to `wait` for the first answer, then records unavailable.
-    fn read(&self, wait: Duration) -> Option<bool> {
+    pub(super) fn read(&self, wait: Duration) -> Option<T> {
         let value = self.value.lock().ok()?;
         let (mut value, _) =
             (self.answered).wait_timeout_while(value, wait, |value| value.is_none()).ok()?;
@@ -72,58 +89,139 @@ impl Answer {
 
     /// Stores an answer; `replace` overwrites an earlier one. Returns whether a value that may have
     /// been read changed, so windows must ask again. A first answer reaches readers still waiting.
-    fn publish(&self, dark: Option<bool>, replace: bool) -> bool {
+    pub(super) fn publish(&self, answer: Option<T>, replace: bool) -> bool {
         let mut changed = false;
         if let Ok(mut value) = self.value.lock()
             && (replace || value.is_none())
         {
-            changed = value.is_some_and(|value| value != dark);
-            *value = Some(dark);
+            changed = value.is_some_and(|value| value != answer);
+            *value = Some(answer);
         }
         self.answered.notify_all();
         changed
     }
 }
 
-/// Subscribes, reads and then waits for changes until an error or disconnect.
+/// Subscribes, reads and then waits for changes until an error, a disconnect, or no setting at
+/// all.
 fn follow(changed: &dyn Fn()) -> Option<()> {
     let mut bus = connect()?;
     let hello = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "Hello");
     bus.write_all(&hello.finish(1, "org.freedesktop.DBus", "", &[])).ok()?;
-    let rule = format!(
-        "type='signal',interface='{SETTINGS}',member='SettingChanged',path='{PATH}',\
-         arg0='{NAMESPACE}',arg1='{KEY}'"
-    );
-    let subscribe = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "AddMatch");
-    let subscribe = subscribe.finish(2, "org.freedesktop.DBus", "s", &[&rule]);
-    bus.write_all(&subscribe).ok()?;
+    let rules = [
+        format!("arg0='{NAMESPACE}',arg1='{KEY}'"),
+        format!("arg0='{INTERFACE}'"),
+    ];
+    for rule in rules {
+        let rule = format!(
+            "type='signal',interface='{SETTINGS}',member='SettingChanged',path='{PATH}',{rule}"
+        );
+        let subscribe = call("org.freedesktop.DBus", "/org/freedesktop/DBus", "AddMatch");
+        bus.write_all(&subscribe.finish(2, "org.freedesktop.DBus", "s", &[&rule]))
+            .ok()?;
+    }
+    for (serial, key) in (FONT_SERIAL..).zip(FONT_KEYS) {
+        let read = call(PORTAL, PATH, "Read").finish(serial, SETTINGS, "ss", &[INTERFACE, key]);
+        bus.write_all(&read).ok()?;
+    }
     let read = call(PORTAL, PATH, "Read").finish(READ_SERIAL, SETTINGS, "ss", &[NAMESPACE, KEY]);
     bus.write_all(&read).ok()?;
     // No timeout when waiting for signals.
     bus.set_read_timeout(None).ok()?;
+    // The font settings, published once all are read; and the reads that failed.
+    let mut fonts: [Option<String>; 3] = Default::default();
+    let (mut unread, mut failed) = (FONT_KEYS.len(), 0);
+    let publish_fonts = |fonts: &[Option<String>; 3]| {
+        let [antialiasing, order, hinting] = fonts.each_ref().map(Option::as_deref);
+        if FONTS.publish(Some(gnome_fonts(antialiasing, order, hinting)), true) {
+            changed();
+        }
+    };
     loop {
         let message = Message::read(&mut bus)?;
-        match message.kind {
-            Kind::Return if message.reply_to == Some(READ_SERIAL) => {
-                let dark = Body::new(&message.body, message.big).variant(0).map(is_dark);
+        let font_read = message.reply_to.and_then(|serial| serial.checked_sub(FONT_SERIAL));
+        let font_read = font_read.map(|i| i as usize).filter(|&i| i < FONT_KEYS.len());
+        let appearance_read = message.reply_to == Some(READ_SERIAL);
+        match (message.kind, font_read) {
+            (Kind::Return, None) if appearance_read => {
+                let dark = Body::new(&message.body, message.big).variant(0);
+                let dark = dark.and_then(Value::number).map(is_dark);
                 // Late: windows took the appearance as unavailable after `FIRST_READ`.
                 if ANSWER.publish(dark, true) {
                     changed();
                 }
             }
-            // No portal or setting: nothing to follow.
-            Kind::Error if message.reply_to == Some(READ_SERIAL) => return None,
-            Kind::Signal => {
+            (Kind::Error, None) if appearance_read => {
+                ANSWER.publish(None, true);
+                failed += 1;
+            }
+            (Kind::Return | Kind::Error, Some(i)) => {
+                if message.kind == Kind::Return {
+                    let value = Body::new(&message.body, message.big).variant(0);
+                    fonts[i] = value.and_then(Value::text).map(str::to_owned);
+                } else {
+                    failed += 1;
+                }
+                unread -= 1;
+                if unread == 0 {
+                    publish_fonts(&fonts);
+                }
+            }
+            (Kind::Signal, _) => {
+                // Other signals, such as the bus's `NameAcquired`, carry other arguments.
                 let mut body = Body::new(&message.body, message.big);
-                let named = body.string()? == NAMESPACE && body.string()? == KEY;
-                if let Some(value) = body.variant(0).filter(|_| named)
+                let (Some(namespace), Some(key)) = (body.string(), body.string()) else {
+                    continue;
+                };
+                let value = body.variant(0);
+                if (namespace, key) == (NAMESPACE, KEY)
+                    && let Some(value) = value.and_then(Value::number)
                     && ANSWER.publish(Some(is_dark(value)), true)
                 {
                     changed();
                 }
+                let font_key = FONT_KEYS.iter().position(|&k| k == key);
+                if namespace == INTERFACE
+                    && let Some(i) = font_key
+                {
+                    fonts[i] = value.and_then(Value::text).map(str::to_owned);
+                    publish_fonts(&fonts);
+                }
             }
             _ => {}
         }
+        // No portal, or none of the settings: nothing to follow.
+        if failed > FONT_KEYS.len() {
+            return None;
+        }
+    }
+}
+
+/// GNOME's `font-antialiasing`, `font-rgba-order` and `font-hinting`, each `None` when unknown.
+fn gnome_fonts(
+    antialiasing: Option<&str>,
+    order: Option<&str>,
+    hinting: Option<&str>,
+) -> DesktopTextSettings {
+    // `rgba` stands for an unknown order.
+    let order = match order {
+        Some("bgr") => SubpixelOrder::Bgr,
+        Some("vrgb") => SubpixelOrder::VerticalRgb,
+        Some("vbgr") => SubpixelOrder::VerticalBgr,
+        _ => SubpixelOrder::Rgb,
+    };
+    DesktopTextSettings {
+        antialias: match antialiasing {
+            Some("none") => Some(DesktopAntialias::None),
+            Some("grayscale") => Some(DesktopAntialias::Grayscale),
+            Some("rgba") => Some(DesktopAntialias::Subpixel(order)),
+            _ => None,
+        },
+        hinting: match hinting {
+            Some("none") => Some(false),
+            Some("slight" | "medium" | "full") => Some(true),
+            _ => None,
+        },
     }
 }
 
@@ -440,12 +538,37 @@ impl<'a> Body<'a> {
         self.text(length)
     }
 
-    /// A u32 in a variant. Variants nest (the portal's `Read` has two); stops at depth 4.
-    fn variant(&mut self, depth: u8) -> Option<u32> {
+    /// A u32 or a string in a variant. Variants nest (the portal's `Read` has two); stops at
+    /// depth 4.
+    fn variant(&mut self, depth: u8) -> Option<Value<'a>> {
         match self.signature()? {
-            "u" => self.u32(),
+            "u" => self.u32().map(Value::Number),
+            "s" => self.string().map(Value::Text),
             "v" if depth < 4 => self.variant(depth + 1),
             _ => None,
+        }
+    }
+}
+
+/// A setting's value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Value<'a> {
+    Number(u32),
+    Text(&'a str),
+}
+
+impl<'a> Value<'a> {
+    fn number(self) -> Option<u32> {
+        match self {
+            Value::Number(number) => Some(number),
+            Value::Text(_) => None,
+        }
+    }
+
+    fn text(self) -> Option<&'a str> {
+        match self {
+            Value::Text(text) => Some(text),
+            Value::Number(_) => None,
         }
     }
 }
