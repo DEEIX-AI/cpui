@@ -172,8 +172,8 @@ impl FontSystem {
         self.0.borrow_mut().measure(kind, style, size, text)
     }
 
-    /// Returns the width of the byte `range` of `text` in logical pixels, using all of `text` for
-    /// punctuation context, as [`Frame::measure_in`] does.
+    /// Returns the width of the byte `range` of `text` in logical pixels, measured as part of all
+    /// of `text`, as [`Frame::measure_in`] does.
     ///
     /// # Panics
     ///
