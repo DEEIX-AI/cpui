@@ -4,11 +4,13 @@
 //! (see [`weight::sibling`]) or, for system-outlined fonts, a named instance (see
 //! [`weight::system_instance`]); what the font cannot reach is made up by widening strokes.
 
+use std::borrow::Cow;
 use std::fs::{File, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::SystemTime;
 
+use swash::proxy::VariationsProxy;
 use swash::{CacheKey, FontRef, StringId};
 
 use super::weight;
@@ -24,8 +26,12 @@ pub(crate) struct Face {
     key: CacheKey,
     /// Normalized variation coordinates: those of a named instance, else `wght` pinned to 400
     /// plus the requested shift (some fonts default lower). Empty for static fonts, for system
-    /// outlines that are not a named instance, and for faces opened without a pinned weight.
+    /// outlines that are not a named instance, and for faces opened without a pinned weight,
+    /// unless the face has an optical-size axis: then one per axis, that one set per size by
+    /// [`Self::coords_at`].
     pub(crate) coords: Vec<i16>,
+    /// The optical-size axis of a face whose outlines swash can read.
+    optical_axis: Option<(VariationsProxy, usize)>,
     /// Set when glyphs live only in the `hvgl` table; `None` means swash reads them.
     pub(crate) system: Option<SystemOutlines>,
     /// Stroke widening relative to the font size, making up weight the font cannot reach.
@@ -41,6 +47,36 @@ impl Face {
             data: &self.data,
             offset: self.offset,
             key: self.key,
+        }
+    }
+
+    /// Whether the face has an optical-size axis for [`Self::optical_size`] to set.
+    pub(crate) fn has_optical_size(&self) -> bool {
+        self.optical_axis.is_some()
+    }
+
+    /// Returns the normalized optical-size coordinate for a logical font size.
+    pub(crate) fn optical_size(&self, size: f32) -> i16 {
+        let Some((variations, index)) = self.optical_axis else {
+            return 0;
+        };
+        let (_, size) = crate::text::quantize(size);
+        variations
+            .materialize(&self.font())
+            .nth(index)
+            .map_or(0, |axis| axis.normalize(size))
+    }
+
+    /// Changes only optical size, preserving the selected weight and other axes.
+    pub(crate) fn coords_at(&self, optical_size: i16) -> Cow<'_, [i16]> {
+        if let Some((_, index)) = self.optical_axis
+            && self.coords[index] != optical_size
+        {
+            let mut coords = self.coords.clone();
+            coords[index] = optical_size;
+            Cow::Owned(coords)
+        } else {
+            Cow::Borrowed(&self.coords)
         }
     }
 
@@ -87,6 +123,7 @@ impl Face {
                     offset,
                     key,
                     coords: found.coords,
+                    optical_axis: None,
                     system: Some(system),
                     embolden: embolden(wanted, found.gained),
                     gained: found.gained,
@@ -96,7 +133,7 @@ impl Face {
         // System outlines come from the requested (or default) CoreText instance, whose advances
         // must match: the weight is neither pinned nor shifted.
         let axis = weight_range(&font).filter(|_| !selected.system);
-        let (coords, reached) = match (selected.instance, axis) {
+        let (mut coords, reached) = match (selected.instance, axis) {
             (Some(instance), Some(axis)) if wanted != 0.0 => {
                 let (coords, weight) = instance.shifted(&font, wanted, axis);
                 (coords, weight - instance.weight(&font))
@@ -115,11 +152,23 @@ impl Face {
             false => None,
         };
 
+        let optical_axis = if system.is_none() {
+            let variations = font.variations();
+            variations.find_by_tag(OPSZ).map(|axis| {
+                let index = axis.index();
+                coords.resize(variations.len(), 0);
+                (VariationsProxy::from_font(&font), index)
+            })
+        } else {
+            None
+        };
+
         Some(Face {
             data,
             offset,
             key,
             coords,
+            optical_axis,
             system,
             embolden: embolden(wanted, reached),
             gained: reached,
@@ -139,6 +188,7 @@ fn embolden(wanted: f32, reached: f32) -> f32 {
 
 pub(super) const WGHT: swash::Tag = swash::tag_from_bytes(b"wght");
 
+const OPSZ: swash::Tag = swash::tag_from_bytes(b"opsz");
 const ITAL: swash::Tag = swash::tag_from_bytes(b"ital");
 
 const SLNT: swash::Tag = swash::tag_from_bytes(b"slnt");

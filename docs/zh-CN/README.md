@@ -13,6 +13,7 @@
 | [主题](theming.md) | 主题令牌（主题中具名的颜色和尺寸）、浅色和深色主题、自定义主题 |
 | [国际化](i18n.md) | 各种文字的显示与输入、框架文字的语言、用 Fluent 文件翻译应用、日期以及从右到左的文字 |
 | [自定义组件](widgets.md) | 组件的三种写法：函数、组合现有组件、自定义绘制 |
+| [系统通知](notifications.md) | 用可选的 `cpui-notify` crate 显示系统通知：发送、替换、点击和授权 |
 | [分发](distribution.md) | macOS、Windows 和 Linux 的安装包，代码签名和公证，iOS 和 Android 的应用包 |
 
 接口文档（英文）见 [docs.rs](https://docs.rs/cpui)，也可运行 `cargo doc -p cpui --open` 在本地生成。每个公开的类型和方法都附有示例，所有示例均作为测试运行。

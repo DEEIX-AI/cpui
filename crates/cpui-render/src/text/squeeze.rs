@@ -10,7 +10,7 @@
 
 use crate::FontKind;
 use crate::text::FontStyle;
-use crate::text::glyphs::GlyphCache;
+use crate::text::glyphs::{ADVANCE_CACHE_ENTRIES, GlyphCache};
 use crate::text::punctuation::PunctuationContext;
 
 /// Which half of a full-width mark is blank.
@@ -75,7 +75,10 @@ impl GlyphCache {
             return None;
         }
         let half = size / 2.0;
-        match (self.blank(a_slot, a_glyph), self.blank(b_slot, b_glyph)) {
+        match (
+            self.blank(a_slot, a_glyph, size),
+            self.blank(b_slot, b_glyph, size),
+        ) {
             (Blank::Right, Blank::Left | Blank::Right) => Some(Trim {
                 width: half,
                 first: true,
@@ -106,27 +109,28 @@ impl GlyphCache {
         self.trim(face.2, a, b)
     }
 
-    fn blank(&mut self, slot: u8, glyph: u16) -> Blank {
-        if let Some(&found) = self.blanks.get(&(slot, glyph)) {
-            return found;
-        }
-        let found = self.measure_blank(slot, glyph);
-        self.blanks.insert((slot, glyph), found);
-        found
-    }
-
-    fn measure_blank(&mut self, slot: u8, glyph: u16) -> Blank {
+    fn blank(&mut self, slot: u8, glyph: u16, size: f32) -> Blank {
+        let optical = self.optical(slot, size);
         let Some(face) = self.fonts.face(slot) else {
             return Blank::Neither;
         };
+        let key = (slot, glyph, optical);
+        if let Some(&found) = self.blanks.get(&key) {
+            return found;
+        }
+        if self.blanks.len() >= ADVANCE_CACHE_ENTRIES {
+            self.blanks.clear();
+        }
         let font = face.font();
-        let units = f32::from(font.metrics(&face.coords).units_per_em.max(1));
-        let advance = font.glyph_metrics(&face.coords).advance_width(glyph) / units;
+        let coords = face.coords_at(optical);
+        let metrics = font.glyph_metrics(&coords);
+        let units = f32::from(metrics.units_per_em().max(1));
+        let advance = metrics.advance_width(glyph) / units;
         let ink = match &face.system {
             Some(system) => system.ink_x(glyph),
             None => {
                 let mut scaler =
-                    self.scaler.builder(font).size(1.0).normalized_coords(&face.coords).build();
+                    self.scaler.builder(font).size(1.0).normalized_coords(coords.iter()).build();
                 scaler
                     .scale_outline(glyph)
                     .map(|outline| outline.bounds())
@@ -134,7 +138,9 @@ impl GlyphCache {
                     .map(|bounds| (bounds.min.x, bounds.max.x))
             }
         };
-        ink.map_or(Blank::Neither, |ink| blank_of(ink, advance))
+        let found = ink.map_or(Blank::Neither, |ink| blank_of(ink, advance));
+        self.blanks.insert(key, found);
+        found
     }
 }
 

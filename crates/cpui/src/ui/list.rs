@@ -108,7 +108,36 @@ impl<'a> Ui<'a> {
             count,
             row_height,
             style: Style::column().w_fill(),
+            stick_to_end: false,
         }
+    }
+
+    /// Scrolls the list of `list`, the result of [`List::show`] this or the previous frame, just
+    /// enough to show row `row`: to its top if the row is above, to its bottom if below.
+    ///
+    /// Takes effect this frame, and the rows far from the view are still not declared. A row past
+    /// the end shows the last row.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut jump = Some(90_000);
+    /// # cpui::doctest::show(move |ui| {
+    /// let list = ui.list(100_000).row_height(24).h(240).show(|ui, row| {
+    ///     ui.text(format_args!("Row {row}"));
+    /// });
+    /// if let Some(row) = jump.take() {
+    ///     ui.scroll_to_row(&list, row);
+    /// }
+    /// # });
+    /// ```
+    pub fn scroll_to_row(&mut self, list: &Response, row: usize) {
+        let requests = &mut self.ctx.row_requests;
+        match requests.iter_mut().find(|(id, _)| *id == list.id) {
+            Some(request) => request.1 = row,
+            None => requests.push((list.id, row)),
+        }
+        self.ctx.relayout = true;
     }
 
     /// Calls `row` for visible rows only, keyed by index. With `hit`, the list takes the pointer
@@ -122,13 +151,26 @@ impl<'a> Ui<'a> {
         mut row: impl FnMut(&mut Ui<'a>, usize),
     ) -> (Id, usize) {
         let id = self.next_id(Kind::List);
+        let fallback = self.renderer.logical_size().1;
+        if let Some(at) = self.ctx.row_requests.iter().position(|&(list, _)| list == id) {
+            let (_, index) = self.ctx.row_requests.swap_remove(at);
+            let state = self.ctx.scroll.entry(id).or_default();
+            let viewport = if state.viewport > 0.0 {
+                state.viewport
+            } else {
+                fallback
+            };
+            // The least scroll that shows the whole row; the layout clamps it to the end.
+            let top = index.min(count.saturating_sub(1)) as f32 * row_height;
+            if top < state.offset {
+                state.offset = top;
+            } else if top + row_height > state.offset + viewport {
+                state.offset = top + row_height - viewport;
+            }
+        }
         let state = self.scroll_state(id);
         let (offset, viewport) = (state.offset, state.viewport);
-        let viewport = if viewport > 0.0 {
-            viewport
-        } else {
-            self.renderer.logical_size().1
-        };
+        let viewport = if viewport > 0.0 { viewport } else { fallback };
         // Negative values and NaN become 0.
         let first = ((offset / row_height).floor() as usize).min(count);
         let last = (((offset + viewport) / row_height).ceil() as usize + 1).min(count);
@@ -188,6 +230,7 @@ pub struct List<'u, 'a> {
     count: usize,
     row_height: f32,
     style: Style,
+    stick_to_end: bool,
 }
 
 impl<'a> List<'_, 'a> {
@@ -325,6 +368,25 @@ impl<'a> List<'_, 'a> {
         self
     }
 
+    /// Keeps the list at its last row while it is there. Rows added at the end stay in view, as
+    /// in a chat or a log, until the user scrolls away, and follow again once they scroll back.
+    /// The list starts at its end.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let messages = vec!["Started", "Waiting for approval"];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(messages.len()).h(240).stick_to_end().show(|ui, row| {
+    ///     ui.text(messages[row]);
+    /// });
+    /// # });
+    /// ```
+    pub fn stick_to_end(mut self) -> Self {
+        self.stick_to_end = true;
+        self
+    }
+
     /// Places the list and returns its interaction result. `row` is called only for the visible
     /// rows, each keyed by its index. At any scroll position only one screen of rows is built,
     /// laid out and drawn.
@@ -349,6 +411,9 @@ impl<'a> List<'_, 'a> {
         let ui = self.ui;
         let live = !ui.disabled;
         let (id, widgets) = ui.virtual_list(self.count, self.row_height, self.style, live, row);
+        if self.stick_to_end {
+            ui.ctx.sticky.push(id);
+        }
         let mut response = ui.respond(id);
         response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
         response.pressed = live && ui.within(id, widgets, ui.ctx.active);

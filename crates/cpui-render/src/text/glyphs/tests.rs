@@ -14,7 +14,7 @@ fn emoji_sequences_are_composed_by_the_emoji_font() {
     let fonts = Fonts::load(&FontSet::default()).expect("the system has a monospace font");
     let mut cache = GlyphCache::new(fonts);
     // Nothing to compare without a color emoji font.
-    if cache.fonts.emoji_face().is_none() || cache.shaped("😀\u{fe0f}").is_none() {
+    if cache.fonts.emoji_face().is_none() || cache.shaped(14.0, "😀\u{fe0f}").is_none() {
         return;
     }
     let size = 20.0;
@@ -27,7 +27,7 @@ fn emoji_sequences_are_composed_by_the_emoji_font() {
         "🇨🇳",
         "1\u{fe0f}\u{20e3}",
     ] {
-        let Some(shaped) = cache.shaped(unit) else {
+        let Some(shaped) = cache.shaped(14.0, unit) else {
             continue;
         };
         // Only these two compose in every emoji font; others may yield several glyphs.
@@ -54,7 +54,7 @@ fn emoji_sequences_are_composed_by_the_emoji_font() {
     };
     assert!((layered.advance() - 1.0).abs() < 1e-6);
     // Text presentation is not composed; its width is that of the visible characters.
-    assert!(cache.shaped("a\u{fe0f}").is_none());
+    assert!(cache.shaped(14.0, "a\u{fe0f}").is_none());
     let plain = cache.measure(FontKind::Ui, FontStyle::default(), size, "a");
     let marked = cache.measure(FontKind::Ui, FontStyle::default(), size, "a\u{fe0f}");
     assert!((plain - marked).abs() < 0.01);
@@ -65,12 +65,12 @@ fn the_sequence_cache_keeps_entries_in_use_across_generations() {
     let fonts = Fonts::load(&FontSet::default()).expect("the system has a monospace font");
     let mut cache = GlyphCache::new(fonts);
     let kept = "a\u{fe0f}";
-    cache.shaped(kept);
+    cache.shaped(14.0, kept);
     // `kept`, used while two generations fill, stays in the new one.
     for code in 0..2 * SEQUENCE_ENTRIES as u32 {
         let c = char::from_u32(0x4e00 + code).unwrap();
-        cache.shaped(&format!("{c}\u{fe0f}"));
-        cache.shaped(kept);
+        cache.shaped(14.0, &format!("{c}\u{fe0f}"));
+        cache.shaped(14.0, kept);
         assert!(cache.sequences[0].contains_key(kept));
     }
     assert!(cache.sequences[0].len() <= SEQUENCE_ENTRIES);
@@ -624,4 +624,74 @@ fn contextual_quotes_require_both_glyphs_in_the_chosen_font() {
             }
         }
     });
+}
+
+fn optical_cache() -> GlyphCache {
+    static FONT: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    let fonts = FontSet {
+        ui: vec![crate::FontSpec::Bytes(
+            FONT.get_or_init(crate::text::test_font::optical_font),
+        )],
+        ..FontSet::default()
+    };
+    GlyphCache::new(Fonts::load(&fonts).unwrap())
+}
+
+#[test]
+fn optical_size_changes_advances_and_cached_word_shapes() {
+    let mut cache = optical_cache();
+    let kind = FontKind::Ui;
+    let style = crate::text::FontStyle {
+        step: 0,
+        italic: false,
+    };
+    for (size, width) in [
+        (20.0, 10.0),
+        (40.0, 28.0),
+        (20.0, 10.0),
+        (30.0, 16.5),
+        (80.0, 56.0),
+    ] {
+        let measured = cache.measure(kind, style, size, "A");
+        assert!(
+            (measured - width).abs() < 0.01,
+            "{size}px: {measured} != {width}"
+        );
+        let metrics = cache.metrics(kind, size);
+        assert!(
+            (metrics.cell - width).abs() < 0.01,
+            "{size}px: {:?}",
+            metrics.cell
+        );
+        let line = cache.line(kind, style, size, "AA", None);
+        assert!(
+            (line.width - 2.0 * width).abs() < 0.01,
+            "{size}px: {:?}",
+            line.width
+        );
+    }
+}
+
+#[test]
+fn glyph_masks_at_the_same_pixel_size_keep_their_optical_sizes() {
+    let mut cache = optical_cache();
+    cache.hinting = false;
+    let slot = cache.fonts.primary(FontKind::Ui);
+    let glyph = cache.fonts.face(slot).unwrap().font().charmap().map('A');
+    let key = GlyphKey {
+        slot,
+        glyph,
+        size: 160,
+        subpixel: 0,
+        oblique: false,
+        widen: 0,
+        dark: false,
+    };
+
+    // The same 40 physical pixels at 2x, 1x, and 2x again.
+    let gamma = std::array::from_fn(|i| i as u8);
+    for (size, width) in [(20.0, 18), (40.0, 26), (20.0, 18)] {
+        let mask = cache.get(key, 40.0, size, &gamma).unwrap();
+        assert_eq!(mask.width, width, "logical size {size}");
+    }
 }

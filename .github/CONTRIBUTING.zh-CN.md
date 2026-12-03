@@ -30,10 +30,11 @@ scripts/check.sh
 | 改动 | 命令 |
 |---|---|
 | 平台相关代码 | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
+| 系统通知（`cpui-notify`） | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
 | Linux 上的深浅色外观 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
 | Linux 上的窗口、输入或剪贴板 | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip 和 ImageMagick |
 | iOS 或 Android | `scripts/ios-sim.sh` 或 `scripts/android.sh`，所需工具见各脚本开头的注释 |
-| 绘制或布局 | `cargo test -p cpui --test snapshots -- --ignored`，然后检查 `target/tmp/cpui-snapshots/` 中的截图 |
+| 绘制或布局 | `cargo run -p cpui-snapshots`，然后检查 `target/snapshots/` 中的截图 |
 | 每帧执行的代码 | `cargo build --release -p cpui --example hello` 和 `cargo run --release -p cpui-bench` |
 
 基准测试会将结果与[性能预算](../docs/zh-CN/performance.md)对比。其中的窗口测量会打开真实窗口：运行期间请保持窗口在最前，不要操作指针和键盘；标为「受干扰」或「被遮挡」的结果需重新测量。
@@ -51,7 +52,7 @@ scripts/check.sh
 ### 代码
 
 - **结构。** 发布的 crate 位于 `crates/`，开发工具位于 `tools/`。每个文件只负责一个主题：每个组件一个文件（`crates/cpui/src/ui/`），平台相关代码按平台放在 `platform/` 下。
-- **测试。** 单元测试放在被测模块旁的 `模块名/tests.rs`。行为测试放在 `crates/cpui/tests/`，用 `tests/common` 中的 `Driver` 运行应用、点击、输入，并通过无障碍树查找组件。单个测试文件专用的辅助方法写在 `impl Driver<App>` 中。需要时钟、动画或特定帧序列的测试使用自己的驱动。
+- **测试。** 单元测试放在被测模块旁的 `模块名/tests.rs`。行为测试是 `crates/cpui/tests/integration/` 下的模块，编译成一个测试程序，用其中 `common` 模块的 `Driver` 运行应用、点击、输入，并通过无障碍树查找组件。单个测试文件专用的辅助方法写在 `impl Driver<App>` 中。需要时钟、动画或特定帧序列的测试使用自己的驱动。会改变整个进程共享状态的测试，例如安装翻译或替换内存分配器，在 `crates/cpui/tests/` 下单独成文件。
 - **依赖。** 版本统一在根目录 `Cargo.toml` 的 `[workspace.dependencies]` 中声明。新增依赖须说明理由，因为可执行文件的大小是一项预算。
 - **unsafe 代码**一律禁止。平台模块确需使用时，在模块开头显式允许，并为每个 `unsafe` 块写 `// SAFETY:` 注释。
 - **注释**使用英文，保持简短。只写代码无法表达的内容：用途、约定、限制，以及非显而易见做法的原因。不复述代码，不记录修改历史、测量数据或方案讨论。
@@ -80,7 +81,7 @@ scripts/check.sh
 1. 在 `dev` 上修改 `Cargo.toml` 中 `[workspace.package]` 的 `version`，把 `CHANGELOG.md` 中的 `[Unreleased]` 改为该版本的章节，写上日期和一句话概述，并更新文末的链接。通过标题为 `chore: release <version>` 的 pull request 合并。
 2. 从 `dev` 向 `main` 提交 pull request。检查会确认它来自 `dev`，且该版本尚未发布。
 3. 合并后，提交被打上 `v<version>` 标签，并自动创建一个草稿 GitHub Release，说明取自改动记录中的对应章节。
-4. 发布草稿后，`cpui-icons`、`cpui-render` 和 `cpui` 会被上传到 crates.io。
+4. 发布草稿后，`cpui-icons`、`cpui-render`、`cpui` 和 `cpui-notify` 会按此顺序上传到 crates.io。新 crate 的第一个版本需要手动发布，因为 crates.io 只信任已存在的 crate 的发布工作流：工作流会跳过它并给出警告，维护者等它依赖的 crate 上传后运行 `cargo publish -p <crate>`，再在 crates.io 上该 crate 的设置里把本仓库和 `publish.yml` 设为受信任的发布者。
 
 ## 许可
 

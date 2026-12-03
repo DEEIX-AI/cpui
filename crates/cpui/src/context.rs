@@ -8,11 +8,12 @@ mod text;
 pub(crate) mod touch;
 
 use crate::platform::Instant;
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use cpui_render::{Color, Rect, Renderer};
 
-use crate::access::Access;
+use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
 use crate::app::{App, Appearance, Options, Waker};
 use crate::edit::Cursor;
@@ -23,13 +24,14 @@ use crate::inertia::Inertia;
 use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
+use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
 use crate::paint::paint;
 use crate::style::{Direction, Style};
 use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
-use crate::window::Window;
+use crate::window::{Attention, Window};
 use crate::wrap::Wrapped;
 
 /// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
@@ -47,6 +49,49 @@ pub(crate) struct ImeTarget {
     pub(crate) caret: Rect,
 }
 
+/// Text the app shows on its window or icon, such as the title: kept, so that setting the same
+/// text again, as every frame may, neither allocates nor reaches the system.
+#[derive(Debug, Default)]
+pub(crate) struct Shown {
+    text: Option<String>,
+    changed: bool,
+}
+
+impl Shown {
+    pub(crate) fn set(&mut self, text: impl std::fmt::Display) {
+        if !self.text.as_deref().is_some_and(|shown| writes(&text, shown)) {
+            self.text = Some(text.to_string());
+            self.changed = true;
+        }
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.changed |= self.text.take().is_some();
+    }
+
+    /// The text, if it changed since the last call: `Some(None)` once cleared.
+    fn take_change(&mut self) -> Option<Option<String>> {
+        std::mem::take(&mut self.changed).then(|| self.text.clone())
+    }
+}
+
+/// Whether `text` writes exactly `shown`, compared as it is written.
+fn writes(text: impl std::fmt::Display, shown: &str) -> bool {
+    struct Rest<'a>(&'a str);
+    impl std::fmt::Write for Rest<'_> {
+        fn write_str(&mut self, s: &str) -> std::fmt::Result {
+            self.0 = self.0.strip_prefix(s).ok_or(std::fmt::Error)?;
+            Ok(())
+        }
+    }
+    let mut rest = Rest(shown);
+    std::fmt::write(&mut rest, format_args!("{text}")).is_ok() && rest.0.is_empty()
+}
+
+/// How far from the end, in logical pixels, an area still counts as at its end: layout rounding
+/// can leave it a fraction short.
+const END_SLACK: f32 = 1.0;
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScrollState {
     /// Scrolled distance along the scroll axis, in logical pixels.
@@ -61,6 +106,13 @@ pub(crate) struct ScrollState {
     pub(crate) horizontal: bool,
     /// The last pass that declared it.
     seen: u64,
+}
+
+impl ScrollState {
+    /// Whether the end of the content is in view, or all of it; an area not laid out yet is.
+    pub(crate) fn at_end(&self) -> bool {
+        self.offset >= self.extent - self.viewport - END_SLACK
+    }
 }
 
 /// The result of a frame, which the window layer applies.
@@ -105,10 +157,24 @@ pub struct FrameOutput {
     pub cursor: CursorIcon,
     /// Copied or cut text for the system clipboard.
     pub clipboard: Option<String>,
-    /// Requested window title.
+    /// New window title, sent only when it changes.
     pub title: Option<String>,
     /// Requested full screen state.
     pub fullscreen: Option<bool>,
+    /// Requested always-on-top state.
+    pub always_on_top: Option<bool>,
+    /// Bring the window to the front.
+    pub focus_window: bool,
+    /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
+    /// it when it changes, and count a request as ended once the window is focused.
+    pub attention: Option<Option<Attention>>,
+    /// New application badge, sent only when it changes; `Some(None)` removes it.
+    pub badge: Option<Option<String>>,
+    /// Move the window with the pointer, which is held down, until it is released.
+    pub drag_window: bool,
+    /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
+    /// System Settings, and maximize or restore elsewhere.
+    pub title_bar_double_click: bool,
     /// Quit the application.
     pub quit: bool,
     /// File dialog to open. Return the result with the same id in
@@ -218,9 +284,15 @@ pub struct Context {
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
     pub(crate) clipboard: Option<String>,
-    pub(crate) title: Option<String>,
+    pub(crate) title: Shown,
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
+    pub(crate) always_on_top: Option<bool>,
+    pub(crate) focus_window: bool,
+    pub(crate) attention: Option<Option<Attention>>,
+    pub(crate) badge: Shown,
+    pub(crate) drag_window: bool,
+    pub(crate) title_bar_double_click: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
     pub(crate) windows: Vec<Window>,
@@ -244,11 +316,23 @@ pub struct Context {
     /// Widgets that handle drags themselves: dragging on them does not scroll.
     pub(crate) grabbers: Vec<Id>,
     pub(crate) scrollers: Vec<(Id, u32)>,
+    /// Scroll areas that keep to their end while there, this pass.
+    pub(crate) sticky: Vec<Id>,
+    /// Scroll areas to bring to their end this frame.
+    pub(crate) end_requests: Vec<Id>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
     /// Byte ranges in `strings` of wrapped text lines.
     pub(crate) lines: Vec<(u32, u32)>,
+    /// Runs of paragraphs of styled text, in declaration order.
+    pub(crate) runs: Vec<crate::rich::Run>,
+    /// Links and tags in such paragraphs: id and index in `runs`.
+    pub(crate) links: Vec<(Id, u32)>,
+    /// What the lines of such paragraphs draw, line by line.
+    pub(crate) pieces: Vec<crate::rich::Piece>,
+    /// Scratch: the parts of a line in one direction, in visual order.
+    pub(crate) line_order: Vec<(u32, u32, bool)>,
     /// Keys used this frame, checked for duplicates in debug builds.
     keys: IdSet<Id>,
     warned: IdSet<Id>,
@@ -283,6 +367,10 @@ pub struct Context {
     pub(crate) focus_claimed: bool,
     /// Focus did not come from the pointer, or the usable area changed: scroll it into view.
     pub(crate) reveal_focus: bool,
+    /// A widget to scroll into view after layout, with `Ui::scroll_into_view`.
+    pub(crate) reveal: Option<Id>,
+    /// Rows to scroll lists to when they are next declared, with `Ui::scroll_to_row`.
+    pub(crate) row_requests: Vec<(Id, usize)>,
     /// Focus came from the keyboard: show the focus ring.
     pub(crate) focus_visible: bool,
     /// Widget just focused with Tab; an input selects all.
@@ -294,9 +382,9 @@ pub struct Context {
     pub(crate) access: Vec<Access>,
     /// Physical per logical pixel, for accessibility coordinates.
     pub(crate) scale: f32,
-    /// Click requested by assistive technology, applied next frame.
-    pub(crate) access_click: Option<Id>,
-    /// Input text set by assistive technology.
+    /// Requests from assistive technology, applied in order, one per pass.
+    pub(crate) access_requests: VecDeque<(Id, AccessRequest)>,
+    /// Input text set by assistive technology for its target to take this pass.
     pub(crate) access_value: Option<(Id, String)>,
     pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
@@ -323,6 +411,8 @@ pub struct Context {
     painted_with: Option<(Theme, (f32, f32))>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
     pub(crate) insets: crate::style::Edges,
+    /// Integrated title-bar safe-area insets.
+    pub(crate) title_bar_insets: crate::window::TitleBarInsets,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
     /// Pass count. Also varies the hash of always-redrawn custom areas.
@@ -406,9 +496,15 @@ impl Context {
             clicks: 0,
             last_press: None,
             clipboard: None,
-            title: None,
+            title: Shown::default(),
             quit: false,
             fullscreen: None,
+            always_on_top: None,
+            focus_window: false,
+            attention: None,
+            badge: Shown::default(),
+            drag_window: false,
+            title_bar_double_click: false,
             file_dialog: None,
             window: Window::MAIN,
             windows: vec![Window::MAIN],
@@ -425,9 +521,15 @@ impl Context {
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
             scrollers: Vec::new(),
+            sticky: Vec::new(),
+            end_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
             lines: Vec::new(),
+            runs: Vec::new(),
+            links: Vec::new(),
+            pieces: Vec::new(),
+            line_order: Vec::new(),
             keys: IdSet::default(),
             warned: IdSet::default(),
             hits: Vec::new(),
@@ -448,13 +550,15 @@ impl Context {
             focus: None,
             focus_claimed: false,
             reveal_focus: false,
+            reveal: None,
+            row_requests: Vec::new(),
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
             modal: None,
             access: Vec::new(),
             scale: 1.0,
-            access_click: None,
+            access_requests: VecDeque::new(),
             access_value: None,
             ime: None,
             repaint: false,
@@ -470,6 +574,7 @@ impl Context {
             painted: Vec::new(),
             painted_with: None,
             insets: crate::style::Edges::default(),
+            title_bar_insets: crate::window::TitleBarInsets::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
             frames: 0,
@@ -535,18 +640,34 @@ impl Context {
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
         self.scale = renderer.scale();
+        // Input that has to follow a key's effect waits for a later pass, as do requests from
+        // assistive technology after the first.
+        let mut held = self.input.hold_later();
         self.begin();
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
-        while self.unsettled() && passes < MAX_PASSES {
+        while (held || self.unsettled() || !self.access_requests.is_empty()) && passes < MAX_PASSES
+        {
             self.input.end_frame();
             self.resume();
+            if self.input.release_held() {
+                held = self.input.hold_later();
+                self.settle = true;
+            }
+            self.settle |= self.apply_access_request();
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
-        // Not stable at the limit, or a theme still fading: continue next frame.
-        self.repaint |= self.unsettled() || self.theme_fade.is_some();
+        // A row or end request for an area that was not declared expires with the frame.
+        self.row_requests.clear();
+        self.end_requests.clear();
+        // Not stable at the limit, input or requests still waiting or a theme still fading:
+        // continue next frame.
+        self.repaint |= held
+            || self.unsettled()
+            || !self.access_requests.is_empty()
+            || self.theme_fade.is_some();
         if self.background != Some(self.theme.background) {
             renderer.set_background(self.theme.background);
             self.background = Some(self.theme.background);
@@ -568,14 +689,21 @@ impl Context {
             wake: self.wake,
             cursor: self.cursor,
             clipboard: self.clipboard.take(),
-            title: self.title.take(),
+            title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
+            always_on_top: self.always_on_top.take(),
+            focus_window: std::mem::take(&mut self.focus_window),
+            attention: self.attention.take(),
+            badge: self.badge.take_change(),
+            drag_window: std::mem::take(&mut self.drag_window),
+            title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),
             close_window: std::mem::take(&mut self.close_window),
         };
         self.input.end_frame();
+        self.input.release_held();
         output
     }
 
@@ -621,6 +749,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
+        self.access_value = None;
         self.secondary = None;
         self.focus_claimed = false;
         self.ime = None;
@@ -658,6 +787,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
+        self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.touch_begin();
         self.focus_claimed = false;
@@ -676,9 +806,7 @@ impl Context {
             || !input.text.is_empty()
             || !input.shortcuts.is_empty()
             || !input.dropped.is_empty()
-            || input.file_dialog.is_some()
-            || self.access_click.is_some()
-            || self.access_value.is_some();
+            || input.file_dialog.is_some();
         self.last_pointer = input.pointer;
         // Press and release in one frame: release first if still held, else it is a full click.
         let release_first = input.pressed && input.released && input.down;
@@ -697,9 +825,7 @@ impl Context {
         if self.input.released && !release_first {
             self.release();
         }
-        if let Some(id) = self.access_click.take() {
-            self.clicked = Some(id);
-        }
+        self.settle |= self.apply_access_request();
         self.route_scroll(top, now);
         if self.input.released {
             self.inertia.release(now);
@@ -728,8 +854,11 @@ impl Context {
         self.tree_lines.clear();
         self.grabbers.clear();
         self.scrollers.clear();
+        self.sticky.clear();
         self.opaque.clear();
         self.cmds.clear();
+        self.runs.clear();
+        self.links.clear();
         self.input_lines.clear();
         self.focusables.clear();
         self.modal_before = self.modal.is_some();
@@ -812,7 +941,14 @@ impl Context {
 
         self.hits.clear();
         self.rects.clear();
-        for &(id, node) in &self.widgets {
+        let mut next = 0;
+        while let Some(&(id, node)) = self.widgets.get(next) {
+            next += 1;
+            if let Some(count) = self.link_hits(next - 1, id, node) {
+                // The paragraph's other links follow its first, which placed them all.
+                next += count - 1;
+                continue;
+            }
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
             self.hits.push((id, visible, self.layers[node as usize]));
@@ -831,6 +967,8 @@ impl Context {
             let (from, to) = (visible.y - full.y, visible.bottom() - full.y);
             self.relayout |= visible.h > 0.0 && (from < top - 0.5 || to > bottom + 0.5);
         }
+        self.link_rects();
+        self.drop_focus_from_cut_links();
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
             .filter_map(|id| Some((layer_of(id)?, id)))
@@ -849,9 +987,16 @@ impl Context {
             };
             let viewport = viewport.max(0.0);
             let max = (n.extent - viewport).max(0.0);
-            let offset = n.scroll.clamp(0.0, max);
             let visible = self.clips[node as usize].intersect(n.rect);
             let state = self.scroll.entry(id).or_default();
+            // At the end before this layout: a sticky area stays there as its content grows.
+            let to_end =
+                self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
+            let offset = if to_end {
+                max
+            } else {
+                n.scroll.clamp(0.0, max)
+            };
             let resized =
                 (state.viewport, state.extent, state.frame) != (viewport, n.extent, n.rect);
             *state = ScrollState {
@@ -892,6 +1037,9 @@ impl Context {
         if std::mem::take(&mut self.reveal_focus) {
             self.reveal_focused();
         }
+        if let Some(id) = self.reveal.take() {
+            self.reveal_widget(id);
+        }
 
         let ImeTarget { node, caret, .. } = self.ime?;
         let node = &self.tree.nodes[node as usize];
@@ -910,14 +1058,25 @@ impl Context {
 
     /// Like [`Self::animate`], taking `factor` times the theme's motion.
     pub(crate) fn animate_slower(&mut self, id: Id, slot: u8, target: f32, factor: f32) -> f32 {
-        let (motion, frame) = (self.theme.motion * factor, self.frames);
+        let motion = Motion::new(self.theme.motion * factor);
+        self.animate_with(id, slot, target, motion)
+    }
+
+    /// Like [`Self::animate`], with its own duration and curve; off with the theme's motion.
+    pub(crate) fn animate_with(&mut self, id: Id, slot: u8, target: f32, motion: Motion) -> f32 {
+        let seconds = if self.theme.motion > 0.0 {
+            motion.seconds
+        } else {
+            0.0
+        };
+        let frame = self.frames;
         let entry = (self.anims.entry((id, slot))).or_insert((Transition::at(target), frame));
         entry.1 = frame;
         // A transition set off by this frame's input in a later pass starts as if in the first,
         // in step with those that started there: one section closing as another opens.
         let starts = entry.0.to != target;
         let dt = if starts { self.frame_dt } else { self.dt };
-        let shown = entry.0.step(target, dt, motion);
+        let shown = entry.0.step_with(target, dt, seconds, motion.easing);
         if shown != target {
             self.repaint = true;
         }
@@ -1012,6 +1171,11 @@ impl Transition {
     /// Moves `dt` seconds towards `target` and returns the value to show. A transition across
     /// the whole range, 0 to 1, takes `motion` seconds; a shorter one takes less.
     pub(crate) fn step(&mut self, target: f32, dt: f32, motion: f32) -> f32 {
+        self.step_with(target, dt, motion, Easing::EaseOut)
+    }
+
+    /// Like [`Self::step`], following `easing`.
+    pub(crate) fn step_with(&mut self, target: f32, dt: f32, motion: f32, easing: Easing) -> f32 {
         if target != self.to {
             (self.from, self.to, self.progress) = (self.shown, target, 0.0);
         }
@@ -1020,7 +1184,7 @@ impl Transition {
             true => (self.progress + dt / length).min(1.0),
             false => 1.0,
         };
-        let eased = 1.0 - (1.0 - self.progress) * (1.0 - self.progress);
+        let eased = easing.at(self.progress);
         self.shown = match self.progress >= 1.0 {
             true => self.to,
             false => self.from + (self.to - self.from) * eased,

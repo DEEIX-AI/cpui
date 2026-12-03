@@ -111,7 +111,7 @@ impl Frame<'_> {
             widen,
             dark: self.dark,
         };
-        let Some(measured) = self.glyphs.get(key, size_px, self.gamma) else {
+        let Some(measured) = self.glyphs.get(key, size_px, size, self.gamma) else {
             return;
         };
         let (mut left, mut width_px, mut draw_size) =
@@ -131,7 +131,7 @@ impl Frame<'_> {
                     draw_size = q as f32 / 4.0;
                     let (quarters, size_px) = crate::text::quantize(draw_size * s);
                     key.size = quarters;
-                    let Some(scaled) = self.glyphs.get(key, size_px, self.gamma) else {
+                    let Some(scaled) = self.glyphs.get(key, size_px, size, self.gamma) else {
                         return;
                     };
                     (left, width_px) = (i32::from(scaled.left), i32::from(scaled.width));
@@ -153,9 +153,9 @@ impl Frame<'_> {
             // measured cache entry.
             ((target - left) as f32 / s, draw_baseline)
         };
-        self.draw_glyph(
+        self.draw_glyph_at_size(
             (oblique, widen),
-            draw_size,
+            (draw_size, size),
             at,
             c,
             (slot, glyph),
@@ -269,12 +269,12 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) -> bool {
-        let Some(shaped) = self.glyphs.shaped(unit) else {
+        let Some(shaped) = self.glyphs.shaped(size, unit) else {
             return false;
         };
         let room = cell * cells.max(1) as f32;
         let advance = shaped.advance() * size;
-        let size = if advance > room {
+        let draw_size = if advance > room {
             size * room / advance
         } else {
             size
@@ -284,7 +284,7 @@ impl Frame<'_> {
         let used = (advance / cell).ceil().max(1.0) * cell;
         let at = (x + (used.min(room) - advance) / 2.0, baseline);
         let base = unit.chars().next().unwrap_or(' ');
-        self.draw_shaped(size, at, (&shaped, base), color, clip);
+        self.draw_shaped((draw_size, size), at, (&shaped, base), color, clip);
         true
     }
 
@@ -324,7 +324,7 @@ impl Frame<'_> {
         clip: Rect,
     ) -> bool {
         let (kind, style, size) = font.parts();
-        let Some(ligated) = self.glyphs.ligatures(kind, style.italic, run) else {
+        let Some(ligated) = self.glyphs.ligatures(kind, style.italic, size, run) else {
             return false;
         };
         let chars: Vec<char> = run.chars().collect();

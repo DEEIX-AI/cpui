@@ -11,8 +11,8 @@ use crate::cache::FastMap;
 /// The features programming fonts implement their ligatures with.
 const FEATURES: [(&str, u16); 2] = [("calt", 1), ("liga", 1)];
 
-/// One generation: (slot, run) to the shaped run; `None` if the font substitutes nothing.
-pub(super) type Cache = FastMap<(u8, Box<str>), Option<Rc<Ligated>>>;
+/// One generation of shaped runs, including those for which the font substitutes nothing.
+pub(super) type Cache = FastMap<(u8, i16, Box<str>), Option<Rc<Ligated>>>;
 
 /// A run shaped with ligatures, in units of the font size.
 #[derive(Debug)]
@@ -31,6 +31,7 @@ impl GlyphCache {
         &mut self,
         kind: FontKind,
         italic: bool,
+        size: f32,
         run: &str,
     ) -> Option<Rc<Ligated>> {
         let mut slot = None;
@@ -43,7 +44,10 @@ impl GlyphCache {
             slot = Some(found);
             plain.push(glyph);
         }
-        let key = (slot?, Box::<str>::from(run));
+        let slot = slot?;
+        self.fonts.face(slot)?;
+        let optical = self.optical(slot, size);
+        let key = (slot, optical, Box::<str>::from(run));
         if let Some(found) = self.ligated[0].get(&key) {
             return found.clone();
         }
@@ -53,14 +57,14 @@ impl GlyphCache {
         }
         let ligated = match self.ligated[1].remove(&key) {
             Some(kept) => kept,
-            None => self.ligate(key.0, run, &plain).map(Rc::new),
+            None => self.ligate(slot, optical, run, &plain).map(Rc::new),
         };
         self.ligated[0].insert(key, ligated.clone());
         ligated
     }
 
     /// Shapes `run` with the font of `slot`; `None` if it gives the per-character glyphs `plain`.
-    fn ligate(&mut self, slot: u8, run: &str, plain: &[u16]) -> Option<Ligated> {
+    fn ligate(&mut self, slot: u8, optical: i16, run: &str, plain: &[u16]) -> Option<Ligated> {
         let face = self.fonts.face(slot)?;
         // Clusters give byte offsets; glyphs keep character indices.
         let starts: Vec<usize> = run.char_indices().map(|(at, _)| at).collect();
@@ -68,7 +72,7 @@ impl GlyphCache {
             .shaper
             .builder(face.font())
             .size(1.0)
-            .normalized_coords(&face.coords)
+            .normalized_coords(face.coords_at(optical).iter())
             .features(FEATURES)
             .build();
         shaper.add_str(run);

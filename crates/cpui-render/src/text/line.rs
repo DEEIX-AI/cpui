@@ -348,6 +348,8 @@ struct WordStyle {
     script: Script,
     /// The value of both the `liga` and `calt` features.
     ligatures: u16,
+    /// The selected optical-size coordinate, independent of the shaping scale.
+    optical: i16,
 }
 
 /// A word in font units, with its original inputs to check hash collisions.
@@ -424,7 +426,7 @@ fn shape_clusters(
         .script(style.script)
         .direction(direction)
         .size(size)
-        .normalized_coords(&face.coords)
+        .normalized_coords(face.coords_at(style.optical).iter())
         .features([("liga", style.ligatures), ("calt", style.ligatures)])
         .build();
     shaper.add_str(text);
@@ -630,7 +632,7 @@ impl GlyphCache {
                 let (levels, runs) = info.visual_runs(para, para.range.clone());
                 for run in runs {
                     let rtl = levels[run.start].is_rtl();
-                    let segments = self.segments(text, run);
+                    let segments = self.segments(size, text, run);
                     for i in 0..segments.len() {
                         match &segments[if rtl { segments.len() - 1 - i } else { i }] {
                             Segment::Emoji(range) => {
@@ -704,13 +706,13 @@ impl GlyphCache {
 
     /// Splits `run` into text and composed emoji sequences, in logical order, as per-character
     /// layout does (see [`GlyphCache::shaped`]).
-    fn segments(&mut self, text: &str, run: Range<usize>) -> Vec<Segment> {
+    fn segments(&mut self, size: f32, text: &str, run: Range<usize>) -> Vec<Segment> {
         let mut segments: Vec<Segment> = Vec::new();
         let mut at = run.start;
         for unit in sequence::units(&text[run]) {
             let (len, emoji) = match unit {
                 sequence::Unit::Char(c) => (c.len_utf8(), false),
-                sequence::Unit::Sequence(unit) => (unit.len(), self.shaped(unit).is_some()),
+                sequence::Unit::Sequence(unit) => (unit.len(), self.shaped(size, unit).is_some()),
             };
             let range = at..at + len;
             at += len;
@@ -734,7 +736,7 @@ impl GlyphCache {
         line: &mut ShapedLine,
     ) -> f32 {
         let unit = &text[range.clone()];
-        let Some(shaped) = self.shaped(unit) else {
+        let Some(shaped) = self.shaped(size, unit) else {
             return pen;
         };
         let base = unit.chars().next().unwrap_or(' ');
@@ -894,6 +896,7 @@ impl GlyphCache {
                 None => (*slot, step.max(0) as u8),
             }
         };
+        let optical = self.optical(slot, placement.size);
         let Some(face) = self.fonts.face(slot) else {
             return;
         };
@@ -905,12 +908,13 @@ impl GlyphCache {
             Script::Latin | Script::Greek | Script::Cyrillic | Script::Common | Script::Inherited
         );
         let ligatures = u16::from(!(literal && self.fonts.monospaced(kind)));
+        let size = placement.size;
         let shape = WordStyle {
             slot,
             script: *script,
             ligatures,
+            optical,
         };
-        let size = placement.size;
         let wider = size * widening(widen);
         if rtl
             || script.is_complex()

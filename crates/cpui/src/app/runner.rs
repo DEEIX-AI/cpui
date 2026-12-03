@@ -47,6 +47,8 @@ pub(super) struct Runner<A: App> {
     style: Style,
     /// Synced like `style`.
     keymap: Arc<Keymap>,
+    /// The application badge, shown for all windows.
+    badge: Option<String>,
     /// Unread in a browser, where `run` returns before the loop starts.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) error: Option<Error>,
@@ -77,6 +79,7 @@ impl<A: App> Runner<A> {
             fonts,
             style,
             keymap,
+            badge: None,
             error: None,
         }
     }
@@ -121,6 +124,7 @@ impl<A: App> Runner<A> {
         if main {
             self.shared.mark("renderer created");
         }
+        platform::attach_badge(&window);
         let native = Native::attach(&window);
         // Must attach before the window is first shown.
         let access = accesskit_winit::Adapter::with_event_loop_proxy(
@@ -185,6 +189,15 @@ impl<A: App> Runner<A> {
                 }
             }
         }
+        if let Some(badge) = output.badge
+            && badge != self.badge
+        {
+            self.badge = badge;
+            let theme = self.views[index].ctx.theme();
+            let (fill, ink) = (theme.danger, theme.danger_foreground);
+            let windows = self.views.iter().filter_map(|v| v.window().map(|w| &**w));
+            platform::set_badge(windows, self.badge.as_deref(), fill, ink);
+        }
         if output.quit {
             event_loop.exit();
             return;
@@ -227,8 +240,8 @@ impl<A: App> Runner<A> {
         self.redraw_all();
     }
 
-    /// Asks each window in turn, as closing it would, and exits if all agree. One that refuses keeps
-    /// the application, and the windows asked before it, open.
+    /// Asks each window in turn, as closing it would, and exits if all agree. One that refuses
+    /// keeps the application, and the windows asked before it, open.
     fn quit_requested(&mut self, event_loop: &ActiveEventLoop) {
         for view in &self.views {
             if !self.app.close_requested(view.key) {

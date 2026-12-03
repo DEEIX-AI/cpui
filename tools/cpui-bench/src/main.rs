@@ -13,9 +13,7 @@
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
-use cpui::{
-    App, Color, Context, CustomOptions, Frame, Offscreen, Options, Rect, Sizing, Theme, Ui,
-};
+use cpui::{App, Color, Context, Frame, Offscreen, Options, Rect, Sizing, Theme, Ui};
 
 const FRAMES: usize = 240;
 /// Warm-up frames that fill the glyph cache and buffers.
@@ -119,8 +117,7 @@ impl App for List {
                 ui.text(i + 1).muted();
                 ui.text(format_args!("第 {} 行：CPU 合成，只画看得见的部分", i + 1));
                 ui.spacer();
-                let options = CustomOptions::new().revision(i as u64);
-                ui.custom(0, Sizing::Fixed(60.0), Sizing::Fixed(10.0), options);
+                ui.custom_area(0, Sizing::Fixed(60.0), Sizing::Fixed(10.0)).revision(i as u64);
             });
         });
     }

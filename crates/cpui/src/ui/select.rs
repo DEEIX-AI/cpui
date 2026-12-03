@@ -145,7 +145,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
         // Closed, the arrows step through the options.
         if button.focused && !button.open && !options.is_empty() {
             let changed;
-            (current, changed) = ui.arrow_choice((Key::Up, Key::Down), current, options.len());
+            (current, changed) =
+                ui.arrow_choice((Key::Up, Key::Down), None, current, options.len());
             button.response.changed |= changed;
             if let Some(i) = current
                 && changed

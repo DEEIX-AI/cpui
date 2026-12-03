@@ -23,6 +23,13 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use x11rb::{COPY_DEPTH_FROM_PARENT, COPY_FROM_PARENT, CURRENT_TIME, NONE};
 
+/// Whether `window` is a Wayland window rather than an X11 one.
+pub(crate) fn is_wayland(window: &winit::window::Window) -> bool {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = window.window_handle().map(|handle| handle.as_raw());
+    matches!(handle, Ok(RawWindowHandle::Wayland(_)))
+}
+
 /// Longest wait for another program's clipboard.
 const TIMEOUT: Duration = Duration::from_millis(500);
 

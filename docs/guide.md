@@ -13,7 +13,7 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.1.2"
+cpui = "0.1.3"
 ```
 
 Optional features add capabilities that not every application needs:
@@ -27,7 +27,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.2", features = ["png", "i18n"] }
+cpui = { version = "0.1.3", features = ["png", "i18n"] }
 ```
 
 ## 2. A first window
@@ -107,6 +107,7 @@ The following results are available on the widget and on its `Response`:
 |---|---|
 | `clicked()` | A click completed this frame, or Space or Enter activated the focused widget |
 | `double_clicked()` | The click that completed this frame is a double click |
+| `clicks()` | How many clicks in a row the click that completed this frame makes, such as 3 for a triple click; 0 without a click |
 | `secondary_clicked()` | The secondary (right) button was pressed this frame; on touch screens, a long press |
 | `hovered()`, `pressed()` | The pointer is over the widget; the primary button is held on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
@@ -122,6 +123,43 @@ This placement model has three consequences:
   declare widgets of different types.
 - `format_args!` is accepted wherever text is expected. The text is copied when the widget is
   created.
+
+### Text in several styles
+
+`ui.rich_text` lays out one paragraph made of runs, each with its own style: `text`, `bold`,
+`italic`, `code`, a `link` or a `tag`, whose settings combine, as in `t.bold("now").italic()`.
+The runs wrap together as plain text does, and `selectable()` selects and copies them as plain
+text. Your application turns its own markup, such as Markdown, into runs.
+
+Links and tags take a key of your choice. They are reached with Tab and activated with Enter or
+Space, and screen readers list them as links. `clicked_key()` returns the key of the one clicked:
+
+```rust
+use cpui::Ui;
+
+#[derive(Clone, Copy)]
+enum Target {
+    User(u32),
+    Plan,
+}
+
+fn message(ui: &mut Ui<'_>) -> Option<Target> {
+    ui.rich_text(|t| {
+        t.text("Assigned to ");
+        t.tag("@alice", Target::User(7));
+        t.text(". See ");
+        t.link("the plan", Target::Plan);
+        t.text(" and run ");
+        t.code("cargo test");
+        t.text(".");
+    })
+    .selectable()
+    .clicked_key()
+}
+```
+
+A paragraph without links or tags names any key type, such as `ui.rich_text::<()>(…)`. All runs
+of a paragraph share its size, set with `text_size` or `text_sm`.
 
 ## 5. Values and widgets
 
@@ -149,7 +187,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 
 | Widget | Method |
 |---|---|
-| Text | `text`, `heading`, `title` |
+| Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)` |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus` |
@@ -164,7 +202,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
-| Custom drawing | `canvas`, `custom` |
+| Custom drawing | `canvas`, `custom_area` |
 | Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |
 
 `disabled(true)` disables a widget. On a container, it disables all of its contents.
@@ -404,13 +442,37 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 }
 ```
 
-Use `ui.custom` for the full drawing API (bitmaps, polygons, clipping) or for large content. Its
-content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` for an example.
+Use `ui.custom_area` for the full drawing API (bitmaps, polygons, clipping) or for large content.
+Its content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom_area` for an
+example.
+
+Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
+Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
+`ui.scale_factor()` gives the physical pixels per logical pixel, to prepare images at the size they
+are drawn.
 
 ## 10. Windows
 
 - `ui.set_title(…)` sets the title, `ui.set_fullscreen(true)` enters full screen, and
   `ui.quit()` closes all windows and quits.
+- `Options::min_size` and `Options::max_size` limit how far the user can resize the window.
+  `Options::always_on_top(true)` keeps it above other windows, and `ui.set_always_on_top(…)`
+  changes that later, for example from a pin button. Wayland, the web and mobile ignore it.
+- `ui.focus_window()` brings the window to the front, for example when the user picks a
+  notification about it. `ui.request_attention(Attention::Critical)` asks for the user's
+  attention without taking focus: the Dock icon bounces on macOS and the taskbar button flashes
+  on Windows, until the window is focused or `ui.cancel_attention()`. `ui.set_badge(3)` shows a
+  count on the application's icon in the Dock (macOS) or on the taskbar button (Windows), and
+  `ui.clear_badge()` removes it. Both can be called every frame, as with `if waiting { … }`: an
+  unchanged badge or request costs nothing. The web and mobile ignore all three, and Linux the
+  badge.
+- System notifications come from the optional `cpui-notify` crate; see
+  [Notifications](notifications.md).
+- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
+  then shows only the window buttons. Keep a bar of your own clear of them with
+  `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
+  window, and a double click there does what it does on the title bar. Other platforms keep the
+  system title bar.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
@@ -441,7 +503,8 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   Backspace in a text input deletes a character and does not also trigger the app's own
   Backspace handling. For commands, prefer actions (below).
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
-  `ui.copy_text(text)` writes text to the system clipboard.
+  `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
+  Read it when the user asks, such as from a Paste button, not every frame.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only

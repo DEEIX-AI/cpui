@@ -37,8 +37,8 @@
 //! - Widgets return results in place: `if ui.button("OK").clicked() { … }`.
 //! - Styles chain short methods: `Style::row().p(16).gap(8).bg(color).rounded(6)`.
 //! - Widget builders take further settings: `ui.button("OK").w_fill()`.
-//! - [`Ui::canvas`] redraws only when its commands change. [`Ui::custom`] draws directly through
-//!   [`Frame`] in [`App::paint`].
+//! - [`Ui::canvas`] redraws only when its commands change. [`Ui::custom_area`] draws directly
+//!   through [`Frame`] in [`App::paint`].
 //! - Key the items of changing lists with [`Ui::key`].
 //! - [`Ui::flow`] wraps full rows; [`Ui::grid`] fits the number of columns to the width.
 //! - From a background thread, request a redraw with the [`Waker`] from [`Ui::waker`].
@@ -125,9 +125,11 @@ mod inertia;
 mod input;
 mod layout;
 mod locale;
+mod motion;
 mod offscreen;
 mod paint;
 mod platform;
+mod rich;
 mod style;
 mod theme;
 mod ui;
@@ -141,8 +143,9 @@ pub use app::AndroidApp;
 pub use app::{App, Appearance, Error, Options, Waker, run};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
-    Color, Covered, Font, FontError, FontKind, FontSet, FontSpec, FontStack, FontWeight,
-    FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot, Stroke,
+    Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,
+    FontStack, FontSystem, FontWeight, FontWeights, Frame, GenericFamily, Metrics, Rect, Snapshot,
+    Stroke, TextCluster,
 };
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};
@@ -150,6 +153,7 @@ pub use id::Id;
 pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Shortcut};
 pub use layout::{Place, Side};
 pub use locale::{Locale, preferred_languages};
+pub use motion::{Easing, Motion};
 
 /// Looks up a message of the installed [translations](i18n::Translations) in the current
 /// language, with arguments as `name = value`. The result displays as the translated text, so
@@ -183,17 +187,19 @@ macro_rules! t {
 pub use offscreen::Offscreen;
 pub use style::{Align, Direction, Edges, Length, Shadow, Sizing, Style};
 pub use theme::{BaseColor, Theme};
+#[allow(deprecated)]
+pub use ui::CustomOptions;
 #[cfg(any(feature = "png", feature = "jpeg"))]
 pub use ui::ImageError;
 pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,
     Button, ButtonVariant, Calendar, CalendarRange, Canvas, Checkbox, Collapsible, ColorPicker,
-    Combobox, Container, ContextMenu, CustomOptions, DatePicker, DateRangePicker, Dialog, Drawer,
+    Combobox, Container, ContextMenu, CustomArea, DatePicker, DateRangePicker, Dialog, Drawer,
     DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image, Ime, Kbd, List,
     Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio, RangeSlider,
-    Resizable, ResizableSecond, Response, Select, Sheet, SidebarItem, Slider, Sort, SortDirection,
-    Spinner, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text, TextInput, Toast,
-    ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi,
-    Ui, Widget,
+    Resizable, ResizableSecond, Response, RichText, RichTextUi, Select, Sheet, SidebarItem, Slider,
+    Sort, SortDirection, Spinner, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text,
+    TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone,
+    Tree, TreeItem, TreeUi, Ui, Widget,
 };
-pub use window::Window;
+pub use window::{Attention, TitleBarInsets, Window};

@@ -6,8 +6,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use cpui::{
-    App, Color, Context, CustomOptions, Frame, Keymap, Offscreen, Rect, Shortcut, Sizing, Style,
-    Theme, Ui,
+    App, Color, Context, Frame, Keymap, Offscreen, Rect, Shortcut, Sizing, Style, Theme, Ui,
 };
 
 cpui::actions! {
@@ -86,6 +85,9 @@ impl App for Everything {
             ui.toast("已保存").description("所有更改都已写入磁盘。").persistent();
         }
         ui.set_action_enabled(Command::Rescan, self.saved > 0);
+        // Set again each frame, unchanged.
+        ui.set_title(format_args!("点了 {} 次", self.count));
+        ui.set_badge(self.count);
         if ui.action(Command::Save) {
             self.saved += 1;
         }
@@ -144,6 +146,21 @@ impl App for Everything {
                 ui.text("悬停时变色");
             });
             ui.text("مرحبا بالعالم 2026، English").w_fill().selectable();
+            let opened = ui
+                .rich_text(|t| {
+                    t.text("指派给 ");
+                    t.tag("@alice", 1);
+                    t.text("，见");
+                    t.link("计划", 2);
+                    t.text("，运行 ");
+                    t.code("cargo test");
+                    t.bold(" now").italic();
+                    t.text(" مرحبا ");
+                    t.link("بالعالم", 3);
+                })
+                .selectable()
+                .clicked_key();
+            self.saved += u32::from(opened.is_some());
             self.input = ui.text_input(&mut self.name).placeholder("输入文字").response().rect();
             ui.combobox(&mut self.city, &CITIES).placeholder("城市");
         });
@@ -155,12 +172,7 @@ impl App for Everything {
         ui.list(1000).row_height(24.0).style(Style::column().fill()).show(|ui, i| {
             ui.button(format_args!("第 {i} 行"));
         });
-        ui.custom(
-            7,
-            Sizing::Fixed(200.0),
-            Sizing::Fixed(80.0),
-            CustomOptions::new().opaque(),
-        );
+        ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
     }
 
     fn paint(&mut self, _key: u32, frame: &mut Frame<'_>, rect: Rect) {

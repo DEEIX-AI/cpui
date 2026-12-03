@@ -124,6 +124,7 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 | 弹出面板、对话框 | `surface`、`border`、`radius_lg`、`shadow`；对话框另用 `scrim` |
 | 提示 | `tooltip`、`tooltip_foreground` |
 | 文字、图标 | 默认 `foreground`，或所在容器设定的颜色 |
+| 富文本 | 同文字；链接用 `accent` 和 `accent_hover`；行内代码用 `muted` 和 `radius_sm`；标签同中性徽章；`selection` |
 | 焦点环（所有组件） | `ring` |
 
 停用的组件整体变淡，没有单独的颜色。
@@ -312,6 +313,22 @@ use cpui::{Rect, Ui};
 fn reveal(ui: &mut Ui<'_>, open: &mut bool) {
     ui.checkbox(open, "显示进度");
     let t = ui.animate("reveal", if *open { 1.0 } else { 0.0 });
+    ui.canvas(200, 8).paint(|p| {
+        let accent = p.theme().accent;
+        p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);
+    });
+}
+```
+
+`ui.animate_with(键, 目标, 动效)` 为单个过渡指定自己的时长和曲线，例如按设计规范实现页面转场。`Motion::new(秒数)` 与内置过渡一样缓出；`.linear()`、`.ease_in()`、`.ease_in_out()` 和 `.cubic_bezier(x1, y1, x2, y2)` 选择其他曲线。从 0 到 1 的完整变化用时为指定的秒数。主题的 `motion` 为 0 时，这类过渡同样关闭。
+
+```rust
+use cpui::{Motion, Rect, Ui};
+
+fn slide(ui: &mut Ui<'_>, open: &mut bool) {
+    ui.checkbox(open, "显示面板");
+    let motion = Motion::new(0.18).cubic_bezier(0.2, 0.0, 0.0, 1.0);
+    let t = ui.animate_with("panel", if *open { 1.0 } else { 0.0 }, motion);
     ui.canvas(200, 8).paint(|p| {
         let accent = p.theme().accent;
         p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);

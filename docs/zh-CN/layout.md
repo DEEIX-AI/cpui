@@ -161,7 +161,7 @@ fn avatar(ui: &mut Ui<'_>, unread: u32) {
 泰文、老挝文、高棉文和缅甸文的词与词之间没有空格。`word-break` 功能使这些文字在词的边界处折行。该功能默认关闭，因为所需的词典会使程序增大约 1.1 MB。关闭时，这些文字在任意两个字符之间断开。
 
 ```toml
-cpui = { version = "0.1.2", features = ["word-break"] }
+cpui = { version = "0.1.3", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` 使文字保持单行，放不下时以“…”截短。`ui.list` 和表格行中的文字默认截短。
@@ -240,7 +240,7 @@ fn settings(ui: &mut Ui<'_>, name: &mut String, note: &mut String) {
 - `h(240)`：固定尺寸。
 - `max_h(240)`：上限。内容未达上限时与内容等高，超过上限时滚动。弹出层借此保持在窗口之内。
 
-三项都未设置时，它在滚动方向上不占空间。
+三项都未设置时，它在滚动方向上缩到只剩内边距。设置了 `.overflow_hidden()` 的容器沿排列方向也按同样的规则确定尺寸：纵向容器是高度，横向容器是宽度。
 
 ```rust
 use cpui::Ui;
@@ -268,6 +268,23 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 ```
 
 行数多且行高相同时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。
+
+需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。
+
+聊天记录或日志的最新内容在末尾。在滚动区或列表上加 `.stick_to_end()`，它在末尾时就保持在末尾：末尾新增的内容始终可见；用户往回翻阅时停止跟随，翻回末尾后继续跟随。`ui.is_scrolled_to_end(&area)` 返回末尾是否可见，`ui.scroll_to_end(&area)` 滚动到末尾，例如做一个跳到最新内容的按钮。
+
+```rust
+use cpui::Ui;
+
+fn messages(ui: &mut Ui<'_>, lines: &[String]) {
+    let log = ui.list(lines.len()).h(320).stick_to_end().show(|ui, row| {
+        ui.text(&lines[row]);
+    });
+    if !ui.is_scrolled_to_end(&log) && ui.button("最新").clicked() {
+        ui.scroll_to_end(&log);
+    }
+}
+```
 
 ## 7. 浮层
 
@@ -308,7 +325,7 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | `.shadow(模糊, 偏移, 颜色)`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 阴影；具名方法使用主题的阴影色 |
 | `.ring(宽度, 颜色)` | 边框外的一圈，用作焦点环 |
 | `.opacity(0–1)` | 容器及其全部内容的不透明度 |
-| `.overflow_hidden()` | 裁剪子组件超出容器范围的部分 |
+| `.overflow_hidden()` | 裁剪子组件超出容器范围的部分。设置后，容器沿排列方向的尺寸与[滚动容器](#6-滚动)的规则相同 |
 | `.disabled(true)` | 停用其中的全部组件 |
 | `.when(条件, \|c\| …)`、`.when_some(可选值, \|c, v\| …)` | 满足条件时才应用设置 |
 | `.hover(\|s\| …)`、`.active(\|s\| …)`、`.focus_within(\|s\| …)` | 悬停、按下或其中的控件持有焦点时的外观；见下文 |
@@ -412,7 +429,7 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 | 现象 | 原因和解决办法 |
 |---|---|
 | `w_fill()` 没有变宽 | 父容器适应内容，没有剩余空间。为父容器也设置 `w_fill()` 或固定宽度 |
-| 滚动容器不占空间 | 它在滚动方向上的尺寸不由内容决定。使用 `h_fill()`、固定高度或 `max_h()` |
+| 滚动容器或设置了 `.overflow_hidden()` 的容器不占空间 | 它沿排列方向的尺寸不由内容决定。纵向容器使用 `h_fill()`、固定高度或 `max_h()`，横向容器使用 `w_fill()`、固定宽度或 `max_w()` |
 | 焦点跳到相邻的列表项 | 列表会增删或重新排序，但列表项没有键。用 `ui.key` 包住每一项 |
 | 文字不折行 | 所在容器没有宽度限制，或文字位于 `ui.list`、表格行中。为容器设置宽度 |
 | 行中的子组件未撑满行高 | 行默认使子组件居中。在行上设置 `.items_stretch()` |

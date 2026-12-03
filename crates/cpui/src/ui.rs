@@ -27,6 +27,7 @@ mod popup;
 mod popup_button;
 mod radio;
 mod resizable;
+mod rich_text;
 mod scroll;
 mod select;
 mod sidebar;
@@ -47,7 +48,7 @@ pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
 pub use button::{Button, ButtonVariant};
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
-pub use canvas::{Canvas, Ime};
+pub use canvas::{Canvas, CustomArea, Ime};
 pub use checkbox::Checkbox;
 pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
@@ -64,10 +65,13 @@ pub use list::List;
 pub use menu::MenuItem;
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
-pub use painter::{CustomOptions, Painter};
+#[allow(deprecated)]
+pub use painter::CustomOptions;
+pub use painter::Painter;
 pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover, Sheet};
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
+pub use rich_text::{RichText, RichTextUi, TextRun};
 pub use select::Select;
 pub use sidebar::SidebarItem;
 pub use slider::{Progress, RangeSlider, Slider};
@@ -86,7 +90,7 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Renderer};
+use cpui_render::{Color, Font, FontSystem, Rect, Renderer};
 
 use accesskit::Role;
 
@@ -97,6 +101,7 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
+use crate::motion::Motion;
 use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
 
@@ -446,6 +451,31 @@ impl<'a> Ui<'a> {
         self.ctx.request_widget_focus(response.id);
     }
 
+    /// Scrolls the enclosing scroll areas just enough to show the widget of `response`, this or
+    /// the previous frame's, without focusing it.
+    ///
+    /// Takes effect this frame. A row of a [list](Ui::list) far from the view is not declared;
+    /// scroll to it with [`Ui::scroll_to_row`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut show_last = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().w_fill().h(120).children(|ui| {
+    ///     for n in 1..=20 {
+    ///         let item = ui.button(format_args!("Item {n}")).response();
+    ///         if n == 20 && std::mem::take(&mut show_last) {
+    ///             ui.scroll_into_view(&item);
+    ///         }
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn scroll_into_view(&mut self, response: &Response) {
+        self.ctx.reveal = Some(response.id);
+    }
+
     /// A modal's scrim keeps the keyboard in the dialog as well as the pointer.
     pub(crate) fn keyboard_in_scope(&self) -> bool {
         self.in_modal || !(self.ctx.modal.is_some() || self.ctx.modal_before)
@@ -465,6 +495,30 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn copy_text(&mut self, text: impl Display) {
         self.ctx.clipboard = Some(text.to_string());
+    }
+
+    /// Reads the clipboard's text (the X11 clipboard on Linux), `None` if it holds none. Text
+    /// copied earlier in this frame is returned, though it is written only after the frame.
+    ///
+    /// Read it when the user asks, such as from a Paste button, not every frame: the system can
+    /// take a moment to answer, up to half a second on Linux, and iOS asks the user for permission
+    /// when the text comes from another app. On the web, only text the application copied is
+    /// returned. Newlines are `\n`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut link = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Paste link").clicked()
+    ///     && let Some(text) = ui.clipboard_text()
+    /// {
+    ///     link = text.trim().to_owned();
+    /// }
+    /// # });
+    /// ```
+    pub fn clipboard_text(&self) -> Option<String> {
+        (self.ctx.clipboard.clone()).or_else(crate::platform::clipboard_text)
     }
 
     /// Sets the pointer shape. Call it every frame that needs it.
@@ -533,6 +587,23 @@ impl<'a> Ui<'a> {
         self.ctx.fullscreen = Some(fullscreen);
     }
 
+    /// Keeps the window above other windows, or stops doing so. Ignored on Wayland, the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut pinned = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.checkbox(&mut pinned, "Keep on top").changed() {
+    ///     ui.set_always_on_top(pinned);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_always_on_top(&mut self, always_on_top: bool) {
+        self.ctx.always_on_top = Some(always_on_top);
+    }
+
     /// Returns the files dropped onto the window this frame.
     ///
     /// # Examples
@@ -565,7 +636,7 @@ impl<'a> Ui<'a> {
         self.ctx.input.file_hover
     }
 
-    /// Sets the window title.
+    /// Sets the window title. Setting the same title again, as every frame may, costs nothing.
     ///
     /// # Examples
     ///
@@ -576,7 +647,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn set_title(&mut self, title: impl Display) {
-        self.ctx.title = Some(title.to_string());
+        self.ctx.title.set(title);
     }
 
     /// Returns the window content size in logical pixels.
@@ -591,6 +662,49 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn window_size(&self) -> (f32, f32) {
         self.renderer.logical_size()
+    }
+
+    /// Returns the display's scale: physical pixels per logical pixel, as [`Frame::scale`] gives
+    /// while drawing. During layout it tells the size in pixels to prepare an image at, such as
+    /// a diagram rendered in the background. It changes when the window moves to another
+    /// display, which brings a new frame.
+    ///
+    /// [`Frame::scale`]: crate::Frame::scale
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let (w, h) = (240.0, 160.0);
+    /// let scale = ui.scale_factor();
+    /// let pixels = ((w * scale).round() as u32, (h * scale).round() as u32);
+    /// # let _ = pixels;
+    /// # });
+    /// ```
+    pub fn scale_factor(&self) -> f32 {
+        self.renderer.scale()
+    }
+
+    /// Returns the fonts the window draws with, to measure text, place carets and read font
+    /// metrics during layout: the results equal those of the [`Frame`](crate::Frame) that draws,
+    /// so text laid out here can be drawn by [`Ui::custom_area`] or a canvas. The fonts are shared
+    /// with CPUI, and [`FontSystem::revision`] changes when they do, so measurements can be kept
+    /// until then.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Font, TextDirection};
+    /// # cpui::doctest::show(move |ui| {
+    /// let font = Font::ui(14.0);
+    /// let fonts = ui.font_system();
+    /// let width = fonts.measure(font, "Hello");
+    /// let index = fonts.index_at(font, "Hello", TextDirection::Ltr, width / 2.0);
+    /// assert!(width > 0.0 && index <= "Hello".len());
+    /// # });
+    /// ```
+    pub fn font_system(&self) -> &FontSystem {
+        self.renderer.font_system()
     }
 
     /// Returns the time since the interface started, as of this frame. A clock for animations
@@ -812,6 +926,31 @@ impl<'a> Ui<'a> {
         self.ctx.animate(id, 0, target)
     }
 
+    /// Like [`Ui::animate`], with its own duration and curve.
+    ///
+    /// A change across the whole range, 0 to 1, takes `motion.seconds`; a shorter one takes
+    /// less. A theme with `motion` 0 turns it off too.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Motion, Rect};
+    /// # let mut open = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.checkbox(&mut open, "Show panel");
+    /// let slide = Motion::new(0.18).cubic_bezier(0.2, 0.0, 0.0, 1.0);
+    /// let t = ui.animate_with("panel", if open { 1.0 } else { 0.0 }, slide);
+    /// ui.canvas(200, 8).paint(|p| {
+    ///     let accent = p.theme().accent;
+    ///     p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);
+    /// });
+    /// # });
+    /// ```
+    pub fn animate_with(&mut self, key: impl Hash, target: f32, motion: Motion) -> f32 {
+        let id = self.parent.with(("animate", key));
+        self.ctx.animate_with(id, 0, target, motion)
+    }
+
     /// Returns a copy of the state under `key`, created with `init` the first time.
     ///
     /// Kept while declared each frame. Keys are scoped to the container. See [`Ui::local_mut`].
@@ -962,21 +1101,24 @@ impl<'a> Ui<'a> {
         focused && (self.ctx.input.keys.iter()).any(|k| matches!(k, Key::Space | Key::Enter))
     }
 
-    /// Moves among `len` (> 0) choices with arrow keys, stopping at the ends; no selection goes
-    /// to the first. Returns the choice and whether it changed.
+    /// Moves among `len` (> 0) choices, applying keys in the order they arrived. The arrows stop
+    /// at the ends and choose the first item from no selection; `ends`, if given, go straight to
+    /// the first and last items. Returns the choice and whether it changed.
     fn arrow_choice(
         &self,
         (back, forward): (Key, Key),
+        ends: Option<(Key, Key)>,
         mut current: Option<usize>,
         len: usize,
     ) -> (Option<usize>, bool) {
         let mut changed = false;
         for &key in &self.ctx.input.keys {
-            let next = match current {
-                _ if key != back && key != forward => continue,
-                None => 0,
-                Some(i) if key == back => i.saturating_sub(1),
-                Some(i) => (i + 1).min(len - 1),
+            let next = match key {
+                _ if ends.is_some_and(|(first, _)| key == first) => 0,
+                _ if ends.is_some_and(|(_, last)| key == last) => len - 1,
+                _ if key == back => current.unwrap_or(0).saturating_sub(1),
+                _ if key == forward => current.map_or(0, |i| (i + 1).min(len - 1)),
+                _ => continue,
             };
             changed |= Some(next) != current;
             current = Some(next);
@@ -1009,8 +1151,9 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
-    /// The text the canvas of `response` receives: typed, pasted and composed with an input
-    /// method. `None` unless it [takes text](Canvas::ime) and has focus.
+    /// The text the canvas or custom area of `response` receives: typed, pasted and composed
+    /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
+    /// [`custom_area`](Self::custom_area), and has focus.
     ///
     /// # Examples
     ///
@@ -1029,6 +1172,31 @@ impl<'a> Ui<'a> {
         (response.focused && target.id == response.id).then_some(Ime {
             input: &self.ctx.input,
         })
+    }
+
+    /// Tells the input method where the caret of the canvas or custom area of `response` is, in
+    /// its own coordinates: the candidate window opens next to `rect` without covering it.
+    /// Without it, candidates open at the whole widget. Does nothing unless the widget
+    /// [takes text](Self::ime_on) this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Rect, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.custom_area(0, Sizing::FILL, 24).ime().response();
+    /// if ui.ime_on(&editor).is_some() {
+    ///     ui.set_ime_caret(&editor, Rect::new(40.0, 2.0, 1.0, 20.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn set_ime_caret(&mut self, response: &Response, rect: Rect) {
+        if let Some(target) = &mut self.ctx.ime
+            && response.focused
+            && target.id == response.id
+        {
+            target.caret = rect;
+        }
     }
 
     /// This frame's input: the pointer, the keys pressed, whether Shift is held.
@@ -1110,13 +1278,14 @@ impl<'a> Ui<'a> {
     fn respond(&self, id: Id) -> Response {
         let ctx = &*self.ctx;
         let live = !self.disabled;
+        let clicked = live && ctx.clicked == Some(id);
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
             hovered: live && ctx.hot == Some(id),
             pressed: live && ctx.active == Some(id),
-            clicked: live && ctx.clicked == Some(id),
-            double_clicked: live && ctx.clicked == Some(id) && ctx.clicks == 2,
+            clicked,
+            clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
             focused: live && ctx.focus == Some(id),
             ring: 0.0,

@@ -1,11 +1,12 @@
 # Publishing a release uploads its crates to crates.io, in dependency order: cpui-icons,
-# cpui-render, then cpui. Crates whose version is on crates.io already are skipped, so a failed run
-# can be repeated.
+# cpui-render, cpui, then cpui-notify. Crates whose version is on crates.io already are skipped,
+# so a failed run can be repeated.
 #
 # Authentication uses crates.io trusted publishing: the job exchanges its GitHub OIDC token for a
 # short-lived crates.io token, and the repository stores no secret. Each crate must list this
 # repository and this workflow as a trusted publisher in its crates.io settings, which requires the
-# crate to exist, so the first version of a crate is published by hand.
+# crate to exist, so the first version of a crate is published by hand: the job skips a crate that
+# is not on crates.io yet and says so.
 
 name: Publish
 
@@ -58,13 +59,17 @@ jobs:
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
-          pending=""
-          for crate in cpui-icons cpui-render cpui; do
-            status="$(curl -s -o /dev/null -w '%{http_code}' \
+          status() {
+            curl -s -o /dev/null -w '%{http_code}' \
               -A "cpui-release (https://github.com/$GITHUB_REPOSITORY)" \
-              "https://crates.io/api/v1/crates/$crate/$VERSION")"
-            if [ "$status" = 200 ]; then
+              "https://crates.io/api/v1/crates/$1"
+          }
+          pending=""
+          for crate in cpui-icons cpui-render cpui cpui-notify; do
+            if [ "$(status "$crate/$VERSION")" = 200 ]; then
               echo "$crate $VERSION is published already"
+            elif [ "$(status "$crate")" = 404 ]; then
+              echo "::warning::$crate is not on crates.io yet. Publish $VERSION by hand with \`cargo publish -p $crate\`, then add this repository and publish.yml as its trusted publisher."
             else
               pending="$pending -p $crate"
             fi

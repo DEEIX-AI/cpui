@@ -225,6 +225,22 @@ impl Context {
         self.insets = insets;
     }
 
+    /// Sets where the window buttons of an integrated title bar are, in logical pixels, for
+    /// [`Ui::title_bar_insets`](crate::Ui::title_bar_insets). Update it when the window resizes
+    /// or enters full screen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme, TitleBarInsets};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_title_bar_insets(TitleBarInsets::new(78.0, 0.0, 28.0));
+    /// ```
+    pub fn set_title_bar_insets(&mut self, insets: crate::window::TitleBarInsets) {
+        self.title_bar_insets = insets;
+    }
+
     /// Returns the application's keymap. See [`Keymap`].
     ///
     /// # Examples
