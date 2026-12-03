@@ -109,7 +109,8 @@ impl Response {
         self.ring
     }
 
-    /// The pointer is over the widget.
+    /// The mouse pointer is over the widget. A touch does not hover; see
+    /// [`pressed`](Response::pressed).
     ///
     /// # Examples
     ///
@@ -812,7 +813,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self.response().secondary_clicked
     }
 
-    /// Places the widget and returns whether the pointer is over it.
+    /// Places the widget and returns whether the mouse pointer is over it. A touch does not hover.
     ///
     /// # Examples
     ///

@@ -109,7 +109,7 @@ The following results are available on the widget and on its `Response`:
 | `double_clicked()` | The click that completed this frame is a double click |
 | `clicks()` | How many clicks in a row the click that completed this frame makes, such as 3 for a triple click; 0 without a click |
 | `secondary_clicked()` | The secondary (right) button was pressed this frame; on touch screens, a long press |
-| `hovered()`, `pressed()` | The pointer is over the widget; the primary button is held on it (`pressed` only on `Response`) |
+| `hovered()`, `pressed()` | The mouse pointer is over the widget, which a touch never makes true; the primary button is held on it, or a finger rests on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
 | `submitted()` | Enter was pressed in a single-line text input |
 | `response()` | Places the widget and returns its `Response`, for reading several results or `rect()`, the widget's position after the previous frame's layout |

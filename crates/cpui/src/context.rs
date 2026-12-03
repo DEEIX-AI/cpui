@@ -359,7 +359,7 @@ pub struct Context {
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
     pub(crate) hot: Option<Id>,
-    /// Topmost vertical and horizontal scroll areas under the pointer.
+    /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.

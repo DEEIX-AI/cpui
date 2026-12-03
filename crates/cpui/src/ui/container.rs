@@ -484,9 +484,10 @@ impl<'u, 'a> Container<'u, 'a> {
         }
     }
 
-    /// The look while the pointer is over the container or a widget inside. `f` may change the
-    /// background, border, radius, shadow, ring or opacity, eased over the theme's motion duration.
-    /// Call it after the other style methods. Scroll areas and overlays ignore it.
+    /// The look while the mouse pointer is over the container or a widget inside; a touch does
+    /// not hover. `f` may change the background, border, radius, shadow, ring or opacity, eased
+    /// over the theme's motion duration. Call it after the other style methods. Scroll areas and
+    /// overlays ignore it.
     ///
     /// # Examples
     ///
@@ -623,7 +624,7 @@ impl<'u, 'a> Container<'u, 'a> {
                 }
                 if respond || states {
                     let live = !disabled;
-                    response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
+                    response.hovered = live && ui.within(id, widgets, ui.ctx.hovered());
                     let pressed = ui.ctx.active.or(ui.ctx.touched);
                     response.pressed = live && ui.within(id, widgets, pressed);
                 }

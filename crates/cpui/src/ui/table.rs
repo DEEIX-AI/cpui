@@ -370,7 +370,7 @@ impl TableResponse {
         self.response.changed
     }
 
-    /// Returns the row under the pointer.
+    /// Returns the row under the mouse pointer. A touch does not hover.
     ///
     /// # Examples
     ///
@@ -1061,7 +1061,7 @@ impl Ui<'_> {
         }
         let (x, _) = self.ctx.input.pointer?;
         // How far past the pointer the column ended when grabbed, so that its edge does not jump.
-        if self.ctx.input.pressed && response.hovered {
+        if self.ctx.input.pressed && self.ctx.hot == Some(id) {
             let at = response.last_rect;
             let grab = at.x + at.w - x;
             self.local_mut((id, "grab"), || grab, |kept| *kept = grab);

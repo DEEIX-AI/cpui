@@ -1285,7 +1285,7 @@ impl<'a> Ui<'a> {
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
-            hovered: live && ctx.hot == Some(id),
+            hovered: live && ctx.hovered() == Some(id),
             pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
