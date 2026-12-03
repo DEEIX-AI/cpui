@@ -19,6 +19,9 @@ use crate::wrap::Wrapped;
 
 pub(super) const DOT: &str = "•";
 
+/// The room the caret takes after its position.
+const CARET: f32 = 2.0;
+
 /// One dot per character. Does not allocate up to the length of the built-in dot string.
 pub(super) fn masked(value: &str) -> Cow<'static, str> {
     const DOTS: &str = "••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••••";
@@ -387,7 +390,7 @@ impl Editor<'_, '_> {
 
     /// The position of `pos` from the text area's top left, before scrolling.
     pub(super) fn point(&self, pos: usize) -> (f32, f32) {
-        self.layout.point(self.value, &self.lines, (pos, Affinity::Before))
+        self.inside(self.layout.point(self.value, &self.lines, (pos, Affinity::Before)))
     }
 
     /// The position of the caret, drawn against its side, from the text area's top left.
@@ -395,7 +398,14 @@ impl Editor<'_, '_> {
         let Cursor {
             caret, affinity, ..
         } = self.cursor;
-        self.layout.point(self.value, &self.lines, (caret, affinity))
+        self.inside(self.layout.point(self.value, &self.lines, (caret, affinity)))
+    }
+
+    /// Keeps a position of a wrapped input at its right edge, which spaces at the end of a line
+    /// hang past.
+    fn inside(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        let edge = self.wrap.map_or(f32::INFINITY, |width| (width - CARET).max(0.0));
+        (x.min(edge), y)
     }
 
     /// The byte position nearest `at`, from the text area's top left, before scrolling, and the
@@ -634,8 +644,8 @@ impl Editor<'_, '_> {
             let extent = self.lines.len() as f32 * self.layout.advance;
             (0.0, fit(caret.1, line, scroll.1, extent, view.1))
         } else {
-            let extent = self.layout.shown_width(self.value) + 2.0;
-            (fit(caret.0, 2.0, scroll.0, extent, view.0), 0.0)
+            let extent = self.layout.shown_width(self.value) + CARET;
+            (fit(caret.0, CARET, scroll.0, extent, view.0), 0.0)
         }
     }
 

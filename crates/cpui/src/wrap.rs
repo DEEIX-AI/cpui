@@ -189,8 +189,8 @@ pub(crate) fn break_lines(
     wrap_lines(text, width, width_of, true, line)
 }
 
-/// Same as [`break_lines`], keeping trailing spaces on each line so editable inputs can place the
-/// caret, selection and IME composition inside or after them.
+/// As [`break_lines`], but keeping each line's trailing spaces, which still do not count toward its
+/// width, so that the caret, a selection and input method text can sit among or after them.
 fn break_editable_lines(
     text: &str,
     width: f32,
