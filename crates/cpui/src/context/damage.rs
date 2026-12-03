@@ -373,6 +373,7 @@ impl Context {
         if let Content::Text { .. } | Content::Rich { .. } = self.elements[i] {
             (r.w, r.h) = (r.w.max(node.content.0), r.h.max(node.content.1));
         }
+        out += self.elements[i].overflow();
         // The focus ring of a link inside text reaches past it.
         if let Content::Rich { .. } = self.elements[i] {
             out += crate::style::FOCUS_RING + crate::rich::RING_GAP;
@@ -426,6 +427,7 @@ impl Context {
                 color,
                 lines,
                 ellipsis,
+                metrics,
                 align,
                 selection,
                 ..
@@ -434,6 +436,7 @@ impl Context {
                 selection.hash(&mut h);
                 text(t).hash(&mut h);
                 hash_font(*font, &mut h);
+                metrics.hash(&mut h);
                 (ellipsis, *align as u8).hash(&mut h);
                 for &(a, b) in &self.lines[lines.start as usize..lines.end as usize] {
                     (a - t.start, b - t.start).hash(&mut h);
@@ -494,6 +497,7 @@ impl Context {
                 runs,
                 pieces,
                 ellipsis,
+                metrics,
                 align,
                 selection,
                 ..
@@ -501,6 +505,7 @@ impl Context {
                 9u8.hash(&mut h);
                 (text(t), selection, *align as u8).hash(&mut h);
                 hash_font(*font, &mut h);
+                metrics.hash(&mut h);
                 hash_color(Some(*color), &mut h);
                 ellipsis.map(f32::to_bits).hash(&mut h);
                 for run in &self.runs[runs.start as usize..runs.end as usize] {

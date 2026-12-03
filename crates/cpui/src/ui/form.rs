@@ -246,7 +246,7 @@ impl<'a> Field<'_, 'a> {
                         form.1 = form.1.max(measured);
                     }
                     // Align the label with the control's first line of text.
-                    let top = ((t.control_height - ui.line_height(size)) / 2.0).max(0.0);
+                    let top = ((t.control_height - ui.glyph_height(size)) / 2.0).max(0.0);
                     let column = Style::row().w(width.max(measured)).justify_end().pt(top);
                     ui.open(column, Content::Box);
                     let node = ui.field_label(label.clone(), size, required);
@@ -326,6 +326,7 @@ impl Ui<'_> {
             color,
             wrap: false,
             shrink: false,
+            line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
         })

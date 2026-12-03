@@ -924,8 +924,8 @@ fn picker(
     let (node, shown) = ui.popup_button_box(&button, (width, t.control_height, px, gap), |ui| {
         ui.icon_leaf(IconName::Calendar, icon, t.muted_foreground);
         let text = match value {
-            Some((first, last)) if ranged => ui.text(Span(first, last)),
-            Some((day, _)) => ui.text(day),
+            Some((first, last)) if ranged => ui.widget_text(Span(first, last)),
+            Some((day, _)) => ui.widget_text(day),
             None => {
                 let text = ui.text_from(placeholder.clone()).text_size(font);
                 text.text_color(t.muted_foreground).truncate();

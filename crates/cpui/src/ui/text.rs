@@ -41,6 +41,12 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn text(&mut self, text: impl Display) -> Element<'_, 'a, Text> {
+        let line_height = self.line_height;
+        self.widget_text(text).with(|t| t.spec.line_height = line_height)
+    }
+
+    /// Text in a widget's own style: without the line height of the containers around it.
+    pub(crate) fn widget_text(&mut self, text: impl Display) -> Element<'_, 'a, Text> {
         let text = self.push_text(text);
         self.text_from(text)
     }
@@ -54,6 +60,7 @@ impl<'a> Ui<'a> {
             color: self.text_color.unwrap_or(theme.foreground),
             wrap: !self.single_line,
             shrink: true,
+            line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
         };
@@ -137,6 +144,22 @@ impl Element<'_, '_, Text> {
     pub fn text_sm(self) -> Self {
         let small = self.ui.ctx.theme.font_size_sm;
         self.text_size(small)
+    }
+
+    /// The height of each line in logical pixels, with the glyphs centered in it. One line is
+    /// this tall, and wrapped text this many times its number of lines.
+    ///
+    /// Without it, a line is as tall as the font and wrapped lines leave room between them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text("A paragraph whose lines are 20 pixels apart.").line_height(20);
+    /// # });
+    /// ```
+    pub fn line_height(self, height: impl Length) -> Self {
+        self.with(|t| t.spec.line_height = Some(height.px()))
     }
 
     /// The text color.

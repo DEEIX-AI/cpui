@@ -36,6 +36,7 @@ pub struct Container<'u, 'a> {
     disabled: bool,
     text_color: Option<Color>,
     text_size: Option<f32>,
+    line_height: Option<f32>,
     /// Looks for hover, press and focus within.
     hover: Look,
     active: Look,
@@ -74,6 +75,7 @@ impl<'u, 'a> Container<'u, 'a> {
             disabled: false,
             text_color: None,
             text_size: None,
+            line_height: None,
             hover: Look::default(),
             active: Look::default(),
             focus: Look::default(),
@@ -387,6 +389,25 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// The height of each line of the text and rich text inside, in logical pixels. Headings,
+    /// titles and the text of built-in widgets keep their own.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().line_height(22).children(|ui| {
+    ///     ui.heading("Release notes");
+    ///     ui.text("Each line of this paragraph and the next is 22 pixels tall.");
+    ///     ui.text("The heading keeps its own.");
+    /// });
+    /// # });
+    /// ```
+    pub fn line_height(mut self, height: impl Length) -> Self {
+        self.line_height = Some(height.px());
+        self
+    }
+
     /// Disables every widget inside when true: dimmed, no pointer or keyboard, skipped by Tab.
     ///
     /// # Examples
@@ -596,10 +617,11 @@ impl<'u, 'a> Container<'u, 'a> {
     fn place<R>(&mut self, f: impl FnOnce(&mut Ui<'a>) -> R, respond: bool) -> (R, Response) {
         self.placed = true;
         let ui = &mut *self.ui;
-        let outer = (ui.disabled, ui.text_color, ui.text_size);
+        let outer = (ui.disabled, ui.text_color, ui.text_size, ui.line_height);
         ui.disabled |= self.disabled;
         ui.text_color = self.text_color.or(ui.text_color);
         ui.text_size = self.text_size.or(ui.text_size);
+        ui.line_height = self.line_height.or(ui.line_height);
         let states = !(self.hover.is_empty() && self.active.is_empty() && self.focus.is_empty());
         let (result, response) = match self.mode {
             Mode::Plain => {
@@ -657,7 +679,7 @@ impl<'u, 'a> Container<'u, 'a> {
                 (result, ui.respond(id))
             }
         };
-        (ui.disabled, ui.text_color, ui.text_size) = outer;
+        (ui.disabled, ui.text_color, ui.text_size, ui.line_height) = outer;
         (result, response)
     }
 }
@@ -875,7 +897,7 @@ impl<'a> Ui<'a> {
             1.0
         };
         let color = t.secondary.alpha(t.secondary.a * strength);
-        let line = self.line_height(t.font_size);
+        let line = self.glyph_height(t.font_size);
         let style = Style::default().w_fill().h(line).rounded(t.radius).bg(color);
         Container::new(self, style, Mode::Plain)
     }

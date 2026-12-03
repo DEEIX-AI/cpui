@@ -202,8 +202,12 @@ cpui = { version = "0.1.3", features = ["word-break"] }
   fit. Text in `ui.list` and table rows truncates by default.
 - `ui.text(…).text_align(Align::Center)` centers or right-aligns each line within the text
   widget. This is visible only when the widget is wider than its text.
+- `ui.text(…).line_height(24)` makes each line 24 logical pixels tall, with the glyphs centered
+  in it: one line is 24 tall, and three wrapped lines 72. Without it, a line is as tall as the
+  font, and wrapped lines leave room between them. `rich_text` takes it too.
 - `.text_sm()`, `.muted()`, `.text_color(…)` and `.text_size(…)` on a container apply to the
-  text and icons declared inside it, unless they set their own:
+  text and icons declared inside it, unless they set their own. `.line_height(…)` applies to the
+  text and rich text; headings, titles and the text of built-in widgets keep their own:
 
 ```rust
 use cpui::Ui;

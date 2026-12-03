@@ -93,7 +93,7 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn sidebar_label(&mut self, text: impl Display) {
         self.open(Style::row().w_fill().px(8).pt(8).pb(4), Content::Box);
-        self.text(text).text_sm().muted().font_bold().truncate();
+        self.widget_text(text).text_sm().muted().font_bold().truncate();
         self.ctx.tree.close();
     }
 }

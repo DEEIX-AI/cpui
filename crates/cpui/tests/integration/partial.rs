@@ -249,6 +249,23 @@ fn text_overflowing_its_squeezed_box_is_fully_redrawn() {
     assert_eq!(differ, 0, "partial repaint left {differ} stale pixels");
 }
 
+/// Glyphs taller than their lines leave nothing behind when the text changes.
+#[test]
+fn text_taller_than_its_lines_is_fully_redrawn() {
+    struct Tight(Color);
+    impl App for Tight {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().p(20).children(|ui| {
+                ui.text("Ågjpqy").text_size(28).line_height(8).text_color(self.0);
+            });
+        }
+    }
+    let mut twins = Twins::new(|| Tight(Color::hex(0x111111)), (480.0, 360.0), 1.0, 1);
+    twins.step(|_| {});
+    twins.each(|_, app| app.0 = Color::hex(0x2563eb));
+    twins.step(|_| {});
+}
+
 /// Two copies of an application given the same input: one drawn with partial redraws into
 /// rotating buffers, the other redrawn whole every frame.
 struct Twins<A> {

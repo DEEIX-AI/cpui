@@ -19,6 +19,54 @@ pub(crate) fn line_advance(line: f32, size: f32) -> f32 {
     (size * 1.5).max(line).round()
 }
 
+/// The vertical layout of a text's lines, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LineBox {
+    /// Height of a line.
+    pub(crate) line: f32,
+    /// Distance from one line's top to the next.
+    pub(crate) advance: f32,
+    /// Height of the glyphs, centered in a line.
+    pub(crate) glyphs: f32,
+}
+
+impl LineBox {
+    /// Lines as tall as the font, with room between wrapped ones; or `line_height` each.
+    pub(crate) fn new(m: &cpui_render::Metrics, size: f32, line_height: Option<f32>) -> LineBox {
+        let glyphs = (m.ascent + m.descent).ceil();
+        let (line, advance) = match line_height {
+            Some(height) => (height.max(0.0), height.max(0.0)),
+            None => (glyphs, line_advance(glyphs, size)),
+        };
+        LineBox {
+            line,
+            advance,
+            glyphs,
+        }
+    }
+
+    /// Height of `lines` lines, at least one.
+    pub(crate) fn height(&self, lines: usize) -> f32 {
+        self.line + self.advance * lines.saturating_sub(1) as f32
+    }
+
+    /// Top of the glyphs in a line.
+    pub(crate) fn glyph_top(&self) -> f32 {
+        (self.line - self.glyphs) / 2.0
+    }
+
+    /// How far the glyphs reach past the first and last lines.
+    pub(crate) fn overflow(&self) -> f32 {
+        (-self.glyph_top()).max(0.0)
+    }
+}
+
+impl std::hash::Hash for LineBox {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        [self.line, self.advance, self.glyphs].map(f32::to_bits).hash(h);
+    }
+}
+
 pub(crate) const ELLIPSIS: &str = "…";
 
 /// Direction of the paragraph containing byte `at`.

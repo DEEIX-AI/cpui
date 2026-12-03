@@ -105,6 +105,7 @@ use crate::motion::Motion;
 use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
+use crate::wrap::LineBox;
 
 /// Widget kinds, part of derived ids.
 #[derive(Debug, Clone, Copy)]
@@ -187,6 +188,8 @@ pub(crate) struct TextSpec {
     wrap: bool,
     /// Unwrapped text may shrink and be truncated.
     shrink: bool,
+    /// Height of each line; `None` for the font's own.
+    line_height: Option<f32>,
     align: Align,
     width: Sizing,
 }
@@ -223,6 +226,7 @@ pub struct Ui<'a> {
     invalid: bool,
     text_color: Option<Color>,
     text_size: Option<f32>,
+    line_height: Option<f32>,
     /// Form label column: last frame's width and this frame's widest so far.
     form: Option<(f32, f32)>,
     /// The popover being built, by trigger id.
@@ -251,6 +255,7 @@ impl<'a> Ui<'a> {
             invalid: false,
             text_color: None,
             text_size: None,
+            line_height: None,
             form: None,
             popover: None,
             tooltip_pending: false,
@@ -877,10 +882,16 @@ impl<'a> Ui<'a> {
         let inherited = (
             self.text_color.take(),
             self.text_size.take(),
+            self.line_height.take(),
             std::mem::take(&mut self.single_line),
         );
         let result = self.nested(id, f);
-        (self.text_color, self.text_size, self.single_line) = inherited;
+        (
+            self.text_color,
+            self.text_size,
+            self.line_height,
+            self.single_line,
+        ) = inherited;
         self.ctx.tree.close();
         (result, id, node)
     }
@@ -1397,6 +1408,7 @@ impl<'a> Ui<'a> {
             color,
             wrap: false,
             shrink: false,
+            line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
         })
@@ -1413,7 +1425,7 @@ impl<'a> Ui<'a> {
         let s = &self.ctx.strings[text.start as usize..text.end as usize];
         let width = |s: &str| self.renderer.font_system().measure(face, s);
         let m = self.renderer.font_system().metrics(face);
-        let line = (m.ascent + m.descent).ceil();
+        let metrics = LineBox::new(&m, face.size, spec.line_height);
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
         let (content, min) = if wrap {
             let (w, min) = crate::wrap::measure(s, width);
@@ -1426,11 +1438,11 @@ impl<'a> Ui<'a> {
         };
         let style = Style::default().w(spec.width);
         let node = match min {
-            Some(min) => (self.ctx.tree).wrap_leaf(style, (content, line), min),
-            None => self.ctx.tree.leaf(style, (content, line)),
+            Some(min) => (self.ctx.tree).wrap_leaf(style, (content, metrics.line), min),
+            None => self.ctx.tree.leaf(style, (content, metrics.line)),
         };
         // First baseline, for baseline alignment.
-        self.ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, line));
+        self.ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, metrics.line));
         self.ctx.elements.push(Content::Text {
             text: spec.text,
             font: face,
@@ -1438,6 +1450,7 @@ impl<'a> Ui<'a> {
             wrap,
             lines: 0..0,
             ellipsis: false,
+            metrics,
             align: spec.align,
             selection: 0..0,
         });
@@ -1455,7 +1468,7 @@ impl<'a> Ui<'a> {
         self.renderer.font_system().measure(Font::ui(size), text).ceil()
     }
 
-    pub(super) fn line_height(&self, size: f32) -> f32 {
+    pub(super) fn glyph_height(&self, size: f32) -> f32 {
         let m = self.renderer.font_system().metrics(Font::ui(size));
         (m.ascent + m.descent).ceil()
     }

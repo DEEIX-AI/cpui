@@ -609,7 +609,7 @@ fn panel<V, T: Display>(
     let count = matches.map_or(options.len(), <[_]>::len);
     let style = ui.panel_style(0.0).gap(0).w(anchor.w).rounded(t.radius);
     // An option is a row tall, or its text's line if taller.
-    let height = t.row_height.max(ui.line_height(t.font_size));
+    let height = t.row_height.max(ui.glyph_height(t.font_size));
     let (_, overlay, node) = ui.float_layer(Place::Below(anchor), style, true, |ui| {
         let list = ui.peek_id(Kind::Scroll);
         if state.reveal
@@ -625,7 +625,7 @@ fn panel<V, T: Display>(
         ui.scroll_area(area, |ui| {
             if count == 0 {
                 ui.open(Style::row().w_fill().py(12).center(), Content::Box);
-                ui.text(locale.no_results).text_sm().muted();
+                ui.widget_text(locale.no_results).text_sm().muted();
                 ui.ctx.tree.close();
             }
             let mut rows = ui.begin_culled(list.with("rows"), height);

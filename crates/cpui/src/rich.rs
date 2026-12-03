@@ -349,7 +349,7 @@ pub(crate) fn paint(
         color,
         lines,
         selection,
-        metrics: (line, advance),
+        metrics: lb,
         ellipsis,
         ..
     } = content
@@ -358,13 +358,15 @@ pub(crate) fn paint(
     };
     let m = frame.metrics(*font);
     let selected = (text.start + selection.start, text.start + selection.end);
-    let top = first_top(inner, lines.len(), *line);
-    let row_top = |row: u32| top + row as f32 * advance;
+    let top = first_top(inner, lines.len(), lb.line);
+    let row_top = |row: u32| top + row as f32 * lb.advance;
     let baseline =
-        |frame: &Frame<'_>, row: u32| crate::paint::baseline_of(frame, row_top(row), &m, *line);
+        |frame: &Frame<'_>, row: u32| crate::paint::baseline_of(frame, row_top(row), &m, lb.line);
+    // Backgrounds and rings of runs cover the glyphs, not the room around them.
     let box_of = |piece: &Piece| {
         let (x0, x1) = piece.span();
-        Rect::new(inner.x + x0, row_top(piece.row), x1 - x0, *line)
+        let top = row_top(piece.row) + lb.glyph_top();
+        Rect::new(inner.x + x0, top, x1 - x0, lb.glyphs)
     };
     for piece in p.pieces {
         let look = &p.runs[piece.run as usize].look;
@@ -383,7 +385,7 @@ pub(crate) fn paint(
             let range = (lo - piece.text.0) as usize..(hi - piece.text.0) as usize;
             let (bands, n) = crate::paint::spans(frame, look.font, s, piece.dir(), range);
             for &(x1, x2) in &bands[..n] {
-                let band = Rect::new(inner.x + piece.x + x1, row_top(piece.row), x2 - x1, *line);
+                let band = Rect::new(inner.x + piece.x + x1, row_top(piece.row), x2 - x1, lb.line);
                 frame.rect_clipped(band, 0.0, p.theme.selection, clip);
             }
         }

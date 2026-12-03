@@ -13,7 +13,7 @@ use crate::input::{CursorIcon, KeySet};
 use crate::rich::{Look, Run, RunKind, RunWidths};
 use crate::style::{Align, Length, Sizing, Style};
 use crate::theme::Theme;
-use crate::wrap::Measure;
+use crate::wrap::{LineBox, Measure};
 
 /// A paragraph of runs in different styles, made by [`Ui::rich_text`] and set up through
 /// [`Element`].
@@ -53,6 +53,7 @@ pub struct RichText<K> {
     hovered: bool,
     size: f32,
     color: Color,
+    line_height: Option<f32>,
     align: Align,
     wrap: bool,
     width: Sizing,
@@ -183,6 +184,7 @@ impl<'a> Ui<'a> {
             hovered,
             size,
             color,
+            line_height: self.line_height,
             align: Align::Start,
             wrap,
             width: Sizing::Fit,
@@ -542,6 +544,25 @@ impl<K> Element<'_, '_, RichText<K>> {
         self.text_size(small)
     }
 
+    /// The height of each line in logical pixels, with the glyphs centered in it. One line is
+    /// this tall, and wrapped text this many times its number of lines.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.rich_text::<()>(|t| {
+    ///     t.text("Run ");
+    ///     t.code("cargo test");
+    ///     t.text(" before sending the change.");
+    /// })
+    /// .line_height(22);
+    /// # });
+    /// ```
+    pub fn line_height(self, height: impl Length) -> Self {
+        self.with(|r| r.line_height = Some(height.px()))
+    }
+
     /// The color of runs without their own.
     ///
     /// # Examples
@@ -739,7 +760,7 @@ impl<K> Widget for RichText<K> {
             base: self.text.start,
         };
         let m = fonts.metrics(face);
-        let line = (m.ascent + m.descent).ceil();
+        let metrics = LineBox::new(&m, self.size, self.line_height);
         // Minimum width: the widest unbreakable part when wrapping, the ellipsis when truncating.
         let (content, min) = if self.wrap {
             let (w, min) = crate::wrap::measure(s, widths);
@@ -749,8 +770,8 @@ impl<K> Widget for RichText<K> {
             (w.ceil(), fonts.measure(face, crate::wrap::ELLIPSIS))
         };
         let style = Style::default().w(self.width);
-        let node = ctx.tree.wrap_leaf(style, (content, line), min);
-        ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, line));
+        let node = ctx.tree.wrap_leaf(style, (content, metrics.line), min);
+        ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, metrics.line));
         ctx.elements.push(Content::Rich {
             text: self.text.clone(),
             font: face,
@@ -760,7 +781,7 @@ impl<K> Widget for RichText<K> {
             links: self.links.clone(),
             lines: 0..0,
             pieces: 0..0,
-            metrics: (line, line),
+            metrics,
             ellipsis: None,
             align: self.align,
             selection: 0..0,

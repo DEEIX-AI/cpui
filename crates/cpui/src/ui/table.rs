@@ -980,7 +980,7 @@ impl Ui<'_> {
                 }
             } else {
                 self.container(inner).children(|ui| {
-                    let text = ui.text(column.title).text_sm().font_bold();
+                    let text = ui.widget_text(column.title).text_sm().font_bold();
                     text.text_color(muted).truncate();
                 });
             }
@@ -1107,7 +1107,7 @@ impl Ui<'_> {
             if arrow_first {
                 ui.icon_leaf(icon, size, arrow);
             }
-            ui.text(column.title).text_sm().font_bold().text_color(color).truncate();
+            ui.widget_text(column.title).text_sm().font_bold().text_color(color).truncate();
             if !arrow_first {
                 ui.icon_leaf(icon, size, arrow);
             }

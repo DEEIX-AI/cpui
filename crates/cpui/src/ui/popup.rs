@@ -76,7 +76,7 @@ impl<'a> Ui<'a> {
             ui.text_from(text).text_sm().text_color(t.tooltip_foreground);
             if let Some(key) = key {
                 let color = t.tooltip_foreground.alpha(0.6);
-                ui.text(key).text_sm().text_color(color);
+                ui.widget_text(key).text_sm().text_color(color);
             }
         });
         self.describe(id, node, accesskit::Role::Tooltip);

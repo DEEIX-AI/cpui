@@ -7,6 +7,7 @@ use cpui_render::{Color, Font, Rect};
 use crate::style::Align;
 use crate::ui::Bitmap;
 use crate::ui::IconName;
+use crate::wrap::LineBox;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Content {
@@ -21,6 +22,7 @@ pub(crate) enum Content {
         lines: Range<u32>,
         /// Truncated with a trailing ellipsis.
         ellipsis: bool,
+        metrics: LineBox,
         align: Align,
         /// Selected bytes of `text`; empty without a selection.
         selection: Range<u32>,
@@ -39,8 +41,7 @@ pub(crate) enum Content {
         /// Its lines in `Context::lines` and their pieces in `Context::pieces`.
         lines: Range<u32>,
         pieces: Range<u32>,
-        /// Line height and the distance between baselines.
-        metrics: (f32, f32),
+        metrics: LineBox,
         /// Where a truncated line's ellipsis starts, from the content left.
         ellipsis: Option<f32>,
         align: Align,
@@ -95,6 +96,16 @@ pub(crate) enum Content {
         key: u32,
         revision: Option<u64>,
     },
+}
+
+impl Content {
+    /// How far glyphs taller than their lines reach past the node.
+    pub(crate) fn overflow(&self) -> f32 {
+        match self {
+            Content::Text { metrics, .. } | Content::Rich { metrics, .. } => metrics.overflow(),
+            _ => 0.0,
+        }
+    }
 }
 
 /// A canvas command, in logical pixels from the canvas's top left.

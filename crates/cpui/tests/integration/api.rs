@@ -1,6 +1,6 @@
 //! API ergonomics: stable ids, keys, canvas recording and widget sizes.
 
-use crate::common::rect_center;
+use crate::common::{Driver, rect_center};
 use cpui::{Align, App, Color, Context, Font, Offscreen, Rect, Sizing, Style, Theme, Ui};
 
 fn renderer() -> Offscreen {
@@ -263,6 +263,48 @@ fn list_rows_keep_text_on_one_line_with_an_ellipsis() {
         ends_near_button,
         "truncated text should reach the button (ellipsis)"
     );
+}
+
+struct Spaced;
+
+const LONG: &str = "每一行都是三十像素高，换行以后也一样。";
+
+impl App for Spaced {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.column().w(200).line_height(30).children(|ui| {
+            ui.text("一行");
+            ui.text(LONG);
+            ui.rich_text::<()>(|t| {
+                t.text("运行 ");
+                t.code("cargo test");
+            });
+            ui.text("自己的").line_height(12);
+            ui.heading("标题一");
+            ui.sidebar_label("分组一");
+        });
+        ui.heading("标题二");
+        ui.sidebar_label("分组二");
+    }
+}
+
+#[test]
+fn a_line_height_sets_the_height_of_each_line() {
+    let mut d = Driver::new(Spaced);
+    d.frame();
+    // Text takes no pointer, so read heights from the accessibility tree.
+    let nodes = d.nodes();
+    let height = |text: &str| {
+        let named = |n: &cpui::accesskit::Node| n.value() == Some(text) || n.label() == Some(text);
+        let bounds = nodes.iter().find(|(_, n)| named(n)).unwrap().1.bounds().unwrap();
+        bounds.y1 - bounds.y0
+    };
+    let heights = [height("一行"), height("运行 cargo test"), height("自己的")];
+    assert_eq!(heights, [30.0, 30.0, 12.0]);
+    let wrapped = height(LONG);
+    assert!(wrapped >= 60.0 && wrapped % 30.0 == 0.0, "{wrapped}");
+    // Headings and the text of built-in widgets keep their own.
+    assert_eq!(height("标题一"), height("标题二"));
+    assert_eq!(height("分组一"), height("分组二"));
 }
 
 struct Aligned(Align);
