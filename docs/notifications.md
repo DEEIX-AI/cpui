@@ -19,8 +19,8 @@ review is requested. Clicking a notification brings the user back to the window.
 
 ```toml
 [dependencies]
-cpui = "0.1"
-cpui-notify = "0.1"
+cpui = "0.1.3"
+cpui-notify = "0.1.3"
 ```
 
 Create one `Notifications` with the waker from `ui.waker()` and keep it in the application. The

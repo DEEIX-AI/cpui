@@ -13,7 +13,7 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.1.2"
+cpui = "0.1.3"
 ```
 
 Optional features add capabilities that not every application needs:
@@ -27,7 +27,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.2", features = ["png", "i18n"] }
+cpui = { version = "0.1.3", features = ["png", "i18n"] }
 ```
 
 ## 2. A first window
