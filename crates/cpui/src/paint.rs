@@ -215,8 +215,9 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                 }
                 if i == caret_line && !p.is_empty() {
                     // Shape preedit with the text, for correct bidi and Arabic joining.
-                    let head = &strings[a as usize..at as usize];
-                    let tail = &strings[at as usize..b as usize];
+                    let split = at.clamp(a, b) as usize;
+                    let head = &strings[a as usize..split];
+                    let tail = &strings[split..b as usize];
                     let composed = [head, p, tail].concat();
                     let at = (head.len(), head.len() + p.len());
                     frame.text_line(face, (x0, baseline), &composed, dir, color, area);

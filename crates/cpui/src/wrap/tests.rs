@@ -18,6 +18,19 @@ fn latin_breaks_at_spaces_and_trims_trailing_space() {
 }
 
 #[test]
+fn editable_wrapping_keeps_trailing_spaces() {
+    fn editable(text: &str, width: f32) -> Vec<&str> {
+        let mut out = Vec::new();
+        break_editable_lines(text, width, w, |r| out.push(&text[r]));
+        out
+    }
+    assert_eq!(editable("hello ", 120.0), ["hello "]);
+    assert_eq!(editable("   ", 120.0), ["   "]);
+    assert_eq!(editable("hello \nworld", 120.0), ["hello ", "world"]);
+    assert_eq!(editable("hello   world", 50.0), ["hello   ", "world"]);
+}
+
+#[test]
 fn cjk_breaks_between_characters() {
     assert_eq!(
         lines("只画看得见的部分", 30.0),
@@ -186,7 +199,7 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
             text.replace_range(a..b, &inserted);
             wrapped.rewrap(&text, width, (0, 0), w, &mut kept);
             let mut fresh = Vec::new();
-            break_lines(&text, width, w, |r| fresh.push((r.start, r.end)));
+            break_editable_lines(&text, width, w, |r| fresh.push((r.start, r.end)));
             assert_eq!(kept, fresh, "{text:?} at {width}");
         }
     }

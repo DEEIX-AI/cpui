@@ -654,3 +654,70 @@ fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
     set_by_assistive_technology(&mut d, "a\r\nb");
     assert_eq!(d.app.value, "a\nb");
 }
+
+#[test]
+fn multiline_preedit_works_after_trailing_spaces() {
+    // Trailing space at the end of a paragraph.
+    let mut d = Driver::new("", true);
+    d.focus();
+    d.type_text("hello");
+    let before_space = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap().x;
+    d.type_text(" ");
+    let after_space = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap().x;
+    assert!(
+        after_space > before_space,
+        "caret advances past the trailing space: {before_space} -> {after_space}"
+    );
+    d.ctx.input.preedit = "ni".into();
+    d.frame();
+    d.ctx.input.preedit.clear();
+    d.type_text("你");
+    assert_eq!(d.app.value, "hello 你");
+
+    // A line of only spaces.
+    let mut d = Driver::new("", true);
+    d.focus();
+    d.type_text("   ");
+    d.ctx.input.preedit = "ni".into();
+    d.frame();
+    d.ctx.input.preedit.clear();
+    d.type_text("你");
+    assert_eq!(d.app.value, "   你");
+
+    // Trailing space before a newline.
+    let mut d = Driver::new("hello \nworld", true);
+    d.focus();
+    d.keys(&[Key::Up, Key::End]);
+    d.ctx.input.preedit = "ni".into();
+    d.frame();
+    d.ctx.input.preedit.clear();
+    d.type_text("你");
+    assert_eq!(d.app.value, "hello 你\nworld");
+
+    // Multiple spaces at a soft-wrap boundary, caret inside the spaces.
+    let prefix = "a".repeat(28);
+    let mut d = Driver::new(&format!("{prefix}   next"), true);
+    d.focus();
+    d.keys(&[Key::Up, Key::Home]);
+    d.keys(&vec![Key::Right; prefix.len() + 1]);
+    d.ctx.input.preedit = "ni".into();
+    d.frame();
+    d.ctx.input.preedit.clear();
+    d.type_text("你");
+    assert_eq!(d.app.value, format!("{prefix} 你  next"));
+}
+
+#[test]
+fn multiline_end_and_clicks_reach_past_trailing_spaces() {
+    let mut d = Driver::new("hello ", true);
+    d.focus();
+    d.keys(&[Key::Home, Key::End]);
+    d.type_text("world");
+    assert_eq!(d.app.value, "hello world");
+
+    let mut d = Driver::new("hello ", true);
+    let r = d.app.input;
+    d.click((r.right() - 6.0, r.y + 12.0));
+    d.type_text("world");
+    assert_eq!(d.app.value, "hello world");
+}
