@@ -98,13 +98,10 @@ impl Context {
             base_area = 0.0;
         }
 
-        let cover = (self.opaque.iter())
-            .filter(|&&i| self.opacities[i as usize] >= 1.0)
-            .map(|&i| {
-                self.clips[i as usize]
-                    .intersect(self.tree.nodes[i as usize].rect)
-                    .intersect(window)
-            })
+        // Faded content blends with what is under it, so it covers nothing.
+        let cover = (self.opaque.iter().map(|&i| i as usize))
+            .filter(|&i| self.opacities[i] >= 1.0)
+            .map(|i| self.tree.nodes[i].rect.intersect(self.clips[i]).intersect(window))
             .max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)));
         match cover {
             Some(rect) if rect.w * rect.h > base_area => {
