@@ -96,12 +96,13 @@ use accesskit::Role;
 
 use crate::access::Access;
 use crate::app::{Appearance, Waker};
-use crate::context::Context;
+use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
 use crate::motion::Motion;
+use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
 
@@ -261,7 +262,8 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// Returns the current theme. Read it before a setting chain, which borrows `ui`.
+    /// Returns the current theme, scoped within [`Ui::with_theme`]. Read it before a setting chain,
+    /// which borrows `ui`.
     ///
     /// # Examples
     ///
@@ -275,6 +277,51 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn theme(&self) -> Theme {
         self.ctx.theme
+    }
+
+    /// Builds and paints what `f` adds with `theme`, while the rest of the window keeps the app's
+    /// theme, which does not change. Derived from [`Ui::theme`], it follows appearance changes
+    /// and theme transitions.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Theme;
+    /// # let mut query = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let compact = Theme {
+    ///     control_height: 28.0,
+    ///     font_size: 12.0,
+    ///     ..ui.theme()
+    /// };
+    /// ui.with_theme(compact, |ui| {
+    ///     ui.text_input(&mut query).placeholder("Search");
+    /// });
+    /// # });
+    /// ```
+    pub fn with_theme<R>(&mut self, theme: Theme, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
+        let ctx = &mut *self.ctx;
+        let start = ctx.tree.nodes.len() as u32;
+        let scope = ctx.theme_scopes.len();
+        ctx.theme_scopes.push(ThemeScope {
+            nodes: start..start,
+            theme,
+            ink: Ink::of(&theme),
+        });
+        let outer = std::mem::replace(&mut ctx.theme, theme);
+        let outermost = ctx.app_theme.is_none();
+        if outermost {
+            ctx.app_theme = Some(outer);
+        }
+        let result = f(self);
+        let ctx = &mut *self.ctx;
+        ctx.theme_scopes[scope].nodes.end = ctx.tree.nodes.len() as u32;
+        // The app's theme may have been set within.
+        ctx.theme = match outermost {
+            true => ctx.app_theme.take().unwrap_or(outer),
+            false => outer,
+        };
+        result
     }
 
     /// Sets both light and dark themes to `theme`, effective immediately.

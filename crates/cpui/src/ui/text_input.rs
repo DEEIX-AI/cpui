@@ -500,7 +500,7 @@ impl Widget for TextInput<'_> {
                     && y + line <= last.bottom() + 1.0;
                 inside.then_some((x, y, y + line))
             });
-            ctx.touch.write(true, ends, collapsed);
+            ctx.touch.write(ctx.theme, true, ends, collapsed);
         }
 
         // The frame: its border follows hover and focus, and icons sit in an outer row.

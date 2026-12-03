@@ -26,7 +26,7 @@ use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
-use crate::paint::paint;
+use crate::paint::{Ink, paint};
 use crate::style::{Direction, Style};
 use crate::theme::Theme;
 use crate::ui::Ui;
@@ -36,6 +36,13 @@ use crate::wrap::Wrapped;
 
 /// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
 pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
+
+/// Nodes built under a scoped theme.
+pub(crate) struct ThemeScope {
+    pub(crate) nodes: std::ops::Range<u32>,
+    pub(crate) theme: Theme,
+    pub(crate) ink: Ink,
+}
 
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
@@ -230,6 +237,14 @@ pub struct Context {
     system_dark: bool,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
     theme_fade: Option<(Theme, Theme, f32)>,
+    /// The app's theme while a scoped theme is built with.
+    pub(crate) app_theme: Option<Theme>,
+    /// What painting reads from the app's theme.
+    app_ink: Ink,
+    /// Scoped themes of the build, outermost first.
+    pub(crate) theme_scopes: Vec<ThemeScope>,
+    /// One more than the index of each node's innermost scope, 0 for none; empty without scopes.
+    node_scopes: Vec<u32>,
     /// Input for the next frame, written by the window layer.
     pub input: Input,
 
@@ -472,6 +487,10 @@ impl Context {
             appearance: Appearance::System,
             system_dark: false,
             theme_fade: None,
+            app_theme: None,
+            app_ink: Ink::of(&theme),
+            theme_scopes: Vec::new(),
+            node_scopes: Vec::new(),
             input: Input::default(),
             tree: Tree::default(),
             elements: Vec::new(),
@@ -878,6 +897,11 @@ impl Context {
         self.modal = None;
         self.access.clear();
         self.keys.clear();
+        self.theme_scopes.clear();
+        // A build that panicked within a scoped theme left it in place.
+        if let Some(app) = self.app_theme.take() {
+            self.theme = app;
+        }
         let (w, h) = renderer.logical_size();
         self.tree.open(Style::column().w(w).h(h).padding(self.insets));
         self.elements.push(Content::Box);
@@ -887,6 +911,42 @@ impl Context {
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
         }
+        self.scope_nodes();
+    }
+
+    /// Gives each node the innermost scoped theme it was built under.
+    fn scope_nodes(&mut self) {
+        self.app_ink = Ink::of(&self.theme);
+        self.node_scopes.clear();
+        if self.theme_scopes.is_empty() {
+            return;
+        }
+        self.node_scopes.resize(self.tree.nodes.len(), 0);
+        for (k, scope) in self.theme_scopes.iter().enumerate() {
+            let nodes = scope.nodes.start as usize..scope.nodes.end as usize;
+            self.node_scopes[nodes].fill(k as u32 + 1);
+        }
+    }
+
+    /// The scoped theme node `i` was built under, if any.
+    fn scope_of(&self, i: usize) -> Option<&ThemeScope> {
+        let k = *self.node_scopes.get(i)?;
+        k.checked_sub(1).map(|k| &self.theme_scopes[k as usize])
+    }
+
+    /// The theme node `i` was built under.
+    pub(crate) fn theme_of(&self, i: usize) -> Theme {
+        self.scope_of(i).map_or(self.theme, |s| s.theme)
+    }
+
+    /// What painting reads from the theme node `i` was built under.
+    pub(crate) fn ink(&self, i: usize) -> &Ink {
+        self.scope_of(i).map_or(&self.app_ink, |s| &s.ink)
+    }
+
+    /// What painting reads from the scoped theme node `i` was built under, if any.
+    pub(crate) fn scoped_ink(&self, i: usize) -> Option<&Ink> {
+        self.scope_of(i).map(|s| &s.ink)
     }
 
     fn after_layout(&mut self) -> Option<Rect> {

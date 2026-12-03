@@ -11,7 +11,7 @@ use std::ops::Range;
 use cpui_render::{Color, Direction, Font, FontSystem, Frame, Rect, Stroke};
 
 use crate::element::Content;
-use crate::theme::Theme;
+use crate::paint::Ink;
 use crate::wrap::Measure;
 
 /// What a run is, which decides its look; links and tags take input.
@@ -329,7 +329,7 @@ impl Laid<'_> {
 
 /// The parts of a paragraph [`paint`] draws.
 pub(crate) struct Paint<'c> {
-    pub(crate) theme: &'c Theme,
+    pub(crate) theme: &'c Ink,
     pub(crate) strings: &'c str,
     pub(crate) runs: &'c [Run],
     pub(crate) pieces: &'c [Piece],

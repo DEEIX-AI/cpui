@@ -251,7 +251,32 @@ The `theme` example (`cargo run --release -p cpui --example theme`) is a complet
 switches the appearance, accent color, font size, radius and density; its color swatches are a
 custom-drawn widget.
 
-### 5.4 Driving a `Context` yourself
+### 5.4 A theme for part of the window
+
+`ui.with_theme(theme, |ui| ...)` builds and paints what the closure adds with another theme, such
+as a denser toolbar or a panel in another accent color. Menus and tooltips opened inside use it
+too. The rest of the window and the app's themes stay as they are, and no extra build pass is
+needed. A theme derived from `ui.theme()` follows appearance changes and fades with them.
+
+```rust
+use cpui::{Theme, Ui};
+
+fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
+    let dense = Theme {
+        control_height: 28.0,
+        font_size: 12.0,
+        ..ui.theme()
+    };
+    ui.with_theme(dense, |ui| {
+        ui.row().gap(4).children(|ui| {
+            ui.text_input(query).placeholder("Search");
+            ui.button("Filter");
+        });
+    });
+}
+```
+
+### 5.5 Driving a `Context` yourself
 
 A `Context` driven directly (in tests, for screenshots or from a custom event loop) provides
 methods with the same names. It must also be told whether the system is in dark mode:

@@ -16,10 +16,15 @@ fn still() -> (Theme, Theme) {
     (still(Theme::light()), still(Theme::dark()))
 }
 
+/// The pixel at `(x, y)`.
+fn pixel(target: &Offscreen, x: f32, y: f32) -> Color {
+    let image = target.snapshot();
+    Color::hex(image.pixels[(y as u32 * image.width + x as u32) as usize] & 0x00ff_ffff)
+}
+
 /// The bottom left pixel.
 fn corner(target: &Offscreen) -> Color {
-    let image = target.snapshot();
-    Color::hex(image.pixels[((image.height - 1) * image.width) as usize] & 0x00ff_ffff)
+    pixel(target, 0.0, target.snapshot().height as f32 - 1.0)
 }
 
 #[test]
@@ -124,10 +129,8 @@ fn accent_reaches_the_painted_button() {
     let (mut r, mut ctx, mut app) = (target(), Context::new(Theme::light()), Text::default());
     ctx.set_theme(Theme::light().with_accent(Color::hex(0x16a34a)));
     ctx.frame(&mut r, &mut app);
-    let image = r.snapshot();
     let (x, y) = (app.button.x + 4.0, app.button.y + app.button.h / 2.0);
-    let pixel = image.pixels[(y as u32 * image.width + x as u32) as usize] & 0x00ff_ffff;
-    assert_eq!(pixel, 0x16a34a);
+    assert_eq!(pixel(&r, x, y), Color::hex(0x16a34a));
 }
 
 #[test]
@@ -395,4 +398,72 @@ fn a_theme_without_motion_turns_transitions_off() {
     let (shown, repaint) = eased(still().0, Motion::new(0.5).ease_in_out(), 1);
     assert_eq!(shown, [1.0]);
     assert!(!repaint);
+}
+
+/// A checked box under the app's theme and one under a scoped accent, which also sets the app's
+/// theme when `dark` and panics when `panics`.
+struct Scoped {
+    accent: Color,
+    dark: bool,
+    panics: bool,
+    builds: u32,
+    boxes: [Rect; 2],
+}
+
+impl App for Scoped {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.builds += 1;
+        let mut on = true;
+        self.boxes[0] = ui.checkbox(&mut on, "应用").response().rect();
+        let scoped = ui.theme().with_accent(self.accent);
+        ui.with_theme(scoped, |ui| {
+            self.boxes[1] = ui.checkbox(&mut on, "局部").response().rect();
+            if self.dark {
+                ui.set_theme(still().1);
+            }
+            assert!(!self.panics, "the app panics within the scope");
+        });
+    }
+}
+
+#[test]
+fn a_scoped_theme_paints_its_part_without_another_pass() {
+    let (light, dark) = still();
+    let (mut r, mut ctx) = (target(), Context::new(light));
+    let mut app = Scoped {
+        accent: Color::hex(0x16a34a),
+        dark: false,
+        panics: false,
+        builds: 0,
+        boxes: [Rect::new(0.0, 0.0, 0.0, 0.0); 2],
+    };
+    // Above the check mark.
+    let fill = |r: &Offscreen, b: Rect| pixel(r, b.x + 8.0, b.y + 2.0);
+    ctx.frame(&mut r, &mut app);
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(fill(&r, app.boxes[0]), light.accent);
+    assert_eq!(fill(&r, app.boxes[1]), Color::hex(0x16a34a));
+
+    // Only the scoped part changes, in a single pass.
+    app.accent = Color::hex(0x2563eb);
+    app.builds = 0;
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(app.builds, 1);
+    assert_eq!(fill(&r, app.boxes[0]), light.accent);
+    assert_eq!(fill(&r, app.boxes[1]), Color::hex(0x2563eb));
+
+    // Setting the app's theme within the scope applies to the app.
+    app.dark = true;
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(corner(&r), dark.background);
+    assert_eq!(fill(&r, app.boxes[0]), dark.accent);
+
+    // A context kept after a panic within the scope builds with the app's theme again.
+    app.accent = Color::hex(0xdc2626);
+    app.panics = true;
+    let frame = std::panic::AssertUnwindSafe(|| ctx.frame(&mut r, &mut app));
+    assert!(std::panic::catch_unwind(frame).is_err());
+    app.panics = false;
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(fill(&r, app.boxes[0]), dark.accent);
 }

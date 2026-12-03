@@ -220,7 +220,29 @@ fn look(ui: &mut Ui<'_>, look: &mut Look) {
 
 `theme` 示例（`cargo run --release -p cpui --example theme`）是一个完整的程序。它可以切换外观、强调色、字号、圆角和密度，其中的色块是一个自绘组件。
 
-### 5.4 自己驱动 `Context`
+### 5.4 局部主题
+
+`ui.with_theme(theme, |ui| ...)` 让闭包里添加的内容用另一个主题构建和绘制，例如更紧凑的工具栏，或换一种强调色的面板。其中打开的菜单和提示也使用它。窗口的其余部分和应用的主题保持不变，也不需要多构建一遍。从 `ui.theme()` 派生的主题会随外观切换和渐变一起变化。
+
+```rust
+use cpui::{Theme, Ui};
+
+fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
+    let dense = Theme {
+        control_height: 28.0,
+        font_size: 12.0,
+        ..ui.theme()
+    };
+    ui.with_theme(dense, |ui| {
+        ui.row().gap(4).children(|ui| {
+            ui.text_input(query).placeholder("搜索");
+            ui.button("筛选");
+        });
+    });
+}
+```
+
+### 5.5 自己驱动 `Context`
 
 直接驱动 `Context` 时（用于测试、截图或自定义事件循环），它提供同名的方法，并且需要显式告知系统当前是否为深色模式：
 
