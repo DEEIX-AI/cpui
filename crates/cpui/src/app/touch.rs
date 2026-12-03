@@ -84,6 +84,10 @@ impl Touch {
             finger.dragging = true;
             input.cancel = true;
         }
+        // A grabbed widget dragged past the slop is no longer a caught tap: its lift is not cancelled.
+        if finger.grabbed && travelled > DRAG_SLOP {
+            finger.caught = false;
+        }
         if finger.dragging {
             input.scroll_x += finger.last.0 - at.0;
             input.scroll += finger.last.1 - at.1;
