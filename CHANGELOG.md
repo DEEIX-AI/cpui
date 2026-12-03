@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Text follows the system's text size on Windows, Android, iOS and GNOME under Wayland: font sizes, line heights and the heights of controls and rows grow with it, headings less than body text; `Options::text_scale` and `Ui::set_text_scale` fix it instead, and `Theme::with_text_scale` scales a theme the same way. (#134)
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)
 - `line_height` on text, rich text and containers sets the height of each line of text, so that a layout can match a given line spacing; headings and the text of built-in widgets keep their own. (#128)

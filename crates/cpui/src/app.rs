@@ -354,6 +354,30 @@ pub enum Appearance {
     Dark,
 }
 
+/// The text size: the system's, or a fixed scale.
+///
+/// The system's is Windows' text size, GNOME's text scaling factor on Wayland, Android's font size
+/// and the text size of iOS. Elsewhere it is 1: macOS has no such setting, and on X11 and the web
+/// it is part of the display scale. A window scales its themes' text by it with
+/// [`Theme::with_text_scale`], so built-in widgets follow it.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Options, TextScale};
+///
+/// // Text at the platform's sizes, whatever the system's setting.
+/// let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum TextScale {
+    /// The system's.
+    #[default]
+    System,
+    /// A scale from 0.5 to 3; 1 gives the platform's sizes.
+    Fixed(f32),
+}
+
 /// Window options. Fields may be added: use the methods or `..Options::default()`.
 ///
 /// # Examples
@@ -406,6 +430,8 @@ pub struct Options {
     pub icon: Option<Bitmap>,
     /// Appearance.
     pub appearance: Appearance,
+    /// Text size. See [`TextScale`].
+    pub text_scale: TextScale,
     /// Light and dark themes.
     pub themes: (Theme, Theme),
     /// The fonts and their weights; what is left empty uses the platform's.
@@ -438,6 +464,7 @@ impl Default for Options {
             integrated_title_bar: false,
             icon: None,
             appearance: Appearance::System,
+            text_scale: TextScale::System,
             themes: (Theme::light(), Theme::dark()),
             fonts: FontSet::default(),
             keymap: Keymap::new(),
@@ -755,6 +782,22 @@ impl Options {
     #[must_use]
     pub fn appearance(mut self, appearance: Appearance) -> Options {
         self.appearance = appearance;
+        self
+    }
+
+    /// Sets the text size: the system's, as by default, or a fixed scale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, TextScale};
+    ///
+    /// let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+    /// assert_eq!(options.text_scale, TextScale::Fixed(1.0));
+    /// ```
+    #[must_use]
+    pub fn text_scale(mut self, scale: TextScale) -> Options {
+        self.text_scale = scale;
         self
     }
 

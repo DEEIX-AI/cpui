@@ -56,6 +56,7 @@ fn main() -> Result<(), cpui::Error> {
 | 字段 | 用途 |
 |---|---|
 | `font_size`、`font_size_sm`、`font_size_heading`、`font_size_title` | 正文、说明、标题、大标题的字号：macOS 上与系统界面一致，为 13、11、17、22；其他平台为 14、12、18、24 |
+| `text_scale` | 字号和高度所含的文字缩放：上面的尺寸为 1，窗口显示的主题含系统的值。见[文字大小](#63-文字大小) |
 | `radius_sm`、`radius`、`radius_lg` | 圆角：各种行、复选框和标签；按钮、输入框、菜单和下拉框；卡片、对话框和 toast |
 | `control_height_sm`、`control_height`、`control_height_lg` | 小号、普通、大号的按钮、输入框和下拉框的高度（默认 24、32、40）。标签栏使用 `control_height` |
 | `row_height` | 菜单、下拉框、列表、表格、树、侧边栏和手风琴中每一行的高度（默认 28）。字号增大时行高随之增加 |
@@ -225,14 +226,11 @@ fn look(ui: &mut Ui<'_>, look: &mut Look) {
 `ui.with_theme(theme, |ui| ...)` 让闭包里添加的内容用另一个主题构建和绘制，例如更紧凑的工具栏，或换一种强调色的面板。其中打开的菜单和提示也使用它。窗口的其余部分和应用的主题保持不变，也不需要多构建一遍。从 `ui.theme()` 派生的主题会随外观切换和渐变一起变化。
 
 ```rust
-use cpui::{Theme, Ui};
+use cpui::Ui;
 
 fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
-    let dense = Theme {
-        control_height: 28.0,
-        font_size: 12.0,
-        ..ui.theme()
-    };
+    // 更低的控件和更小的字，按窗口的文字大小显示。
+    let dense = ui.theme().compact().with_font_size(12);
     ui.with_theme(dense, |ui| {
         ui.row().gap(4).children(|ui| {
             ui.text_input(query).placeholder("搜索");
@@ -341,6 +339,29 @@ fn apply(ui: &mut Ui<'_>, subpixel: bool) {
 ```
 
 子像素文字只适合条纹顺序与指定一致的显示器，大多数显示器红色在左。在其他显示器上，或者截图拿到别处查看时，文字边缘会出现彩边。画进透明背景图片的文字始终使用灰度。
+
+### 6.3 文字大小
+
+文字跟随系统的文字大小设置：Windows 的“**设置 → 辅助功能 → 文本大小**”，Wayland 下 GNOME 的文字缩放系数，Android 的字体大小，以及 iOS 的文字大小。macOS 没有这项设置；在 X11 和网页上，它已经包含在显示缩放里。修改设置后立即生效。
+
+窗口用 `Theme::with_text_scale` 缩放它的主题。正文和比正文小的字号按比例放大，比正文大的字号增加和正文相同的像素数，所以标题放大得少一些，与 Windows 和 Android 一致。控件和行的高度以及日历的格子也增加同样的像素数，控件的内边距因此保持不变。对话框、侧边面板、抽屉和 toast 的默认宽度随文字按比例增加，每行放得下同样多的字。间距、圆角以及以像素给定的尺寸不变。在 150% 时，14、18、24 像素的正文、标题和大标题变为 21、25、31，32 像素高的控件变为 40。
+
+`ui.theme()` 返回实际显示的主题，用它定尺寸的控件与内置控件一致。应用自己给的尺寸遵循以下规则：
+
+- 字号（`text_size`）、行高（`line_height`）以及列表和表格的行高按缩放为 1 时给出，随文字增大。
+- 其他长度（例如 `w`、`h`、`p`）和图标大小保持给定的值。固定高度并装着文字的盒子，在文字变大时会放不下，能让内容决定高度时尽量这样做。
+- 画在画布上的文字保持给定的字号；`p.theme().text_size(12)` 给出随之增大的字号。
+- 从 `ui.theme()` 构造的主题保留它的缩放，不会再叠加。`with_font_size` 和 `compact` 接受缩放为 1 时的尺寸；直接设置字段的尺寸按原值使用。
+
+`Options::text_scale` 或 `ui.set_text_scale` 可以改为固定的缩放，用于尺寸不能变化的界面，或者应用自己的文字大小设置：
+
+```rust
+use cpui::{Options, TextScale};
+
+let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+```
+
+直接驱动的 `Context` 缩放从 1 开始；`ctx.set_system_text_scale(1.5)` 给它系统的值。
 
 ## 7. 动效
 

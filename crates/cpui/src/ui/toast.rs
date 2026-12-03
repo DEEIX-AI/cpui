@@ -18,6 +18,7 @@ const DURATION: Duration = Duration::from_secs(4);
 const DURATION_WITH_ACTION: Duration = Duration::from_secs(8);
 /// Older toasts wait, with their timers running.
 const VISIBLE: usize = 3;
+/// Width of a toast in logical pixels at a text scale of 1, unless the window is narrow.
 const WIDTH: f32 = 360.0;
 /// Below this window width (logical pixels), toasts fill it.
 const NARROW: f32 = 480.0;
@@ -519,7 +520,11 @@ impl Ui<'_> {
             (window - padding.left - padding.right).max(0.0),
             (height - padding.top - padding.bottom).max(0.0),
         );
-        let width = if narrow { inner.0 } else { WIDTH.min(inner.0) };
+        let width = if narrow {
+            inner.0
+        } else {
+            t.wider(WIDTH).min(inner.0)
+        };
         use ToastPosition::*;
         let left = match position {
             TopLeft | BottomLeft => 0.0,

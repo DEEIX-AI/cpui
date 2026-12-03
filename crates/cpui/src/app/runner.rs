@@ -86,6 +86,7 @@ impl<A: App> Runner<A> {
             options.themes.1,
             options.appearance,
             options.locale,
+            options.text_scale,
         );
         let fonts = std::mem::take(&mut options.fonts);
         let keymap = Arc::new(std::mem::take(&mut options.keymap));
@@ -184,6 +185,7 @@ impl<A: App> Runner<A> {
         }
         let view = &mut self.views[index];
         view.ctx.set_system_dark(platform::system_dark(&window));
+        view.ctx.set_system_text_scale(platform::text_scale(&window));
         let background = view.ctx.theme().background;
         let shared = (self.views.iter()).find_map(|v| v.surface.as_ref().map(|s| &s.renderer));
         let renderer = match shared {
@@ -246,6 +248,7 @@ impl<A: App> Runner<A> {
             view.ctx.themes().1,
             view.ctx.appearance(),
             view.ctx.locale(),
+            view.ctx.text_scale(),
         );
         let touched = std::mem::take(&mut view.touched);
         let keymap = Arc::clone(view.ctx.shared_keymap());
@@ -262,6 +265,7 @@ impl<A: App> Runner<A> {
                 other.ctx.set_themes(style.0, style.1);
                 other.ctx.set_appearance(style.2);
                 other.ctx.set_locale(style.3);
+                other.ctx.set_text_scale(style.4);
             }
             self.redraw_all();
         }

@@ -555,7 +555,7 @@ impl<'a> Empty<'_, 'a> {
         let (title, description, icon) = (self.title.clone(), self.description.clone(), self.icon);
         let outer = Style::column().fill().center().p(t.spacing * 3.0);
         self.ui.container(outer).children(|ui| {
-            let inner = Style::column().max_w(400).items_center();
+            let inner = Style::column().max_w(t.wider(400.0)).items_center();
             ui.container(inner).children(|ui| {
                 // The icon sits in a tile, as a picture of what is missing.
                 if let Some(icon) = icon {
@@ -565,7 +565,7 @@ impl<'a> Empty<'_, 'a> {
                     });
                     ui.container(Style::default().h(t.spacing * 2.0));
                 }
-                let title = ui.text_from(title).text_size(t.font_size_heading).font_medium();
+                let title = ui.text_from(title).text_px(t.font_size_heading).font_medium();
                 title.text_align(Align::Center);
                 if let Some(text) = description {
                     ui.container(Style::default().h(t.spacing * 0.75));
