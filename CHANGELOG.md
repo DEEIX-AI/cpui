@@ -9,11 +9,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)
 - `line_height` on text, rich text and containers sets the height of each line of text, so that a layout can match a given line spacing; headings and the text of built-in widgets keep their own. (#128)
-- `Options::decorations(false)` opens a window without the system's title bar and border, which is still resized by its edges and moved with `Container::drag_window`. (#132)
-- `Options::transparent(true)` opens a window that shows what is behind it wherever the interface draws nothing, on Windows, macOS and X11 with a compositing manager, and `Renderer::set_transparent` makes a renderer keep per-pixel alpha. (#132)
-- `Options::click_through` and `Ui::set_click_through` let the pointer through a window to what is behind it, as for an overlay. (#132)
-- `Ui::window_position`, `Ui::set_window_position` and `Ui::set_window_size` tell where a window is and move and resize it, for example to open it where it was last. (#132)
-- `Options::focused(false)` opens a window without giving it the keyboard focus on Windows and macOS, and `Options::skip_taskbar(true)` leaves it out of the taskbar on Windows. (#132)
+- `Options::decorations(false)` opens a window without the system's title bar and border, which is still resized by its edges and moved with `Container::drag_window`. (#133)
+- `Options::transparent(true)` opens a window that shows what is behind it wherever the interface draws nothing, on Windows, macOS and X11 with a compositing manager, and `Renderer::set_transparent` makes a renderer keep per-pixel alpha. (#133)
+- `Options::click_through` and `Ui::set_click_through` let the pointer through a window to what is behind it, as for an overlay. (#133)
+- `Ui::window_position`, `Ui::set_window_position` and `Ui::set_window_size` tell where a window is and move and resize it, for example to open it where it was last. (#133)
+- `Options::focused(false)` opens a window without giving it the keyboard focus on Windows and macOS, and `Options::skip_taskbar(true)` leaves it out of the taskbar on Windows. (#133)
 - `Offscreen::new_transparent` creates a target that draws no window background and keeps per-pixel alpha, for a host that composites the interface itself, such as a texture over a game scene. (#121)
 - On Linux, text also follows the desktop's font settings, such as those its settings app changes, and updates as soon as they change, while fontconfig's rules for a font still take precedence. (#123)
 - On Linux, text follows fontconfig's settings for each font and size, including subpixel antialiasing on LCD displays, and `Ui::set_text_antialias` chooses grayscale or subpixel text for a window. (#107)
@@ -29,7 +29,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- A frame redrawn whole after `Offscreen::invalidate` or a change of fonts or text antialiasing reports its whole area in `FrameOutput::damaged` instead of 0. (#132)
+- A frame redrawn whole after `Offscreen::invalidate` or a change of fonts or text antialiasing reports its whole area in `FrameOutput::damaged` instead of 0. (#133)
 - The Copy icon draws its back sheet's edges at full length, so it reads as two stacked sheets at small sizes, as the Files icon does. (#129)
 - A canvas or custom area declared opaque inside a container with opacity below 1 blends over the window background instead of black or an earlier frame. (#122)
 - Clicking the close button on a toast with an action no longer triggers its action, conflates hover and focus between the two buttons, or hides the close button from assistive technology. (#104)
