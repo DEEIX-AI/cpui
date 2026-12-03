@@ -163,6 +163,36 @@ fn the_action_button_triggers_the_action_and_closes_the_toast() {
 }
 
 #[test]
+fn the_close_button_does_not_trigger_the_action() {
+    let mut d = Driver::new();
+    d.run(|ui| {
+        ui.toast("Note deleted").action("Undo", Command::Undo);
+    });
+    d.after(0.0);
+    let toast = &d.toasts()[0];
+    let action = toast.buttons[0].expect("has an action button");
+    let close = toast.buttons[1].expect("has a close button");
+    assert_ne!(action, close, "action and close buttons have distinct ids");
+    let card = center(&d, toast.id);
+    // Hover the toast so the corner close button fades in and appears to assistive technology.
+    d.ctx.input.pointer = Some(card);
+    d.after(0.0);
+    let buttons: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
+        .filter(|(_, n)| n.role() == accesskit::Role::Button)
+        .map(|(id, n)| (id, n.label().unwrap_or_default().to_owned()))
+        .collect();
+    assert_eq!(buttons.len(), 2, "{buttons:?}");
+    assert_ne!(buttons[0].0, buttons[1].0);
+    assert!(buttons.iter().any(|(_, label)| label == "Undo"));
+    assert!(buttons.iter().any(|(_, label)| label == d.ctx.locale.close));
+
+    d.click(center(&d, close));
+    d.after(0.0);
+    assert_eq!(d.app.undone, 0, "closing must not trigger the action");
+    assert!(d.titles().is_empty());
+}
+
+#[test]
 fn a_toast_with_an_action_shows_for_eight_seconds() {
     let mut d = Driver::new();
     let start = d.time;
