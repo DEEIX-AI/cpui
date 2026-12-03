@@ -507,3 +507,81 @@ fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard
     d.key(Key::Enter);
     assert_eq!(d.app.value, 100);
 }
+
+#[test]
+fn a_combobox_under_a_modal_does_not_steal_focus_when_the_scrim_is_clicked() {
+    #[derive(Default)]
+    struct Covered {
+        fruit: u8,
+        open_modal: bool,
+        combo_rect: cpui::Rect,
+    }
+    impl App for Covered {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let resp = ui.combobox(&mut self.fruit, &FRUITS).w(200).response();
+            self.combo_rect = resp.rect();
+            if std::mem::take(&mut self.open_modal) {
+                ui.open_dialog("confirm");
+            }
+            ui.dialog("confirm").title("Confirm").children(|ui| {
+                ui.button("OK");
+            });
+        }
+    }
+
+    let mut d = Driver::new(Covered::default());
+    d.frame();
+    let r = d.app.combo_rect;
+    let over_combo = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+
+    d.app.open_modal = true;
+    d.frame();
+    // Click directly on the modal scrim over the obscured combobox and try typing.
+    d.click_at(over_combo);
+    d.type_text("App");
+    d.key(Key::Enter);
+    assert_eq!(d.app.fruit, 0);
+    assert!(
+        options(&d).is_empty(),
+        "obscured combobox must not open over a modal"
+    );
+}
+
+#[test]
+fn a_scrolled_out_combobox_does_not_steal_focus_from_a_control_above_it() {
+    #[derive(Default)]
+    struct Scrolled {
+        header: String,
+        fruit: u8,
+    }
+    impl App for Scrolled {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().children(|ui| {
+                ui.text_input(&mut self.header).w(200);
+                ui.scroll().h(80).w(200).children(|ui| {
+                    ui.combobox(&mut self.fruit, &FRUITS).w(200);
+                    for i in 0..10 {
+                        ui.row().h(30).children(|ui| {
+                            ui.text(format_args!("Row {i}"));
+                        });
+                    }
+                });
+            });
+        }
+    }
+
+    let mut d = Driver::new(Scrolled::default());
+    // Scroll down so the combobox's unclipped rect overlaps the header input above.
+    d.ctx.input.pointer = Some((50.0, 60.0));
+    d.ctx.input.scroll = 40.0;
+    d.frame();
+
+    let header = d.first(Role::TextInput);
+    d.click_node(&header);
+    d.type_text("hello");
+    assert_eq!(d.app.header, "hello");
+    assert!(
+        options(&d).is_empty(),
+        "clipped combobox must not open when clicking above the scroll area"
+    );
+}

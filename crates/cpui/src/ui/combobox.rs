@@ -315,13 +315,22 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
 
         // A press on the field or the list keeps the text focused: the list stays open, and
         // typing goes on.
-        let ctx = &mut *ui.ctx;
-        let on_field = ctx.input.pointer.is_some_and(|(x, y)| anchor.contains(x, y));
-        let pressed = ctx.input.pressed && !disabled;
-        if pressed && ((on_field && ctx.hot.is_some()) || (open && ctx.press_inside(overlay))) {
-            (ctx.focus, ctx.focus_claimed) = (Some(input), true);
+        let pressed = ui.ctx.input.pressed && !disabled;
+        if pressed {
+            let hot = ui.ctx.hot;
+            let on_field = matches!(hot, Some(h) if h == id || h == chosen_box || h == input)
+                || match &value {
+                    Chosen::Many(values) => ui.nested(id, |ui| {
+                        (0..values.len())
+                            .any(|n| ui.key(n, |ui| hot == Some(ui.peek_id(Kind::Button))))
+                    }),
+                    Chosen::One(_) => false,
+                };
+            if on_field || (open && ui.ctx.press_inside(overlay)) {
+                (ui.ctx.focus, ui.ctx.focus_claimed) = (Some(input), true);
+            }
         }
-        let focused = ctx.focus == Some(input) && !disabled;
+        let focused = ui.ctx.focus == Some(input) && !disabled;
 
         // The field outside the text shows and hides the list; the text and typing show it.
         let mut opened = false;
