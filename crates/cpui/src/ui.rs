@@ -634,7 +634,8 @@ impl<'a> Ui<'a> {
         self.ctx.waker.clone()
     }
 
-    /// Closes all windows and returns from [`run`](crate::run).
+    /// Closes all windows and returns from [`run`](crate::run) or
+    /// [`run_in_background`](crate::run_in_background).
     ///
     /// # Examples
     ///

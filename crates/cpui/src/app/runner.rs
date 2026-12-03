@@ -11,7 +11,7 @@ use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
 use winit::window::WindowId;
 
 use super::view::{Shared, Style, Surface, View};
-use super::{App, Error, Options};
+use super::{App, AppControl, Error, Options, Requests, Waker};
 use crate::action::Keymap;
 use crate::id::Id;
 use crate::input::CursorIcon;
@@ -29,6 +29,8 @@ pub(super) enum Event {
     FileDialog(Window, Arc<Id>, Option<Vec<PathBuf>>),
     /// The user quit the application (macOS).
     Quit,
+    /// The user opened the application again while it runs (macOS).
+    Reopen,
 }
 
 impl From<accesskit_winit::Event> for Event {
@@ -41,6 +43,12 @@ pub(super) struct Runner<A: App> {
     app: A,
     /// The main window stays first until closed.
     views: Vec<View>,
+    /// The keys of `views`, for `App::update`.
+    windows: Vec<Window>,
+    /// Wakes the event loop, which runs `App::update` and draws the windows.
+    waker: Waker,
+    /// `App::update` ran at startup.
+    started: bool,
     shared: Shared,
     /// The main window's fonts. Later renderers share the first one's.
     fonts: FontSet,
@@ -56,8 +64,18 @@ pub(super) struct Runner<A: App> {
 }
 
 impl<A: App> Runner<A> {
-    /// Windows and renderers are created once the event loop runs.
-    pub(super) fn new(mut options: Options, app: A, proxy: EventLoopProxy<Event>) -> Self {
+    /// Windows and renderers are created once the event loop runs. Without `main`, `options`
+    /// only give the settings all windows share.
+    pub(super) fn new(
+        mut options: Options,
+        app: A,
+        proxy: EventLoopProxy<Event>,
+        main: bool,
+    ) -> Self {
+        let wake = proxy.clone();
+        let waker = Waker::new(move || {
+            let _ = wake.send_event(Event::Wake);
+        });
         let shared = Shared {
             proxy,
             trace: std::env::var_os("CPUI_TRACE").is_some(),
@@ -71,11 +89,18 @@ impl<A: App> Runner<A> {
         );
         let fonts = std::mem::take(&mut options.fonts);
         let keymap = Arc::new(std::mem::take(&mut options.keymap));
-        let mut main = View::new(Window::MAIN, options, style, &shared);
-        main.ctx.share_keymap(Arc::clone(&keymap));
+        let mut views = Vec::new();
+        if main {
+            let mut main = View::new(Window::MAIN, options, style, &shared);
+            main.ctx.share_keymap(Arc::clone(&keymap));
+            views.push(main);
+        }
         Runner {
             app,
-            views: vec![main],
+            windows: views.iter().map(|v| v.key).collect(),
+            views,
+            waker,
+            started: false,
             shared,
             fonts,
             style,
@@ -112,10 +137,38 @@ impl<A: App> Runner<A> {
     }
 
     fn sync_windows(&mut self) {
-        let open: Vec<Window> = self.views.iter().map(|v| v.key).collect();
+        self.windows.clear();
+        self.windows.extend(self.views.iter().map(|v| v.key));
         for view in &mut self.views {
-            view.ctx.set_windows(view.key, &open);
+            view.ctx.set_windows(view.key, &self.windows);
         }
+    }
+
+    /// Runs `App::update`, then carries out what it asked for.
+    fn update(&mut self, event_loop: &ActiveEventLoop, reopened: bool) {
+        let mut requests = Requests::default();
+        let mut app = AppControl::new(&self.windows, &self.waker, reopened, &mut requests);
+        self.app.update(&mut app);
+        self.apply(event_loop, requests);
+    }
+
+    /// Carries out what a frame or `App::update` asked for. Returns whether a window closed.
+    fn apply(&mut self, event_loop: &ActiveEventLoop, requests: Requests) -> bool {
+        if requests.quit {
+            event_loop.exit();
+            return false;
+        }
+        for (window, options) in requests.open {
+            self.open(event_loop, window, options);
+        }
+        let mut closed = false;
+        for window in requests.close {
+            if let Some(index) = self.views.iter().position(|v| v.key == window) {
+                self.remove(index);
+                closed = true;
+            }
+        }
+        closed
     }
 
     /// Creates the window and renderer of a view and draws the first frame.
@@ -223,18 +276,14 @@ impl<A: App> Runner<A> {
             let windows = self.views.iter().filter_map(|v| v.window().map(|w| &**w));
             platform::set_badge(windows, self.badge.as_deref(), fill, ink);
         }
-        if output.quit {
-            event_loop.exit();
-            return;
-        }
         let key = self.views[index].key;
-        for (window, options) in output.open_windows {
-            self.open(event_loop, window, options);
-        }
-        if output.close_window
-            && let Some(index) = self.views.iter().position(|v| v.key == key)
-        {
-            self.close(event_loop, index);
+        let requests = Requests {
+            open: output.open_windows,
+            close: output.close_window.then_some(key).into_iter().collect(),
+            quit: output.quit,
+        };
+        if self.apply(event_loop, requests) {
+            self.update(event_loop, false);
         }
     }
 
@@ -277,15 +326,17 @@ impl<A: App> Runner<A> {
         event_loop.exit();
     }
 
-    /// Closes a window and exits if none is left.
+    /// Closes a window, then runs `App::update`, which by default exits if none is left.
     fn close(&mut self, event_loop: &ActiveEventLoop, index: usize) {
+        self.remove(index);
+        self.update(event_loop, false);
+    }
+
+    /// Closes a window, freeing its window and renderer.
+    fn remove(&mut self, index: usize) {
         self.views.remove(index);
         if self.shared.trace {
             eprintln!("cpui: window closed, {} open", self.views.len());
-        }
-        if self.views.is_empty() {
-            event_loop.exit();
-            return;
         }
         self.sync_windows();
         self.redraw_all();
@@ -296,7 +347,11 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         let trace = self.shared.trace;
         match event {
-            Event::Wake => self.redraw_all(),
+            Event::Wake => {
+                self.update(event_loop, false);
+                self.redraw_all();
+            }
+            Event::Reopen => self.update(event_loop, true),
             Event::Settings => {
                 self.views.iter_mut().for_each(View::system_appearance_changed);
                 self.desktop_text_changed();
@@ -334,10 +389,15 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         platform::watch_appearance(move || {
             let _ = proxy.send_event(Event::Settings);
         });
-        let proxy = self.shared.proxy.clone();
-        platform::ask_before_quit(move || {
-            let _ = proxy.send_event(Event::Quit);
-        });
+        let (quit, reopen) = (self.shared.proxy.clone(), self.shared.proxy.clone());
+        platform::handle_app_events(
+            move || {
+                let _ = quit.send_event(Event::Quit);
+            },
+            move || {
+                let _ = reopen.send_event(Event::Reopen);
+            },
+        );
         for index in 0..self.views.len() {
             if self.views[index].surface.is_some() {
                 continue;
@@ -350,6 +410,10 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                 event_loop.exit();
                 return;
             }
+        }
+        // Resumed again after a suspension on mobile: not a start.
+        if !std::mem::replace(&mut self.started, true) {
+            self.update(event_loop, false);
         }
     }
 

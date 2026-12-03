@@ -5,6 +5,8 @@
 #![allow(unsafe_code)] // Objective-C messaging and runtime
 
 mod clipboard;
+#[cfg(target_os = "macos")]
+mod delegate;
 mod display_link;
 #[cfg(target_os = "macos")]
 pub(crate) mod dock;
@@ -12,21 +14,19 @@ pub(crate) mod dock;
 mod file_dialog;
 #[cfg(target_os = "macos")]
 mod inserted;
-#[cfg(target_os = "macos")]
-mod quit;
 #[cfg(target_os = "ios")]
 mod text_field;
 #[cfg(target_os = "macos")]
 mod title_bar;
 
 pub(crate) use clipboard::{set_text as set_clipboard_text, text as clipboard_text};
+#[cfg(target_os = "macos")]
+pub(crate) use delegate::handle_app_events;
 pub(crate) use display_link::DisplayLink;
 #[cfg(target_os = "macos")]
 pub(crate) use file_dialog::show as show_file_dialog;
 #[cfg(target_os = "macos")]
 pub(crate) use inserted::{capture_inserted_text, with_inserted_text};
-#[cfg(target_os = "macos")]
-pub(crate) use quit::ask_before_quit;
 #[cfg(target_os = "ios")]
 pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_events};
 #[cfg(target_os = "macos")]

@@ -140,7 +140,9 @@ pub use accesskit;
 pub use action::{Action, Keymap, KeymapProblem};
 #[cfg(target_os = "android")]
 pub use app::AndroidApp;
-pub use app::{App, Appearance, Error, Options, Waker, run};
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+pub use app::run_in_background;
+pub use app::{App, AppControl, Appearance, Error, Options, Waker, run};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
     Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,

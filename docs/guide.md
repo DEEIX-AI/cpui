@@ -636,11 +636,80 @@ impl App for Viewer {
   it is already open. `Window::named(key)` identifies a window by name. For several windows of
   the same kind, use `Window::named(("document", number))`.
 - `ui.close_window()` closes the window being built. The program exits when the last window
-  closes. The main window may close before the others.
+  closes, unless `App::update` keeps it running (see below). The main window may close before the
+  others.
 - Fonts and the glyph cache are shared by all windows, so the cost of an additional window is
   mainly its own presentation buffers.
 - iOS and Android support a single window; requests to open more are ignored. The `windows`
   example shows a complete program.
+
+### Without a window
+
+An app in the tray or menu bar starts with `cpui::run_in_background` instead of `run`, and opens
+no window. `App::update` runs when the app starts, when a `Waker` wakes it and after a window
+closes, also while no window is open. There the app reads what other threads sent it, such as the
+clicks on a tray icon, and opens or closes windows. The other threads only send a message and wake
+the app:
+
+```rust,no_run
+use std::sync::mpsc::{Receiver, channel};
+
+use cpui::{App, AppControl, Options, Ui, Window};
+
+enum Message {
+    ShowHistory,
+    Quit,
+}
+
+#[derive(Default)]
+struct Messages {
+    inbox: Option<Receiver<Message>>,
+}
+
+impl App for Messages {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Recent messages");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        let inbox = self.inbox.get_or_insert_with(|| {
+            let (sender, inbox) = channel();
+            let waker = app.waker();
+            // Hand the sender and the waker to the tray icon's click handler, or to a thread
+            // that listens on a socket.
+            std::thread::spawn(move || {
+                let _ = sender.send(Message::ShowHistory);
+                waker.wake();
+            });
+            inbox
+        });
+        for message in inbox.try_iter() {
+            match message {
+                Message::ShowHistory => {
+                    let options = Options::new("History").size(360, 480);
+                    app.open_window(Window::named("history"), options);
+                }
+                Message::Quit => app.quit(),
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("Messages"), Messages::default())
+}
+```
+
+- By default, `update` quits when no window is open, which is why closing the last window ends
+  an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
+- `app.open_window(window, options)` opens a window or brings it to the front, and can open
+  `Window::MAIN` again. `app.close_window(window)` closes one.
+- Closing a window frees its window, renderer and buffers, and closing the last one also frees
+  the glyph cache. What the first window learned about the system's fonts stays for later
+  windows.
+- On macOS, `app.reopened()` is true when the user clicks the Dock icon of the running app, which
+  usually opens a window if none is open. Setting `LSUIElement` in the bundle's `Info.plist`
+  hides the Dock icon. `run_in_background` is not available on iOS, Android and the web.
 
 ## 11. Testing
 

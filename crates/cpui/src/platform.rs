@@ -252,12 +252,16 @@ pub(crate) fn attach_badge(window: &Window) {
     windows::badge::attach(window);
 }
 
-/// Calls `request` when the user quits the application rather than closing a window: the Quit
-/// menu item, Command + Q or the Dock (macOS). Elsewhere quitting closes the windows.
+/// Calls `quit` when the user quits the application rather than closing a window: the Quit menu
+/// item, Command + Q or the Dock; and `reopen` when the user opens the running application again,
+/// such as from the Dock (macOS). Elsewhere quitting closes the windows.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub(crate) fn ask_before_quit(request: impl Fn() + Send + Sync + 'static) {
+pub(crate) fn handle_app_events(
+    quit: impl Fn() + Send + Sync + 'static,
+    reopen: impl Fn() + Send + Sync + 'static,
+) {
     #[cfg(target_os = "macos")]
-    apple::ask_before_quit(request);
+    apple::handle_app_events(quit, reopen);
 }
 
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.

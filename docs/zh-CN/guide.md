@@ -535,9 +535,66 @@ impl App for Viewer {
 ```
 
 - `ui.open_window(窗口, 选项)` 在本帧结束后打开窗口；窗口已打开时将其移到最前。`Window::named(键)` 按名字区分窗口。同一种窗口打开多个时，使用 `Window::named(("文档", 编号))`。
-- `ui.close_window()` 关闭正在构建的窗口。最后一个窗口关闭后程序退出。主窗口可以先于其他窗口关闭。
+- `ui.close_window()` 关闭正在构建的窗口。最后一个窗口关闭后程序退出，除非 `App::update` 让它继续运行（见下文）。主窗口可以先于其他窗口关闭。
 - 字体和字形缓存由所有窗口共用，因此每个新增窗口的开销主要是其自身的呈现缓冲区。
 - iOS 和 Android 只支持一个窗口，打开更多窗口的请求会被忽略。完整程序见 `windows` 示例。
+
+### 不开窗口运行
+
+托盘或菜单栏应用用 `cpui::run_in_background` 代替 `run` 启动，不打开窗口。`App::update` 在应用启动时、被 `Waker` 唤醒时和有窗口关闭后运行，没有窗口打开时也会运行。应用在这里读取其他线程发来的消息，例如托盘图标的点击，并打开或关闭窗口。其他线程只发送消息并唤醒应用：
+
+```rust,no_run
+use std::sync::mpsc::{Receiver, channel};
+
+use cpui::{App, AppControl, Options, Ui, Window};
+
+enum Message {
+    ShowHistory,
+    Quit,
+}
+
+#[derive(Default)]
+struct Messages {
+    inbox: Option<Receiver<Message>>,
+}
+
+impl App for Messages {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("最近的消息");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        let inbox = self.inbox.get_or_insert_with(|| {
+            let (sender, inbox) = channel();
+            let waker = app.waker();
+            // 把发送端和唤醒器交给托盘图标的点击处理，或监听套接字的线程。
+            std::thread::spawn(move || {
+                let _ = sender.send(Message::ShowHistory);
+                waker.wake();
+            });
+            inbox
+        });
+        for message in inbox.try_iter() {
+            match message {
+                Message::ShowHistory => {
+                    let options = Options::new("历史").size(360, 480);
+                    app.open_window(Window::named("history"), options);
+                }
+                Message::Quit => app.quit(),
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("消息"), Messages::default())
+}
+```
+
+- `update` 默认在没有窗口打开时退出，所以最后一个窗口关闭后应用结束。改写了它的应用会一直运行，直到调用 `app.quit()` 或 `ui.quit()`。
+- `app.open_window(窗口, 选项)` 打开窗口，或将已打开的窗口移到最前，也可以重新打开 `Window::MAIN`。`app.close_window(窗口)` 关闭指定窗口。
+- 窗口关闭后，其窗口、渲染器和缓冲区随之释放；最后一个窗口关闭时，字形缓存也会释放。第一个窗口查到的系统字体信息会保留给之后的窗口。
+- 在 macOS 上，用户点击正在运行的应用的程序坞图标时，`app.reopened()` 为真，这时通常在没有窗口时打开一个。在应用包的 `Info.plist` 中设置 `LSUIElement` 可以隐藏程序坞图标。iOS、Android 和网页不提供 `run_in_background`。
 
 ## 11. 测试
 

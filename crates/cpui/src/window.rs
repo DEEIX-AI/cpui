@@ -59,7 +59,8 @@ impl TitleBarInsets {
 /// A window of the application.
 ///
 /// The main window opened by [`run`](crate::run) is [`Window::MAIN`]. Other windows are opened by
-/// name with [`Ui::open_window`].
+/// name with [`Ui::open_window`], or with [`AppControl::open_window`](crate::AppControl::open_window)
+/// when no window is being built.
 ///
 /// All windows share one [`App`](crate::App): every window calls [`App::ui`](crate::App::ui) when
 /// it draws a frame, and [`Ui::window`] tells which window is being built.
@@ -153,7 +154,8 @@ impl Ui<'_> {
     }
 
     /// Closes this window after the frame without asking
-    /// [`App::close_requested`](crate::App::close_requested). The last one exits the program.
+    /// [`App::close_requested`](crate::App::close_requested). After the last one, the app quits
+    /// unless [`App::update`](crate::App::update) keeps it running.
     ///
     /// # Examples
     ///

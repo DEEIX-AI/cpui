@@ -61,7 +61,8 @@ pub trait App: 'static {
         let _ = (tag, frame, rect);
     }
 
-    /// Called when the user closes a window; false keeps it open. The app exits after the last.
+    /// Called when the user closes a window; false keeps it open. Once it closes,
+    /// [`update`](Self::update) runs, which by default quits after the last window.
     ///
     /// On macOS, quitting with the Quit menu item, Command + Q or the Dock asks each open window in
     /// turn, and the app exits only if all agree; one that refuses keeps every window open. A
@@ -70,9 +71,210 @@ pub trait App: 'static {
         let _ = window;
         true
     }
+
+    /// Runs when the app starts, when a [`Waker`] wakes it and after a window closes, before any
+    /// window draws, and also with no window open. Here the app reads what other threads sent it,
+    /// such as the clicks on a tray icon, and opens or closes windows.
+    ///
+    /// By default it quits once no window is open. An app that keeps running without windows,
+    /// such as one in the tray or menu bar, quits with [`AppControl::quit`] instead.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// use std::sync::mpsc::{Receiver, channel};
+    ///
+    /// use cpui::{App, AppControl, Options, Ui, Window};
+    ///
+    /// #[derive(Default)]
+    /// struct Tray {
+    ///     clicks: Option<Receiver<()>>,
+    /// }
+    ///
+    /// impl App for Tray {
+    ///     fn ui(&mut self, ui: &mut Ui<'_>) {
+    ///         ui.text("Messages received today");
+    ///     }
+    ///
+    ///     fn update(&mut self, app: &mut AppControl<'_>) {
+    ///         let clicks = self.clicks.get_or_insert_with(|| {
+    ///             let (sender, clicks) = channel();
+    ///             let waker = app.waker();
+    ///             // Hand both to whatever reports the clicks, such as a tray icon.
+    ///             std::thread::spawn(move || {
+    ///                 let _ = sender.send(());
+    ///                 waker.wake();
+    ///             });
+    ///             clicks
+    ///         });
+    ///         if clicks.try_iter().count() > 0 {
+    ///             app.open_window(Window::named("history"), Options::new("History"));
+    ///         }
+    ///         // Without a quit here, closing the last window keeps the app running.
+    ///     }
+    /// }
+    ///
+    /// fn main() -> Result<(), cpui::Error> {
+    ///     cpui::run_in_background(Options::new("Tray"), Tray::default())
+    /// }
+    /// ```
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        if app.windows().is_empty() {
+            app.quit();
+        }
+    }
 }
 
-/// Requests redraws from any thread, such as when background work finishes. See [`Ui::waker`].
+/// Opens and closes windows and quits from [`App::update`], where no window is being built.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Options, Window};
+///
+/// # cpui::doctest::update(|app| {
+/// let reminder = Window::named("reminder");
+/// if !app.windows().contains(&reminder) {
+///     app.open_window(reminder, Options::new("Reminder").size(240, 120));
+/// }
+/// # });
+/// ```
+pub struct AppControl<'a> {
+    windows: &'a [Window],
+    waker: &'a Waker,
+    reopened: bool,
+    requests: &'a mut Requests,
+}
+
+/// What [`App::update`] or a frame asked for, carried out after it returns.
+#[derive(Default)]
+pub(crate) struct Requests {
+    pub(crate) open: Vec<(Window, Options)>,
+    pub(crate) close: Vec<Window>,
+    pub(crate) quit: bool,
+}
+
+impl<'a> AppControl<'a> {
+    pub(crate) fn new(
+        windows: &'a [Window],
+        waker: &'a Waker,
+        reopened: bool,
+        requests: &'a mut Requests,
+    ) -> AppControl<'a> {
+        AppControl {
+            windows,
+            waker,
+            reopened,
+            requests,
+        }
+    }
+
+    /// Returns the open windows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// // Quit once the main window closes, even with other windows open.
+    /// if !app.windows().contains(&Window::MAIN) {
+    ///     app.quit();
+    /// }
+    /// # });
+    /// ```
+    pub fn windows(&self) -> &[Window] {
+        self.windows
+    }
+
+    /// Returns whether the user opened the app again while it runs, by clicking its Dock icon on
+    /// macOS; an app without a window usually opens one then. Always false elsewhere.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Options, Window};
+    /// # cpui::doctest::update(|app| {
+    /// if app.reopened() && app.windows().is_empty() {
+    ///     app.open_window(Window::MAIN, Options::new("Notes"));
+    /// }
+    /// # });
+    /// ```
+    pub fn reopened(&self) -> bool {
+        self.reopened
+    }
+
+    /// Opens `window` after `update` returns, or raises it if open, as [`Ui::open_window`] does.
+    /// The main window can open again as [`Window::MAIN`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Options, Window};
+    /// # cpui::doctest::update(|app| {
+    /// app.open_window(Window::named("history"), Options::new("History").size(360, 480));
+    /// # });
+    /// ```
+    pub fn open_window(&mut self, window: Window, options: Options) {
+        self.requests.open.push((window, options));
+    }
+
+    /// Closes `window` after `update` returns, without asking [`App::close_requested`]. A
+    /// window that is not open is ignored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// app.close_window(Window::named("toast"));
+    /// # });
+    /// ```
+    pub fn close_window(&mut self, window: Window) {
+        self.requests.close.push(window);
+    }
+
+    /// Closes all windows and returns from [`run`] or [`run_in_background`] after `update`
+    /// returns.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::update(|app| {
+    /// app.quit();
+    /// # });
+    /// ```
+    pub fn quit(&mut self) {
+        self.requests.quit = true;
+    }
+
+    /// Returns a waker that runs `update` and then draws the open windows, from any thread.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::update(|app| {
+    /// let waker = app.waker();
+    /// std::thread::spawn(move || {
+    ///     // Wake the app when the server reports a change.
+    ///     waker.wake();
+    /// });
+    /// # });
+    /// ```
+    pub fn waker(&self) -> Waker {
+        self.waker.clone()
+    }
+}
+
+impl std::fmt::Debug for AppControl<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AppControl")
+            .field("windows", &self.windows)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Wakes the app from any thread, such as when background work finishes: [`App::update`] runs,
+/// then the open windows draw. See [`Ui::waker`] and [`AppControl::waker`].
 ///
 /// # Examples
 ///
@@ -106,7 +308,7 @@ impl Waker {
         Waker(Arc::new(wake))
     }
 
-    /// Requests a redraw.
+    /// Wakes the app.
     ///
     /// # Examples
     ///
@@ -592,7 +794,8 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// Opens the main window and runs `app` until all windows close or [`Ui::quit`] is called.
+/// Opens the main window and runs `app` until it quits: by default once all windows close (see
+/// [`App::update`]), or with [`Ui::quit`].
 ///
 /// # Errors
 ///
@@ -621,6 +824,55 @@ pub fn run(options: Options, app: impl App) -> Result<(), Error> {
         .build()
         .map_err(|e| Error(e.to_string()))?;
     drive(event_loop, options, app)
+}
+
+/// Runs `app` without opening a window, for an app that lives in the tray or menu bar: its
+/// [`App::update`] opens windows when needed and keeps it running while none is open.
+///
+/// `options` gives the theme, appearance, fonts, keymap and locale that all windows share; the
+/// rest applies to no window. With the default `update`, the app quits at once.
+///
+/// On macOS, an app bundle whose `Info.plist` sets `LSUIElement` shows no Dock icon. Not available
+/// on iOS, Android and the web, where the system shows the app in a window.
+///
+/// # Errors
+///
+/// If the event loop cannot be created; a window that cannot open later is reported on standard
+/// error.
+///
+/// # Examples
+///
+/// ```no_run
+/// use cpui::{App, AppControl, Options, Ui, Window};
+///
+/// struct Reminder {
+///     opened: bool,
+/// }
+///
+/// impl App for Reminder {
+///     fn ui(&mut self, ui: &mut Ui<'_>) {
+///         ui.text("Time for a break");
+///     }
+///
+///     fn update(&mut self, app: &mut AppControl<'_>) {
+///         // Open the window once, then keep running after it closes.
+///         if !std::mem::replace(&mut self.opened, true) {
+///             app.open_window(Window::named("reminder"), Options::new("Reminder"));
+///         }
+///     }
+/// }
+///
+/// fn main() -> Result<(), cpui::Error> {
+///     cpui::run_in_background(Options::new("Reminder"), Reminder { opened: false })
+/// }
+/// ```
+#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+pub fn run_in_background(options: Options, app: impl App) -> Result<(), Error> {
+    let event_loop = EventLoop::<runner::Event>::with_user_event()
+        .build()
+        .map_err(|e| Error(e.to_string()))?;
+    let runner = Runner::new(options, app, event_loop.create_proxy(), false);
+    run_loop(event_loop, runner)
 }
 
 /// The Android application handle.
@@ -670,7 +922,15 @@ fn drive(
     options: Options,
     app: impl App,
 ) -> Result<(), Error> {
-    let mut runner = Runner::new(options, app, event_loop.create_proxy());
+    let runner = Runner::new(options, app, event_loop.create_proxy(), true);
+    run_loop(event_loop, runner)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn run_loop<A: App>(
+    event_loop: EventLoop<runner::Event>,
+    mut runner: Runner<A>,
+) -> Result<(), Error> {
     event_loop.run_app(&mut runner).map_err(|e| Error(e.to_string()))?;
     runner.error.map_or(Ok(()), Err)
 }
@@ -684,7 +944,30 @@ fn drive(
 ) -> Result<(), Error> {
     use winit::platform::web::EventLoopExtWebSys;
     crate::platform::web::log_panics();
-    let runner = Runner::new(options, app, event_loop.create_proxy());
+    let runner = Runner::new(options, app, event_loop.create_proxy(), true);
     event_loop.spawn_app(runner);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Plain;
+
+    impl App for Plain {
+        fn ui(&mut self, _: &mut Ui<'_>) {}
+    }
+
+    #[test]
+    fn by_default_an_app_quits_once_no_window_is_open() {
+        let waker = Waker::new(|| {});
+        let quits = |windows: &[Window]| {
+            let mut requests = Requests::default();
+            Plain.update(&mut AppControl::new(windows, &waker, false, &mut requests));
+            requests.quit
+        };
+        assert!(!quits(&[Window::MAIN]));
+        assert!(quits(&[]));
+    }
 }
