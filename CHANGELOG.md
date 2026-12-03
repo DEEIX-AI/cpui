@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::with_theme` builds and paints part of the window with another theme, such as a denser toolbar, without changing the app's themes or costing another build pass. (#104)
+- `Ui::with_theme` builds and paints part of the window with another theme, such as a denser toolbar, without changing the app's themes or costing another build pass. (#105)
 - `Renderer::scroll_next_frame` declares that the pixels of an area move in the next frame, so that they are copied instead of drawn again, and only what comes into view is drawn. (#97)
 
 ### Changed
