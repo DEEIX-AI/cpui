@@ -413,6 +413,9 @@ impl<'a> Ui<'a> {
 
     /// Makes the widget behind `response` handle touch drags instead of scrolling.
     ///
+    /// Its press arrives as a finger touches down. Other widgets are pressed when the finger
+    /// lifts as a tap, so that a finger scrolling from them never presses them.
+    ///
     /// # Examples
     ///
     /// ```
@@ -1283,7 +1286,7 @@ impl<'a> Ui<'a> {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
             hovered: live && ctx.hot == Some(id),
-            pressed: live && ctx.active == Some(id),
+            pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),

@@ -628,7 +628,8 @@ impl View {
                     TouchPhase::Moved => self.touch.moved(id, at, &mut self.ctx.input),
                     TouchPhase::Ended | TouchPhase::Cancelled => {
                         let cancelled = touch.phase == TouchPhase::Cancelled;
-                        self.lifted |= self.touch.end(id, at, cancelled, &mut self.ctx.input);
+                        let now = Instant::now();
+                        self.lifted |= self.touch.end(id, at, cancelled, now, &mut self.ctx);
                     }
                 }
                 self.touched = true;
@@ -803,9 +804,9 @@ impl View {
         if platform::android::text_pending() {
             self.redraw();
         }
-        // Long press.
-        let (held, check) = self.touch.poll(now, &mut self.ctx.input);
-        if held {
+        // A resting finger, a long press and the end of a tap.
+        let (changed, check) = self.touch.poll(now, &mut self.ctx);
+        if changed {
             self.redraw();
         }
         if let Some(time) = check {

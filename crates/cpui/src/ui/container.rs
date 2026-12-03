@@ -624,7 +624,8 @@ impl<'u, 'a> Container<'u, 'a> {
                 if respond || states {
                     let live = !disabled;
                     response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
-                    response.pressed = live && ui.within(id, widgets, ui.ctx.active);
+                    let pressed = ui.ctx.active.or(ui.ctx.touched);
+                    response.pressed = live && ui.within(id, widgets, pressed);
                 }
                 if states {
                     let ctx = &mut *ui.ctx;

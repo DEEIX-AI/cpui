@@ -98,7 +98,9 @@ When the required look cannot be composed from built-in widgets, draw it with `u
 - **Value.** Pass the value the widget edits as `&mut`. When the value changes, call
   `Response::mark_changed` on the returned response.
 - **Pointer.** On hover, set the cursor shape with `ui.set_cursor`. If the widget is draggable,
-  declare it with `ui.grab`, so that a touch drag on it is not treated as scrolling.
+  declare it with `ui.grab`, so that a touch drag on it is not treated as scrolling and its press
+  arrives as the finger touches down. Other widgets are pressed when a finger lifts as a tap, and
+  look pressed while it rests on them.
 - **Transitions.** Call `ui.animate(key, target)` before the canvas to obtain a smoothly changing
   value.
 

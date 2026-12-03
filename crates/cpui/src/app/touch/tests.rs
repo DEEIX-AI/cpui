@@ -22,7 +22,7 @@ fn a_tap_presses_on_lift_without_cancelling() {
     assert!(!ctx.input.pressed && ctx.input.down);
     touch.moved(1, (12.0, 13.0), &mut ctx.input);
     assert!(!ctx.input.pressed);
-    assert!(touch.end(1, (12.0, 13.0), false, &mut ctx.input));
+    assert!(touch.end(1, (12.0, 13.0), false, now, &mut ctx));
     let input = &ctx.input;
     assert!(input.pressed && input.released && !input.down && !input.cancel);
     assert_eq!((input.scroll, input.scroll_x), (0.0, 0.0));
@@ -39,9 +39,9 @@ fn moving_past_the_slop_scrolls_without_pressing() {
     assert!(!input.pressed && input.cancel && input.touch_scroll);
     // Moving up and left scrolls the content down and right, including the cancelling move.
     assert_eq!((input.scroll, input.scroll_x), (40.0, 10.0));
-    assert_eq!(touch.poll(now + LONG_PRESS, &mut ctx.input), (false, None));
+    assert_eq!(touch.poll(now + LONG_PRESS, &mut ctx), (false, None));
     ctx.input.end_frame();
-    assert!(touch.end(1, (90.0, 60.0), false, &mut ctx.input));
+    assert!(touch.end(1, (90.0, 60.0), false, now, &mut ctx));
     assert!(!ctx.input.pressed && ctx.input.released && ctx.input.cancel);
 }
 
@@ -49,20 +49,19 @@ fn moving_past_the_slop_scrolls_without_pressing() {
 fn holding_still_becomes_a_secondary_press() {
     let (mut touch, mut ctx, now) = setup();
     touch.start(1, (50.0, 50.0), now, &mut ctx);
-    let (fired, wake) = touch.poll(now, &mut ctx.input);
-    assert_eq!((fired, wake), (false, Some(now + LONG_PRESS)));
-    let (fired, wake) = touch.poll(now + LONG_PRESS, &mut ctx.input);
+    assert_eq!(touch.poll(now, &mut ctx), (false, Some(now + TAP_TIME)));
+    // Resting, the widget under the finger looks pressed first.
+    let rested = touch.poll(now + TAP_TIME, &mut ctx);
+    assert_eq!(rested, (true, Some(now + LONG_PRESS)));
+    let (fired, wake) = touch.poll(now + LONG_PRESS, &mut ctx);
     assert_eq!((fired, wake), (true, None));
     assert!(!ctx.input.pressed && ctx.input.secondary && ctx.input.cancel);
     // Fires once; later movement does not scroll and the lift is not a click.
     ctx.input.end_frame();
-    assert_eq!(
-        touch.poll(now + 2 * LONG_PRESS, &mut ctx.input),
-        (false, None)
-    );
+    assert_eq!(touch.poll(now + 2 * LONG_PRESS, &mut ctx), (false, None));
     touch.moved(1, (50.0, 90.0), &mut ctx.input);
     assert_eq!(ctx.input.scroll, 0.0);
-    touch.end(1, (50.0, 90.0), false, &mut ctx.input);
+    touch.end(1, (50.0, 90.0), false, now, &mut ctx);
     assert!(!ctx.input.pressed && ctx.input.cancel && !ctx.input.secondary);
 }
 
@@ -75,7 +74,7 @@ fn other_fingers_are_ignored() {
     assert!(!ctx.input.pressed);
     touch.moved(2, (200.0, 300.0), &mut ctx.input);
     assert_eq!(ctx.input.pointer, Some((10.0, 10.0)));
-    assert!(!touch.end(2, (200.0, 300.0), false, &mut ctx.input));
+    assert!(!touch.end(2, (200.0, 300.0), false, now, &mut ctx));
 }
 
 #[derive(Default)]
@@ -83,6 +82,7 @@ struct MobileForm {
     text: String,
     slider: f64,
     clicks: u32,
+    pressed: bool,
     input_rect: Rect,
     slider_rect: Rect,
     button_rect: Rect,
@@ -104,6 +104,7 @@ impl App for MobileForm {
                 let btn = ui.button("Save").response();
                 self.button_rect = btn.rect();
                 self.clicks += u32::from(btn.clicked());
+                self.pressed = btn.pressed();
                 for i in 0..30 {
                     ui.text(format_args!("Row {i}"));
                 }
@@ -158,12 +159,19 @@ impl TouchDriver {
 
     fn end(&mut self, id: u64, at: (f32, f32)) -> FrameOutput {
         self.ctx.input.touch = true;
-        let lifted = self.touch.end(id, at, false, &mut self.ctx.input);
+        let lifted = self.touch.end(id, at, false, self.now, &mut self.ctx);
         let out = self.frame(16);
         if lifted {
             self.ctx.input.pointer = None;
         }
         out
+    }
+
+    /// Lets `ms` pass with the finger where it is, then draws.
+    fn wait(&mut self, ms: u64) -> FrameOutput {
+        self.now += Duration::from_millis(ms);
+        self.touch.poll(self.now, &mut self.ctx);
+        self.frame(0)
     }
 
     fn menu_button(&self, label: &str) -> (f32, f32) {
@@ -284,7 +292,7 @@ fn long_press_edit_menu_works_with_deferred_touch_press() {
 
     d.start(1, at);
     d.now += LONG_PRESS;
-    let (fired, _) = d.touch.poll(d.now, &mut d.ctx.input);
+    let (fired, _) = d.touch.poll(d.now, &mut d.ctx);
     assert!(fired);
     d.frame(16);
     d.end(1, at);
@@ -305,4 +313,27 @@ fn long_press_edit_menu_works_with_deferred_touch_press() {
     d.end(3, cut);
     d.frame(16);
     assert_eq!(d.app.text, "");
+}
+
+#[test]
+fn a_widget_looks_pressed_while_a_finger_rests_on_it_and_after_a_tap() {
+    let mut d = TouchDriver::new();
+    let at = center(d.app.button_rect);
+    d.start(1, at);
+    assert!(!d.app.pressed, "not before the finger rests");
+    d.wait(100);
+    assert!(d.app.pressed, "resting");
+    d.move_to(1, (at.0, at.1 - 30.0));
+    assert!(!d.app.pressed, "scrolling");
+    d.end(1, (at.0, at.1 - 30.0));
+    assert_eq!(d.app.clicks, 0);
+
+    // A quick tap clicks at once and looks pressed for a moment.
+    let mut d = TouchDriver::new();
+    let at = center(d.app.button_rect);
+    d.start(1, at);
+    d.end(1, at);
+    assert_eq!((d.app.clicks, d.app.pressed), (1, true));
+    d.wait(100);
+    assert!(!d.app.pressed);
 }

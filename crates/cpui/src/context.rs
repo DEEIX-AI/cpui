@@ -362,6 +362,8 @@ pub struct Context {
     /// Topmost vertical and horizontal scroll areas under the pointer.
     pub(crate) hot_scroll: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
+    /// A finger rests on it, or tapped it a moment ago: it looks pressed.
+    pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
     pub(crate) focus: Option<Id>,
     pub(crate) focus_claimed: bool,
@@ -549,6 +551,7 @@ impl Context {
             hot: None,
             hot_scroll: [None; 2],
             active: None,
+            touched: None,
             clicked: None,
             focus: None,
             focus_claimed: false,
@@ -826,7 +829,7 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
-            self.active = None;
+            (self.active, self.touched) = (None, None);
         }
         if self.input.released && !release_first {
             self.release();
