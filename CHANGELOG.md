@@ -4,6 +4,14 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- `Renderer::scroll_next_frame` declares that the pixels of an area move in the next frame, so that they are copied instead of drawn again, and only what comes into view is drawn. (#79)
+
+### Changed
+
+- Scrolling content covered largely by shadows, such as a feed of cards, at a scale of 1, 2 or 4, copies the pixels already drawn and draws only what comes into view, which makes it more than 4 times faster at 6K. (#79)
+
 ### Fixed
 
 - A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
@@ -15,7 +23,6 @@ System notifications, bringing windows forward with badges and attention request
 
 ### Added
 
-- `Renderer::scroll_next_frame` shifts unchanged pixels inside a scroll area in place across single- and multi-buffered frames.
 - The new `cpui-notify` crate shows system notifications on macOS, iOS, Windows and Linux, replaces or removes them by key, and reports which one the user clicked. (#78)
 - `Ui::focus_window` brings a window to the front, `Ui::request_attention` asks for the user's attention with a bouncing Dock icon or a flashing taskbar button, and `Ui::set_badge` shows a count on the application's icon. (#77)
 - `Ui::rich_text` lays out one paragraph of bold, italic, inline code, colored text, links and tags that wraps, selects and copies as one text, with links and tags reachable by keyboard and screen readers and reporting the key they were given when clicked. (#76)
@@ -32,7 +39,6 @@ System notifications, bringing windows forward with badges and attention request
 
 ### Changed
 
-- Scrolling reuses unchanged pixels via multi-frame in-place scroll-blit, parallelizes large vertical blits and row bands, avoids redundant hover and relayout passes during touch drags and nested scrolls, and keeps scroll-blit active across virtual list and culled tree row boundaries.
 - Setting the same window title again, as a frame may, no longer allocates or sets it on the window again. (#77)
 - Comboboxes search large option lists faster for queries containing Han characters. (#60)
 - Opening large combobox lists is faster when the search field is empty. (#59)

@@ -69,39 +69,37 @@ fn a_panic_in_any_band_reaches_the_caller() {
 }
 
 #[test]
-fn scroll_vertical_matches_serial_copy_with_padded_stride() {
-    let (width, height, stride) = (2003usize, 1400usize, 2016usize);
-    let mut initial = vec![0u32; stride * height];
-    for y in 0..height {
-        for x in 0..stride {
-            initial[y * stride + x] = ((y as u32) << 16) | (x as u32);
-        }
-    }
+fn moving_rows_in_bands_matches_a_serial_copy() {
+    let (height, stride) = (1400, 2016);
+    let initial: Vec<u32> = (0..height * stride).map(|i| i as u32).collect();
     let mut seam = Vec::new();
-    for (x0, w, y0, y1, dy) in [
-        (0, stride, 40, height - 37, -37),
-        (0, stride, 77, height, 37),
-        (0, width, 40, height - 37, -37),
-        (0, width, 77, height, 37),
-        (17, width - 51, 100, height - 120, -25),
-        (17, width - 51, 125, height - 95, 25),
+    for (columns, rows, dy) in [
+        ((0, stride), 40..height - 37, -37),
+        ((0, stride), 77..height, 37),
+        ((17, 1952), 100..height - 120, -25),
+        ((17, 1952), 125..height - 95, 25),
     ] {
-        let mut got = initial.clone();
-        assert!(scroll_vertical(
-            &mut got, stride, 4, x0, w, y0, y1, dy, &mut seam
+        let mut moved = initial.clone();
+        assert!(move_rows(
+            &mut moved,
+            stride,
+            4,
+            columns,
+            rows.clone(),
+            dy,
+            &mut seam
         ));
-        let mut want = initial.clone();
-        if dy < 0 {
-            for y in y0..y1 {
-                let src = (y as isize - dy as isize) as usize;
-                want.copy_within(src * stride + x0..src * stride + x0 + w, y * stride + x0);
-            }
+        let mut expected = initial.clone();
+        let (x0, width) = columns;
+        let ys: Vec<usize> = if dy > 0 {
+            rows.rev().collect()
         } else {
-            for y in (y0..y1).rev() {
-                let src = (y as isize - dy as isize) as usize;
-                want.copy_within(src * stride + x0..src * stride + x0 + w, y * stride + x0);
-            }
+            rows.collect()
+        };
+        for y in ys {
+            let from = (y as isize - dy as isize) as usize * stride + x0;
+            expected.copy_within(from..from + width, y * stride + x0);
         }
-        assert_eq!(got, want, "mismatch for ({x0}, {w}, {y0}, {y1}, {dy})");
+        assert!(moved == expected, "{columns:?} by {dy}");
     }
 }

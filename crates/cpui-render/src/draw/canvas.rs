@@ -118,66 +118,46 @@ impl<'a> Canvas<'a> {
         }
     }
 
-    /// Shifts pixels inside `rect` by `(dx, dy)` physical pixels in place, clipping to `rect` and
-    /// the canvas bounds. Callers must repaint the newly exposed strip(s).
-    pub(crate) fn scroll_rect(&mut self, rect: IRect, dx: i32, dy: i32, seam: &mut Vec<u32>) {
-        if dx == 0 && dy == 0 {
+    /// Moves the pixels in `rect` by `(dx, dy)`. Pixels moved past `rect` are dropped, and those
+    /// it leaves behind keep their old values for the caller to redraw.
+    pub(crate) fn move_rect(&mut self, rect: IRect, (dx, dy): (i32, i32), seam: &mut Vec<u32>) {
+        let rect = rect.intersect(IRect::new(0, 0, self.width as i32, self.height as i32));
+        // Where the pixels land within `rect`.
+        let to = IRect {
+            x0: rect.x0 + dx.max(0),
+            y0: rect.y0 + dy.max(0),
+            x1: rect.x1 + dx.min(0),
+            y1: rect.y1 + dy.min(0),
+        };
+        if to.is_empty() || (dx, dy) == (0, 0) {
             return;
         }
-        let bounds = IRect::new(0, 0, self.width as i32, self.height as i32);
-        let rect = rect.intersect(bounds);
-        if rect.is_empty() {
-            return;
-        }
-        let dst_x0 = rect.x0.max(rect.x0.saturating_add(dx));
-        let dst_x1 = rect.x1.min(rect.x1.saturating_add(dx));
-        let dst_y0 = rect.y0.max(rect.y0.saturating_add(dy));
-        let dst_y1 = rect.y1.min(rect.y1.saturating_add(dy));
-        if dst_x0 >= dst_x1 || dst_y0 >= dst_y1 {
-            return;
-        }
-        let w = (dst_x1 - dst_x0) as usize;
-        let src_x0 = (dst_x0 - dx) as usize;
-        let dst_x0 = dst_x0 as usize;
-        let stride = self.stride;
-        if dx == 0 && dy != 0 {
-            if parallel::scroll_vertical(
+        let (stride, x0, width) = (self.stride, to.x0 as usize, to.width());
+        let rows = to.y0 as usize..to.y1 as usize;
+        if dx == 0 {
+            let columns = (x0, width);
+            if parallel::move_rows(
                 self.px,
                 stride,
                 self.threads,
-                dst_x0,
-                w,
-                dst_y0 as usize,
-                dst_y1 as usize,
+                columns,
+                rows.clone(),
                 dy,
                 seam,
             ) {
                 return;
             }
-            // Full-width serial scroll: one contiguous `copy_within` (`memmove`) avoids thousands
-            // of per-row calls and lets libc stream backward copies cleanly when `dy > 0`.
-            if dst_x0 == 0 && w == stride {
-                let src_start = (dst_y0 - dy) as usize * stride;
-                let src_end = (dst_y1 - dy) as usize * stride;
-                let dst_start = dst_y0 as usize * stride;
-                self.px.copy_within(src_start..src_end, dst_start);
-                return;
-            }
         }
-        if dy <= 0 {
-            for y_dst in dst_y0..dst_y1 {
-                let y_src = (y_dst - dy) as usize;
-                let src_start = y_src * stride + src_x0;
-                let dst_start = y_dst as usize * stride + dst_x0;
-                self.px.copy_within(src_start..src_start + w, dst_start);
-            }
+        let from_x = (to.x0 - dx) as usize;
+        let mut copy = |y: usize| {
+            let from = (y as isize - dy as isize) as usize * stride + from_x;
+            self.px.copy_within(from..from + width, y * stride + x0);
+        };
+        // Rows that are read later are written last.
+        if dy > 0 {
+            rows.rev().for_each(&mut copy);
         } else {
-            for y_dst in (dst_y0..dst_y1).rev() {
-                let y_src = (y_dst - dy) as usize;
-                let src_start = y_src * stride + src_x0;
-                let dst_start = y_dst as usize * stride + dst_x0;
-                self.px.copy_within(src_start..src_start + w, dst_start);
-            }
+            rows.for_each(&mut copy);
         }
     }
 

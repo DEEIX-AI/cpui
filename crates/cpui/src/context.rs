@@ -392,8 +392,6 @@ pub struct Context {
     settle: bool,
     /// This pass relied on unknown or stale layout: build again.
     pub(crate) relayout: bool,
-    /// This frame is a touch-scroll drag: suppress hover highlights and redundant hover passes.
-    touch_scrolling: bool,
     /// Window size of the last pass; a change invalidates widget positions.
     built_size: Option<(f32, f32)>,
     last_pointer: Option<(f32, f32)>,
@@ -406,12 +404,12 @@ pub struct Context {
     chain: Vec<bool>,
     background: Option<Color>,
 
-    /// Paint entry of each node, compared between frames to find damage or a scroll blit.
-    paints: Vec<damage::PaintEntry>,
-    painted: Vec<damage::PaintEntry>,
-    /// Scroll areas recorded for scroll-blit detection between frames.
-    scroll_paints: Vec<damage::PaintedScroll>,
-    scroll_painted: Vec<damage::PaintedScroll>,
+    /// What each node paints, compared with the last frame to find damage.
+    paints: Vec<damage::Paint>,
+    painted: Vec<damage::Paint>,
+    /// Scroll areas, compared with the last frame to find content that only moved.
+    scrolled: Vec<damage::Scrolled>,
+    scrolled_before: Vec<damage::Scrolled>,
     /// A change of theme or window size redraws everything.
     painted_with: Option<(Theme, (f32, f32))>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
@@ -569,7 +567,6 @@ impl Context {
             repaint: false,
             settle: false,
             relayout: false,
-            touch_scrolling: false,
             built_size: None,
             last_pointer: None,
             base: Vec::new(),
@@ -578,8 +575,8 @@ impl Context {
             background: None,
             paints: Vec::new(),
             painted: Vec::new(),
-            scroll_paints: Vec::new(),
-            scroll_painted: Vec::new(),
+            scrolled: Vec::new(),
+            scrolled_before: Vec::new(),
             painted_with: None,
             insets: crate::style::Edges::default(),
             title_bar_insets: crate::window::TitleBarInsets::default(),
@@ -685,7 +682,7 @@ impl Context {
         let drawn = renderer.draw(|frame| paint(self, frame, app));
         if drawn {
             std::mem::swap(&mut self.paints, &mut self.painted);
-            std::mem::swap(&mut self.scroll_paints, &mut self.scroll_painted);
+            std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
             self.painted_with = Some((self.theme, renderer.logical_size()));
         }
         let ime = self.ime.is_some();
@@ -742,27 +739,18 @@ impl Context {
     }
 
     fn unsettled(&self) -> bool {
-        self.settle
-            || self.relayout
-            || (!self.touch_scrolling && self.hover_changed())
-            || !self.triggering.is_empty()
+        self.settle || self.relayout || self.hover_changed() || !self.triggering.is_empty()
     }
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let hot = (!self.touch_scrolling)
-            .then(|| self.topmost(&self.hits).map(|(id, _)| id))
-            .flatten();
+        let hot = self.topmost(&self.hits).map(|(id, _)| id);
         if hot != self.hot {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
         self.hot = hot;
-        self.hot_scroll = if self.touch_scrolling {
-            [None; 2]
-        } else {
-            self.scrollers_under_pointer()
-        };
+        self.hot_scroll = self.scrollers_under_pointer();
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
@@ -791,9 +779,8 @@ impl Context {
         });
         self.frame_dt = self.dt;
         self.last_time = Some(now);
-        self.touch_scrolling = self.input.touch_scroll;
         let top = self.topmost(&self.hits);
-        let hot = (!self.touch_scrolling).then(|| top.map(|(id, _)| id)).flatten();
+        let hot = top.map(|(id, _)| id);
         if hot != self.hot || self.hot_since.is_none() {
             self.hot_since = Some(now);
         }
@@ -802,11 +789,7 @@ impl Context {
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
         self.hot = hot;
-        self.hot_scroll = if self.touch_scrolling {
-            [None; 2]
-        } else {
-            self.scrollers_under_pointer()
-        };
+        self.hot_scroll = self.scrollers_under_pointer();
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
@@ -819,7 +802,7 @@ impl Context {
         self.relayout = false;
         self.fade_theme();
         let input = &self.input;
-        let dragged = input.down && !input.touch_scroll && input.pointer != self.last_pointer;
+        let dragged = input.down && input.pointer != self.last_pointer;
         self.settle = input.pressed
             || input.secondary
             || input.released
@@ -1016,19 +999,15 @@ impl Context {
             // At the end before this layout: a sticky area stays there as its content grows.
             let to_end =
                 self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
-            let (offset, clamped_hit) = if to_end {
-                (max, max != state.offset)
+            // The offset itself, not the one drawn, so that steps below a pixel add up.
+            let offset = if to_end {
+                max
             } else {
-                let clamped = state.offset.clamp(0.0, max);
-                (clamped, clamped != state.offset)
+                state.offset.clamp(0.0, max)
             };
-            let snapped = snap_scroll_with(offset, scale);
-            let snapped_diff = (snapped - n.scroll).abs() > 1e-4;
-            // Scrollbar geometry depends on dimensions, not on where an outer scroll placed the
-            // container (unless its own thumb is being dragged).
-            let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
-                != (viewport, n.extent, n.rect.w, n.rect.h)
-                || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
+            let clamped = offset != state.offset;
+            let resized =
+                (state.viewport, state.extent, state.frame) != (viewport, n.extent, n.rect);
             *state = ScrollState {
                 offset,
                 viewport,
@@ -1038,10 +1017,11 @@ impl Context {
                 horizontal,
                 seen: self.frames,
             };
-            if clamped_hit {
+            if clamped {
                 self.inertia.stop(id);
             }
-            self.relayout |= clamped_hit || snapped_diff || (resized && max > 0.0);
+            let drawn = snap_scroll(offset, scale) != n.scroll;
+            self.relayout |= drawn || (resized && max > 0.0);
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {
@@ -1151,12 +1131,6 @@ impl Context {
         self.last_time.unwrap_or_else(Instant::now)
     }
 
-    /// Snaps a scroll offset in logical pixels to the nearest physical pixel so blitted scroll
-    /// content stays aligned with freshly rasterized strips.
-    pub(crate) fn snap_scroll(&self, offset: f32) -> f32 {
-        snap_scroll_with(offset, self.scale)
-    }
-
     pub(crate) fn wake_at(&mut self, at: Instant) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
     }
@@ -1229,25 +1203,21 @@ impl Transition {
     }
 }
 
-#[cfg(test)]
-mod tests;
+/// Whether logical pixels at `scale` map to physical ones without rounding error, as at powers
+/// of two: content moved by whole physical pixels then draws exactly the same pixels, moved.
+fn exact_scale(scale: f32) -> bool {
+    scale > 0.0 && scale == 2f32.powi(scale.log2().round() as i32)
+}
 
-/// Snaps `offset` to an integer physical pixel, with a sub-millipixel bias so `y - scroll`
-/// never straddles `.5` rounding boundaries due to `1 / scale` `f32` error on non-power-of-two
-/// scales (e.g. `1.5`, `3.0`, `3.25`).
-fn snap_scroll_with(offset: f32, scale: f32) -> f32 {
-    if scale > 0.0 && offset.is_finite() {
-        let px = (offset * scale).round();
-        if px == 0.0 {
-            0.0
-        } else if (scale.to_bits() & 0x007f_ffff) == 0 {
-            // Power-of-two scales (1.0, 2.0, 4.0, ...) divide `px` with zero mantissa rounding,
-            // so logical coordinates remain exact without needing a rounding-boundary bias.
-            px / scale
-        } else {
-            (px - 0.001) / scale
-        }
+/// The scroll offset to draw: whole physical pixels where [`exact_scale`] holds, so that
+/// scrolled content can be copied rather than drawn again.
+pub(crate) fn snap_scroll(offset: f32, scale: f32) -> f32 {
+    if exact_scale(scale) {
+        (offset * scale).round() / scale
     } else {
         offset
     }
 }
+
+#[cfg(test)]
+mod tests;

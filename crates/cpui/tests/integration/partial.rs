@@ -1,7 +1,11 @@
 //! Partial redraws over rotating buffers match full redraws pixel for pixel.
 
+use std::time::{Duration, Instant};
+
 use crate::common::rect_center;
-use cpui::{App, Color, Context, Frame, FrameOutput, Offscreen, Rect, Sizing, Style, Theme, Ui};
+use cpui::{
+    App, Color, Context, Edges, Frame, FrameOutput, Offscreen, Rect, Sizing, Style, Theme, Ui,
+};
 
 #[derive(Default)]
 struct Scene {
@@ -213,410 +217,197 @@ fn text_overflowing_its_squeezed_box_is_fully_redrawn() {
     assert_eq!(differ, 0, "partial repaint left {differ} stale pixels");
 }
 
-/// In-place scroll-blit across single-, double- and triple-buffered targets (`age == 1, 2, 3`)
-/// matches full redraws pixel for pixel, including cards, CJK text, scrollbars, live updates,
-/// direction reversals, nested scroll areas and both touch and desktop wheel scrolling.
-#[test]
-fn scroll_blit_matches_full_redraw_pixel_for_pixel() {
-    #[derive(Default)]
-    struct ScrollPage {
-        tick: u32,
+/// Two copies of an application given the same input: one drawn with partial redraws into
+/// rotating buffers, the other redrawn whole every frame.
+struct Twins<A> {
+    partial: (Offscreen, Context, A),
+    full: (Offscreen, Context, A),
+    start: Instant,
+    ms: u64,
+}
+
+impl<A: App> Twins<A> {
+    fn new(app: impl Fn() -> A, (w, h): (f32, f32), scale: f32, buffers: usize) -> Self {
+        let offscreen = || Offscreen::new(w, h, scale).unwrap();
+        let context = || Context::new(Theme::light());
+        Twins {
+            partial: (offscreen().with_buffers(buffers), context(), app()),
+            full: (offscreen(), context(), app()),
+            start: Instant::now(),
+            ms: 0,
+        }
     }
-    impl App for ScrollPage {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.container(Style::row().w_fill().h(36.0).px(12.0).bg(Color::hex(0xf3f4f6)))
-                .children(|ui| {
-                    ui.text("Header 顶部栏");
+
+    fn each(&mut self, f: impl Fn(&mut Context, &mut A)) {
+        f(&mut self.partial.1, &mut self.partial.2);
+        f(&mut self.full.1, &mut self.full.2);
+    }
+
+    /// Draws both 16 ms after the last frame, after `input`, and asserts that they match.
+    fn step(&mut self, input: impl Fn(&mut Context)) -> FrameOutput {
+        self.ms += 16;
+        let time = Some(self.start + Duration::from_millis(self.ms));
+        self.each(|ctx, _| {
+            ctx.input.time = time;
+            input(ctx);
+        });
+        let (renderer, ctx, app) = &mut self.partial;
+        let out = ctx.frame(renderer, app);
+        let (renderer, ctx, app) = &mut self.full;
+        renderer.invalidate();
+        ctx.frame(renderer, app);
+        let (a, b) = (self.partial.0.snapshot(), self.full.0.snapshot());
+        let differ = a.pixels.iter().zip(&b.pixels).filter(|(x, y)| x != y).count();
+        assert_eq!(differ, 0, "{differ} stale pixels at {} ms", self.ms);
+        out
+    }
+
+    /// Drags a finger at `at` by `dy`.
+    fn drag(&mut self, at: (f32, f32), dy: f32) -> FrameOutput {
+        self.step(|c| {
+            (c.input.pointer, c.input.scroll) = (Some(at), dy);
+            (c.input.touch_scroll, c.input.down) = (true, true);
+        })
+    }
+
+    /// Lifts the finger and lets the fling run out.
+    fn lift(&mut self) {
+        self.step(|c| (c.input.released, c.input.down) = (true, false));
+        for _ in 0..40 {
+            self.step(|c| c.input.pointer = None);
+        }
+    }
+
+    /// Scrolls the wheel by each of `steps` at `at`, then moves the pointer away.
+    fn wheel(&mut self, at: (f32, f32), steps: &[f32]) {
+        for &dy in steps {
+            self.step(|c| (c.input.pointer, c.input.scroll) = (Some(at), dy));
+        }
+        for _ in 0..6 {
+            self.step(|c| c.input.pointer = None);
+        }
+    }
+}
+
+/// Cards with shadows, which cost more to draw again than to copy, one of them changing.
+#[derive(Default)]
+struct Feed {
+    tick: u32,
+}
+
+impl App for Feed {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.row().w_fill().h(36).px(12).bg(Color::hex(0xf3f4f6)).children(|ui| {
+            ui.text("动态 Feed");
+        });
+        // Tags, scrolled sideways.
+        ui.scroll().flex_row().w_fill().h(64).p(8).gap(8).children(|ui| {
+            for k in 0..12 {
+                let tag = ui.row().w(96).h(40).px(8).bg_surface().rounded_md();
+                tag.shadow_sm().children(|ui| {
+                    ui.text(format_args!("标签 {k}"));
                 });
-            ui.scroll().fill().children(|ui| {
-                ui.container(Style::column().p(12.0).gap(10.0).w_fill()).children(|ui| {
-                    for i in 0..18 {
-                        let bg = if i % 2 == 0 {
-                            Color::hex(0xffffff)
+            }
+        });
+        ui.scroll().fill().children(|ui| {
+            ui.column().w_fill().p(12).gap(10).children(|ui| {
+                for i in 0..18 {
+                    let card = ui.column().w_fill().p(10).gap(4).bg_surface().rounded_md();
+                    card.shadow_sm().children(|ui| {
+                        ui.heading(format_args!("卡片 Card {i}"));
+                        if i == 2 {
+                            ui.text(format_args!("Tick {}", self.tick));
                         } else {
-                            Color::hex(0xf8fafc)
-                        };
-                        ui.container(
-                            Style::column()
-                                .w_fill()
-                                .p(10.0)
-                                .gap(4.0)
-                                .bg(bg)
-                                .rounded(8.0)
-                                .border(1.0, Color::hex(0xe2e8f0)),
-                        )
-                        .children(|ui| {
-                            ui.heading(format_args!("Card 卡片 #{i}"));
-                            if i == 2 {
-                                ui.text(format_args!("Live tick {}", self.tick));
-                            } else {
-                                ui.text(format_args!("中文测试内容 row {i}"));
-                            }
-                            if i % 3 == 0 {
-                                ui.button(format_args!("Action {i}"));
-                            }
-                        });
-                    }
-                    ui.scroll().w_fill().h(90.0).children(|ui| {
-                        for j in 0..12 {
-                            ui.text(format_args!("Nested 嵌套行 {j}"));
+                            ui.text("中文测试内容");
+                        }
+                        if i % 3 == 0 {
+                            ui.button(format_args!("Action {i}"));
                         }
                     });
+                }
+                ui.scroll().w_fill().h(90).children(|ui| {
+                    for j in 0..12 {
+                        ui.text(format_args!("Nested 嵌套 {j}"));
+                    }
                 });
             });
-        }
+        });
     }
+}
 
-    for &buffers in &[1usize, 2, 3] {
-        let scales: &[f32] = if buffers == 1 {
-            &[1.25_f32, 1.5_f32, 2.0_f32, 3.0_f32, 3.25_f32]
-        } else {
-            &[1.5_f32, 2.0_f32, 3.25_f32]
-        };
-        for &scale in scales {
-            let mut partial = Offscreen::new(360.0, 520.0, scale).unwrap().with_buffers(buffers);
-            let mut full = Offscreen::new(360.0, 520.0, scale).unwrap();
-            let mut pctx = Context::new(Theme::light());
-            let mut fctx = Context::new(Theme::light());
-            let mut papp = ScrollPage::default();
-            let mut fapp = ScrollPage::default();
-            let start = std::time::Instant::now();
-            let mut ms = 0u64;
-
-            let mut step = |input: &dyn Fn(&mut Context), bump_tick: bool| -> FrameOutput {
-                ms += 16;
-                let time = Some(start + std::time::Duration::from_millis(ms));
-                if bump_tick {
-                    papp.tick += 1;
-                    fapp.tick += 1;
-                }
-                pctx.input.time = time;
-                input(&mut pctx);
-                let out = pctx.frame(&mut partial, &mut papp);
-
-                fctx.input.time = time;
-                input(&mut fctx);
-                full.invalidate();
-                fctx.frame(&mut full, &mut fapp);
-
-                let (a, b) = (partial.snapshot(), full.snapshot());
-                let diff: Vec<usize> =
-                    (0..a.pixels.len()).filter(|&i| a.pixels[i] != b.pixels[i]).collect();
-                if let (Some(&first), Some(&last)) = (diff.first(), diff.last()) {
-                    let w = a.width as usize;
-                    panic!(
-                        "buffers={buffers} scale={scale} ms={ms}: {} differing pixels from ({},{}) to ({},{})",
-                        diff.len(),
-                        first % w,
-                        first / w,
-                        last % w,
-                        last / w,
-                    );
-                }
-                out
-            };
-
-            // Warm up all rotating buffers.
-            for _ in 0..(buffers + 1) {
-                step(&|_| {}, false);
+#[test]
+fn scrolled_content_matches_full_frames() {
+    let (w, h) = (360.0, 520.0);
+    // A top inset of a quarter pixel puts the scroll areas at half physical pixels at 2×.
+    for (scale, top) in [(1.0, 0.0), (2.0, 0.0), (1.5, 0.0), (2.0, 0.25)] {
+        for buffers in 1..=3 {
+            let mut twins = Twins::new(Feed::default, (w, h), scale, buffers);
+            twins.each(|ctx, _| {
+                ctx.set_insets(Edges {
+                    top,
+                    ..Edges::default()
+                })
+            });
+            for _ in 0..=buffers {
+                twins.step(|_| {});
             }
-
-            // Touch scroll down, up, exact reversal and zigzag with changing content inside scroll.
-            let at = (180.0, 260.0);
-            for (idx, dy) in [
-                18.0, 23.4, 41.7, 12.1, -12.1, -19.3, -35.6, 55.0, -28.0, 28.0, 32.0,
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let out = step(
-                    &|c| {
-                        c.input.pointer = Some(at);
-                        c.input.scroll = dy;
-                        c.input.touch_scroll = true;
-                        c.input.down = true;
-                    },
-                    idx % 2 == 0,
-                );
-                // Scroll-blit should keep repainted area well below the full viewport.
+            // Pixels are copied where logical pixels map to whole physical ones.
+            let copies = (scale == 1.0 || scale == 2.0) && top == 0.0;
+            for dx in [30.0, 45.0, -20.0, 60.0] {
+                let at = Some((180.0, 70.0));
+                let damaged =
+                    twins.step(|c| (c.input.pointer, c.input.scroll_x) = (at, dx)).damaged;
                 assert!(
-                    out.damaged < 360.0 * 520.0 * 0.45,
-                    "buffers={buffers} scale={scale} step {idx} damaged too much: {}",
-                    out.damaged
+                    !copies || damaged < w * 64.0 / 2.0,
+                    "{scale}× {buffers}: {damaged}"
                 );
             }
-
-            // Release and let inertia fling for several frames, then stop and settle across all buffers.
-            step(
-                &|c| {
-                    c.input.released = true;
-                    c.input.down = false;
-                },
-                false,
-            );
-            for i in 0..8 {
-                step(
-                    &|c| {
-                        if i == 0 {
-                            c.input.pointer = None;
-                        }
-                    },
-                    false,
+            for dy in [18.0, 23.4, 41.7, -12.1, -35.6, 55.0, -28.0, 28.0] {
+                twins.each(|_, app| app.tick += 1);
+                let damaged = twins.drag((180.0, 300.0), dy).damaged;
+                assert!(
+                    !copies || damaged < w * h * 0.45,
+                    "{scale}× {buffers}: {damaged}"
                 );
             }
-
-            // Desktop trackpad/wheel scroll (`touch_scroll == false`) with pointer hovering inside.
-            for (idx, dy) in [24.0, 30.0, 26.0, -26.0, -18.0, 40.0].into_iter().enumerate() {
-                step(
-                    &|c| {
-                        c.input.pointer = Some((120.0, 220.0));
-                        c.input.scroll = dy;
-                    },
-                    idx == 2,
-                );
-            }
-            // Idle catch-up frames after wheel scroll stops (scrollbar fade + hover settle).
-            for _ in 0..6 {
-                step(&|_| {}, false);
-            }
+            twins.lift();
+            twins.wheel((120.0, 260.0), &[24.0, 30.0, -26.0, -18.0, 40.0]);
         }
     }
 }
 
-use crate::gallery;
-
 #[test]
-fn gallery_scroll_blit_matches_full_redraw_with_insets() {
-    let scale = 3.25_f32;
-    let w = 1260.0 / scale;
-    let h = 2720.0 / scale;
-    let insets = cpui::Edges {
-        top: 100.0 / scale,
-        bottom: 91.0 / scale,
-        left: 0.0,
-        right: 0.0,
-    };
-    let mut partial = Offscreen::new(w, h, scale).unwrap();
-    let mut full = Offscreen::new(w, h, scale).unwrap();
-    let mut pctx = Context::new(Theme::light());
-    let mut fctx = Context::new(Theme::light());
-    pctx.set_insets(insets);
-    fctx.set_insets(insets);
-    let mut papp = gallery::Gallery::new();
-    let mut fapp = gallery::Gallery::new();
-    let start = std::time::Instant::now();
-    let mut ms = 0u64;
-
-    let mut step = |input: &dyn Fn(&mut Context)| {
-        ms += 8;
-        let time = Some(start + std::time::Duration::from_millis(ms));
-        pctx.input.time = time;
-        input(&mut pctx);
-        pctx.frame(&mut partial, &mut papp);
-
-        fctx.input.time = time;
-        input(&mut fctx);
-        full.invalidate();
-        fctx.frame(&mut full, &mut fapp);
-
-        let (a, b) = (partial.snapshot(), full.snapshot());
-        let diff: Vec<usize> =
-            (0..a.pixels.len()).filter(|&i| a.pixels[i] != b.pixels[i]).collect();
-        if let (Some(&first), Some(&last)) = (diff.first(), diff.last()) {
-            let pw = a.width as usize;
-            panic!(
-                "gallery ms={ms}: {} differing pixels from ({},{}) to ({},{})",
-                diff.len(),
-                first % pw,
-                first / pw,
-                last % pw,
-                last / pw,
-            );
-        }
-    };
-
-    for _ in 0..4 {
-        step(&|_| {});
-    }
-    let at = (w * 0.5, h * 0.5);
-    // Fast downward scroll + fling
-    for _ in 0..30 {
-        step(&|c| {
-            c.input.pointer = Some(at);
-            c.input.scroll = 45.0;
-            c.input.touch_scroll = true;
-            c.input.down = true;
-        });
-    }
-    step(&|c| {
-        c.input.released = true;
-        c.input.down = false;
-    });
-    for i in 0..40 {
-        step(&|c| {
-            if i == 0 {
-                c.input.pointer = None;
-            }
-        });
-    }
-    // Fast upward scroll + fling
-    for _ in 0..30 {
-        step(&|c| {
-            c.input.pointer = Some(at);
-            c.input.scroll = -45.0;
-            c.input.touch_scroll = true;
-            c.input.down = true;
-        });
-    }
-    step(&|c| {
-        c.input.released = true;
-        c.input.down = false;
-    });
-    for i in 0..40 {
-        step(&|c| {
-            if i == 0 {
-                c.input.pointer = None;
-            }
-        });
-    }
-}
-
-/// Desktop Retina (`2.0x`) multi-buffer (`with_buffers(2)` / `with_buffers(3)`, matching macOS
-/// double/triple-buffered `IOSurface`) trackpad/wheel scrolling over `Gallery` matches full redraws
-/// pixel for pixel.
-#[test]
-fn desktop_gallery_scroll_blit_matches_full_redraw_across_rotating_buffers() {
-    let (w, h, scale) = (1040.0_f32, 760.0_f32, 2.0_f32);
-    for &buffers in &[2usize, 3] {
-        let mut partial = Offscreen::new(w, h, scale).unwrap().with_buffers(buffers);
-        let mut full = Offscreen::new(w, h, scale).unwrap();
-        let mut pctx = Context::new(Theme::light());
-        let mut fctx = Context::new(Theme::light());
-        let mut papp = gallery::Gallery::new();
-        let mut fapp = gallery::Gallery::new();
-        let start = std::time::Instant::now();
-        let mut ms = 0u64;
-
-        let mut step = |input: &dyn Fn(&mut Context)| -> FrameOutput {
-            ms += 16;
-            let time = Some(start + std::time::Duration::from_millis(ms));
-            pctx.input.time = time;
-            input(&mut pctx);
-            let out = pctx.frame(&mut partial, &mut papp);
-
-            fctx.input.time = time;
-            input(&mut fctx);
-            full.invalidate();
-            fctx.frame(&mut full, &mut fapp);
-
-            let (a, b) = (partial.snapshot(), full.snapshot());
-            let diff: Vec<usize> =
-                (0..a.pixels.len()).filter(|&i| a.pixels[i] != b.pixels[i]).collect();
-            if let (Some(&first), Some(&last)) = (diff.first(), diff.last()) {
-                let pw = a.width as usize;
-                panic!(
-                    "desktop gallery buffers={buffers} ms={ms}: {} differing pixels from ({},{}) to ({},{})",
-                    diff.len(),
-                    first % pw,
-                    first / pw,
-                    last % pw,
-                    last / pw,
-                );
-            }
-            out
-        };
-
-        for _ in 0..(buffers + 3) {
-            step(&|_| {});
-        }
-        // Smooth desktop trackpad scroll down, reverse, then stop with pointer inside the page.
-        let at = (w * 0.5, h * 0.5);
-        for dy in [
-            18.5, 24.0, 32.5, 40.0, 28.0, 22.0, 16.0, -16.0, -30.5, -24.0, -12.0, 0.0, 0.0, 0.0,
-        ] {
-            step(&|c| {
-                c.input.pointer = Some(at);
-                c.input.scroll = dy;
-            });
-        }
-        // Move pointer away and settle remaining frames.
-        for _ in 0..4 {
-            step(&|c| c.input.pointer = None);
-        }
-    }
-}
-
-/// Virtual lists crossing row boundaries keep scroll-blit active (avoiding full repaints) across
-/// single-, double- and triple-buffered targets, including a footer placed after the list.
-#[test]
-fn virtual_list_scroll_blit_matches_full_redraw_across_row_boundaries() {
-    struct ListPage;
-    impl App for ListPage {
+fn a_virtual_list_keeps_copying_across_rows() {
+    struct Rows;
+    impl App for Rows {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.container(Style::row().w_fill().h(32.0).px(12.0).bg(Color::hex(0xf1f5f9)))
-                .children(|ui| {
-                    ui.text("Header");
-                });
-            ui.list(1000).row_height(28.0).fill().show(|ui, i| {
-                let bg = if i % 2 == 0 {
-                    Color::hex(0xffffff)
-                } else {
-                    Color::hex(0xf8fafc)
-                };
-                ui.container(Style::row().fill().px(12.0).gap(8.0).bg(bg)).children(|ui| {
-                    ui.text(format_args!("Row #{i} 第 {i} 行"));
+            ui.row().w_fill().h(32).px(12).children(|ui| {
+                ui.text("Header");
+            });
+            ui.list(1000).row_height(28).fill().show(|ui, i| {
+                ui.row().fill().px(12).bg_surface().shadow_sm().children(|ui| {
+                    ui.text(format_args!("第 {i} 行 Row"));
                 });
             });
-            ui.container(Style::row().w_fill().h(24.0).px(12.0).bg(Color::hex(0xe2e8f0)))
-                .children(|ui| {
-                    ui.text("Footer");
-                });
+            ui.row().w_fill().h(24).px(12).children(|ui| {
+                ui.text("Footer");
+            });
         }
     }
 
-    let (w, h, scale) = (480.0_f32, 360.0_f32, 2.0_f32);
-    for &buffers in &[1usize, 2, 3] {
-        let mut partial = Offscreen::new(w, h, scale).unwrap().with_buffers(buffers);
-        let mut full = Offscreen::new(w, h, scale).unwrap();
-        let mut pctx = Context::new(Theme::light());
-        let mut fctx = Context::new(Theme::light());
-        let start = std::time::Instant::now();
-        let mut ms = 0u64;
-
-        let mut step = |dy: f32| -> FrameOutput {
-            ms += 16;
-            let time = Some(start + std::time::Duration::from_millis(ms));
-            for ctx in [&mut pctx, &mut fctx] {
-                ctx.input.time = time;
-                ctx.input.pointer = Some((240.0, 180.0));
-                ctx.input.scroll = dy;
-            }
-            let out = pctx.frame(&mut partial, &mut ListPage);
-            full.invalidate();
-            fctx.frame(&mut full, &mut ListPage);
-
-            let (a, b) = (partial.snapshot(), full.snapshot());
-            let diff: Vec<usize> =
-                (0..a.pixels.len()).filter(|&i| a.pixels[i] != b.pixels[i]).collect();
-            assert!(
-                diff.is_empty(),
-                "buffers={buffers} ms={ms}: {} differing pixels",
-                diff.len()
-            );
-            out
-        };
-
-        for _ in 0..(buffers + 2) {
-            step(0.0);
+    let (w, h) = (480.0, 360.0);
+    for buffers in 1..=3 {
+        let mut twins = Twins::new(|| Rows, (w, h), 2.0, buffers);
+        for _ in 0..=buffers {
+            twins.step(|_| {});
         }
-        // Scroll across multiple 28 px row boundaries down and back up.
-        for dy in [
-            7.0, 7.0, 7.0, 7.0, 14.0, 35.0, 7.0, -7.0, -28.0, -14.0, 0.0, 0.0,
-        ] {
-            let out = step(dy);
+        // Each crossing of a 28-pixel row adds and drops rows at the ends.
+        for dy in [7.0, 7.0, 7.0, 7.0, 14.0, 35.0, -7.0, -28.0, -14.0] {
+            let out =
+                twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((240.0, 180.0)), dy));
             assert!(
                 out.damaged < w * h * 0.45,
-                "buffers={buffers} dy={dy} damaged too much: {}",
+                "{buffers} by {dy}: {}",
                 out.damaged
             );
         }

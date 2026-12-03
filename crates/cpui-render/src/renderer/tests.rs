@@ -881,78 +881,53 @@ fn cell_text_stays_in_its_cells() {
 }
 
 #[test]
-fn plan_partial_combines_scroll_blits_across_rotating_buffers() {
+fn moves_missed_by_a_buffer_add_up_to_one() {
     let all = IRect::new(0, 0, 200, 400);
-    let scroll_rect = IRect::new(0, 40, 200, 360);
-    let mut strip20 = Region::EMPTY;
-    strip20.add(IRect::new(0, 380, 200, 20));
-    let mut strip15 = Region::EMPTY;
-    strip15.add(IRect::new(0, 385, 200, 15));
-    let mut strip10 = Region::EMPTY;
-    strip10.add(IRect::new(0, 390, 200, 10));
-
-    // Triple-buffered (`age == 3`): three consecutive downward scrolls coalesce into one blit
-    // of -45 px and one 45 px exposed bottom strip.
+    let list = IRect::new(0, 40, 200, 360);
+    let strip = |y, h| {
+        let mut region = Region::EMPTY;
+        region.add(IRect::new(0, y, 200, h));
+        region
+    };
     let history = [
-        Some(FrameHistory {
-            damage: strip15,
-            scroll: Some((scroll_rect, 0, -15)),
+        Some(Change {
+            damage: strip(385, 15),
+            moved: Some((list, (0, -15))),
         }),
-        Some(FrameHistory {
-            damage: strip20,
-            scroll: Some((scroll_rect, 0, -20)),
+        Some(Change {
+            damage: strip(380, 20),
+            moved: Some((list, (0, -20))),
         }),
         None,
         None,
     ];
-    let (region, blit) = plan_partial(
-        strip10,
-        Some((scroll_rect, 0, -10)),
-        Some(3),
-        false,
-        all,
-        &history,
-    )
-    .expect("partial plan");
-    assert_eq!(blit, Some((scroll_rect, 0, -45)));
-    let rects: Vec<_> = region.iter().copied().collect();
-    assert_eq!(rects, vec![IRect::new(0, 355, 200, 45)]);
+    let plan = |damage, moved, age| plan(damage, moved, Some(age), false, all, &history).unwrap();
 
-    // Post-scroll catch-up frame (`scroll == None`, `age == 2`) still blits the older buffer.
+    // Three frames old: one move by 45 rows, and the 45 rows they brought into view.
+    let (region, moved) = plan(strip(390, 10), Some((list, (0, -10))), 3);
+    assert_eq!(moved, Some((list, (0, -45))));
+    let bottom = IRect::new(0, 355, 200, 45);
+    assert!(region.iter().all(|r| r.intersect(bottom) == *r));
+    assert_eq!(region.area(), bottom.pixels() as i64);
+
+    // A frame that moves nothing still moves an older buffer.
     let mut thumb = Region::EMPTY;
     thumb.add(IRect::new(190, 80, 8, 40));
-    let (region, blit) = plan_partial(thumb, None, Some(2), false, all, &history).expect("plan");
-    assert_eq!(blit, Some((scroll_rect, 0, -15)));
+    let (region, moved) = plan(thumb, None, 2);
+    assert_eq!(moved, Some((list, (0, -15))));
     assert_eq!(region.area(), 200 * 15 + 8 * 40);
 
-    // Direction reversal whose net shift cancels (`total_dy == 0`) skips the blit while keeping
-    // the exposed top strip damaged.
-    let mut top15 = Region::EMPTY;
-    top15.add(IRect::new(0, 40, 200, 15));
-    let (region, blit) = plan_partial(
-        top15,
-        Some((scroll_rect, 0, 15)),
-        Some(2),
-        false,
-        all,
-        &history,
-    )
-    .expect("plan");
-    assert_eq!(blit, None);
-    let rects: Vec<_> = region.iter().copied().collect();
-    assert_eq!(rects, vec![IRect::new(0, 40, 200, 15)]);
+    // Moving back cancels out: nothing moves, and only the strip in view is redrawn.
+    let (region, moved) = plan(strip(40, 15), Some((list, (0, 15))), 2);
+    assert_eq!(moved, None);
+    assert_eq!(
+        region.iter().copied().collect::<Vec<_>>(),
+        [IRect::new(0, 40, 200, 15)]
+    );
 
-    // Mixed scroll rects across missed frames fall back without blitting and cover both rects.
+    // Another rectangle moving redraws both instead.
     let inner = IRect::new(10, 100, 180, 120);
-    let (region, blit) = plan_partial(
-        strip10,
-        Some((inner, 0, -10)),
-        Some(2),
-        false,
-        all,
-        &history,
-    )
-    .expect("plan");
-    assert_eq!(blit, None);
-    assert!(region.area() >= scroll_rect.pixels() as i64);
+    let (region, moved) = plan(strip(390, 10), Some((inner, (0, -10))), 2);
+    assert_eq!(moved, None);
+    assert!(region.area() >= list.pixels() as i64);
 }
