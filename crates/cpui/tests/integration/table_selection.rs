@@ -276,3 +276,116 @@ fn the_keyboard_resizes_a_column_from_its_edge() {
     d.frame();
     assert_eq!(second(&d), 145.0);
 }
+
+#[test]
+fn selection_without_selected_binding_navigates_and_activates() {
+    #[derive(Default)]
+    struct MultiOnly {
+        picked: BTreeSet<usize>,
+        activated: Option<usize>,
+        changes: u32,
+    }
+    impl App for MultiOnly {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let columns = [TableColumn::new("Name")];
+            let result =
+                ui.table(&columns, 8).row_height(20.0).h(240).selection(&mut self.picked).show(
+                    |row, i| {
+                        row.text(format_args!("Row {i}"));
+                    },
+                );
+            self.changes += u32::from(result.changed());
+            if let Some(row) = result.activated() {
+                self.activated = Some(row);
+            }
+        }
+    }
+
+    let mut d = Driver::new(MultiOnly::default());
+    let click_row = |d: &mut Driver<MultiOnly>, row: usize| {
+        let rows: Vec<_> = (d.nodes().into_iter()).filter(|(_, n)| n.role() == Role::Row).collect();
+        d.click_node(&rows[row].1);
+    };
+    let rows_picked = |d: &Driver<MultiOnly>| d.app.picked.iter().copied().collect::<Vec<_>>();
+
+    click_row(&mut d, 2);
+    assert_eq!(rows_picked(&d), [2]);
+    let after_first = d.app.changes;
+    click_row(&mut d, 2);
+    assert_eq!(
+        d.app.changes, after_first,
+        "clicking the same row does not report a change"
+    );
+
+    d.key(Key::Down);
+    assert_eq!(rows_picked(&d), [3]);
+    d.ctx.input.shift = true;
+    d.key(Key::Down);
+    d.key(Key::Down);
+    assert_eq!(rows_picked(&d), [3, 4, 5]);
+    d.key(Key::Up);
+    assert_eq!(rows_picked(&d), [3, 4]);
+    d.ctx.input.shift = false;
+
+    d.key(Key::Enter);
+    assert_eq!(d.app.activated, Some(4));
+}
+
+#[test]
+fn plain_table_without_bindings_tracks_keyboard_selection_and_enter() {
+    #[derive(Default)]
+    struct Plain {
+        activated: Option<usize>,
+    }
+    impl App for Plain {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let columns = [TableColumn::new("Name")];
+            let result = ui.table(&columns, 5).row_height(20.0).h(200).show(|row, i| {
+                row.text(format_args!("Row {i}"));
+            });
+            if let Some(row) = result.activated() {
+                self.activated = Some(row);
+            }
+        }
+    }
+
+    let mut d = Driver::new(Plain::default());
+    let selected_rows = |d: &Driver<Plain>| {
+        d.nodes()
+            .into_iter()
+            .filter(|(_, n)| n.role() == Role::Row)
+            .map(|(_, n)| n.is_selected())
+            .collect::<Vec<_>>()
+    };
+
+    d.key(Key::Tab);
+    d.key(Key::Down);
+    assert_eq!(
+        selected_rows(&d),
+        [
+            Some(true),
+            Some(false),
+            Some(false),
+            Some(false),
+            Some(false)
+        ]
+    );
+    d.key(Key::Down);
+    assert_eq!(
+        selected_rows(&d),
+        [
+            Some(false),
+            Some(true),
+            Some(false),
+            Some(false),
+            Some(false)
+        ]
+    );
+    d.key(Key::Enter);
+    assert_eq!(d.app.activated, Some(1));
+
+    d.key(Key::End);
+    d.key(Key::Up);
+    d.key(Key::Enter);
+    assert_eq!(d.app.activated, Some(3));
+}

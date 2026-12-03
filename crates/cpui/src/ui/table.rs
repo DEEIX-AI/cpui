@@ -685,10 +685,12 @@ impl<'u, 'a> Table<'u, 'a> {
             sort,
             mut column_widths,
         } = self;
-        let mut local = None;
-        let selected = bound.unwrap_or(&mut local);
         let theme = ui.ctx.theme;
         let table = ui.next_id(Kind::Table);
+        let mut selected = match bound.as_deref() {
+            Some(&row) => row,
+            None => ui.local((table, "selected"), || None::<usize>),
+        };
         let keys = [
             Key::Up,
             Key::Down,
@@ -705,7 +707,7 @@ impl<'u, 'a> Table<'u, 'a> {
         };
         let (focused, ring) = ui.take_focus(table, keys);
         let mut response = ui.respond(table);
-        let before = *selected;
+        let before = selected;
         let list = ui.nested(table, |ui| ui.peek_id(Kind::List));
         let viewport = ui.ctx.scroll.get(&list).map(|state| state.viewport);
         let page = viewport.map_or(1, |h| ((h / row_height).floor() as usize).max(1));
@@ -838,7 +840,11 @@ impl<'u, 'a> Table<'u, 'a> {
         ui.describe(table, node, accesskit::Role::Table);
         let chosen = clicked.or(secondary).or(moved);
         if let Some(row) = chosen {
-            *selected = Some(row);
+            selected = Some(row);
+        }
+        match bound {
+            Some(bound) => *bound = selected,
+            None => ui.local_mut((table, "selected"), || None::<usize>, |s| *s = selected),
         }
         if let Some(set) = selection {
             let clicks = (clicked, secondary, command, shift);
@@ -847,8 +853,7 @@ impl<'u, 'a> Table<'u, 'a> {
         ui.local_mut((table, "anchor"), || None::<usize>, |a| *a = anchor);
         // Recorded once the scroll area exists, so a first-frame selection scrolls in next frame.
         if viewport.is_some() {
-            let shown = *selected;
-            ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = shown);
+            ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = selected);
         }
         response.changed = (chosen.is_some() && chosen != before) || selection_changed;
         let mut sort_changed = false;
