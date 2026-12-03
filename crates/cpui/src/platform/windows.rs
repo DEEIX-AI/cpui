@@ -1,5 +1,5 @@
-//! Windows features winit lacks: clipboard text, file dialogs, the system appearance and the
-//! taskbar badge.
+//! Windows features winit lacks: clipboard text, file dialogs, the system appearance, the
+//! taskbar badge and showing a window the pointer goes through.
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Win32 clipboard, dialog, registry and taskbar APIs
@@ -17,6 +17,19 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
+use windows_sys::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
+use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+/// Keeps showing what `window` draws once it is a layered window, as winit makes one the
+/// pointer goes through: the system shows such a window only after it is told how. Not for a
+/// window that keeps alpha, which is shown from its own bitmap.
+pub(crate) fn show_layered(window: &winit::window::Window) {
+    let Ok(RawWindowHandle::Win32(handle)) = window.window_handle().map(|h| h.as_raw()) else {
+        return;
+    };
+    // SAFETY: the handle is the live window's; full opacity for the whole window has no key.
+    unsafe { SetLayeredWindowAttributes(handle.hwnd.get() as _, 0, 255, LWA_ALPHA) };
+}
 
 /// NUL-terminated UTF-16 text.
 const CF_UNICODETEXT: u32 = 13;

@@ -206,6 +206,36 @@ pub(crate) fn focus_window(window: &Window) {
     }
 }
 
+/// Whether a window created transparent shows what is behind it: not on Wayland, whose window
+/// buffers have no alpha here, nor on X11 without a compositing manager, nor on the web or mobile.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn shows_alpha(event_loop: &winit::event_loop::ActiveEventLoop) -> bool {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        use winit::platform::wayland::ActiveEventLoopExtWayland;
+        !event_loop.is_wayland() && linux::composited()
+    }
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    {
+        cfg!(any(windows, target_os = "macos"))
+    }
+}
+
+/// Lets the pointer through `window` to what is behind it, or stops doing so. `transparent`
+/// tells whether the window keeps alpha.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_click_through(window: &Window, click_through: bool, transparent: bool) {
+    // Unsupported on the web and mobile, where the error is the answer.
+    let _ = window.set_cursor_hittest(!click_through);
+    #[cfg(windows)]
+    if click_through && !transparent {
+        windows::show_layered(window);
+    }
+}
+
 /// Asks for attention for `window`, or stops asking (except on Wayland, where only focus ends a
 /// request).
 #[cfg_attr(

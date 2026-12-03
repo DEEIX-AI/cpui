@@ -174,7 +174,9 @@ impl<A: App> Runner<A> {
     /// Creates the window and renderer of a view and draws the first frame.
     fn create(&mut self, event_loop: &ActiveEventLoop, index: usize) -> Result<(), Error> {
         let main = self.views[index].key == Window::MAIN;
-        let attributes = self.views[index].attributes();
+        let options = &self.views[index].options;
+        let transparent = options.transparent && platform::shows_alpha(event_loop);
+        let attributes = self.views[index].attributes(transparent);
         let window = event_loop.create_window(attributes);
         let window = Arc::new(window.map_err(|e| Error(e.to_string()))?);
         if main {
@@ -192,7 +194,8 @@ impl<A: App> Runner<A> {
             ),
             None => Renderer::new(Arc::clone(&window), background, &self.fonts),
         };
-        let renderer = renderer.map_err(|e| Error(e.to_string()))?;
+        let mut renderer = renderer.map_err(|e| Error(e.to_string()))?;
+        renderer.set_transparent(transparent);
         if main {
             self.shared.mark("renderer created");
         }
@@ -214,13 +217,16 @@ impl<A: App> Runner<A> {
             self.shared.mark("accessibility attached");
         }
         let view = &mut self.views[index];
+        view.transparent = renderer.is_transparent();
         view.surface = Some(Surface {
             window,
             renderer,
             native,
             access,
         });
+        view.set_click_through(Some(view.options.click_through));
         view.sync_insets();
+        view.sync_position();
         if platform::DRAW_ON_CREATE {
             self.frame(event_loop, index);
         } else {

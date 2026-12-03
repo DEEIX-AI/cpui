@@ -38,7 +38,7 @@ yeslogic-fontconfig-sys.workspace = true
 
 # `GdiFlush` after presenting.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi"] }
+windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 # Draws into an IOSurface shown by a CALayer: less resident memory than a GPU path.
 [target.'cfg(target_vendor = "apple")'.dependencies]

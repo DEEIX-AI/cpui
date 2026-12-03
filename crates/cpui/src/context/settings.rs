@@ -263,6 +263,22 @@ impl Context {
         self.title_bar_insets = insets;
     }
 
+    /// Sets where the window is on the screen, which [`Ui::window_position`](crate::Ui::window_position) returns:
+    /// its top left corner in logical pixels, or `None` if unknown. A host sets it when the
+    /// window opens and whenever it moves.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_window_position(Some((120.0, 80.0)));
+    /// ```
+    pub fn set_window_position(&mut self, position: Option<(f32, f32)>) {
+        self.window_position = position;
+    }
+
     /// Returns the application's keymap. See [`Keymap`].
     ///
     /// # Examples

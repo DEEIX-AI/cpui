@@ -29,7 +29,9 @@ pub struct Renderer {
     pub(crate) fonts: FontSystem,
     pub(crate) strokes: StrokeCache,
     scratch: Scratch,
-    /// The frame drawn on white by [`Self::draw_transparent_into`], kept for the next one.
+    /// See [`Self::set_transparent`].
+    transparent: bool,
+    /// The frame drawn on white for one that keeps alpha, kept for the next.
     white: Vec<u32>,
     /// See [`gamma_for`].
     pub(crate) gamma: [u8; 256],
@@ -647,6 +649,7 @@ impl Renderer {
             fonts,
             strokes: StrokeCache::new(),
             scratch: Scratch::default(),
+            transparent: false,
             white: Vec::new(),
             gamma: gamma_for(background),
             dark: is_dark(background),
@@ -696,6 +699,64 @@ impl Renderer {
         match &self.target {
             Target::Window(..) => None,
             Target::Image(images) => Some(&images.images[images.last]),
+        }
+    }
+
+    /// Keeps per-pixel alpha in the frames [`Self::draw`] draws, or stops doing so.
+    ///
+    /// Such a frame has no background: what is not painted stays clear, and the pixels are
+    /// premultiplied by their alpha in sRGB-encoded space. The background color still chooses
+    /// how text is drawn, and a [wallpaper](Self::set_wallpaper) does not show. Canvases keep no
+    /// alpha, so `paint` runs twice, on black and on white, and a frame with any change is drawn
+    /// whole.
+    ///
+    /// A window shows the alpha only if it was created for it: transparent on macOS, with a
+    /// visual that has alpha, under a compositing manager, on X11, and without decorations on
+    /// Windows, where the frames cover the whole window. Where the window system cannot show
+    /// it, as on Wayland and the web, the renderer stays opaque; see [`Self::is_transparent`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Rect, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(8.0, 8.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.set_transparent(true);
+    /// renderer.draw(|frame| frame.rect(Rect::new(4.0, 0.0, 4.0, 8.0), Color::hex(0x2563eb)));
+    /// let pixels = &renderer.snapshot().unwrap().pixels;
+    /// assert_eq!(pixels[0] >> 24, 0);
+    /// assert_eq!(pixels[7], 0xff25_63eb);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_transparent(&mut self, transparent: bool) {
+        let transparent = match &mut self.target {
+            Target::Window(_, presenter) => presenter.set_transparent(transparent),
+            Target::Image(_) => transparent,
+        };
+        self.stale |= transparent != self.transparent;
+        self.transparent = transparent;
+    }
+
+    /// Returns whether frames keep per-pixel alpha; see [`Self::set_transparent`].
+    pub fn is_transparent(&self) -> bool {
+        self.transparent
+    }
+
+    /// Returns whether the next frame is drawn whole whatever damage is declared: the first one,
+    /// and the one after [`Self::invalidate`] or a change of size, scale, background, fonts or
+    /// text antialiasing.
+    pub fn is_invalidated(&self) -> bool {
+        self.stale
+    }
+
+    /// Tells the renderer that the window's state changed other than in size: it was shown, or
+    /// its level, decorations or the like were set. On Windows such a change can undo what shows
+    /// a transparent window, and the last frame is presented again. Does nothing elsewhere.
+    pub fn window_changed(&mut self) {
+        if let Target::Window(_, presenter) = &mut self.target {
+            presenter.restore();
         }
     }
 
@@ -974,6 +1035,9 @@ impl Renderer {
             self.base.clear();
             return true;
         }
+        if self.transparent {
+            return self.draw_alpha(user);
+        }
         let (w, h) = self.logical_size();
         let bounds = Rect::new(0.0, 0.0, w, h);
         let mut glyphs = self.fonts.0.borrow_mut();
@@ -1140,6 +1204,49 @@ impl Renderer {
 }
 
 impl Renderer {
+    /// Draws a whole frame that keeps alpha, whatever is declared; see [`Self::set_transparent`].
+    fn draw_alpha(&mut self, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
+        let (w, h) = self.logical_size();
+        let bounds = Rect::new(0.0, 0.0, w, h);
+        (self.damage, self.cover, self.moved) = (None, None, None);
+        self.base.clear();
+        let mut glyphs = self.fonts.0.borrow_mut();
+        glyphs.new_frame();
+        let mut passes = Passes {
+            glyphs: &mut glyphs,
+            strokes: &mut self.strokes,
+            scratch: &mut self.scratch,
+            pending: &mut self.pending,
+            white: &mut self.white,
+            gamma: &self.gamma,
+            dark: self.dark,
+            antialias: self.text_antialias,
+            scale: self.scale,
+            threads: self.threads,
+        };
+        let drawn = match &mut self.target {
+            Target::Window(window, presenter) => presenter.frame(|canvas, _| {
+                passes.draw(canvas, bounds, &mut user);
+                window.pre_present_notify();
+                None
+            }),
+            Target::Image(images) => {
+                let k = (images.last + 1) % images.images.len();
+                let image = &mut images.images[k];
+                let (w, h) = (image.width as usize, image.height as usize);
+                passes.draw(Canvas::new(&mut image.pixels, w, h, w), bounds, &mut user);
+                images.serial += 1;
+                (images.drawn[k], images.last) = (images.serial, k);
+                true
+            }
+        };
+        if drawn {
+            self.history = [None; HISTORY];
+            self.stale = false;
+        }
+        drawn
+    }
+
     /// Draws a `width` × `height` (logical pixels) image on a transparent background, at the
     /// current scale, such as an icon for a system menu; returns premultiplied pixels.
     ///
@@ -1164,66 +1271,77 @@ impl Renderer {
         &mut self,
         width: f32,
         height: f32,
-        paint: impl FnMut(&mut Frame<'_>),
-    ) -> Snapshot {
-        let mut image = Snapshot {
-            pixels: Vec::new(),
-            width: 0,
-            height: 0,
-        };
-        self.draw_transparent_into(width, height, paint, &mut image);
-        image
-    }
-
-    /// Like [`Self::draw_transparent`], but draws into `image` and keeps the frame drawn on white,
-    /// so that drawing again at the same size allocates nothing.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cpui_render::{Color, Rect, Renderer, Snapshot};
-    ///
-    /// let Ok(mut renderer) = Renderer::offscreen(10.0, 10.0, 1.0, Color::hex(0xffffff)) else {
-    ///     return;
-    /// };
-    /// let mut image = Snapshot { pixels: Vec::new(), width: 0, height: 0 };
-    /// for x in [0.0, 4.0] {
-    ///     renderer.draw_transparent_into(8.0, 8.0, |frame| {
-    ///         frame.rect(Rect::new(x, 0.0, 4.0, 8.0), Color::hex(0x2563eb));
-    ///     }, &mut image);
-    /// }
-    /// assert_eq!(image.pixels[0] >> 24, 0);
-    /// assert_eq!(image.pixels[7] >> 24, 0xff);
-    /// ```
-    pub fn draw_transparent_into(
-        &mut self,
-        width: f32,
-        height: f32,
         mut paint: impl FnMut(&mut Frame<'_>),
-        image: &mut Snapshot,
-    ) {
+    ) -> Snapshot {
         let (w, h) = (
             (width * self.scale).round().max(0.0) as usize,
             (height * self.scale).round().max(0.0) as usize,
         );
-        let bounds = Rect::new(0.0, 0.0, width, height);
-        let threads = thread_count(self.threads, w * h);
+        let mut pixels = vec![0; w * h];
         let mut glyphs = self.fonts.0.borrow_mut();
         glyphs.new_frame();
-        let pending = &mut self.pending;
-        let mut pass = |px: &mut Vec<u32>, background: u32| {
-            px.resize(w * h, 0);
-            let mut canvas = Canvas::new(px, w, h, w);
+        let mut passes = Passes {
+            glyphs: &mut glyphs,
+            strokes: &mut self.strokes,
+            scratch: &mut self.scratch,
+            pending: &mut self.pending,
+            white: &mut self.white,
+            gamma: &self.gamma,
+            dark: self.dark,
+            antialias: self.text_antialias,
+            scale: self.scale,
+            threads: self.threads,
+        };
+        let bounds = Rect::new(0.0, 0.0, width, height);
+        passes.draw(Canvas::new(&mut pixels, w, h, w), bounds, &mut paint);
+        Snapshot {
+            pixels,
+            width: w as u32,
+            height: h as u32,
+        }
+    }
+}
+
+/// What the two passes of a frame that keeps alpha draw with, borrowed from the [`Renderer`].
+struct Passes<'a> {
+    glyphs: &'a mut GlyphCache,
+    strokes: &'a mut StrokeCache,
+    scratch: &'a mut Scratch,
+    pending: &'a mut Pending,
+    /// The pass on white, kept between frames.
+    white: &'a mut Vec<u32>,
+    gamma: &'a [u8; 256],
+    dark: bool,
+    antialias: TextAntialias,
+    scale: f32,
+    /// 0 chooses by area.
+    threads: usize,
+}
+
+impl Passes<'_> {
+    /// Draws `paint` on black into `canvas` and on white into the kept buffer, and leaves the
+    /// premultiplied pixels recovered from the two in `canvas`.
+    fn draw(
+        &mut self,
+        mut canvas: Canvas<'_>,
+        bounds: Rect,
+        paint: &mut impl FnMut(&mut Frame<'_>),
+    ) {
+        let (w, h, stride) = (canvas.width, canvas.height, canvas.stride);
+        let threads = thread_count(self.threads, w * h);
+        self.white.resize(w * h, 0);
+        let mut white = std::mem::take(self.white);
+        let mut pass = |mut canvas: Canvas<'_>, background: u32| {
             canvas.threads = threads;
             canvas.fill(background);
             let mut frame = Frame {
                 canvas,
-                glyphs: &mut glyphs,
-                strokes: &mut self.strokes,
-                scratch: &mut self.scratch,
-                gamma: &self.gamma,
+                glyphs: &mut *self.glyphs,
+                strokes: &mut *self.strokes,
+                scratch: &mut *self.scratch,
+                gamma: self.gamma,
                 dark: self.dark,
-                antialias: self.text_antialias,
+                antialias: self.antialias,
                 opaque: false,
                 scale: self.scale,
                 bounds,
@@ -1231,22 +1349,26 @@ impl Renderer {
                 opacity: 1.0,
                 background,
                 based: &[],
-                pending: (threads > 1).then_some(&mut *pending),
+                pending: (threads > 1).then_some(&mut *self.pending),
                 toward: None,
                 wall: None,
             };
             paint(&mut frame);
             frame.flush();
         };
-        pass(&mut image.pixels, 0xff00_0000);
-        pass(&mut self.white, 0xffff_ffff);
-        let white = &self.white;
-        parallel::bands(&mut image.pixels, w, threads, w * h, |row, band| {
-            for (pixel, &on_white) in band.iter_mut().zip(&white[row * w..]) {
-                *pixel = unblend(*pixel, on_white);
+        pass(canvas.limited(canvas.region), 0xff00_0000);
+        pass(Canvas::new(&mut white, w, h, w), 0xffff_ffff);
+        let end = (stride * h).min(canvas.px.len());
+        let rows = &mut canvas.px[..end];
+        parallel::bands(rows, stride, threads, w * h, |first, band| {
+            for (y, row) in band.chunks_mut(stride).enumerate() {
+                let on_white = &white[(first + y) * w..];
+                for (pixel, &on_white) in row.iter_mut().take(w).zip(on_white) {
+                    *pixel = unblend(*pixel, on_white);
+                }
             }
         });
-        (image.width, image.height) = (w as u32, h as u32);
+        *self.white = white;
     }
 }
 

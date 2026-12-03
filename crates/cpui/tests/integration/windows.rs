@@ -1,5 +1,5 @@
-//! Windows: open and close requests, the host's report of open windows, and a bar of the app's
-//! own that works as the title bar.
+//! Windows: open and close requests, the host's report of open windows, a window's place on the
+//! screen, and a bar of the app's own that works as the title bar.
 
 use std::time::{Duration, Instant};
 
@@ -82,6 +82,50 @@ fn a_window_builds_its_own_interface_and_can_close_itself() {
     let output = click(&mut ctx, &mut target, &mut app, done);
     assert!(output.close_window);
     assert!(output.open_windows.is_empty());
+}
+
+#[test]
+fn a_window_reads_where_it_is_and_asks_to_move_resize_and_let_the_pointer_through() {
+    #[derive(Default)]
+    struct Overlay {
+        seen: Option<(f32, f32)>,
+        locked: bool,
+    }
+    impl App for Overlay {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.seen = ui.window_position();
+            if self.locked {
+                ui.set_click_through(true);
+                ui.set_window_position(40, 60);
+                ui.set_window_size(320, 120);
+            }
+        }
+    }
+
+    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
+    let (mut ctx, mut app) = (Context::new(Theme::light()), Overlay::default());
+    let output = ctx.frame(&mut target, &mut app);
+    assert_eq!(app.seen, None, "unknown until the host tells");
+    let asked = (
+        output.click_through,
+        output.window_position,
+        output.window_size,
+    );
+    assert_eq!(asked, (None, None, None));
+
+    ctx.set_window_position(Some((120.0, 80.0)));
+    app.locked = true;
+    let output = ctx.frame(&mut target, &mut app);
+    assert_eq!(app.seen, Some((120.0, 80.0)));
+    let asked = (
+        output.click_through,
+        output.window_position,
+        output.window_size,
+    );
+    assert_eq!(
+        asked,
+        (Some(true), Some((40.0, 60.0)), Some((320.0, 120.0)))
+    );
 }
 
 /// A bar at the top of the window, with a button in it.

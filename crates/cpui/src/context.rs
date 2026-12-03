@@ -25,7 +25,7 @@ use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
-use crate::offscreen::{Offscreen, Transparent};
+use crate::offscreen::Offscreen;
 use crate::paint::{Ink, paint};
 use crate::style::{Direction, Style};
 use crate::theme::Theme;
@@ -170,6 +170,13 @@ pub struct FrameOutput {
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
+    /// Whether the pointer goes through the window. It repeats while the app keeps asking:
+    /// apply it when it changes.
+    pub click_through: Option<bool>,
+    /// Move the window so that its top left corner is here on the screen, in logical pixels.
+    pub window_position: Option<(f32, f32)>,
+    /// Resize the window to this content size, in logical pixels.
+    pub window_size: Option<(f32, f32)>,
     /// Bring the window to the front.
     pub focus_window: bool,
     /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
@@ -305,6 +312,14 @@ pub struct Context {
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
+    pub(crate) click_through: Option<bool>,
+    /// Requested window position and content size.
+    pub(crate) move_window: Option<(f32, f32)>,
+    pub(crate) resize_window: Option<(f32, f32)>,
+    /// Where the window is on the screen; see [`Self::set_window_position`].
+    pub(crate) window_position: Option<(f32, f32)>,
+    /// Whether the last frame read the position, so that a move is worth a frame.
+    pub(crate) position_read: std::cell::Cell<bool>,
     pub(crate) focus_window: bool,
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
@@ -529,6 +544,11 @@ impl Context {
             quit: false,
             fullscreen: None,
             always_on_top: None,
+            click_through: None,
+            move_window: None,
+            resize_window: None,
+            window_position: None,
+            position_read: std::cell::Cell::new(false),
             focus_window: false,
             attention: None,
             badge: Shown::default(),
@@ -668,38 +688,7 @@ impl Context {
     /// # }
     /// ```
     pub fn frame<A: App>(&mut self, target: &mut Offscreen, app: &mut A) -> FrameOutput {
-        match &mut target.transparent {
-            Some(transparent) => self.draw_transparent(&mut target.renderer, transparent, app),
-            None => self.draw(&mut target.renderer, app),
-        }
-    }
-
-    /// Draws a frame that keeps per-pixel alpha in full, unless it paints what the last one did:
-    /// the kept image is then this frame's, and nothing is damaged.
-    fn draw_transparent<A: App>(
-        &mut self,
-        renderer: &mut Renderer,
-        target: &mut Transparent,
-        app: &mut A,
-    ) -> FrameOutput {
-        self.scale = renderer.scale();
-        let ime_area = self.run_passes(renderer, app);
-        let antialias = renderer.text_antialias();
-        self.sync_renderer(renderer);
-        // The paints do not record how text is antialiased.
-        target.stale |= renderer.text_antialias() != antialias;
-        self.declare_hints(renderer);
-        self.record_paints();
-        let (w, h) = renderer.logical_size();
-        let changed =
-            target.stale || self.painted_with != Some((self.theme, (w, h))) || self.repainted();
-        if changed {
-            let image = &mut target.image;
-            renderer.draw_transparent_into(w, h, |frame| paint(self, frame, app), image);
-            target.stale = false;
-            self.keep_paints((w, h));
-        }
-        self.finish_output(true, ime_area, if changed { w * h } else { 0.0 })
+        self.draw(&mut target.renderer, app)
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
@@ -734,7 +723,7 @@ impl Context {
         self.painted_with = Some((self.theme, size));
     }
 
-    /// Rebuilds the interface until it is stable, whichever way the frame is drawn.
+    /// Rebuilds the interface until it is stable.
     fn run_passes<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
@@ -782,6 +771,9 @@ impl Context {
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
+            click_through: self.click_through.take(),
+            window_position: self.move_window.take(),
+            window_size: self.resize_window.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
             badge: self.badge.take_change(),
@@ -847,6 +839,7 @@ impl Context {
     }
 
     fn begin(&mut self) {
+        self.position_read.set(false);
         // The framework's text follows the installed translations' language.
         #[cfg(feature = "i18n")]
         if let Some(locale) = crate::i18n::locale_since(&mut self.translations_seen) {

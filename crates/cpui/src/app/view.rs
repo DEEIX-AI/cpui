@@ -10,7 +10,9 @@ use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::EventLoopProxy;
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
-use winit::window::{Fullscreen, Theme as WinitTheme, Window as WinitWindow, WindowLevel};
+use winit::window::{
+    Fullscreen, ResizeDirection, Theme as WinitTheme, Window as WinitWindow, WindowLevel,
+};
 
 use super::runner::Event;
 use super::touch::Touch;
@@ -25,6 +27,17 @@ use crate::window::{Attention, Window};
 
 /// Logical pixels per wheel line.
 const LINE_SCROLL: f32 = 40.0;
+
+/// Whether a window without decorations is resized by its edges here, in [`EDGE`]. macOS does
+/// it itself, and the web and mobile have no windows to resize.
+const RESIZES_BY_EDGES: bool =
+    !MOBILE && cfg!(not(any(target_os = "macos", target_arch = "wasm32")));
+
+/// Logical pixels along the edges of a window without decorations where a press resizes it.
+const EDGE: f32 = 5.0;
+
+/// Logical pixels along an edge, from a corner, where a press resizes by that corner.
+const CORNER: f32 = 14.0;
 
 /// Android: interval for re-reading the insets.
 #[cfg(target_os = "android")]
@@ -61,6 +74,38 @@ fn window_theme(appearance: Appearance) -> Option<WinitTheme> {
         Appearance::Light => Some(WinitTheme::Light),
         Appearance::Dark => Some(WinitTheme::Dark),
     }
+}
+
+/// The edge or corner by which a press at `at` resizes a `size` window, in logical pixels.
+fn edge_at(at: (f32, f32), size: (f32, f32)) -> Option<ResizeDirection> {
+    use ResizeDirection as To;
+    let ((x, y), (w, h)) = (at, size);
+    let within = |reach: f32| (x < reach, x >= w - reach, y < reach, y >= h - reach);
+    let (left, right, top, bottom) = within(EDGE);
+    if !(left || right || top || bottom) || !(0.0..w).contains(&x) || !(0.0..h).contains(&y) {
+        return None;
+    }
+    // Along an edge, the ends reach further than the edge is thick.
+    let (left, right, top, bottom) = within(CORNER);
+    Some(match (left, right, top, bottom) {
+        (true, _, true, _) => To::NorthWest,
+        (_, true, true, _) => To::NorthEast,
+        (true, _, _, true) => To::SouthWest,
+        (_, true, _, true) => To::SouthEast,
+        (true, ..) => To::West,
+        (_, true, ..) => To::East,
+        (_, _, true, _) => To::North,
+        _ => To::South,
+    })
+}
+
+/// Where `window` is on the screen in logical pixels, where the system tells.
+fn position_of(window: &WinitWindow) -> Option<(f32, f32)> {
+    if MOBILE || cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let position = window.outer_position().ok()?.to_logical::<f32>(window.scale_factor());
+    Some((position.x, position.y))
 }
 
 fn window_level(always_on_top: bool) -> WindowLevel {
@@ -104,8 +149,15 @@ pub(super) struct View {
     pub(super) options: Options,
     pub(super) ctx: Context,
     pub(super) surface: Option<Surface>,
-    /// Cursor last sent to the window.
+    /// Cursor the interface last asked for, sent to the window unless an [`Self::edge`] shows
+    /// its own.
     pub(super) cursor: CursorIcon,
+    /// Whether the window keeps alpha: asked for in the options and shown by the system.
+    pub(super) transparent: bool,
+    /// Whether the pointer goes through the window, as last sent to it.
+    click_through: bool,
+    /// The edge of a window without decorations under the pointer, which a press resizes by.
+    edge: Option<ResizeDirection>,
     dialog_open: Option<Arc<Id>>,
     /// Appearance last sent to the window.
     pub(super) appearance: Appearance,
@@ -188,6 +240,9 @@ impl View {
             ctx,
             surface: None,
             cursor: CursorIcon::Default,
+            transparent: false,
+            click_through: false,
+            edge: None,
             dialog_open: None,
             appearance,
             modifiers: ModifiersState::empty(),
@@ -234,12 +289,28 @@ impl View {
         (self.surface.as_ref()).is_some_and(|s| s.native.has_frame_clock())
     }
 
-    /// Created invisible; shown after the first frame.
-    pub(super) fn attributes(&self) -> winit::window::WindowAttributes {
+    /// Whether the content extends into the title bar, which a window has only with decorations.
+    fn integrated(&self) -> bool {
+        self.options.integrated_title_bar && self.options.decorations
+    }
+
+    /// Whether the window has the system's title bar and border. Windows shows a `transparent`
+    /// window, which keeps alpha, from a bitmap that covers all of it.
+    fn decorated(&self, transparent: bool) -> bool {
+        self.options.decorations && !(cfg!(windows) && transparent)
+    }
+
+    /// Created invisible; shown after the first frame. `transparent` tells whether the window
+    /// is to keep alpha.
+    pub(super) fn attributes(&self, transparent: bool) -> winit::window::WindowAttributes {
         let options = &self.options;
         let mut attributes = WinitWindow::default_attributes()
             .with_title(options.title.clone())
             .with_resizable(options.resizable)
+            .with_decorations(self.decorated(transparent))
+            // Windows needs no transparency from winit for its bitmap.
+            .with_transparent(transparent && !cfg!(windows))
+            .with_active(options.focused)
             .with_visible(false)
             .with_theme(window_theme(self.appearance))
             .with_window_level(window_level(options.always_on_top));
@@ -266,12 +337,21 @@ impl View {
             }
         }
         #[cfg(target_os = "macos")]
-        if options.integrated_title_bar {
+        {
             use winit::platform::macos::WindowAttributesExtMacOS;
-            attributes = attributes
-                .with_titlebar_transparent(true)
-                .with_fullsize_content_view(true)
-                .with_title_hidden(true);
+            if self.integrated() {
+                attributes = attributes
+                    .with_titlebar_transparent(true)
+                    .with_fullsize_content_view(true)
+                    .with_title_hidden(true);
+            }
+            // The system would draw a shadow around what the first frame showed.
+            attributes = attributes.with_has_shadow(!transparent);
+        }
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attributes = attributes.with_skip_taskbar(options.skip_taskbar);
         }
         #[cfg(target_arch = "wasm32")]
         let attributes = platform::web::attach(attributes, options.canvas.as_deref());
@@ -345,7 +425,9 @@ impl View {
             }
         }
         if output.cursor != self.cursor {
-            window.set_cursor(winit_cursor(output.cursor));
+            if self.edge.is_none() {
+                window.set_cursor(winit_cursor(output.cursor));
+            }
             self.cursor = output.cursor;
             if trace {
                 eprintln!("cpui: cursor {:?}", output.cursor);
@@ -359,6 +441,16 @@ impl View {
         }
         if let Some(always_on_top) = output.always_on_top {
             window.set_window_level(window_level(always_on_top));
+        }
+        self.set_click_through(output.click_through);
+        if let Some((x, y)) = output.window_position.filter(|_| !MOBILE) {
+            window.set_outer_position(LogicalPosition::new(x, y));
+        }
+        // Applied at once where no resize event follows.
+        if let Some((w, h)) = output.window_size.filter(|_| !MOBILE)
+            && window.request_inner_size(LogicalSize::new(w, h)).is_some()
+        {
+            self.resized();
         }
         if output.focus_window {
             platform::focus_window(&window);
@@ -420,8 +512,85 @@ impl View {
         let animating = self.animating;
         if let Some(surface) = &mut self.surface {
             surface.native.set_animating(animating);
+            // Showing the window or setting its state may have undone what shows its alpha.
+            surface.renderer.window_changed();
         }
         Some(output)
+    }
+
+    /// Lets the pointer through the window or not, if asked and not already so.
+    pub(super) fn set_click_through(&mut self, click_through: Option<bool>) {
+        if let Some(click_through) = click_through.filter(|&wanted| wanted != self.click_through)
+            && let Some(window) = self.window()
+        {
+            platform::set_click_through(window, click_through, self.transparent);
+            self.click_through = click_through;
+        }
+    }
+
+    /// Follows a new size or scale of the window.
+    fn resized(&mut self) {
+        // Keep the layout while minimized.
+        let size = self.window().map(|window| window.inner_size());
+        self.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
+        if self.minimized {
+            return;
+        }
+        if let Some(surface) = &mut self.surface {
+            surface.renderer.resize();
+        }
+        // Android configuration changes, including dark mode, arrive as scale changes.
+        if let Some(window) = self.window() {
+            let dark = platform::system_dark(window);
+            self.ctx.set_system_dark(dark);
+        }
+        self.sync_insets();
+        self.sync_position();
+        self.redraw();
+    }
+
+    /// Tells the interface where the window is; returns whether that changed for an interface
+    /// that reads it.
+    pub(super) fn sync_position(&mut self) -> bool {
+        let position = self.window().and_then(|window| position_of(window));
+        let changed = position != self.ctx.window_position;
+        self.ctx.set_window_position(position);
+        changed && self.ctx.position_read.get()
+    }
+
+    /// Whether a press on an edge resizes the window: one without decorations that the user may
+    /// resize, not while it fills the screen or a press that began elsewhere is held.
+    fn resizes_by_edges(&self) -> bool {
+        RESIZES_BY_EDGES
+            && !self.decorated(self.transparent)
+            && self.options.resizable
+            && !self.ctx.input.down
+            && (self.window()).is_some_and(|w| w.fullscreen().is_none() && !w.is_maximized())
+    }
+
+    /// Follows the pointer at `at` onto and off the edges that resize the window, which show
+    /// their own cursor. Returns whether it is on one: the interface then has no pointer.
+    fn track_edge(&mut self, at: Option<(f32, f32)>) -> bool {
+        let at = at.filter(|_| self.resizes_by_edges());
+        let Some(window) = self.window().filter(|_| at.is_some() || self.edge.is_some()).cloned()
+        else {
+            return false;
+        };
+        let edge = at.and_then(|at| {
+            let size = window.inner_size().to_logical::<f32>(window.scale_factor());
+            edge_at(at, (size.width, size.height))
+        });
+        if edge != self.edge {
+            self.edge = edge;
+            match edge {
+                Some(edge) => window.set_cursor(winit::window::CursorIcon::from(edge)),
+                None => window.set_cursor(winit_cursor(self.cursor)),
+            }
+        }
+        if edge.is_some() && self.ctx.input.pointer.take().is_some() && self.ctx.hover_changed() {
+            self.redraw();
+        }
+        edge.is_some()
     }
 
     /// Enables the IME for a focused target and places the candidate window.
@@ -491,7 +660,7 @@ impl View {
             return false;
         };
         let mut changed = false;
-        if self.options.integrated_title_bar {
+        if self.integrated() {
             let bar = platform::title_bar_insets(&window);
             if self.ctx.title_bar_insets != bar {
                 self.ctx.set_title_bar_insets(bar);
@@ -561,26 +730,18 @@ impl View {
     pub(super) fn input(&mut self, event: WindowEvent, trace: bool) {
         let scale = self.window().map_or(1.0, |w| w.scale_factor());
         match event {
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                // Keep the layout while minimized.
-                let size = self.window().map(|window| window.inner_size());
-                self.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
-                if self.minimized {
-                    return;
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.resized(),
+            WindowEvent::Moved(_) => {
+                // An app that keeps the position sees the new one; others draw nothing.
+                if self.sync_position() {
+                    self.redraw();
                 }
-                if let Some(surface) = &mut self.surface {
-                    surface.renderer.resize();
-                }
-                // Android configuration changes, including dark mode, arrive as scale changes.
-                if let Some(window) = self.window() {
-                    let dark = platform::system_dark(window);
-                    self.ctx.set_system_dark(dark);
-                }
-                self.sync_insets();
-                self.redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(scale);
+                if self.track_edge(Some((p.x, p.y))) {
+                    return;
+                }
                 self.ctx.input.pointer = Some((p.x, p.y));
                 // A mouse moved after a touch hovers again.
                 let was_touch = std::mem::take(&mut self.ctx.input.touch);
@@ -590,6 +751,7 @@ impl View {
                 }
             }
             WindowEvent::CursorLeft { .. } => {
+                self.track_edge(None);
                 self.ctx.input.pointer = None;
                 if self.ctx.hover_changed() {
                     self.redraw();
@@ -600,6 +762,15 @@ impl View {
                 button: MouseButton::Left,
                 ..
             } => {
+                // The system resizes the window and keeps the release.
+                if let Some(edge) = self.edge {
+                    if state == ElementState::Pressed
+                        && let Some(window) = self.window()
+                    {
+                        let _ = window.drag_resize_window(edge);
+                    }
+                    return;
+                }
                 let input = &mut self.ctx.input;
                 input.touch = false;
                 match state {
@@ -936,6 +1107,20 @@ mod tests {
         assert_eq!(asked.ask(passing), Some(passing), "focus ended it");
         assert_eq!(asked.ask(None), Some(None));
         assert_eq!(asked.ask(None), None);
+    }
+
+    #[test]
+    fn the_edges_of_a_window_resize_by_the_nearest_edge_or_corner() {
+        use ResizeDirection as To;
+        let at = |x, y| edge_at((x, y), (400.0, 300.0));
+        assert_eq!(at(200.0, 150.0), None);
+        assert_eq!(at(200.0, EDGE), None, "just inside the top edge");
+        assert_eq!(at(200.0, 2.0), Some(To::North));
+        assert_eq!(at(398.0, 150.0), Some(To::East));
+        // A corner reaches along both edges.
+        assert_eq!(at(2.0, 10.0), Some(To::NorthWest));
+        assert_eq!(at(390.0, 298.0), Some(To::SouthEast));
+        assert_eq!(at(-1.0, 150.0), None, "outside the window");
     }
 
     #[test]

@@ -33,16 +33,6 @@ use crate::app::Error;
 /// ```
 pub struct Offscreen {
     pub(crate) renderer: Renderer,
-    /// Set on a target that keeps alpha.
-    pub(crate) transparent: Option<Transparent>,
-}
-
-/// What a transparent target keeps between frames.
-pub(crate) struct Transparent {
-    /// The last frame, premultiplied.
-    pub(crate) image: Snapshot,
-    /// The next frame is drawn even if it paints what the last one did.
-    pub(crate) stale: bool,
 }
 
 impl Offscreen {
@@ -67,10 +57,7 @@ impl Offscreen {
     pub fn new(width: f32, height: f32, scale: f32) -> Result<Offscreen, Error> {
         let renderer = Renderer::offscreen(width, height, scale, Color::hex(0xffffff));
         renderer
-            .map(|renderer| Offscreen {
-                renderer,
-                transparent: None,
-            })
+            .map(|renderer| Offscreen { renderer })
             .map_err(|e| Error(e.to_string()))
     }
 
@@ -117,13 +104,7 @@ impl Offscreen {
     /// ```
     pub fn new_transparent(width: f32, height: f32, scale: f32) -> Result<Offscreen, Error> {
         let mut target = Offscreen::new(width, height, scale)?;
-        let size = target.snapshot();
-        let image = Snapshot {
-            pixels: vec![0; size.pixels.len()],
-            width: size.width,
-            height: size.height,
-        };
-        target.transparent = Some(Transparent { image, stale: true });
+        target.renderer.set_transparent(true);
         Ok(target)
     }
 
@@ -156,10 +137,7 @@ impl Offscreen {
             width: 0,
             height: 0,
         };
-        match &self.transparent {
-            Some(transparent) => &transparent.image,
-            None => self.renderer.snapshot().unwrap_or(&EMPTY),
-        }
+        self.renderer.snapshot().unwrap_or(&EMPTY)
     }
 
     /// Redraws all of the next frame.
@@ -186,9 +164,6 @@ impl Offscreen {
     /// ```
     pub fn invalidate(&mut self) {
         self.renderer.invalidate();
-        if let Some(transparent) = &mut self.transparent {
-            transparent.stale = true;
-        }
     }
 
     /// Limits drawing threads: 1 disables parallel drawing, 0 (default) decides by redrawn area.
@@ -205,10 +180,7 @@ impl Offscreen {
         let background = Color::hex(0xffffff);
         let renderer = Renderer::offscreen_with(width, height, scale, background, fonts);
         renderer
-            .map(|renderer| Offscreen {
-                renderer,
-                transparent: None,
-            })
+            .map(|renderer| Offscreen { renderer })
             .map_err(|e| Error(e.to_string()))
     }
 
@@ -216,29 +188,23 @@ impl Offscreen {
     #[doc(hidden)]
     #[must_use]
     pub fn with_hinting(self, hinting: bool) -> Offscreen {
-        self.rebuilt(|renderer| renderer.with_hinting(hinting))
+        let renderer = self.renderer.with_hinting(hinting);
+        Offscreen { renderer }
     }
 
     #[doc(hidden)]
     #[must_use]
     pub fn with_threads(self, threads: usize) -> Offscreen {
-        self.rebuilt(|renderer| renderer.with_threads(threads))
+        let renderer = self.renderer.with_threads(threads);
+        Offscreen { renderer }
     }
 
     /// Cycles through `buffers` images, like a window's buffers, to test partial redraws.
     #[doc(hidden)]
     #[must_use]
     pub fn with_buffers(self, buffers: usize) -> Offscreen {
-        self.rebuilt(|renderer| renderer.with_buffers(buffers))
-    }
-
-    /// The same target drawn by `renderer`, which draws anew.
-    fn rebuilt(self, renderer: impl FnOnce(Renderer) -> Renderer) -> Offscreen {
-        let transparent = (self.transparent).map(|t| Transparent { stale: true, ..t });
-        Offscreen {
-            renderer: renderer(self.renderer),
-            transparent,
-        }
+        let renderer = self.renderer.with_buffers(buffers);
+        Offscreen { renderer }
     }
 }
 

@@ -6,6 +6,7 @@ use std::hash::Hash;
 
 use crate::app::Options;
 use crate::id::Id;
+use crate::style::Length;
 use crate::ui::Ui;
 
 /// Where the window buttons of an [integrated title bar](Options::integrated_title_bar) are, in
@@ -133,10 +134,10 @@ impl Ui<'_> {
 
     /// Opens `window` after this frame, or raises it if open.
     ///
-    /// The title, size, position, minimum size, resizability, full screen and icon in `options`
-    /// apply to the new window. All windows share the theme, appearance, fonts, keymap and
-    /// locale, and these settings in `options` are ignored. iOS and Android have a single window, and the request is
-    /// ignored there.
+    /// The settings of the window itself in `options` apply to the new window, such as its title,
+    /// size, position and decorations. All windows share the theme, appearance, fonts, keymap and
+    /// locale, and these settings in `options` are ignored. iOS and Android have a single window,
+    /// and the request is ignored there.
     ///
     /// # Examples
     ///
@@ -203,6 +204,82 @@ impl Ui<'_> {
     /// ```
     pub fn title_bar_insets(&self) -> TitleBarInsets {
         self.ctx.title_bar_insets
+    }
+
+    /// Returns where the window is on the screen: its top left corner, with the title bar, in
+    /// logical pixels, as [`Options::position`] takes it. Keep it to open the window at the same
+    /// place the next time. `None` where the system does not tell: on Wayland, the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut saved = None;
+    /// # cpui::doctest::show(move |ui| {
+    /// if let Some(position) = ui.window_position() {
+    ///     saved = Some((position, ui.window_size()));
+    /// }
+    /// # });
+    /// ```
+    pub fn window_position(&self) -> Option<(f32, f32)> {
+        self.ctx.position_read.set(true);
+        self.ctx.window_position
+    }
+
+    /// Moves the window after the frame, so that its top left corner is at (`x`, `y`) on the
+    /// screen, in logical pixels. Ignored on Wayland, where a window cannot place itself, and on
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Move to the corner").clicked() {
+    ///     ui.set_window_position(24, 24);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_position(&mut self, x: impl Length, y: impl Length) {
+        self.ctx.move_window = Some((x.px(), y.px()));
+    }
+
+    /// Resizes the window after the frame, so that its content is `width` × `height` logical
+    /// pixels, within its minimum and maximum size. Ignored on mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut compact = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.checkbox(&mut compact, "Compact").changed() {
+    ///     let (width, height) = if compact { (240, 120) } else { (560, 460) };
+    ///     ui.set_window_size(width, height);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_size(&mut self, width: impl Length, height: impl Length) {
+        self.ctx.resize_window = Some((width.px(), height.px()));
+    }
+
+    /// Lets the pointer through the window to what is behind it, or stops doing so; see
+    /// [`Options::click_through`]. A window the pointer goes through gets no clicks to turn this
+    /// off with: do it from another window, a shortcut or a timer, through the state the windows
+    /// share. Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # let mut locked = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.window() == Window::named("overlay") {
+    ///     ui.set_click_through(locked);
+    /// } else {
+    ///     ui.switch(&mut locked, "Lock the overlay");
+    /// }
+    /// # });
+    /// ```
+    pub fn set_click_through(&mut self, click_through: bool) {
+        self.ctx.click_through = Some(click_through);
     }
 
     /// Moves the window with the pointer while it is held down, as dragging a title bar does. Call

@@ -473,8 +473,24 @@ are drawn.
   `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
   window, and a double click there does what it does on the title bar. Other platforms keep the
   system title bar.
+- `Options::decorations(false)` opens a window without the system's title bar and border, for
+  a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
+  window; a resizable one is still resized by its edges.
+- `Options::transparent(true)` makes the window show what is behind it wherever the interface
+  draws nothing, as around a rounded overlay. The window has no background of its own, so give
+  the parts that need one a background, such as `.bg_surface()`. A frame with a change is drawn
+  twice and whole, which suits small windows. On Windows such a window has no decorations. X11
+  needs a compositing manager; without one, and on Wayland, the window stays opaque.
+- `Options::click_through(true)` lets the pointer through the window to what is behind it, and
+  `ui.set_click_through(…)` changes that later. Such a window gets no clicks, so turn it off
+  from another window, through the state the windows share. `Options::focused(false)` opens a
+  window without giving it the keyboard (Windows, macOS), and `Options::skip_taskbar(true)`
+  leaves it out of the taskbar (Windows). The `overlay` example combines these.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
-  in a narrow window.
+  in a narrow window. `ui.window_position()` returns where the window is on the screen, and
+  `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
+  example to open a window where it was last. Wayland tells no position and lets no window
+  place itself.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.

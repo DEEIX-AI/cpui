@@ -32,6 +32,19 @@ pub(crate) fn is_wayland(window: &winit::window::Window) -> bool {
     matches!(handle, Ok(RawWindowHandle::Wayland(_)))
 }
 
+/// Whether a compositing manager runs on the default X screen, so that windows show their alpha.
+/// It owns the selection `_NET_WM_CM_Sn` of screen `n`.
+pub(crate) fn composited() -> bool {
+    let owned = || {
+        let (conn, screen) = RustConnection::connect(None).ok()?;
+        let name = format!("_NET_WM_CM_S{screen}");
+        let atom = conn.intern_atom(false, name.as_bytes()).ok()?.reply().ok()?.atom;
+        let owner = conn.get_selection_owner(atom).ok()?.reply().ok()?.owner;
+        Some(owner != NONE)
+    };
+    owned().unwrap_or(false)
+}
+
 /// Longest wait for another program's clipboard.
 const TIMEOUT: Duration = Duration::from_millis(500);
 
