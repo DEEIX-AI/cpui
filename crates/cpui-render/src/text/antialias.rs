@@ -64,6 +64,51 @@ pub enum SubpixelOrder {
     VerticalBgr,
 }
 
+/// The desktop's text settings, which other applications on the desktop follow too. Each is `None`
+/// where the desktop says nothing.
+///
+/// On Linux, text following the system ([`TextAntialias::System`]) takes them as defaults that
+/// fontconfig's rules for a font can still override. Elsewhere they are ignored.
+///
+/// # Examples
+///
+/// ```
+/// use cpui_render::{
+///     Color, DesktopAntialias, DesktopTextSettings, Renderer, SubpixelOrder, TextAntialias,
+/// };
+///
+/// # fn main() -> Result<(), cpui_render::Error> {
+/// let mut renderer = Renderer::offscreen(200.0, 100.0, 1.0, Color::hex(0xffffff))?;
+/// renderer.set_text_antialias(TextAntialias::System);
+/// let settings = DesktopTextSettings {
+///     antialias: Some(DesktopAntialias::Subpixel(SubpixelOrder::Rgb)),
+///     hinting: Some(true),
+/// };
+/// if renderer.font_system().set_desktop_settings(settings) {
+///     renderer.invalidate();
+/// }
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct DesktopTextSettings {
+    /// How text is antialiased.
+    pub antialias: Option<DesktopAntialias>,
+    /// Whether glyphs are hinted.
+    pub hinting: Option<bool>,
+}
+
+/// How the desktop antialiases text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesktopAntialias {
+    /// Not antialiased.
+    None,
+    /// Grayscale antialiasing.
+    Grayscale,
+    /// Subpixel antialiasing for stripes in this order.
+    Subpixel(SubpixelOrder),
+}
+
 impl SubpixelOrder {
     pub(crate) fn vertical(self) -> bool {
         matches!(

@@ -1,9 +1,9 @@
 #!/bin/sh
 # Drives the hello example in a real X11 window on a virtual Linux screen:
 #   scripts/x11-test.sh            # screenshots go to target/tmp/x11-test/
-# Needs Xvfb, openbox, xdotool, xclip, ImageMagick (import, convert), dbus (dbus-run-session),
-# python3-dbus and python3-gi. Checks presenting, input, clipboard, resizing, no idle frames and
-# the portal's appearance.
+# Needs Xvfb, openbox, xdotool, xclip, xrdb, ImageMagick (import, convert), dbus
+# (dbus-run-session), python3-dbus and python3-gi. Checks presenting, input, clipboard, resizing,
+# no idle frames, the X resources' font settings and the portal's appearance.
 set -eu
 cd "$(dirname "$0")/.."
 out=target/tmp/x11-test
@@ -68,6 +68,15 @@ before=$(grep -c "frame drawn" "$out/trace.log")
 sleep 3
 after=$(grep -c "frame drawn" "$out/trace.log")
 [ "$before" = "$after" ] || fail "$((after - before)) frames were drawn while idle"
+# Subpixel text, once the X resources ask for it, colors its edges.
+colors() {
+    import -window root png:- | convert png:- -crop 400x200+101+77 -format '%k' info:
+}
+gray=$(colors)
+echo 'Xft.rgba: rgb' | xrdb -merge
+sleep 0.8
+subpixel=$(colors)
+[ "$subpixel" -gt $((gray * 2)) ] || fail "text is not subpixel with Xft.rgba ($gray, then $subpixel colors)"
 kill $app
 
 # The mock portal reports dark, then light 1.5 s after the first read.

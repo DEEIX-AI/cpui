@@ -16,7 +16,7 @@ use swash::zeno::{Fill, Join, Placement, Stroke, Style};
 use crate::FontKind;
 use crate::TextAntialias;
 use crate::cache::{FastMap, Generations};
-use crate::text::antialias::{LcdFilter, Raster, Rendering, SubpixelOrder};
+use crate::text::antialias::{DesktopTextSettings, LcdFilter, Raster, Rendering, SubpixelOrder};
 use crate::text::antialias::{subpixel_mask, threshold};
 use crate::text::font::{Face, Fonts};
 use crate::text::line::{LineCache, LineCluster, ShapedLine, is_complex};
@@ -108,6 +108,8 @@ pub(crate) struct GlyphCache {
     opticals: FastMap<(u8, u32), i16>,
     /// The text whose parts were laid out last; see [`GlyphCache::range_line`].
     last_text: LastText,
+    /// Defaults for the system's settings; see [`GlyphCache::set_desktop`].
+    desktop: DesktopTextSettings,
     /// (slot, size × 4) to the system's settings for drawing it, the last one apart.
     renderings: FastMap<(u8, u32), Rendering>,
     last_rendering: Option<((u8, u32), Rendering)>,
@@ -208,6 +210,7 @@ impl GlyphCache {
             ligated: Default::default(),
             opticals: FastMap::default(),
             last_text: LastText::default(),
+            desktop: DesktopTextSettings::default(),
             renderings: FastMap::default(),
             last_rendering: None,
         }
@@ -662,6 +665,17 @@ impl GlyphCache {
         )
     }
 
+    /// Sets the desktop's settings; returns whether they changed.
+    pub(crate) fn set_desktop(&mut self, settings: DesktopTextSettings) -> bool {
+        if settings == self.desktop {
+            return false;
+        }
+        self.desktop = settings;
+        self.renderings.clear();
+        self.last_rendering = None;
+        true
+    }
+
     /// The system's settings for drawing `slot` at `quarters`, cached.
     fn rendering(&mut self, slot: u8, quarters: u32) -> Rendering {
         if !cfg!(target_os = "linux") {
@@ -676,10 +690,10 @@ impl GlyphCache {
         if self.renderings.len() >= RENDERING_ENTRIES {
             self.renderings.clear();
         }
-        let fonts = &self.fonts;
+        let (fonts, desktop) = (&self.fonts, self.desktop);
         let rendering = *self.renderings.entry(key).or_insert_with(|| {
             let face = fonts.face(slot);
-            face.and_then(|face| fontconfig::rendering(face.font(), quarters as f32 / 4.0))
+            face.and_then(|face| fontconfig::rendering(face.font(), quarters as f32 / 4.0, desktop))
                 .unwrap_or(Rendering::DEFAULT)
         });
         self.last_rendering = Some((key, rendering));

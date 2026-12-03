@@ -11,13 +11,15 @@ use std::time::Duration;
 
 use ::fontconfig::{
     FC_ANTIALIAS, FC_FAMILY, FC_HINT_NONE, FC_HINT_STYLE, FC_HINTING, FC_LCD_FILTER, FC_LCD_LIGHT,
-    FC_LCD_NONE, FC_PIXEL_SIZE, FC_RGBA, FC_RGBA_BGR, FC_RGBA_RGB, FC_RGBA_VBGR, FC_RGBA_VRGB,
-    FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_OBLIQUE, FC_SLANT_ROMAN, FC_WEIGHT, FC_WEIGHT_BOLD,
-    Fontconfig, Pattern, list_fonts,
+    FC_LCD_NONE, FC_PIXEL_SIZE, FC_RGBA, FC_RGBA_BGR, FC_RGBA_NONE, FC_RGBA_RGB, FC_RGBA_VBGR,
+    FC_RGBA_VRGB, FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_OBLIQUE, FC_SLANT_ROMAN, FC_WEIGHT,
+    FC_WEIGHT_BOLD, Fontconfig, Pattern, list_fonts,
 };
 use swash::{FontRef, Style};
 
-use super::antialias::{LcdFilter, Rendering, SubpixelOrder};
+use super::antialias::{
+    DesktopAntialias, DesktopTextSettings, LcdFilter, Rendering, SubpixelOrder,
+};
 use super::font_list::family_name;
 use super::font_path::FontFile;
 
@@ -168,7 +170,14 @@ pub(super) fn lookup(family: &str, bold: bool, italic: bool) -> Option<Match> {
 
 /// Returns fontconfig's settings for drawing `font` at `pixel_size` physical pixels: those its
 /// rules give the font matching its family, weight and slant at that size.
-pub(crate) fn rendering(font: FontRef<'_>, pixel_size: f32) -> Option<Rendering> {
+///
+/// The `desktop` settings go into the query first. Configurations append their defaults, which
+/// so come after them, while rules that assign values still override them.
+pub(crate) fn rendering(
+    font: FontRef<'_>,
+    pixel_size: f32,
+    desktop: DesktopTextSettings,
+) -> Option<Rendering> {
     let config = current()?;
     let attributes = font.attributes();
     let slant = match attributes.style() {
@@ -181,6 +190,29 @@ pub(crate) fn rendering(font: FontRef<'_>, pixel_size: f32) -> Option<Rendering>
     pattern.add_integer(FC_WEIGHT, weight(attributes.weight().0)).ok()?;
     pattern.add_integer(FC_SLANT, slant).ok()?;
     raw::add_double(&mut pattern, FC_PIXEL_SIZE, f64::from(pixel_size))?;
+    let rgba = match desktop.antialias {
+        Some(DesktopAntialias::None) | None => None,
+        Some(DesktopAntialias::Grayscale) => Some(FC_RGBA_NONE),
+        Some(DesktopAntialias::Subpixel(order)) => Some(match order {
+            SubpixelOrder::Rgb => FC_RGBA_RGB,
+            SubpixelOrder::Bgr => FC_RGBA_BGR,
+            SubpixelOrder::VerticalRgb => FC_RGBA_VRGB,
+            SubpixelOrder::VerticalBgr => FC_RGBA_VBGR,
+        }),
+    };
+    if let Some(antialias) = desktop.antialias {
+        raw::add_bool(
+            &mut pattern,
+            FC_ANTIALIAS,
+            antialias != DesktopAntialias::None,
+        )?;
+    }
+    if let Some(rgba) = rgba {
+        pattern.add_integer(FC_RGBA, rgba).ok()?;
+    }
+    if let Some(hinting) = desktop.hinting {
+        raw::add_bool(&mut pattern, FC_HINTING, hinting)?;
+    }
     let found = raw::font_match(config, &mut pattern)?;
     Some(rendering_of(
         raw::boolean(&found, FC_ANTIALIAS),
@@ -553,6 +585,21 @@ mod raw {
         }
         // SAFETY: the library is loaded, `pattern` is valid and `name` is NUL-terminated.
         let added = unsafe { (LIB.FcPatternAddDouble)(pattern.as_mut_ptr(), name.as_ptr(), value) };
+        (added != 0).then_some(())
+    }
+
+    pub(super) fn add_bool(pattern: &mut Pattern<'_>, name: &CStr, value: bool) -> Option<()> {
+        if LIB_RESULT.is_err() {
+            return None;
+        }
+        // SAFETY: the library is loaded, `pattern` is valid and `name` is NUL-terminated.
+        let added = unsafe {
+            (LIB.FcPatternAddBool)(
+                pattern.as_mut_ptr(),
+                name.as_ptr(),
+                sys::FcBool::from(value),
+            )
+        };
         (added != 0).then_some(())
     }
 

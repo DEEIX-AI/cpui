@@ -17,7 +17,9 @@ use crate::text::font::Fonts;
 use crate::text::glyphs::GlyphCache;
 use crate::text::line::{Direction, TextCluster};
 use crate::wallpaper::{Map, Wallpaper};
-use crate::{Color, Covered, Error, Font, FontSet, Frame, Rect, TextAntialias};
+use crate::{
+    Color, Covered, DesktopTextSettings, Error, Font, FontSet, Frame, Rect, TextAntialias,
+};
 
 /// Holds the fonts, glyph cache and presentation target, and draws whole frames.
 pub struct Renderer {
@@ -157,6 +159,13 @@ impl FontSystem {
     /// ```
     pub fn revision(&self) -> u64 {
         self.0.borrow().revision
+    }
+
+    /// Sets the desktop's text settings, which text following the system takes as defaults.
+    /// Returns whether they changed; renderers drawing with these fonts then need
+    /// [`Renderer::invalidate`]. See [`DesktopTextSettings`] for an example.
+    pub fn set_desktop_settings(&self, settings: DesktopTextSettings) -> bool {
+        self.0.borrow_mut().set_desktop(settings)
     }
 
     /// Returns the width of `text` in logical pixels, the same as [`Frame::measure`].

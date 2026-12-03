@@ -40,7 +40,7 @@ pub(crate) use windows::raise_file_dialog;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use cpui_render::{Color, Rect};
+use cpui_render::{Color, DesktopTextSettings, Rect};
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
@@ -101,7 +101,7 @@ pub(crate) fn system_dark(window: &Window) -> bool {
     // winit does not know it on X11, and on Wayland only what the app set: ask the portal.
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        let asked = linux::appearance::dark();
+        let asked = linux::portal::dark();
         asked.unwrap_or_else(|| window.theme() == Some(winit::window::Theme::Dark))
     }
     // winit's value goes stale once a theme is set: read the registry.
@@ -122,7 +122,7 @@ pub(crate) fn system_dark(window: &Window) -> bool {
 pub(crate) fn system_dark_hint() -> Option<bool> {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        linux::appearance::dark()
+        linux::portal::dark()
     }
     #[cfg(windows)]
     {
@@ -148,9 +148,41 @@ pub(crate) fn system_dark_hint() -> Option<bool> {
 )]
 pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    linux::appearance::watch(changed);
+    linux::portal::watch(changed);
     #[cfg(windows)]
     windows::appearance::watch(changed);
+}
+
+/// The desktop's text settings for `window`: on Linux and other Unix desktops, GNOME's from the
+/// portal on Wayland, and XSETTINGS or the X resources on X11, as the desktop's own applications
+/// read them. None elsewhere.
+pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        let settings = match linux::is_wayland(window) {
+            true => linux::portal::fonts(),
+            false => linux::xsettings::fonts(),
+        };
+        settings.unwrap_or_default()
+    }
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    {
+        let _ = window;
+        DesktopTextSettings::default()
+    }
+}
+
+/// Follows the X11 text settings once an X11 `window` exists; the portal's come with the
+/// appearance. Connecting to X from Wayland could start `XWayland` for nothing.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn watch_desktop_text(window: &Window, changed: impl Fn() + Send + 'static) {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    if !linux::is_wayland(window) {
+        linux::xsettings::watch(changed);
+    }
 }
 
 /// Brings `window` to the front with the keyboard, restoring it if minimized. Wayland lets a

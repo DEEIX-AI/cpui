@@ -51,6 +51,7 @@ pub(crate) mod fontconfig {
     pub(crate) fn rendering(
         _font: swash::FontRef<'_>,
         _pixel_size: f32,
+        _desktop: super::antialias::DesktopTextSettings,
     ) -> Option<super::antialias::Rendering> {
         None
     }

@@ -30,7 +30,7 @@ pub use draw::frame::{Capture, Frame};
 pub use error::Error;
 pub use geometry::Rect;
 pub use renderer::{FontSystem, Renderer, Snapshot};
-pub use text::antialias::{SubpixelOrder, TextAntialias};
+pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};
 pub use text::font::{FontKind, FontSet, FontStack, FontWeights};
 pub use text::font_list::{FontFamily, installed_fonts};
 pub use text::font_path::{FontError, FontSpec};
