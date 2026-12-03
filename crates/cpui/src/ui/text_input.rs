@@ -44,6 +44,8 @@ pub struct TextInput<'v> {
     icon_end: Option<IconName>,
     clearable: bool,
     size: Size,
+    /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
+    min_text: f32,
 }
 
 impl<'a> Ui<'a> {
@@ -95,6 +97,7 @@ impl<'a> Ui<'a> {
             icon_end: None,
             clearable: false,
             size: Size::Medium,
+            min_text: 0.0,
         };
         Element::new(self, input)
     }
@@ -179,6 +182,11 @@ impl Element<'_, '_, TextInput<'_>> {
     /// The size of the widget this input belongs to.
     pub(crate) fn control_size(self, size: Size) -> Self {
         self.with(|i| i.size = size)
+    }
+
+    /// Room for text `width` wide, whatever room the input is given.
+    pub(crate) fn min_text_width(self, width: f32) -> Self {
+        self.with(|i| i.min_text = width)
     }
 
     /// Shows `rows` rows of wrapping text; Enter inserts a line break.
@@ -348,6 +356,7 @@ impl Widget for TextInput<'_> {
             icon_end,
             clearable,
             size: control,
+            min_text,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -512,8 +521,14 @@ impl Widget for TextInput<'_> {
         let invalid = ui.invalid;
         let advance = editor.layout.advance;
         let height = line + advance * (rows.unwrap_or(1) - 1) as f32;
+        // With the caret after the text.
+        let min_width = match min_text > 0.0 {
+            true => min_text + 2.0 * pad.0 + 2.0,
+            false => 0.0,
+        };
         let framed = |base: Style| {
             base.w(width)
+                .min_w(min_width)
                 .h(height + 2.0 * pad.1)
                 .px(pad.0)
                 .rounded(theme.radius)
