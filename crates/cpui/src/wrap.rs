@@ -183,12 +183,33 @@ fn glue(
 pub(crate) fn break_lines(
     text: &str,
     width: f32,
+    width_of: impl Measure,
+    line: impl FnMut(Range<usize>),
+) -> usize {
+    wrap_lines(text, width, width_of, true, line)
+}
+
+/// As [`break_lines`], but keeping each line's trailing spaces, which still do not count toward its
+/// width, so that the caret, a selection and input method text can sit among or after them.
+fn break_editable_lines(
+    text: &str,
+    width: f32,
+    width_of: impl Measure,
+    line: impl FnMut(Range<usize>),
+) -> usize {
+    wrap_lines(text, width, width_of, false, line)
+}
+
+fn wrap_lines(
+    text: &str,
+    width: f32,
     mut width_of: impl Measure,
+    trim: bool,
     mut line: impl FnMut(Range<usize>),
 ) -> usize {
     let mut lines = 0;
     let mut emit = |r: Range<usize>| {
-        line(trim_end(text, r));
+        line(if trim { trim_end(text, r) } else { r });
         lines += 1;
     };
     let mut base = 0;
@@ -242,9 +263,9 @@ pub(crate) struct Wrapped {
 }
 
 impl Wrapped {
-    /// Updates `lines`, last wrapped from the text this saw, to `text` at `width` as
-    /// [`break_lines`] would. `measure`, the font size's bits and the fonts' revision, changes
-    /// whenever `width_of` measures differently.
+    /// Updates `lines`, last wrapped from the text this saw, to `text` at `width`, keeping
+    /// trailing spaces for editable inputs. `measure`, the font size's bits and the fonts'
+    /// revision, changes whenever `width_of` measures differently.
     pub(crate) fn rewrap(
         &mut self,
         text: &str,
@@ -256,7 +277,7 @@ impl Wrapped {
         let key = Some((width.to_bits(), measure.0, measure.1));
         if self.key != key || lines.is_empty() {
             lines.clear();
-            break_lines(text, width, width_of, |r| lines.push((r.start, r.end)));
+            break_editable_lines(text, width, width_of, |r| lines.push((r.start, r.end)));
         } else if self.text != text {
             let old = self.text.as_str();
             let mut prefix = common_prefix(old.as_bytes(), text.as_bytes());
@@ -277,7 +298,7 @@ impl Wrapped {
             let to = lines.partition_point(|&(a, _)| a <= old_end);
             let redone = &mut self.redone;
             redone.clear();
-            break_lines(&text[start..end], width, &mut width_of, |r| {
+            break_editable_lines(&text[start..end], width, &mut width_of, |r| {
                 redone.push((start + r.start, start + r.end));
             });
             for line in &mut lines[to..] {
