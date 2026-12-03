@@ -4,9 +4,19 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- `Renderer::scroll_next_frame` declares that the pixels of an area move in the next frame, so that they are copied instead of drawn again, and only what comes into view is drawn. (#97)
+
+### Changed
+
+- Scrolling content covered largely by shadows, such as a feed of cards, at a scale of 1, 2 or 4, copies the pixels already drawn and draws only what comes into view, which makes it more than 4 times faster at 6K. (#97)
+
 ### Fixed
 
 - Starting a touch scroll gesture on a text input or other focusable control no longer focuses it or opens the soft keyboard; non-drag touches commit their press on tap lift instead. (#81)
+- A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
+- After `Renderer::set_fonts`, text in a variable font with an optical-size axis uses the optical sizes of the new font, not those cached for the old one. (#96)
 
 ## [0.1.3] - 2026-12-03
 

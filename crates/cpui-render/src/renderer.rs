@@ -44,9 +44,11 @@ pub struct Renderer {
     threads: usize,
     /// Declared damage in physical pixels; `None` means the whole frame.
     damage: Option<Region>,
-    /// Areas changed by recent frames, `[0]` the last; `None` means everything. Buffers rotate, so
-    /// a redraw must catch up on them.
-    history: [Option<Region>; HISTORY],
+    /// Pixels declared to move next frame; see [`Self::scroll_next_frame`].
+    moved: Option<Move>,
+    /// Changes of recent frames, `[0]` the last; `None` means everything. Buffers rotate, so a
+    /// redraw must catch up on them.
+    history: [Option<Change>; HISTORY],
     /// The next frame must be redrawn whole.
     stale: bool,
     /// See [`Self::set_wallpaper`]; windows may share one.
@@ -54,9 +56,11 @@ pub struct Renderer {
     /// Image columns and rows of the canvas, and the image area and scale they were made for.
     wall_map: Map,
     wall_span: (IRect, f32),
-    /// Buffers reused every frame: base rectangles as image tints, and one row.
+    /// Buffers reused every frame: base rectangles as image tints, one row, and rows saved while
+    /// moving pixels in parallel, released when idle.
     wall_rects: Vec<(IRect, u32)>,
     row: Vec<u32>,
+    seam: Vec<u32>,
 }
 
 /// The loaded fonts and their glyph cache, which measure text and which renderers draw with.
@@ -172,8 +176,8 @@ impl FontSystem {
         self.0.borrow_mut().measure(kind, style, size, text)
     }
 
-    /// Returns the width of the byte `range` of `text` in logical pixels, using all of `text` for
-    /// punctuation context, as [`Frame::measure_in`] does.
+    /// Returns the width of the byte `range` of `text` in logical pixels, measured as part of all
+    /// of `text`, as [`Frame::measure_in`] does.
     ///
     /// # Panics
     ///
@@ -298,6 +302,108 @@ impl FontSystem {
 
 /// At least the number of presentation buffers.
 const HISTORY: usize = 4;
+
+/// The pixels of a rectangle moved by `(dx, dy)`, in physical pixels.
+type Move = (IRect, (i32, i32));
+
+/// What a drawn frame changed: the pixels it moved, then the areas it redrew.
+#[derive(Clone, Copy)]
+struct Change {
+    damage: Region,
+    moved: Option<Move>,
+}
+
+/// Plans how to bring a buffer `age` frames old up to a frame that moves `moved` and redraws
+/// `damage`: the areas to redraw, and the pixels to move first. `None` redraws everything.
+///
+/// When every frame that moves pixels moves the same rectangle, their moves add up to one, and
+/// what an earlier frame redrew inside it moves along with the later frames. Otherwise, and with
+/// a wallpaper, which stays in place behind the content, the moved rectangles are redrawn.
+fn plan(
+    damage: Region,
+    moved: Option<Move>,
+    age: Option<u32>,
+    wall: bool,
+    all: IRect,
+    history: &[Option<Change>; HISTORY],
+) -> Option<(Region, Option<Move>)> {
+    let missed = history.get(..age?.checked_sub(1)? as usize)?;
+    if missed.iter().any(Option::is_none) {
+        return None;
+    }
+    let changes = || missed.iter().flatten();
+    let mut region = damage;
+    let mut moves = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
+    let shared = match moves.next() {
+        Some(&(first, _)) if !wall && moves.all(|&(rect, _)| rect == first) => {
+            Some(first.intersect(all))
+        }
+        Some(_) => {
+            let moved = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
+            moved.for_each(|&(rect, _)| region.add(rect));
+            None
+        }
+        None => None,
+    };
+    let Some(rect) = shared.filter(|rect| !rect.is_empty()) else {
+        changes().for_each(|c| region.merge(&c.damage));
+        return Some((region, None));
+    };
+    let mut by = moved.map_or((0, 0), |(_, by)| by);
+    for change in changes() {
+        for &area in change.damage.iter() {
+            let inside = area.intersect(rect);
+            if inside != area {
+                region.add(area);
+            }
+            region.add(offset(inside, by).intersect(rect));
+        }
+        if let Some((_, (dx, dy))) = change.moved {
+            by = (by.0 + dx, by.1 + dy);
+        }
+    }
+    if by.0.unsigned_abs() >= rect.width() as u32 || by.1.unsigned_abs() >= rect.height() as u32 {
+        region.add(rect);
+        return Some((region, None));
+    }
+    Some((region, (by != (0, 0)).then_some((rect, by))))
+}
+
+fn offset(rect: IRect, (dx, dy): (i32, i32)) -> IRect {
+    IRect {
+        x0: rect.x0 + dx,
+        y0: rect.y0 + dy,
+        x1: rect.x1 + dx,
+        y1: rect.y1 + dy,
+    }
+}
+
+/// The parts of `rect` that moving its pixels by `(dx, dy)` leaves behind.
+fn left_behind(rect: IRect, (dx, dy): (i32, i32)) -> [IRect; 2] {
+    let rows = if dy > 0 {
+        IRect {
+            y1: rect.y0 + dy,
+            ..rect
+        }
+    } else {
+        IRect {
+            y0: rect.y1 + dy,
+            ..rect
+        }
+    };
+    let columns = if dx > 0 {
+        IRect {
+            x1: rect.x0 + dx,
+            ..rect
+        }
+    } else {
+        IRect {
+            x0: rect.x1 + dx,
+            ..rect
+        }
+    };
+    [rows, columns]
+}
 
 /// Damage reaching this many tenths of the window redraws it whole.
 const PARTIAL_LIMIT: i64 = 6;
@@ -524,6 +630,7 @@ impl Renderer {
             pending: Pending::default(),
             threads: 0,
             damage: None,
+            moved: None,
             history: [None; HISTORY],
             stale: true,
             wallpaper: None,
@@ -531,6 +638,7 @@ impl Renderer {
             wall_span: (IRect::new(0, 0, 0, 0), 0.0),
             wall_rects: Vec::new(),
             row: Vec::new(),
+            seam: Vec::new(),
         }
     }
 
@@ -677,6 +785,7 @@ impl Renderer {
     ///
     /// Does nothing until enough time has passed since the last frame.
     pub fn make_idle_purgeable(&mut self) {
+        self.seam = Vec::new();
         if let Target::Window(_, presenter) = &mut self.target {
             presenter.make_idle_purgeable();
         }
@@ -746,6 +855,50 @@ impl Renderer {
         self.damage.get_or_insert(Region::EMPTY).add(area);
     }
 
+    /// Declares that the pixels in `area` move by `(dx, dy)` next frame, as when the content of a
+    /// scroll area scrolls, so that they are copied instead of drawn again; logical pixels.
+    ///
+    /// The renderer redraws what comes into view. Declare whatever else changes in `area` with
+    /// [`Self::damage_next_frame`]. Pixels are copied for one area per frame, when the area and
+    /// the move are whole physical pixels; otherwise, and when a wallpaper shows, `area` is
+    /// redrawn whole.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Rect, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(100.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// let item = |y| Rect::new(10.0, y, 20.0, 20.0);
+    /// renderer.draw(|frame| frame.rect(item(30.0), Color::hex(0x2563eb)));
+    /// // The content scrolls up by 10: only the bottom 10 rows are drawn again.
+    /// renderer.scroll_next_frame(Rect::new(0.0, 0.0, 100.0, 100.0), 0.0, -10.0);
+    /// renderer.draw(|frame| frame.rect(item(20.0), Color::hex(0x2563eb)));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn scroll_next_frame(&mut self, area: Rect, dx: f32, dy: f32) {
+        if (dx, dy) == (0.0, 0.0) || area.w <= 0.0 || area.h <= 0.0 {
+            return;
+        }
+        let scale = self.scale;
+        let whole = |v: f32| (v * scale - (v * scale).round()).abs() < 1e-3;
+        let rect = area.to_pixels(scale);
+        let by = ((dx * scale).round() as i32, (dy * scale).round() as i32);
+        let copied = self.moved.is_none()
+            && [area.x, area.y, area.right(), area.bottom(), dx, dy].into_iter().all(whole)
+            && by.0.unsigned_abs() < rect.width() as u32
+            && by.1.unsigned_abs() < rect.height() as u32;
+        if !copied {
+            self.damage_next_frame(area);
+            return;
+        }
+        self.moved = Some((rect, by));
+        let damage = self.damage.get_or_insert(Region::EMPTY);
+        left_behind(rect, by).into_iter().for_each(|strip| damage.add(strip));
+    }
+
     /// Draws a frame and presents it (offscreen, only into the image).
     ///
     /// Fills the background and [`Self::base_next_frame`] rectangles, then calls `paint`. With
@@ -762,7 +915,7 @@ impl Renderer {
         };
         let unchanged = self.damage.as_ref().is_some_and(|r| r.area() == 0);
         if retained && unchanged && !self.stale {
-            (self.damage, self.cover) = (None, None);
+            (self.damage, self.cover, self.moved) = (None, None, None);
             self.base.clear();
             return true;
         }
@@ -781,6 +934,7 @@ impl Renderer {
             Covered::new(area, 0.0)
         });
         let declared = self.damage.take();
+        let moved = self.moved.take().filter(|_| !self.stale);
         let requested = declared.filter(|_| !self.stale);
         let history = &self.history;
         let (based, pending, threads) = (&self.base, &mut self.pending, self.threads);
@@ -792,7 +946,7 @@ impl Renderer {
         // Returns what it painted, `None` for the whole canvas.
         let wallpaper = self.wallpaper.as_deref();
         let (wall_map, wall_span) = (&mut self.wall_map, &mut self.wall_span);
-        let (wall_rects, row) = (&mut self.wall_rects, &mut self.row);
+        let (wall_rects, row, seam) = (&mut self.wall_rects, &mut self.row, &mut self.seam);
         let mut paint = |mut canvas: Canvas<'_>, age: Option<u32>| {
             let all = IRect::new(0, 0, canvas.width as i32, canvas.height as i32);
             if let Some(wallpaper) = wallpaper {
@@ -812,17 +966,17 @@ impl Renderer {
             // The image shows through the background and the base layer.
             let tinted = |argb: u32| wall.map(|wall| wall.tinted(Color::hex(argb & 0x00ff_ffff)));
             // An `age`-frames-old buffer needs the later changes; unknown or too old redraws all.
-            let region = requested.and_then(|mut region| {
-                let missed = age?.checked_sub(1)? as usize;
-                for k in 0..missed {
-                    region.merge(history.get(k)?.as_ref()?);
-                }
-                Some(region)
-            });
             let total = i64::from(all.x1) * i64::from(all.y1);
-            let region = region.filter(|r| r.area() * 10 < total * PARTIAL_LIMIT);
-            if let Some(region) = region {
+            let plan = requested
+                .and_then(|damage| plan(damage, moved, age, wall.is_some(), all, history))
+                .filter(|(r, _)| r.area() * 10 < total * PARTIAL_LIMIT);
+            if let Some((region, moved)) = plan {
                 let mut painted = Region::EMPTY;
+                if let Some((rect, by)) = moved {
+                    canvas.threads = threads_for(rect.pixels());
+                    canvas.move_rect(rect, by, seam);
+                    painted.add(rect);
+                }
                 for &rect in region.iter() {
                     let rect = rect.intersect(all);
                     if rect.is_empty() {
@@ -922,7 +1076,7 @@ impl Renderer {
         self.base.clear();
         if drawn {
             self.history.rotate_right(1);
-            self.history[0] = requested;
+            self.history[0] = requested.map(|damage| Change { damage, moved });
             self.stale = false;
         }
         drawn

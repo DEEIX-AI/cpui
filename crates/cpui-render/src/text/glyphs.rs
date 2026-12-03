@@ -16,7 +16,7 @@ use swash::zeno::{Fill, Join, Placement, Stroke, Style};
 use crate::FontKind;
 use crate::cache::{FastMap, Generations};
 use crate::text::font::{Face, Fonts};
-use crate::text::line::{LineCache, LineCluster, is_complex};
+use crate::text::line::{LineCache, LineCluster, ShapedLine, is_complex};
 use crate::text::punctuation::{PunctuationContext, contextual};
 use crate::text::squeeze::{self, Blank, Mark};
 use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES};
@@ -87,6 +87,29 @@ pub(crate) struct GlyphCache {
     ligated: [ligature::Cache; 2],
     /// (slot, size × 4) to the optical-size coordinate, for faces with that axis.
     opticals: FastMap<(u8, u32), i16>,
+    /// The text whose parts were laid out last; see [`GlyphCache::range_line`].
+    last_text: LastText,
+}
+
+/// A text and the line it is shaped as, kept so that its parts, drawn one after another, find
+/// the line without scanning and hashing all of it each time.
+#[derive(Default)]
+struct LastText {
+    text: String,
+    /// Kind, style and quarter-pixel size; `None` before any text.
+    params: Option<(FontKind, FontStyle, u32)>,
+    /// `None` when the text needs no shaping.
+    line: Option<Rc<ShapedLine>>,
+}
+
+/// The shaped line a range of text is laid out with; see [`GlyphCache::range_line`].
+pub(crate) enum RangeLine {
+    /// All of the text, to cut the range from (see [`ShapedLine::cut`]), so that ranges add up
+    /// to the whole with kerning, ligatures and squeezing across their ends.
+    Cut(Rc<ShapedLine>),
+    /// The range shaped by itself, as text with right-to-left runs is, with punctuation chosen
+    /// from all of the text.
+    Alone(Rc<ShapedLine>),
 }
 
 /// A number no font system has had, for [`GlyphCache::revision`].
@@ -162,6 +185,7 @@ impl GlyphCache {
             blanks: FastMap::default(),
             ligated: Default::default(),
             opticals: FastMap::default(),
+            last_text: LastText::default(),
         }
     }
 
@@ -176,6 +200,8 @@ impl GlyphCache {
         self.metrics.borrow_mut().clear();
         self.blanks = FastMap::default();
         self.ligated = Default::default();
+        self.opticals = FastMap::default();
+        self.last_text = LastText::default();
     }
 
     /// Returns the sequence `unit` shaped by the emoji font, cached.
@@ -265,13 +291,55 @@ impl GlyphCache {
     ) -> f32 {
         let slice = &text[range.clone()];
         let mut context = PunctuationContext::new(text);
-        let (width, last) = if is_complex(slice) {
-            let line = self.line_in(face, slice, (text, range.start), None);
-            (line.width, line.last)
-        } else {
-            self.measure_run(face, &mut context, range.start, slice)
+        let (width, last) = match self.range_line(face, text, range.clone()) {
+            Some(RangeLine::Cut(line)) => {
+                let cut = line.cut(range);
+                return cut.end - cut.start;
+            }
+            Some(RangeLine::Alone(line)) => (line.width, line.last),
+            None => self.measure_run(face, &mut context, range.start, slice),
         };
         width - self.trim_after(face, &mut context, text, range.end, last)
+    }
+
+    /// Returns the shaped line that byte `range` of `text` is laid out with; `None` lays it out
+    /// per character, as text without letters or complex scripts needs no shaping.
+    pub(crate) fn range_line(
+        &mut self,
+        face: (FontKind, FontStyle, f32),
+        text: &str,
+        range: Range<usize>,
+    ) -> Option<RangeLine> {
+        let params = (face.0, face.1, crate::text::quantize(face.2).0);
+        let last = &self.last_text;
+        let whole = if last.params == Some(params) && last.text == text {
+            last.line.clone()
+        } else {
+            // A slice needs shaping only where all of `text` does.
+            let line = is_complex(text).then(|| self.line_in(face, text, (text, 0), None));
+            let last = &mut self.last_text;
+            last.text.clear();
+            last.text.push_str(text);
+            (last.params, last.line) = (Some(params), line.clone());
+            line
+        };
+        let whole = whole?;
+        if !whole.rtl {
+            return Some(RangeLine::Cut(whole));
+        }
+        if range == (0..text.len()) {
+            return Some(RangeLine::Alone(whole));
+        }
+        let slice = &text[range.clone()];
+        if !is_complex(slice) {
+            return None;
+        }
+        Some(RangeLine::Alone(self.line_in(
+            face,
+            slice,
+            (text, range.start),
+            None,
+        )))
     }
 
     /// Measures a slice from byte `start` using its neighbours in the full run. Also returns the
@@ -355,25 +423,42 @@ impl GlyphCache {
         entries: &mut [f32],
     ) {
         let (start, end) = (range.start, range.end);
-        let slice = &text[range];
+        let slice = &text[range.clone()];
         let mut context = PunctuationContext::new(text);
-        if is_complex(slice) {
-            let line = self.line_in(face, slice, (text, start), None);
-            let starts: Vec<usize> = slice.char_indices().map(|(at, _)| at).collect();
-            let entry = |cluster: &LineCluster| {
-                starts.partition_point(|&at| at < cluster.range.start as usize)
-            };
-            for cluster in &line.clusters {
-                if let Some(entry) = entries.get_mut(entry(cluster)) {
-                    *entry += cluster.w;
+        match self.range_line(face, text, range.clone()) {
+            Some(RangeLine::Cut(line)) => {
+                // Each cluster spans from where it is placed to where the next one is.
+                let cut = line.cut(range);
+                let mut starts = slice.char_indices().map(|(at, _)| start + at).peekable();
+                let mut index = 0;
+                for i in cut.clusters {
+                    let cluster = &line.clusters[i];
+                    while starts.next_if(|&at| at < cluster.range.start as usize).is_some() {
+                        index += 1;
+                    }
+                    let next = line.clusters.get(i + 1).map_or(line.width, |next| next.pen);
+                    entries[index] += next - cluster.pen;
                 }
+                return;
             }
-            // The last mark is the last cluster placed.
-            let trim = self.trim_after(face, &mut context, text, end, line.last);
-            if let Some(entry) = line.clusters.last().and_then(|c| entries.get_mut(entry(c))) {
-                *entry -= trim;
+            Some(RangeLine::Alone(line)) => {
+                let starts: Vec<usize> = slice.char_indices().map(|(at, _)| at).collect();
+                let entry = |cluster: &LineCluster| {
+                    starts.partition_point(|&at| at < cluster.range.start as usize)
+                };
+                for cluster in &line.clusters {
+                    if let Some(entry) = entries.get_mut(entry(cluster)) {
+                        *entry += cluster.w;
+                    }
+                }
+                // The last mark is the last cluster placed.
+                let trim = self.trim_after(face, &mut context, text, end, line.last);
+                if let Some(entry) = line.clusters.last().and_then(|c| entries.get_mut(entry(c))) {
+                    *entry -= trim;
+                }
+                return;
             }
-            return;
+            None => {}
         }
         let mut index = 0;
         let mut prev = None;

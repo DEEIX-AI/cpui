@@ -695,3 +695,86 @@ fn glyph_masks_at_the_same_pixel_size_keep_their_optical_sizes() {
         assert_eq!(mask.width, width, "logical size {size}");
     }
 }
+
+/// Asserts that `text` cut at each character adds up to the whole: each running sum of its
+/// advances is where drawing up to there ends, and the rest drawn from there ends with it.
+fn assert_cuts_add_up(fonts: &FontSet, text: &str) -> Vec<f32> {
+    use crate::{Color, Font, Renderer};
+
+    let font = Font::ui(20.0);
+    let ink = Color::hex(0xffffff);
+    let mut renderer = Renderer::offscreen_with(250.0, 40.0, 1.0, Color::hex(0), fonts).unwrap();
+    let mut advances = Vec::new();
+    renderer.draw(|frame| {
+        let all = frame.bounds();
+        let width = frame.measure(font, text);
+        advances = frame.advances_in(font, text, 0..text.len());
+        let mut sum = 0.0;
+        for (i, (at, _)) in text.char_indices().enumerate() {
+            let end = frame.text_in(font, (0.0, 30.0), text, 0..at, ink, all);
+            assert!(
+                (end - sum).abs() < 0.01,
+                "{text:?} up to {at}: {end} vs {sum}"
+            );
+            let rest = frame.text_in(font, (end, 30.0), text, at..text.len(), ink, all);
+            assert!(
+                (rest - width).abs() < 0.01,
+                "{text:?} from {at}: {rest} vs {width}"
+            );
+            sum += advances[i];
+        }
+    });
+    advances
+}
+
+#[test]
+fn ranges_cut_anywhere_add_up_to_the_whole_text() {
+    use std::sync::OnceLock;
+
+    use crate::FontSpec;
+    use crate::text::test_font::font_with_kerning;
+
+    static KERNED: OnceLock<Vec<u8>> = OnceLock::new();
+    let kerned = KERNED.get_or_init(|| font_with_kerning("TestKerned", "AV", &[('A', 'V', -100)]));
+    let font = |bytes: &'static [u8]| FontSet {
+        ui: vec![FontSpec::Bytes(bytes)],
+        ..FontSet::default()
+    };
+    // Kerned across a cut.
+    assert_cuts_add_up(&font(kerned), "AVA");
+    // Inter draws `->` as one arrow, which belongs to the range holding `-`.
+    let inter = include_bytes!("../../../../../assets/fonts/Inter-Regular.ttf");
+    assert_eq!(assert_cuts_add_up(&font(inter), "a->b")[2], 0.0);
+    // Both opening quotes are blank on the left: the second loses its blank, which comes off the
+    // first, as per-character layout of the same marks gives.
+    let squeezed = assert_cuts_add_up(&contextual_fonts(), "他说““OK");
+    assert_eq!(squeezed[..4], [20.0, 20.0, 10.0, 20.0]);
+}
+
+#[test]
+fn a_space_after_an_emoji_takes_the_text_font() {
+    let fonts = Fonts::load(&FontSet::default()).expect("the system has a monospace font");
+    let mut cache = GlyphCache::new(fonts);
+    // Nothing to compare without a color emoji font.
+    if cache.fonts.emoji_face().is_none() {
+        return;
+    }
+    let style = FontStyle::default();
+    let space = cache.lookup_styled(FontKind::Ui, style, 14.0, ' ').advance;
+    let mut advances = Vec::new();
+    // The letter makes the text shaped.
+    cache.advances(FontKind::Ui, style, 14.0, &['🔍', ' ', 'a'], &mut advances);
+    assert!(
+        (advances[1] - space).abs() < 0.01,
+        "{advances:?} vs {space}"
+    );
+}
+
+#[test]
+fn changing_fonts_lays_out_the_same_text_again() {
+    let mut cache = optical_cache();
+    let face = (FontKind::Ui, FontStyle::default(), 40.0);
+    assert_eq!(cache.measure_in(face, "AA", 0..1), 28.0);
+    cache.set_fonts(Fonts::load(&contextual_fonts()).unwrap());
+    assert_eq!(cache.measure_in(face, "AA", 0..1), 20.0);
+}
