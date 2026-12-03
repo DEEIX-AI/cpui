@@ -6,6 +6,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Offscreen::new_transparent` creates a target that draws no window background and keeps per-pixel alpha, for a host that composites the interface itself, such as a texture over a game scene, and `Renderer::draw_transparent_into` draws such a frame into a kept image. (#121)
+- On Linux, text also follows the desktop's font settings, such as those its settings app changes, and updates as soon as they change, while fontconfig's rules for a font still take precedence. (#123)
+- On Linux, text follows fontconfig's settings for each font and size, including subpixel antialiasing on LCD displays, and `Ui::set_text_antialias` chooses grayscale or subpixel text for a window. (#107)
 - `Ui::with_theme` builds and paints part of the window with another theme, such as a denser toolbar, without changing the app's themes or costing another build pass. (#105)
 - `Renderer::scroll_next_frame` declares that the pixels of an area move in the next frame, so that they are copied instead of drawn again, and only what comes into view is drawn. (#97)
 
@@ -18,10 +21,14 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - An opaque `ui.canvas` or `ui.custom_area` inside a container with opacity below `1.0` no longer skips clearing the background, preventing black uninitialized holes or ghosting trails. (#122)
+- Clicking the close button on a toast with an action no longer triggers its action, conflates hover and focus between the two buttons, or hides the close button from assistive technology. (#104)
+- Images rebuilt in the same pixel allocation now show their new pixels immediately. (#117)
 - Starting input method composition or moving to the end of a line after trailing spaces in a multiline text input no longer panics or places the caret before the spaces. (#94)
 - Starting to scroll with a finger on a text input or another control no longer presses or focuses it, and a control now looks pressed while a finger rests on it and briefly after a tap. (#98)
+- Shift selection in a table starts at the new target after the previous anchor row is removed. (#118)
 - A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
 - After `Renderer::set_fonts`, text in a variable font with an optical-size axis uses the optical sizes of the new font, not those cached for the old one. (#96)
+- A drawer stays open while its grip is held outside the window and returns to rest if the drag is cancelled. (#119)
 
 ## [0.1.3] - 2026-12-03
 

@@ -8,18 +8,21 @@ use std::sync::Arc;
 use crate::text::emoji as sequence;
 use swash::FontRef;
 use swash::scale::image::Content;
-use swash::scale::{Render, ScaleContext, Source, StrikeWith};
+use swash::scale::{Render, ScaleContext, Scaler, Source, StrikeWith};
 use swash::shape::ShapeContext;
-use swash::zeno::{Angle, Format, Transform, Vector};
+use swash::zeno::{Angle, Format, Mask, Origin, Transform, Vector};
 use swash::zeno::{Fill, Join, Placement, Stroke, Style};
 
 use crate::FontKind;
+use crate::TextAntialias;
 use crate::cache::{FastMap, Generations};
+use crate::text::antialias::{DesktopTextSettings, LcdFilter, Raster, Rendering, SubpixelOrder};
+use crate::text::antialias::{subpixel_mask, threshold};
 use crate::text::font::{Face, Fonts};
 use crate::text::line::{LineCache, LineCluster, ShapedLine, is_complex};
 use crate::text::punctuation::{PunctuationContext, contextual};
 use crate::text::squeeze::{self, Blank, Mark};
-use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES};
+use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES, fontconfig};
 
 /// Soft limit of one glyph cache generation, in bytes.
 ///
@@ -29,6 +32,9 @@ pub(crate) const GLYPH_CACHE_BYTES: usize = 2 << 20;
 
 /// Maximum advance cache entries; cleared when full.
 pub(crate) const ADVANCE_CACHE_ENTRIES: usize = 1 << 16;
+
+/// Maximum fonts and sizes whose system settings are kept; cleared when full.
+const RENDERING_ENTRIES: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) struct GlyphKey {
@@ -44,6 +50,20 @@ pub(crate) struct GlyphKey {
     pub(crate) widen: u8,
     /// Coverage mapped for a dark background (see [`GlyphCache::get`]).
     pub(crate) dark: bool,
+    pub(crate) raster: Raster,
+    /// Whether outlines are hinted. Only vertical positions move, so layout is unaffected.
+    pub(crate) hinted: bool,
+}
+
+/// What the bytes of a glyph hold.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum GlyphFormat {
+    /// One coverage byte per pixel.
+    Coverage,
+    /// Red, green and blue coverage per pixel.
+    Subpixel,
+    /// Straight RGBA8.
+    Color,
 }
 
 pub(crate) struct Glyph {
@@ -54,8 +74,8 @@ pub(crate) struct Glyph {
     pub(crate) left: i16,
     /// Height of the top edge above the baseline.
     pub(crate) top: i16,
-    pub(crate) color: bool,
-    /// 8-bit coverage, or RGBA8 for color glyphs; shared by blending threads.
+    pub(crate) format: GlyphFormat,
+    /// Shared by blending threads.
     pub(crate) data: Arc<[u8]>,
 }
 
@@ -66,8 +86,7 @@ pub(crate) struct GlyphCache {
     pub(crate) fonts: Fonts,
     /// Different for every font system and every change of its fonts.
     pub(crate) revision: u64,
-    /// Whether outlines are hinted. Only vertical positions move, so layout is unaffected. One
-    /// value per cache, hence not in [`GlyphKey`].
+    /// Whether outlines are hinted where the system does not decide.
     pub(crate) hinting: bool,
     pub(crate) scaler: ScaleContext,
     /// Each generation is limited to [`GLYPH_CACHE_BYTES`].
@@ -89,6 +108,11 @@ pub(crate) struct GlyphCache {
     opticals: FastMap<(u8, u32), i16>,
     /// The text whose parts were laid out last; see [`GlyphCache::range_line`].
     last_text: LastText,
+    /// Defaults for the system's settings; see [`GlyphCache::set_desktop`].
+    desktop: DesktopTextSettings,
+    /// (slot, size × 4) to the system's settings for drawing it, the last one apart.
+    renderings: FastMap<(u8, u32), Rendering>,
+    last_rendering: Option<((u8, u32), Rendering)>,
 }
 
 /// A text and the line it is shaped as, kept so that its parts, drawn one after another, find
@@ -186,6 +210,9 @@ impl GlyphCache {
             ligated: Default::default(),
             opticals: FastMap::default(),
             last_text: LastText::default(),
+            desktop: DesktopTextSettings::default(),
+            renderings: FastMap::default(),
+            last_rendering: None,
         }
     }
 
@@ -202,6 +229,8 @@ impl GlyphCache {
         self.ligated = Default::default();
         self.opticals = FastMap::default();
         self.last_text = LastText::default();
+        self.renderings = FastMap::default();
+        self.last_rendering = None;
     }
 
     /// Returns the sequence `unit` shaped by the emoji font, cached.
@@ -617,6 +646,60 @@ impl GlyphCache {
         }
     }
 
+    /// Returns how glyphs of `slot` at `quarters` (physical pixels × 4) are rasterized with
+    /// `antialias` onto an `opaque` background or not, and whether they are hinted.
+    pub(crate) fn raster(
+        &mut self,
+        slot: u8,
+        quarters: u32,
+        antialias: TextAntialias,
+        opaque: bool,
+    ) -> (Raster, bool) {
+        let system = match antialias {
+            TextAntialias::System => self.rendering(slot, quarters),
+            _ => Rendering::DEFAULT,
+        };
+        (
+            antialias.raster(system, opaque),
+            self.hinting && system.hinting,
+        )
+    }
+
+    /// Sets the desktop's settings; returns whether they changed.
+    pub(crate) fn set_desktop(&mut self, settings: DesktopTextSettings) -> bool {
+        if settings == self.desktop {
+            return false;
+        }
+        self.desktop = settings;
+        self.renderings.clear();
+        self.last_rendering = None;
+        true
+    }
+
+    /// The system's settings for drawing `slot` at `quarters`, cached.
+    fn rendering(&mut self, slot: u8, quarters: u32) -> Rendering {
+        if !cfg!(target_os = "linux") {
+            return Rendering::DEFAULT;
+        }
+        let key = (slot, quarters);
+        if let Some((last, rendering)) = self.last_rendering
+            && last == key
+        {
+            return rendering;
+        }
+        if self.renderings.len() >= RENDERING_ENTRIES {
+            self.renderings.clear();
+        }
+        let (fonts, desktop) = (&self.fonts, self.desktop);
+        let rendering = *self.renderings.entry(key).or_insert_with(|| {
+            let face = fonts.face(slot);
+            face.and_then(|face| fontconfig::rendering(face.font(), quarters as f32 / 4.0, desktop))
+                .unwrap_or(Rendering::DEFAULT)
+        });
+        self.last_rendering = Some((key, rendering));
+        rendering
+    }
+
     /// The optical-size coordinate of the face in `slot` at `size` logical pixels, cached; 0
     /// without that axis.
     pub(crate) fn optical(&mut self, slot: u8, size: f32) -> i16 {
@@ -642,23 +725,22 @@ impl GlyphCache {
         gamma: &[u8; 256],
     ) -> Option<&Glyph> {
         let optical = self.optical(key.slot, optical_size);
-        let (fonts, scaler, hinting) = (&self.fonts, &mut self.scaler, self.hinting);
+        let (fonts, scaler) = (&self.fonts, &mut self.scaler);
         let face = fonts.face(key.slot)?;
         // Empty glyphs still occupy an entry.
         let cost = |g: &Glyph| g.data.len() + std::mem::size_of::<((GlyphKey, i16), Glyph)>();
         // Failures are cached as empty to avoid retrying every frame.
         let make = || {
-            let mut glyph =
-                rasterize(face, scaler, key, size_px, optical, hinting).unwrap_or(Glyph {
-                    width: 0,
-                    height: 0,
-                    left: 0,
-                    top: 0,
-                    color: false,
-                    data: Arc::default(),
-                });
+            let mut glyph = rasterize(face, scaler, key, size_px, optical).unwrap_or(Glyph {
+                width: 0,
+                height: 0,
+                left: 0,
+                top: 0,
+                format: GlyphFormat::Coverage,
+                data: Arc::default(),
+            });
             // Mapping here avoids a per-pixel lookup when drawing.
-            if !glyph.color
+            if glyph.format != GlyphFormat::Color
                 && let Some(data) = Arc::get_mut(&mut glyph.data)
             {
                 for coverage in data {
@@ -695,14 +777,30 @@ pub(crate) fn heights(font: FontRef<'_>, coords: &[i16], size: f32) -> (f32, f32
 }
 
 /// Rasterizes the glyph of `key`; `None` without a usable outline or bitmap. System outlines are
-/// never hinted.
+/// never hinted or subpixel, and color glyphs are never subpixel or monochrome.
 fn rasterize(
     face: &Face,
     scaler: &mut ScaleContext,
     key: GlyphKey,
     size_px: f32,
     optical: i16,
-    hinting: bool,
+) -> Option<Glyph> {
+    let mut glyph = rasterize_mask(face, scaler, key, size_px, optical)?;
+    if key.raster == Raster::Monochrome
+        && glyph.format == GlyphFormat::Coverage
+        && let Some(data) = Arc::get_mut(&mut glyph.data)
+    {
+        threshold(data);
+    }
+    Some(glyph)
+}
+
+fn rasterize_mask(
+    face: &Face,
+    scaler: &mut ScaleContext,
+    key: GlyphKey,
+    size_px: f32,
+    optical: i16,
 ) -> Option<Glyph> {
     let dx = key.subpixel as f32 / 4.0;
     // Total widening in physical pixels: weight the font lacks plus synthesized bold.
@@ -719,19 +817,24 @@ fn rasterize(
             height: mask.height as u16,
             left: mask.left as i16,
             top: mask.top as i16,
-            color: false,
+            format: GlyphFormat::Coverage,
             data: mask.data.into(),
         });
     }
     let mut scaler = scaler
         .builder(face.font())
         .size(size_px)
-        .hint(hinting)
+        .hint(key.hinted)
         .normalized_coords(face.coords_at(optical).iter())
         .build();
+    let color = scaler.has_color_outlines() || scaler.has_color_bitmaps();
+    if let Raster::Subpixel(order, filter) = key.raster
+        && !color
+    {
+        return rasterize_subpixel(&mut scaler, key, (widen, dx), order, filter);
+    }
     if widen > 0.0
-        && !scaler.has_color_outlines()
-        && !scaler.has_color_bitmaps()
+        && !color
         && let Some(glyph) = rasterize_bold(&mut scaler, key, widen, dx)
     {
         return Some(glyph);
@@ -763,7 +866,10 @@ fn rasterize(
         height: p.height as u16,
         left: p.left as i16,
         top: p.top as i16,
-        color: image.content == Content::Color,
+        format: match image.content {
+            Content::Color => GlyphFormat::Color,
+            _ => GlyphFormat::Coverage,
+        },
         data: image.data.into(),
     })
 }
@@ -788,12 +894,7 @@ pub(crate) fn unpremultiply(data: &mut [u8]) {
 /// Emboldens by merging the fill with a stroke of width `widen`.
 ///
 /// Outline offsetting is avoided: it misjudges direction in composite glyphs and thins them.
-fn rasterize_bold(
-    scaler: &mut swash::scale::Scaler,
-    key: GlyphKey,
-    widen: f32,
-    dx: f32,
-) -> Option<Glyph> {
+fn rasterize_bold(scaler: &mut Scaler, key: GlyphKey, widen: f32, dx: f32) -> Option<Glyph> {
     let mut render = |style: Style<'_>| {
         Render::new(&[Source::Outline])
             .format(Format::Alpha)
@@ -818,8 +919,64 @@ fn rasterize_bold(
         height: placement.height as u16,
         left: placement.left as i16,
         top: placement.top as i16,
-        color: false,
+        format: GlyphFormat::Coverage,
         data: image.data.into(),
+    })
+}
+
+/// Rasterizes at three times the resolution across the stripes of `order`, widened by `widen`
+/// and moved right by `dx` physical pixels, then filters the result into the coverage of each
+/// stripe.
+///
+/// zeno strokes before transforming, so widening stays even when the mask is stretched.
+fn rasterize_subpixel(
+    scaler: &mut Scaler,
+    key: GlyphKey,
+    (widen, dx): (f32, f32),
+    order: SubpixelOrder,
+    filter: LcdFilter,
+) -> Option<Glyph> {
+    let outline = scaler.scale_outline(key.glyph)?;
+    let (sx, sy) = if order.vertical() {
+        (1.0, 3.0)
+    } else {
+        (3.0, 1.0)
+    };
+    let slant = match key.oblique {
+        true => OBLIQUE_DEGREES.to_radians().tan(),
+        false => 0.0,
+    };
+    // Slanted, then stretched: x' = sx (x + slant y), y' = sy y.
+    let transform = Transform::new(sx, 0.0, sx * slant, sy, 0.0, 0.0);
+    let offset = Vector::new(dx * sx, 0.0);
+    let render = |style: Style<'_>| {
+        Mask::new(outline.path())
+            .format(Format::Alpha)
+            .origin(Origin::BottomLeft)
+            .style(style)
+            .transform(Some(transform))
+            .offset(offset)
+            .render_offset(offset)
+            // Sizing first places the top edge from the bounds, as swash does.
+            .inspect(|_, _, _| {})
+            .render()
+    };
+    let (mut data, mut placement) = render(Style::Fill(Fill::NonZero));
+    if widen > 0.0 {
+        let mut stroke = Stroke::new(widen);
+        stroke.join(Join::Miter);
+        let (mut stroked, at) = render(Style::Stroke(stroke));
+        merge_coverage(&mut stroked, at, &data, placement);
+        (data, placement) = (stroked, at);
+    }
+    let (data, p) = subpixel_mask(&data, placement, order, filter)?;
+    Some(Glyph {
+        width: p.width as u16,
+        height: p.height as u16,
+        left: p.left as i16,
+        top: p.top as i16,
+        format: GlyphFormat::Subpixel,
+        data: data.into(),
     })
 }
 

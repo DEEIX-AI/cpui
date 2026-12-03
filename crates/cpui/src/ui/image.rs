@@ -1,12 +1,16 @@
 use std::fmt;
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::{Element, Kind, Response, Ui, Widget};
 use crate::element::Content;
 use crate::style::{Sizing, Style};
 
 /// A bitmap of non-premultiplied RGBA pixels in rows. Clones share the data.
+///
+/// Each bitmap made counts as a new image and is drawn again, so keep one across frames and make
+/// another only when its pixels change.
 ///
 /// `Bitmap::from_png` and `Bitmap::from_jpeg` need the `png` and `jpeg` features. Decode other
 /// formats yourself and use [`Bitmap::from_rgba`].
@@ -21,11 +25,18 @@ use crate::style::{Sizing, Style};
 /// assert_eq!(bitmap.size(), (2, 2));
 /// assert!(Bitmap::from_rgba(2, 2, vec![0_u8; 3]).is_none());
 /// ```
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub struct Bitmap {
     width: u32,
     height: u32,
     rgba: Arc<[u8]>,
+    key: u64,
+}
+
+impl PartialEq for Bitmap {
+    fn eq(&self, other: &Self) -> bool {
+        self.size() == other.size() && self.rgba == other.rgba
+    }
 }
 
 impl Bitmap {
@@ -45,10 +56,12 @@ impl Bitmap {
     pub fn from_rgba(width: u32, height: u32, rgba: impl Into<Arc<[u8]>>) -> Option<Bitmap> {
         let rgba = rgba.into();
         let len = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
-        (rgba.len() == len).then_some(Bitmap {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        (rgba.len() == len).then(|| Bitmap {
             width,
             height,
             rgba,
+            key: NEXT.fetch_add(1, Ordering::Relaxed),
         })
     }
 
@@ -176,9 +189,9 @@ impl Bitmap {
         &self.rgba
     }
 
-    /// Pixel data address, shared by clones; used to detect changes.
-    pub(crate) fn key(&self) -> usize {
-        self.rgba.as_ptr() as usize
+    /// Tells images apart: shared by clones, and new for each bitmap made, even from reused pixels.
+    pub(crate) fn key(&self) -> u64 {
+        self.key
     }
 }
 

@@ -680,6 +680,11 @@ fn main() -> Result<(), cpui::Error> {
 `ctx.accessibility()` returns the accessibility tree, in which widgets can be found by role and
 name.
 
+`Offscreen::new_transparent` creates a target that draws no window background and keeps
+per-pixel alpha, for a host that composites the interface itself, such as a texture over a game
+scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
+drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
+
 ## 12. Next steps
 
 - [`layout.md`](layout.md): sizing rules, alignment, wrapping, scrolling and overlays.

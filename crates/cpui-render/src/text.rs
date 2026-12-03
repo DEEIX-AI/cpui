@@ -1,5 +1,6 @@
 //! Text: font loading, font lookup by name, the glyph cache, shaping and glyph outlines.
 
+pub(crate) mod antialias;
 pub(crate) mod emoji;
 pub(crate) mod font;
 pub(crate) mod font_list;
@@ -44,6 +45,14 @@ pub(crate) mod fontconfig {
 
     #[cfg_attr(target_vendor = "apple", allow(dead_code))]
     pub(crate) fn lookup(_family: &str, _bold: bool, _italic: bool) -> Option<Match> {
+        None
+    }
+
+    pub(crate) fn rendering(
+        _font: swash::FontRef<'_>,
+        _pixel_size: f32,
+        _desktop: super::antialias::DesktopTextSettings,
+    ) -> Option<super::antialias::Rendering> {
         None
     }
 }

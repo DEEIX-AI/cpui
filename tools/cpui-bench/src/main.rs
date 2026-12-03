@@ -13,7 +13,10 @@
 use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
-use cpui::{App, Color, Context, Frame, Offscreen, Options, Rect, Sizing, Theme, Ui};
+use cpui::{
+    App, Color, Context, Frame, Offscreen, Options, Rect, Sizing, SubpixelOrder, TextAntialias,
+    Theme, Ui,
+};
 
 const FRAMES: usize = 240;
 /// Warm-up frames that fill the glyph cache and buffers.
@@ -360,6 +363,14 @@ fn frame_timings() -> Vec<(&'static str, f64, Timing)> {
             "list full frame 6K",
             1.35,
             measure(FULL_6K, List, true, scroll),
+        ),
+        (
+            "subpixel list frame 6K",
+            2.0,
+            measure(FULL_6K, List, true, |ctx, app, i| {
+                ctx.set_text_antialias(TextAntialias::Subpixel(SubpixelOrder::Rgb));
+                scroll(ctx, app, i);
+            }),
         ),
         (
             "cards scroll 800×600",

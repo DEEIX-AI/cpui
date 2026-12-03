@@ -11,7 +11,7 @@ use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use cpui_render::{Color, Rect, Renderer};
+use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
@@ -25,7 +25,7 @@ use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
-use crate::offscreen::Offscreen;
+use crate::offscreen::{Offscreen, Transparent};
 use crate::paint::{Ink, paint};
 use crate::style::{Direction, Style};
 use crate::theme::Theme;
@@ -235,6 +235,8 @@ pub struct Context {
     themes: [Theme; 2],
     appearance: Appearance,
     system_dark: bool,
+    /// See [`Context::set_text_antialias`]; `None` keeps the renderer's.
+    text_antialias: Option<TextAntialias>,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
     theme_fade: Option<(Theme, Theme, f32)>,
     /// The app's theme while a scoped theme is built with.
@@ -486,6 +488,7 @@ impl Context {
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
+            text_antialias: None,
             theme_fade: None,
             app_theme: None,
             app_ink: Ink::of(&theme),
@@ -665,11 +668,74 @@ impl Context {
     /// # }
     /// ```
     pub fn frame<A: App>(&mut self, target: &mut Offscreen, app: &mut A) -> FrameOutput {
-        self.draw(&mut target.renderer, app)
+        match &mut target.transparent {
+            Some(transparent) => self.draw_transparent(&mut target.renderer, transparent, app),
+            None => self.draw(&mut target.renderer, app),
+        }
+    }
+
+    /// Draws a frame that keeps per-pixel alpha in full, unless it paints what the last one did:
+    /// the kept image is then this frame's, and nothing is damaged.
+    fn draw_transparent<A: App>(
+        &mut self,
+        renderer: &mut Renderer,
+        target: &mut Transparent,
+        app: &mut A,
+    ) -> FrameOutput {
+        self.scale = renderer.scale();
+        let ime_area = self.run_passes(renderer, app);
+        let antialias = renderer.text_antialias();
+        self.sync_renderer(renderer);
+        // The paints do not record how text is antialiased.
+        target.stale |= renderer.text_antialias() != antialias;
+        self.declare_hints(renderer);
+        self.record_paints();
+        let (w, h) = renderer.logical_size();
+        let changed =
+            target.stale || self.painted_with != Some((self.theme, (w, h))) || self.repainted();
+        if changed {
+            let image = &mut target.image;
+            renderer.draw_transparent_into(w, h, |frame| paint(self, frame, app), image);
+            target.stale = false;
+            self.keep_paints((w, h));
+        }
+        self.finish_output(true, ime_area, if changed { w * h } else { 0.0 })
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
         self.scale = renderer.scale();
+        let ime_area = self.run_passes(renderer, app);
+        self.sync_renderer(renderer);
+        self.declare_hints(renderer);
+        let damaged = self.declare_damage(renderer);
+        let drawn = renderer.draw(|frame| paint(self, frame, app));
+        if drawn {
+            self.keep_paints(renderer.logical_size());
+        }
+        self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Passes the theme's background, which text is also tuned for, and the text antialiasing to
+    /// `renderer`.
+    fn sync_renderer(&mut self, renderer: &mut Renderer) {
+        if self.background != Some(self.theme.background) {
+            renderer.set_background(self.theme.background);
+            self.background = Some(self.theme.background);
+        }
+        if let Some(antialias) = self.text_antialias {
+            renderer.set_text_antialias(antialias);
+        }
+    }
+
+    /// Keeps what a drawn frame of logical `size` painted, to compare the next frame with.
+    fn keep_paints(&mut self, size: (f32, f32)) {
+        std::mem::swap(&mut self.paints, &mut self.painted);
+        std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
+        self.painted_with = Some((self.theme, size));
+    }
+
+    /// Rebuilds the interface until it is stable, whichever way the frame is drawn.
+    fn run_passes<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
@@ -698,18 +764,11 @@ impl Context {
             || self.unsettled()
             || !self.access_requests.is_empty()
             || self.theme_fade.is_some();
-        if self.background != Some(self.theme.background) {
-            renderer.set_background(self.theme.background);
-            self.background = Some(self.theme.background);
-        }
-        self.declare_hints(renderer);
-        let damaged = self.declare_damage(renderer);
-        let drawn = renderer.draw(|frame| paint(self, frame, app));
-        if drawn {
-            std::mem::swap(&mut self.paints, &mut self.painted);
-            std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
-            self.painted_with = Some((self.theme, renderer.logical_size()));
-        }
+        ime_area
+    }
+
+    /// Collects the output of a drawn frame and clears the per-frame input.
+    fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
         let ime = self.ime.is_some();
         let output = FrameOutput {
             drawn,

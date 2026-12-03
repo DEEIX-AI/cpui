@@ -323,6 +323,25 @@ let article = move |ui: &mut Ui<'_>| {
 
 文字组件用 `.font(种类)` 选择字体种类。画布用 `Font` 绘制和测量文字，`Font` 包含种类、字号和样式：`p.text(Font::new(body, 16.0).bold(), 位置, 文字, 颜色)`。
 
+### 6.2 抗锯齿
+
+在 Linux 上，文字和桌面自带的应用一样遵循系统的字体设置，包括：是否抗锯齿，用灰度还是子像素抗锯齿；使用子像素抗锯齿时，显示器每个像素中红、绿、蓝条纹的排列顺序，以及对条纹颜色的柔化程度；以及字形是否微调。先取桌面的设置，再按每个字体、每个字号应用 fontconfig 的规则。在桌面设置中所做的修改会立即生效。子像素抗锯齿把每个条纹当作单独的采样点，能让普通像素密度的 LCD 显示器上的文字更清晰。其他平台上文字使用灰度抗锯齿。
+
+`ui.set_text_antialias` 可以为窗口另行指定，例如根据应用自己的设置：
+
+```rust
+use cpui::{SubpixelOrder, TextAntialias, Ui};
+
+fn apply(ui: &mut Ui<'_>, subpixel: bool) {
+    ui.set_text_antialias(match subpixel {
+        true => TextAntialias::Subpixel(SubpixelOrder::Rgb),
+        false => TextAntialias::Grayscale,
+    });
+}
+```
+
+子像素文字只适合条纹顺序与指定一致的显示器，大多数显示器红色在左。在其他显示器上，或者截图拿到别处查看时，文字边缘会出现彩边。画进透明背景图片的文字始终使用灰度。
+
 ## 7. 动效
 
 悬停、开关、复选框和焦点的变化在 `motion` 设定的时长内平滑过渡。过渡期间只重绘相应的组件。将 `motion` 设为 0 可关闭所有过渡。

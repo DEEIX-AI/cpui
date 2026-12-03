@@ -1196,19 +1196,19 @@ impl<'a> Drawer<'_, 'a> {
             drag.height = content.h + DRAWER_GRIP + pad;
         }
         let height = drag.height;
-        let pointer = ui.ctx.input.pointer.map(|(_, y)| y);
-        match (held.pressed && open, pointer) {
-            (true, Some(y)) => {
+        let input = &ui.ctx.input;
+        if held.pressed && open {
+            // Keep the last position if the cursor leaves while the grip is held.
+            if let Some((_, y)) = input.pointer {
                 let from = *drag.from.get_or_insert(y - drag.down);
                 drag.down = (y - from).max(0.0);
             }
-            _ if drag.from.take().is_some() => {
-                if drag.down > DRAWER_DISMISS.min(height / 3.0) {
-                    ui.end_dialog(self.id);
-                    open = false;
-                }
-            }
-            _ if open && drag.down > 0.0 => {
+        } else {
+            let released = drag.from.take().is_some() && input.released && !input.cancel;
+            if open && released && drag.down > DRAWER_DISMISS.min(height / 3.0) {
+                ui.end_dialog(self.id);
+                open = false;
+            } else if open && drag.down > 0.0 {
                 drag.down = if drag.down < 0.5 {
                     0.0
                 } else {
@@ -1216,7 +1216,6 @@ impl<'a> Drawer<'_, 'a> {
                 };
                 ui.ctx.repaint = true;
             }
-            _ => {}
         }
         let shown = ui.dialog_shown(self.id, open);
         let kept = if shown > 0.0 { drag } else { Drag::default() };

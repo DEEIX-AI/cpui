@@ -675,7 +675,6 @@ fn optical_size_changes_advances_and_cached_word_shapes() {
 #[test]
 fn glyph_masks_at_the_same_pixel_size_keep_their_optical_sizes() {
     let mut cache = optical_cache();
-    cache.hinting = false;
     let slot = cache.fonts.primary(FontKind::Ui);
     let glyph = cache.fonts.face(slot).unwrap().font().charmap().map('A');
     let key = GlyphKey {
@@ -686,6 +685,8 @@ fn glyph_masks_at_the_same_pixel_size_keep_their_optical_sizes() {
         oblique: false,
         widen: 0,
         dark: false,
+        raster: Raster::Grayscale,
+        hinted: false,
     };
 
     // The same 40 physical pixels at 2x, 1x, and 2x again.

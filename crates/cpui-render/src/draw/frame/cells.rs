@@ -3,6 +3,7 @@
 
 use super::Frame;
 use crate::geometry::pixel;
+use crate::text::antialias::Raster;
 use crate::text::glyphs::GlyphKey;
 use crate::{Color, Direction, Font, Rect, TextCluster};
 
@@ -110,6 +111,9 @@ impl Frame<'_> {
             oblique,
             widen,
             dark: self.dark,
+            // Ink is measured the same however text is antialiased.
+            raster: Raster::Grayscale,
+            hinted: self.glyphs.hinting,
         };
         let Some(measured) = self.glyphs.get(key, size_px, size, self.gamma) else {
             return;
@@ -149,8 +153,8 @@ impl Frame<'_> {
                 }
             }
             let target = cell_x0 + (room - width_px) / 2;
-            // Whole physical pixel pen position snaps to subpixel 0 in `draw_glyph`, reusing the
-            // measured cache entry.
+            // Whole physical pixel pen position snaps to subpixel 0 in `draw_glyph`, which reuses
+            // the measured cache entry for grayscale text.
             ((target - left) as f32 / s, draw_baseline)
         };
         self.draw_glyph_at_size(

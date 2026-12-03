@@ -715,7 +715,7 @@ impl<'u, 'a> Table<'u, 'a> {
         };
         // Shift selects from the anchor, the row last selected without Shift, to the target.
         let (shift, command) = (ui.ctx.input.shift, ui.ctx.input.command);
-        let mut anchor = ui.local((table, "anchor"), || None::<usize>);
+        let mut anchor = ui.local((table, "anchor"), || None::<usize>).filter(|&row| row < rows);
         let mut selection_changed = false;
         if let Some(set) = selection.as_deref_mut() {
             if let Some(row) = moved {

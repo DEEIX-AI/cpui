@@ -1,11 +1,13 @@
 //! Clipboard text on Linux and other Unix desktops via the X11 `CLIPBOARD` selection (through
-//! `XWayland` on Wayland). File dialogs are in [`file_dialog`].
+//! `XWayland` on Wayland). File dialogs are in [`file_dialog`], and the desktop's settings come from
+//! the [`portal`] and, on X11, from [`xsettings`].
 //!
 //! A background thread owns the connection, serving our text and receiving others'. Incremental
 //! transfer of text over the X11 request limit is not supported.
 
-pub(crate) mod appearance;
 mod file_dialog;
+pub(crate) mod portal;
+pub(crate) mod xsettings;
 
 pub(crate) use file_dialog::show as show_file_dialog;
 

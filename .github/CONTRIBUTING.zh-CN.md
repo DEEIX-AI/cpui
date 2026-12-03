@@ -31,8 +31,8 @@ scripts/check.sh
 |---|---|
 | 平台相关代码 | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
 | 系统通知（`cpui-notify`） | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
-| Linux 上的深浅色外观 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
-| Linux 上的窗口、输入或剪贴板 | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip 和 ImageMagick |
+| Linux 上的深浅色外观和字体设置 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
+| Linux 上的窗口、输入或剪贴板 | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip、xrdb 和 ImageMagick |
 | iOS 或 Android | `scripts/ios-sim.sh` 或 `scripts/android.sh`，所需工具见各脚本开头的注释 |
 | 绘制或布局 | `cargo run -p cpui-snapshots`，然后检查 `target/snapshots/` 中的截图 |
 | 每帧执行的代码 | `cargo build --release -p cpui --example hello` 和 `cargo run --release -p cpui-bench` |

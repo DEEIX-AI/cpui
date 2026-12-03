@@ -119,7 +119,8 @@ fn replies_and_signals_are_read_in_either_byte_order() {
             (message.kind, message.reply_to),
             (Kind::Return, Some(READ_SERIAL))
         );
-        assert_eq!(Body::new(&message.body, message.big).variant(0), Some(1));
+        let value = Body::new(&message.body, message.big).variant(0);
+        assert_eq!(value, Some(Value::Number(1)));
 
         // `SettingChanged`: two strings and a variant.
         let mut body = Vec::new();
@@ -144,7 +145,7 @@ fn replies_and_signals_are_read_in_either_byte_order() {
             (reader.string(), reader.string()),
             (Some(NAMESPACE), Some(KEY))
         );
-        assert_eq!(reader.variant(0), Some(2));
+        assert_eq!(reader.variant(0), Some(Value::Number(2)));
     }
     assert!(is_dark(1) && !is_dark(0) && !is_dark(2));
 }
@@ -163,9 +164,9 @@ fn malformed_messages_are_rejected_without_panicking() {
     let mut bad = good.clone();
     bad[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(Message::read(&mut bad.as_slice()).is_none());
-    // Not a u32, or nested too deep.
+    // Neither a u32 nor a string, or nested too deep.
     assert_eq!(
-        Body::new(&[1, b's', 0, 0, 0, 0, 0, 0], false).variant(0),
+        Body::new(&[1, b'x', 0, 0, 0, 0, 0, 0], false).variant(0),
         None
     );
     let deep: Vec<u8> = [1, b'v', 0].repeat(8);
@@ -177,20 +178,28 @@ fn malformed_messages_are_rejected_without_panicking() {
 
 /// Reads from a real session bus and portal, and is notified of changes.
 ///
-/// Needs a portal reporting dark, then light: see `scripts/portal-test.sh`.
+/// Needs a portal reporting dark and BGR subpixel text, then light and grayscale: see
+/// `scripts/portal-test.sh`.
 #[test]
 #[ignore = "needs a session bus and a desktop portal"]
 fn it_follows_a_running_portal() {
     let (sender, receiver) = std::sync::mpsc::channel();
     watch(move || {
-        let _ = sender.send(dark());
+        let _ = sender.send((dark(), fonts().and_then(|fonts| fonts.antialias)));
     });
     assert_eq!(dark(), Some(true), "the portal reports dark");
-    let changed = receiver.recv_timeout(Duration::from_secs(5));
+    let fonts = fonts().expect("the portal reports font settings");
     assert_eq!(
-        changed,
-        Ok(Some(false)),
-        "notified after the portal switches to light"
+        fonts.antialias,
+        Some(DesktopAntialias::Subpixel(SubpixelOrder::Bgr))
+    );
+    assert_eq!(fonts.hinting, Some(true));
+    let switched = (Some(false), Some(DesktopAntialias::Grayscale));
+    let notified = std::iter::from_fn(|| receiver.recv_timeout(Duration::from_secs(5)).ok())
+        .any(|now| now == switched);
+    assert!(
+        notified,
+        "notified after the portal switches to light and grayscale"
     );
 }
 
@@ -219,4 +228,27 @@ fn a_first_answer_reaches_waiting_readers() {
     // Nothing was read yet, so windows need no second look.
     assert!(!answer.publish(Some(true), true));
     assert_eq!(reader.join().unwrap(), Some(true));
+}
+
+#[test]
+fn gnome_font_settings_become_the_desktop_settings() {
+    let subpixel = |order| Some(DesktopAntialias::Subpixel(order));
+    let settings = gnome_fonts(Some("rgba"), Some("vbgr"), Some("slight"));
+    assert_eq!(settings.antialias, subpixel(SubpixelOrder::VerticalBgr));
+    assert_eq!(settings.hinting, Some(true));
+    // `rgba` as an order is unknown, and grayscale has none.
+    let unknown = gnome_fonts(Some("rgba"), Some("rgba"), None);
+    assert_eq!(unknown.antialias, subpixel(SubpixelOrder::Rgb));
+    let grayscale = gnome_fonts(Some("grayscale"), Some("bgr"), Some("none"));
+    assert_eq!(
+        grayscale,
+        DesktopTextSettings {
+            antialias: Some(DesktopAntialias::Grayscale),
+            hinting: Some(false),
+        }
+    );
+    assert_eq!(
+        gnome_fonts(None, None, None),
+        DesktopTextSettings::default()
+    );
 }

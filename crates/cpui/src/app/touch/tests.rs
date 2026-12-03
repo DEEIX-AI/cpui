@@ -375,3 +375,19 @@ fn a_finger_touches_without_hovering() {
     d.frame(16);
     assert!(d.app.hovered);
 }
+
+#[test]
+fn dragging_a_grabbed_widget_that_caught_a_fling_is_not_cancelled() {
+    let mut d = TouchDriver::new();
+    // Fling the page, then catch it on the slider and drag that.
+    let at = center(d.app.input_rect);
+    d.start(1, at);
+    d.move_to(1, (at.0, at.1 - 30.0));
+    d.move_to(1, (at.0, at.1 - 70.0));
+    assert!(d.end(1, (at.0, at.1 - 110.0)).repaint);
+    let at = center(d.app.slider_rect);
+    d.start(2, at);
+    d.move_to(2, (at.0 + 40.0, at.1));
+    assert!(d.touch.end(2, (at.0 + 40.0, at.1), false, d.now, &mut d.ctx));
+    assert!(!d.ctx.input.cancel);
+}

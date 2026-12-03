@@ -13,12 +13,15 @@ struct Page {
     picked: BTreeSet<usize>,
     last: Option<usize>,
     changes: u32,
+    /// Shows 3 rows instead of 8.
+    shrunk: bool,
 }
 
 impl App for Page {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         let columns = [TableColumn::new("名称")];
-        let table = ui.table(&columns, 8).row_height(20.0).h(240);
+        let rows = if self.shrunk { 3 } else { 8 };
+        let table = ui.table(&columns, rows).row_height(20.0).h(240);
         let table = table.selected(&mut self.last).selection(&mut self.picked);
         let result = table.show(|row, i| {
             row.text(format_args!("第 {i} 行"));
@@ -84,6 +87,16 @@ fn the_keyboard_moves_extends_and_selects_all() {
     d.key(Key::SelectAll);
     d.frame();
     assert_eq!(d.app.changes, changes);
+}
+
+#[test]
+fn shift_selects_from_the_target_once_the_anchor_row_is_gone() {
+    let mut d = Driver::new(Page::default());
+    click(&mut d, 6, false, false);
+    d.app.shrunk = true;
+    d.frame();
+    click(&mut d, 1, false, true);
+    assert_eq!(picked(&d), [1]);
 }
 
 #[test]

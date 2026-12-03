@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use super::collapsible::REVEAL;
-use super::{IconName, Kind, Tone, Ui};
+use super::{IconName, Tone, Ui};
 use crate::action::{Action, ActionKey};
 use crate::id::Id;
 use crate::input::{Key, KeySet};
@@ -659,31 +659,30 @@ impl Ui<'_> {
         let reveal = self.ctx.animate(entry.id, 5, f32::from(leads && (over || focused)));
         let corner = Style::default().offset(w - CLOSE + CLOSE_OUT, -CLOSE_OUT).opacity(reveal);
         self.open(corner, crate::element::Content::Box);
-        self.nested(entry.id, |ui| {
-            // A small round button of its own: a regular one would be too heavy on a corner.
-            let id = ui.next_id(Kind::Button);
-            let response = ui.respond(id);
-            let (focused, ring) = ui.take_focus(id, KeySet::ACTIVATE);
-            let hover = ui.ctx.animate(id, 0, f32::from(response.hovered));
-            let style = Style::row()
-                .size(CLOSE, CLOSE)
-                .center()
-                .rounded(CLOSE / 2.0)
-                .bg(t.surface)
-                .border(1, t.border.mix(t.border_strong, hover))
-                .focus_ring(&t, ring);
-            let button = ui.open(style, crate::element::Content::Box);
-            ui.interactive(id, button);
-            let color = t.muted_foreground.mix(t.foreground, hover);
-            ui.icon_leaf(IconName::Close, 10.0, color);
-            ui.ctx.tree.close();
-            let label = ui.push_text(ui.ctx.locale.close);
-            ui.describe(id, button, accesskit::Role::Button).label = label;
-            entry.buttons[1] = Some(id);
-            if response.clicked || ui.activated(focused) {
-                entry.closing = true;
-            }
-        });
+        // A small round button of its own: a regular one would be too heavy on a corner. An id of
+        // its own keeps it apart from the action button, with or without an action.
+        let id = entry.id.with("close");
+        let response = self.respond(id);
+        let (focused, ring) = self.take_focus(id, KeySet::ACTIVATE);
+        let hover = self.ctx.animate(id, 0, f32::from(response.hovered));
+        let style = Style::row()
+            .size(CLOSE, CLOSE)
+            .center()
+            .rounded(CLOSE / 2.0)
+            .bg(t.surface)
+            .border(1, t.border.mix(t.border_strong, hover))
+            .focus_ring(&t, ring);
+        let button = self.open(style, crate::element::Content::Box);
+        self.interactive(id, button);
+        let color = t.muted_foreground.mix(t.foreground, hover);
+        self.icon_leaf(IconName::Close, 10.0, color);
+        self.ctx.tree.close();
+        let label = self.push_text(self.ctx.locale.close);
+        self.describe(id, button, accesskit::Role::Button).label = label;
+        entry.buttons[1] = Some(id);
+        if response.clicked || self.activated(focused) {
+            entry.closing = true;
+        }
         self.ctx.tree.close();
         self.ctx.tree.close();
         if !leads {
