@@ -12,7 +12,8 @@ use crate::rich::{Laid, Line, RunWidths};
 use crate::wrap::LineBox;
 
 impl Context {
-    /// Wraps text to its laid-out width, or ellipsizes unwrapped overflow, and writes back heights.
+    /// Wraps text to its laid-out width, up to its line clamp, or ellipsizes unwrapped overflow, and
+    /// writes back heights.
     pub(super) fn wrap_texts(&mut self, renderer: &Renderer) {
         self.lines.clear();
         self.pieces.clear();
@@ -25,44 +26,48 @@ impl Context {
                 text,
                 font,
                 wrap,
+                line_clamp,
                 metrics,
                 ..
             } = &self.elements[i]
             else {
                 continue;
             };
-            let (range, face, wrap, metrics) = (text.clone(), *font, *wrap, *metrics);
+            let (range, face, wrap, clamp) = (text.clone(), *font, *wrap, *line_clamp);
+            let metrics = *metrics;
             let node = &self.tree.nodes[i];
             let width = node.rect.w - node.style.padding.left - node.style.padding.right;
             let s = &self.strings[range.start as usize..range.end as usize];
-            let width_of = |t: &str| renderer.font_system().measure(face, t);
-            if !wrap {
+            let mut width_of = |t: &str| renderer.font_system().measure(face, t);
+            let room = || renderer.font_system().measure(face, crate::wrap::ELLIPSIS);
+            let start = self.lines.len() as u32;
+            let lines = &mut self.lines;
+            let mut push = |r: std::ops::Range<usize>| {
+                lines.push((range.start + r.start as u32, range.start + r.end as u32));
+            };
+            let cut = if !wrap {
                 if node.content.0 <= width + 0.5 {
                     continue;
                 }
-                let cut = crate::wrap::truncate(
-                    s,
-                    width + 0.5 - width_of(crate::wrap::ELLIPSIS),
-                    width_of,
-                );
-                let start = self.lines.len() as u32;
-                self.lines.push((range.start, range.start + cut as u32));
-                if let Content::Text {
-                    lines, ellipsis, ..
-                } = &mut self.elements[i]
-                {
-                    (*lines, *ellipsis) = (start..start + 1, true);
-                }
-                continue;
+                let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut width_of);
+                push(0..end);
+                true
+            } else if let Some(max) = clamp {
+                let room = room();
+                crate::wrap::clamp_lines(s, width + 0.5, max as usize, room, width_of, push)
+            } else {
+                crate::wrap::break_lines(s, width + 0.5, width_of, push);
+                false
+            };
+            let count = self.lines.len() - start as usize;
+            if wrap {
+                self.tree.nodes[i].content.1 = metrics.height(count);
             }
-            let start = self.lines.len() as u32;
-            let lines = &mut self.lines;
-            let count = crate::wrap::break_lines(s, width + 0.5, width_of, |r| {
-                lines.push((range.start + r.start as u32, range.start + r.end as u32))
-            });
-            self.tree.nodes[i].content.1 = metrics.height(count);
-            if let Content::Text { lines, .. } = &mut self.elements[i] {
-                *lines = start..self.lines.len() as u32;
+            if let Content::Text {
+                lines, ellipsis, ..
+            } = &mut self.elements[i]
+            {
+                (*lines, *ellipsis) = (start..self.lines.len() as u32, cut);
             }
         }
     }
@@ -74,6 +79,7 @@ impl Context {
             text,
             font,
             wrap,
+            line_clamp,
             runs,
             metrics,
             align,
@@ -83,7 +89,7 @@ impl Context {
             return;
         };
         let (range, face, wrap, runs, align) = (text.clone(), *font, *wrap, runs.clone(), *align);
-        let metrics = *metrics;
+        let (clamp, metrics) = (*line_clamp, *metrics);
         let node = &self.tree.nodes[i];
         let width = node.rect.w - node.style.padding.left - node.style.padding.right;
         let fonts = renderer.font_system();
@@ -95,20 +101,27 @@ impl Context {
             base: range.start,
         };
         let first_line = self.lines.len();
-        let mut ellipsis = None;
-        if wrap {
-            let lines = &mut self.lines;
-            crate::wrap::break_lines(s, width + 0.5, widths(), |r| {
-                lines.push((range.start + r.start as u32, range.start + r.end as u32));
-            });
-        } else if node.content.0 <= width + 0.5 {
-            self.lines.push((range.start, range.end));
+        let room = || fonts.measure(face, crate::wrap::ELLIPSIS);
+        let lines = &mut self.lines;
+        let mut push = |r: std::ops::Range<usize>| {
+            lines.push((range.start + r.start as u32, range.start + r.end as u32));
+        };
+        // Room for the ellipsis that ends the last line, if it has one.
+        let ellipsis = if !wrap && node.content.0 <= width + 0.5 {
+            push(0..s.len());
+            None
+        } else if !wrap {
+            let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut widths());
+            push(0..end);
+            Some(room())
+        } else if let Some(max) = clamp {
+            let room = room();
+            let cut = crate::wrap::clamp_lines(s, width + 0.5, max as usize, room, widths(), push);
+            cut.then_some(room)
         } else {
-            let room = fonts.measure(face, crate::wrap::ELLIPSIS);
-            let cut = crate::wrap::truncate(s, width + 0.5 - room, widths());
-            self.lines.push((range.start, range.start + cut as u32));
-            ellipsis = Some(room);
-        }
+            crate::wrap::break_lines(s, width + 0.5, widths(), push);
+            None
+        };
         let layout = Line {
             fonts,
             strings: &self.strings,
@@ -127,7 +140,7 @@ impl Context {
             let row_index = (row - first_line) as u32;
             let mut w = layout.lay_out((a, b), dir, row_index, order, &mut self.pieces);
             let mut end = None;
-            if let Some(room) = ellipsis {
+            if let Some(room) = ellipsis.filter(|_| row + 1 == self.lines.len()) {
                 // The ellipsis ends the text: on the left of a right-to-left line.
                 if dir.is_rtl() {
                     self.pieces[from..].iter_mut().for_each(|p| p.x += room);

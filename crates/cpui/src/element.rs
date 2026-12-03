@@ -18,9 +18,11 @@ pub(crate) enum Content {
         color: Color,
         /// Wraps to the container's width.
         wrap: bool,
+        /// Wraps to at most this many lines.
+        line_clamp: Option<u32>,
         /// Wrapped lines in `Context::lines`. Without wrapping: empty, or the one truncated line.
         lines: Range<u32>,
-        /// Truncated with a trailing ellipsis.
+        /// Its last line ends with an ellipsis.
         ellipsis: bool,
         metrics: LineBox,
         align: Align,
@@ -35,6 +37,8 @@ pub(crate) enum Content {
         /// The paragraph's color, for the ellipsis.
         color: Color,
         wrap: bool,
+        /// Wraps to at most this many lines.
+        line_clamp: Option<u32>,
         /// Its runs in `Context::runs` and links in `Context::links`.
         runs: Range<u32>,
         links: Range<u32>,
@@ -42,7 +46,7 @@ pub(crate) enum Content {
         lines: Range<u32>,
         pieces: Range<u32>,
         metrics: LineBox,
-        /// Where a truncated line's ellipsis starts, from the content left.
+        /// Where the ellipsis ending the last line starts, from the content left.
         ellipsis: Option<f32>,
         align: Align,
         /// Selected bytes of `text`; empty without a selection.

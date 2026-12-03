@@ -325,6 +325,7 @@ impl Ui<'_> {
             font: label_font(size),
             color,
             wrap: false,
+            line_clamp: None,
             shrink: false,
             line_height: None,
             align: Align::Start,

@@ -426,7 +426,7 @@ pub(crate) fn paint(
         }
     }
     if let Some(x) = *ellipsis {
-        let y = baseline(frame, 0);
+        let y = baseline(frame, lines.len().saturating_sub(1) as u32);
         frame.text(*font, (inner.x + x, y), crate::wrap::ELLIPSIS, *color, clip);
     }
 }

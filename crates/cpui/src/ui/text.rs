@@ -59,6 +59,7 @@ impl<'a> Ui<'a> {
             font: Font::ui(self.text_size.unwrap_or(theme.font_size)),
             color: self.text_color.unwrap_or(theme.foreground),
             wrap: !self.single_line,
+            line_clamp: None,
             shrink: true,
             line_height: None,
             align: Align::Start,
@@ -414,6 +415,25 @@ impl Element<'_, '_, Text> {
     /// ```
     pub fn truncate(self) -> Self {
         self.with(|t| t.spec.wrap = false)
+    }
+
+    /// Wraps to at most `lines` lines, the last ending with an ellipsis when the text goes on. The
+    /// text still narrows only to its longest word; for one line that may shrink to its ellipsis,
+    /// use [`truncate`](Self::truncate).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().w(200).children(|ui| {
+    ///     let body = "The build finished in 4 minutes. Two tests were skipped, and the report \
+    ///         is ready to download from the artifacts page.";
+    ///     ui.text(body).line_clamp(2);
+    /// });
+    /// # });
+    /// ```
+    pub fn line_clamp(self, lines: u32) -> Self {
+        self.with(|t| (t.spec.wrap, t.spec.line_clamp) = (true, Some(lines.max(1))))
     }
 
     /// The width; a plain length is a fixed width.

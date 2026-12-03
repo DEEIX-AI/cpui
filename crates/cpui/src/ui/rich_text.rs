@@ -56,6 +56,7 @@ pub struct RichText<K> {
     line_height: Option<f32>,
     align: Align,
     wrap: bool,
+    line_clamp: Option<u32>,
     width: Sizing,
     selectable: bool,
 }
@@ -187,6 +188,7 @@ impl<'a> Ui<'a> {
             line_height: self.line_height,
             align: Align::Start,
             wrap,
+            line_clamp: None,
             width: Sizing::Fit,
             selectable: false,
         };
@@ -660,6 +662,26 @@ impl<K> Element<'_, '_, RichText<K>> {
         self.with(|r| r.wrap = false)
     }
 
+    /// Wraps to at most `lines` lines, the last ending with an ellipsis when the paragraph goes on.
+    /// For one line that may shrink to its ellipsis, use [`truncate`](Self::truncate).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().w(200).children(|ui| {
+    ///     ui.rich_text::<()>(|t| {
+    ///         t.bold("Ada: ");
+    ///         t.text("the build is green again, the flaky test is fixed, and I am merging now");
+    ///     })
+    ///     .line_clamp(2);
+    /// });
+    /// # });
+    /// ```
+    pub fn line_clamp(self, lines: u32) -> Self {
+        self.with(|r| (r.wrap, r.line_clamp) = (true, Some(lines.max(1))))
+    }
+
     /// The width; a plain length is a fixed width.
     ///
     /// # Examples
@@ -777,6 +799,7 @@ impl<K> Widget for RichText<K> {
             font: face,
             color: self.color,
             wrap: self.wrap,
+            line_clamp: self.line_clamp,
             runs: self.runs.clone(),
             links: self.links.clone(),
             lines: 0..0,

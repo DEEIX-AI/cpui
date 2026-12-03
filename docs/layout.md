@@ -200,6 +200,9 @@ cpui = { version = "0.1.3", features = ["word-break"] }
 
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
   fit. Text in `ui.list` and table rows truncates by default.
+- `ui.text(…).line_clamp(3)` wraps the text to at most 3 lines, the last ending with "…" when the
+  text goes on, as in a message preview. `rich_text` takes it too. Unlike `truncate`, the text
+  still narrows only to its longest word.
 - `ui.text(…).text_align(Align::Center)` centers or right-aligns each line within the text
   widget. This is visible only when the widget is wider than its text.
 - `ui.text(…).line_height(24)` makes each line 24 logical pixels tall, with the glyphs centered

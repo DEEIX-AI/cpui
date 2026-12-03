@@ -174,35 +174,42 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                     }
                 }
             };
-            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
-            if lines.len() <= 1 {
-                let top = inner.y + (inner.h - line) / 2.0;
-                let baseline = baseline_of(frame, top, &m, line);
-                let (a, b) = lines.first().copied().unwrap_or((text.start, text.end));
+            // Draws the line `(a, b)` of `strings` at `top` and `baseline`, ending with an
+            // ellipsis if `ends`: at the text's end, so on the left for right-to-left.
+            let mut draw = |frame: &mut Frame<'_>, (a, b): (u32, u32), top, baseline, ends| {
                 let s = &ctx.strings[a as usize..b as usize];
                 let dir = dir_of(a);
-                let x = start(frame, s, dir, *ellipsis);
-                // The ellipsis goes at the text's end: on the left for right-to-left.
+                let x = start(frame, s, dir, ends);
                 let ell = crate::wrap::ELLIPSIS;
-                let lead = if *ellipsis && dir.is_rtl() {
+                let lead = if ends && dir.is_rtl() {
                     frame.text(face, (x, baseline), ell, *color, clip) - x
                 } else {
                     0.0
                 };
                 highlight(frame, (a, s), dir, x + lead, top);
                 let end = frame.text_line(face, (x + lead, baseline), s, dir, *color, clip);
-                if *ellipsis && !dir.is_rtl() {
+                if ends && !dir.is_rtl() {
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
+            };
+            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
+            if lines.len() <= 1 {
+                let top = inner.y + (inner.h - line) / 2.0;
+                let baseline = baseline_of(frame, top, &m, line);
+                let first = lines.first().copied().unwrap_or((text.start, text.end));
+                draw(frame, first, top, baseline, *ellipsis);
             } else {
                 let advance = metrics.advance;
                 let mut baseline = baseline_of(frame, inner.y, &m, line);
-                for (i, &(a, b)) in lines.iter().enumerate() {
-                    let s = &ctx.strings[a as usize..b as usize];
-                    let dir = dir_of(a);
-                    let x = start(frame, s, dir, false);
-                    highlight(frame, (a, s), dir, x, inner.y + i as f32 * advance);
-                    frame.text_line(face, (x, baseline), s, dir, *color, clip);
+                for (i, &bytes) in lines.iter().enumerate() {
+                    let top = inner.y + i as f32 * advance;
+                    draw(
+                        frame,
+                        bytes,
+                        top,
+                        baseline,
+                        *ellipsis && i + 1 == lines.len(),
+                    );
                     baseline += advance;
                 }
             }

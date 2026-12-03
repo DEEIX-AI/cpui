@@ -186,6 +186,8 @@ pub(crate) struct TextSpec {
     font: Font,
     color: Color,
     wrap: bool,
+    /// Wraps to at most this many lines.
+    line_clamp: Option<u32>,
     /// Unwrapped text may shrink and be truncated.
     shrink: bool,
     /// Height of each line; `None` for the font's own.
@@ -1408,6 +1410,7 @@ impl<'a> Ui<'a> {
             },
             color,
             wrap: false,
+            line_clamp: None,
             shrink: false,
             line_height: None,
             align: Align::Start,
@@ -1449,6 +1452,7 @@ impl<'a> Ui<'a> {
             font: face,
             color: spec.color,
             wrap,
+            line_clamp: spec.line_clamp,
             lines: 0..0,
             ellipsis: false,
             metrics,

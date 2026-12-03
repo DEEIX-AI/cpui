@@ -93,10 +93,11 @@ fn graphemes_are_never_split() {
 
 #[test]
 fn truncate_keeps_whole_graphemes_and_drops_trailing_spaces() {
-    assert_eq!(truncate("abcdef", 30.0, w), 3);
-    assert_eq!(truncate("ab cdef", 30.0, w), 2);
-    assert_eq!(truncate("中文字", 25.0, w), "中文".len());
-    assert_eq!(truncate("👍🏽x", 5.0, w), 0);
+    let cut = |text: &str, width| truncate(text, 0..text.len(), width, &mut w);
+    assert_eq!(cut("abcdef", 30.0), 3);
+    assert_eq!(cut("ab cdef", 30.0), 2);
+    assert_eq!(cut("中文字", 25.0), "中文".len());
+    assert_eq!(cut("👍🏽x", 5.0), 0);
 }
 
 #[test]
@@ -138,7 +139,10 @@ fn punctuation_squeezed_across_units_counts_once_joined() {
     break_lines(text, 35.0, squeezed, |r| out.push(&text[r]));
     assert_eq!(out, [text]);
     assert_eq!(measure(text, squeezed).0, 35.0);
-    assert_eq!(truncate(text, 35.0, squeezed), text.len());
+    assert_eq!(
+        truncate(text, 0..text.len(), 35.0, &mut squeezed),
+        text.len()
+    );
     // A break at the seam does not carry the squeeze over.
     let mut out = Vec::new();
     break_lines(text, 30.0, squeezed, |r| out.push(&text[r]));
