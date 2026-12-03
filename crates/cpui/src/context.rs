@@ -668,11 +668,58 @@ impl Context {
     /// # }
     /// ```
     pub fn frame<A: App>(&mut self, target: &mut Offscreen, app: &mut A) -> FrameOutput {
-        self.draw(&mut target.renderer, app)
+        if target.transparent {
+            self.draw_transparent(target, app)
+        } else {
+            self.draw(&mut target.renderer, app)
+        }
+    }
+
+    /// Draws one frame with per-pixel alpha into a transparent target.
+    ///
+    /// The rasterizer paints the frame twice (black and white) and recovers
+    /// premultiplied alpha, so this is roughly twice as expensive as the opaque
+    /// path. There is no damage tracking: every frame is a full redraw.
+    fn draw_transparent<A: App>(&mut self, target: &mut Offscreen, app: &mut A) -> FrameOutput {
+        let renderer = &mut target.renderer;
+        self.scale = renderer.scale();
+        let ime_area = self.run_passes(renderer, app);
+        if let Some(antialias) = self.text_antialias {
+            renderer.set_text_antialias(antialias);
+        }
+        self.declare_hints(renderer);
+
+        let (width, height) = renderer.logical_size();
+        let snapshot = renderer.draw_transparent(width, height, |frame| paint(self, frame, app));
+        target.shot = Some(snapshot);
+        self.painted_with = Some((self.theme, (width, height)));
+
+        self.finish_output(true, ime_area, (width * height).max(0.0))
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
         self.scale = renderer.scale();
+        let ime_area = self.run_passes(renderer, app);
+        if self.background != Some(self.theme.background) {
+            renderer.set_background(self.theme.background);
+            self.background = Some(self.theme.background);
+        }
+        if let Some(antialias) = self.text_antialias {
+            renderer.set_text_antialias(antialias);
+        }
+        self.declare_hints(renderer);
+        let damaged = self.declare_damage(renderer);
+        let drawn = renderer.draw(|frame| paint(self, frame, app));
+        if drawn {
+            std::mem::swap(&mut self.paints, &mut self.painted);
+            std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
+            self.painted_with = Some((self.theme, renderer.logical_size()));
+        }
+        self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Rebuilds the interface until it is stable, whichever way the frame is drawn.
+    fn run_passes<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
@@ -701,21 +748,11 @@ impl Context {
             || self.unsettled()
             || !self.access_requests.is_empty()
             || self.theme_fade.is_some();
-        if self.background != Some(self.theme.background) {
-            renderer.set_background(self.theme.background);
-            self.background = Some(self.theme.background);
-        }
-        if let Some(antialias) = self.text_antialias {
-            renderer.set_text_antialias(antialias);
-        }
-        self.declare_hints(renderer);
-        let damaged = self.declare_damage(renderer);
-        let drawn = renderer.draw(|frame| paint(self, frame, app));
-        if drawn {
-            std::mem::swap(&mut self.paints, &mut self.painted);
-            std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
-            self.painted_with = Some((self.theme, renderer.logical_size()));
-        }
+        ime_area
+    }
+
+    /// Collects the output of a drawn frame and clears the per-frame input.
+    fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
         let ime = self.ime.is_some();
         let output = FrameOutput {
             drawn,

@@ -33,6 +33,8 @@ use crate::app::Error;
 /// ```
 pub struct Offscreen {
     pub(crate) renderer: Renderer,
+    pub(crate) transparent: bool,
+    pub(crate) shot: Option<Snapshot>,
 }
 
 impl Offscreen {
@@ -57,7 +59,61 @@ impl Offscreen {
     pub fn new(width: f32, height: f32, scale: f32) -> Result<Offscreen, Error> {
         let renderer = Renderer::offscreen(width, height, scale, Color::hex(0xffffff));
         renderer
-            .map(|renderer| Offscreen { renderer })
+            .map(|renderer| Offscreen {
+                renderer,
+                transparent: false,
+                shot: None,
+            })
+            .map_err(|e| Error(e.to_string()))
+    }
+
+    /// Creates a target that preserves per-pixel alpha.
+    ///
+    /// CPUI usually rasterizes onto an opaque background. This target instead
+    /// paints the same frame on black and white and recovers premultiplied alpha;
+    /// [`Offscreen::snapshot`] then returns those premultiplied pixels. The
+    /// interface's background should be transparent, otherwise every pixel is
+    /// opaque and the target behaves like [`Offscreen::new`].
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Offscreen, Theme};
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # struct Hello;
+    /// # impl cpui::App for Hello {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.text("Hello");
+    /// #     }
+    /// # }
+    /// # let mut app = Hello;
+    /// let mut theme = Theme::dark();
+    /// theme.background = theme.background.alpha(0.0);
+    /// let mut target = Offscreen::new_transparent(200.0, 100.0, 1.0)?;
+    /// let mut ctx = Context::new(theme);
+    /// ctx.frame(&mut target, &mut app);
+    ///
+    /// // Empty pixels stay transparent; painted text has alpha.
+    /// let snapshot = target.snapshot();
+    /// assert_eq!(snapshot.pixels.len(), 200 * 100);
+    /// assert_eq!(snapshot.pixels[0] >> 24, 0);
+    /// assert!(snapshot.pixels.iter().any(|pixel| pixel >> 24 > 0));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn new_transparent(width: f32, height: f32, scale: f32) -> Result<Offscreen, Error> {
+        let renderer = Renderer::offscreen(width, height, scale, Color::hex(0xffffff));
+        renderer
+            .map(|renderer| Offscreen {
+                renderer,
+                transparent: true,
+                shot: None,
+            })
             .map_err(|e| Error(e.to_string()))
     }
 
@@ -90,7 +146,7 @@ impl Offscreen {
             width: 0,
             height: 0,
         };
-        self.renderer.snapshot().unwrap_or(&EMPTY)
+        self.shot.as_ref().or_else(|| self.renderer.snapshot()).unwrap_or(&EMPTY)
     }
 
     /// Redraws all of the next frame.
@@ -133,7 +189,11 @@ impl Offscreen {
         let background = Color::hex(0xffffff);
         let renderer = Renderer::offscreen_with(width, height, scale, background, fonts);
         renderer
-            .map(|renderer| Offscreen { renderer })
+            .map(|renderer| Offscreen {
+                renderer,
+                transparent: false,
+                shot: None,
+            })
             .map_err(|e| Error(e.to_string()))
     }
 
@@ -142,14 +202,22 @@ impl Offscreen {
     #[must_use]
     pub fn with_hinting(self, hinting: bool) -> Offscreen {
         let renderer = self.renderer.with_hinting(hinting);
-        Offscreen { renderer }
+        Offscreen {
+            renderer,
+            transparent: self.transparent,
+            shot: None,
+        }
     }
 
     #[doc(hidden)]
     #[must_use]
     pub fn with_threads(self, threads: usize) -> Offscreen {
         let renderer = self.renderer.with_threads(threads);
-        Offscreen { renderer }
+        Offscreen {
+            renderer,
+            transparent: self.transparent,
+            shot: None,
+        }
     }
 
     /// Cycles through `buffers` images, like a window's buffers, to test partial redraws.
@@ -157,6 +225,52 @@ impl Offscreen {
     #[must_use]
     pub fn with_buffers(self, buffers: usize) -> Offscreen {
         let renderer = self.renderer.with_buffers(buffers);
-        Offscreen { renderer }
+        Offscreen {
+            renderer,
+            transparent: self.transparent,
+            shot: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{App, Context, Theme, Ui};
+
+    struct Boxed;
+
+    impl App for Boxed {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().w(40.0).h(40.0).bg(Color::hex(0xff0000)).children(|_| {});
+        }
+    }
+
+    #[test]
+    fn a_transparent_target_keeps_empty_pixels_clear() {
+        let mut theme = Theme::light();
+        theme.background = theme.background.alpha(0.0);
+        let mut ctx = Context::new(theme);
+        let mut app = Boxed;
+        let mut target = Offscreen::new_transparent(100.0, 100.0, 1.0).unwrap();
+        ctx.frame(&mut target, &mut app);
+
+        let snapshot = target.snapshot();
+        let clear = snapshot.pixels.iter().filter(|p| *p >> 24 == 0).count();
+        let opaque = snapshot.pixels.iter().filter(|p| *p >> 24 == 255).count();
+        assert!(clear > 0, "the background should stay transparent");
+        assert!(opaque > 0, "the filled box should stay opaque");
+        // Pixels are premultiplied: an opaque red box keeps its red channel.
+        assert!(snapshot.pixels.iter().any(|p| p >> 24 == 255 && p & 0x00ff_0000 == 0x00ff_0000));
+    }
+
+    #[test]
+    fn an_opaque_target_has_no_transparent_pixels() {
+        let mut ctx = Context::new(Theme::light());
+        let mut app = Boxed;
+        let mut target = Offscreen::new(100.0, 100.0, 1.0).unwrap();
+        ctx.frame(&mut target, &mut app);
+
+        assert!(target.snapshot().pixels.iter().all(|p| p >> 24 == 255));
     }
 }

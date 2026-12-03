@@ -1156,7 +1156,7 @@ impl Renderer {
         &mut self,
         width: f32,
         height: f32,
-        paint: impl Fn(&mut Frame<'_>),
+        mut paint: impl FnMut(&mut Frame<'_>),
     ) -> Snapshot {
         let (w, h) = (
             (width * self.scale).round().max(0.0) as usize,
