@@ -509,105 +509,41 @@ fn a_scroll_area_that_disappears_forgets_its_offset() {
 }
 
 #[test]
-fn touch_scroll_drag_skips_hover_and_extra_passes() {
+fn scrolling_a_page_with_a_nested_scroll_area_builds_once_per_frame() {
     #[derive(Default)]
-    struct Buttons {
-        passes: u32,
-        hovered: bool,
-        first_y: f32,
-    }
-    impl App for Buttons {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            self.passes += 1;
-            self.hovered = false;
-            ui.scroll().fill().children(|ui| {
-                ui.column().w_fill().p(12).gap(8).children(|ui| {
-                    for i in 0..30 {
-                        let r = ui.button(format_args!("Button {i}")).response();
-                        self.hovered |= r.hovered();
-                        if i == 0 {
-                            self.first_y = r.rect().y;
-                        }
-                    }
-                });
-            });
-        }
-    }
-
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Buttons::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let start_y = app.first_y;
-
-    // Repeated touch-scroll drags across buttons stay at one pass per frame with no hover.
-    for step in 0..5 {
-        let before = app.passes;
-        ctx.input.pointer = Some((80.0, 260.0 - step as f32 * 24.0));
-        ctx.input.scroll = 24.0;
-        ctx.input.touch_scroll = true;
-        ctx.input.down = true;
-        ctx.frame(&mut r, &mut app);
-        assert_eq!(app.passes, before + 1, "step {step} should build once");
-        assert!(!app.hovered, "step {step} should not hover under finger");
-    }
-    assert!(app.first_y < start_y, "scroll advanced");
-
-    // Pausing with the finger still down mid-drag also keeps hover suppressed.
-    let before = app.passes;
-    ctx.input.pointer = Some((80.0, 140.0));
-    ctx.input.down = true;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.passes, before + 1);
-    assert!(!app.hovered);
-}
-
-#[test]
-fn outer_scroll_does_not_relayout_nested_scroll_areas() {
-    #[derive(Default)]
-    struct Nested {
+    struct Page {
         passes: u32,
         inner_y: f32,
     }
-    impl App for Nested {
+    impl App for Page {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             self.passes += 1;
             ui.scroll().fill().children(|ui| {
-                ui.column().w_fill().p(12).gap(12).children(|ui| {
-                    for i in 0..4 {
-                        ui.text(format_args!("Intro {i}"));
-                    }
+                ui.column().w_fill().gap(12).children(|ui| {
                     ui.scroll().w_fill().h(120).children(|ui| {
-                        for j in 0..20 {
-                            let r = ui.button(format_args!("Inner {j}")).response();
-                            if j == 0 {
-                                self.inner_y = r.rect().y;
-                            }
+                        self.inner_y = ui.button("Inner").response().rect().y;
+                        for i in 0..20 {
+                            ui.text(format_args!("Inner {i}"));
                         }
                     });
                     for i in 0..30 {
-                        ui.text(format_args!("Outro {i}"));
+                        ui.text(format_args!("Row {i}"));
                     }
                 });
             });
         }
     }
 
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Nested::default());
+    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Page::default());
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
-    let start_y = app.inner_y;
-
-    // Scrolling the outer area translates the nested scroller without forcing a second pass.
-    for step in 0..4 {
-        let before = app.passes;
-        ctx.input.pointer = Some((20.0, 20.0));
-        ctx.input.scroll = 25.0;
+    let top = app.inner_y;
+    // Moving the inner area is no layout change.
+    for step in 0..3 {
+        let passes = app.passes;
+        (ctx.input.pointer, ctx.input.scroll) = (Some((20.0, 300.0)), 25.0);
         ctx.frame(&mut r, &mut app);
-        assert_eq!(
-            app.passes,
-            before + 1,
-            "wheel step {step} should build once"
-        );
+        assert_eq!(app.passes, passes + 1, "step {step}");
     }
-    assert!(app.inner_y < start_y, "nested scroll area translated");
+    assert!(app.inner_y < top, "the page scrolled");
 }

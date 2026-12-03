@@ -10,7 +10,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- Touch scrolling no longer highlights controls under the moving finger, and scrolling during touch drags or over nested scroll areas skips redundant layout passes. (#99)
+- Controls under a scrolling finger no longer look hovered, and scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
 - Scrolling content covered largely by shadows, such as a feed of cards, at a scale of 1, 2 or 4, copies the pixels already drawn and draws only what comes into view, which makes it more than 4 times faster at 6K. (#97)
 
 ### Fixed

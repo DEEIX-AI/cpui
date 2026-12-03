@@ -83,6 +83,9 @@ struct MobileForm {
     slider: f64,
     clicks: u32,
     pressed: bool,
+    hovered: bool,
+    /// How many times `ui` ran.
+    passes: u32,
     input_rect: Rect,
     slider_rect: Rect,
     button_rect: Rect,
@@ -91,6 +94,7 @@ struct MobileForm {
 
 impl App for MobileForm {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.passes += 1;
         ui.scroll().fill().children(|ui| {
             ui.column().w_fill().p(16).gap(12).children(|ui| {
                 let first = ui.text("Top").response();
@@ -105,6 +109,7 @@ impl App for MobileForm {
                 self.button_rect = btn.rect();
                 self.clicks += u32::from(btn.clicked());
                 self.pressed = btn.pressed();
+                self.hovered = btn.hovered();
                 for i in 0..30 {
                     ui.text(format_args!("Row {i}"));
                 }
@@ -336,4 +341,21 @@ fn a_widget_looks_pressed_while_a_finger_rests_on_it_and_after_a_tap() {
     assert_eq!((d.app.clicks, d.app.pressed), (1, true));
     d.wait(100);
     assert!(!d.app.pressed);
+}
+
+#[test]
+fn a_scrolling_finger_hovers_nothing_and_builds_once_per_frame() {
+    let mut d = TouchDriver::new();
+    let at = center(d.app.button_rect);
+    d.start(1, at);
+    d.move_to(1, (at.0, at.1 - 10.0));
+    // Each move of the scrolling finger draws one pass, as does a frame while it rests.
+    for to in [Some(20.0), None, Some(30.0)] {
+        let passes = d.app.passes;
+        match to {
+            Some(y) => d.move_to(1, (at.0, at.1 - y)),
+            None => d.frame(16),
+        };
+        assert_eq!((d.app.passes, d.app.hovered), (passes + 1, false), "{to:?}");
+    }
 }

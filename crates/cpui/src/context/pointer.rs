@@ -38,12 +38,18 @@ impl Context {
     /// # }
     /// ```
     pub fn hover_changed(&self) -> bool {
-        self.topmost(&self.hits).map(|(id, _)| id) != self.hot
-            || self.scrollers_under_pointer() != self.hot_scroll
+        self.under_pointer() != (self.hot, self.hot_scroll)
     }
 
-    pub(super) fn scrollers_under_pointer(&self) -> [Option<Id>; 2] {
-        [&self.scroll_hits, &self.scroll_hits_x].map(|hits| self.topmost(hits).map(|(id, _)| id))
+    /// The widget, and the vertical and horizontal scroll areas, under the pointer. A finger that
+    /// scrolls hovers nothing.
+    pub(super) fn under_pointer(&self) -> (Option<Id>, [Option<Id>; 2]) {
+        if self.touch_scrolling {
+            return (None, [None; 2]);
+        }
+        let top = |hits| self.topmost(hits).map(|(id, _)| id);
+        let scrollers = [top(&self.scroll_hits), top(&self.scroll_hits_x)];
+        (top(&self.hits), scrollers)
     }
 
     /// Returns whether the hovered widget handles drags, so touch movement should not scroll.
