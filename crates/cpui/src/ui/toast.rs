@@ -659,8 +659,8 @@ impl Ui<'_> {
         let reveal = self.ctx.animate(entry.id, 5, f32::from(leads && (over || focused)));
         let corner = Style::default().offset(w - CLOSE + CLOSE_OUT, -CLOSE_OUT).opacity(reveal);
         self.open(corner, crate::element::Content::Box);
-        // A small round button of its own: a regular one would be too heavy on a corner. Its own
-        // key keeps it distinct from the action button even when an action is added or removed.
+        // A small round button of its own: a regular one would be too heavy on a corner. An id of
+        // its own keeps it apart from the action button, with or without an action.
         let id = entry.id.with("close");
         let response = self.respond(id);
         let (focused, ring) = self.take_focus(id, KeySet::ACTIVATE);
