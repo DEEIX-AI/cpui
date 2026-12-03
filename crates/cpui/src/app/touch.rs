@@ -12,6 +12,10 @@ const DRAG_SLOP: f32 = 8.0;
 /// A press held this long is a secondary press, and its release is not a click.
 const LONG_PRESS: Duration = Duration::from_millis(500);
 
+/// How long a finger rests without moving before the widget under it looks pressed, and how long
+/// a widget looks pressed after a tap. The press itself arrives when the finger lifts as a tap.
+const TAP_TIME: Duration = Duration::from_millis(100);
+
 #[derive(Debug, Clone, Copy)]
 struct Finger {
     id: u64,
@@ -19,16 +23,23 @@ struct Finger {
     last: (f32, f32),
     since: Instant,
     dragging: bool,
-    /// On a widget that handles drags: no scrolling and no long press.
+    /// On a widget that handles drags: press arrives on touch down, with no scrolling or long
+    /// press.
     grabbed: bool,
     /// Long press fired.
     held: bool,
+    /// Touch down stopped an active fling: lifting without dragging is not a tap.
+    caught: bool,
+    /// The widget under it looks pressed.
+    shown: bool,
 }
 
 /// Only the first finger is tracked.
 #[derive(Debug, Default)]
 pub(super) struct Touch {
     finger: Option<Finger>,
+    /// Until when a tapped widget looks pressed.
+    tapped: Option<Instant>,
 }
 
 impl Touch {
@@ -36,16 +47,30 @@ impl Touch {
         if self.finger.is_some() {
             return;
         }
+        if self.tapped.take().is_some() {
+            ctx.touched = None;
+        }
+        ctx.input.pointer = Some(at);
+        let grabbed = ctx.pointer_grabbed();
+        let caught = ctx.catch_fling();
         let input = &mut ctx.input;
-        (input.pointer, input.pressed, input.down) = (Some(at), true, true);
+        input.down = true;
+        // Drag-grabbing widgets (sliders, scrollbar thumbs, selection handles) receive the press
+        // on touch down; other widgets receive it on lift once a tap is distinguished from a
+        // scroll drag or long press, so scrolling from an input never focuses it.
+        if grabbed {
+            input.pressed = true;
+        }
         self.finger = Some(Finger {
             id,
             start: at,
             last: at,
             since: now,
             dragging: false,
-            grabbed: ctx.pointer_grabbed(),
+            grabbed,
             held: false,
+            caught,
+            shown: false,
         });
     }
 
@@ -74,34 +99,56 @@ impl Touch {
         id: u64,
         at: (f32, f32),
         cancelled: bool,
-        input: &mut Input,
+        now: Instant,
+        ctx: &mut Context,
     ) -> bool {
         let Some(finger) = self.finger.filter(|f| f.id == id) else {
             return false;
         };
-        if cancelled || finger.dragging || finger.held {
-            input.cancel = true;
+        let tap = !(cancelled || finger.dragging || finger.held || finger.caught);
+        if tap && !finger.grabbed {
+            (ctx.input.pressed, ctx.touched) = (true, ctx.hot);
+            self.tapped = Some(now + TAP_TIME);
         }
+        let input = &mut ctx.input;
+        input.cancel |= !tap;
         (input.pointer, input.released, input.down) = (Some(at), true, false);
         self.finger = None;
         true
     }
 
-    /// Returns `(true, None)` on a long press, else when to check again, if at all.
-    pub(super) fn poll(&mut self, now: Instant, input: &mut Input) -> (bool, Option<Instant>) {
+    /// Shows a resting finger's widget pressed, fires a long press, and ends the pressed look of
+    /// a tap, when due. Returns whether to draw a frame, and when to check again, if at all.
+    pub(super) fn poll(&mut self, now: Instant, ctx: &mut Context) -> (bool, Option<Instant>) {
+        let (mut changed, mut next) = (false, None);
+        let mut at = |time: Instant| next = Some(next.map_or(time, |t: Instant| t.min(time)));
+        if let Some(until) = self.tapped {
+            if now < until {
+                at(until);
+            } else {
+                (self.tapped, ctx.touched, changed) = (None, None, true);
+            }
+        }
         let Some(finger) = self.finger.as_mut() else {
-            return (false, None);
+            return (changed, next);
         };
-        if finger.dragging || finger.grabbed || finger.held {
-            return (false, None);
+        if finger.dragging || finger.grabbed || finger.held || finger.caught {
+            return (changed, next);
+        }
+        let rested = finger.since + TAP_TIME;
+        if !finger.shown && now < rested {
+            at(rested);
+        } else if !finger.shown {
+            (finger.shown, ctx.touched, changed) = (true, ctx.hot, true);
         }
         let due = finger.since + LONG_PRESS;
         if now < due {
-            return (false, Some(due));
+            at(due);
+        } else {
+            finger.held = true;
+            (ctx.input.secondary, ctx.input.cancel, changed) = (true, true, true);
         }
-        finger.held = true;
-        (input.secondary, input.cancel) = (true, true);
-        (true, None)
+        (changed, next)
     }
 }
 

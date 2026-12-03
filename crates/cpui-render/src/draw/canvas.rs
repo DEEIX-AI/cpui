@@ -118,6 +118,49 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Moves the pixels in `rect` by `(dx, dy)`. Pixels moved past `rect` are dropped, and those
+    /// it leaves behind keep their old values for the caller to redraw.
+    pub(crate) fn move_rect(&mut self, rect: IRect, (dx, dy): (i32, i32), seam: &mut Vec<u32>) {
+        let rect = rect.intersect(IRect::new(0, 0, self.width as i32, self.height as i32));
+        // Where the pixels land within `rect`.
+        let to = IRect {
+            x0: rect.x0 + dx.max(0),
+            y0: rect.y0 + dy.max(0),
+            x1: rect.x1 + dx.min(0),
+            y1: rect.y1 + dy.min(0),
+        };
+        if to.is_empty() || (dx, dy) == (0, 0) {
+            return;
+        }
+        let (stride, x0, width) = (self.stride, to.x0 as usize, to.width());
+        let rows = to.y0 as usize..to.y1 as usize;
+        if dx == 0 {
+            let columns = (x0, width);
+            if parallel::move_rows(
+                self.px,
+                stride,
+                self.threads,
+                columns,
+                rows.clone(),
+                dy,
+                seam,
+            ) {
+                return;
+            }
+        }
+        let from_x = (to.x0 - dx) as usize;
+        let mut copy = |y: usize| {
+            let from = (y as isize - dy as isize) as usize * stride + from_x;
+            self.px.copy_within(from..from + width, y * stride + x0);
+        };
+        // Rows that are read later are written last.
+        if dy > 0 {
+            rows.rev().for_each(&mut copy);
+        } else {
+            rows.for_each(&mut copy);
+        }
+    }
+
     pub(crate) fn shape(&self) -> Shape {
         Shape {
             width: self.width,

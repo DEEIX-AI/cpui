@@ -1,16 +1,62 @@
 //! Render hints and partial redraw: finds changed areas by comparing node paint between frames.
 
 use std::hash::{Hash, Hasher};
+use std::ops::Range;
 
 use cpui_render::{Color, Font, Rect, Renderer};
 
-use super::Context;
+use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
-use crate::id::FxHasher;
+use crate::id::{FxHasher, Id};
 use crate::layout::NONE;
+use crate::style::Direction;
 
 /// Maximum number of base rects.
 const BASE_LIMIT: usize = 256;
+
+/// About how many times more a shadow costs to draw than to copy, per pixel. On the reference
+/// machine, the shadows of a 6K feed of cards draw in 6.8 ms, and its pixels copy in 0.76 ms.
+const SHADOW_COST: f32 = 8.0;
+
+/// What a node paints in a frame, compared with the next frame to find what changed.
+#[derive(Clone, Copy)]
+pub(super) struct Paint {
+    /// Where it paints.
+    ink: Rect,
+    rect: Rect,
+    /// Hash of what it paints, wherever it is.
+    look: u64,
+    /// Hash of what it paints and where.
+    hash: u64,
+    parent: u32,
+    /// Pinned to its parent, as a scrollbar is, so it does not move with scrolled content.
+    pinned: bool,
+}
+
+/// A scroll area as drawn, to find whether only its content moved since the last frame.
+#[derive(Clone, Copy)]
+pub(super) struct Scrolled {
+    id: Id,
+    /// Its node and the end of its subtree.
+    nodes: (u32, u32),
+    rect: Rect,
+    clip: Rect,
+    offset: f32,
+    horizontal: bool,
+    /// The look of its own node.
+    look: u64,
+}
+
+/// A scroll area whose content moved by whole physical pixels since the last frame.
+struct Moved {
+    /// Its subtree now and in the last frame.
+    now: Range<usize>,
+    before: Range<usize>,
+    clip: Rect,
+    /// In logical pixels, and in physical ones to compare positions.
+    by: (f32, f32),
+    by_px: (i32, i32),
+}
 
 impl Context {
     /// Declares areas needing no background fill: large opaque canvases and base rects.
@@ -70,25 +116,43 @@ impl Context {
     pub(super) fn declare_damage(&mut self, renderer: &mut Renderer) -> f32 {
         self.paints.clear();
         for i in 0..self.tree.nodes.len() {
-            let entry = self.paint_entry(i);
-            self.paints.push(entry);
+            let paint = self.paint(i);
+            self.paints.push(paint);
+        }
+        self.scrolled.clear();
+        for &(id, node) in &self.scrollers {
+            let n = &self.tree.nodes[node as usize];
+            self.scrolled.push(Scrolled {
+                id,
+                nodes: (node, n.end),
+                rect: n.rect,
+                clip: self.clips[node as usize],
+                offset: n.scroll,
+                horizontal: n.style.direction == Direction::Row,
+                look: self.paints[node as usize].look,
+            });
         }
         let (w, h) = renderer.logical_size();
         if self.painted_with != Some((self.theme, (w, h))) {
             return w * h;
         }
+        if let Some(moved) = self.moved_area(renderer) {
+            return self.declare_moved(renderer, &moved);
+        }
+
         let mut area = 0.0;
         let n = self.paints.len().max(self.painted.len());
         for i in 0..n {
             let (now, before) = (self.paints.get(i), self.painted.get(i));
             if let (Some(a), Some(b)) = (now, before)
-                && a.1 == b.1
+                && a.hash == b.hash
             {
                 continue;
             }
             // Count an unmoved rect once.
-            let moved = before.filter(|b| now.is_none_or(|a| a.0 != b.0));
-            for &(rect, _) in now.into_iter().chain(moved) {
+            let moved = before.filter(|b| now.is_none_or(|a| a.ink != b.ink));
+            for entry in now.into_iter().chain(moved) {
+                let rect = entry.ink;
                 if rect.w > 0.0 && rect.h > 0.0 {
                     renderer.damage_next_frame(rect);
                     area += rect.w * rect.h;
@@ -102,12 +166,195 @@ impl Context {
         area
     }
 
-    /// Paint rect and content hash of a node.
-    fn paint_entry(&self, i: usize) -> (Rect, u64) {
+    /// The one scroll area whose content alone moved since the last frame, by whole physical
+    /// pixels, if copying its pixels is right and pays: nothing is drawn over it, nothing but
+    /// plain backgrounds behind it, and shadows cover enough of it to cost more to draw again than
+    /// to copy. Other content draws faster than its pixels are copied.
+    fn moved_area(&self, renderer: &Renderer) -> Option<Moved> {
+        if self.top_layer > 0 || renderer.wallpaper().is_some() || !exact_scale(self.scale) {
+            return None;
+        }
+        let mut scrolled = self.scrolled.iter().filter_map(|now| {
+            let before = self.scrolled_before.iter().find(|before| before.id == now.id)?;
+            (now.offset != before.offset).then_some((now, before))
+        });
+        let (now, before) = scrolled.next()?;
+        let same = |s: &Scrolled| (s.rect, s.clip, s.horizontal, s.look);
+        if scrolled.next().is_some() || same(now) != same(before) {
+            return None;
+        }
+        let (start, end) = (now.nodes.0 as usize, now.nodes.1 as usize);
+        let style = &self.tree.nodes[start].style;
+        // Its own background and edges stay in place.
+        let plain = matches!(self.elements[start], Content::Box)
+            && style.radius == 0.0
+            && style.border.is_none()
+            && style.outset() == 0.0
+            && self.opacities[start] >= 1.0;
+        let (w, h) = renderer.logical_size();
+        let clip = now.clip.intersect(Rect::new(0.0, 0.0, w, h));
+        let delta = before.offset - now.offset;
+        let px = delta * self.scale;
+        if !plain || !visible(clip) || px.round() == 0.0 || (px - px.round()).abs() > 1e-3 {
+            return None;
+        }
+        let covers = |i: usize| visible(self.reach(i, self.text_pad(i)).intersect(clip));
+        if (end..self.tree.nodes.len()).any(covers) {
+            return None;
+        }
+        if !style.background.is_some_and(|c| c.a >= 1.0) {
+            let behind = |k: usize| {
+                let node = &self.tree.nodes[k];
+                let r = node.rect;
+                let around = r.x <= clip.x
+                    && r.y <= clip.y
+                    && r.right() >= clip.right()
+                    && r.bottom() >= clip.bottom();
+                around
+                    && matches!(self.elements[k], Content::Box)
+                    && node.style.radius == 0.0
+                    && node.style.border.is_none()
+                    && node.style.outset() == 0.0
+            };
+            if (0..start).any(|k| covers(k) && !behind(k)) {
+                return None;
+            }
+        }
+        let area = |r: Rect| r.w * r.h;
+        let shadowed: f32 = (start + 1..end)
+            .filter(|&i| self.tree.nodes[i].style.shadow.is_some())
+            .map(|i| area(self.reach(i, 0.0).intersect(clip)))
+            .sum();
+        if shadowed * SHADOW_COST < area(clip) {
+            return None;
+        }
+        let (by, by_px) = if now.horizontal {
+            ((delta, 0.0), (px.round() as i32, 0))
+        } else {
+            ((0.0, delta), (0, px.round() as i32))
+        };
+        let before = before.nodes.0 as usize..before.nodes.1 as usize;
+        Some(Moved {
+            now: start..end,
+            before,
+            clip,
+            by,
+            by_px,
+        })
+    }
+
+    /// Declares the move of `moved` and what changed around it and within it, and returns the
+    /// declared area.
+    fn declare_moved(&self, renderer: &mut Renderer, moved: &Moved) -> f32 {
+        let Moved {
+            now,
+            before,
+            clip,
+            by,
+            by_px,
+        } = moved;
+        renderer.scroll_next_frame(*clip, by.0, by.1);
+        // What comes into view.
+        let mut area = by.0.abs() * clip.h + by.1.abs() * clip.w;
+        let mut add = |rect: Rect| {
+            if visible(rect) {
+                renderer.damage_next_frame(rect);
+                area += rect.w * rect.h;
+            }
+        };
+
+        // Outside the area, nodes pair up by index, from the start and from the end.
+        let mut outside = |a: Option<&Paint>, b: Option<&Paint>| match (a, b) {
+            (Some(a), Some(b)) if a.hash == b.hash => {}
+            (a, b) => a.into_iter().chain(b).for_each(|p| add(p.ink)),
+        };
+        for i in 0..now.start.max(before.start) {
+            let a = (i < now.start).then(|| &self.paints[i]);
+            outside(a, (i < before.start).then(|| &self.painted[i]));
+        }
+        let tails = (self.paints.len() - now.end, self.painted.len() - before.end);
+        for k in 0..tails.0.max(tails.1) {
+            let a = (k < tails.0).then(|| &self.paints[now.end + k]);
+            outside(a, (k < tails.1).then(|| &self.painted[before.end + k]));
+        }
+
+        // Inside, a virtual list or a tree may add and drop rows at the ends, which shifts the
+        // indices of all others: find the shift from a few nodes in view.
+        let inner = (now.start + 1..now.end, before.start + 1..before.end);
+        let scale = self.scale;
+        let shifted = |old: f32, new: f32, by: i32| {
+            (old * scale).round() as i32 + by == (new * scale).round() as i32
+        };
+        let pinned = |p: &Paint, area: usize| p.pinned && p.parent as usize == area;
+        let moved_along = |i: usize, j: usize| {
+            let (a, b) = (&self.paints[i], &self.painted[j]);
+            let (r, o) = (a.rect, b.rect);
+            !pinned(a, now.start)
+                && !pinned(b, before.start)
+                && a.look == b.look
+                && shifted(o.x, r.x, by_px.0)
+                && shifted(o.right(), r.right(), by_px.0)
+                && shifted(o.y, r.y, by_px.1)
+                && shifted(o.bottom(), r.bottom(), by_px.1)
+                && shifted(o.y + o.h / 2.0, r.y + r.h / 2.0, by_px.1)
+        };
+        let pair =
+            |i: usize, shift: isize| i.checked_add_signed(shift).filter(|j| inner.1.contains(j));
+        let probes = [1, 2, 3].into_iter().filter_map(|quarter| {
+            let from = inner.0.start + inner.0.len() * quarter / 4;
+            (from..inner.0.end).find(|&i| {
+                let p = &self.paints[i];
+                visible(p.ink) && !pinned(p, now.start)
+            })
+        });
+        let same = before.start as isize - now.start as isize;
+        let shift = if probes.clone().any(|i| pair(i, same).is_some_and(|j| moved_along(i, j))) {
+            same
+        } else {
+            probes
+                .clone()
+                .find_map(|i| {
+                    let j = inner.1.clone().find(|&j| moved_along(i, j))?;
+                    Some(j as isize - i as isize)
+                })
+                .unwrap_or(same)
+        };
+        let moved_ink = |p: &Paint| {
+            let r = p.ink;
+            Rect::new(r.x + by.0, r.y + by.1, r.w, r.h).intersect(*clip)
+        };
+        for i in inner.0.clone() {
+            match pair(i, shift) {
+                Some(j) if moved_along(i, j) => {}
+                Some(j) => {
+                    add(self.paints[i].ink);
+                    add(moved_ink(&self.painted[j]));
+                }
+                None => add(self.paints[i].ink),
+            }
+        }
+        for j in inner.1.clone() {
+            let i = j.checked_add_signed(-shift);
+            if i.is_none_or(|i| !inner.0.contains(&i)) {
+                add(moved_ink(&self.painted[j]));
+            }
+        }
+        area
+    }
+
+    /// Antialiasing reaches 2 pixels past text; other content stays within its rect.
+    fn text_pad(&self, i: usize) -> f32 {
+        match self.elements[i] {
+            Content::Text { .. } | Content::Rich { .. } | Content::Input { .. } => 2.0,
+            _ => 0.0,
+        }
+    }
+
+    /// Where node `i` paints, within its clip: its rect or all its lines, its shadow and ring,
+    /// and `pad` pixels more.
+    fn reach(&self, i: usize, pad: f32) -> Rect {
         let node = &self.tree.nodes[i];
-        let clip = self.clips[i];
-        // Shadows and focus rings draw outside; 2 more pixels cover text antialiasing.
-        let mut out = node.style.outset() + 2.0;
+        let mut out = node.style.outset() + pad;
         let mut r = node.rect;
         // Squeezed text still draws all lines: size by content.
         if let Content::Text { .. } | Content::Rich { .. } = self.elements[i] {
@@ -117,25 +364,23 @@ impl Context {
         if let Content::Rich { .. } = self.elements[i] {
             out += crate::style::FOCUS_RING + crate::rich::RING_GAP;
         }
-        let ink = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out).intersect(clip);
-        let ink = if ink.w > 0.0 && ink.h > 0.0 {
-            ink
+        let reach = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out);
+        let reach = reach.intersect(self.clips[i]);
+        if visible(reach) {
+            reach
         } else {
             Rect::new(0.0, 0.0, 0.0, 0.0)
-        };
-        let mut h = FxHasher(0);
+        }
+    }
+
+    /// What node `i` paints.
+    fn paint(&self, i: usize) -> Paint {
+        let node = &self.tree.nodes[i];
         let style = &node.style;
-        for v in [
-            ink.x,
-            ink.y,
-            ink.w,
-            ink.h,
-            node.rect.x,
-            node.rect.y,
-            node.rect.w,
-            node.rect.h,
-            style.radius,
-        ] {
+        // Shadows and focus rings draw outside; 2 more pixels cover text antialiasing.
+        let ink = self.reach(i, 2.0);
+        let mut h = FxHasher(0);
+        for v in [node.rect.w, node.rect.h, style.radius] {
             v.to_bits().hash(&mut h);
         }
         for e in [
@@ -265,8 +510,23 @@ impl Context {
                 revision.is_some().hash(&mut h);
             }
         }
-        (ink, h.finish())
+        let look = h.finish();
+        for v in [ink.x, ink.y, ink.w, ink.h, node.rect.x, node.rect.y] {
+            v.to_bits().hash(&mut h);
+        }
+        Paint {
+            ink,
+            rect: node.rect,
+            look,
+            hash: h.finish(),
+            parent: node.parent,
+            pinned: node.pin.is_some(),
+        }
     }
+}
+
+fn visible(rect: Rect) -> bool {
+    rect.w > 0.0 && rect.h > 0.0
 }
 
 fn hash_color(color: Option<Color>, h: &mut FxHasher) {

@@ -125,7 +125,8 @@ impl Response {
         self.hovered
     }
 
-    /// The primary button is held after a press on the widget.
+    /// The primary button is held after a press on the widget, or a finger rests on it without
+    /// scrolling or tapped it a moment ago.
     ///
     /// # Examples
     ///

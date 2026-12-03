@@ -11,8 +11,8 @@ use crate::draw::canvas::{
 };
 use crate::geometry::pixel;
 use crate::parallel;
-use crate::text::glyphs::{GlyphCache, GlyphKey, Shaped};
-use crate::text::line::{Direction, ShapedLine, is_complex, needs_line};
+use crate::text::glyphs::{GlyphCache, GlyphKey, RangeLine, Shaped};
+use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
 use crate::{Color, Font, FontKind, Rect};
@@ -690,10 +690,14 @@ impl Frame<'_> {
         self.text_in(font, at, text, 0..text.len(), color, clip)
     }
 
-    /// Draws the byte range as [`Self::text`] does, using all of `text` for punctuation context.
+    /// Draws the byte range as part of all of `text`, as [`Self::text`] would draw it.
     ///
-    /// A mark ending the range is squeezed against the character after it, measured in `font`,
-    /// so ranges drawn one after another end where all of `text` would.
+    /// Shaped text is cut from all of `text` shaped in `font`, so kerning, ligatures and squeezed
+    /// punctuation across the range ends stay as in the whole, and ranges drawn one after another
+    /// end where all of `text` would. A cluster, such as a ligature, belongs to the range holding
+    /// its first character. Text with a right-to-left run is shaped range by range instead, with
+    /// punctuation chosen from all of `text`. The parts of one text drawn one after another share
+    /// its layout.
     ///
     /// # Panics
     ///
@@ -723,12 +727,20 @@ impl Frame<'_> {
     ) -> f32 {
         let face @ (_, style, size) = font.parts();
         let (start, end) = (range.start, range.end);
-        let slice = &text[range];
+        let slice = &text[range.clone()];
         let mut context = PunctuationContext::new(text);
-        if is_complex(slice) {
-            let line = self.glyphs.line_in(face, slice, (text, start), None);
-            let pen = self.draw_line(style, size, (x, baseline), &line, color, clip);
-            return pen - self.glyphs.trim_after(face, &mut context, text, end, line.last);
+        match self.glyphs.range_line(face, text, range.clone()) {
+            Some(RangeLine::Cut(line)) => {
+                let cut = line.cut(range);
+                let at = (x - cut.start, baseline);
+                self.draw_glyphs(style, size, at, &line.glyphs[cut.glyphs], color, clip);
+                return x + cut.end - cut.start;
+            }
+            Some(RangeLine::Alone(line)) => {
+                let pen = self.draw_line(style, size, (x, baseline), &line, color, clip);
+                return pen - self.glyphs.trim_after(face, &mut context, text, end, line.last);
+            }
+            None => {}
         }
         let mut pen = x;
         let mut prev = None;
@@ -880,8 +892,22 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) -> f32 {
+        self.draw_glyphs(style, size, (x, baseline), &line.glyphs, color, clip);
+        x + line.width
+    }
+
+    /// Draws glyphs of a shaped line whose start is at `x`.
+    fn draw_glyphs(
+        &mut self,
+        style: FontStyle,
+        size: f32,
+        (x, baseline): (f32, f32),
+        glyphs: &[LineGlyph],
+        color: Color,
+        clip: Rect,
+    ) {
         let right = clip.right().min(self.limit.right());
-        for g in &line.glyphs {
+        for g in glyphs {
             let gx = x + g.x;
             if gx > right {
                 break;
@@ -904,7 +930,6 @@ impl Frame<'_> {
                 clip,
             );
         }
-        x + line.width
     }
 
     /// Draws an emoji sequence and returns its advance, falling back to its visible characters.
@@ -975,8 +1000,7 @@ impl Frame<'_> {
         self.glyphs.measure(kind, style, size, text)
     }
 
-    /// Measures the byte range as [`Self::measure`] does, using all of `text` for punctuation
-    /// context. The end is squeezed as in [`Self::text_in`].
+    /// Measures the byte range as [`Self::text_in`] draws it.
     ///
     /// # Panics
     ///
@@ -1042,9 +1066,8 @@ impl Frame<'_> {
         out
     }
 
-    /// Returns one advance per character in the byte range, as [`Self::advances`] does,
-    /// using all of `text` for punctuation context. The end is squeezed as in
-    /// [`Self::text_in`].
+    /// Returns one advance per character in the byte range as [`Self::text_in`] draws it, the
+    /// entries of [`Self::advances`] for all of `text` that the range covers.
     ///
     /// # Panics
     ///
