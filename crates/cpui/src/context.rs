@@ -25,7 +25,7 @@ use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
-use crate::offscreen::Offscreen;
+use crate::offscreen::{Offscreen, Transparent};
 use crate::paint::{Ink, paint};
 use crate::style::{Direction, Style};
 use crate::theme::Theme;
@@ -668,38 +668,56 @@ impl Context {
     /// # }
     /// ```
     pub fn frame<A: App>(&mut self, target: &mut Offscreen, app: &mut A) -> FrameOutput {
-        if target.transparent {
-            self.draw_transparent(target, app)
-        } else {
-            self.draw(&mut target.renderer, app)
+        match &mut target.transparent {
+            Some(transparent) => self.draw_transparent(&mut target.renderer, transparent, app),
+            None => self.draw(&mut target.renderer, app),
         }
     }
 
-    /// Draws one frame with per-pixel alpha into a transparent target.
-    ///
-    /// The rasterizer paints the frame twice (black and white) and recovers
-    /// premultiplied alpha, so this is roughly twice as expensive as the opaque
-    /// path. There is no damage tracking: every frame is a full redraw.
-    fn draw_transparent<A: App>(&mut self, target: &mut Offscreen, app: &mut A) -> FrameOutput {
-        let renderer = &mut target.renderer;
+    /// Draws a frame that keeps per-pixel alpha in full, unless it paints what the last one did:
+    /// the kept image is then this frame's, and nothing is damaged.
+    fn draw_transparent<A: App>(
+        &mut self,
+        renderer: &mut Renderer,
+        target: &mut Transparent,
+        app: &mut A,
+    ) -> FrameOutput {
         self.scale = renderer.scale();
         let ime_area = self.run_passes(renderer, app);
-        if let Some(antialias) = self.text_antialias {
-            renderer.set_text_antialias(antialias);
-        }
+        let antialias = renderer.text_antialias();
+        self.sync_renderer(renderer);
+        // The paints do not record how text is antialiased.
+        target.stale |= renderer.text_antialias() != antialias;
         self.declare_hints(renderer);
-
-        let (width, height) = renderer.logical_size();
-        let snapshot = renderer.draw_transparent(width, height, |frame| paint(self, frame, app));
-        target.shot = Some(snapshot);
-        self.painted_with = Some((self.theme, (width, height)));
-
-        self.finish_output(true, ime_area, (width * height).max(0.0))
+        self.record_paints();
+        let (w, h) = renderer.logical_size();
+        let changed =
+            target.stale || self.painted_with != Some((self.theme, (w, h))) || self.repainted();
+        if changed {
+            let image = &mut target.image;
+            renderer.draw_transparent_into(w, h, |frame| paint(self, frame, app), image);
+            target.stale = false;
+            self.keep_paints((w, h));
+        }
+        self.finish_output(true, ime_area, if changed { w * h } else { 0.0 })
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
         self.scale = renderer.scale();
         let ime_area = self.run_passes(renderer, app);
+        self.sync_renderer(renderer);
+        self.declare_hints(renderer);
+        let damaged = self.declare_damage(renderer);
+        let drawn = renderer.draw(|frame| paint(self, frame, app));
+        if drawn {
+            self.keep_paints(renderer.logical_size());
+        }
+        self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Passes the theme's background, which text is also tuned for, and the text antialiasing to
+    /// `renderer`.
+    fn sync_renderer(&mut self, renderer: &mut Renderer) {
         if self.background != Some(self.theme.background) {
             renderer.set_background(self.theme.background);
             self.background = Some(self.theme.background);
@@ -707,15 +725,13 @@ impl Context {
         if let Some(antialias) = self.text_antialias {
             renderer.set_text_antialias(antialias);
         }
-        self.declare_hints(renderer);
-        let damaged = self.declare_damage(renderer);
-        let drawn = renderer.draw(|frame| paint(self, frame, app));
-        if drawn {
-            std::mem::swap(&mut self.paints, &mut self.painted);
-            std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
-            self.painted_with = Some((self.theme, renderer.logical_size()));
-        }
-        self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Keeps what a drawn frame of logical `size` painted, to compare the next frame with.
+    fn keep_paints(&mut self, size: (f32, f32)) {
+        std::mem::swap(&mut self.paints, &mut self.painted);
+        std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
+        self.painted_with = Some((self.theme, size));
     }
 
     /// Rebuilds the interface until it is stable, whichever way the frame is drawn.

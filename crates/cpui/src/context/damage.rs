@@ -111,9 +111,8 @@ impl Context {
         }
     }
 
-    /// Declares old and new paint rects of changed nodes and returns the declared area. A theme or
-    /// window size change redraws everything.
-    pub(super) fn declare_damage(&mut self, renderer: &mut Renderer) -> f32 {
+    /// Records what each node and scroll area paints in this frame.
+    pub(super) fn record_paints(&mut self) {
         self.paints.clear();
         for i in 0..self.tree.nodes.len() {
             let paint = self.paint(i);
@@ -132,6 +131,18 @@ impl Context {
                 look: self.paints[node as usize].look,
             });
         }
+    }
+
+    /// Whether a node paints differently from the last frame drawn.
+    pub(super) fn repainted(&self) -> bool {
+        self.paints.len() != self.painted.len()
+            || (self.paints.iter().zip(&self.painted)).any(|(now, before)| now.hash != before.hash)
+    }
+
+    /// Declares old and new paint rects of changed nodes and returns the declared area. A theme or
+    /// window size change redraws everything.
+    pub(super) fn declare_damage(&mut self, renderer: &mut Renderer) -> f32 {
+        self.record_paints();
         let (w, h) = renderer.logical_size();
         if self.painted_with != Some((self.theme, (w, h))) {
             return w * h;
