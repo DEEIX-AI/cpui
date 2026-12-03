@@ -200,6 +200,7 @@ impl GlyphCache {
         self.metrics.borrow_mut().clear();
         self.blanks = FastMap::default();
         self.ligated = Default::default();
+        self.opticals = FastMap::default();
         self.last_text = LastText::default();
     }
 
