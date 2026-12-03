@@ -11,7 +11,7 @@ use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use cpui_render::{Color, Rect, Renderer};
+use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
@@ -235,6 +235,8 @@ pub struct Context {
     themes: [Theme; 2],
     appearance: Appearance,
     system_dark: bool,
+    /// See [`Context::set_text_antialias`]; `None` keeps the renderer's.
+    text_antialias: Option<TextAntialias>,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
     theme_fade: Option<(Theme, Theme, f32)>,
     /// The app's theme while a scoped theme is built with.
@@ -486,6 +488,7 @@ impl Context {
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
+            text_antialias: None,
             theme_fade: None,
             app_theme: None,
             app_ink: Ink::of(&theme),
@@ -701,6 +704,9 @@ impl Context {
         if self.background != Some(self.theme.background) {
             renderer.set_background(self.theme.background);
             self.background = Some(self.theme.background);
+        }
+        if let Some(antialias) = self.text_antialias {
+            renderer.set_text_antialias(antialias);
         }
         self.declare_hints(renderer);
         let damaged = self.declare_damage(renderer);

@@ -10,10 +10,15 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use ::fontconfig::{
-    FC_FAMILY, FC_SLANT, FC_SLANT_ITALIC, FC_WEIGHT, FC_WEIGHT_BOLD, Fontconfig, Pattern,
-    list_fonts,
+    FC_ANTIALIAS, FC_FAMILY, FC_HINT_NONE, FC_HINT_STYLE, FC_HINTING, FC_LCD_FILTER, FC_LCD_LIGHT,
+    FC_LCD_NONE, FC_PIXEL_SIZE, FC_RGBA, FC_RGBA_BGR, FC_RGBA_RGB, FC_RGBA_VBGR, FC_RGBA_VRGB,
+    FC_SLANT, FC_SLANT_ITALIC, FC_SLANT_OBLIQUE, FC_SLANT_ROMAN, FC_WEIGHT, FC_WEIGHT_BOLD,
+    Fontconfig, Pattern, list_fonts,
 };
+use swash::{FontRef, Style};
 
+use super::antialias::{LcdFilter, Rendering, SubpixelOrder};
+use super::font_list::family_name;
 use super::font_path::FontFile;
 
 pub(super) struct Match {
@@ -159,6 +164,88 @@ pub(super) fn lookup(family: &str, bold: bool, italic: bool) -> Option<Match> {
     let installed =
         added.iter().any(|name| is_generic(name) || names_family(&found.families, name));
     (!added.is_empty() && installed).then_some(found)
+}
+
+/// Returns fontconfig's settings for drawing `font` at `pixel_size` physical pixels: those its
+/// rules give the font matching its family, weight and slant at that size.
+pub(crate) fn rendering(font: FontRef<'_>, pixel_size: f32) -> Option<Rendering> {
+    let config = current()?;
+    let attributes = font.attributes();
+    let slant = match attributes.style() {
+        Style::Normal => FC_SLANT_ROMAN,
+        Style::Italic => FC_SLANT_ITALIC,
+        Style::Oblique(_) => FC_SLANT_OBLIQUE,
+    };
+    let mut pattern = Pattern::new(config).ok()?;
+    add_string(&mut pattern, FC_FAMILY, &family_name(&font)?)?;
+    pattern.add_integer(FC_WEIGHT, weight(attributes.weight().0)).ok()?;
+    pattern.add_integer(FC_SLANT, slant).ok()?;
+    raw::add_double(&mut pattern, FC_PIXEL_SIZE, f64::from(pixel_size))?;
+    let found = raw::font_match(config, &mut pattern)?;
+    Some(rendering_of(
+        raw::boolean(&found, FC_ANTIALIAS),
+        raw::boolean(&found, FC_HINTING),
+        found.get_int(FC_HINT_STYLE).ok(),
+        found.get_int(FC_RGBA).ok(),
+        found.get_int(FC_LCD_FILTER).ok(),
+    ))
+}
+
+/// Maps fontconfig's `antialias`, `hinting`, `hintstyle`, `rgba` and `lcdfilter`, each `None`
+/// when unset, to settings.
+fn rendering_of(
+    antialias: Option<bool>,
+    hinting: Option<bool>,
+    hint_style: Option<i32>,
+    rgba: Option<i32>,
+    lcd_filter: Option<i32>,
+) -> Rendering {
+    let subpixel = match rgba {
+        Some(FC_RGBA_RGB) => Some(SubpixelOrder::Rgb),
+        Some(FC_RGBA_BGR) => Some(SubpixelOrder::Bgr),
+        Some(FC_RGBA_VRGB) => Some(SubpixelOrder::VerticalRgb),
+        Some(FC_RGBA_VBGR) => Some(SubpixelOrder::VerticalBgr),
+        _ => None,
+    };
+    let filter = match lcd_filter {
+        Some(FC_LCD_NONE) => LcdFilter::None,
+        Some(FC_LCD_LIGHT) => LcdFilter::Light,
+        // `lcdlegacy`, an older filter that most rasterizers no longer offer, draws as the default.
+        _ => LcdFilter::Default,
+    };
+    Rendering {
+        antialias: antialias.unwrap_or(true),
+        // Hinting only moves glyphs vertically, which `hintslight` to `hintfull` all allow.
+        hinting: hinting.unwrap_or(true) && hint_style != Some(FC_HINT_NONE),
+        subpixel,
+        filter,
+    }
+}
+
+/// Converts an OpenType weight (100–1000) to fontconfig's scale, as `FcWeightFromOpenType` does.
+fn weight(opentype: u16) -> i32 {
+    // (OpenType, fontconfig) pairs, interpolated between.
+    const STEPS: [(i32, i32); 12] = [
+        (100, 0),
+        (200, 40),
+        (300, 50),
+        (350, 55),
+        (380, 75),
+        (400, 80),
+        (500, 100),
+        (600, 180),
+        (700, 200),
+        (800, 205),
+        (900, 210),
+        (1000, 215),
+    ];
+    let w = i32::from(opentype).clamp(100, 1000);
+    let i = STEPS.iter().position(|&(ot, _)| ot >= w).unwrap_or(STEPS.len() - 1);
+    if i == 0 || STEPS[i].0 == w {
+        return STEPS[i].1;
+    }
+    let ((a, fa), (b, fb)) = (STEPS[i - 1], STEPS[i]);
+    fa + (fb - fa) * (w - a) / (b - a)
 }
 
 fn request<'a>(
@@ -458,6 +545,29 @@ mod raw {
         // SAFETY: `FcFontSort` created the set; destroyed once here, `fonts` unused afterwards.
         unsafe { (LIB.FcFontSetDestroy)(set.as_ptr()) };
         found
+    }
+
+    pub(super) fn add_double(pattern: &mut Pattern<'_>, name: &CStr, value: f64) -> Option<()> {
+        if LIB_RESULT.is_err() {
+            return None;
+        }
+        // SAFETY: the library is loaded, `pattern` is valid and `name` is NUL-terminated.
+        let added = unsafe { (LIB.FcPatternAddDouble)(pattern.as_mut_ptr(), name.as_ptr(), value) };
+        (added != 0).then_some(())
+    }
+
+    /// The first value of a boolean property; `None` when unset.
+    pub(super) fn boolean(pattern: &Pattern<'_>, name: &CStr) -> Option<bool> {
+        if LIB_RESULT.is_err() {
+            return None;
+        }
+        let mut value: sys::FcBool = 0;
+        // SAFETY: the library is loaded, `pattern` is valid, `name` is NUL-terminated and `value`
+        // is a writable local.
+        let result = unsafe {
+            (LIB.FcPatternGetBool)(pattern.as_ptr() as *mut _, name.as_ptr(), 0, &mut value)
+        };
+        (result == sys::FcResultMatch).then_some(value != 0)
     }
 
     fn string<'a>(pattern: &'a Pattern<'_>, name: &CStr, index: c_int) -> Option<&'a CStr> {

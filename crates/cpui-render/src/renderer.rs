@@ -17,7 +17,7 @@ use crate::text::font::Fonts;
 use crate::text::glyphs::GlyphCache;
 use crate::text::line::{Direction, TextCluster};
 use crate::wallpaper::{Map, Wallpaper};
-use crate::{Color, Covered, Error, Font, FontSet, Frame, Rect};
+use crate::{Color, Covered, Error, Font, FontSet, Frame, Rect, TextAntialias};
 
 /// Holds the fonts, glyph cache and presentation target, and draws whole frames.
 pub struct Renderer {
@@ -30,6 +30,8 @@ pub struct Renderer {
     /// See [`gamma_for`].
     pub(crate) gamma: [u8; 256],
     pub(crate) dark: bool,
+    /// See [`Self::set_text_antialias`].
+    text_antialias: TextAntialias,
     /// The system scale factor times [`Self::zoom`]; see [`Self::resize`] and [`Self::set_zoom`].
     pub(crate) scale: f32,
     zoom: f32,
@@ -556,7 +558,8 @@ impl Renderer {
     }
 
     /// Creates a renderer drawing into memory: `width` × `height` logical pixels at `scale`,
-    /// with the default fonts.
+    /// with the default fonts. Its text is grayscale unless [`Self::set_text_antialias`] says
+    /// otherwise, since the image may be shown on any display.
     ///
     /// # Errors
     ///
@@ -615,6 +618,10 @@ impl Renderer {
     }
 
     fn with_target(target: Target, fonts: FontSystem, scale: f32, background: Color) -> Renderer {
+        let text_antialias = match target {
+            Target::Window(..) => TextAntialias::System,
+            Target::Image(_) => TextAntialias::Grayscale,
+        };
         Renderer {
             target,
             fonts,
@@ -622,6 +629,7 @@ impl Renderer {
             scratch: Scratch::default(),
             gamma: gamma_for(background),
             dark: is_dark(background),
+            text_antialias,
             scale,
             zoom: 1.0,
             background: background.argb(),
@@ -676,6 +684,32 @@ impl Renderer {
         self.background = background.argb();
         self.gamma = gamma_for(background);
         self.dark = is_dark(background);
+    }
+
+    /// Sets how text is antialiased. A window follows the system by default, and an offscreen
+    /// renderer draws grayscale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer, TextAntialias};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(200.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// assert_eq!(renderer.text_antialias(), TextAntialias::Grayscale);
+    /// // As a window would draw on this system.
+    /// renderer.set_text_antialias(TextAntialias::System);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_text_antialias(&mut self, antialias: TextAntialias) {
+        self.stale |= antialias != self.text_antialias;
+        self.text_antialias = antialias;
+    }
+
+    /// Returns how text is antialiased; see [`Self::set_text_antialias`].
+    pub fn text_antialias(&self) -> TextAntialias {
+        self.text_antialias
     }
 
     /// Returns the scale factor: physical pixels per logical pixel, including the zoom.
@@ -925,6 +959,7 @@ impl Renderer {
         glyphs.new_frame();
         let glyphs = &mut *glyphs;
         let (strokes, gamma, dark) = (&mut self.strokes, &self.gamma, self.dark);
+        let antialias = self.text_antialias;
         let scratch = &mut self.scratch;
         let (scale, background) = (self.scale, self.background);
         let cover = self.cover.take().map(|rect| {
@@ -998,6 +1033,8 @@ impl Renderer {
                         scratch: &mut *scratch,
                         gamma,
                         dark,
+                        antialias,
+                        opaque: true,
                         scale,
                         bounds,
                         limit: bounds,
@@ -1041,6 +1078,8 @@ impl Renderer {
                 scratch,
                 gamma,
                 dark,
+                antialias,
+                opaque: true,
                 scale,
                 bounds,
                 limit: bounds,
@@ -1128,6 +1167,8 @@ impl Renderer {
                 scratch: &mut self.scratch,
                 gamma: &self.gamma,
                 dark: self.dark,
+                antialias: self.text_antialias,
+                opaque: false,
                 scale: self.scale,
                 bounds,
                 limit: bounds,

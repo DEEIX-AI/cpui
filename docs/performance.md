@@ -26,6 +26,7 @@ The budget is twice the worst value, rounded up.
 | Typing in a 10,000-line text input, 800×600 | 0.932 ms | 1.051 ms | 2.25 ms |
 | Scrolling the list, 6K full screen | 0.516 ms | 0.617 ms | 1.25 ms |
 | Full frame of the list, 6K full screen | 0.545 ms | 0.652 ms | 1.35 ms |
+| Full frame of the list with subpixel text, 6K full screen | 0.735 ms | 0.994 ms | 2.00 ms |
 | Scrolling cards with shadows, 800×600 | 1.284 ms | 1.401 ms | 2.85 ms |
 | Scrolling cards with shadows, 6K full screen | 1.983 ms | 2.256 ms | 4.55 ms |
 

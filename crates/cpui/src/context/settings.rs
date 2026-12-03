@@ -2,6 +2,8 @@
 
 use std::sync::Arc;
 
+use cpui_render::TextAntialias;
+
 use super::Context;
 use crate::action::Keymap;
 use crate::app::{Appearance, Waker};
@@ -138,6 +140,21 @@ impl Context {
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.appearance = appearance;
         self.resolve_theme();
+    }
+
+    /// Sets how text is antialiased. A window follows the system until this is called.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, TextAntialias, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// // Grayscale whatever the system's settings.
+    /// ctx.set_text_antialias(TextAntialias::Grayscale);
+    /// ```
+    pub fn set_text_antialias(&mut self, antialias: TextAntialias) {
+        self.text_antialias = Some(antialias);
     }
 
     /// Sets whether the system currently uses a dark appearance.

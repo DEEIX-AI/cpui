@@ -264,3 +264,23 @@ fn the_font_list_contains_the_custom_directory() {
         assert!(files.contains(&isolated.regular(family)), "{family}");
     }
 }
+
+#[test]
+fn rules_choose_how_each_font_is_drawn_at_each_size() {
+    let Some(isolated) = Isolated::new() else {
+        return;
+    };
+    let rendering_at = |family: &str, size: f32| {
+        let data = std::fs::read(isolated.regular(family)).unwrap();
+        rendering(FontRef::from_index(&data, 0).unwrap(), size).unwrap()
+    };
+    // The distribution's default is appended, and so applies to fonts without rules.
+    assert_eq!(rendering_at(test_fonts::DEFAULT, 16.0), Rendering::DEFAULT);
+    let target = rendering_at(test_fonts::TARGET, 16.0);
+    assert_eq!(
+        (target.subpixel, target.filter),
+        (Some(SubpixelOrder::Bgr), LcdFilter::Light)
+    );
+    assert!(!rendering_at(test_fonts::TARGET, 8.0).antialias);
+    assert!(!rendering_at(test_fonts::STYLE, 16.0).hinting);
+}

@@ -90,7 +90,7 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, FontSystem, Rect, Renderer};
+use cpui_render::{Color, Font, FontSystem, Rect, Renderer, TextAntialias};
 
 use accesskit::Role;
 
@@ -381,6 +381,29 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.ctx.set_appearance(appearance);
+    }
+
+    /// Sets how this window's text is antialiased, effective immediately. It follows the system
+    /// until this is called.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{SubpixelOrder, TextAntialias};
+    /// # let mut antialias = TextAntialias::System;
+    /// # cpui::doctest::show(move |ui| {
+    /// let options = [
+    ///     (TextAntialias::System, "System"),
+    ///     (TextAntialias::Grayscale, "Grayscale"),
+    ///     (TextAntialias::Subpixel(SubpixelOrder::Rgb), "Subpixel"),
+    /// ];
+    /// if ui.select(&mut antialias, &options).changed() {
+    ///     ui.set_text_antialias(antialias);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_text_antialias(&mut self, antialias: TextAntialias) {
+        self.ctx.set_text_antialias(antialias);
     }
 
     /// Returns the framework's own text ([`Locale`](crate::Locale)).
