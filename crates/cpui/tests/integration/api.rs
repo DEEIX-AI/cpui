@@ -147,6 +147,87 @@ fn canvas_records_draws_and_skips_unchanged_frames() {
     );
 }
 
+#[test]
+fn opaque_canvas_and_custom_area_clear_background_under_opacity() {
+    struct Faded {
+        opacity: f32,
+        color: Color,
+        custom: bool,
+    }
+    impl App for Faded {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let (color, custom) = (self.color, self.custom);
+            ui.column().opacity(self.opacity).children(|ui| {
+                if custom {
+                    ui.custom_area(0, 100, 100).opaque();
+                } else {
+                    ui.canvas(100, 100).paint(|p| {
+                        p.opaque();
+                        p.rect(Rect::new(0.0, 0.0, 100.0, 100.0), color);
+                    });
+                }
+            });
+        }
+    }
+
+    let theme = Theme {
+        motion: 0.0,
+        ..Theme::light()
+    };
+    let pixel = |r: &Offscreen| {
+        let image = r.snapshot();
+        image.pixels[(50 * image.width + 50) as usize] & 0x00ff_ffff
+    };
+
+    // Hidden opaque canvas: background must be cleared to white, not left black.
+    let (mut r, mut ctx) = (
+        Offscreen::new(120.0, 120.0, 1.0).unwrap(),
+        Context::new(theme),
+    );
+    let mut app = Faded {
+        opacity: 0.0,
+        color: Color::hex(0xff0000),
+        custom: false,
+    };
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(pixel(&r), 0xffffff);
+
+    // Hidden opaque custom_area: background must also be cleared to white.
+    let (mut r, mut ctx) = (
+        Offscreen::new(120.0, 120.0, 1.0).unwrap(),
+        Context::new(theme),
+    );
+    app.custom = true;
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(pixel(&r), 0xffffff);
+
+    // Translucent opaque canvas blends over the cleared white background and does not ghost
+    // pixels from the previous frame.
+    let (mut r, mut ctx) = (
+        Offscreen::new(120.0, 120.0, 1.0).unwrap(),
+        Context::new(theme),
+    );
+    app.custom = false;
+    app.opacity = 0.5;
+    app.color = Color::hex(0xff0000);
+    ctx.frame(&mut r, &mut app);
+    let red = pixel(&r);
+    let (rr, rg, rb) = ((red >> 16) & 0xff, (red >> 8) & 0xff, red & 0xff);
+    assert!(
+        rr == 0xff && rg >= 0x7e && rb >= 0x7e,
+        "50% red over white, got #{red:06x}"
+    );
+
+    app.color = Color::hex(0x0000ff);
+    ctx.frame(&mut r, &mut app);
+    let blue = pixel(&r);
+    let (br, bg, bb) = ((blue >> 16) & 0xff, (blue >> 8) & 0xff, blue & 0xff);
+    assert!(
+        bb == 0xff && br >= 0x7e && bg >= 0x7e && br == bg,
+        "50% blue over white without previous-frame red ghosting, got #{blue:06x}"
+    );
+}
+
 struct Paragraph {
     wrap: bool,
     after: Rect,
