@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use crate::common::rect_center;
 use cpui::{
-    App, Bitmap, Color, Context, Edges, Frame, FrameOutput, Offscreen, Rect, Sizing, Style, Theme,
-    Ui,
+    App, Bitmap, Color, Context, Edges, Frame, FrameOutput, IconName, Offscreen, Rect, Sizing,
+    Style, Theme, Ui,
 };
 
 #[test]
@@ -460,5 +460,39 @@ fn a_virtual_list_keeps_copying_across_rows() {
                 out.damaged
             );
         }
+    }
+}
+
+#[test]
+fn content_on_half_pixels_scrolls_past_the_window_top_as_drawn_again() {
+    // Quarters of logical pixels put edges and icons on half physical pixels at 2×.
+    struct Quarters;
+    impl App for Quarters {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().fill().children(|ui| {
+                ui.column().w_fill().p(1.25).gap(0.75).children(|ui| {
+                    for i in 0..40 {
+                        let card = ui.row().w_fill().p(1.25).gap(4).bg_surface();
+                        card.rounded_md().shadow_sm().children(|ui| {
+                            ui.icon(IconName::File);
+                            ui.text(format_args!("Row {i} crosses the top of the window"));
+                        });
+                    }
+                });
+            });
+        }
+    }
+    let (w, h) = (320.0, 480.0);
+    for buffers in 1..=3 {
+        let mut twins = Twins::new(|| Quarters, (w, h), 2.0, buffers);
+        for _ in 0..=buffers {
+            twins.step(|_| {});
+        }
+        // Three physical pixels at a time: each row crosses the top in view, and is copied.
+        for _ in 0..32 {
+            let damaged = twins.drag((160.0, 240.0), 1.5).damaged;
+            assert!(damaged < w * h / 10.0, "{buffers}: {damaged}");
+        }
+        twins.lift();
     }
 }

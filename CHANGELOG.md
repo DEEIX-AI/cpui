@@ -6,6 +6,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::drag_source` and `Ui::drop_target` drag a value from one widget onto another in a window, such as to reorder tabs, starting from a long press on a touch screen; a drag near the edge of a scroll area scrolls it, and `Ui::take_dropped_outside` takes one dropped outside the window. (#147)
+- `Ui::submenu` declares a row of a menu or popover that opens another menu beside it, on hover, a click or the arrow keys; crossing other rows on the way to it keeps it open. (#145)
+- `Options::zoom` and `Ui::set_zoom` scale the whole interface in every window, from 0.5 to 3, as the zoom of an editor does. (#145)
+- `CursorIcon` has the system's other pointer shapes, such as diagonal resizing, moving, a crosshair, waiting and zooming; where a system has no such shape, the arrow shows. (#145)
+- `middle_clicked` on a widget and its `Response` reports a click of the middle button, such as one that closes a tab, and a list or table reports one on any of its rows. (#144)
+- `Ui::back_pressed` and `Ui::forward_pressed` report the Back and Forward buttons of a mouse or a keyboard. (#144)
+- `Key::Insert` is the Insert key, and outside Apple platforms Control + Insert copies, Shift + Insert pastes and Shift + Delete cuts in text. (#144)
 - Text follows the system's text size on Windows, Android, iOS and GNOME under Wayland: font sizes, line heights and the heights of controls and rows grow with it, headings less than body text; `Options::text_scale` and `Ui::set_text_scale` fix it instead, and `Theme::with_text_scale` scales a theme the same way. (#134)
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)
@@ -31,6 +38,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Android, keys an input method sends as key events reach the text input instead of being dropped: Enter, Backspace, characters such as digits, the arrows, Home, End, Page Up, Page Down, forward Delete and Tab. (#152)
+- Tapping or long-pressing outside a flinging scroll area, or on an overlay above it, no longer stops the fling or swallows the press. (#151)
+- Scrolled content on half physical pixels, such as at quarter logical pixels at 2×, stays on the pixels a full redraw puts it on as it scrolls past the top or left of the window, instead of one pixel off. (#100)
+- What the interface shows from `Input::shift` or `Input::command`, such as a hint while Shift is held, also updates when the key is released on its own. (#144)
+- A table without `selected` bound keeps the row last chosen: it stays highlighted, the arrow keys move from it, Enter activates it, and choosing it again is not a change. (#138)
+- A press on a widget over a combobox, such as a field in a dialog or popup, or over a combobox scrolled out of view, goes to that widget instead of focusing the combobox. (#136)
+- A click on the arrow of a select or combobox, or on the check of a chosen option or menu item, acts as a click elsewhere on the field or the row. (#136)
 - A number input in a row sized to its content is as wide as its widest value, instead of narrowing to a sliver that hides the value. (#134)
 - A frame redrawn whole after `Offscreen::invalidate` or a change of fonts or text antialiasing reports its whole area in `FrameOutput::damaged` instead of 0. (#133)
 - On Android, `request_repaint` redraws on each display refresh instead of on a 60 Hz timer, and on Windows and Linux the time between animation frames no longer grows by the time a frame takes to draw. (#132)

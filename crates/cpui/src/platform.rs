@@ -519,9 +519,9 @@ pub(crate) enum TextEvent {
     Commit(String),
     /// Composing text; empty ends composition.
     Preedit(String),
-    /// Backspace in an empty control.
-    Backspace,
-    Enter,
+    /// A key the control leaves to the text input, such as Enter, an arrow, or Backspace with
+    /// nothing left in the control.
+    Key(crate::input::Key),
 }
 
 /// Syncs the system text control and returns true, where one handles input (iOS, and `CpuiActivity`
@@ -552,7 +552,6 @@ pub(crate) fn sync_text_field(
 /// Merges system control input into `input` (iOS, Android); `trace` logs to stderr.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn take_text(input: &mut Input, trace: bool) {
-    use crate::input::Key;
     #[cfg(target_os = "ios")]
     let events = apple::take_text_events();
     #[cfg(target_os = "android")]
@@ -564,8 +563,7 @@ pub(crate) fn take_text(input: &mut Input, trace: bool) {
         match event {
             TextEvent::Commit(text) => input.text.push_str(&text),
             TextEvent::Preedit(text) => (input.preedit, input.preedit_cursor) = (text, None),
-            TextEvent::Backspace => input.push_key(Key::Backspace),
-            TextEvent::Enter => input.push_key(Key::Enter),
+            TextEvent::Key(key) => input.push_key(key),
         }
     }
 }
