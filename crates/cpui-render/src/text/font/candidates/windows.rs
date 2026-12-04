@@ -29,6 +29,8 @@ pub(super) fn defaults() -> Candidates {
             system(&["segoeui.ttf", "arial.ttf"]),
             system(&["seguisym.ttf"]),
             system(&["seguiemj.ttf"]),
+            // A separate slot: the Chinese slot opens only its first usable font.
+            system(&["malgun.ttf"]),
         ]
         .into_iter()
         .map(Choices::files)

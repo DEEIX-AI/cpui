@@ -30,6 +30,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Windows, the default fonts fall back to Malgun Gothic for Hangul syllables and jamo.
 - A number input in a row sized to its content is as wide as its widest value, instead of narrowing to a sliver that hides the value. (#134)
 - A frame redrawn whole after `Offscreen::invalidate` or a change of fonts or text antialiasing reports its whole area in `FrameOutput::damaged` instead of 0. (#133)
 - On Android, `request_repaint` redraws on each display refresh instead of on a 60 Hz timer, and on Windows and Linux the time between animation frames no longer grows by the time a frame takes to draw. (#132)
