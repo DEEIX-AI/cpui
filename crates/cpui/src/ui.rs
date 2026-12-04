@@ -223,7 +223,7 @@ pub struct Ui<'a> {
     /// In a fixed-height row, where text does not wrap by default.
     single_line: bool,
     /// In a disabled scope.
-    disabled: bool,
+    pub(crate) disabled: bool,
     /// In a field with an error: controls show it in their frame.
     invalid: bool,
     text_color: Option<Color>,

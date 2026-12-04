@@ -301,6 +301,8 @@ pub struct Context {
     pub(crate) forms: IdMap<Id, (f32, u64)>,
     /// State of `Ui::local`.
     pub(crate) locals: IdMap<Id, (Box<dyn std::any::Any>, u64)>,
+    pub(crate) pending_drag: Option<crate::drag::PendingDrag>,
+    pub(crate) drag: Option<crate::drag::ActiveDrag>,
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
@@ -423,7 +425,7 @@ pub struct Context {
     pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
-    settle: bool,
+    pub(crate) settle: bool,
     /// This pass relied on unknown or stale layout: build again.
     pub(crate) relayout: bool,
     /// A finger is scrolling: it hovers nothing, and its moves need no second pass.
@@ -534,6 +536,8 @@ impl Context {
             toggles: IdMap::default(),
             forms: IdMap::default(),
             locals: IdMap::default(),
+            pending_drag: None,
+            drag: None,
             menus: IdMap::default(),
             cursor: CursorIcon::Default,
             secondary: None,
@@ -729,6 +733,7 @@ impl Context {
         // assistive technology after the first.
         let mut held = self.input.hold_later();
         self.begin();
+        self.drag_begin(renderer.logical_size());
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
@@ -784,6 +789,7 @@ impl Context {
             open_windows: std::mem::take(&mut self.open_windows),
             close_window: std::mem::take(&mut self.close_window),
         };
+        self.drag_end_frame();
         self.input.end_frame();
         self.input.release_held();
         output
@@ -829,6 +835,7 @@ impl Context {
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
+        self.drag_resume();
         self.clicked = None;
         self.access_value = None;
         self.secondary = None;
@@ -870,6 +877,7 @@ impl Context {
         (self.hot, self.hot_scroll) = (hot, hot_scroll);
         self.wake = None;
         self.cursor = CursorIcon::Default;
+        self.drag_resume();
         self.clicked = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);

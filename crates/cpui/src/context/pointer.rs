@@ -191,4 +191,20 @@ impl Context {
             layer = self.layer_parents[usize::from(layer)];
         }
     }
+
+    /// Returns `(visible, full)` rects of `id` if `(x, y)` lies inside it without being occluded
+    /// by a higher overlay layer.
+    pub(crate) fn pointer_in_widget(&self, id: Id, x: f32, y: f32) -> Option<(Rect, Rect)> {
+        let (visible, full) = self.rects_of(id)?;
+        if !visible.contains(x, y) {
+            return None;
+        }
+        let own = self.hits.iter().find(|h| h.0 == id).map(|h| h.2)?;
+        if let Some((_, top)) = self.topmost(&self.hits)
+            && top > own
+        {
+            return None;
+        }
+        Some((visible, full))
+    }
 }

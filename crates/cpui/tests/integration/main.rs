@@ -40,6 +40,7 @@ mod parallel;
 mod partial;
 mod password;
 mod png;
+mod pointer_dnd;
 mod popups;
 mod radio_group;
 mod requests;

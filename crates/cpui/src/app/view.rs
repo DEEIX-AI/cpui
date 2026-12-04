@@ -753,7 +753,7 @@ impl View {
             WindowEvent::CursorLeft { .. } => {
                 self.track_edge(None);
                 self.ctx.input.pointer = None;
-                if self.ctx.hover_changed() {
+                if self.ctx.hover_changed() || self.ctx.is_dragging() {
                     self.redraw();
                 }
             }
