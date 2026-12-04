@@ -280,13 +280,52 @@ fn strokes_blend_once_where_they_cross() {
     assert_eq!(px[16 * 20 + 10], 0xff00_0000);
 }
 
+#[test]
+fn arc_draws_at_angles_outside_three_pi_and_full_turns() {
+    use std::f32::consts::PI;
+
+    let render = |shape: Stroke| {
+        let mut px = vec![0xff00_0000u32; 20 * 20];
+        let mut c = canvas(&mut px, 20, 20);
+        c.stroke(
+            &[shape],
+            2.0,
+            1.0,
+            0xffff_ffff,
+            ALL,
+            &mut RasterBuffers::default(),
+        );
+        px
+    };
+
+    // Shifted by +2*TAU (4*PI..5*PI) matches 0..PI (lower half).
+    let lower = render(Stroke::Arc(10.0, 10.0, 6.0, 0.0, PI));
+    let shifted_pos = render(Stroke::Arc(10.0, 10.0, 6.0, 4.0 * PI, 5.0 * PI));
+    assert_eq!(shifted_pos, lower);
+    assert_eq!(shifted_pos[15 * 20 + 10], 0xffff_ffff);
+    assert_eq!(shifted_pos[4 * 20 + 10], 0xff00_0000);
+
+    // Shifted by -2*TAU (-5*PI..-4*PI) matches -PI..0 (upper half).
+    let upper = render(Stroke::Arc(10.0, 10.0, 6.0, -PI, 0.0));
+    let shifted_neg = render(Stroke::Arc(10.0, 10.0, 6.0, -5.0 * PI, -4.0 * PI));
+    assert_eq!(shifted_neg, upper);
+    assert_eq!(shifted_neg[4 * 20 + 10], 0xffff_ffff);
+    assert_eq!(shifted_neg[16 * 20 + 10], 0xff00_0000);
+
+    // A full turn (>= TAU) matches a full circle at arbitrary angle offsets.
+    let circle = render(Stroke::Circle(10.0, 10.0, 6.0));
+    let full_arc = render(Stroke::Arc(10.0, 10.0, 6.0, 10.0 * PI, 12.0 * PI));
+    assert_eq!(full_arc, circle);
+}
+
 /// Reference coverage: every shape at every pixel, without precomputation.
 fn reference_coverage(shapes: &[Stroke], width: f32, scale: f32, x: i32, y: i32) -> u32 {
     let (px, py) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
     let distance = |s: Stroke| match s {
         Stroke::Arc(cx, cy, r, from, to) => {
+            let span = to - from;
             let angle = (py - cy).atan2(px - cx);
-            let on_arc = [angle - TAU, angle, angle + TAU].iter().any(|a| (from..=to).contains(a));
+            let on_arc = span >= TAU || (angle - from).rem_euclid(TAU) <= span;
             if on_arc {
                 ((px - cx).hypot(py - cy) - r).abs()
             } else {

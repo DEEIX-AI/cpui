@@ -44,6 +44,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- `Stroke::Arc` now normalizes angles modulo a full turn, so arcs outside `[-3π, 3π]` and continuous rotation animations no longer lose their arc body. (#183)
 - Plain opaque boxes overlapping earlier rounded boxes, borders, shadows or text in `ui.stack()` or `.offset()` layouts now paint above them in declaration order instead of being promoted behind them as base rects. (#179)
 - On macOS, a window opened with `Options::focused(false)` no longer takes the keyboard when it appears. (#193)
 - Screen readers can switch and focus a checked menu item, and read its text once instead of twice. (#201)

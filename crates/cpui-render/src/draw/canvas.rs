@@ -398,6 +398,17 @@ struct Prepared {
 
 impl Prepared {
     fn new(shape: Stroke, half: f32, scale: f32) -> Self {
+        let shape = match shape {
+            Stroke::Arc(cx, cy, r, from, to) => {
+                let span = to - from;
+                let mut start = from.rem_euclid(TAU);
+                if start >= TAU {
+                    start = 0.0;
+                }
+                Stroke::Arc(cx, cy, r, start, start + span)
+            }
+            other => other,
+        };
         let ends = match shape {
             Stroke::Arc(_, _, r, from, to) => [from, to].map(|a| (r * a.cos(), r * a.sin())),
             _ => [(0.0, 0.0); 2],
@@ -474,12 +485,19 @@ impl Prepared {
             }
             Stroke::Circle(cx, cy, r) => ((px - cx).hypot(py - cy) - r).abs(),
             Stroke::Arc(cx, cy, r, from, to) => {
-                let angle = (py - cy).atan2(px - cx);
-                // An arc's angles may lie outside the ±π range of `atan2`, so try ±2π too.
-                let on_arc =
-                    [angle - TAU, angle, angle + TAU].iter().any(|a| (from..=to).contains(a));
-
-                if on_arc {
+                let span = to - from;
+                if span >= TAU {
+                    return ((px - cx).hypot(py - cy) - r).abs();
+                }
+                let mut angle = (py - cy).atan2(px - cx);
+                if angle < 0.0 {
+                    angle += TAU;
+                }
+                let mut delta = angle - from;
+                if delta < 0.0 {
+                    delta += TAU;
+                }
+                if delta <= span {
                     ((px - cx).hypot(py - cy) - r).abs()
                 } else {
                     let end = |(ex, ey): (f32, f32)| (px - cx - ex).hypot(py - cy - ey);
