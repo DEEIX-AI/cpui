@@ -482,6 +482,8 @@ pub struct Context {
     pub(crate) based: Vec<bool>,
     /// The subtree may still add to `base`.
     chain: Vec<bool>,
+    /// Layer-0 non-base paint rects seen so far in `declare_hints`, to block overlapping bases.
+    non_base: Vec<Rect>,
     background: Option<Color>,
 
     /// What each node paints, compared with the last frame to find damage.
@@ -682,6 +684,7 @@ impl Context {
             base: Vec::new(),
             based: Vec::new(),
             chain: Vec::new(),
+            non_base: Vec::new(),
             background: None,
             paints: Vec::new(),
             painted: Vec::new(),
