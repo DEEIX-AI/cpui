@@ -496,3 +496,81 @@ fn content_on_half_pixels_scrolls_past_the_window_top_as_drawn_again() {
         twins.lift();
     }
 }
+
+#[test]
+fn overlapping_plain_boxes_do_not_invert_z_order_via_base_hints() {
+    let red = Color::hex(0xDC3D3D);
+    let blue = Color::hex(0x337AEB);
+    let green = Color::hex(0x2EA65C);
+    let orange = Color::hex(0xEB8524);
+    let white = Color::hex(0xFFFFFF);
+
+    struct Overlap {
+        red: Color,
+        blue: Color,
+        green: Color,
+        orange: Color,
+        white: Color,
+    }
+    impl App for Overlap {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().children(|ui| {
+                // 1. ui.stack(): plain blue box declared after a rounded red box.
+                ui.stack().size(120, 120).children(|ui| {
+                    ui.container(cpui::Style::default().size(100, 100).rounded(12).bg(self.red));
+                    ui.container(cpui::Style::default().size(80, 80).offset(20, 20).bg(self.blue));
+                });
+                // 2. ui.row() + .offset(): plain orange box shifted over an earlier rounded green box.
+                ui.row().h(80).children(|ui| {
+                    ui.container(cpui::Style::default().size(80, 60).rounded(8).bg(self.green));
+                    ui.container(
+                        cpui::Style::default().size(80, 60).offset(-40, 0).bg(self.orange),
+                    );
+                });
+                // 3. ui.stack(): plain blue box declared after a plain red box containing text.
+                ui.stack().size(120, 60).children(|ui| {
+                    ui.container(cpui::Style::column().size(120, 60).bg(self.red)).children(|ui| {
+                        ui.text("COVERED").text_color(self.white);
+                    });
+                    ui.container(cpui::Style::default().size(120, 60).bg(self.blue));
+                });
+            });
+        }
+    }
+
+    let mut target = Offscreen::new(200.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Overlap {
+        red,
+        blue,
+        green,
+        orange,
+        white,
+    };
+    ctx.frame(&mut target, &mut app);
+    let snap = target.snapshot();
+    let pixel = |x: u32, y: u32| snap.pixels[(y * snap.width + x) as usize];
+
+    // 1. Stack overlap region (50, 50) must be blue, not red.
+    assert_eq!(
+        pixel(50, 50),
+        0xFF33_7AEB,
+        "stack child 2 must paint over child 1"
+    );
+    // 2. Row offset overlap region (60, 150) must be orange, not green.
+    assert_eq!(
+        pixel(60, 150),
+        0xFFEB_8524,
+        "offset box must paint over earlier sibling"
+    );
+    // 3. Stack covering text: every pixel inside the third stack (y = 200..260) must be pure blue.
+    for y in 200..260 {
+        for x in 0..120 {
+            assert_eq!(
+                pixel(x, y),
+                0xFF33_7AEB,
+                "plain box in stack must cover earlier sibling text at ({x}, {y})"
+            );
+        }
+    }
+}
