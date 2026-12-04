@@ -35,6 +35,7 @@ pub struct Response {
     pub(crate) clicked: bool,
     pub(crate) clicks: u32,
     pub(crate) secondary_clicked: bool,
+    pub(crate) middle_clicked: bool,
     pub(crate) focused: bool,
     /// Strength of the focus ring, 0 to 1: it fades in while focus is visible.
     pub(crate) ring: f32,
@@ -222,6 +223,21 @@ impl Response {
     /// ```
     pub fn secondary_clicked(&self) -> bool {
         self.secondary_clicked
+    }
+
+    /// A middle-button click completed on the widget this frame, such as one that closes a tab.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("main.rs").ghost().response().middle_clicked() {
+    ///     // Close the tab.
+    /// }
+    /// # });
+    /// ```
+    pub fn middle_clicked(&self) -> bool {
+        self.middle_clicked
     }
 
     /// The widget's value changed this frame.
@@ -811,6 +827,21 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
     /// ```
     pub fn secondary_clicked(self) -> bool {
         self.response().secondary_clicked
+    }
+
+    /// Places the widget and returns whether a middle-button click completed on it this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("main.rs").ghost().middle_clicked() {
+    ///     // Close the tab.
+    /// }
+    /// # });
+    /// ```
+    pub fn middle_clicked(self) -> bool {
+        self.response().middle_clicked
     }
 
     /// Places the widget and returns whether the mouse pointer is over it. A touch does not hover.

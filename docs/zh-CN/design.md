@@ -62,7 +62,7 @@ ui.column().gap(8).p(16).children(|ui| {
 | Crate | 职责 |
 |---|---|
 | `cpui` | 框架：帧模型、布局、组件、输入、主题、窗口、无障碍 |
-| `cpui-render` | 渲染层：光栅化字形，并在 CPU 上合成画面。Apple 平台经 IOSurface 呈现到窗口，其余平台使用 softbuffer |
+| `cpui-render` | 渲染层：光栅化字形，并在 CPU 上合成画面。Apple 平台经 IOSurface 呈现，Android 经 ANativeWindow 呈现，其余平台使用 softbuffer |
 
 渲染层源自 [Winc](https://github.com/DEEIX-AI/Winc)。窗口和事件来自 `winit`，无障碍通过 AccessKit 提供。
 

@@ -706,7 +706,10 @@ impl<'a> Popover<'_, 'a> {
             side: self.side,
             align: self.align,
         };
-        let (result, panel, node) = ui.panel_layer(place, style, FLOAT_GAP, f);
+        // Menu items in it can open submenus.
+        let panel = ui.peek_id(Kind::Overlay);
+        let ((result, panel, node), _) =
+            ui.menu_scope(panel, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
         if ui.chosen {
             ui.ctx.popups.remove(&id);
         }
@@ -774,9 +777,9 @@ impl<'a> ContextMenu<'_, 'a> {
             return None;
         }
         let place = Place::At(at.0, at.1);
-        let (result, chosen) =
+        let (result, outcome) =
             ui.menu_panel(place, |s| s.min_w(MENU_MIN_WIDTH), accesskit::Role::Menu, f);
-        if chosen {
+        if outcome.chosen {
             ui.ctx.menus.remove(&target.id);
             ui.ctx.focus = None;
         }
@@ -877,9 +880,9 @@ impl<'a> DropdownMenu<'_, 'a> {
             side: self.side,
             align: self.align,
         };
-        let (result, chosen) =
+        let (result, outcome) =
             ui.menu_panel(place, |s| s.min_w(MENU_MIN_WIDTH), accesskit::Role::Menu, f);
-        if chosen {
+        if outcome.chosen {
             ui.ctx.popups.remove(&id);
             ui.ctx.focus = Some(id);
         }
