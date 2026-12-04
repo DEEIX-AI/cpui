@@ -2,6 +2,7 @@ package dev.cpui;
 
 import android.text.Editable;
 import android.text.Selection;
+import android.view.KeyEvent;
 import android.view.inputmethod.BaseInputConnection;
 
 /**
@@ -95,6 +96,24 @@ final class CpuiInputConnection extends BaseInputConnection {
         sync();
         send(ENTER, "");
         return true;
+    }
+
+    @Override
+    public boolean sendKeyEvent(KeyEvent event) {
+        int code = event.getKeyCode();
+        boolean enter = code == KeyEvent.KEYCODE_ENTER || code == KeyEvent.KEYCODE_NUMPAD_ENTER;
+        if (enter || code == KeyEvent.KEYCODE_DEL) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (enter) {
+                    sync();
+                    send(ENTER, "");
+                } else {
+                    deleteSurroundingText(1, 0);
+                }
+            }
+            return true;
+        }
+        return super.sendKeyEvent(event);
     }
 
     @Override
