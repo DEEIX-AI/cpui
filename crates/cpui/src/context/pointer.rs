@@ -112,7 +112,6 @@ impl Context {
     /// Stops an active fling on touch down and returns whether one was running.
     pub(crate) fn catch_fling(&mut self) -> bool {
         self.inertia.catch()
-)
     }
 
     /// `top` is the topmost widget under the pointer and its layer.

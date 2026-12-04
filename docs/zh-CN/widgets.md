@@ -80,7 +80,8 @@ fn filters(ui: &mut Ui<'_>, selected: &mut usize) {
 
 所需外观无法由内置组件组合实现时，用 `ui.canvas` 绘制：
 
-- **输入**：画布返回的 `Response` 包含点击、悬停和按下状态。绘制期间，`Painter::response` 提供相同的状态。
+- **输入**：画布返回的 `Response` 包含点击、悬停、按下和拖动状态（`dragging`、`drag_start` 和 `drag_delta`）。绘制期间，`Painter::response` 提供相同的状态。
+- **命中**：把装饰内容放在 `ui.passive(|ui| …)` 里声明：该作用域内的图片和画布不注册指针命中，因此可点击行里的字形不会抢走点击。
 - **颜色**：颜色和圆角从 `Painter::theme` 获取，深浅色和自定义主题因此无需额外处理。
 - **值**：组件修改的值以 `&mut` 传入。值发生变化时，对返回的 `Response` 调用 `mark_changed`。
 - **指针**：悬停时用 `ui.set_cursor` 设置指针形状。组件可拖动时，用 `ui.grab` 声明，避免在其上的触摸拖动被识别为滚动，并让手指一按下就触发按下。其他组件在手指轻点抬起时才触发按下，手指停留在上面时显示为按下状态。

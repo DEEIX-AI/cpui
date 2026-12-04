@@ -45,29 +45,6 @@ impl ScrollMetrics {
     }
 }
 
-/// `DisCometix` patch: where the thumb is, whether or not the scrollbar has faded in. The
-/// window-edge resize grips give way to it, so a press on the thumb's outer pixels scrolls
-/// instead of resizing the window.
-pub(crate) fn thumb_rect(state: &ScrollState) -> Option<Rect> {
-    let (start, len, _) = thumb_of(state)?;
-    let frame = state.frame;
-    Some(if state.horizontal {
-        Rect::new(
-            frame.x + BAR_INSET + start,
-            frame.bottom() - BAR_INSET - BAR,
-            len,
-            BAR,
-        )
-    } else {
-        Rect::new(
-            frame.right() - BAR_INSET - BAR,
-            frame.y + BAR_INSET + start,
-            BAR,
-            len,
-        )
-    })
-}
-
 /// The thumb's offset and length and the track length; `None` if the content fits.
 fn thumb_of(state: &ScrollState) -> Option<(f32, f32, f32)> {
     let (view, extent) = (state.viewport, state.extent);

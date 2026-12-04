@@ -6,6 +6,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::scroll_metrics` returns the `ScrollMetrics` of a scroll area or list (offset, viewport, extent and rectangle), `Ui::scroll_offset` reads its distance scrolled, and `Ui::scroll_to` scrolls it to a pixel offset. `.on_scroll()` on a container takes the wheel over its area, so an overlay can pan without scrolling the page behind it.
+- `Response::dragging`, `Response::drag_start` and `Response::drag_delta` report a pointer held on a widget and moved, for image viewers, timeline sliders and other dragged surfaces.
+- `Ui::passive` declares decorations that take no pointer hits, so icons and painted glyphs inside a clickable row no longer steal its clicks.
 - Text follows the system's text size on Windows, Android, iOS and GNOME under Wayland: font sizes, line heights and the heights of controls and rows grow with it, headings less than body text; `Options::text_scale` and `Ui::set_text_scale` fix it instead, and `Theme::with_text_scale` scales a theme the same way. (#134)
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)

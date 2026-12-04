@@ -920,7 +920,6 @@ impl Context {
             (Some((x, y)), Some((x0, y0))) if input.down => (x - x0, y - y0),
             _ => (0.0, 0.0),
         };
-)
         self.settle = input.pressed
             || input.secondary
             || input.released
@@ -948,7 +947,6 @@ impl Context {
         if self.input.cancel {
             (self.active, self.touched) = (None, None);
             self.drag_start = None;
-)
         }
         if self.input.released && !release_first {
             self.release();
@@ -1196,7 +1194,6 @@ impl Context {
                 self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
             // The offset itself, not the one drawn, so that steps below a pixel add up.
             let mut offset = if to_end {
-)
                 max
             } else {
                 state.offset.clamp(0.0, max)
@@ -1212,7 +1209,6 @@ impl Context {
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
                 != (viewport, n.extent, n.rect.w, n.rect.h)
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
-)
             *state = ScrollState {
                 offset,
                 viewport,

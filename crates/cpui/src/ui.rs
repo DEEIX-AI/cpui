@@ -1418,7 +1418,6 @@ impl<'a> Ui<'a> {
             dragging,
             drag_start: if dragging { ctx.drag_start } else { None },
             drag_delta: if dragging { ctx.drag_delta } else { (0.0, 0.0) },
-)
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
