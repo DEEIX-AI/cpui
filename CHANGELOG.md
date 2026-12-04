@@ -27,7 +27,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)
 - Scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
 - Scrolling content covered largely by shadows, such as a feed of cards, at a scale of 1, 2 or 4, copies the pixels already drawn and draws only what comes into view, which makes it more than 4 times faster at 6K. (#97)
-- Images scaled down for display are averaged over the source area instead of sampled nearest-neighbour, so thumbnails and emoji no longer alias; upscaling is unchanged.
+- Images scaled down for display are averaged over the source area instead of sampled nearest-neighbour, so thumbnails and emoji no longer alias; upscaling is unchanged. (#159)
 
 ### Fixed
 
