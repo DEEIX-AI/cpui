@@ -238,6 +238,7 @@ pub struct FrameOutput {
 pub struct Context {
     pub(crate) theme: Theme,
     pub(crate) locale: Locale,
+    pub(crate) zoom: f32,
     /// Light and dark.
     themes: [Theme; 2],
     appearance: Appearance,
@@ -423,7 +424,7 @@ pub struct Context {
     pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
-    settle: bool,
+    pub(crate) settle: bool,
     /// This pass relied on unknown or stale layout: build again.
     pub(crate) relayout: bool,
     /// A finger is scrolling: it hovers nothing, and its moves need no second pass.
@@ -446,8 +447,8 @@ pub struct Context {
     /// Scroll areas, compared with the last frame to find content that only moved.
     scrolled: Vec<damage::Scrolled>,
     scrolled_before: Vec<damage::Scrolled>,
-    /// A change of theme or window size redraws everything.
-    painted_with: Option<(Theme, (f32, f32))>,
+    /// A change of theme, window size or scale redraws everything.
+    painted_with: Option<(Theme, (f32, f32), f32)>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
     pub(crate) insets: crate::style::Edges,
     /// Integrated title-bar safe-area insets.
@@ -500,6 +501,7 @@ impl Context {
         Context {
             theme,
             locale: Locale::en(),
+            zoom: 1.0,
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
@@ -692,6 +694,9 @@ impl Context {
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+        }
         self.scale = renderer.scale();
         let ime_area = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
@@ -720,11 +725,11 @@ impl Context {
     fn keep_paints(&mut self, size: (f32, f32)) {
         std::mem::swap(&mut self.paints, &mut self.painted);
         std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
-        self.painted_with = Some((self.theme, size));
+        self.painted_with = Some((self.theme, size, self.scale));
     }
 
     /// Rebuilds the interface until it is stable.
-    fn run_passes<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
+    fn run_passes<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
@@ -741,8 +746,17 @@ impl Context {
                 self.settle = true;
             }
             self.settle |= self.apply_access_request();
+            if renderer.zoom() != self.zoom {
+                renderer.set_zoom(self.zoom);
+                self.scale = renderer.scale();
+            }
             ime_area = self.pass(renderer, app);
             passes += 1;
+        }
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+            self.scale = renderer.scale();
+            self.repaint = true;
         }
         // A row or end request for an area that was not declared expires with the frame.
         self.row_requests.clear();

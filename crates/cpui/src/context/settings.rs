@@ -107,6 +107,45 @@ impl Context {
         self.locale
     }
 
+    /// Returns the interface zoom factor (1.0 for none).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let ctx = Context::new(Theme::light());
+    /// assert_eq!(ctx.zoom(), 1.0);
+    /// ```
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
+    /// Sets the interface zoom factor (1.0 for none), scaling everything drawn.
+    ///
+    /// Non-finite or non-positive values fall back to 1.0.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_zoom(1.5);
+    /// assert_eq!(ctx.zoom(), 1.5);
+    /// ```
+    pub fn set_zoom(&mut self, zoom: f32) {
+        let zoom = if zoom.is_finite() && zoom > 0.0 {
+            zoom
+        } else {
+            1.0
+        };
+        if zoom != self.zoom {
+            self.zoom = zoom;
+            self.settle = true;
+        }
+    }
+
     pub(crate) fn themes(&self) -> (Theme, Theme) {
         (self.themes[0], self.themes[1])
     }

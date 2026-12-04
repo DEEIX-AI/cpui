@@ -799,6 +799,25 @@ impl Renderer {
         self.scale
     }
 
+    /// Returns the zoom factor (1 for none).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(200.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// assert_eq!(renderer.zoom(), 1.0);
+    /// renderer.set_zoom(1.5);
+    /// assert_eq!(renderer.zoom(), 1.5);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
     /// Sets the zoom (1 for none), scaling everything drawn.
     ///
     /// The window keeps its physical size, so its logical size shrinks or grows. Glyphs are
@@ -809,7 +828,10 @@ impl Renderer {
         } else {
             1.0
         };
-        self.stale |= zoom != self.zoom;
+        if zoom == self.zoom {
+            return;
+        }
+        self.stale = true;
         self.scale = self.scale / self.zoom * zoom;
         self.zoom = zoom;
     }

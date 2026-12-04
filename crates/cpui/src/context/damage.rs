@@ -135,7 +135,8 @@ impl Context {
             });
         }
         let (w, h) = renderer.logical_size();
-        if renderer.is_invalidated() || self.painted_with != Some((self.theme, (w, h))) {
+        if renderer.is_invalidated() || self.painted_with != Some((self.theme, (w, h), self.scale))
+        {
             return w * h;
         }
         if let Some(moved) = self.moved_area(renderer) {

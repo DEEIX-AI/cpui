@@ -192,6 +192,8 @@ pub enum CursorIcon {
     Pointer,
     /// I-beam, for text.
     Text,
+    /// Vertical I-beam, for vertical text.
+    VerticalText,
     /// Open hand.
     Grab,
     /// Closed hand.
@@ -200,6 +202,38 @@ pub enum CursorIcon {
     ResizeHorizontal,
     /// Vertical resize.
     ResizeVertical,
+    /// Diagonal resize, top-left to bottom-right.
+    ResizeNwse,
+    /// Diagonal resize, top-right to bottom-left.
+    ResizeNesw,
+    /// Column divider resize.
+    ResizeColumn,
+    /// Row divider resize.
+    ResizeRow,
+    /// Four-way move.
+    Move,
+    /// Panning in any direction.
+    AllScroll,
+    /// Crosshair, for precise selection.
+    Crosshair,
+    /// Table cell selection.
+    Cell,
+    /// Arrow with a busy indicator.
+    Progress,
+    /// Busy indicator.
+    Wait,
+    /// Dragging will copy.
+    Copy,
+    /// Dragging will create a link or alias.
+    Alias,
+    /// A context menu is available.
+    ContextMenu,
+    /// Help or information is available.
+    Help,
+    /// Zoom in.
+    ZoomIn,
+    /// Zoom out.
+    ZoomOut,
     /// Not allowed.
     NotAllowed,
 }
