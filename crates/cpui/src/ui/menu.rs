@@ -52,7 +52,7 @@ const SHORTCUT_GAP: f32 = 16.0;
 /// Size of the check at the end of a chosen row.
 const CHECK: (f32, f32) = (10.0, 8.0);
 
-/// The check at the end of a chosen or switched-on row, in the accent color.
+/// The check at the end of a chosen or switched-on row, in the accent color, a part of the row.
 pub(super) fn check_mark(ui: &mut Ui<'_>) {
     let (w, h) = CHECK;
     ui.canvas(w, h).paint(|p| {
@@ -60,6 +60,7 @@ pub(super) fn check_mark(ui: &mut Ui<'_>) {
         p.line((1.0, 4.0), (4.0, 7.0), 1.5, c);
         p.line((4.0, 7.0), (9.0, 1.0), 1.5, c);
     });
+    ui.part_of_parent();
 }
 
 impl<'a> Ui<'a> {

@@ -423,6 +423,23 @@ fn several_options_are_chosen_and_removed() {
     assert_eq!(d.app.changes, 6);
 }
 
+#[test]
+fn a_click_on_the_arrow_or_a_check_is_on_the_field_or_its_option() {
+    let mut d = Driver::new(Many::default());
+    // The arrow is past the end of the text, and a check at the end of its option.
+    let text = d.first(Role::ComboBox).bounds().unwrap();
+    d.click_at((text.x1 as f32 + 13.0, (text.y0 + text.y1) as f32 / 2.0));
+    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
+    d.click(Role::ListBoxOption, "Banana");
+    d.frame();
+    let option = d.node(Role::ListBoxOption, "Banana").bounds().unwrap();
+    d.click_at((
+        option.x1 as f32 - 13.0,
+        (option.y0 + option.y1) as f32 / 2.0,
+    ));
+    assert!(d.app.fruits.is_empty());
+}
+
 struct NumberedLabel {
     number: usize,
     formats: Cell<usize>,
