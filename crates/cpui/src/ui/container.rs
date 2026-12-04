@@ -368,9 +368,9 @@ impl<'u, 'a> Container<'u, 'a> {
     /// });
     /// # });
     /// ```
-    pub fn text_sm(self) -> Self {
-        let size = self.ui.ctx.theme.font_size_sm;
-        self.text_size(size)
+    pub fn text_sm(mut self) -> Self {
+        self.text_size = Some(self.ui.ctx.theme.font_size_sm);
+        self
     }
 
     /// The font size of text inside, in logical pixels.
@@ -385,7 +385,7 @@ impl<'u, 'a> Container<'u, 'a> {
     /// # });
     /// ```
     pub fn text_size(mut self, size: impl Length) -> Self {
-        self.text_size = Some(size.px());
+        self.text_size = Some(self.ui.ctx.theme.text_size(size));
         self
     }
 
@@ -404,7 +404,8 @@ impl<'u, 'a> Container<'u, 'a> {
     /// # });
     /// ```
     pub fn line_height(mut self, height: impl Length) -> Self {
-        self.line_height = Some(height.px());
+        // Grows with the text, so that lines do not overlap.
+        self.line_height = Some(height.px() * self.ui.ctx.theme.text_scale);
         self
     }
 

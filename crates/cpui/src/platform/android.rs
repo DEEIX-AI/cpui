@@ -141,23 +141,19 @@ const UI_MODE_NIGHT_MASK: i32 = 0x30;
 const UI_MODE_NIGHT_YES: i32 = 0x20;
 
 pub(crate) fn night_mode() -> bool {
-    with_activity(|env, activity| {
-        let resources = env.call_method(
-            activity,
-            jni_str!("getResources"),
-            jni_sig!("()Landroid/content/res/Resources;"),
-            &[],
-        )?;
-        let config = env.call_method(
-            &resources.l()?,
-            jni_str!("getConfiguration"),
-            jni_sig!("()Landroid/content/res/Configuration;"),
-            &[],
-        )?;
-        let mode = env.get_field(&config.l()?, jni_str!("uiMode"), jni_sig!(jint))?.i()?;
+    with_configuration(|env, config| {
+        let mode = env.get_field(config, jni_str!("uiMode"), jni_sig!(jint))?.i()?;
         Ok(mode & UI_MODE_NIGHT_MASK == UI_MODE_NIGHT_YES)
     })
     .unwrap_or(false)
+}
+
+/// The font size as a scale: `Configuration.fontScale`, 1 when unknown.
+pub(crate) fn font_scale() -> f32 {
+    with_configuration(|env, config| {
+        env.get_field(config, jni_str!("fontScale"), jni_sig!(jfloat))?.f()
+    })
+    .unwrap_or(1.0)
 }
 
 pub(crate) fn show_keyboard() {
@@ -271,6 +267,27 @@ fn with_activity<T>(
         })
     });
     result.ok()
+}
+
+/// Calls `f` with the activity's current `Configuration`.
+fn with_configuration<T>(
+    f: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> jni::errors::Result<T>,
+) -> Option<T> {
+    with_activity(|env, activity| {
+        let resources = env.call_method(
+            activity,
+            jni_str!("getResources"),
+            jni_sig!("()Landroid/content/res/Resources;"),
+            &[],
+        )?;
+        let config = env.call_method(
+            &resources.l()?,
+            jni_str!("getConfiguration"),
+            jni_sig!("()Landroid/content/res/Configuration;"),
+            &[],
+        )?;
+        f(env, &config.l()?)
+    })
 }
 
 fn with_window<T>(

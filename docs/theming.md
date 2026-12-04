@@ -62,6 +62,7 @@ Other values:
 | Field | Used for |
 |---|---|
 | `font_size`, `font_size_sm`, `font_size_heading`, `font_size_title` | Font sizes of body text, notes, headings and titles: 13, 11, 17 and 22 on macOS, as in its own interface, and 14, 12, 18 and 24 elsewhere |
+| `text_scale` | The text size the font sizes and heights include: 1 for the sizes above, and the system's in the theme a window shows. See [Text size](#63-text-size) |
 | `radius_sm`, `radius`, `radius_lg` | Corner radii: rows, checkboxes and tags; buttons, inputs, menus and dropdowns; cards, dialogs and toasts |
 | `control_height_sm`, `control_height`, `control_height_lg` | Heights of small, regular and large buttons, inputs and selects (24, 32 and 40 by default). Tab bars use `control_height` |
 | `row_height` | Height of a row in a menu, dropdown, list, table, tree, sidebar or accordion (28 by default). Rows grow with larger text |
@@ -259,14 +260,11 @@ too. The rest of the window and the app's themes stay as they are, and no extra 
 needed. A theme derived from `ui.theme()` follows appearance changes and fades with them.
 
 ```rust
-use cpui::{Theme, Ui};
+use cpui::Ui;
 
 fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
-    let dense = Theme {
-        control_height: 28.0,
-        font_size: 12.0,
-        ..ui.theme()
-    };
+    // Lower controls and smaller text, at the window's text size.
+    let dense = ui.theme().compact().with_font_size(12);
     ui.with_theme(dense, |ui| {
         ui.row().gap(4).children(|ui| {
             ui.text_input(query).placeholder("Search");
@@ -395,6 +393,43 @@ fn apply(ui: &mut Ui<'_>, subpixel: bool) {
 Subpixel text suits only displays whose stripes are in the given order; most have red on the
 left. On other displays, and in screenshots viewed elsewhere, its edges show colored fringes.
 Text drawn into an image with a transparent background is always grayscale.
+
+### 6.3 Text size
+
+Text follows the system's text size: Windows' **Settings → Accessibility → Text size**, GNOME's
+text scaling factor on Wayland, Android's font size and the text size of iOS. macOS has no such
+setting, and on X11 and the web it is already part of the display scale. Changes apply at once.
+
+A window scales its themes with `Theme::with_text_scale`. Body text and smaller sizes scale in
+proportion, and larger sizes grow by as many pixels as body text, so that headings grow less, as on
+Windows and Android. Control and row heights, and the cells of a calendar, grow by as many pixels
+too, so that controls keep their padding. The default widths of dialogs, sheets, drawers and
+toasts grow with the text, so that a line holds as much. Spacing, radii and lengths set in pixels
+stay. At 150%, body text, headings and titles of 14, 18 and 24 pixels become 21, 25 and 31, and
+controls 32 pixels high become 40.
+
+`ui.theme()` returns the theme as shown, so a control sized from it matches the built-in ones.
+Sizes the app gives follow these rules:
+
+- Text sizes (`text_size`), line heights (`line_height`) and the row heights of lists and tables
+  are at a scale of 1 and grow with the text.
+- Other lengths, such as `w`, `h` and `p`, and icon sizes stay as given. A box of fixed height
+  that holds text overflows at larger text; let its content set its height where it can.
+- Text drawn on a canvas stays as given; `p.theme().text_size(12)` gives a size that grows.
+- A theme built from `ui.theme()` keeps its scale instead of adding to it. `with_font_size` and
+  `compact` take sizes at a scale of 1; sizes set as fields are taken as they are.
+
+`Options::text_scale` or `ui.set_text_scale` fixes the scale instead, for an interface whose sizes
+must not change, or for a text size setting of the app:
+
+```rust
+use cpui::{Options, TextScale};
+
+let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+```
+
+A `Context` driven directly starts at a scale of 1; `ctx.set_system_text_scale(1.5)` gives it the
+system's.
 
 ## 7. Motion
 

@@ -488,7 +488,8 @@ impl Gallery {
     fn questions(&mut self, ui: &mut Ui<'_>) {
         block(ui, "Questions", "ui.accordion", |ui| {
             // As tall as with any one answer open, so that opening another changes nothing.
-            ui.column().w_fill().h(176).children(|ui| {
+            let tall = 176.0 * ui.theme().text_scale;
+            ui.column().w_fill().h(tall).children(|ui| {
                 ui.accordion().default_open(0).children(|a| {
                     for (question, answer) in [
                         (
