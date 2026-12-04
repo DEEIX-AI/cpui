@@ -184,7 +184,8 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        self.ctx.tree.nodes[node as usize].scroll = snap_scroll(offset, self.ctx.scale);
+        let max = (state.extent - state.viewport).max(0.0);
+        self.ctx.tree.nodes[node as usize].scroll = snap_scroll(offset, max, self.ctx.scale);
         self.ctx.scrollers.push((id, node));
         if hit {
             self.ctx.widgets.push((id, node));

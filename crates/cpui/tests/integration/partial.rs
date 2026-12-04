@@ -388,7 +388,7 @@ impl App for Feed {
 fn scrolled_content_matches_full_frames() {
     let (w, h) = (360.0, 520.0);
     // A top inset of a quarter pixel puts the scroll areas at half physical pixels at 2×.
-    for (scale, top) in [(1.0, 0.0), (2.0, 0.0), (1.5, 0.0), (2.0, 0.25)] {
+    for (scale, top) in [(1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (1.5, 0.0), (2.0, 0.25)] {
         for buffers in 1..=3 {
             let mut twins = Twins::new(Feed::default, (w, h), scale, buffers);
             twins.each(|ctx, _| {
@@ -400,8 +400,8 @@ fn scrolled_content_matches_full_frames() {
             for _ in 0..=buffers {
                 twins.step(|_| {});
             }
-            // Pixels are copied where logical pixels map to whole physical ones.
-            let copies = (scale == 1.0 || scale == 2.0) && top == 0.0;
+            // Pixels are copied at integer and power-of-two scales when edges align.
+            let copies = (scale == 1.0 || scale == 2.0 || scale == 3.0) && top == 0.0;
             for dx in [30.0, 45.0, -20.0, 60.0] {
                 let at = Some((180.0, 70.0));
                 let damaged =
@@ -460,5 +460,47 @@ fn a_virtual_list_keeps_copying_across_rows() {
                 out.damaged
             );
         }
+    }
+}
+
+#[test]
+fn three_x_fractional_positions_match_full_frames() {
+    struct FractionalCards;
+    impl App for FractionalCards {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().fill().children(|ui| {
+                ui.column().w_fill().p(11.3).gap(7.3).children(|ui| {
+                    for i in 0..24 {
+                        let card = ui.column().w_fill().p(9.7).gap(3.3).bg_surface().rounded_md();
+                        card.shadow_sm().children(|ui| {
+                            ui.heading(format_args!("Card {i} — 标题"));
+                            ui.text("Fractional line heights crossing power-of-two coordinates at 3x scale.")
+                                .text_size(11.5);
+                            ui.text("Second wrapped line with mixed 中文 and 12345 digits.")
+                                .text_sm();
+                        });
+                    }
+                });
+            });
+        }
+    }
+
+    let (w, h) = (320.0, 480.0);
+    for buffers in 1..=3 {
+        let mut twins = Twins::new(|| FractionalCards, (w, h), 3.0, buffers);
+        for _ in 0..=buffers {
+            twins.step(|_| {});
+        }
+        for dy in [
+            1.0, 1.0, 1.0, 2.3, 5.7, 17.0, 43.0, 64.0, 128.0, -1.0, -3.4, -37.0, -64.0, 25.0,
+        ] {
+            let out = twins.drag((160.0, 240.0), dy);
+            assert!(
+                out.damaged < w * h * 0.45,
+                "{buffers} by {dy}: {}",
+                out.damaged
+            );
+        }
+        twins.lift();
     }
 }

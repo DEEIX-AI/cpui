@@ -1,7 +1,7 @@
 //! Tests of transitions: both directions start fast and settle slowly, and a reversal carries on
 //! from where the value is shown.
 
-use super::Transition;
+use super::{Transition, scroll_step, snap_scroll};
 
 /// Values shown at each step of `dt` seconds towards `target`, `motion` 0.2 seconds.
 fn run(t: &mut Transition, target: f32, steps: usize) -> Vec<f32> {
@@ -56,4 +56,29 @@ fn without_motion_the_target_is_shown_at_once() {
     let mut t = Transition::at(0.0);
     assert_eq!(t.step(1.0, 0.016, 0.0), 1.0);
     assert_eq!(t.step(0.0, 0.016, 0.0), 0.0);
+}
+
+#[test]
+fn scroll_steps_cover_integer_scales_and_keep_endpoints() {
+    for (scale, expected) in [
+        (1.0, Some(1.0)),
+        (1.25, None),
+        (1.5, None),
+        (2.0, Some(0.5)),
+        (2.5, None),
+        (2.625, None),
+        (3.0, Some(1.0)),
+        (3.25, None),
+        (3.5, None),
+        (4.0, Some(0.25)),
+        (1.333, None),
+    ] {
+        assert_eq!(scroll_step(scale), expected, "scale={scale}");
+    }
+    assert_eq!(snap_scroll(0.0, 100.4, 3.0), 0.0);
+    assert_eq!(snap_scroll(17.4, 100.4, 3.0), 17.0);
+    assert_eq!(snap_scroll(100.4, 100.4, 3.0), 100.4);
+    assert_eq!(snap_scroll(100.2, 100.4, 3.0), 100.0);
+    assert_eq!(snap_scroll(100.3, 100.4, 3.0), 100.0);
+    assert_eq!(snap_scroll(100.6, 100.7, 3.0), 100.6);
 }
