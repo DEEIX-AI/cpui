@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::minimize_window`, `Ui::maximize_window`, `Ui::toggle_maximize_window`, `Ui::is_maximized`, `Ui::is_minimized` and `Ui::drag_resize_window` with `WindowEdge` let a self-drawn title bar and edge grips control a window opened with `Options::decorations(false)`. `window_state()` reports whether the window is focused or minimized from any thread, also while no frame is drawn.
 - Text follows the system's text size on Windows, Android, iOS and GNOME under Wayland: font sizes, line heights and the heights of controls and rows grow with it, headings less than body text; `Options::text_scale` and `Ui::set_text_scale` fix it instead, and `Theme::with_text_scale` scales a theme the same way. (#134)
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)
