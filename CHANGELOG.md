@@ -30,6 +30,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Android, Enter and Backspace sent by an input method through `InputConnection.sendKeyEvent` now submit and delete text instead of being dropped. (#152)
 - A number input in a row sized to its content is as wide as its widest value, instead of narrowing to a sliver that hides the value. (#134)
 - A frame redrawn whole after `Offscreen::invalidate` or a change of fonts or text antialiasing reports its whole area in `FrameOutput::damaged` instead of 0. (#133)
 - On Android, `request_repaint` redraws on each display refresh instead of on a 60 Hz timer, and on Windows and Linux the time between animation frames no longer grows by the time a frame takes to draw. (#132)
