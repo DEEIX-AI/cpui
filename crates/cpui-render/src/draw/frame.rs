@@ -9,7 +9,7 @@ use crate::cache::StrokeCache;
 use crate::draw::canvas::{
     BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, stroke_area,
 };
-use crate::geometry::pixel;
+use crate::geometry::{pixel, pixel_round, round_half_up};
 use crate::parallel;
 use crate::text::antialias::Raster;
 use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
@@ -252,8 +252,8 @@ impl Frame<'_> {
             return;
         }
         let area = IRect::new(
-            pixel((x * self.scale).round()),
-            pixel((y * self.scale).round()),
+            pixel_round(x * self.scale),
+            pixel_round(y * self.scale),
             width as i32,
             height as i32,
         );
@@ -1197,13 +1197,13 @@ impl Frame<'_> {
         let s = self.scale;
         // Quarter-pixel positions; full-width characters and emoji snap to whole pixels.
         let quarters = if full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
-            (x * s).round() * 4.0
+            round_half_up(x * s) * 4.0
         } else {
-            (x * s * 4.0).round()
+            round_half_up(x * s * 4.0)
         };
         let snapped = (quarters / 4.0).floor();
         let subpixel = (quarters - snapped * 4.0) as u8;
-        let baseline_px = pixel((baseline * s).round());
+        let baseline_px = pixel_round(baseline * s);
         let clip = clip.intersect(self.limit).to_pixels_outer(s);
 
         // Quantize the size as measuring does, so glyphs match their advances.

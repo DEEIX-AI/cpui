@@ -235,7 +235,8 @@ pub struct List<'u, 'a> {
 }
 
 impl<'a> List<'_, 'a> {
-    /// The row height in logical pixels. The default is the theme's row height.
+    /// The row height in logical pixels. The default is the theme's row height. Rows hold text,
+    /// so the height grows with the window's text size as the theme's heights do.
     ///
     /// # Examples
     ///
@@ -247,7 +248,7 @@ impl<'a> List<'_, 'a> {
     /// # });
     /// ```
     pub fn row_height(mut self, height: impl Length) -> Self {
-        self.row_height = height.px().max(1.0);
+        self.row_height = self.ui.ctx.theme.taller(height.px().max(1.0));
         self
     }
 
@@ -419,6 +420,7 @@ impl<'a> List<'_, 'a> {
         response.hovered = live && ui.within(id, widgets, ui.ctx.hovered());
         response.pressed = live && ui.within(id, widgets, ui.ctx.active.or(ui.ctx.touched));
         response.secondary_clicked = live && ui.within(id, widgets, ui.ctx.secondary);
+        response.middle_clicked = live && ui.within(id, widgets, ui.ctx.middle_clicked);
         response
     }
 }

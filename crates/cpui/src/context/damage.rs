@@ -9,6 +9,7 @@ use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
 use crate::layout::NONE;
+use crate::paint::round_half_up;
 use crate::style::Direction;
 
 /// Maximum number of base rects.
@@ -285,9 +286,8 @@ impl Context {
         // indices of all others: find the shift from a few nodes in view.
         let inner = (now.start + 1..now.end, before.start + 1..before.end);
         let scale = self.scale;
-        let shifted = |old: f32, new: f32, by: i32| {
-            (old * scale).round() as i32 + by == (new * scale).round() as i32
-        };
+        let round = |v: f32| round_half_up(v * scale) as i32;
+        let shifted = |old: f32, new: f32, by: i32| round(old) + by == round(new);
         let pinned = |p: &Paint, area: usize| p.pinned && p.parent as usize == area;
         let moved_along = |i: usize, j: usize| {
             let (a, b) = (&self.paints[i], &self.painted[j]);

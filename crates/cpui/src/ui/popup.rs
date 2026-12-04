@@ -22,17 +22,17 @@ const TOOLTIP_DELAY: Duration = Duration::from_millis(100);
 /// After a tooltip, how long the next one shows without that wait: moving along a toolbar
 /// names each button at once.
 const TOOLTIP_WARM: Duration = Duration::from_millis(500);
-/// Logical pixels, as are the two below.
+/// Logical pixels at a text scale of 1, as are the two below.
 const DIALOG_WIDTH: f32 = 512.0;
 const ALERT_WIDTH: f32 = 420.0;
 const DIALOG_MARGIN: f32 = 16.0;
-/// How deep a sheet is along its edge of the window, unless set.
+/// How deep a sheet is along its edge of the window, unless set, at a text scale of 1.
 const SHEET_SIZE: (f32, f32) = (384.0, 320.0);
 /// Space between a sheet and the edges of the window.
 const SHEET_GAP: f32 = 8.0;
 /// What a sheet leaves of the window, so that the scrim can be clicked to close it.
 const SHEET_MARGIN: f32 = 48.0;
-/// Width of a drawer's content, unless set, in logical pixels.
+/// Width of a drawer's content, unless set, in logical pixels at a text scale of 1.
 const DRAWER_WIDTH: f32 = 480.0;
 /// Size of a drawer's handle, and the height of the strip that is dragged by it.
 const DRAWER_HANDLE: (f32, f32) = (36.0, 4.0);
@@ -333,12 +333,13 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn drawer(&mut self, key: impl Hash) -> Drawer<'_, 'a> {
+        let width = self.ctx.theme.wider(DRAWER_WIDTH);
         Drawer {
             ui: self,
             id: dialog_id(key),
             title: None,
             description: None,
-            width: DRAWER_WIDTH,
+            width,
         }
     }
 
@@ -481,7 +482,7 @@ impl<'a> Ui<'a> {
             if let Some(title) = title {
                 // Between body text and a heading: the panel is small.
                 let size = (t.font_size + t.font_size_heading) / 2.0;
-                ui.heading_from(title).text_size(size).font_semibold();
+                ui.heading_from(title).text_px(size).font_semibold();
             }
             if let Some(text) = description {
                 ui.text_from(text).muted();
@@ -945,7 +946,7 @@ impl<'a> Dialog<'_, 'a> {
         if shown <= 0.0 {
             return None;
         }
-        let panel = ui.dialog_panel(DIALOG_WIDTH, shown);
+        let panel = ui.dialog_panel(ui.ctx.theme.wider(DIALOG_WIDTH), shown);
         let result = ui.modal(panel, (self.title, None), (open, shown), f).0;
         open.then_some(result)
     }
@@ -1068,10 +1069,10 @@ impl<'a> Sheet<'_, 'a> {
         if shown <= 0.0 {
             return None;
         }
-        let size = self.size.unwrap_or(match self.side {
+        let size = self.size.unwrap_or(ui.ctx.theme.wider(match self.side {
             Side::Left | Side::Right => SHEET_SIZE.0,
             Side::Top | Side::Bottom => SHEET_SIZE.1,
-        });
+        }));
         let panel = ui.sheet_panel(self.side, size, shown);
         let header = (self.title, self.description);
         let result = ui.modal(panel, header, (open, shown), f).0;
@@ -1391,7 +1392,7 @@ impl AlertDialog<'_, '_> {
         );
         let danger = self.danger;
         let header = (Some(self.title.clone()), description);
-        let frame = ui.dialog_panel(ALERT_WIDTH, shown);
+        let frame = ui.dialog_panel(ui.ctx.theme.wider(ALERT_WIDTH), shown);
         let gap = ui.ctx.theme.spacing;
         let (answer, panel) = ui.modal(frame, header, (open, shown), |ui| {
             ui.row().w_fill().gap(gap).justify_end().children(|ui| {

@@ -164,11 +164,10 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
         let (node, shown) = ui.popup_button_box(&button, (width, size.height(&t), px, gap), |ui| {
             let shown = match current {
                 Some(i) => {
-                    let text =
-                        ui.widget_text(&options[i].1).text_size(font).text_color(t.foreground);
+                    let text = ui.widget_text(&options[i].1).text_px(font).text_color(t.foreground);
                     text.truncate().node()
                 }
-                None => ui.widget_text("").text_size(font).truncate().node(),
+                None => ui.widget_text("").text_px(font).truncate().node(),
             };
             ui.spacer();
             chevron(ui);
@@ -268,6 +267,7 @@ pub(super) fn widest<'l, T: Display + 'l>(
     }
 }
 
+/// The arrow at the end of a select or combobox field, a part of the field.
 pub(super) fn chevron(ui: &mut Ui<'_>) {
     let (w, h) = CHEVRON;
     ui.canvas(w, h).paint(|p| {
@@ -275,4 +275,5 @@ pub(super) fn chevron(ui: &mut Ui<'_>) {
         p.line((1.0, 1.0), (w / 2.0, h - 1.0), 1.5, c);
         p.line((w / 2.0, h - 1.0), (w - 1.0, 1.0), 1.5, c);
     });
+    ui.part_of_parent();
 }

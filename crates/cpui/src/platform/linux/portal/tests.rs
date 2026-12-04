@@ -122,6 +122,18 @@ fn replies_and_signals_are_read_in_either_byte_order() {
         let value = Body::new(&message.body, message.big).variant(0);
         assert_eq!(value, Some(Value::Number(1)));
 
+        // The text scaling factor's: a double, 8-aligned.
+        let mut body = vec![1, b'v', 0, 1, b'd', 0, 0, 0];
+        body.extend(if big {
+            1.25f64.to_be_bytes()
+        } else {
+            1.25f64.to_le_bytes()
+        });
+        let bytes = incoming(2, Some(TEXT_SERIAL), &body, big);
+        let message = Message::read(&mut bytes.as_slice()).unwrap();
+        let value = Body::new(&message.body, message.big).variant(0);
+        assert_eq!(value, Some(Value::Real(1.25)));
+
         // `SettingChanged`: two strings and a variant.
         let mut body = Vec::new();
         for text in [NAMESPACE, KEY] {
@@ -164,7 +176,7 @@ fn malformed_messages_are_rejected_without_panicking() {
     let mut bad = good.clone();
     bad[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
     assert!(Message::read(&mut bad.as_slice()).is_none());
-    // Neither a u32 nor a string, or nested too deep.
+    // Neither a number nor a string, or nested too deep.
     assert_eq!(
         Body::new(&[1, b'x', 0, 0, 0, 0, 0, 0], false).variant(0),
         None
