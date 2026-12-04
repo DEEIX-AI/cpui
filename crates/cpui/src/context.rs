@@ -907,7 +907,7 @@ impl Context {
         if self.input.pressed {
             self.count_click(now);
             // A press that stops a fling is not a click.
-            let caught = self.inertia.catch();
+            let caught = self.catch_fling();
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {

@@ -87,9 +87,33 @@ impl Context {
         self.inertia.target()
     }
 
-    /// Stops an active fling on touch down and returns whether one was running.
+    /// Stops an active fling if the pointer is inside that flinging scroll area, and returns
+    /// whether a fling was stopped.
     pub(crate) fn catch_fling(&mut self) -> bool {
-        self.inertia.catch()
+        if !self.inertia.active() {
+            return false;
+        }
+        let Some(fling_id) = self.inertia.target() else {
+            return false;
+        };
+        let Some((x, y)) = self.input.pointer else {
+            return false;
+        };
+        let top = self.topmost(&self.hits);
+        let on_flinger =
+            self.scroll_hits
+                .iter()
+                .chain(self.scroll_hits_x.iter())
+                .any(|&(id, rect, layer)| {
+                    id == fling_id
+                        && rect.contains(x, y)
+                        && top.is_none_or(|(_, above)| layer >= above)
+                });
+        if on_flinger {
+            self.inertia.catch()
+        } else {
+            false
+        }
     }
 
     /// `top` is the topmost widget under the pointer and its layer.
