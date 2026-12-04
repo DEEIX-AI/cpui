@@ -8,6 +8,7 @@ use super::menu::check_mark;
 use super::select::{CHEVRON, chevron, widest};
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::element::Content;
+use crate::id::Id;
 use crate::input::{Key, KeySet};
 use crate::layout::Place;
 use crate::style::{Sizing, Style};
@@ -314,23 +315,21 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         let mut open = ui.ctx.popups.contains_key(&id);
 
         // A press on the field or the list keeps the text focused: the list stays open, and
-        // typing goes on.
-        let pressed = ui.ctx.input.pressed && !disabled;
-        if pressed {
-            let hot = ui.ctx.hot;
-            let on_field = matches!(hot, Some(h) if h == id || h == chosen_box || h == input)
-                || match &value {
-                    Chosen::Many(values) => ui.nested(id, |ui| {
-                        (0..values.len())
-                            .any(|n| ui.key(n, |ui| hot == Some(ui.peek_id(Kind::Button))))
-                    }),
-                    Chosen::One(_) => false,
-                };
-            if on_field || (open && ui.ctx.press_inside(overlay)) {
-                (ui.ctx.focus, ui.ctx.focus_claimed) = (Some(input), true);
-            }
+        // typing goes on. The widget pressed decides, not the field's rect, which may be covered
+        // or scrolled out of view.
+        let ctx = &mut *ui.ctx;
+        let chips = match &value {
+            Chosen::One(_) => 0,
+            Chosen::Many(values) => values.len(),
+        };
+        let on_field = |hot: Id| {
+            [id, chosen_box, input].contains(&hot) || (0..chips).any(|n| hot == chip_id(id, n))
+        };
+        let pressed = ctx.input.pressed && !disabled;
+        if pressed && (ctx.hot.is_some_and(on_field) || (open && ctx.press_inside(overlay))) {
+            (ctx.focus, ctx.focus_claimed) = (Some(input), true);
         }
-        let focused = ui.ctx.focus == Some(input) && !disabled;
+        let focused = ctx.focus == Some(input) && !disabled;
 
         // The field outside the text shows and hides the list; the text and typing show it.
         let mut opened = false;
@@ -467,7 +466,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                 for (n, v) in values.iter().enumerate() {
                     if let Some((_, label)) = options.iter().find(|(o, _)| o == v) {
                         let label = ui.push_text(label);
-                        if ui.key(n, |ui| chip_of(ui, label, (chip, font))) {
+                        if chip_of(ui, chip_id(id, n), label, (chip, font)) {
                             removed = Some(n);
                         }
                     }
@@ -573,10 +572,14 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
     }
 }
 
-/// A chosen option in the field, `height` tall, with a button to remove it. Returns whether the
-/// button was clicked.
-fn chip_of(ui: &mut Ui<'_>, label: Range<u32>, (height, font): (f32, f32)) -> bool {
-    let id = ui.next_id(Kind::Button);
+/// The button removing the `n`th chosen option of the combobox `id`.
+fn chip_id(id: Id, n: usize) -> Id {
+    id.with(("chip", n))
+}
+
+/// A chosen option in the field, `height` tall, with the button `id` to remove it. Returns
+/// whether the button was clicked.
+fn chip_of(ui: &mut Ui<'_>, id: Id, label: Range<u32>, (height, font): (f32, f32)) -> bool {
     let response = ui.respond(id);
     let (t, disabled) = (ui.ctx.theme, ui.disabled);
     let style = Style::row().h(height).pl(6).pr(4).gap(2).bg(t.muted).rounded(t.radius_sm);
