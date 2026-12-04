@@ -363,6 +363,8 @@ let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
 
 直接驱动的 `Context` 缩放从 1 开始；`ctx.set_system_text_scale(1.5)` 给它系统的值。
 
+`Options::zoom` 和 `ui.set_zoom` 则缩放整个界面，图标、间距和各种长度也一起缩放，就像编辑器的缩放那样，对所有窗口生效。窗口大小不变，所以界面放大后可用空间变小。缩放范围是 0.5 到 3，与文字大小相同，两者相乘。
+
 ## 7. 动效
 
 悬停、开关、复选框和焦点的变化在 `motion` 设定的时长内平滑过渡。过渡期间只重绘相应的组件。将 `motion` 设为 0 可关闭所有过渡。

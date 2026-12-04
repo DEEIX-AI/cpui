@@ -546,7 +546,7 @@ impl<'u, 'a> Table<'u, 'a> {
         self.h(Sizing::FILL)
     }
 
-    /// Binds the selected row, which is highlighted.
+    /// Binds the selected row, which is highlighted. Without it the table keeps the row itself.
     ///
     /// A click or secondary click on a row, or the arrow keys while focused, change it.
     ///
@@ -686,10 +686,12 @@ impl<'u, 'a> Table<'u, 'a> {
             sort,
             mut column_widths,
         } = self;
-        let mut local = None;
-        let selected = bound.unwrap_or(&mut local);
         let theme = ui.ctx.theme;
         let table = ui.next_id(Kind::Table);
+        let mut selected = match bound.as_deref() {
+            Some(&row) => row,
+            None => ui.local((table, "selected"), || None::<usize>),
+        };
         let keys = [
             Key::Up,
             Key::Down,
@@ -706,7 +708,7 @@ impl<'u, 'a> Table<'u, 'a> {
         };
         let (focused, ring) = ui.take_focus(table, keys);
         let mut response = ui.respond(table);
-        let before = *selected;
+        let before = selected;
         let list = ui.nested(table, |ui| ui.peek_id(Kind::List));
         let viewport = ui.ctx.scroll.get(&list).map(|state| state.viewport);
         let page = viewport.map_or(1, |h| ((h / row_height).floor() as usize).max(1));
@@ -799,6 +801,7 @@ impl<'u, 'a> Table<'u, 'a> {
                 response.pressed |= hit.pressed;
                 response.merge_clicks(&hit);
                 response.secondary_clicked |= hit.secondary_clicked;
+                response.middle_clicked |= hit.middle_clicked;
                 if !disabled && ui.ctx.input.pressed && ui.ctx.hot == Some(id) {
                     (ui.ctx.focus, ui.ctx.focus_claimed) = (Some(table), true);
                     ui.ctx.focus_visible = false;
@@ -840,7 +843,11 @@ impl<'u, 'a> Table<'u, 'a> {
         ui.describe(table, node, accesskit::Role::Table);
         let chosen = clicked.or(secondary).or(moved);
         if let Some(row) = chosen {
-            *selected = Some(row);
+            selected = Some(row);
+        }
+        match bound {
+            Some(bound) => *bound = selected,
+            None => ui.local_mut((table, "selected"), || None::<usize>, |s| *s = selected),
         }
         if let Some(set) = selection {
             let clicks = (clicked, secondary, command, shift);
@@ -849,8 +856,7 @@ impl<'u, 'a> Table<'u, 'a> {
         ui.local_mut((table, "anchor"), || None::<usize>, |a| *a = anchor);
         // Recorded once the scroll area exists, so a first-frame selection scrolls in next frame.
         if viewport.is_some() {
-            let shown = *selected;
-            ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = shown);
+            ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = selected);
         }
         response.changed = (chosen.is_some() && chosen != before) || selection_changed;
         let mut sort_changed = false;

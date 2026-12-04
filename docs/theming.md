@@ -431,6 +431,11 @@ let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
 A `Context` driven directly starts at a scale of 1; `ctx.set_system_text_scale(1.5)` gives it the
 system's.
 
+`Options::zoom` and `ui.set_zoom` scale the whole interface instead, icons, spacing and lengths
+too, as the zoom of an editor does, in every window. The window keeps its size, so the interface
+has less room as it grows. The zoom goes from 0.5 to 3, as the text size does, and the two
+multiply.
+
 ## 7. Motion
 
 Hover, switch, checkbox and focus changes transition over the `motion` duration. During a
