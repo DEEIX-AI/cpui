@@ -84,3 +84,32 @@ fn arrow_keys_still_stop_at_the_ends() {
     d.frame();
     assert!(d.node(Role::Button, "Increase").is_disabled());
 }
+
+/// A number input in a row sized to its content, for values up to `.0`.
+struct InRow(bool, f64);
+
+impl App for InRow {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::row().p(20)).children(|ui| match self.0 {
+            true => _ = ui.number_input(&mut self.1, 0.0..=1000.0).decimals(2),
+            false => _ = ui.number_input(&mut self.1, 0.0..=9.0),
+        });
+    }
+}
+
+#[test]
+fn a_field_in_a_row_sized_to_its_content_fits_its_values() {
+    let width = |wide| {
+        let d = Driver::new(InRow(wide, 1.0));
+        let field = d.first(Role::SpinButton).bounds().unwrap();
+        let button = d.node(Role::Button, "Increase").bounds().unwrap();
+        (field.width(), button.width())
+    };
+    let ((wide, button), (narrow, _)) = (width(true), width(false));
+    // Nothing is left to fill, so the field takes the room its widest value needs: a digit about
+    // as wide as a button, and 1000.00 more than twice that.
+    assert!(
+        narrow >= button - 2.0 && wide > 2.0 * narrow,
+        "{narrow} {wide} {button}"
+    );
+}

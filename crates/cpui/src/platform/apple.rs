@@ -97,3 +97,36 @@ pub(crate) unsafe fn rust_string(string: *mut AnyObject) -> String {
         }
     }
 }
+
+/// The text size of iOS as a scale: the body text size of the preferred content size category
+/// over that of the default, Large.
+#[cfg(target_os = "ios")]
+pub(crate) fn text_scale() -> f32 {
+    use objc2::class;
+    // SAFETY: called on the main thread, as UIKit requires; `preferredContentSizeCategory` is an
+    // `NSString`, copied at once.
+    let category = unsafe {
+        let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+        if app.is_null() {
+            return 1.0;
+        }
+        let category: *mut AnyObject = msg_send![app, preferredContentSizeCategory];
+        rust_string(category)
+    };
+    // Body text in points, as UIKit sets it for each category.
+    let body = match category.strip_prefix("UICTContentSizeCategory") {
+        Some("XS") => 14.0,
+        Some("S") => 15.0,
+        Some("M") => 16.0,
+        Some("XL") => 19.0,
+        Some("XXL") => 21.0,
+        Some("XXXL") => 23.0,
+        Some("AccessibilityM") => 28.0,
+        Some("AccessibilityL") => 33.0,
+        Some("AccessibilityXL") => 40.0,
+        Some("AccessibilityXXL") => 47.0,
+        Some("AccessibilityXXXL") => 53.0,
+        _ => 17.0,
+    };
+    body / 17.0
+}
