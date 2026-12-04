@@ -4,7 +4,7 @@
 use std::fmt::Display;
 use std::hash::Hash;
 
-use crate::app::Options;
+use crate::app::{Options, Waker};
 use crate::id::Id;
 use crate::style::Length;
 use crate::ui::Ui;
@@ -187,6 +187,100 @@ impl Ui<'_> {
     /// ```
     pub fn is_window_open(&self, window: Window) -> bool {
         self.ctx.windows.contains(&window)
+    }
+
+    /// Returns every open window of the application, in opening order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::show(move |ui| {
+    /// assert!(ui.windows().contains(&Window::MAIN));
+    /// # });
+    /// ```
+    pub fn windows(&self) -> &[Window] {
+        &self.ctx.windows
+    }
+
+    /// Closes `window` after the frame without asking
+    /// [`App::close_requested`](crate::App::close_requested). Ignored if `window` is not open.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::show(move |ui| {
+    /// let settings = Window::named("settings");
+    /// if ui.is_window_open(settings) && ui.button("Close Settings").clicked() {
+    ///     ui.close(settings);
+    /// }
+    /// # });
+    /// ```
+    pub fn close(&mut self, window: Window) {
+        if window == self.ctx.window {
+            self.ctx.close_window = true;
+        } else if !self.ctx.close_windows.contains(&window) {
+            self.ctx.close_windows.push(window);
+        }
+    }
+
+    /// Brings `window` to the front and gives it the keyboard after the frame, restoring it if it
+    /// is minimized. Ignored if `window` is not open.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::show(move |ui| {
+    /// let settings = Window::named("settings");
+    /// if ui.is_window_open(settings) && ui.button("Show Settings").clicked() {
+    ///     ui.raise_window(settings);
+    /// }
+    /// # });
+    /// ```
+    pub fn raise_window(&mut self, window: Window) {
+        if window == self.ctx.window {
+            self.ctx.focus_window = true;
+        } else if !self.ctx.focus_windows.contains(&window) {
+            self.ctx.focus_windows.push(window);
+        }
+    }
+
+    /// Returns a [`Waker`] that requests a redraw only for `window`.
+    ///
+    /// Unlike [`Ui::app_waker`], other windows stay idle when this waker fires.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::show(move |ui| {
+    /// let waker = ui.waker_for(Window::MAIN);
+    /// waker.wake();
+    /// # });
+    /// ```
+    pub fn waker_for(&self, window: Window) -> Waker {
+        if window == self.ctx.window {
+            return self.ctx.waker.clone();
+        }
+        let target = std::sync::Arc::clone(&self.ctx.window_waker);
+        Waker::new(move || target(Some(window)))
+    }
+
+    /// Returns a [`Waker`] that requests a redraw for every open window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let waker = ui.app_waker();
+    /// waker.wake();
+    /// # });
+    /// ```
+    pub fn app_waker(&self) -> Waker {
+        let target = std::sync::Arc::clone(&self.ctx.window_waker);
+        Waker::new(move || target(None))
     }
 
     /// Where the window buttons of an [integrated title bar](Options::integrated_title_bar) are.
@@ -463,6 +557,64 @@ impl Ui<'_> {
     /// ```
     pub fn clear_badge(&mut self) {
         self.ctx.badge.clear();
+    }
+}
+
+/// Role and parent relationship of a window, set through [`Options::kind`],
+/// [`Options::modal_for`] or [`Options::popup_for`].
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Options, Window, WindowKind};
+///
+/// let modal = Options::new("Confirm").modal_for(Window::MAIN);
+/// assert_eq!(modal.kind, WindowKind::Modal { parent: Window::MAIN });
+///
+/// let popup = Options::new("Completions").popup_for(Window::MAIN);
+/// assert_eq!(popup.kind, WindowKind::Popup { parent: Window::MAIN, activate: false });
+/// assert!(!popup.decorations);
+/// assert!(!popup.focused);
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum WindowKind {
+    /// A standard top-level window.
+    #[default]
+    Normal,
+    /// A modal child window that blocks input to `parent` until closed, then returns focus to it.
+    Modal {
+        /// The parent window blocked while this modal window is open.
+        parent: Window,
+    },
+    /// A floating borderless popup window ordered above `parent`.
+    ///
+    /// When `activate` is `false`, opening the popup leaves keyboard focus in `parent` so typing
+    /// continues uninterrupted (for example, code completion or floating menus).
+    Popup {
+        /// The parent window this popup floats above.
+        parent: Window,
+        /// Whether opening the popup takes keyboard focus from `parent`.
+        activate: bool,
+    },
+}
+
+impl WindowKind {
+    /// Returns the parent window of a modal or popup window, if any.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Window, WindowKind};
+    ///
+    /// assert_eq!(WindowKind::Normal.parent(), None);
+    /// assert_eq!(WindowKind::Modal { parent: Window::MAIN }.parent(), Some(Window::MAIN));
+    /// ```
+    pub const fn parent(self) -> Option<Window> {
+        match self {
+            WindowKind::Normal => None,
+            WindowKind::Modal { parent } | WindowKind::Popup { parent, .. } => Some(parent),
+        }
     }
 }
 

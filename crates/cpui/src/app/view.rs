@@ -208,6 +208,8 @@ pub(super) struct View {
     pub(super) bars_dark: Option<bool>,
     /// Got input that may change app state: redraw the other windows too.
     pub(super) touched: bool,
+    /// Parent window this window is currently attached above natively (macOS).
+    pub(super) attached_parent: Option<Window>,
     attention: Asked,
 }
 
@@ -252,8 +254,12 @@ impl View {
         ctx.set_zoom(zoom);
         let wake = shared.proxy.clone();
         ctx.set_waker(Waker::new(move || {
-            let _ = wake.send_event(Event::Wake);
+            let _ = wake.send_event(Event::Wake(Some(key)));
         }));
+        let wake_any = shared.proxy.clone();
+        ctx.set_window_waker(move |target| {
+            let _ = wake_any.send_event(Event::Wake(target));
+        });
         View {
             key,
             options,
@@ -277,6 +283,7 @@ impl View {
             lifted: false,
             minimized: false,
             touched: false,
+            attached_parent: None,
             attention: Asked::default(),
             #[cfg(target_os = "android")]
             insets_polled: (Instant::now(), Instant::now()),
@@ -381,11 +388,20 @@ impl View {
             }
             // The system would draw a shadow around what the first frame showed.
             attributes = attributes.with_has_shadow(!transparent);
+            if let Some(tabbing_id) = &options.tabbing_id {
+                attributes = attributes.with_tabbing_identifier(tabbing_id);
+            }
         }
         #[cfg(windows)]
         {
             use winit::platform::windows::WindowAttributesExtWindows;
-            attributes = attributes.with_skip_taskbar(options.skip_taskbar);
+            let skip = options.skip_taskbar
+                || matches!(
+                    options.kind,
+                    crate::window::WindowKind::Modal { .. }
+                        | crate::window::WindowKind::Popup { .. }
+                );
+            attributes = attributes.with_skip_taskbar(skip);
         }
         #[cfg(target_arch = "wasm32")]
         let attributes = platform::web::attach(attributes, options.canvas.as_deref());
@@ -453,7 +469,7 @@ impl View {
             if startup {
                 shared.mark("first frame drawn");
             }
-            window.set_visible(true);
+            platform::show_window(&window, self.options.focused);
             self.shown = true;
             if startup {
                 shared.mark("window shown");

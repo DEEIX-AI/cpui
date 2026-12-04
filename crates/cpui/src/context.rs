@@ -204,6 +204,10 @@ pub struct FrameOutput {
     pub open_windows: Vec<(Window, Options)>,
     /// Close this window.
     pub close_window: bool,
+    /// Other windows to close without asking [`App::close_requested`].
+    pub close_windows: Vec<Window>,
+    /// Other windows to bring to the front and focus.
+    pub focus_windows: Vec<Window>,
 }
 
 /// Interface state kept between frames.
@@ -353,7 +357,10 @@ pub struct Context {
     pub(crate) windows: Vec<Window>,
     pub(crate) open_windows: Vec<(Window, Options)>,
     pub(crate) close_window: bool,
+    pub(crate) close_windows: Vec<Window>,
+    pub(crate) focus_windows: Vec<Window>,
     pub(crate) waker: Waker,
+    pub(crate) window_waker: Arc<dyn Fn(Option<Window>) + Send + Sync>,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
     /// Labels with selectable text.
@@ -595,7 +602,10 @@ impl Context {
             windows: vec![Window::MAIN],
             open_windows: Vec::new(),
             close_window: false,
+            close_windows: Vec::new(),
+            focus_windows: Vec::new(),
             waker: Waker::new(|| {}),
+            window_waker: Arc::new(|_| {}),
             widgets: Vec::new(),
             selectables: Vec::new(),
             text_selection: None,
@@ -838,6 +848,8 @@ impl Context {
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),
             close_window: std::mem::take(&mut self.close_window),
+            close_windows: std::mem::take(&mut self.close_windows),
+            focus_windows: std::mem::take(&mut self.focus_windows),
         };
         self.drag_end_frame();
         self.input.end_frame();

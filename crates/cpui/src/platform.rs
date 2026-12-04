@@ -341,6 +341,66 @@ pub(crate) fn handle_app_events(
     apple::handle_app_events(quit, reopen);
 }
 
+/// Prevents `window` from becoming the active/key window where supported (macOS, Windows).
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_variables))]
+pub(crate) fn set_non_activating(window: &Window, non_activating: bool) {
+    #[cfg(target_os = "macos")]
+    apple::set_non_activating(window, non_activating);
+    #[cfg(windows)]
+    windows::set_non_activating(window, non_activating);
+}
+
+/// Shows `window`, taking keyboard focus only when `activate` is `true`.
+#[cfg_attr(not(any(target_os = "macos", windows)), allow(unused_variables))]
+pub(crate) fn show_window(window: &Window, activate: bool) {
+    #[cfg(target_os = "macos")]
+    apple::show_window(window, activate);
+    #[cfg(windows)]
+    windows::show_window(window, activate);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    window.set_visible(true);
+}
+
+/// Brings a floating window to the front without taking keyboard focus where supported (macOS,
+/// Windows); falls back to `set_visible(true)` elsewhere.
+pub(crate) fn order_front_no_activate(window: &Window) {
+    #[cfg(target_os = "macos")]
+    apple::order_front_no_activate(window);
+    #[cfg(windows)]
+    windows::order_front_no_activate(window);
+    #[cfg(not(any(target_os = "macos", windows)))]
+    window.set_visible(true);
+}
+
+/// Attaches `child` above `parent` natively where supported (macOS child window, Windows owned
+/// window, Linux X11 `WM_TRANSIENT_FOR`).
+#[cfg_attr(
+    any(target_os = "ios", target_os = "android", target_arch = "wasm32"),
+    allow(unused_variables)
+)]
+pub(crate) fn attach_child_window(parent: &Window, child: &Window) {
+    #[cfg(target_os = "macos")]
+    apple::attach_child_window(parent, child);
+    #[cfg(windows)]
+    windows::attach_child_window(parent, child);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::attach_child_window(parent, child);
+}
+
+/// Detaches `child` from `parent` natively where supported (macOS, Windows, Linux X11).
+#[cfg_attr(
+    any(target_os = "ios", target_os = "android", target_arch = "wasm32"),
+    allow(unused_variables)
+)]
+pub(crate) fn detach_child_window(parent: &Window, child: &Window) {
+    #[cfg(target_os = "macos")]
+    apple::detach_child_window(parent, child);
+    #[cfg(windows)]
+    windows::detach_child_window(parent, child);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::detach_child_window(parent, child);
+}
+
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {

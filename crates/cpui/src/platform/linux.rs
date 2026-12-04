@@ -8,9 +8,11 @@
 
 mod file_dialog;
 pub(crate) mod portal;
+mod window_ops;
 pub(crate) mod xsettings;
 
 pub(crate) use file_dialog::show as show_file_dialog;
+pub(crate) use window_ops::{attach_child_window, detach_child_window};
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Mutex, OnceLock, PoisonError};

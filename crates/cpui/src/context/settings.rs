@@ -473,6 +473,27 @@ impl Context {
     pub fn set_waker(&mut self, waker: Waker) {
         self.waker = waker;
     }
+
+    /// Sets how other threads request a redraw for a specific window (`Some(window)`) or every
+    /// open window (`None`), backing [`Ui::waker_for`](crate::Ui::waker_for) and
+    /// [`Ui::app_waker`](crate::Ui::app_waker).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::sync::{Arc, Mutex};
+    ///
+    /// use cpui::{Context, Theme, Window};
+    ///
+    /// let woken = Arc::new(Mutex::new(Vec::new()));
+    /// let log = Arc::clone(&woken);
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_window_waker(move |target| log.lock().unwrap().push(target));
+    /// # let _ = Window::MAIN;
+    /// ```
+    pub fn set_window_waker(&mut self, waker: impl Fn(Option<Window>) + Send + Sync + 'static) {
+        self.window_waker = Arc::new(waker);
+    }
 }
 
 /// The zoom kept within the range the text size has: 1 when not finite.

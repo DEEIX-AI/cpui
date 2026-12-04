@@ -7,8 +7,13 @@
 pub(crate) mod appearance;
 pub(crate) mod badge;
 mod file_dialog;
+mod window_ops;
 
 pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialog};
+pub(crate) use window_ops::{
+    attach_child_window, detach_child_window, order_front_no_activate, set_non_activating,
+    show_window,
+};
 
 use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::{

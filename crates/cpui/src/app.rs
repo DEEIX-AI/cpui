@@ -14,7 +14,7 @@ use crate::locale::Locale;
 use crate::style::Length;
 use crate::theme::Theme;
 use crate::ui::{Bitmap, Ui};
-use crate::window::Window;
+use crate::window::{Window, WindowKind};
 use runner::Runner;
 
 /// An application.
@@ -62,7 +62,8 @@ pub trait App: 'static {
     }
 
     /// Called when the user closes a window; false keeps it open. Once it closes,
-    /// [`update`](Self::update) runs, which by default quits after the last window.
+    /// [`window_closed`](Self::window_closed) and [`update`](Self::update) run, which by default
+    /// quits after the last window.
     ///
     /// On macOS, quitting with the Quit menu item, Command + Q or the Dock asks each open window in
     /// turn, and the app exits only if all agree; one that refuses keeps every window open. A
@@ -70,6 +71,13 @@ pub trait App: 'static {
     fn close_requested(&mut self, window: Window) -> bool {
         let _ = window;
         true
+    }
+
+    /// Called after `window` has been closed, whether by the user, [`Ui::close_window`],
+    /// [`Ui::close`], [`AppControl::close_window`] or a closing parent window. Use it to release
+    /// per-window state.
+    fn window_closed(&mut self, window: Window) {
+        let _ = window;
     }
 
     /// Runs when the app starts, when a [`Waker`] wakes it and after a window closes, before any
@@ -424,6 +432,10 @@ pub struct Options {
     pub focused: bool,
     /// Leave the window out of the taskbar. See [`Options::skip_taskbar`].
     pub skip_taskbar: bool,
+    /// Window role and parent relationship. See [`Options::kind`].
+    pub kind: WindowKind,
+    /// Native macOS window tab group identifier. See [`Options::tabbing_id`].
+    pub tabbing_id: Option<String>,
     /// Extend the content into the title bar. See [`Options::integrated_title_bar`].
     pub integrated_title_bar: bool,
     /// Title bar and taskbar icon (Windows, Linux). macOS uses the app bundle's.
@@ -463,6 +475,8 @@ impl Default for Options {
             click_through: false,
             focused: true,
             skip_taskbar: false,
+            kind: WindowKind::Normal,
+            tabbing_id: None,
             integrated_title_bar: false,
             icon: None,
             appearance: Appearance::System,
@@ -734,6 +748,94 @@ impl Options {
     #[must_use]
     pub fn skip_taskbar(mut self, skip_taskbar: bool) -> Options {
         self.skip_taskbar = skip_taskbar;
+        self
+    }
+
+    /// Sets the window's role and parent relationship. See [`WindowKind`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, Window, WindowKind};
+    ///
+    /// let options = Options::new("Dialog").kind(WindowKind::Modal { parent: Window::MAIN });
+    /// assert_eq!(options.kind.parent(), Some(Window::MAIN));
+    /// ```
+    #[must_use]
+    pub fn kind(mut self, kind: WindowKind) -> Options {
+        self.kind = kind;
+        if let WindowKind::Popup { activate, .. } = kind {
+            self.focused = activate;
+        }
+        self
+    }
+
+    /// Makes this window a modal child of `parent`: input to `parent` is blocked until this window
+    /// closes, and focus returns to `parent` afterward.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, Window, WindowKind};
+    ///
+    /// let options = Options::new("Confirm").modal_for(Window::MAIN);
+    /// assert_eq!(options.kind, WindowKind::Modal { parent: Window::MAIN });
+    /// ```
+    #[must_use]
+    pub fn modal_for(mut self, parent: Window) -> Options {
+        self.kind = WindowKind::Modal { parent };
+        self.skip_taskbar = true;
+        self
+    }
+
+    /// Makes this window a borderless, non-activating floating popup ordered above `parent`.
+    ///
+    /// Sets [`decorations`](Self::decorations) to `false`, [`always_on_top`](Self::always_on_top)
+    /// to `true`, [`resizable`](Self::resizable) to `false`, [`focused`](Self::focused) to `false`
+    /// and [`skip_taskbar`](Self::skip_taskbar) to `true`. Call `.focused(true)` or
+    /// `.resizable(true)` afterward if needed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, Window, WindowKind};
+    ///
+    /// let options = Options::new("Completions").size(280, 180).popup_for(Window::MAIN);
+    /// assert_eq!(options.kind, WindowKind::Popup { parent: Window::MAIN, activate: false });
+    /// assert!(!options.decorations);
+    /// assert!(options.always_on_top);
+    /// assert!(!options.focused);
+    /// ```
+    #[must_use]
+    pub fn popup_for(mut self, parent: Window) -> Options {
+        self.kind = WindowKind::Popup {
+            parent,
+            activate: false,
+        };
+        self.decorations = false;
+        self.always_on_top = true;
+        self.resizable = false;
+        self.focused = false;
+        self.skip_taskbar = true;
+        self
+    }
+
+    /// Groups windows sharing the same identifier into a native macOS window tab group.
+    ///
+    /// Windows with the same `tabbing_id` can be merged and navigated using the macOS Window menu
+    /// and native tab bar. Ignored on other platforms.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Project").tabbing_id("workspace");
+    /// assert_eq!(options.tabbing_id.as_deref(), Some("workspace"));
+    /// ```
+    #[must_use]
+    pub fn tabbing_id(mut self, id: impl Into<String>) -> Options {
+        self.tabbing_id = Some(id.into());
         self
     }
 

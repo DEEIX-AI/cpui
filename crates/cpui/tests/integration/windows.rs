@@ -262,3 +262,123 @@ fn title_bar_buttons_control_the_window_and_follow_its_state() {
     d.frame();
     assert!(!d.app.focused);
 }
+
+#[test]
+fn cross_window_close_raise_state_and_targeted_wakers() {
+    use std::sync::{Arc, Mutex};
+
+    use cpui::WindowKind;
+
+    struct Hub {
+        open_list: Vec<Window>,
+        focused: bool,
+        maximized: bool,
+        pos: Option<(f32, f32)>,
+        trigger_controls: bool,
+        fire_wakers: bool,
+    }
+
+    impl App for Hub {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.open_list = ui.windows().to_vec();
+            self.focused = ui.window_focused();
+            self.maximized = ui.window_maximized();
+            self.pos = ui.window_position();
+            if std::mem::take(&mut self.trigger_controls) {
+                let settings = Window::named("settings");
+                let modal = Window::named("confirm");
+                let popup = Window::named("hint");
+                ui.open_window(modal, Options::new("Confirm").modal_for(Window::MAIN));
+                ui.open_window(
+                    popup,
+                    Options::new("Hint").popup_for(Window::MAIN).position(200, 120),
+                );
+                ui.raise_window(settings);
+                ui.close(settings);
+                ui.set_window_size(720, 480);
+                ui.set_window_position(40, 60);
+                ui.set_window_maximized(true);
+                ui.minimize_window();
+            }
+            if std::mem::take(&mut self.fire_wakers) {
+                ui.waker().wake();
+                ui.waker_for(Window::named("settings")).wake();
+                ui.app_waker().wake();
+            }
+        }
+    }
+
+    let settings = Window::named("settings");
+    let mut target = Offscreen::new(400.0, 300.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    ctx.set_windows(Window::MAIN, &[Window::MAIN, settings]);
+    ctx.set_window_focused(true);
+    ctx.set_window_maximized(true);
+    ctx.set_window_position(Some((120.0, 90.0)));
+
+    let woken: Arc<Mutex<Vec<Option<Window>>>> = Arc::new(Mutex::new(Vec::new()));
+    let w1 = Arc::clone(&woken);
+    ctx.set_waker(cpui::Waker::new(move || {
+        w1.lock().unwrap().push(Some(Window::MAIN));
+    }));
+    let w2 = Arc::clone(&woken);
+    ctx.set_window_waker(move |target| {
+        w2.lock().unwrap().push(target);
+    });
+
+    let mut app = Hub {
+        open_list: Vec::new(),
+        focused: false,
+        maximized: false,
+        pos: None,
+        trigger_controls: true,
+        fire_wakers: true,
+    };
+
+    let output = ctx.frame(&mut target, &mut app);
+    assert_eq!(app.open_list, vec![Window::MAIN, settings]);
+    assert!(app.focused);
+    assert!(app.maximized);
+    assert_eq!(app.pos, Some((120.0, 90.0)));
+
+    assert_eq!(output.open_windows.len(), 2);
+    assert_eq!(
+        output.open_windows[0].1.kind,
+        WindowKind::Modal {
+            parent: Window::MAIN
+        }
+    );
+    assert_eq!(
+        output.open_windows[1].1.kind,
+        WindowKind::Popup {
+            parent: Window::MAIN,
+            activate: false,
+        }
+    );
+    assert!(!output.open_windows[1].1.decorations);
+    assert!(!output.open_windows[1].1.focused);
+    assert!(output.open_windows[1].1.always_on_top);
+    assert_eq!(output.open_windows[1].1.position, Some((200.0, 120.0)));
+
+    assert_eq!(output.focus_windows, vec![settings]);
+    assert_eq!(output.close_windows, vec![settings]);
+    assert_eq!(output.window_size, Some((720.0, 480.0)));
+    assert_eq!(output.window_position, Some((40.0, 60.0)));
+    assert_eq!(output.window_maximized, Some(true));
+    assert!(output.minimize_window);
+
+    assert_eq!(
+        *woken.lock().unwrap(),
+        vec![Some(Window::MAIN), Some(settings), None]
+    );
+
+    // Requests clear after one frame.
+    let next = ctx.frame(&mut target, &mut app);
+    assert!(next.open_windows.is_empty());
+    assert!(next.close_windows.is_empty());
+    assert!(next.focus_windows.is_empty());
+    assert_eq!(next.window_size, None);
+    assert_eq!(next.window_position, None);
+    assert_eq!(next.window_maximized, None);
+    assert!(!next.minimize_window);
+}

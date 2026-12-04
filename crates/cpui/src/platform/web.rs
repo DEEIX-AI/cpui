@@ -27,7 +27,8 @@ pub(crate) fn attach(mut attributes: WindowAttributes, id: Option<&str>) -> Wind
             // winit would overwrite the page's CSS size.
             attributes.inner_size = None;
             // A canvas the page named is one part of it: taking the focus would scroll to it.
-            attributes.with_active(id.is_none()).with_canvas(Some(canvas))
+            let active = attributes.active && id.is_none();
+            attributes.with_active(active).with_canvas(Some(canvas))
         }
         None => attributes.with_append(true),
     }

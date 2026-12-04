@@ -206,4 +206,4 @@ pub use ui::{
     TableResponse, TableRow, Tabs, Text, TextInput, TextRun, Toast, ToastPosition, Toggle,
     ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
-pub use window::{Attention, TitleBarInsets, Window};
+pub use window::{Attention, TitleBarInsets, Window, WindowKind};
