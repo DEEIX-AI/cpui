@@ -95,7 +95,7 @@ use cpui_render::{Color, Font, FontSystem, Rect, Renderer, TextAntialias};
 use accesskit::Role;
 
 use crate::access::Access;
-use crate::app::{Appearance, Waker};
+use crate::app::{Appearance, TextScale, Waker};
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
@@ -270,7 +270,9 @@ impl<'a> Ui<'a> {
     }
 
     /// Returns the current theme, scoped within [`Ui::with_theme`]. Read it before a setting chain,
-    /// which borrows `ui`.
+    /// which borrows `ui`. Its sizes include the window's text size
+    /// ([`TextScale`](crate::TextScale)), so a custom control sized from them matches the built-in
+    /// ones.
     ///
     /// # Examples
     ///
@@ -290,17 +292,17 @@ impl<'a> Ui<'a> {
     /// theme, which does not change. Derived from [`Ui::theme`], it follows appearance changes
     /// and theme transitions.
     ///
+    /// `theme` is shown at the window's text size, as [`Theme::with_text_scale`] scales it. Sizes
+    /// set with its methods, such as [`Theme::with_font_size`], follow the text size; sizes set as
+    /// fields are taken as they are at the theme's [`text_scale`](Theme::text_scale).
+    ///
     /// # Examples
     ///
     /// ```
-    /// # use cpui::Theme;
     /// # let mut query = String::new();
     /// # cpui::doctest::show(move |ui| {
-    /// let compact = Theme {
-    ///     control_height: 28.0,
-    ///     font_size: 12.0,
-    ///     ..ui.theme()
-    /// };
+    /// // Lower controls and smaller text, at the window's text size.
+    /// let compact = ui.theme().compact().with_font_size(12);
     /// ui.with_theme(compact, |ui| {
     ///     ui.text_input(&mut query).placeholder("Search");
     /// });
@@ -308,6 +310,7 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn with_theme<R>(&mut self, theme: Theme, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
         let ctx = &mut *self.ctx;
+        let theme = theme.with_text_scale(ctx.text_scale_now());
         let start = ctx.tree.nodes.len() as u32;
         let scope = ctx.theme_scopes.len();
         ctx.theme_scopes.push(ThemeScope {
@@ -388,6 +391,29 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.ctx.set_appearance(appearance);
+    }
+
+    /// Sets the text size of every window, effective immediately: the system's, as by default, or
+    /// a fixed scale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TextScale;
+    /// # let mut scale = TextScale::System;
+    /// # cpui::doctest::show(move |ui| {
+    /// let options = [
+    ///     (TextScale::System, "System"),
+    ///     (TextScale::Fixed(1.0), "Default"),
+    ///     (TextScale::Fixed(1.25), "Large"),
+    /// ];
+    /// if ui.select(&mut scale, &options).changed() {
+    ///     ui.set_text_scale(scale);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_text_scale(&mut self, scale: TextScale) {
+        self.ctx.set_text_scale(scale);
     }
 
     /// Sets how this window's text is antialiased, effective immediately. It follows the system

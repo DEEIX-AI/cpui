@@ -117,6 +117,39 @@ pub(crate) fn system_dark(window: &Window) -> bool {
     }
 }
 
+/// The system's text size as a scale of the platform's sizes: Windows' text size, GNOME's text
+/// scaling factor on Wayland, Android's font size and the text size of iOS. 1 elsewhere: macOS has
+/// none, and on X11 and the web it is already in the display scale that winit reports.
+pub(crate) fn text_scale(window: &Window) -> f32 {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        match linux::is_wayland(window) {
+            true => linux::portal::text_scale().unwrap_or(1.0),
+            false => 1.0,
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = window;
+        windows::appearance::text_scale()
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = window;
+        android::font_scale()
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = window;
+        apple::text_scale()
+    }
+    #[cfg(any(target_os = "macos", target_arch = "wasm32"))]
+    {
+        let _ = window;
+        1.0
+    }
+}
+
 /// Appearance known without a window: the desktop portal on Linux and other Unix desktops, and
 /// the registry on Windows.
 pub(crate) fn system_dark_hint() -> Option<bool> {

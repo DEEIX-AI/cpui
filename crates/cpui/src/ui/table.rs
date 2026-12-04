@@ -449,7 +449,7 @@ pub struct Table<'u, 'a> {
     column_widths: Option<&'u mut Vec<f32>>,
 }
 
-/// Tallest table that fits its rows, in logical pixels; a longer one scrolls.
+/// Tallest table that fits its rows, in logical pixels at a text scale of 1; a longer one scrolls.
 const MAX_HEIGHT: f32 = 240.0;
 
 impl<'a> Ui<'a> {
@@ -486,7 +486,8 @@ impl<'a> Ui<'a> {
 }
 
 impl<'u, 'a> Table<'u, 'a> {
-    /// The row height in logical pixels.
+    /// The row height in logical pixels. Rows hold text, so the height grows with the window's
+    /// text size as the theme's heights do.
     ///
     /// # Examples
     ///
@@ -501,7 +502,7 @@ impl<'u, 'a> Table<'u, 'a> {
     /// # });
     /// ```
     pub fn row_height(mut self, row_height: impl Length) -> Self {
-        self.row_height = row_height.px().max(1.0);
+        self.row_height = self.ui.ctx.theme.taller(row_height.px().max(1.0));
         self
     }
 
@@ -734,7 +735,8 @@ impl<'u, 'a> Table<'u, 'a> {
         let reveal = moved.or(highlighted.filter(|_| highlighted != seen));
         // Header, separator, rows and the frame's own edges.
         let fitted = (rows + 1) as f32 * row_height + 3.0;
-        let height = height.unwrap_or(Sizing::Fixed(fitted.min(MAX_HEIGHT)));
+        let tallest = ui.ctx.theme.taller_rows(MAX_HEIGHT);
+        let height = height.unwrap_or(Sizing::Fixed(fitted.min(tallest)));
         let disabled = ui.disabled;
         let frame = Style::column()
             .w_fill()

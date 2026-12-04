@@ -15,7 +15,7 @@ use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
-use crate::app::{App, Appearance, Options, Waker};
+use crate::app::{App, Appearance, Options, TextScale, Waker};
 use crate::edit::Cursor;
 use crate::element::{Cmd, Content};
 use crate::file_dialog::FileDialog;
@@ -242,6 +242,9 @@ pub struct Context {
     themes: [Theme; 2],
     appearance: Appearance,
     system_dark: bool,
+    text_scale: TextScale,
+    /// The system's text size; see [`Context::set_system_text_scale`].
+    system_text_scale: f32,
     /// See [`Context::set_text_antialias`]; `None` keeps the renderer's.
     text_antialias: Option<TextAntialias>,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
@@ -497,12 +500,16 @@ impl Context {
     /// assert!(ctx.theme().is_dark());
     /// ```
     pub fn new(theme: Theme) -> Context {
+        // The system's text size is 1 until set.
+        let theme = theme.with_text_scale(1.0);
         Context {
             theme,
             locale: Locale::en(),
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
+            text_scale: TextScale::System,
+            system_text_scale: 1.0,
             text_antialias: None,
             theme_fade: None,
             app_theme: None,

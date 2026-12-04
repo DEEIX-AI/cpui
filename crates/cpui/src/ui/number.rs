@@ -407,6 +407,18 @@ impl<N: Num> Widget for NumberInput<'_, N> {
         // The edit text persists: half-typed input may not be a valid number.
         let mut text = (ui.ctx.edits.remove(&id)).map_or_else(String::new, |(text, _)| text);
         let gap = ui.ctx.theme.spacing / 2.0;
+        // Room for the widest value, up to about ten digits, so that the field stays readable in
+        // a row sized to its content. A fixed width is kept as given.
+        let ends = [lo, hi].map(|end| {
+            let mut text = String::new();
+            end.write_to(decimals, &mut text);
+            text
+        });
+        let font = size.font(&ui.ctx.theme);
+        let widest = match width {
+            Sizing::Fixed(_) => 0.0,
+            _ => super::select::widest(ui, id, ends.iter(), font).min(font * 6.0),
+        };
         let (outer, inner) = match width {
             Sizing::Fixed(_) | Sizing::Fit => (Sizing::Fit, width),
             _ => (width, Sizing::FILL),
@@ -443,7 +455,8 @@ impl<N: Num> Widget for NumberInput<'_, N> {
             let mut input = None;
             for part in parts {
                 let Some(up) = part else {
-                    let field = ui.text_input(&mut text).w(inner).control_size(size).response();
+                    let field = ui.text_input(&mut text).w(inner).control_size(size);
+                    let field = field.min_text_width(widest).response();
                     if field.changed
                         && let Some(typed) = N::parse(text.trim())
                     {

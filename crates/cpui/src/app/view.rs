@@ -16,7 +16,7 @@ use winit::window::{
 
 use super::runner::Event;
 use super::touch::Touch;
-use super::{App, Appearance, Options, Waker};
+use super::{App, Appearance, Options, TextScale, Waker};
 use crate::context::{Context, FrameOutput};
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
@@ -116,8 +116,8 @@ fn window_level(always_on_top: bool) -> WindowLevel {
     }
 }
 
-/// Light theme, dark theme, appearance and locale.
-pub(super) type Style = (Theme, Theme, Appearance, Locale);
+/// Light theme, dark theme, appearance, locale and text size.
+pub(super) type Style = (Theme, Theme, Appearance, Locale, TextScale);
 
 pub(super) struct Shared {
     pub(super) proxy: EventLoopProxy<Event>,
@@ -226,11 +226,12 @@ impl Asked {
 impl View {
     /// The system window is created later.
     pub(super) fn new(key: Window, options: Options, style: Style, shared: &Shared) -> View {
-        let (light, dark, appearance, locale) = style;
+        let (light, dark, appearance, locale, text_scale) = style;
         let mut ctx = Context::new(light);
         ctx.set_themes(light, dark);
         ctx.set_appearance(appearance);
         ctx.set_locale(locale);
+        ctx.set_text_scale(text_scale);
         let wake = shared.proxy.clone();
         ctx.set_waker(Waker::new(move || {
             let _ = wake.send_event(Event::Wake);
@@ -276,12 +277,13 @@ impl View {
         }
     }
 
-    /// Re-reads the appearance and updates the title bar.
+    /// Re-reads the appearance and the text size, and updates the title bar.
     pub(super) fn system_appearance_changed(&mut self) {
         let Some(window) = self.window().cloned() else {
             return;
         };
         self.ctx.set_system_dark(platform::system_dark(&window));
+        self.ctx.set_system_text_scale(platform::text_scale(&window));
         window.set_theme(window_theme(self.appearance));
         window.request_redraw();
     }
@@ -539,10 +541,12 @@ impl View {
         if let Some(surface) = &mut self.surface {
             surface.renderer.resize();
         }
-        // Android configuration changes, including dark mode, arrive as scale changes.
+        // Android configuration changes, including dark mode and the font size, arrive as scale
+        // changes.
         if let Some(window) = self.window() {
-            let dark = platform::system_dark(window);
+            let (dark, scale) = (platform::system_dark(window), platform::text_scale(window));
             self.ctx.set_system_dark(dark);
+            self.ctx.set_system_text_scale(scale);
         }
         self.sync_insets();
         self.sync_position();
@@ -880,6 +884,13 @@ impl View {
                 }
                 if let Some(surface) = &mut self.surface {
                     surface.renderer.set_foreground(focused);
+                }
+                // The text size is changed in the Settings app, so it is read again on return.
+                #[cfg(any(target_os = "ios", target_os = "android"))]
+                if focused && let Some(window) = self.window() {
+                    let scale = platform::text_scale(window);
+                    self.ctx.set_system_text_scale(scale);
+                    self.redraw();
                 }
                 // On Windows all windows of a thread share one input context: place the
                 // candidates again, as another window may have moved them.
