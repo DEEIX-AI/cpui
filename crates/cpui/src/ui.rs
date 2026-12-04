@@ -488,8 +488,8 @@ impl<'a> Ui<'a> {
     /// Sets the interface zoom factor (1.0 for none) in every window, effective immediately.
     ///
     /// Scales everything drawn while keeping physical window size unchanged, so logical layout
-    /// size shrinks or grows and glyphs re-rasterize sharply. Non-finite or non-positive values
-    /// fall back to 1.0.
+    /// size shrinks or grows and glyphs re-rasterize sharply. From 0.5 to 3, as the text size is,
+    /// and 1 when not finite.
     ///
     /// # Examples
     ///

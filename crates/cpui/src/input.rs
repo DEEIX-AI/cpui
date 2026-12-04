@@ -172,7 +172,7 @@ impl KeySet {
     }
 }
 
-/// The pointer shape.
+/// The pointer shape. Where the system has no such shape, the arrow shows instead.
 ///
 /// # Examples
 ///

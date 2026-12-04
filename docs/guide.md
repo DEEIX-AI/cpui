@@ -199,8 +199,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
-| Popups | `popover`, `dropdown_menu`, `context_menu`, `menu_item`, `dialog`, `drawer`, `alert_dialog` |
-| Menu bar | `menu_bar`, `menu`, with `menu_item`, `menu_separator`, `menu_label` |
+| Popups | `popover`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
 | Custom drawing | `canvas`, `custom_area` |
@@ -342,6 +342,11 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
+
+In a menu or a popover, `ui.submenu("Export").children(|ui| …)` declares a row that opens a menu
+beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape closes it, and
+choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
+keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available

@@ -173,8 +173,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明 |
 | 状态 | `progress`、`badge`、`alert`、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
-| 弹出层 | `popover`、`dropdown_menu`、`context_menu`、`menu_item`、`dialog`、`drawer`、`alert_dialog` |
-| 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`menu_separator`、`menu_label` |
+| 弹出层 | `popover`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
+| 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`submenu`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
 | 自定义绘制 | `canvas`、`custom_area` |
@@ -305,6 +305,8 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
+
+在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
 弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开。提示文字是每个组件都有的设置：`.tooltip("…")`。
 

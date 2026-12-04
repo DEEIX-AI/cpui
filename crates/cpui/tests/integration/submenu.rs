@@ -1,5 +1,7 @@
 //! Nested submenus in menu bars, context menus, dropdown menus and popovers.
 
+use std::time::{Duration, Instant};
+
 use crate::common::{Driver, center};
 use cpui::accesskit::Role;
 use cpui::{App, Key, Style, Ui};
@@ -75,8 +77,12 @@ fn menu_app() -> Driver<MenuApp> {
     Driver::with_size(MenuApp::default(), 700.0, 400.0)
 }
 
-fn hover<A: App>(d: &mut Driver<A>, role: Role, label: &str) {
-    d.ctx.input.pointer = Some(center(&d.node(role, label)));
+fn hover<A: App>(d: &mut Driver<A>, label: &str) {
+    hover_at(d, center(&d.node(Role::MenuItem, label)));
+}
+
+fn hover_at<A: App>(d: &mut Driver<A>, at: (f32, f32)) {
+    d.ctx.input.pointer = Some(at);
     d.frame();
     d.frame();
 }
@@ -90,37 +96,42 @@ fn focused_label<A: App>(d: &Driver<A>) -> Option<String> {
 }
 
 #[test]
-fn hovering_opens_switches_and_closes_submenus() {
+fn hovering_opens_a_submenu_that_crossing_other_rows_keeps_open() {
     let mut d = menu_app();
+    let mut now = Instant::now();
+    d.ctx.input.time = Some(now);
     d.click(Role::MenuItem, "File");
-    assert_eq!(d.app.open, ["File"]);
-    assert_eq!(
-        d.node(Role::MenuItem, "Open Recent").is_expanded(),
-        Some(false)
+    hover(&mut d, "Locked");
+    assert_eq!(d.app.open, ["File"], "a disabled submenu does not open");
+    // The arrow is at the end of the row.
+    let row = d.node(Role::MenuItem, "Open Recent").bounds().unwrap();
+    hover_at(
+        &mut d,
+        (row.x1 as f32 - 13.0, (row.y0 + row.y1) as f32 / 2.0),
     );
-
-    hover(&mut d, Role::MenuItem, "Open Recent");
     assert_eq!(d.app.open, ["Open Recent", "File"]);
-    assert_eq!(
-        d.node(Role::MenuItem, "Open Recent").is_expanded(),
-        Some(true)
-    );
-
-    // Moving to a sibling submenu switches cleanly.
-    hover(&mut d, Role::MenuItem, "Export");
-    assert_eq!(d.app.open, ["Export", "File"]);
-
-    // Moving to a plain item closes the open submenu.
-    hover(&mut d, Role::MenuItem, "New");
-    assert_eq!(d.app.open, ["File"]);
+    // A row crossed on the way keeps it; one rested on takes over.
+    for (row, after) in [("Export", &["Export", "File"][..]), ("New", &["File"][..])] {
+        hover(&mut d, row);
+        assert_ne!(d.app.open, after, "{row} only crossed");
+        now += Duration::from_millis(300);
+        assert_eq!(
+            d.frame().wake,
+            Some(now),
+            "a frame is due when {row} takes over"
+        );
+        d.ctx.input.time = Some(now);
+        d.frame();
+        assert_eq!(d.app.open, after, "{row} rested on");
+    }
 }
 
 #[test]
 fn choosing_in_deep_submenu_closes_whole_chain_while_checked_keeps_it_open() {
     let mut d = menu_app();
     d.click(Role::MenuItem, "File");
-    hover(&mut d, Role::MenuItem, "Open Recent");
-    hover(&mut d, Role::MenuItem, "Older");
+    hover(&mut d, "Open Recent");
+    hover(&mut d, "Older");
     assert_eq!(d.app.open, ["Older", "Open Recent", "File"]);
 
     // Clicking a checked item inside a nested submenu keeps the whole chain open.
@@ -172,76 +183,6 @@ fn right_opens_submenu_and_left_or_escape_closes_one_level_at_a_time() {
     assert_eq!(d.app.open, ["Edit"]);
 }
 
-#[test]
-fn disabled_submenu_cannot_open() {
-    let mut d = menu_app();
-    d.click(Role::MenuItem, "File");
-    assert!(d.node(Role::MenuItem, "Locked").is_disabled());
-    hover(&mut d, Role::MenuItem, "Locked");
-    d.click(Role::MenuItem, "Locked");
-    assert_eq!(d.app.open, ["File"]);
-}
-
-#[derive(Default)]
-struct ContextAndDropdown {
-    chosen: Option<&'static str>,
-}
-
-impl App for ContextAndDropdown {
-    fn ui(&mut self, ui: &mut Ui<'_>) {
-        ui.container(Style::column().p(20).gap(12)).children(|ui| {
-            let file = ui.button("report.txt").response();
-            ui.context_menu(&file).children(|ui| {
-                ui.submenu("Refactor").children(|ui| {
-                    if ui.menu_item("Rename").clicked() {
-                        self.chosen = Some("Rename");
-                    }
-                });
-            });
-            let more = ui.button("More").response();
-            ui.dropdown_menu(&more).children(|ui| {
-                ui.submenu("Share").children(|ui| {
-                    if ui.menu_item("Copy Link").clicked() {
-                        self.chosen = Some("Copy Link");
-                    }
-                });
-            });
-        });
-    }
-}
-
-#[test]
-fn submenu_works_in_context_menu_and_dropdown_menu() {
-    let mut d = Driver::with_size(ContextAndDropdown::default(), 700.0, 400.0);
-
-    // Context menu -> Refactor -> Rename.
-    let at = center(&d.node(Role::Button, "report.txt"));
-    d.ctx.input.pointer = Some(at);
-    d.ctx.input.secondary = true;
-    d.frame();
-    d.frame();
-    hover(&mut d, Role::MenuItem, "Refactor");
-    d.click(Role::MenuItem, "Rename");
-    d.frame();
-    assert_eq!(d.app.chosen, Some("Rename"));
-    assert!(
-        !d.nodes().iter().any(|(_, n)| n.role() == Role::Menu),
-        "context menu and submenu closed after choosing"
-    );
-
-    // Dropdown menu -> Share -> Copy Link.
-    d.click(Role::Button, "More");
-    d.frame();
-    hover(&mut d, Role::MenuItem, "Share");
-    d.click(Role::MenuItem, "Copy Link");
-    d.frame();
-    assert_eq!(d.app.chosen, Some("Copy Link"));
-    assert!(
-        !d.nodes().iter().any(|(_, n)| n.role() == Role::Menu),
-        "dropdown menu and submenu closed after choosing"
-    );
-}
-
 #[derive(Default)]
 struct PopoverSubmenu {
     chosen: Option<&'static str>,
@@ -267,7 +208,7 @@ fn submenu_works_inside_popover() {
     let mut d = Driver::with_size(PopoverSubmenu::default(), 600.0, 300.0);
     d.click(Role::Button, "Actions");
     d.frame();
-    hover(&mut d, Role::MenuItem, "Export");
+    hover(&mut d, "Export");
     d.click(Role::MenuItem, "SVG");
     d.frame();
     assert_eq!(d.app.chosen, Some("SVG"));

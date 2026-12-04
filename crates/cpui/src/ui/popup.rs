@@ -706,7 +706,10 @@ impl<'a> Popover<'_, 'a> {
             side: self.side,
             align: self.align,
         };
-        let (result, panel, node) = ui.panel_layer(place, style, FLOAT_GAP, f);
+        // Menu items in it can open submenus.
+        let panel = ui.peek_id(Kind::Overlay);
+        let ((result, panel, node), _) =
+            ui.menu_scope(panel, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
         if ui.chosen {
             ui.ctx.popups.remove(&id);
         }

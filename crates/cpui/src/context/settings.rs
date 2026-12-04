@@ -8,7 +8,7 @@ use super::Context;
 use crate::action::Keymap;
 use crate::app::{Appearance, TextScale, Waker};
 use crate::locale::Locale;
-use crate::theme::Theme;
+use crate::theme::{TEXT_SCALES, Theme};
 use crate::window::Window;
 
 impl Context {
@@ -122,9 +122,9 @@ impl Context {
         self.zoom
     }
 
-    /// Sets the interface zoom factor (1.0 for none), scaling everything drawn.
-    ///
-    /// Non-finite or non-positive values fall back to 1.0.
+    /// Sets the interface zoom factor (1.0 for none), scaling everything drawn: from 0.5 to 3, as
+    /// the text size is, and 1 when not finite. Positions in [`Input`](crate::Input), such as the
+    /// pointer, are in the zoomed interface's logical pixels: a host divides its own by the zoom.
     ///
     /// # Examples
     ///
@@ -136,11 +136,7 @@ impl Context {
     /// assert_eq!(ctx.zoom(), 1.5);
     /// ```
     pub fn set_zoom(&mut self, zoom: f32) {
-        let zoom = if zoom.is_finite() && zoom > 0.0 {
-            zoom
-        } else {
-            1.0
-        };
+        let zoom = zoom_within(zoom);
         if zoom != self.zoom {
             self.zoom = zoom;
             self.settle = true;
@@ -362,9 +358,9 @@ impl Context {
         self.title_bar_insets = insets;
     }
 
-    /// Sets where the window is on the screen, which [`Ui::window_position`](crate::Ui::window_position) returns:
-    /// its top left corner in logical pixels, or `None` if unknown. A host sets it when the
-    /// window opens and whenever it moves.
+    /// Sets where the window is on the screen, which
+    /// [`Ui::window_position`](crate::Ui::window_position) returns: its top left corner in logical
+    /// pixels, or `None` if unknown. A host sets it when the window opens and whenever it moves.
     ///
     /// # Examples
     ///
@@ -444,5 +440,13 @@ impl Context {
     /// ```
     pub fn set_waker(&mut self, waker: Waker) {
         self.waker = waker;
+    }
+}
+
+/// The zoom kept within the range the text size has: 1 when not finite.
+pub(crate) fn zoom_within(zoom: f32) -> f32 {
+    match zoom.is_finite() {
+        true => zoom.clamp(TEXT_SCALES.0, TEXT_SCALES.1),
+        false => 1.0,
     }
 }

@@ -61,4 +61,4 @@ mod values;
 mod variants;
 mod widgets;
 mod windows;
-mod zoom_cursor;
+mod zoom;

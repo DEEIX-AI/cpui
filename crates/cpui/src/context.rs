@@ -7,6 +7,8 @@ mod settings;
 mod text;
 pub(crate) mod touch;
 
+pub(crate) use settings::zoom_within;
+
 use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;

@@ -2,7 +2,9 @@
 
 use std::fmt::Display;
 use std::ops::Range;
+use std::time::Duration;
 
+use super::collapsible::ARROW;
 use super::{Element, IconName, Kind, Response, Ui, Widget};
 use crate::action::{Action, ActionKey};
 use crate::element::Content;
@@ -31,23 +33,22 @@ pub struct MenuItem {
     row: MenuRow,
 }
 
+/// The submenus of a menu panel, kept between frames.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 struct MenuState {
-    /// Open submenu trigger id in this menu panel, if any.
+    /// The row whose submenu is open.
     open: Option<Id>,
-    /// Row id under the pointer in this menu panel on the last pass.
-    hovered: Option<Id>,
+    /// The row under the pointer that has already opened or closed a submenu.
+    acted: Option<Id>,
 }
 
+/// The menu panel being declared.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct MenuScope {
-    /// Open submenu trigger id in this menu panel.
-    open: Option<Id>,
-    /// Row id under the pointer on the previous pass.
-    hovered_before: Option<Id>,
-    /// Row id under the pointer on this pass.
+    state: MenuState,
+    /// The row under the pointer this pass.
     hovered: Option<Id>,
-    /// Whether a submenu inside this menu handled Left or Right this pass.
+    /// Whether a submenu in this panel took Left or Right this pass.
     left_consumed: bool,
     right_consumed: bool,
 }
@@ -105,8 +106,9 @@ pub(super) const MENU_MIN_WIDTH: f32 = 192.0;
 const SHORTCUT_GAP: f32 = 16.0;
 /// Size of the check at the end of a chosen row.
 const CHECK: (f32, f32) = (10.0, 8.0);
-/// Size of the right chevron at the end of a submenu row.
-const SUBMENU_ARROW: (f32, f32) = (6.0, 10.0);
+/// How long the pointer rests on another row before it takes over from an open submenu, so that
+/// moving across rows toward the submenu keeps it open.
+const SWITCH_DELAY: Duration = Duration::from_millis(300);
 
 /// The check at the end of a chosen or switched-on row, in the accent color, a part of the row.
 pub(super) fn check_mark(ui: &mut Ui<'_>) {
@@ -117,16 +119,6 @@ pub(super) fn check_mark(ui: &mut Ui<'_>) {
         p.line((4.0, 7.0), (9.0, 1.0), 1.5, c);
     });
     ui.part_of_parent();
-}
-
-/// The right chevron at the end of a submenu trigger row.
-fn submenu_arrow(ui: &mut Ui<'_>) {
-    let (w, h) = SUBMENU_ARROW;
-    ui.canvas(w, h).paint(|p| {
-        let c = p.theme().muted_foreground;
-        p.line((1.0, 1.0), (w - 1.0, h / 2.0), 1.5, c);
-        p.line((w - 1.0, h / 2.0), (1.0, h - 1.0), 1.5, c);
-    });
 }
 
 impl<'a> Ui<'a> {
@@ -264,32 +256,8 @@ impl<'a> Ui<'a> {
         let key = (panel_id, "icons");
         let reserve = self.local(key, || false);
         let icons = std::mem::replace(&mut self.menu_icons, (reserve, false));
-        let state_key = (panel_id, "menu");
-        let prev_state = self.local(state_key, MenuState::default);
-        let scope = MenuScope {
-            open: prev_state.open,
-            hovered_before: prev_state.hovered,
-            hovered: None,
-            left_consumed: false,
-            right_consumed: false,
-        };
-        let outer_menu = self.menu.replace(scope);
-        let ((), id, node) = self.panel_layer(place, style, FLOAT_GAP, f);
-        let scope = std::mem::replace(&mut self.menu, outer_menu).unwrap_or(scope);
-        if scope.open != prev_state.open {
-            self.ctx.settle = true;
-        }
-        let next_state = MenuState {
-            open: scope.open,
-            hovered: scope.hovered,
-        };
-        if next_state != prev_state {
-            self.local_mut(state_key, MenuState::default, |kept| *kept = next_state);
-        }
-        if let Some(outer_scope) = &mut self.menu {
-            outer_scope.left_consumed |= scope.left_consumed;
-            outer_scope.right_consumed |= scope.right_consumed;
-        }
+        let (((), id, node), scope) =
+            self.menu_scope(panel_id, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
         let (_, seen) = std::mem::replace(&mut self.menu_icons, icons);
         if seen != reserve {
             self.local_mut(key, || false, |kept| *kept = seen);
@@ -301,6 +269,61 @@ impl<'a> Ui<'a> {
             left_consumed: scope.left_consumed,
             right_consumed: scope.right_consumed,
         }
+    }
+
+    /// Runs `f` with the submenus of the panel `panel`, kept between frames, and returns what
+    /// they did this pass.
+    pub(super) fn menu_scope<R>(
+        &mut self,
+        panel: Id,
+        f: impl FnOnce(&mut Ui<'a>) -> R,
+    ) -> (R, MenuScope) {
+        let key = (panel, "menu");
+        let before = self.local(key, MenuState::default);
+        let scope = MenuScope {
+            state: before,
+            hovered: None,
+            left_consumed: false,
+            right_consumed: false,
+        };
+        let outer = self.menu.replace(scope);
+        let result = f(self);
+        let mut scope = std::mem::replace(&mut self.menu, outer).unwrap_or(scope);
+        // A row acts once each time the pointer comes onto it.
+        scope.state.acted = scope.state.acted.filter(|&row| scope.hovered == Some(row));
+        if scope.state.open != before.open {
+            self.ctx.settle = true;
+        }
+        if scope.state != before {
+            self.local_mut(key, MenuState::default, |kept| *kept = scope.state);
+        }
+        if let Some(outer) = &mut self.menu {
+            outer.left_consumed |= scope.left_consumed;
+            outer.right_consumed |= scope.right_consumed;
+        }
+        (result, scope)
+    }
+
+    /// Whether the pointer on the row `id` of a menu acts now, opening its submenu or closing the
+    /// open one: once each time it comes onto the row, at once while no submenu is open, and
+    /// otherwise after [`SWITCH_DELAY`].
+    fn menu_hover_acts(&mut self, id: Id) -> bool {
+        let (ctx, Some(scope)) = (&mut *self.ctx, &mut self.menu) else {
+            return false;
+        };
+        scope.hovered = Some(id);
+        if scope.state.acted == Some(id) || ctx.input.down {
+            return false;
+        }
+        if scope.state.open.is_some_and(|open| open != id)
+            && let Some(at) = ctx.hot_since.map(|since| since + SWITCH_DELAY)
+            && ctx.now() < at
+        {
+            ctx.wake_at(at);
+            return false;
+        }
+        scope.state.acted = Some(id);
+        true
     }
 
     pub(super) fn menu_row(&mut self, row: MenuRow) -> Response {
@@ -322,15 +345,14 @@ impl<'a> Ui<'a> {
         if ui.activated(focused) {
             response.activate();
         }
+        // Resting on another row closes an open submenu.
         if row.submenu.is_none()
             && !disabled
             && response.hovered
+            && ui.menu_hover_acts(id)
             && let Some(scope) = &mut ui.menu
         {
-            if !ui.ctx.input.down && scope.hovered_before != Some(id) {
-                scope.open = None;
-            }
-            scope.hovered = Some(id);
+            scope.state.open = None;
         }
         let lit = response.hovered || focused || row.submenu == Some(true);
         let hover = ui.ctx.animate(id, 0, if lit { 1.0 } else { 0.0 });
@@ -378,7 +400,8 @@ impl<'a> Ui<'a> {
             }
             if row.submenu.is_some() {
                 ui.leaf(Style::default().w(SHORTCUT_GAP), (0.0, 0.0), Content::Box);
-                submenu_arrow(ui);
+                ui.chevron(ARROW, 0.0);
+                ui.part_of_parent();
             }
             // An item switched off keeps the room of its check, so that nothing moves.
             let check = row.checked == Some(true) || row.toggled == Some(true);
@@ -509,83 +532,67 @@ impl<'a> Submenu<'_, 'a> {
 
     fn children_inner(mut self, f: &mut dyn FnMut(&mut Ui<'a>)) {
         let ui = self.ui;
+        debug_assert!(
+            ui.menu.is_some(),
+            "a submenu belongs in a menu or a popover"
+        );
         let id = ui.peek_id(Kind::Button);
         let disabled = ui.disabled || self.disabled;
-        let in_menu = ui.menu.is_some();
-        let was_open = !disabled
-            && match ui.menu {
-                Some(scope) => scope.open == Some(id),
-                None => ui.local((id, "submenu"), || false),
-            };
-        let prev_hovered = ui.menu.and_then(|s| s.hovered_before);
-        let pre = ui.respond(id);
-        let hovered = !disabled && pre.hovered;
-        let clicked = !disabled && pre.clicked;
+        let was_open = !disabled && ui.menu.is_some_and(|scope| scope.state.open == Some(id));
+        let row = ui.respond(id);
         let focused = !disabled && ui.ctx.focus == Some(id);
         let right = focused && ui.ctx.input.keys.contains(&Key::Right);
         let key_open = !disabled && (right || ui.activated(focused));
-        let entered = hovered && !ui.ctx.input.down && prev_hovered != Some(id);
+        let hover_opens = !disabled && row.hovered && ui.menu_hover_acts(id);
         let panel = ui.nested(id, |ui| ui.peek_id(Kind::Overlay));
 
         let mut open = was_open;
         let mut closed_by_key = false;
         if was_open {
-            let left_closes = ui.ctx.input.keys.contains(&Key::Left) && ui.ctx.is_top_closer(panel);
-            let escape_closes = ui.ctx.escape_closes(panel);
-            let outside_press =
-                ui.ctx.input.pointer.filter(|_| ui.ctx.input.pressed).is_some_and(|(x, y)| {
-                    !ui.ctx.press_inside(panel) && !pre.last_rect.contains(x, y)
-                });
-            if left_closes || escape_closes || outside_press {
+            let left = ui.ctx.input.keys.contains(&Key::Left) && ui.ctx.is_top_closer(panel);
+            let escape = ui.ctx.escape_closes(panel);
+            // The widget pressed decides, not the row's rect, which may be covered.
+            let outside =
+                ui.ctx.input.pressed && !ui.ctx.press_inside(panel) && ui.ctx.hot != Some(id);
+            if left || escape || outside {
                 open = false;
-                if left_closes || escape_closes {
+                if left || escape {
                     closed_by_key = true;
-                    ui.ctx.focus = Some(id);
-                    ui.ctx.focus_visible = true;
+                    (ui.ctx.focus, ui.ctx.focus_visible) = (Some(id), true);
                 }
-                if left_closes && let Some(scope) = &mut ui.menu {
+                if left && let Some(scope) = &mut ui.menu {
                     scope.left_consumed = true;
                 }
             }
         }
-        if !disabled && !closed_by_key && (clicked || key_open || entered) {
+        if !disabled && !closed_by_key && (row.clicked || key_open || hover_opens) {
             open = true;
             if right && let Some(scope) = &mut ui.menu {
                 scope.right_consumed = true;
             }
         }
         if open && !was_open {
-            // Register as a closer on the opening pass so Escape and Left target this submenu next.
+            // Escape and Left close this submenu first from the next pass on.
             ui.ctx.register_closer(panel);
         }
         if open {
             ui.ctx.claim_keys(KeySet::of(&[Key::Up, Key::Down, Key::Left]));
         }
-
         if let Some(scope) = &mut ui.menu {
-            if hovered {
-                scope.hovered = Some(id);
-            }
             if open {
-                scope.open = Some(id);
-            } else if scope.open == Some(id) {
-                scope.open = None;
+                scope.state.open = Some(id);
+            } else if scope.state.open == Some(id) {
+                scope.state.open = None;
             }
-        } else if open != was_open {
-            ui.local_mut((id, "submenu"), || false, |kept| *kept = open);
-            ui.ctx.settle = true;
         }
 
         self.row.submenu = Some(open);
-        let saved_disabled = ui.disabled;
-        ui.disabled = disabled;
+        let enabled = std::mem::replace(&mut ui.disabled, disabled);
         let response = ui.menu_row(self.row);
-        ui.disabled = saved_disabled;
-
+        ui.disabled = enabled;
         if !open {
             return;
         }
-
         ui.nested(id, |ui| {
             let items_before = ui.ctx.menu_items.len();
             let place = Place::Anchored {
@@ -596,19 +603,16 @@ impl<'a> Submenu<'_, 'a> {
             let radius = ui.ctx.theme.radius;
             let style = ui.panel_style(4.0).gap(0).rounded(radius).min_w(MENU_MIN_WIDTH);
             let outcome = ui.menu_panel_inner(place, style, accesskit::Role::Menu, f);
+            // Opened from the keyboard, the submenu takes focus on its first item.
             if key_open && let Some(&(first, _)) = ui.ctx.menu_items[items_before..].first() {
-                ui.ctx.focus = Some(first);
-                ui.ctx.focus_visible = true;
-                ui.ctx.reveal_focus = true;
-                ui.ctx.settle = true;
+                (ui.ctx.focus, ui.ctx.focus_visible) = (Some(first), true);
+                (ui.ctx.reveal_focus, ui.ctx.settle) = (true, true);
             }
             if outcome.chosen {
-                if let Some(scope) = &mut ui.menu {
-                    if scope.open == Some(id) {
-                        scope.open = None;
-                    }
-                } else if !in_menu {
-                    ui.local_mut((id, "submenu"), || false, |kept| *kept = false);
+                if let Some(scope) = &mut ui.menu
+                    && scope.state.open == Some(id)
+                {
+                    scope.state.open = None;
                 }
                 ui.chosen = true;
             }

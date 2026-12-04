@@ -877,9 +877,8 @@ impl Options {
         self
     }
 
-    /// Sets the interface zoom factor (1.0 for none), shared by all windows.
-    ///
-    /// Non-finite or non-positive values fall back to 1.0. Change it later with
+    /// Sets the interface zoom factor (1.0 for none), shared by all windows: from 0.5 to 3, as the
+    /// text size is, and 1 when not finite. Change it later with
     /// [`Ui::set_zoom`](crate::Ui::set_zoom).
     ///
     /// # Examples
@@ -892,11 +891,7 @@ impl Options {
     /// ```
     #[must_use]
     pub fn zoom(mut self, zoom: f32) -> Options {
-        self.zoom = if zoom.is_finite() && zoom > 0.0 {
-            zoom
-        } else {
-            1.0
-        };
+        self.zoom = crate::context::zoom_within(zoom);
         self
     }
 
