@@ -628,8 +628,8 @@ impl Options {
     /// draws with alpha: it then has no background of its own, so give the parts that need one a
     /// background, such as [`Container::bg_surface`](crate::Container::bg_surface).
     ///
-    /// A frame is drawn twice to recover its alpha, and whole when anything changes, so this
-    /// suits small windows such as overlays; a frame without a change is not drawn. On Windows
+    /// A frame is drawn once, into a canvas that keeps alpha, and only where it changes, so it
+    /// costs about as much as an opaque one; a frame without a change is not drawn. On Windows
     /// the window has no [decorations](Self::decorations), and the pointer goes through fully
     /// transparent pixels to what is behind. X11 needs a compositing manager. Without one, and
     /// on Wayland, the web and mobile, the window stays opaque, with the theme's background.

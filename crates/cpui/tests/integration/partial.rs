@@ -104,15 +104,14 @@ struct Pair {
 }
 
 impl Pair {
-    fn new() -> Pair {
-        let renderer = || Offscreen::new(480.0, 360.0, 2.0).unwrap();
+    fn new(target: fn() -> Offscreen) -> Pair {
         Pair {
             partial: (
-                renderer().with_buffers(3),
+                target().with_buffers(3),
                 Context::new(Theme::light()),
                 Scene::default(),
             ),
-            full: (renderer(), Context::new(Theme::light()), Scene::default()),
+            full: (target(), Context::new(Theme::light()), Scene::default()),
             frame: 0,
             start: std::time::Instant::now(),
         }
@@ -157,7 +156,20 @@ impl Pair {
 
 #[test]
 fn partial_frames_match_full_frames() {
-    let mut p = Pair::new();
+    exercise(&mut Pair::new(|| {
+        Offscreen::new(480.0, 360.0, 2.0).unwrap()
+    }));
+}
+
+/// A frame that keeps alpha redraws only what changed too, and its alpha stays recovered.
+#[test]
+fn transparent_partial_frames_match_full_frames() {
+    exercise(&mut Pair::new(|| {
+        Offscreen::new_transparent(480.0, 360.0, 2.0).unwrap()
+    }));
+}
+
+fn exercise(p: &mut Pair) {
     let window = 480.0 * 360.0;
     for _ in 0..3 {
         p.step(|_| {});

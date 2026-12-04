@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::text::{self, FontStyle};
+use crate::{Capture, FontSpec, FontWeight, FontWeights, Stroke, SubpixelOrder};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
-use crate::{FontSpec, FontWeight, FontWeights, Stroke, SubpixelOrder};
 
 /// Returns the default fonts with `ui` and `mono` set.
 fn fonts(ui: &[FontSpec], mono: &[FontSpec]) -> FontSet {
@@ -72,6 +72,42 @@ fn opacity_fades_everything_drawn_inside_it() {
     let red = |x: usize| image.pixels[5 * 20 + x] & 0xff;
     assert!((126..=129).contains(&red(5)), "{}", red(5));
     assert!((62..=66).contains(&red(15)), "{}", red(15));
+}
+
+#[test]
+fn a_blended_capture_matches_on_a_canvas_that_keeps_alpha() {
+    let background = 0xf4f4f5;
+    let paint = |renderer: &mut Renderer| {
+        renderer.draw(|frame| {
+            let card = Rect::new(8.0, 8.0, 60.0, 30.0);
+            frame.rounded(card, 8.0, Color::hex(0x2563eb));
+            let mut saved = Capture::default();
+            frame.capture_into(card, &mut saved);
+            frame.blend(&saved, 8.0, 0.5, 0.9);
+        });
+    };
+    let mut opaque = Renderer::offscreen(80.0, 50.0, 1.0, Color::hex(background)).unwrap();
+    paint(&mut opaque);
+    let mut clear = Renderer::offscreen(80.0, 50.0, 1.0, Color::hex(background)).unwrap();
+    clear.set_transparent(true);
+    paint(&mut clear);
+
+    // What the premultiplied pixel shows over the background.
+    let composited = |pm: u32, shift: u32| {
+        let (alpha, color) = (pm >> 24, (pm >> shift) & 0xff);
+        color + ((255 - alpha) * ((background >> shift) & 0xff) + 127) / 255
+    };
+    let (kept, drawn) = (clear.snapshot().unwrap(), opaque.snapshot().unwrap());
+    for (i, (&pm, &drawn)) in kept.pixels.iter().zip(&drawn.pixels).enumerate() {
+        for shift in [0, 8, 16] {
+            // Off by up to 3 at the edges: each interpolation rounds, and the premultiplied
+            // result rounds again when composited.
+            assert!(
+                composited(pm, shift).abs_diff((drawn >> shift) & 0xff) <= 3,
+                "pixel {i}: {pm:08x} over the background, not {drawn:08x}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -967,4 +1003,57 @@ fn subpixel_text_colors_edges_in_the_stripe_order_except_on_transparent_images()
     let image = renderer.draw_transparent(60.0, 30.0, |frame| text(frame, 0xffffff));
     assert!(image.pixels.iter().any(|&p| p >> 24 > 0));
     assert!(image.pixels.iter().all(neutral));
+}
+
+/// A transparent frame redraws the declared damage only, and matches a full redraw pixel for
+/// pixel, alpha included.
+#[test]
+fn a_transparent_frame_with_damage_matches_a_full_one() {
+    let draw = |renderer: &mut Renderer, x: f32| {
+        renderer.draw(|frame| {
+            let all = frame.bounds();
+            frame.rounded(Rect::new(x, 4.0, 44.0, 22.0), 6.0, Color::hex(0x2563eb));
+            frame.text(
+                Font::ui(12.0),
+                (x + 6.0, 20.0),
+                "Hi",
+                Color::hex(0xffffff),
+                all,
+            );
+        });
+    };
+    let target = || {
+        let mut renderer = Renderer::offscreen(200.0, 48.0, 2.0, Color::hex(0xffffff)).unwrap();
+        renderer.set_transparent(true);
+        renderer
+    };
+    let (mut partial, mut full) = (target(), target());
+    for x in [4.0, 12.0, 24.0, 24.0, 4.0] {
+        // Both the old and the new place of the shape and its text.
+        partial.damage_next_frame(Rect::new(0.0, 0.0, 96.0, 48.0));
+        draw(&mut partial, x);
+        full.invalidate();
+        draw(&mut full, x);
+        assert_eq!(
+            partial.snapshot().unwrap().pixels,
+            full.snapshot().unwrap().pixels,
+            "at x = {x}"
+        );
+    }
+}
+
+/// Pixels outside the declared damage keep what the last frame drew.
+#[test]
+fn a_transparent_frame_keeps_what_it_does_not_redraw() {
+    let mut renderer = Renderer::offscreen(40.0, 20.0, 1.0, Color::hex(0xffffff)).unwrap();
+    renderer.set_transparent(true);
+    let all = Rect::new(0.0, 0.0, 40.0, 20.0);
+    renderer.draw(|frame| frame.rect(all, Color::hex(0x102030)));
+    assert_eq!(renderer.snapshot().unwrap().pixels[0], 0xff10_2030);
+    // Only the right half changes: the left half keeps its color.
+    renderer.damage_next_frame(Rect::new(20.0, 0.0, 20.0, 20.0));
+    renderer.draw(|frame| frame.rect(all, Color::hex(0x405060)));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    assert_eq!(pixels[0], 0xff10_2030);
+    assert_eq!(pixels[25], 0xff40_5060);
 }

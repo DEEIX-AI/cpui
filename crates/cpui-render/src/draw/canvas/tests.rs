@@ -105,7 +105,8 @@ fn lerp_matches_per_channel() {
 }
 
 #[test]
-fn unblend_recovers_what_was_painted() {
+fn alpha_blending_keeps_premultiplied_pixels() {
+    // Over a clear canvas, a pixel becomes its color times its opacity.
     for src in [
         0xff7d_8ba3,
         0x737d_8ba3,
@@ -114,12 +115,21 @@ fn unblend_recovers_what_was_painted() {
         0x00ff_0000,
     ] {
         let a = src >> 24;
-        let pixel = unblend(blend(0xff00_0000, src, 255), blend(0xffff_ffff, src, 255));
+        let pixel = blend_alpha(0, src, 255);
         assert_eq!(pixel >> 24, a, "{src:08x}");
         for shift in [0, 8, 16] {
             let want = div255(((src >> shift) & 0xff) * a);
             assert!(((pixel >> shift) & 0xff).abs_diff(want) <= 1, "{src:08x}");
         }
+    }
+    // Opaque content stays opaque, and repeated blending only adds opacity.
+    assert_eq!(blend_alpha(0, 0xff33_66cc, 255), 0xff33_66cc);
+    let mut pixel = 0;
+    let mut alpha = 0;
+    for _ in 0..8 {
+        pixel = blend_alpha(pixel, 0x4012_3456, 255);
+        assert!(pixel >> 24 >= alpha);
+        alpha = pixel >> 24;
     }
 }
 
