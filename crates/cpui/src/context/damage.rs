@@ -80,16 +80,22 @@ impl Context {
             // Overlays draw last and cannot be a base.
             let ok = parent_ok && node.float.is_none() && (style.background.is_none() || plain);
             self.chain.push(ok);
-            let take = ok && plain && i != 0;
-            self.based.push(take);
+            // DisCometix patch: 1px hairlines (separators) stay off the base list — the base
+            // layer does not draw them, while the ordinary path does. A node only counts as
+            // based when the base list really took it: skipping `decorate` without a base
+            // rect would drop its background entirely.
+            let take = ok && plain && i != 0 && node.rect.h > 1.0;
+            let mut based = false;
             if take && let Some(color) = style.background {
                 // Only the visible part in scroll areas.
                 let rect = node.rect.intersect(self.clips[i]).intersect(window);
                 if rect.w > 0.0 && rect.h > 0.0 {
                     self.base.push((rect, color));
                     base_area += rect.w * rect.h;
+                    based = true;
                 }
             }
+            self.based.push(based);
         }
         // Too many base rects cost more than drawing them one by one.
         if self.base.len() > BASE_LIMIT {
