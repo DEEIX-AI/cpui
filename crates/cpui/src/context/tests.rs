@@ -301,3 +301,28 @@ fn a_scroll_area_inside_a_sink_keeps_scrolling() {
     );
     assert_eq!(scrolled, 30.0, "exactly the inner list scrolled");
 }
+
+#[test]
+fn a_hairline_separator_stays_out_of_the_base_layer() {
+    struct Page;
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let line = ui.theme().border;
+            ui.column().w(100.0).children(|ui| {
+                ui.row().w_fill().h(20.0).bg(line);
+                ui.row().w_fill().h(1.0).bg(line);
+                ui.row().w_fill().h(20.0).bg(line);
+            });
+        }
+    }
+
+    let mut target = Offscreen::new(100.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    ctx.frame(&mut target, &mut Page);
+    assert!(
+        ctx.base.iter().all(|(rect, _)| rect.h > 1.0),
+        "a hairline reached the base layer: {:?}",
+        ctx.base
+    );
+}
