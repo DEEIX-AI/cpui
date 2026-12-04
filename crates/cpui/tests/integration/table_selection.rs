@@ -95,6 +95,37 @@ fn the_keyboard_moves_extends_and_selects_all() {
     assert_eq!(d.app.changes, changes);
 }
 
+struct ShortTable {
+    selected: Option<usize>,
+}
+
+impl App for ShortTable {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let columns = [TableColumn::new("Name")];
+        ui.table(&columns, 5).row_height(32).h(56).selected(&mut self.selected).show(
+            |row, index| {
+                row.text(format_args!("Row {index}"));
+            },
+        );
+    }
+}
+
+#[test]
+fn a_row_taller_than_the_viewport_scrolls_to_its_top() {
+    let mut d = Driver::new(ShortTable { selected: None });
+    d.frame();
+    let top = d.first(Role::Row).bounds().unwrap().y0;
+
+    d.app.selected = Some(2);
+    d.frame();
+    d.frame();
+
+    let selected = d.nodes().into_iter().find_map(|(_, node)| {
+        (node.role() == Role::Row && node.is_selected() == Some(true)).then_some(node)
+    });
+    assert_eq!(selected.unwrap().bounds().unwrap().y0, top);
+}
+
 #[test]
 fn an_unbound_table_keeps_the_last_chosen_row() {
     let mut d = Driver::new(Page {

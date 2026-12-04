@@ -767,7 +767,8 @@ impl<'u, 'a> Table<'u, 'a> {
             {
                 let top = row as f32 * row_height;
                 let lowest = top + row_height - state.viewport;
-                state.offset = state.offset.min(top).max(lowest);
+                // Align the top when the row is taller than the viewport.
+                state.offset = state.offset.max(lowest).min(top);
             }
             let current = sort.as_deref().copied();
             sorted = ui.table_header(
