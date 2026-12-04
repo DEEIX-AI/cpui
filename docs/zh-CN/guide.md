@@ -275,6 +275,29 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+要让用户调整条目顺序，把每个条目同时设为拖动源和放置目标。按住鼠标键移动几个像素，或在触屏上长按，就开始拖动。按 Esc 取消，`ui.drag_preview` 在指针旁显示内容，拖到滚动区域边缘时会自动滚动。放置只会落到拖动开始时所在窗口的目标上；拖到窗口外放下的，用 `ui.take_dropped_outside` 取得，可用于把拖出的标签页放进一个新窗口。
+
+```rust
+use cpui::Ui;
+
+fn tabs(ui: &mut Ui<'_>, tabs: &mut Vec<String>) {
+    let mut moved = None;
+    ui.row().gap(4).children(|ui| {
+        for (i, title) in tabs.iter().enumerate() {
+            let tab = ui.key(title, |ui| ui.button(title).ghost().response());
+            ui.drag_source(&tab, || i);
+            if let Some(from) = ui.drop_target::<usize>(&tab).drop() {
+                moved = Some((from, i));
+            }
+        }
+    });
+    if let Some((from, to)) = moved {
+        let tab = tabs.remove(from);
+        tabs.insert(to, tab);
+    }
+}
+```
+
 ## 7. 弹出层
 
 弹出层是否打开由框架而非应用记录，因此声明弹出层内容的闭包可以自由使用 `self`。弹出框和右键菜单从其所属的组件打开。对话框通过应用指定的键打开：

@@ -14,6 +14,7 @@ mod collapsible;
 mod color_picker;
 mod combobox;
 mod container;
+pub(crate) mod drag;
 mod feedback;
 mod form;
 mod icon;
@@ -54,6 +55,7 @@ pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
 pub use combobox::Combobox;
 pub use container::Container;
+pub use drag::DropTarget;
 pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
@@ -223,7 +225,7 @@ pub struct Ui<'a> {
     /// In a fixed-height row, where text does not wrap by default.
     single_line: bool,
     /// In a disabled scope.
-    pub(crate) disabled: bool,
+    disabled: bool,
     /// In a field with an error: controls show it in their frame.
     invalid: bool,
     text_color: Option<Color>,

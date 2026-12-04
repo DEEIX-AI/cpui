@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::drag_source` and `Ui::drop_target` drag a value from one widget onto another in a window, such as to reorder tabs, starting from a long press on a touch screen; a drag near the edge of a scroll area scrolls it, and `Ui::take_dropped_outside` takes one dropped outside the window. (#147)
 - `Ui::submenu` declares a row of a menu or popover that opens another menu beside it, on hover, a click or the arrow keys; crossing other rows on the way to it keeps it open. (#145)
 - `Options::zoom` and `Ui::set_zoom` scale the whole interface in every window, from 0.5 to 3, as the zoom of an editor does. (#145)
 - `CursorIcon` has the system's other pointer shapes, such as diagonal resizing, moving, a crosshair, waiting and zooming; where a system has no such shape, the arrow shows. (#145)

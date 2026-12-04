@@ -1,38 +1,38 @@
-//! In-app pointer drag-and-drop: drag sources, drop targets and floating previews.
+//! Dragging a value from one widget and dropping it on another in the same window.
 
 use std::any::Any;
 
+use super::{Response, Ui};
 use crate::context::Context;
 use crate::id::Id;
-use crate::input::{CursorIcon, Key, KeySet};
+use crate::input::{Key, TOUCH_SLOP};
 use crate::layout::Place;
-use crate::style::Style;
-use crate::ui::{Response, Ui};
 
-/// Logical distance the pointer must move while held before a press becomes a drag.
-pub(crate) const DRAG_SLOP: f32 = 5.0;
-
-/// Offset of the floating preview from the pointer, in logical pixels.
+/// How far the mouse moves while held before a press becomes a drag, in logical pixels.
+const MOUSE_SLOP: f32 = 4.0;
+/// Where the preview sits from the pointer, in logical pixels.
 const PREVIEW_OFFSET: (f32, f32) = (12.0, 12.0);
 
-/// A pressed drag source waiting to pass [`DRAG_SLOP`].
+/// A press on a drag source that becomes a drag once the pointer moves far enough.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct PendingDrag {
     pub(crate) source: Id,
     pub(crate) origin: (f32, f32),
 }
 
-/// An active in-app drag carrying a typed payload.
+/// A drag in progress, carrying the value of its source.
 pub(crate) struct ActiveDrag {
     pub(crate) source: Id,
     pub(crate) payload: Box<dyn Any>,
     /// Released this frame; targets have this frame to take the payload.
     pub(crate) dropped: bool,
-    /// Pointer is currently outside the window bounds.
+    /// The pointer is outside the window.
     pub(crate) outside: bool,
+    /// Near the edge of a scroll area, which it scrolls every frame.
+    pub(crate) scrolls: bool,
 }
 
-/// Drop target interaction for a widget, returned by [`Ui::drop_target`].
+/// A widget that takes dragged values of type `T`, returned by [`Ui::drop_target`].
 ///
 /// # Examples
 ///
@@ -58,7 +58,7 @@ pub struct DropTarget<'u, T: 'static> {
 }
 
 impl<T: 'static> DropTarget<'_, T> {
-    /// Returns whether an active drag carrying `T` is currently over this target.
+    /// Whether a drag carrying a `T` is over the target, such as to highlight it.
     ///
     /// # Examples
     ///
@@ -76,7 +76,7 @@ impl<T: 'static> DropTarget<'_, T> {
         self.hovered
     }
 
-    /// Borrows the dragged payload while a compatible drag hovers this target.
+    /// The dragged value while a drag carrying a `T` is over the target.
     ///
     /// # Examples
     ///
@@ -96,10 +96,8 @@ impl<T: 'static> DropTarget<'_, T> {
             .flatten()
     }
 
-    /// Returns the pointer's normalized `(x, y)` position within the target (`0.0..=1.0`) while
-    /// hovered by a compatible drag.
-    ///
-    /// Useful for choosing before/after insertion indicators or docking edges.
+    /// Where the pointer is in the target while a drag carrying a `T` is over it, from 0 to 1
+    /// across and down, such as to drop before or after an item, or at an edge of a pane.
     ///
     /// # Examples
     ///
@@ -118,10 +116,8 @@ impl<T: 'static> DropTarget<'_, T> {
         self.relative
     }
 
-    /// Takes and returns the dropped `T` payload if a compatible drag was released over this
-    /// target this frame.
-    ///
-    /// Once taken, outer drop targets will see `None`.
+    /// Takes the value dropped on the target this frame. Once taken, targets declared later,
+    /// such as one around this one, get `None`.
     ///
     /// # Examples
     ///
@@ -151,56 +147,44 @@ impl<T: 'static> DropTarget<'_, T> {
 }
 
 impl Context {
-    /// Returns whether an in-app drag is currently active.
     pub(crate) fn is_dragging(&self) -> bool {
         self.drag.is_some()
     }
 
-    /// Updates drag state at the start of a frame from pointer, release and Escape input.
+    /// Follows the drag at the start of a frame: Escape cancels it, a release drops it, and near
+    /// the edge of a scroll area it scrolls.
     pub(crate) fn drag_begin(&mut self, window: (f32, f32)) {
-        if self.input.cancel {
-            self.pending_drag = None;
-            if self.drag.take().is_some() {
-                self.settle = true;
+        let Some(drag) = &mut self.drag else {
+            // A touch that turned into scrolling, or a release, ends a press that could drag.
+            if self.input.cancel || !self.input.down {
+                self.pending_drag = None;
             }
             return;
+        };
+        let released = self.input.released || !self.input.down;
+        // Escape cancels the drag, and not also a popup or dialog around it.
+        let escape = self.input.keys.contains(&Key::Escape);
+        if escape {
+            self.input.keys.retain(|&key| key != Key::Escape);
         }
-        if self.drag.is_some() {
-            self.claim_keys(KeySet::of(&[Key::Escape]));
-            if self.input.keys.contains(&Key::Escape) {
-                self.drag = None;
-                self.pending_drag = None;
-                self.settle = true;
-                return;
-            }
-            let outside = is_outside(self.input.pointer, window);
-            let dropped = self.input.released || !self.input.down;
-            if let Some(drag) = &mut self.drag {
-                drag.outside = outside;
-                if dropped {
-                    drag.dropped = true;
-                }
-            }
-            if dropped {
-                self.settle = true;
-            } else {
-                self.cursor = CursorIcon::Grabbing;
-            }
-        } else if !self.input.down {
-            self.pending_drag = None;
+        // A touch the system cancels ends the drag without a drop.
+        if escape || self.input.cancel {
+            (self.drag, self.pending_drag, self.settle) = (None, None, true);
+            return;
+        }
+        drag.outside = is_outside(self.input.pointer, window);
+        drag.dropped = released;
+        if released {
+            self.settle = true;
+            return;
+        }
+        let scrolls = self.drag_scroll();
+        self.repaint |= scrolls;
+        if let Some(drag) = &mut self.drag {
+            drag.scrolls = scrolls;
         }
     }
 
-    /// Keeps drag cursor across later passes of the same frame.
-    pub(crate) fn drag_resume(&mut self) {
-        if let Some(drag) = &self.drag
-            && !drag.dropped
-        {
-            self.cursor = CursorIcon::Grabbing;
-        }
-    }
-
-    /// Finishes an unconsumed drop after all passes of a frame have run.
     pub(crate) fn drag_end_frame(&mut self) {
         if self.drag.as_ref().is_some_and(|d| d.dropped) {
             self.drag = None;
@@ -219,11 +203,19 @@ fn is_outside(pointer: Option<(f32, f32)>, (w, h): (f32, f32)) -> bool {
 }
 
 impl<'a> Ui<'a> {
-    /// Makes the widget of `response` a drag source carrying a `T` payload.
+    /// Makes the widget of `response` a drag source carrying a `T`, and returns whether it is
+    /// being dragged.
     ///
-    /// Once the pointer moves past the drag threshold while held, `payload` is called once to
-    /// create the dragged value and the source's click is suppressed. Returns whether this widget
-    /// is actively being dragged.
+    /// A drag starts when the pointer moves a few pixels while pressed on the widget, which then
+    /// is not clicked. On a touch screen it starts from a long press, so that a finger still
+    /// scrolls from the widget; moving after the long press closes a menu it opened. `payload`
+    /// is called once, as the drag starts. The widget must be one the pointer can press, such as
+    /// a button or a container built with
+    /// [`children_with_response`](crate::Container::children_with_response).
+    ///
+    /// The value can be dropped on a [`drop_target`](Self::drop_target) in the same window, or
+    /// outside it ([`take_dropped_outside`](Self::take_dropped_outside)). Escape cancels the drag.
+    /// Files dragged in from other applications arrive in [`dropped_files`](Self::dropped_files).
     ///
     /// # Examples
     ///
@@ -245,40 +237,44 @@ impl<'a> Ui<'a> {
             return false;
         }
         let id = response.id;
-        if let Some(drag) = &self.ctx.drag {
+        let ctx = &mut *self.ctx;
+        if let Some(drag) = &ctx.drag {
             return drag.source == id && !drag.dropped;
         }
-        if self.ctx.input.pressed
-            && self.ctx.active == Some(id)
-            && let Some(origin) = self.ctx.input.pointer
-        {
-            self.ctx.pending_drag = Some(PendingDrag { source: id, origin });
+        let input = &ctx.input;
+        let pressed =
+            (input.pressed && ctx.active == Some(id)) || (input.touch && ctx.secondary == Some(id));
+        if pressed && let Some(origin) = input.pointer {
+            ctx.pending_drag = Some(PendingDrag { source: id, origin });
         }
-        if let Some(pending) = self.ctx.pending_drag
-            && pending.source == id
-            && self.ctx.input.down
-            && let Some((x, y)) = self.ctx.input.pointer
-            && (x - pending.origin.0).hypot(y - pending.origin.1) >= DRAG_SLOP
-        {
-            let window = self.renderer.logical_size();
-            self.ctx.pending_drag = None;
-            // Suppress a click on the source when the drag ends.
-            self.ctx.active = None;
-            self.ctx.touched = None;
-            self.ctx.drag = Some(ActiveDrag {
-                source: id,
-                payload: Box::new(payload()),
-                dropped: false,
-                outside: is_outside(self.ctx.input.pointer, window),
-            });
-            self.ctx.cursor = CursorIcon::Grabbing;
-            self.ctx.settle = true;
-            return true;
+        let slop = if input.touch { TOUCH_SLOP } else { MOUSE_SLOP };
+        let far = |(x, y): (f32, f32), (ox, oy): (f32, f32)| (x - ox).hypot(y - oy) >= slop;
+        let started = ctx.pending_drag.is_some_and(|pending| {
+            pending.source == id
+                && input.down
+                && input.pointer.is_some_and(|at| far(at, pending.origin))
+        });
+        if !started {
+            return false;
         }
-        false
+        let outside = is_outside(input.pointer, self.renderer.logical_size());
+        let ctx = &mut *self.ctx;
+        // The source is not clicked as the drag ends, and a menu opened by a long press closes.
+        (ctx.pending_drag, ctx.active, ctx.touched) = (None, None, None);
+        ctx.menus.clear();
+        ctx.drag = Some(ActiveDrag {
+            source: id,
+            payload: Box::new(payload()),
+            dropped: false,
+            outside,
+            // The next frame checks whether it starts near an edge.
+            scrolls: true,
+        });
+        ctx.settle = true;
+        true
     }
 
-    /// Returns whether any in-app pointer drag is currently active.
+    /// Whether a drag is in progress.
     ///
     /// # Examples
     ///
@@ -293,7 +289,7 @@ impl<'a> Ui<'a> {
         self.ctx.drag.as_ref().is_some_and(|d| !d.dropped)
     }
 
-    /// Borrows the payload of the active in-app drag if it has type `T`.
+    /// The value being dragged, if it is a `T`.
     ///
     /// # Examples
     ///
@@ -313,7 +309,8 @@ impl<'a> Ui<'a> {
             .and_then(|d| d.payload.downcast_ref::<T>())
     }
 
-    /// Returns whether an active in-app drag has moved outside the window bounds.
+    /// Whether the pointer of a drag in progress is outside the window, such as to hint that
+    /// dropping there opens a window.
     ///
     /// # Examples
     ///
@@ -328,10 +325,8 @@ impl<'a> Ui<'a> {
         self.ctx.drag.as_ref().is_some_and(|d| !d.dropped && d.outside)
     }
 
-    /// Takes the payload if a drag of type `T` was released outside the window bounds this frame.
-    ///
-    /// Useful for tearing off an editor tab or tool pane into a new window with
-    /// [`Ui::open_window`].
+    /// Takes a `T` dropped outside the window this frame, such as a tab to open in a window of
+    /// its own with [`Ui::open_window`].
     ///
     /// # Examples
     ///
@@ -357,8 +352,8 @@ impl<'a> Ui<'a> {
         drag.payload.downcast::<T>().ok().map(|b| *b)
     }
 
-    /// Shows a floating non-interactive preview following the pointer while an in-app drag is
-    /// active. Does nothing when no drag is active or the pointer is outside the window.
+    /// Shows `f` in a panel beside the pointer while a drag is in progress inside the window. The
+    /// panel looks like a popover's and lets the pointer through to the drop targets under it.
     ///
     /// # Examples
     ///
@@ -383,23 +378,15 @@ impl<'a> Ui<'a> {
         let Some((x, y)) = self.ctx.input.pointer else {
             return;
         };
-        let t = self.ctx.theme;
-        let style = Style::column()
-            .px(t.spacing * 1.5)
-            .py(t.spacing)
-            .bg(t.surface)
-            .border(1, t.border)
-            .rounded(t.radius)
-            .shadow(16, 4, t.shadow)
-            .opacity(0.9);
+        // A panel like a popover's, a little see-through to show what is under it.
+        let style = self.panel_style(self.ctx.theme.spacing).opacity(0.9);
         let place = Place::At(x + PREVIEW_OFFSET.0, y + PREVIEW_OFFSET.1);
         self.float_layer(place, style, false, f);
     }
 
-    /// Declares the widget of `response` as a drop target for drags carrying `T`.
-    ///
-    /// Hit-testing uses the widget's visible clipped rectangle and respects higher overlay layers,
-    /// so container drop zones work even when children fill them.
+    /// Makes the widget of `response` take dragged values of type `T`. The part of it shown
+    /// counts, not what a popup covers or a scroll area clips, and a container takes drops on
+    /// its children.
     ///
     /// # Examples
     ///

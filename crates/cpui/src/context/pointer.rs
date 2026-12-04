@@ -13,6 +13,11 @@ const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(500);
 /// Largest distance within a double click, in logical pixels.
 const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
 
+/// How near the edge of a scroll area a drag scrolls it, in logical pixels.
+const SCROLL_EDGE: f32 = 32.0;
+/// How fast a drag at the very edge of a scroll area scrolls it, in logical pixels per second.
+const SCROLL_SPEED: f32 = 960.0;
+
 impl Context {
     /// Returns whether pointer motion changed the hover, requiring a redraw.
     ///
@@ -206,5 +211,55 @@ impl Context {
             return None;
         }
         Some((visible, full))
+    }
+
+    /// Scrolls the area under the pointer toward an edge it is near, faster nearer the edge.
+    /// Returns whether it can go on scrolling, so that frames keep coming.
+    pub(crate) fn drag_scroll(&mut self) -> bool {
+        let Some((x, y)) = self.input.pointer else {
+            return false;
+        };
+        // Areas covered by a higher layer, such as an open menu, do not scroll.
+        let top = self.topmost(&self.hits).map(|(_, layer)| layer);
+        let mut more = false;
+        for horizontal in [false, true] {
+            let hits = if horizontal {
+                &self.scroll_hits_x
+            } else {
+                &self.scroll_hits
+            };
+            let Some((id, layer)) = self.topmost(hits) else {
+                continue;
+            };
+            let Some(&(_, area, _)) = hits.iter().find(|h| h.0 == id) else {
+                continue;
+            };
+            if top.is_some_and(|top| layer < top) {
+                continue;
+            }
+            let (at, start, len) = match horizontal {
+                true => (x, area.x, area.w),
+                false => (y, area.y, area.h),
+            };
+            let edge = SCROLL_EDGE.min(len / 4.0);
+            let toward = if at < start + edge {
+                (at - start) / edge - 1.0
+            } else if at > start + len - edge {
+                1.0 - (start + len - at) / edge
+            } else {
+                continue;
+            };
+            let Some(state) = self.scroll.get_mut(&id) else {
+                continue;
+            };
+            let end = (state.extent - state.viewport).max(0.0);
+            state.offset = (state.offset + toward * SCROLL_SPEED * self.dt).clamp(0.0, end);
+            more |= if toward < 0.0 {
+                state.offset > 0.0
+            } else {
+                state.offset < end
+            };
+        }
+        more
     }
 }

@@ -1,5 +1,7 @@
-//! In-app pointer drag-and-drop: threshold, click suppression, drop targets, Escape cancel,
-//! floating preview and outside-window detach.
+//! Dragging and dropping in a window: the threshold that keeps clicks, drop targets, Escape,
+//! scrolling at an edge, and dropping outside the window.
+
+use std::time::{Duration, Instant};
 
 use crate::common::{Driver, center};
 use cpui::accesskit::Role;
@@ -78,7 +80,7 @@ fn dragging_past_threshold_reorders_tabs_and_suppresses_click() {
     let from = center(&d.node(Role::Button, "main.rs"));
     let to = center(&d.node(Role::Button, "Cargo.toml"));
 
-    // Small movement (< 5px) still acts as a normal click, not a drag.
+    // A small movement still clicks.
     d.ctx.input.pointer = Some(from);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
@@ -107,25 +109,50 @@ fn dragging_past_threshold_reorders_tabs_and_suppresses_click() {
     assert_eq!(d.app.tabs, ["lib.rs", "Cargo.toml", "main.rs"]);
 }
 
-#[test]
-fn escape_cancels_an_active_drag() {
-    let mut d = Driver::with_size(TabsApp::default(), 500.0, 200.0);
-    let from = center(&d.node(Role::Button, "main.rs"));
-    let to = center(&d.node(Role::Button, "Cargo.toml"));
+#[derive(Default)]
+struct InDialog {
+    name: String,
+    opened: bool,
+    dropped: bool,
+}
 
-    d.ctx.input.pointer = Some(from);
+impl App for InDialog {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if !std::mem::replace(&mut self.opened, true) {
+            ui.open_dialog("move");
+        }
+        ui.dialog("move").title("Move").children(|ui| {
+            let card = ui.button("Card").response();
+            ui.drag_source(&card, || 1_u8);
+            ui.text_input(&mut self.name).w(200);
+            let bin = ui.button("Bin").response();
+            self.dropped |= ui.drop_target::<u8>(&bin).drop().is_some();
+        });
+    }
+}
+
+#[test]
+fn escape_cancels_a_drag_and_leaves_the_dialog_it_is_in() {
+    let mut d = Driver::new(InDialog::default());
+    let (card, bin) = (
+        center(&d.node(Role::Button, "Card")),
+        center(&d.node(Role::Button, "Bin")),
+    );
+    d.ctx.input.pointer = Some(card);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
-    d.ctx.input.pointer = Some(to);
-    d.frame();
-    assert_eq!(d.app.hovered_target, Some(2));
-
+    d.ctx.input.pointer = Some(center(&d.first(Role::TextInput)));
+    assert_eq!(
+        d.frame().cursor,
+        CursorIcon::Grabbing,
+        "over a text field too"
+    );
     d.key(Key::Escape);
-    assert_eq!(d.app.hovered_target, None);
-
+    d.ctx.input.pointer = Some(bin);
     (d.ctx.input.released, d.ctx.input.down) = (true, false);
     d.frame();
-    assert_eq!(d.app.tabs, ["main.rs", "lib.rs", "Cargo.toml"]);
+    let open = d.nodes().iter().any(|(_, n)| n.role() == Role::Dialog);
+    assert!(open && !d.app.dropped);
 }
 
 #[test]
@@ -145,4 +172,53 @@ fn releasing_outside_window_triggers_detach() {
     d.frame();
     assert_eq!(d.app.detached, Some("lib.rs"));
     assert_eq!(d.app.tabs, ["main.rs", "Cargo.toml"]);
+}
+
+#[derive(Default)]
+struct Rows {
+    first: f32,
+}
+
+impl App for Rows {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.scroll().h(100).w(200).children(|ui| {
+            for i in 0..20 {
+                let row = ui.key(i, |ui| {
+                    ui.button(format_args!("Row {i}")).w_fill().response()
+                });
+                ui.drag_source(&row, || i);
+                if i == 0 {
+                    self.first = row.rect().y;
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn a_drag_near_the_edge_of_a_scroll_area_scrolls_it_to_the_end() {
+    let mut d = Driver::new(Rows::default());
+    let mut now = Instant::now();
+    d.ctx.input.time = Some(now);
+    let row = center(&d.node(Role::Button, "Row 0"));
+    d.ctx.input.pointer = Some(row);
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    let top = d.app.first;
+    d.ctx.input.pointer = Some((row.0, 95.0));
+    let mut frames = 0;
+    while d.frame().repaint && frames < 200 {
+        now += Duration::from_millis(16);
+        d.ctx.input.time = Some(now);
+        frames += 1;
+    }
+    let last = d.node(Role::Button, "Row 19").bounds().unwrap();
+    assert!(
+        d.app.first < top && last.y1 <= 100.5,
+        "scrolled to the end in {frames} frames"
+    );
+    assert!(
+        frames > 1 && frames < 200,
+        "frames come while it scrolls, and stop at the end"
+    );
 }

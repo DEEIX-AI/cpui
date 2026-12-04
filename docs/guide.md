@@ -310,6 +310,33 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+To let the user reorder items, make each one a drag source and a drop target. A drag starts when
+the mouse moves a few pixels with its button held, or from a long press on a touch screen. Escape
+cancels it, `ui.drag_preview` shows content beside the pointer, and a drag near the edge of a
+scroll area scrolls it. Drops reach targets in the window the drag started in; one outside the
+window is taken with `ui.take_dropped_outside`, for opening a dragged tab in a window of its own.
+
+```rust
+use cpui::Ui;
+
+fn tabs(ui: &mut Ui<'_>, tabs: &mut Vec<String>) {
+    let mut moved = None;
+    ui.row().gap(4).children(|ui| {
+        for (i, title) in tabs.iter().enumerate() {
+            let tab = ui.key(title, |ui| ui.button(title).ghost().response());
+            ui.drag_source(&tab, || i);
+            if let Some(from) = ui.drop_target::<usize>(&tab).drop() {
+                moved = Some((from, i));
+            }
+        }
+    });
+    if let Some((from, to)) = moved {
+        let tab = tabs.remove(from);
+        tabs.insert(to, tab);
+    }
+}
+```
+
 ## 7. Popups
 
 The framework, not the app, tracks whether a popup is open, so the closure that declares a

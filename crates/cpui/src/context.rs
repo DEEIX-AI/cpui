@@ -307,8 +307,10 @@ pub struct Context {
     pub(crate) forms: IdMap<Id, (f32, u64)>,
     /// State of `Ui::local`.
     pub(crate) locals: IdMap<Id, (Box<dyn std::any::Any>, u64)>,
-    pub(crate) pending_drag: Option<crate::drag::PendingDrag>,
-    pub(crate) drag: Option<crate::drag::ActiveDrag>,
+    /// A press on a drag source that becomes a drag once the pointer moves far enough.
+    pub(crate) pending_drag: Option<crate::ui::drag::PendingDrag>,
+    /// The drag in progress.
+    pub(crate) drag: Option<crate::ui::drag::ActiveDrag>,
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
@@ -800,7 +802,11 @@ impl Context {
             ime_area,
             damaged,
             wake: self.wake,
-            cursor: self.cursor,
+            // Over whatever it passes, a drag shows the closed hand.
+            cursor: match self.drag.as_ref().is_some_and(|d| !d.dropped) {
+                true => CursorIcon::Grabbing,
+                false => self.cursor,
+            },
             clipboard: self.clipboard.take(),
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
@@ -864,14 +870,14 @@ impl Context {
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.drag_resume();
         self.clicked = None;
         self.access_value = None;
         self.secondary = None;
         self.middle_clicked = None;
         self.focus_claimed = false;
         self.ime = None;
-        self.repaint = self.inertia.active();
+        // Scrolling by a drag at an edge goes on, as a fling does.
+        self.repaint = self.inertia.active() || self.drag.as_ref().is_some_and(|d| d.scrolls);
         (self.settle, self.relayout) = (false, false);
     }
 
@@ -907,7 +913,6 @@ impl Context {
         (self.hot, self.hot_scroll) = (hot, hot_scroll);
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.drag_resume();
         self.clicked = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);

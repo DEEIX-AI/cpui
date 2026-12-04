@@ -635,6 +635,10 @@ fn parse_key(text: &str) -> Option<KeyCode> {
     }
 }
 
+/// How far a finger moves before its press becomes a drag, which scrolls, or after a long press
+/// moves a dragged value, in logical pixels.
+pub(crate) const TOUCH_SLOP: f32 = 8.0;
+
 /// The input of one frame. Cleared at the end of the frame.
 ///
 /// # Examples

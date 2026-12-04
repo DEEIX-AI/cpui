@@ -115,7 +115,6 @@ mod context;
 mod date;
 #[doc(hidden)]
 pub mod doctest;
-mod drag;
 mod edit;
 mod element;
 mod file_dialog;
@@ -151,7 +150,6 @@ pub use cpui_render::{
     Stroke, SubpixelOrder, TextAntialias, TextCluster,
 };
 pub use date::Date;
-pub use drag::DropTarget;
 pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};
 pub use id::Id;
 pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Shortcut};
@@ -199,11 +197,11 @@ pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,
     Button, ButtonVariant, Calendar, CalendarRange, Canvas, Checkbox, Collapsible, ColorPicker,
     Combobox, Container, ContextMenu, CustomArea, DatePicker, DateRangePicker, Dialog, Drawer,
-    DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image, Ime, Kbd, List,
-    Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio, RangeSlider,
-    Resizable, ResizableSecond, Response, RichText, RichTextUi, Select, Sheet, SidebarItem, Slider,
-    Sort, SortDirection, Spinner, Submenu, Switch, Table, TableColumn, TableResponse, TableRow,
-    Tabs, Text, TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi,
-    ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
+    DropTarget, DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image,
+    Ime, Kbd, List, Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio,
+    RangeSlider, Resizable, ResizableSecond, Response, RichText, RichTextUi, Select, Sheet,
+    SidebarItem, Slider, Sort, SortDirection, Spinner, Submenu, Switch, Table, TableColumn,
+    TableResponse, TableRow, Tabs, Text, TextInput, TextRun, Toast, ToastPosition, Toggle,
+    ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, TitleBarInsets, Window};
