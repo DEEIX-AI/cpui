@@ -99,7 +99,7 @@ use crate::app::{Appearance, TextScale, Waker};
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
-use crate::input::{CursorIcon, Key, KeyEvent, KeySet, Shortcut};
+use crate::input::{CursorIcon, Key, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
 use crate::motion::Motion;
 use crate::paint::Ink;
@@ -1264,33 +1264,7 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
-    /// Raw keyboard press and release events delivered while the widget of `response` has focus.
-    ///
-    /// Returns an empty slice when unfocused. Use this in custom editors or terminals that need
-    /// key release events, auto-repeat flags, physical key codes or standalone modifier keys.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui::{KeyState, Sizing};
-    /// # cpui::doctest::show(move |ui| {
-    /// let terminal = ui.custom_area(0, Sizing::FILL, 120).focusable().response();
-    /// for event in ui.key_events_on(&terminal) {
-    ///     if event.state == KeyState::Released {
-    ///         // Forward key-up event.
-    ///     }
-    /// }
-    /// # });
-    /// ```
-    pub fn key_events_on(&self, response: &Response) -> &[KeyEvent] {
-        if response.focused && self.ctx.focus == Some(response.id) {
-            &self.ctx.input.key_events
-        } else {
-            &[]
-        }
-    }
-
-    /// Returns whether the mouse navigation Back side button was pressed this frame.
+    /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.
     ///
     /// # Examples
     ///
@@ -1305,7 +1279,8 @@ impl<'a> Ui<'a> {
         self.ctx.input.back
     }
 
-    /// Returns whether the mouse navigation Forward side button was pressed this frame.
+    /// Whether the Forward button of a mouse or a keyboard was pressed, for going forward in a
+    /// history.
     ///
     /// # Examples
     ///
@@ -1318,23 +1293,6 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn forward_pressed(&self) -> bool {
         self.ctx.input.forward
-    }
-
-    /// Returns the trackpad pinch magnification delta this frame, positive to zoom in.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let mut scale = 1.0_f32;
-    /// # cpui::doctest::show(move |ui| {
-    /// let delta = ui.pinch();
-    /// if delta != 0.0 {
-    ///     scale = (scale * (1.0 + delta)).clamp(0.5, 4.0);
-    /// }
-    /// # });
-    /// ```
-    pub fn pinch(&self) -> f32 {
-        self.ctx.input.pinch
     }
 
     /// The text the canvas or custom area of `response` receives: typed, pasted and composed

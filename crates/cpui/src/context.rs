@@ -307,6 +307,7 @@ pub struct Context {
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
+    /// Widget the middle button was pressed on.
     middle_active: Option<Id>,
     /// Widget clicked with the middle button.
     pub(crate) middle_clicked: Option<Id>,
@@ -902,13 +903,11 @@ impl Context {
             || input.middle_released
             || input.back
             || input.forward
-            || input.pinch != 0.0
             || input.cancel
             || dragged
             || !input.keys.is_empty()
             || !input.text.is_empty()
             || !input.shortcuts.is_empty()
-            || !input.key_events.is_empty()
             || !input.dropped.is_empty()
             || input.file_dialog.is_some();
         self.last_pointer = input.pointer;
@@ -929,6 +928,7 @@ impl Context {
         if self.input.released && !release_first {
             self.release();
         }
+        // The middle button clicks as the primary one does: released on the widget pressed.
         let middle_release_first =
             self.input.middle_pressed && self.input.middle_released && self.input.middle_down;
         if middle_release_first {

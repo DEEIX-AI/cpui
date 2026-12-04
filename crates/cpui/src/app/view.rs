@@ -9,10 +9,7 @@ use cpui_render::{Rect, Renderer};
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::EventLoopProxy;
-use winit::keyboard::{
-    Key as WinitKey, KeyCode as WinitKeyCode, ModifiersState, NamedKey,
-    PhysicalKey as WinitPhysicalKey,
-};
+use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 use winit::window::{
     Fullscreen, ResizeDirection, Theme as WinitTheme, Window as WinitWindow, WindowLevel,
 };
@@ -22,9 +19,7 @@ use super::touch::Touch;
 use super::{App, Appearance, Options, TextScale, Waker};
 use crate::context::{Context, FrameOutput};
 use crate::id::Id;
-use crate::input::{
-    CursorIcon, Key, KeyCode, KeyEvent, KeyState, LogicalKey, ModifierKey, PhysicalKey, Shortcut,
-};
+use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native};
 use crate::theme::Theme;
@@ -821,19 +816,15 @@ impl View {
             }
             WindowEvent::MouseInput {
                 state: ElementState::Pressed,
-                button: MouseButton::Back,
+                button: button @ (MouseButton::Back | MouseButton::Forward),
                 ..
             } => {
-                (self.ctx.input.back, self.ctx.input.touch) = (true, false);
-                self.touched = true;
-                self.redraw();
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Forward,
-                ..
-            } => {
-                (self.ctx.input.forward, self.ctx.input.touch) = (true, false);
+                let input = &mut self.ctx.input;
+                match button {
+                    MouseButton::Back => input.back = true,
+                    _ => input.forward = true,
+                }
+                input.touch = false;
                 self.touched = true;
                 self.redraw();
             }
@@ -871,19 +862,17 @@ impl View {
                 self.ctx.input.scroll += y;
                 self.redraw();
             }
-            WindowEvent::PinchGesture { delta, .. } => {
-                self.ctx.input.pinch += delta as f32;
-                self.touched = true;
-                self.redraw();
-            }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
-                let mods = platform::mods(self.modifiers);
-                let changed = self.ctx.input.mods != mods;
-                self.ctx.input.mods = mods;
-                self.ctx.input.shift = mods.shift;
-                self.ctx.input.command = mods.command();
-                if changed {
+                let command = match platform::apple_keys() {
+                    true => self.modifiers.super_key(),
+                    false => self.modifiers.control_key(),
+                };
+                let held = (self.modifiers.shift_key(), command);
+                // What is shown may follow them, such as a hint while Shift is held.
+                let input = &mut self.ctx.input;
+                if (input.shift, input.command) != held {
+                    (input.shift, input.command) = held;
                     self.redraw();
                 }
             }
@@ -896,12 +885,9 @@ impl View {
                 // On gaining focus winit reports keys still held as presses (Windows, X11), before
                 // their modifiers: the Enter that closed a file dialog would act again, and the W
                 // of the Ctrl + W that closed another window would be typed.
-                if !is_synthetic {
-                    self.raw_key(&event);
-                    if event.state == ElementState::Pressed {
-                        self.key(&event);
-                        self.touched = true;
-                    }
+                if event.state == ElementState::Pressed && !is_synthetic {
+                    self.key(&event);
+                    self.touched = true;
                     self.redraw();
                 }
             }
@@ -979,30 +965,14 @@ impl View {
         }
     }
 
-    fn raw_key(&mut self, event: &winit::event::KeyEvent) {
-        let state = match event.state {
-            ElementState::Pressed => KeyState::Pressed,
-            ElementState::Released => KeyState::Released,
-        };
-        let key = match &event.logical_key {
-            WinitKey::Named(named) => named_key(*named)
-                .map(LogicalKey::Named)
-                .or_else(|| modifier_key(*named).map(LogicalKey::Modifier)),
-            WinitKey::Character(text) => text.chars().next().map(LogicalKey::Char),
-            _ => None,
-        };
-        self.ctx.input.key_events.push(KeyEvent {
-            state,
-            key,
-            physical: physical_key(event.physical_key),
-            mods: platform::mods(self.modifiers),
-            repeat: event.repeat,
-        });
-    }
-
     pub(super) fn key(&mut self, event: &winit::event::KeyEvent) {
         let modifiers = self.modifiers;
         let input = &mut self.ctx.input;
+        match event.logical_key {
+            WinitKey::Named(NamedKey::BrowserBack) => input.back = true,
+            WinitKey::Named(NamedKey::BrowserForward) => input.forward = true,
+            _ => {}
+        }
         let code = match &event.logical_key {
             WinitKey::Named(named) => named_key(*named).map(KeyCode::Named),
             WinitKey::Character(_) => platform::shortcut_key(event).map(|c| {
@@ -1019,7 +989,7 @@ impl View {
             };
             input.shortcuts.push(shortcut);
             editing = shortcut.editing();
-            if shortcut.mods.command() && key == KeyCode::Char('v') {
+            if shortcut.pastes() {
                 if let Some(text) = platform::clipboard_text() {
                     input.text.push_str(&text);
                 }
@@ -1159,109 +1129,6 @@ fn named_key(key: NamedKey) -> Option<Key> {
         NamedKey::F10 => Key::F10,
         NamedKey::F11 => Key::F11,
         NamedKey::F12 => Key::F12,
-        _ => return None,
-    })
-}
-
-fn modifier_key(key: NamedKey) -> Option<ModifierKey> {
-    Some(match key {
-        NamedKey::Shift => ModifierKey::Shift,
-        NamedKey::Control => ModifierKey::Control,
-        NamedKey::Alt | NamedKey::AltGraph => ModifierKey::Alt,
-        NamedKey::Super | NamedKey::Meta => ModifierKey::Super,
-        _ => return None,
-    })
-}
-
-fn physical_key(key: WinitPhysicalKey) -> Option<PhysicalKey> {
-    let WinitPhysicalKey::Code(code) = key else {
-        return None;
-    };
-    Some(match code {
-        WinitKeyCode::KeyA => PhysicalKey::KeyA,
-        WinitKeyCode::KeyB => PhysicalKey::KeyB,
-        WinitKeyCode::KeyC => PhysicalKey::KeyC,
-        WinitKeyCode::KeyD => PhysicalKey::KeyD,
-        WinitKeyCode::KeyE => PhysicalKey::KeyE,
-        WinitKeyCode::KeyF => PhysicalKey::KeyF,
-        WinitKeyCode::KeyG => PhysicalKey::KeyG,
-        WinitKeyCode::KeyH => PhysicalKey::KeyH,
-        WinitKeyCode::KeyI => PhysicalKey::KeyI,
-        WinitKeyCode::KeyJ => PhysicalKey::KeyJ,
-        WinitKeyCode::KeyK => PhysicalKey::KeyK,
-        WinitKeyCode::KeyL => PhysicalKey::KeyL,
-        WinitKeyCode::KeyM => PhysicalKey::KeyM,
-        WinitKeyCode::KeyN => PhysicalKey::KeyN,
-        WinitKeyCode::KeyO => PhysicalKey::KeyO,
-        WinitKeyCode::KeyP => PhysicalKey::KeyP,
-        WinitKeyCode::KeyQ => PhysicalKey::KeyQ,
-        WinitKeyCode::KeyR => PhysicalKey::KeyR,
-        WinitKeyCode::KeyS => PhysicalKey::KeyS,
-        WinitKeyCode::KeyT => PhysicalKey::KeyT,
-        WinitKeyCode::KeyU => PhysicalKey::KeyU,
-        WinitKeyCode::KeyV => PhysicalKey::KeyV,
-        WinitKeyCode::KeyW => PhysicalKey::KeyW,
-        WinitKeyCode::KeyX => PhysicalKey::KeyX,
-        WinitKeyCode::KeyY => PhysicalKey::KeyY,
-        WinitKeyCode::KeyZ => PhysicalKey::KeyZ,
-        WinitKeyCode::Digit0 => PhysicalKey::Digit0,
-        WinitKeyCode::Digit1 => PhysicalKey::Digit1,
-        WinitKeyCode::Digit2 => PhysicalKey::Digit2,
-        WinitKeyCode::Digit3 => PhysicalKey::Digit3,
-        WinitKeyCode::Digit4 => PhysicalKey::Digit4,
-        WinitKeyCode::Digit5 => PhysicalKey::Digit5,
-        WinitKeyCode::Digit6 => PhysicalKey::Digit6,
-        WinitKeyCode::Digit7 => PhysicalKey::Digit7,
-        WinitKeyCode::Digit8 => PhysicalKey::Digit8,
-        WinitKeyCode::Digit9 => PhysicalKey::Digit9,
-        WinitKeyCode::Backquote => PhysicalKey::Backquote,
-        WinitKeyCode::Minus => PhysicalKey::Minus,
-        WinitKeyCode::Equal => PhysicalKey::Equal,
-        WinitKeyCode::BracketLeft => PhysicalKey::BracketLeft,
-        WinitKeyCode::BracketRight => PhysicalKey::BracketRight,
-        WinitKeyCode::Backslash => PhysicalKey::Backslash,
-        WinitKeyCode::Semicolon => PhysicalKey::Semicolon,
-        WinitKeyCode::Quote => PhysicalKey::Quote,
-        WinitKeyCode::Comma => PhysicalKey::Comma,
-        WinitKeyCode::Period => PhysicalKey::Period,
-        WinitKeyCode::Slash => PhysicalKey::Slash,
-        WinitKeyCode::Backspace => PhysicalKey::Backspace,
-        WinitKeyCode::Tab => PhysicalKey::Tab,
-        WinitKeyCode::Enter => PhysicalKey::Enter,
-        WinitKeyCode::Space => PhysicalKey::Space,
-        WinitKeyCode::Escape => PhysicalKey::Escape,
-        WinitKeyCode::CapsLock => PhysicalKey::CapsLock,
-        WinitKeyCode::ShiftLeft => PhysicalKey::ShiftLeft,
-        WinitKeyCode::ShiftRight => PhysicalKey::ShiftRight,
-        WinitKeyCode::ControlLeft => PhysicalKey::ControlLeft,
-        WinitKeyCode::ControlRight => PhysicalKey::ControlRight,
-        WinitKeyCode::AltLeft => PhysicalKey::AltLeft,
-        WinitKeyCode::AltRight => PhysicalKey::AltRight,
-        WinitKeyCode::SuperLeft => PhysicalKey::SuperLeft,
-        WinitKeyCode::SuperRight => PhysicalKey::SuperRight,
-        WinitKeyCode::Insert => PhysicalKey::Insert,
-        WinitKeyCode::Delete => PhysicalKey::Delete,
-        WinitKeyCode::Home => PhysicalKey::Home,
-        WinitKeyCode::End => PhysicalKey::End,
-        WinitKeyCode::PageUp => PhysicalKey::PageUp,
-        WinitKeyCode::PageDown => PhysicalKey::PageDown,
-        WinitKeyCode::ArrowLeft => PhysicalKey::ArrowLeft,
-        WinitKeyCode::ArrowRight => PhysicalKey::ArrowRight,
-        WinitKeyCode::ArrowUp => PhysicalKey::ArrowUp,
-        WinitKeyCode::ArrowDown => PhysicalKey::ArrowDown,
-        WinitKeyCode::F1 => PhysicalKey::F1,
-        WinitKeyCode::F2 => PhysicalKey::F2,
-        WinitKeyCode::F3 => PhysicalKey::F3,
-        WinitKeyCode::F4 => PhysicalKey::F4,
-        WinitKeyCode::F5 => PhysicalKey::F5,
-        WinitKeyCode::F6 => PhysicalKey::F6,
-        WinitKeyCode::F7 => PhysicalKey::F7,
-        WinitKeyCode::F8 => PhysicalKey::F8,
-        WinitKeyCode::F9 => PhysicalKey::F9,
-        WinitKeyCode::F10 => PhysicalKey::F10,
-        WinitKeyCode::F11 => PhysicalKey::F11,
-        WinitKeyCode::F12 => PhysicalKey::F12,
-        WinitKeyCode::NumpadEnter => PhysicalKey::NumpadEnter,
         _ => return None,
     })
 }

@@ -420,6 +420,7 @@ impl<'a> List<'_, 'a> {
         response.hovered = live && ui.within(id, widgets, ui.ctx.hovered());
         response.pressed = live && ui.within(id, widgets, ui.ctx.active.or(ui.ctx.touched));
         response.secondary_clicked = live && ui.within(id, widgets, ui.ctx.secondary);
+        response.middle_clicked = live && ui.within(id, widgets, ui.ctx.middle_clicked);
         response
     }
 }

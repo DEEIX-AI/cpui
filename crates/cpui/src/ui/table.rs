@@ -801,6 +801,7 @@ impl<'u, 'a> Table<'u, 'a> {
                 response.pressed |= hit.pressed;
                 response.merge_clicks(&hit);
                 response.secondary_clicked |= hit.secondary_clicked;
+                response.middle_clicked |= hit.middle_clicked;
                 if !disabled && ui.ctx.input.pressed && ui.ctx.hot == Some(id) {
                     (ui.ctx.focus, ui.ctx.focus_claimed) = (Some(table), true);
                     ui.ctx.focus_visible = false;

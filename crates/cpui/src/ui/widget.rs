@@ -225,7 +225,7 @@ impl Response {
         self.secondary_clicked
     }
 
-    /// A middle-button click completed on the widget this frame.
+    /// A middle-button click completed on the widget this frame, such as one that closes a tab.
     ///
     /// # Examples
     ///
