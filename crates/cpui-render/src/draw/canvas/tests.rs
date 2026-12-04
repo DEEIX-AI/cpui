@@ -122,14 +122,32 @@ fn alpha_blending_keeps_premultiplied_pixels() {
             assert!(((pixel >> shift) & 0xff).abs_diff(want) <= 1, "{src:08x}");
         }
     }
-    // Opaque content stays opaque, and repeated blending only adds opacity.
+    // Opaque content stays opaque.
     assert_eq!(blend_alpha(0, 0xff33_66cc, 255), 0xff33_66cc);
+}
+
+#[test]
+fn blending_adds_up_the_opacity_of_what_is_there() {
+    // Three quarter-opaque layers over a clear canvas, as `blend_alpha` composes them.
     let mut pixel = 0;
-    let mut alpha = 0;
-    for _ in 0..8 {
+    for _ in 0..3 {
         pixel = blend_alpha(pixel, 0x4012_3456, 255);
-        assert!(pixel >> 24 >= alpha);
-        alpha = pixel >> 24;
+    }
+    assert_eq!(pixel >> 24, 148);
+    // The destination's own alpha raises the result, whatever its color.
+    let sum = |dst_alpha: u32| mix_alpha(dst_alpha << 24, 0x4000_0000, 128) >> 24;
+    assert_eq!(sum(0), 128);
+    assert_eq!(sum(128), 192);
+    assert_eq!(sum(255), 255);
+    // Colors composite as premultiplied: each is weighed by the coverage, then added.
+    let mixed = mix_alpha(0x4020_3010, 0x4000_4080, 128);
+    for shift in [0, 8, 16] {
+        let (dst, src) = ((0x4020_3010 >> shift) & 0xff, (0x4000_4080 >> shift) & 0xff);
+        let want = div255(dst * 127 + src * 128);
+        assert!(
+            ((mixed >> shift) & 0xff).abs_diff(want) <= 1,
+            "shift {shift}"
+        );
     }
 }
 
