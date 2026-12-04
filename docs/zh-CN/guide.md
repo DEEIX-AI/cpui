@@ -93,6 +93,7 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `double_clicked()` | 本帧完成的点击是双击 |
 | `clicks()` | 本帧完成的点击是连续的第几次点击，例如三击为 3；没有点击时为 0 |
 | `secondary_clicked()` | 本帧在组件上按下了次键（右键）；触屏上是长按 |
+| `middle_clicked()` | 本帧在组件上完成了一次中键点击：在组件上按下并松开 |
 | `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
 | `submitted()` | 在单行输入框中按下了回车 |
@@ -430,6 +431,7 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 ```
 
 - `ui.key_pressed(Key::Escape)` 和 `ui.shortcut_pressed(Shortcut::command('s'))` 用于检测按键。已由有焦点的组件或打开的弹出层处理的键不会再报告。例如，在输入框中按退格键只删除一个字符，不会同时触发应用自身的退格处理。实现命令时优先使用动作（见下文）。
+- `ui.back_pressed()` 和 `ui.forward_pressed()` 报告鼠标或键盘上的后退键和前进键，用于在浏览历史中后退和前进。
 - `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。
 - 如需在用户关闭窗口时保持窗口打开（例如先询问是否保存），在 `App::close_requested(窗口)` 中返回 false。示例见 `App`。在 macOS 上，通过“退出”菜单项、⌘Q 或程序坞退出时，也会这样逐个询问每个窗口，全部同意才退出。
 

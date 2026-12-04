@@ -97,7 +97,7 @@ impl<'a> Ui<'a> {
     fn bold_heading(&mut self, text: std::ops::Range<u32>, size: f32) -> Element<'_, 'a, Text> {
         let color = self.ctx.theme.foreground;
         self.text_from(text)
-            .text_size(size)
+            .text_px(size)
             .text_color(color)
             .font_bold()
             .with(|t| t.heading = true)
@@ -120,7 +120,8 @@ impl<'a> Ui<'a> {
 }
 
 impl Element<'_, '_, Text> {
-    /// The font size in logical pixels.
+    /// The font size in logical pixels, at a text scale of 1: it grows with the window's text
+    /// size as the theme's sizes do ([`Theme::text_size`](crate::Theme::text_size)).
     ///
     /// # Examples
     ///
@@ -130,7 +131,13 @@ impl Element<'_, '_, Text> {
     /// # });
     /// ```
     pub fn text_size(self, size: impl Length) -> Self {
-        self.with(|t| t.spec.font.size = size.px())
+        let size = self.ui.ctx.theme.text_size(size);
+        self.text_px(size)
+    }
+
+    /// The font size, already at the window's text size, such as a theme's.
+    pub(crate) fn text_px(self, size: f32) -> Self {
+        self.with(|t| t.spec.font.size = size)
     }
 
     /// The theme's small font size.
@@ -144,7 +151,7 @@ impl Element<'_, '_, Text> {
     /// ```
     pub fn text_sm(self) -> Self {
         let small = self.ui.ctx.theme.font_size_sm;
-        self.text_size(small)
+        self.text_px(small)
     }
 
     /// The height of each line in logical pixels, with the glyphs centered in it. One line is
@@ -160,7 +167,9 @@ impl Element<'_, '_, Text> {
     /// # });
     /// ```
     pub fn line_height(self, height: impl Length) -> Self {
-        self.with(|t| t.spec.line_height = Some(height.px()))
+        // Grows with the text, so that lines do not overlap.
+        let height = height.px() * self.ui.ctx.theme.text_scale;
+        self.with(|t| t.spec.line_height = Some(height))
     }
 
     /// The text color.

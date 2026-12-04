@@ -6,7 +6,7 @@ use cpui_render::TextAntialias;
 
 use super::Context;
 use crate::action::Keymap;
-use crate::app::{Appearance, Waker};
+use crate::app::{Appearance, TextScale, Waker};
 use crate::locale::Locale;
 use crate::theme::Theme;
 use crate::window::Window;
@@ -54,7 +54,8 @@ impl Context {
     /// assert!(ctx.theme().is_dark());
     /// ```
     pub fn set_themes(&mut self, light: Theme, dark: Theme) {
-        self.themes = [light, dark];
+        // Kept at a text scale of 1, the window's applied when shown.
+        self.themes = [light, dark].map(|theme| theme.with_text_scale(1.0));
         self.resolve_theme();
     }
 
@@ -142,6 +143,65 @@ impl Context {
         self.resolve_theme();
     }
 
+    /// Returns the text size setting.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, TextScale, Theme};
+    ///
+    /// let ctx = Context::new(Theme::light());
+    /// assert_eq!(ctx.text_scale(), TextScale::System);
+    /// ```
+    pub fn text_scale(&self) -> TextScale {
+        self.text_scale
+    }
+
+    /// Sets the text size: the system's, as by default, or a fixed scale. The themes' text is
+    /// scaled by it, as [`Theme::with_text_scale`] scales it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, TextScale, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light().with_font_size(14));
+    /// ctx.set_text_scale(TextScale::Fixed(1.5));
+    /// assert_eq!(ctx.theme().font_size, 21.0);
+    /// ```
+    pub fn set_text_scale(&mut self, scale: TextScale) {
+        self.text_scale = scale;
+        self.resolve_theme();
+    }
+
+    /// Sets the system's text size, as a scale where 1 gives the platform's sizes. It applies
+    /// when the text size follows the system. A window reads it from the platform; an
+    /// [`Offscreen`](crate::Offscreen) target's stays 1 until this is called.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light().with_font_size(14));
+    /// // Windows' text size at 150%.
+    /// ctx.set_system_text_scale(1.5);
+    /// assert_eq!(ctx.theme().font_size, 21.0);
+    /// assert_eq!(ctx.theme().text_scale, 1.5);
+    /// ```
+    pub fn set_system_text_scale(&mut self, scale: f32) {
+        self.system_text_scale = scale;
+        self.resolve_theme();
+    }
+
+    /// The text scale the themes are shown at.
+    pub(crate) fn text_scale_now(&self) -> f32 {
+        match self.text_scale {
+            TextScale::System => self.system_text_scale,
+            TextScale::Fixed(scale) => scale,
+        }
+    }
+
     /// Sets how text is antialiased. A window follows the system until this is called.
     ///
     /// # Examples
@@ -186,7 +246,7 @@ impl Context {
             Appearance::Light => false,
             Appearance::Dark => true,
         };
-        let theme = self.themes[usize::from(dark)];
+        let theme = self.themes[usize::from(dark)].with_text_scale(self.text_scale_now());
         // Within a scoped theme, the app's theme waits for the scope to end.
         let shown = self.app_theme.unwrap_or(self.theme);
         // Already there, or on the way.

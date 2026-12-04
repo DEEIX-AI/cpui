@@ -524,7 +524,8 @@ impl<K> Element<'_, '_, RichText<K>> {
     /// # });
     /// ```
     pub fn text_size(self, size: impl Length) -> Self {
-        self.with(|r| r.size = size.px())
+        let size = self.ui.ctx.theme.text_size(size);
+        self.with(|r| r.size = size)
     }
 
     /// The theme's small font size.
@@ -543,7 +544,7 @@ impl<K> Element<'_, '_, RichText<K>> {
     /// ```
     pub fn text_sm(self) -> Self {
         let small = self.ui.ctx.theme.font_size_sm;
-        self.text_size(small)
+        self.with(|r| r.size = small)
     }
 
     /// The height of each line in logical pixels, with the glyphs centered in it. One line is
@@ -562,7 +563,9 @@ impl<K> Element<'_, '_, RichText<K>> {
     /// # });
     /// ```
     pub fn line_height(self, height: impl Length) -> Self {
-        self.with(|r| r.line_height = Some(height.px()))
+        // Grows with the text, so that lines do not overlap.
+        let height = height.px() * self.ui.ctx.theme.text_scale;
+        self.with(|r| r.line_height = Some(height))
     }
 
     /// The color of runs without their own.

@@ -23,6 +23,8 @@ pub enum Key {
     Backspace,
     /// Forward delete.
     Delete,
+    /// Insert.
+    Insert,
     /// Left arrow.
     Left,
     /// Right arrow.
@@ -83,9 +85,10 @@ pub enum Key {
     F12,
 }
 
-const KEY_NAMES: [(&str, Key); 28] = [
+const KEY_NAMES: [(&str, Key); 29] = [
     ("backspace", Key::Backspace),
     ("delete", Key::Delete),
+    ("insert", Key::Insert),
     ("left", Key::Left),
     ("right", Key::Right),
     ("up", Key::Up),
@@ -347,6 +350,7 @@ fn key_label(key: Key) -> &'static str {
     let (apple, other) = match key {
         Key::Backspace => ("⌫", "Backspace"),
         Key::Delete => ("⌦", "Delete"),
+        Key::Insert => ("Insert", "Insert"),
         Key::Left | Key::WordLeft => ("←", "Left"),
         Key::Right | Key::WordRight => ("→", "Right"),
         Key::Up => ("↑", "Up"),
@@ -469,8 +473,8 @@ impl Shortcut {
     ///
     /// `mod` is Command on macOS and iOS and Control elsewhere. `cmd` only exists on macOS and iOS.
     /// The others are `ctrl`, `alt` and `shift`. Keys are characters, `f1` to `f12`, `enter`,
-    /// `escape`, `tab`, `space`, `backspace`, `delete`, `up`, `down`, `left`, `right`, `home`,
-    /// `end`, `pageup` and `pagedown`. Returns `None` for an unknown modifier or key.
+    /// `escape`, `tab`, `space`, `backspace`, `delete`, `insert`, `up`, `down`, `left`, `right`,
+    /// `home`, `end`, `pageup` and `pagedown`. Returns `None` for an unknown modifier or key.
     ///
     /// # Examples
     ///
@@ -541,10 +545,18 @@ impl Shortcut {
     }
 
     pub(crate) fn editing(self) -> Option<Key> {
-        let Mods { cmd, ctrl, alt, .. } = self.mods;
+        let Mods {
+            cmd,
+            ctrl,
+            alt,
+            shift,
+        } = self.mods;
         let command = self.mods.command();
         let word = if apple() { alt } else { ctrl };
         match self.key {
+            // Outside Apple platforms, Control + Insert copies and Shift + Delete cuts.
+            KeyCode::Named(Key::Insert) if !apple() && ctrl && !shift => Some(Key::Copy),
+            KeyCode::Named(Key::Delete) if !apple() && shift && !ctrl => Some(Key::Cut),
             KeyCode::Named(Key::Left) if apple() && cmd => Some(Key::Home),
             KeyCode::Named(Key::Right) if apple() && cmd => Some(Key::End),
             KeyCode::Named(Key::Left) if word => Some(Key::WordLeft),
@@ -558,11 +570,20 @@ impl Shortcut {
         }
     }
 
+    /// Pastes: Command or Control + V, or Shift + Insert outside Apple platforms.
+    pub(crate) fn pastes(self) -> bool {
+        match self.key {
+            KeyCode::Char('v') => self.mods.command(),
+            KeyCode::Named(Key::Insert) => !apple() && self.mods.shift && !self.mods.ctrl,
+            _ => false,
+        }
+    }
+
     /// Characters without the command key or Control (Option is fine on macOS), and paste.
     pub(crate) fn types_text(self) -> bool {
         let Mods { cmd, ctrl, alt, .. } = self.mods;
         match self.key {
-            KeyCode::Char('v') if self.mods.command() => true,
+            _ if self.pastes() => true,
             KeyCode::Char(_) => !cmd && !ctrl && (apple() || !alt),
             KeyCode::Named(_) => false,
         }
@@ -606,6 +627,16 @@ pub struct Input {
     pub down: bool,
     /// Secondary button pressed.
     pub secondary: bool,
+    /// Middle button pressed.
+    pub middle_pressed: bool,
+    /// Middle button released.
+    pub middle_released: bool,
+    /// Middle button held.
+    pub middle_down: bool,
+    /// The Back button of a mouse or a keyboard pressed.
+    pub back: bool,
+    /// The Forward button of a mouse or a keyboard pressed.
+    pub forward: bool,
     /// The press was cancelled (a touch became a drag). Its release is not a click.
     pub cancel: bool,
     /// Vertical scroll in logical pixels, positive downwards.
@@ -721,6 +752,8 @@ impl Input {
     pub(crate) fn end_frame(&mut self) {
         (self.pressed, self.released, self.cancel) = (false, false, false);
         self.secondary = false;
+        (self.middle_pressed, self.middle_released) = (false, false);
+        (self.back, self.forward) = (false, false);
         (self.scroll, self.scroll_x, self.touch_scroll) = (0.0, 0.0, false);
         self.keys.clear();
         self.key_text.clear();

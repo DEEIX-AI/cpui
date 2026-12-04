@@ -12,7 +12,7 @@ use crate::layout::Place;
 use crate::platform::Instant;
 use crate::style::{Sizing, Style};
 
-/// Side of a day cell, in logical pixels.
+/// Side of a day cell, in logical pixels, for text at a text scale of 1.
 const CELL: f32 = 32.0;
 /// Height of the weekday row, in logical pixels.
 const WEEKDAYS: f32 = 24.0;
@@ -691,6 +691,7 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
         year: view.month.year(),
     };
     let heading = ui.push_text(heading);
+    let (side, weekdays) = (t.taller(CELL), t.taller(WEEKDAYS));
     let mut turned = 0;
     ui.nested(id, |ui| {
         ui.open(Style::row().w_fill().items_center(), Content::Box);
@@ -712,7 +713,7 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
         ui.open(Style::row(), Content::Box);
         for day in 0..7 {
             let name = locale.weekdays[usize::from((first_weekday + day) % 7)];
-            ui.open(Style::row().w(CELL).h(WEEKDAYS).center(), Content::Box);
+            ui.open(Style::row().w(side).h(weekdays).center(), Content::Box);
             ui.text_leaf(name, t.font_size_sm, t.muted_foreground, false);
             ui.ctx.tree.close();
         }
@@ -727,7 +728,7 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
         ui.open(Style::row(), Content::Box);
         for day in 0..7 {
             let Some(date) = grid_day(start + week * 7 + day) else {
-                ui.leaf(Style::default().w(CELL).h(CELL), (0.0, 0.0), Content::Box);
+                ui.leaf(Style::default().w(side).h(side), (0.0, 0.0), Content::Box);
                 continue;
             };
             let cell = id.with(date.to_days());
@@ -761,15 +762,15 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
             let banded = fade(ui, 1, band.is_some());
             let lit = fade(ui, 2, !end && !within && enabled && pointer.hovered);
             if ranged {
-                ui.open(Style::stack().w(CELL).h(CELL), Content::Box);
+                ui.open(Style::stack().w(side).h(side), Content::Box);
             }
             if banded > 0.0 {
                 let tint = t.accent.alpha(BAND * depth * banded);
                 let piece = |x: f32, w: f32| {
-                    let piece = Style::default().w(w).h(CELL - 2.0 * BAND_INSET);
+                    let piece = Style::default().w(w).h(side - 2.0 * BAND_INSET);
                     piece.offset(x, BAND_INSET).bg(tint)
                 };
-                let half = CELL / 2.0;
+                let half = side / 2.0;
                 // An end takes the half towards the other end, unless the week ends there. A
                 // day between them, or one fading out, is rounded where the week ends.
                 let (first, last) = band.map_or((false, false), |(a, b)| (date == a, date == b));
@@ -782,13 +783,13 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
                         let r = t.radius_sm;
                         let x = if day == 0 { 0.0 } else { -r };
                         ui.open(
-                            Style::stack().w(CELL).h(CELL).overflow_hidden(),
+                            Style::stack().w(side).h(side).overflow_hidden(),
                             Content::Box,
                         );
-                        ui.leaf(piece(x, CELL + r).rounded(r), (0.0, 0.0), Content::Box);
+                        ui.leaf(piece(x, side + r).rounded(r), (0.0, 0.0), Content::Box);
                         ui.ctx.tree.close();
                     }
-                    _ => _ = ui.leaf(piece(0.0, CELL), (0.0, 0.0), Content::Box),
+                    _ => _ = ui.leaf(piece(0.0, side), (0.0, 0.0), Content::Box),
                 }
             }
             let outside = date.month() != view.month.month();
@@ -799,7 +800,7 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
             } else {
                 Style::row()
             };
-            let mut style = base.w(CELL).h(CELL).center().rounded(t.radius_sm);
+            let mut style = base.w(side).h(side).center().rounded(t.radius_sm);
             let color = if is_today {
                 t.accent
             } else if outside {
@@ -822,7 +823,7 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
             ui.text_leaf(date.day(), t.font_size, color, is_today);
             if is_today {
                 let dot = Style::default().w(TODAY_DOT).h(TODAY_DOT).rounded(TODAY_DOT / 2.0);
-                let dot = dot.offset(0.0, CELL / 2.0 - TODAY_DOT - 2.0).bg(color);
+                let dot = dot.offset(0.0, side / 2.0 - TODAY_DOT - 2.0).bg(color);
                 ui.leaf(dot, (0.0, 0.0), Content::Box);
             }
             ui.ctx.tree.close();
@@ -927,12 +928,12 @@ fn picker(
             Some((first, last)) if ranged => ui.widget_text(Span(first, last)),
             Some((day, _)) => ui.widget_text(day),
             None => {
-                let text = ui.text_from(placeholder.clone()).text_size(font);
+                let text = ui.text_from(placeholder.clone()).text_px(font);
                 text.text_color(t.muted_foreground).truncate();
                 return None;
             }
         };
-        let text = text.text_size(font).text_color(t.foreground);
+        let text = text.text_px(font).text_color(t.foreground);
         Some(text.truncate().node())
     });
     let shown = shown.map_or(0..0, |node| ui.text_of(node));

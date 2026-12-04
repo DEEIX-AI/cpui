@@ -15,7 +15,7 @@ use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
-use crate::app::{App, Appearance, Options, Waker};
+use crate::app::{App, Appearance, Options, TextScale, Waker};
 use crate::edit::Cursor;
 use crate::element::{Cmd, Content};
 use crate::file_dialog::FileDialog;
@@ -242,6 +242,9 @@ pub struct Context {
     themes: [Theme; 2],
     appearance: Appearance,
     system_dark: bool,
+    text_scale: TextScale,
+    /// The system's text size; see [`Context::set_system_text_scale`].
+    system_text_scale: f32,
     /// See [`Context::set_text_antialias`]; `None` keeps the renderer's.
     text_antialias: Option<TextAntialias>,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
@@ -304,6 +307,10 @@ pub struct Context {
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
+    /// Widget the middle button was pressed on.
+    middle_active: Option<Id>,
+    /// Widget clicked with the middle button.
+    pub(crate) middle_clicked: Option<Id>,
     /// Consecutive click count (2 for a double click).
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
@@ -497,12 +504,16 @@ impl Context {
     /// assert!(ctx.theme().is_dark());
     /// ```
     pub fn new(theme: Theme) -> Context {
+        // The system's text size is 1 until set.
+        let theme = theme.with_text_scale(1.0);
         Context {
             theme,
             locale: Locale::en(),
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
+            text_scale: TextScale::System,
+            system_text_scale: 1.0,
             text_antialias: None,
             theme_fade: None,
             app_theme: None,
@@ -537,6 +548,8 @@ impl Context {
             menus: IdMap::default(),
             cursor: CursorIcon::Default,
             secondary: None,
+            middle_active: None,
+            middle_clicked: None,
             clicks: 0,
             last_press: None,
             clipboard: None,
@@ -832,6 +845,7 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = None;
+        self.middle_clicked = None;
         self.focus_claimed = false;
         self.ime = None;
         self.repaint = self.inertia.active();
@@ -873,6 +887,7 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
+        self.middle_clicked = None;
         self.touch_begin();
         self.focus_claimed = false;
         self.ime = None;
@@ -884,6 +899,10 @@ impl Context {
         self.settle = input.pressed
             || input.secondary
             || input.released
+            || input.middle_pressed
+            || input.middle_released
+            || input.back
+            || input.forward
             || input.cancel
             || dragged
             || !input.keys.is_empty()
@@ -904,10 +923,22 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
-            (self.active, self.touched) = (None, None);
+            (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {
             self.release();
+        }
+        // The middle button clicks as the primary one does: released on the widget pressed.
+        let middle_release_first =
+            self.input.middle_pressed && self.input.middle_released && self.input.middle_down;
+        if middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
+        }
+        if self.input.middle_pressed {
+            self.middle_active = self.hot;
+        }
+        if self.input.middle_released && !middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
         }
         self.settle |= self.apply_access_request();
         self.route_scroll(top, now);
