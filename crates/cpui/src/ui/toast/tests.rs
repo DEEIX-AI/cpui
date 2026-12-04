@@ -163,6 +163,30 @@ fn the_action_button_triggers_the_action_and_closes_the_toast() {
 }
 
 #[test]
+fn the_close_button_closes_the_toast_without_its_action() {
+    let mut d = Driver::new();
+    d.run(|ui| {
+        ui.toast("Note deleted").action("Undo", Command::Undo);
+    });
+    d.after(0.0);
+    // Pointing at the toast shows its close button.
+    d.ctx.input.pointer = Some(center(&d, d.toasts()[0].id));
+    d.after(0.0);
+    let mut labels: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
+        .filter(|(_, n)| n.role() == accesskit::Role::Button)
+        .map(|(_, n)| n.label().unwrap_or_default().to_owned())
+        .collect();
+    labels.sort();
+    assert_eq!(labels, [d.ctx.locale.close, "Undo"]);
+
+    let close = d.toasts()[0].buttons[1].expect("has a close button");
+    d.click(center(&d, close));
+    d.after(0.0);
+    assert_eq!(d.app.undone, 0);
+    assert!(d.titles().is_empty());
+}
+
+#[test]
 fn a_toast_with_an_action_shows_for_eight_seconds() {
     let mut d = Driver::new();
     let start = d.time;

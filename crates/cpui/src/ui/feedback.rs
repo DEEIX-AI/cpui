@@ -292,7 +292,7 @@ impl Widget for Alert {
         ui.ctx.widgets.push((id, node));
         let icon = self.icon.unwrap_or(self.tone.icon());
         // Beside the first line of the text, in the middle of that line.
-        let line = ui.line_height(t.font_size);
+        let line = ui.glyph_height(t.font_size);
         ui.open(Style::row().h(line).items_center(), Content::Box);
         ui.icon_leaf(icon, t.font_size + 2.0, fg);
         ui.ctx.tree.close();

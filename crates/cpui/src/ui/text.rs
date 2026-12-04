@@ -41,6 +41,12 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn text(&mut self, text: impl Display) -> Element<'_, 'a, Text> {
+        let line_height = self.line_height;
+        self.widget_text(text).with(|t| t.spec.line_height = line_height)
+    }
+
+    /// Text in a widget's own style: without the line height of the containers around it.
+    pub(crate) fn widget_text(&mut self, text: impl Display) -> Element<'_, 'a, Text> {
         let text = self.push_text(text);
         self.text_from(text)
     }
@@ -53,10 +59,11 @@ impl<'a> Ui<'a> {
             font: Font::ui(self.text_size.unwrap_or(theme.font_size)),
             color: self.text_color.unwrap_or(theme.foreground),
             wrap: !self.single_line,
+            line_clamp: None,
             shrink: true,
+            line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
-            max_lines: None,
             underline: false,
         };
         let text = Text {
@@ -139,6 +146,22 @@ impl Element<'_, '_, Text> {
     pub fn text_sm(self) -> Self {
         let small = self.ui.ctx.theme.font_size_sm;
         self.text_size(small)
+    }
+
+    /// The height of each line in logical pixels, with the glyphs centered in it. One line is
+    /// this tall, and wrapped text this many times its number of lines.
+    ///
+    /// Without it, a line is as tall as the font and wrapped lines leave room between them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text("A paragraph whose lines are 20 pixels apart.").line_height(20);
+    /// # });
+    /// ```
+    pub fn line_height(self, height: impl Length) -> Self {
+        self.with(|t| t.spec.line_height = Some(height.px()))
     }
 
     /// The text color.
@@ -410,22 +433,23 @@ impl Element<'_, '_, Text> {
         self.with(|t| t.spec.underline = underline)
     }
 
-    /// At most `lines` wrapped lines, the last shortened with an ellipsis when the text is
-    /// longer, like gpui's `line_clamp` for multi-line summaries.
+    /// Wraps to at most `lines` lines, the last ending with an ellipsis when the text goes on. The
+    /// text still narrows only to its longest word; for one line that may shrink to its ellipsis,
+    /// use [`truncate`](Self::truncate).
     ///
     /// # Examples
     ///
     /// ```
     /// # cpui::doctest::show(move |ui| {
-    /// ui.text("A long description that wraps and is cut after two lines with an ellipsis.")
-    ///     .line_clamp(2);
+    /// ui.column().w(200).children(|ui| {
+    ///     let body = "The build finished in 4 minutes. Two tests were skipped, and the report \
+    ///         is ready to download from the artifacts page.";
+    ///     ui.text(body).line_clamp(2);
+    /// });
     /// # });
     /// ```
     pub fn line_clamp(self, lines: u32) -> Self {
-        self.with(|t| {
-            t.spec.wrap = true;
-            t.spec.max_lines = Some(lines.max(1));
-        })
+        self.with(|t| (t.spec.wrap, t.spec.line_clamp) = (true, Some(lines.max(1))))
     }
 
     /// The width; a plain length is a fixed width.

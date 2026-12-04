@@ -40,7 +40,7 @@ pub(crate) use windows::raise_file_dialog;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use cpui_render::{Color, Rect};
+use cpui_render::{Color, DesktopTextSettings, Rect};
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
@@ -139,7 +139,7 @@ pub(crate) fn system_dark(window: &Window) -> bool {
     // winit does not know it on X11, and on Wayland only what the app set: ask the portal.
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        let asked = linux::appearance::dark();
+        let asked = linux::portal::dark();
         asked.unwrap_or_else(|| window.theme() == Some(winit::window::Theme::Dark))
     }
     // winit's value goes stale once a theme is set: read the registry.
@@ -160,7 +160,7 @@ pub(crate) fn system_dark(window: &Window) -> bool {
 pub(crate) fn system_dark_hint() -> Option<bool> {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        linux::appearance::dark()
+        linux::portal::dark()
     }
     #[cfg(windows)]
     {
@@ -186,9 +186,41 @@ pub(crate) fn system_dark_hint() -> Option<bool> {
 )]
 pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    linux::appearance::watch(changed);
+    linux::portal::watch(changed);
     #[cfg(windows)]
     windows::appearance::watch(changed);
+}
+
+/// The desktop's text settings for `window`: on Linux and other Unix desktops, GNOME's from the
+/// portal on Wayland, and XSETTINGS or the X resources on X11, as the desktop's own applications
+/// read them. None elsewhere.
+pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        let settings = match linux::is_wayland(window) {
+            true => linux::portal::fonts(),
+            false => linux::xsettings::fonts(),
+        };
+        settings.unwrap_or_default()
+    }
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    {
+        let _ = window;
+        DesktopTextSettings::default()
+    }
+}
+
+/// Follows the X11 text settings once an X11 `window` exists; the portal's come with the
+/// appearance. Connecting to X from Wayland could start `XWayland` for nothing.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn watch_desktop_text(window: &Window, changed: impl Fn() + Send + 'static) {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    if !linux::is_wayland(window) {
+        linux::xsettings::watch(changed);
+    }
 }
 
 /// Brings `window` to the front with the keyboard, restoring it if minimized. Wayland lets a
@@ -209,6 +241,36 @@ pub(crate) fn focus_window(window: &Window) {
         if linux::is_wayland(window) {
             window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
         }
+    }
+}
+
+/// Whether a window created transparent shows what is behind it: not on Wayland, whose window
+/// buffers have no alpha here, nor on X11 without a compositing manager, nor on the web or mobile.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn shows_alpha(event_loop: &winit::event_loop::ActiveEventLoop) -> bool {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        use winit::platform::wayland::ActiveEventLoopExtWayland;
+        !event_loop.is_wayland() && linux::composited()
+    }
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    {
+        cfg!(any(windows, target_os = "macos"))
+    }
+}
+
+/// Lets the pointer through `window` to what is behind it, or stops doing so. `transparent`
+/// tells whether the window keeps alpha.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_click_through(window: &Window, click_through: bool, transparent: bool) {
+    // Unsupported on the web and mobile, where the error is the answer.
+    let _ = window.set_cursor_hittest(!click_through);
+    #[cfg(windows)]
+    if click_through && !transparent {
+        windows::show_layered(window);
     }
 }
 
@@ -258,12 +320,16 @@ pub(crate) fn attach_badge(window: &Window) {
     windows::badge::attach(window);
 }
 
-/// Calls `request` when the user quits the application rather than closing a window: the Quit
-/// menu item, Command + Q or the Dock (macOS). Elsewhere quitting closes the windows.
+/// Calls `quit` when the user quits the application rather than closing a window: the Quit menu
+/// item, Command + Q or the Dock; and `reopen` when the user opens the running application again,
+/// such as from the Dock (macOS). Elsewhere quitting closes the windows.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub(crate) fn ask_before_quit(request: impl Fn() + Send + Sync + 'static) {
+pub(crate) fn handle_app_events(
+    quit: impl Fn() + Send + Sync + 'static,
+    reopen: impl Fn() + Send + Sync + 'static,
+) {
     #[cfg(target_os = "macos")]
-    apple::ask_before_quit(request);
+    apple::handle_app_events(quit, reopen);
 }
 
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
@@ -388,14 +454,22 @@ pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android
 
 /// Platform features of one window.
 pub(crate) struct Native {
-    /// `None` if creation failed.
-    #[cfg(target_vendor = "apple")]
-    link: Option<apple::DisplayLink>,
+    /// Requests a redraw on each display refresh while running. `None` if creation failed.
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    clock: Option<FrameClock>,
 }
 
+#[cfg(target_os = "android")]
+use android::FrameClock;
+#[cfg(target_vendor = "apple")]
+use apple::DisplayLink as FrameClock;
+
 impl Native {
-    /// The display link requests a redraw on each refresh.
-    #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
+    /// The frame clock requests a redraw on each refresh (Apple platforms and Android).
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android")),
+        allow(unused_variables)
+    )]
     pub(crate) fn attach(window: &Arc<Window>) -> Native {
         #[cfg(target_os = "macos")]
         {
@@ -404,26 +478,31 @@ impl Native {
         }
         Native {
             #[cfg(target_vendor = "apple")]
-            link: {
+            clock: {
                 let tick = Arc::clone(window);
-                apple::DisplayLink::new(window, move || tick.request_redraw())
+                FrameClock::new(window, move || tick.request_redraw())
             },
+            #[cfg(target_os = "android")]
+            clock: FrameClock::new(window),
         }
     }
 
     /// Without it the caller animates on a timer.
     pub(crate) fn has_frame_clock(&self) -> bool {
-        #[cfg(target_vendor = "apple")]
-        return self.link.is_some();
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        return self.clock.is_some();
+        #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
         false
     }
 
-    #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android")),
+        allow(unused_variables)
+    )]
     pub(crate) fn set_animating(&mut self, animating: bool) {
-        #[cfg(target_vendor = "apple")]
-        if let Some(link) = &mut self.link {
-            link.set_running(animating);
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        if let Some(clock) = &mut self.clock {
+            clock.set_running(animating);
         }
     }
 }

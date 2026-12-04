@@ -158,6 +158,15 @@ fn window_theme(appearance: Appearance) -> Option<WinitTheme> {
     }
 }
 
+/// Where `window` is on the screen in logical pixels, where the system tells.
+fn position_of(window: &WinitWindow) -> Option<(f32, f32)> {
+    if MOBILE || cfg!(target_arch = "wasm32") {
+        return None;
+    }
+    let position = window.outer_position().ok()?.to_logical::<f32>(window.scale_factor());
+    Some((position.x, position.y))
+}
+
 fn window_level(always_on_top: bool) -> WindowLevel {
     if always_on_top {
         WindowLevel::AlwaysOnTop
@@ -214,7 +223,8 @@ pub(super) struct View {
     pub(super) options: Options,
     pub(super) ctx: Context,
     pub(super) surface: Option<Surface>,
-    /// Cursor last sent to the window.
+    /// Cursor the interface last asked for, sent to the window unless an [`Self::edge`] shows
+    /// its own.
     pub(super) cursor: CursorIcon,
     /// The window edge or corner under the pointer, for the window-level
     /// resize grips of a borderless window.
@@ -223,6 +233,10 @@ pub(super) struct View {
     /// cannot start a system resize drag.
     #[cfg(target_os = "macos")]
     resize_drag: Option<ResizeDrag>,
+    /// Whether the window keeps alpha: asked for in the options and shown by the system.
+    pub(super) transparent: bool,
+    /// Whether the pointer goes through the window, as last sent to it.
+    click_through: bool,
     dialog_open: Option<Arc<Id>>,
     /// Appearance last sent to the window.
     pub(super) appearance: Appearance,
@@ -232,6 +246,7 @@ pub(super) struct View {
     /// Continuous drawing requested.
     pub(super) animating: bool,
     pub(super) wake: Option<Instant>,
+    /// When the last frame started, from which the animation timer counts.
     pub(super) last_frame: Instant,
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
@@ -308,6 +323,8 @@ impl View {
             grip: None,
             #[cfg(target_os = "macos")]
             resize_drag: None,
+            transparent: false,
+            click_through: false,
             dialog_open: None,
             appearance,
             modifiers: ModifiersState::empty(),
@@ -444,14 +461,28 @@ impl View {
         (self.surface.as_ref()).is_some_and(|s| s.native.has_frame_clock())
     }
 
-    /// Created invisible; shown after the first frame.
-    pub(super) fn attributes(&self) -> winit::window::WindowAttributes {
+    /// Whether the content extends into the title bar, which a window has only with decorations.
+    fn integrated(&self) -> bool {
+        self.options.integrated_title_bar && self.options.decorations
+    }
+
+    /// Whether the window has the system's title bar and border. Windows shows a `transparent`
+    /// window, which keeps alpha, from a bitmap that covers all of it.
+    fn decorated(&self, transparent: bool) -> bool {
+        self.options.decorations && !(cfg!(windows) && transparent)
+    }
+
+    /// Created invisible; shown after the first frame. `transparent` tells whether the window
+    /// is to keep alpha.
+    pub(super) fn attributes(&self, transparent: bool) -> winit::window::WindowAttributes {
         let options = &self.options;
         let mut attributes = WinitWindow::default_attributes()
             .with_title(options.title.clone())
             .with_resizable(options.resizable)
-            // Self-drawn title bars in borderless windows.
-            .with_decorations(options.decorations)
+            .with_decorations(self.decorated(transparent))
+            // Windows needs no transparency from winit for its bitmap.
+            .with_transparent(transparent && !cfg!(windows))
+            .with_active(options.focused)
             .with_visible(false)
             .with_theme(window_theme(self.appearance))
             .with_window_level(window_level(options.always_on_top));
@@ -478,12 +509,21 @@ impl View {
             }
         }
         #[cfg(target_os = "macos")]
-        if options.integrated_title_bar {
+        {
             use winit::platform::macos::WindowAttributesExtMacOS;
-            attributes = attributes
-                .with_titlebar_transparent(true)
-                .with_fullsize_content_view(true)
-                .with_title_hidden(true);
+            if self.integrated() {
+                attributes = attributes
+                    .with_titlebar_transparent(true)
+                    .with_fullsize_content_view(true)
+                    .with_title_hidden(true);
+            }
+            // The system would draw a shadow around what the first frame showed.
+            attributes = attributes.with_has_shadow(!transparent);
+        }
+        #[cfg(windows)]
+        {
+            use winit::platform::windows::WindowAttributesExtWindows;
+            attributes = attributes.with_skip_taskbar(options.skip_taskbar);
         }
         #[cfg(target_arch = "wasm32")]
         let attributes = platform::web::attach(attributes, options.canvas.as_deref());
@@ -534,12 +574,12 @@ impl View {
         if startup {
             shared.mark("first frame started");
         }
-        #[cfg(target_arch = "wasm32")]
-        let started = Instant::now();
-        let mut output = ctx.draw(&mut surface.renderer, app);
+        // The timer counts from the start, so that drawing does not lengthen the interval.
         self.last_frame = Instant::now();
+        let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
+        let mut output = ctx.draw(&mut surface.renderer, app);
         #[cfg(target_arch = "wasm32")]
-        platform::web::frame_drawn(started.elapsed(), output.drawn, output.damaged);
+        platform::web::frame_drawn(self.last_frame.elapsed(), output.drawn, output.damaged);
         // Build the accessibility tree only when assistive technology is active.
         if output.drawn {
             surface.access.update_if_active(|| ctx.accessibility());
@@ -608,6 +648,16 @@ impl View {
         if let Some(always_on_top) = output.always_on_top {
             window.set_window_level(window_level(always_on_top));
         }
+        self.set_click_through(output.click_through);
+        if let Some((x, y)) = output.window_position.filter(|_| !MOBILE) {
+            window.set_outer_position(LogicalPosition::new(x, y));
+        }
+        // Applied at once where no resize event follows.
+        if let Some((w, h)) = output.window_size.filter(|_| !MOBILE)
+            && window.request_inner_size(LogicalSize::new(w, h)).is_some()
+        {
+            self.resized();
+        }
         if output.focus_window {
             platform::focus_window(&window);
         }
@@ -646,7 +696,7 @@ impl View {
             (self.ctx).set_system_dark(platform::system_dark(&window));
             window.request_redraw();
         }
-        self.sync_ime(&output, lifted, trace);
+        self.sync_ime(&output, tapped, trace);
         self.animating = output.repaint || !output.drawn || lifted;
         if let Some(text) = &output.clipboard {
             platform::set_clipboard_text(text);
@@ -668,12 +718,60 @@ impl View {
         let animating = self.animating;
         if let Some(surface) = &mut self.surface {
             surface.native.set_animating(animating);
+            // Showing the window or setting its state may have undone what shows its alpha.
+            surface.renderer.window_changed();
         }
         Some(output)
     }
 
+    /// Lets the pointer through the window or not, if asked and not already so.
+    pub(super) fn set_click_through(&mut self, click_through: Option<bool>) {
+        if let Some(click_through) = click_through.filter(|&wanted| wanted != self.click_through)
+            && let Some(window) = self.window()
+        {
+            platform::set_click_through(window, click_through, self.transparent);
+            self.click_through = click_through;
+        }
+    }
+
+    /// Follows a new size or scale of the window.
+    fn resized(&mut self) {
+        // Keep the layout while minimized.
+        let size = self.window().map(|window| window.inner_size());
+        self.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
+        // Keep `Ui::is_minimized` and the cross-thread window state current between frames:
+        // no frame is drawn while minimized, but background readers still need them.
+        self.ctx.set_minimized(
+            self.window().and_then(|window| window.is_minimized()).unwrap_or(self.minimized),
+        );
+        self.publish_window_state();
+        if self.minimized {
+            return;
+        }
+        if let Some(surface) = &mut self.surface {
+            surface.renderer.resize();
+        }
+        // Android configuration changes, including dark mode, arrive as scale changes.
+        if let Some(window) = self.window() {
+            let dark = platform::system_dark(window);
+            self.ctx.set_system_dark(dark);
+        }
+        self.sync_insets();
+        self.sync_position();
+        self.redraw();
+    }
+
+    /// Tells the interface where the window is; returns whether that changed for an interface
+    /// that reads it.
+    pub(super) fn sync_position(&mut self) -> bool {
+        let position = self.window().and_then(|window| position_of(window));
+        let changed = position != self.ctx.window_position;
+        self.ctx.set_window_position(position);
+        changed && self.ctx.position_read.get()
+    }
+
     /// Enables the IME for a focused target and places the candidate window.
-    pub(super) fn sync_ime(&mut self, output: &FrameOutput, lifted: bool, trace: bool) {
+    pub(super) fn sync_ime(&mut self, output: &FrameOutput, tapped: bool, trace: bool) {
         let Some(window) = self.window().map(Arc::clone) else {
             return;
         };
@@ -688,11 +786,11 @@ impl View {
         }
         // Android: tapping the focused input reopens a keyboard closed by the back key.
         #[cfg(target_os = "android")]
-        if lifted && output.ime && !changed {
+        if tapped && output.ime && !changed {
             platform::android::show_keyboard();
         }
         #[cfg(not(target_os = "android"))]
-        let _ = lifted;
+        let _ = tapped;
         if changed {
             if trace {
                 eprintln!("cpui: ime allowed={}", output.ime);
@@ -739,7 +837,7 @@ impl View {
             return false;
         };
         let mut changed = false;
-        if self.options.integrated_title_bar {
+        if self.integrated() {
             let bar = platform::title_bar_insets(&window);
             if self.ctx.title_bar_insets != bar {
                 self.ctx.set_title_bar_insets(bar);
@@ -809,33 +907,12 @@ impl View {
     pub(super) fn input(&mut self, event: WindowEvent, trace: bool) {
         let scale = self.window().map_or(1.0, |w| w.scale_factor());
         match event {
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => {
-                // Keep the layout while minimized.
-                let size = self.window().map(|window| window.inner_size());
-                self.minimized = size.is_some_and(|size| size.width == 0 || size.height == 0);
-                // Also keep `Ui::is_minimized` current between frames, for the
-                // platforms that send no frame while minimized.
-                self.ctx.set_minimized(
-                    self.window()
-                        .and_then(|window| window.is_minimized())
-                        .unwrap_or(self.minimized),
-                );
-                // A minimize between frames lands here; background readers
-                // (system notifications) must see it.
-                self.publish_window_state();
-                if self.minimized {
-                    return;
+            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.resized(),
+            WindowEvent::Moved(_) => {
+                // An app that keeps the position sees the new one; others draw nothing.
+                if self.sync_position() {
+                    self.redraw();
                 }
-                if let Some(surface) = &mut self.surface {
-                    surface.renderer.resize();
-                }
-                // Android configuration changes, including dark mode, arrive as scale changes.
-                if let Some(window) = self.window() {
-                    let dark = platform::system_dark(window);
-                    self.ctx.set_system_dark(dark);
-                }
-                self.sync_insets();
-                self.redraw();
             }
             WindowEvent::CursorMoved { position, .. } => {
                 // A resize in progress takes the pointer, as a system resize
@@ -847,13 +924,15 @@ impl View {
                 }
                 let p = position.to_logical::<f32>(scale);
                 self.ctx.input.pointer = Some((p.x, p.y));
+                // A mouse moved after a touch hovers again.
+                let was_touch = std::mem::take(&mut self.ctx.input.touch);
                 // Follow the window-level resize grips, which cover the band
                 // the interface leaves empty at the window edges.
                 let grip = self.grip_at();
                 let grip_changed = self.grip != grip;
                 self.grip = grip;
                 // Pointer motion redraws only on hover change, drag, or a new grip.
-                if grip_changed || self.ctx.hover_changed() || self.ctx.input.down {
+                if was_touch || grip_changed || self.ctx.hover_changed() || self.ctx.input.down {
                     self.redraw();
                 }
             }
@@ -926,7 +1005,8 @@ impl View {
                     TouchPhase::Moved => self.touch.moved(id, at, &mut self.ctx.input),
                     TouchPhase::Ended | TouchPhase::Cancelled => {
                         let cancelled = touch.phase == TouchPhase::Cancelled;
-                        self.lifted |= self.touch.end(id, at, cancelled, &mut self.ctx.input);
+                        let now = Instant::now();
+                        self.lifted |= self.touch.end(id, at, cancelled, now, &mut self.ctx);
                     }
                 }
                 self.touched = true;
@@ -1130,9 +1210,9 @@ impl View {
         if platform::android::text_pending() {
             self.redraw();
         }
-        // Long press.
-        let (held, check) = self.touch.poll(now, &mut self.ctx.input);
-        if held {
+        // A resting finger, a long press and the end of a tap.
+        let (changed, check) = self.touch.poll(now, &mut self.ctx);
+        if changed {
             self.redraw();
         }
         if let Some(time) = check {

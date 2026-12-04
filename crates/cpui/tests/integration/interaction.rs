@@ -507,3 +507,43 @@ fn a_scroll_area_that_disappears_forgets_its_offset() {
     ctx.frame(&mut r, &mut app);
     assert_eq!(app.first.y, top, "starts from the top when it reappears");
 }
+
+#[test]
+fn scrolling_a_page_with_a_nested_scroll_area_builds_once_per_frame() {
+    #[derive(Default)]
+    struct Page {
+        passes: u32,
+        inner_y: f32,
+    }
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.passes += 1;
+            ui.scroll().fill().children(|ui| {
+                ui.column().w_fill().gap(12).children(|ui| {
+                    ui.scroll().w_fill().h(120).children(|ui| {
+                        self.inner_y = ui.button("Inner").response().rect().y;
+                        for i in 0..20 {
+                            ui.text(format_args!("Inner {i}"));
+                        }
+                    });
+                    for i in 0..30 {
+                        ui.text(format_args!("Row {i}"));
+                    }
+                });
+            });
+        }
+    }
+
+    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Page::default());
+    ctx.frame(&mut r, &mut app);
+    ctx.frame(&mut r, &mut app);
+    let top = app.inner_y;
+    // Moving the inner area is no layout change.
+    for step in 0..3 {
+        let passes = app.passes;
+        (ctx.input.pointer, ctx.input.scroll) = (Some((20.0, 300.0)), 25.0);
+        ctx.frame(&mut r, &mut app);
+        assert_eq!(app.passes, passes + 1, "step {step}");
+    }
+    assert!(app.inner_y < top, "the page scrolled");
+}

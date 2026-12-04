@@ -19,6 +19,54 @@ pub(crate) fn line_advance(line: f32, size: f32) -> f32 {
     (size * 1.5).max(line).round()
 }
 
+/// The vertical layout of a text's lines, in logical pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct LineBox {
+    /// Height of a line.
+    pub(crate) line: f32,
+    /// Distance from one line's top to the next.
+    pub(crate) advance: f32,
+    /// Height of the glyphs, centered in a line.
+    pub(crate) glyphs: f32,
+}
+
+impl LineBox {
+    /// Lines as tall as the font, with room between wrapped ones; or `line_height` each.
+    pub(crate) fn new(m: &cpui_render::Metrics, size: f32, line_height: Option<f32>) -> LineBox {
+        let glyphs = (m.ascent + m.descent).ceil();
+        let (line, advance) = match line_height {
+            Some(height) => (height.max(0.0), height.max(0.0)),
+            None => (glyphs, line_advance(glyphs, size)),
+        };
+        LineBox {
+            line,
+            advance,
+            glyphs,
+        }
+    }
+
+    /// Height of `lines` lines, at least one.
+    pub(crate) fn height(&self, lines: usize) -> f32 {
+        self.line + self.advance * lines.saturating_sub(1) as f32
+    }
+
+    /// Top of the glyphs in a line.
+    pub(crate) fn glyph_top(&self) -> f32 {
+        (self.line - self.glyphs) / 2.0
+    }
+
+    /// How far the glyphs reach past the first and last lines.
+    pub(crate) fn overflow(&self) -> f32 {
+        (-self.glyph_top()).max(0.0)
+    }
+}
+
+impl std::hash::Hash for LineBox {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        [self.line, self.advance, self.glyphs].map(f32::to_bits).hash(h);
+    }
+}
+
 pub(crate) const ELLIPSIS: &str = "…";
 
 /// Direction of the paragraph containing byte `at`.
@@ -89,14 +137,20 @@ impl<F: FnMut(&str) -> f32> Measure for F {
     }
 }
 
-/// Returns the bytes kept when truncating to `width`, without trailing spaces.
-pub(crate) fn truncate(text: &str, width: f32, mut width_of: impl Measure) -> usize {
+/// Returns the end of the bytes of `text[range]` kept when truncating them to `width`, without
+/// trailing spaces.
+pub(crate) fn truncate(
+    text: &str,
+    range: Range<usize>,
+    width: f32,
+    width_of: &mut impl Measure,
+) -> usize {
     let mut used = 0.0;
-    let mut end = 0;
+    let mut end = range.start;
     let mut prev = None;
-    for (at, g) in text.grapheme_indices(true) {
-        let here = at..at + g.len();
-        let seam = prev.map_or(0.0, |prev| joint(text, prev, here.clone(), &mut width_of));
+    for (at, g) in text[range.clone()].grapheme_indices(true) {
+        let here = range.start + at..range.start + at + g.len();
+        let seam = prev.map_or(0.0, |prev| joint(text, prev, here.clone(), width_of));
         used += width_of.width(text, here.clone()) + seam;
         if used > width {
             break;
@@ -104,7 +158,7 @@ pub(crate) fn truncate(text: &str, width: f32, mut width_of: impl Measure) -> us
         end = here.end;
         prev = Some(here);
     }
-    text[..end].trim_end_matches(' ').len()
+    range.start + text[range.start..end].trim_end_matches(' ').len()
 }
 
 /// Returns how much wider (usually negative) `a` and `b` are joined than measured apart.
@@ -141,8 +195,13 @@ pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
             if let Some(prev) = prev.replace(unit.clone()) {
                 line += joint(text, prev, unit.clone(), &mut width_of);
             }
+            let trimmed = trim_end(text, unit.clone());
             let full = width_of.width(text, unit.clone());
-            let visible = width_of.width(text, trim_end(text, unit));
+            let visible = if trimmed == unit {
+                full
+            } else {
+                width_of.width(text, trimmed)
+            };
             match indent {
                 // Still in the leading spaces.
                 Some(lead) if visible == 0.0 => indent = Some(lead + full),
@@ -184,12 +243,65 @@ pub(crate) fn break_lines(
     text: &str,
     width: f32,
     mut width_of: impl Measure,
+    line: impl FnMut(Range<usize>),
+) -> usize {
+    wrap_lines(text, width, &mut width_of, true, usize::MAX, line)
+}
+
+/// As [`break_lines`], but passing at most `max` lines. When visible text follows the last one, it
+/// is cut to leave `room` for an ellipsis, as [`truncate`] cuts, and this returns true.
+pub(crate) fn clamp_lines(
+    text: &str,
+    width: f32,
+    max: usize,
+    room: f32,
+    mut width_of: impl Measure,
+    mut line: impl FnMut(Range<usize>),
+) -> bool {
+    let mut last = None;
+    wrap_lines(text, width, &mut width_of, true, max, |r| {
+        if let Some(before) = last.replace(r) {
+            line(before);
+        }
+    });
+    let last = last.unwrap_or(0..0);
+    if text[last.end..].trim().is_empty() {
+        line(last);
+        return false;
+    }
+    // The rest of its paragraph, cut to fit with the ellipsis.
+    let end = text[last.start..].find('\n').map_or(text.len(), |n| last.start + n);
+    let cut = truncate(text, last.start..end, width - room, &mut width_of);
+    line(last.start..cut);
+    true
+}
+
+/// As [`break_lines`], but keeping each line's trailing spaces, which still do not count toward its
+/// width, so that the caret, a selection and input method text can sit among or after them.
+fn break_editable_lines(
+    text: &str,
+    width: f32,
+    mut width_of: impl Measure,
+    line: impl FnMut(Range<usize>),
+) -> usize {
+    wrap_lines(text, width, &mut width_of, false, usize::MAX, line)
+}
+
+/// Stops after `max` lines.
+fn wrap_lines(
+    text: &str,
+    width: f32,
+    width_of: &mut impl Measure,
+    trim: bool,
+    max: usize,
     mut line: impl FnMut(Range<usize>),
 ) -> usize {
     let mut lines = 0;
+    // Returns whether `max` lines are out.
     let mut emit = |r: Range<usize>| {
-        line(trim_end(text, r));
+        line(if trim { trim_end(text, r) } else { r });
         lines += 1;
+        lines >= max
     };
     let mut base = 0;
     for paragraph in text.split('\n') {
@@ -198,12 +310,15 @@ pub(crate) fn break_lines(
         let mut prev: Option<Range<usize>> = None;
         let mut units = units(paragraph, base).peekable();
         while let Some(unit) = units.next() {
-            let unit = glue(unit, &mut units, &width_of);
-            let visible = width_of.width(text, trim_end(text, unit.clone()));
+            let unit = glue(unit, &mut units, &*width_of);
+            let trimmed = trim_end(text, unit.clone());
+            let visible = width_of.width(text, trimmed.clone());
             let mut seam = (prev.replace(unit.clone()))
-                .map_or(0.0, |prev| joint(text, prev, unit.clone(), &mut width_of));
+                .map_or(0.0, |prev| joint(text, prev, unit.clone(), width_of));
             if ink && used + seam + visible > width {
-                emit(start..unit.start);
+                if emit(start..unit.start) {
+                    return lines;
+                }
                 (start, used, ink, seam) = (unit.start, 0.0, false, 0.0);
             }
             if !ink && visible > 0.0 && used + visible > width {
@@ -213,7 +328,9 @@ pub(crate) fn break_lines(
                     let w = width_of.width(text, at..at + g.len());
                     let visible = !g.trim().is_empty();
                     if ink && visible && used + w > width {
-                        emit(start..at);
+                        if emit(start..at) {
+                            return lines;
+                        }
                         (start, used) = (at, 0.0);
                     }
                     used += w;
@@ -221,10 +338,17 @@ pub(crate) fn break_lines(
                 }
                 continue;
             }
-            used += width_of.width(text, unit) + seam;
+            let full = if trimmed == unit {
+                visible
+            } else {
+                width_of.width(text, unit)
+            };
+            used += full + seam;
             ink |= visible > 0.0;
         }
-        emit(start..base + paragraph.len());
+        if emit(start..base + paragraph.len()) {
+            return lines;
+        }
         base += paragraph.len() + 1;
     }
     lines
@@ -242,9 +366,9 @@ pub(crate) struct Wrapped {
 }
 
 impl Wrapped {
-    /// Updates `lines`, last wrapped from the text this saw, to `text` at `width` as
-    /// [`break_lines`] would. `measure`, the font size's bits and the fonts' revision, changes
-    /// whenever `width_of` measures differently.
+    /// Updates `lines`, last wrapped from the text this saw, to `text` at `width`, keeping
+    /// trailing spaces for editable inputs. `measure`, the font size's bits and the fonts'
+    /// revision, changes whenever `width_of` measures differently.
     pub(crate) fn rewrap(
         &mut self,
         text: &str,
@@ -256,7 +380,7 @@ impl Wrapped {
         let key = Some((width.to_bits(), measure.0, measure.1));
         if self.key != key || lines.is_empty() {
             lines.clear();
-            break_lines(text, width, width_of, |r| lines.push((r.start, r.end)));
+            break_editable_lines(text, width, width_of, |r| lines.push((r.start, r.end)));
         } else if self.text != text {
             let old = self.text.as_str();
             let mut prefix = common_prefix(old.as_bytes(), text.as_bytes());
@@ -277,7 +401,7 @@ impl Wrapped {
             let to = lines.partition_point(|&(a, _)| a <= old_end);
             let redone = &mut self.redone;
             redone.clear();
-            break_lines(&text[start..end], width, &mut width_of, |r| {
+            break_editable_lines(&text[start..end], width, &mut width_of, |r| {
                 redone.push((start + r.start, start + r.end));
             });
             for line in &mut lines[to..] {

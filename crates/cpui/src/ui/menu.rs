@@ -123,7 +123,7 @@ impl<'a> Ui<'a> {
     pub fn menu_label(&mut self, text: impl Display) {
         let style = Style::row().w_fill().px(crate::style::ITEM_PADDING).pt(6).pb(4);
         self.open(style, Content::Box);
-        self.text(text).text_sm().muted().font_medium().truncate();
+        self.widget_text(text).text_sm().muted().font_medium().truncate();
         self.ctx.tree.close();
     }
 

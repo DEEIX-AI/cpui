@@ -1,12 +1,13 @@
-//! `Ui::canvas`, recorded draw commands, and `Ui::custom` and `Ui::custom_area`, drawn by
-//! `App::paint`.
+//! `Ui::canvas`, recorded draw commands, and `Ui::custom_area`, drawn by `App::paint`.
 
 use std::fmt::Display;
 use std::ops::Range;
 
 use cpui_render::Rect;
 
-use super::{CustomOptions, Element, Kind, Painter, Response, Ui, Widget};
+#[allow(deprecated)]
+use super::CustomOptions;
+use super::{Element, Kind, Painter, Response, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::element::Content;
 use crate::input::{Input, Key, KeySet};
@@ -49,17 +50,18 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// An area that [`crate::App::paint`] draws directly with a [`cpui_render::Frame`]. Use it
-    /// when an area needs the full drawing API or has a lot of content. `tag` is passed back
-    /// when painting to tell the areas apart.
+    /// Use [`custom_area`](Self::custom_area) instead, with [`opaque`](Element::opaque) and
+    /// [`revision`](Element::revision) in place of `options`.
     ///
-    /// It is redrawn every frame by default. With [`CustomOptions::revision`] it is redrawn only
-    /// when the revision or its position changes. To take focus, keys or text, use
-    /// [`custom_area`](Self::custom_area).
+    /// An area that [`crate::App::paint`] draws directly with a [`cpui_render::Frame`]. `tag` is
+    /// passed back when painting to tell the areas apart. It is redrawn every frame by default.
+    /// With [`CustomOptions::revision`] it is redrawn only when the revision or its position
+    /// changes.
     ///
     /// # Examples
     ///
     /// ```
+    /// # #![allow(deprecated)]
     /// use cpui::{App, Color, CustomOptions, Frame, Rect, Sizing, Ui};
     ///
     /// struct Chart {
@@ -78,6 +80,8 @@ impl<'a> Ui<'a> {
     /// }
     /// # cpui::doctest::run(Chart { version: 1 });
     /// ```
+    #[deprecated(since = "0.1.3", note = "use `custom_area` instead")]
+    #[allow(deprecated)]
     pub fn custom(
         &mut self,
         tag: u32,
@@ -85,44 +89,43 @@ impl<'a> Ui<'a> {
         height: impl Into<Sizing>,
         options: CustomOptions,
     ) -> Response {
-        let mut area = CustomArea::new(tag, width.into(), height.into());
-        (area.opaque, area.revision) = (options.opaque, options.revision);
-        area.show(self)
+        let mut area = self.custom_area(tag, width, height);
+        if options.opaque {
+            area = area.opaque();
+        }
+        if let Some(revision) = options.revision {
+            area = area.revision(revision);
+        }
+        area.response()
     }
 
-    /// An area that [`crate::App::paint`] draws directly, like [`custom`](Self::custom), set up
-    /// with chained methods. It can also take keyboard focus, keys and text, as a canvas can: an
-    /// editor that needs the full drawing API takes its text here.
+    /// An area that [`crate::App::paint`] draws directly with a [`cpui_render::Frame`]. Use it
+    /// when an area needs the full drawing API or has a lot of content. `tag` is passed back
+    /// when painting to tell the areas apart.
+    ///
+    /// It is redrawn every frame by default. With a [revision](Element::revision) it is redrawn
+    /// only when the revision or its position changes. Like a canvas, it can also take keyboard
+    /// focus, keys and text: an editor that needs the full drawing API takes its text here.
     ///
     /// # Examples
     ///
     /// ```
-    /// use cpui::{App, Color, Frame, Key, Rect, Sizing, Ui};
+    /// use cpui::{App, Color, Frame, Rect, Sizing, Ui};
     ///
-    /// #[derive(Default)]
-    /// struct Editor {
-    ///     text: String,
+    /// struct Chart {
+    ///     version: u64,
     /// }
     ///
-    /// impl App for Editor {
+    /// impl App for Chart {
     ///     fn ui(&mut self, ui: &mut Ui<'_>) {
-    ///         let editor = ui.custom_area(0, Sizing::FILL, 120).ime().response();
-    ///         if let Some(ime) = ui.ime_on(&editor) {
-    ///             self.text.push_str(ime.text());
-    ///             // Where `paint` draws the caret.
-    ///             ui.set_ime_caret(&editor, Rect::new(4.0, 4.0, 1.0, 16.0));
-    ///         }
-    ///         if ui.key_pressed_on(&editor, Key::Backspace) {
-    ///             self.text.pop();
-    ///         }
+    ///         ui.custom_area(0, Sizing::FILL, 120).revision(self.version);
     ///     }
     ///
     ///     fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, rect: Rect) {
-    ///         frame.rect(rect, Color::hex(0xffffff));
-    ///         // Then the text, the composition and the caret.
+    ///         frame.rounded(rect, 6.0, Color::hex(0x2563eb));
     ///     }
     /// }
-    /// # cpui::doctest::run(Editor::default());
+    /// # cpui::doctest::run(Chart { version: 1 });
     /// ```
     pub fn custom_area(
         &mut self,

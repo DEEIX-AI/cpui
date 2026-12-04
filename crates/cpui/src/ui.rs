@@ -65,7 +65,9 @@ pub use list::List;
 pub use menu::MenuItem;
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
-pub use painter::{CustomOptions, Painter};
+#[allow(deprecated)]
+pub use painter::CustomOptions;
+pub use painter::Painter;
 pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover, Sheet};
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
@@ -89,20 +91,22 @@ use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
 
-use cpui_render::{Color, Font, FontSystem, Rect, Renderer};
+use cpui_render::{Color, Font, FontSystem, Rect, Renderer, TextAntialias};
 
 use accesskit::Role;
 
 use crate::access::Access;
 use crate::app::{Appearance, Waker};
-use crate::context::Context;
+use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
 use crate::motion::Motion;
+use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
+use crate::wrap::LineBox;
 
 /// Widget kinds, part of derived ids.
 #[derive(Debug, Clone, Copy)]
@@ -183,12 +187,14 @@ pub(crate) struct TextSpec {
     font: Font,
     color: Color,
     wrap: bool,
+    /// Wraps to at most this many lines.
+    line_clamp: Option<u32>,
     /// Unwrapped text may shrink and be truncated.
     shrink: bool,
+    /// Height of each line; `None` for the font's own.
+    line_height: Option<f32>,
     align: Align,
     width: Sizing,
-    /// The most wrapped lines to keep, the last shortened with an ellipsis.
-    max_lines: Option<u32>,
     /// A line under each line's text, as gpui's `underline`.
     underline: bool,
 }
@@ -228,6 +234,7 @@ pub struct Ui<'a> {
     invalid: bool,
     text_color: Option<Color>,
     text_size: Option<f32>,
+    line_height: Option<f32>,
     /// Form label column: last frame's width and this frame's widest so far.
     form: Option<(f32, f32)>,
     /// The popover being built, by trigger id.
@@ -257,6 +264,7 @@ impl<'a> Ui<'a> {
             invalid: false,
             text_color: None,
             text_size: None,
+            line_height: None,
             form: None,
             popover: None,
             tooltip_pending: false,
@@ -268,7 +276,8 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// Returns the current theme. Read it before a setting chain, which borrows `ui`.
+    /// Returns the current theme, scoped within [`Ui::with_theme`]. Read it before a setting chain,
+    /// which borrows `ui`.
     ///
     /// # Examples
     ///
@@ -282,6 +291,51 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn theme(&self) -> Theme {
         self.ctx.theme
+    }
+
+    /// Builds and paints what `f` adds with `theme`, while the rest of the window keeps the app's
+    /// theme, which does not change. Derived from [`Ui::theme`], it follows appearance changes
+    /// and theme transitions.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Theme;
+    /// # let mut query = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let compact = Theme {
+    ///     control_height: 28.0,
+    ///     font_size: 12.0,
+    ///     ..ui.theme()
+    /// };
+    /// ui.with_theme(compact, |ui| {
+    ///     ui.text_input(&mut query).placeholder("Search");
+    /// });
+    /// # });
+    /// ```
+    pub fn with_theme<R>(&mut self, theme: Theme, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
+        let ctx = &mut *self.ctx;
+        let start = ctx.tree.nodes.len() as u32;
+        let scope = ctx.theme_scopes.len();
+        ctx.theme_scopes.push(ThemeScope {
+            nodes: start..start,
+            theme,
+            ink: Ink::of(&theme),
+        });
+        let outer = std::mem::replace(&mut ctx.theme, theme);
+        let outermost = ctx.app_theme.is_none();
+        if outermost {
+            ctx.app_theme = Some(outer);
+        }
+        let result = f(self);
+        let ctx = &mut *self.ctx;
+        ctx.theme_scopes[scope].nodes.end = ctx.tree.nodes.len() as u32;
+        // The app's theme may have been set within.
+        ctx.theme = match outermost {
+            true => ctx.app_theme.take().unwrap_or(outer),
+            false => outer,
+        };
+        result
     }
 
     /// Sets both light and dark themes to `theme`, effective immediately.
@@ -341,6 +395,29 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn set_appearance(&mut self, appearance: Appearance) {
         self.ctx.set_appearance(appearance);
+    }
+
+    /// Sets how this window's text is antialiased, effective immediately. It follows the system
+    /// until this is called.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{SubpixelOrder, TextAntialias};
+    /// # let mut antialias = TextAntialias::System;
+    /// # cpui::doctest::show(move |ui| {
+    /// let options = [
+    ///     (TextAntialias::System, "System"),
+    ///     (TextAntialias::Grayscale, "Grayscale"),
+    ///     (TextAntialias::Subpixel(SubpixelOrder::Rgb), "Subpixel"),
+    /// ];
+    /// if ui.select(&mut antialias, &options).changed() {
+    ///     ui.set_text_antialias(antialias);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_text_antialias(&mut self, antialias: TextAntialias) {
+        self.ctx.set_text_antialias(antialias);
     }
 
     /// Returns the framework's own text ([`Locale`](crate::Locale)).
@@ -419,6 +496,9 @@ impl<'a> Ui<'a> {
     }
 
     /// Makes the widget behind `response` handle touch drags instead of scrolling.
+    ///
+    /// Its press arrives as a finger touches down. Other widgets are pressed when the finger
+    /// lifts as a tap, so that a finger scrolling from them never presses them.
     ///
     /// # Examples
     ///
@@ -580,7 +660,8 @@ impl<'a> Ui<'a> {
         self.ctx.wake_at(crate::platform::Instant::now() + delay);
     }
 
-    /// Closes all windows and returns from [`run`](crate::run).
+    /// Closes all windows and returns from [`run`](crate::run) or
+    /// [`run_in_background`](crate::run_in_background).
     ///
     /// # Examples
     ///
@@ -711,7 +792,7 @@ impl<'a> Ui<'a> {
 
     /// Returns the fonts the window draws with, to measure text, place carets and read font
     /// metrics during layout: the results equal those of the [`Frame`](crate::Frame) that draws,
-    /// so text laid out here can be drawn by [`Ui::custom`] or a canvas. The fonts are shared
+    /// so text laid out here can be drawn by [`Ui::custom_area`] or a canvas. The fonts are shared
     /// with CPUI, and [`FontSystem::revision`] changes when they do, so measurements can be kept
     /// until then.
     ///
@@ -847,10 +928,16 @@ impl<'a> Ui<'a> {
         let inherited = (
             self.text_color.take(),
             self.text_size.take(),
+            self.line_height.take(),
             std::mem::take(&mut self.single_line),
         );
         let result = self.nested(id, f);
-        (self.text_color, self.text_size, self.single_line) = inherited;
+        (
+            self.text_color,
+            self.text_size,
+            self.line_height,
+            self.single_line,
+        ) = inherited;
         self.ctx.tree.close();
         (result, id, node)
     }
@@ -1375,8 +1462,8 @@ impl<'a> Ui<'a> {
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
-            hovered: live && ctx.hot == Some(id),
-            pressed: live && ctx.active == Some(id),
+            hovered: live && ctx.hovered() == Some(id),
+            pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             dragging,
             drag_start: if dragging { ctx.drag_start } else { None },
             drag_delta: if dragging { ctx.drag_delta } else { (0.0, 0.0) },
@@ -1419,10 +1506,11 @@ impl<'a> Ui<'a> {
             },
             color,
             wrap: false,
+            line_clamp: None,
             shrink: false,
+            line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
-            max_lines: None,
             underline: false,
         })
     }
@@ -1438,7 +1526,7 @@ impl<'a> Ui<'a> {
         let s = &self.ctx.strings[text.start as usize..text.end as usize];
         let width = |s: &str| self.renderer.font_system().measure(face, s);
         let m = self.renderer.font_system().metrics(face);
-        let line = (m.ascent + m.descent).ceil();
+        let metrics = LineBox::new(&m, face.size, spec.line_height);
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
         let (content, min) = if wrap {
             let (w, min) = crate::wrap::measure(s, width);
@@ -1451,19 +1539,20 @@ impl<'a> Ui<'a> {
         };
         let style = Style::default().w(spec.width);
         let node = match min {
-            Some(min) => (self.ctx.tree).wrap_leaf(style, (content, line), min),
-            None => self.ctx.tree.leaf(style, (content, line)),
+            Some(min) => (self.ctx.tree).wrap_leaf(style, (content, metrics.line), min),
+            None => self.ctx.tree.leaf(style, (content, metrics.line)),
         };
         // First baseline, for baseline alignment.
-        self.ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, line));
+        self.ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, metrics.line));
         self.ctx.elements.push(Content::Text {
             text: spec.text,
             font: face,
             color: spec.color,
             wrap,
+            line_clamp: spec.line_clamp,
             lines: 0..0,
             ellipsis: false,
-            max_lines: spec.max_lines,
+            metrics,
             underline: spec.underline,
             align: spec.align,
             selection: 0..0,
@@ -1482,7 +1571,7 @@ impl<'a> Ui<'a> {
         self.renderer.font_system().measure(Font::ui(size), text).ceil()
     }
 
-    pub(super) fn line_height(&self, size: f32) -> f32 {
+    pub(super) fn glyph_height(&self, size: f32) -> f32 {
         let m = self.renderer.font_system().metrics(Font::ui(size));
         (m.ascent + m.descent).ceil()
     }

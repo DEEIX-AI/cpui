@@ -61,6 +61,53 @@ impl Offscreen {
             .map_err(|e| Error(e.to_string()))
     }
 
+    /// Creates a target that keeps per-pixel alpha, for a host that composites the pixels itself,
+    /// such as a texture over a game scene. It draws no window background, so what the interface
+    /// leaves empty stays transparent.
+    ///
+    /// [`Offscreen::snapshot`] returns pixels premultiplied by their alpha in sRGB-encoded space,
+    /// where CPUI blends; a host that blends in linear space converts them first. Text is drawn
+    /// for the theme's background, as in a window. Canvases keep no alpha, so a frame is drawn
+    /// twice, on black and on white, and in full. A frame that paints what the last one did is
+    /// not drawn again: its [`damaged`](crate::FrameOutput::damaged) area is 0, and
+    /// [`App::paint`](crate::App::paint) does not run. When a frame is drawn, it runs twice.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Offscreen, Theme};
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # struct Hello;
+    /// # impl cpui::App for Hello {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.button("Hello");
+    /// #     }
+    /// # }
+    /// # let mut app = Hello;
+    /// let mut target = Offscreen::new_transparent(200.0, 100.0, 1.0)?;
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.frame(&mut target, &mut app);
+    ///
+    /// // The corner is empty and clear; the button is opaque.
+    /// let snapshot = target.snapshot();
+    /// assert_eq!(snapshot.pixels[0] >> 24, 0);
+    /// assert!(snapshot.pixels.iter().any(|pixel| pixel >> 24 == 0xff));
+    /// // Nothing changed, so the next frame is not drawn again.
+    /// assert_eq!(ctx.frame(&mut target, &mut app).damaged, 0.0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn new_transparent(width: f32, height: f32, scale: f32) -> Result<Offscreen, Error> {
+        let mut target = Offscreen::new(width, height, scale)?;
+        target.renderer.set_transparent(true);
+        Ok(target)
+    }
+
     /// Returns the most recently completed frame.
     ///
     /// # Examples
@@ -158,5 +205,53 @@ impl Offscreen {
     pub fn with_buffers(self, buffers: usize) -> Offscreen {
         let renderer = self.renderer.with_buffers(buffers);
         Offscreen { renderer }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Offscreen;
+    use crate::{App, Context, TextAntialias, Theme, Ui};
+
+    struct Card;
+
+    impl App for Card {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().p(24).children(|ui| {
+                let card = ui.column().p(12).rounded_md().shadow_md().bg_surface();
+                card.children(|ui| {
+                    ui.text("Overlay");
+                });
+            });
+        }
+    }
+
+    #[test]
+    fn a_transparent_frame_over_the_background_is_the_opaque_frame() {
+        let theme = Theme::dark();
+        let mut opaque = Offscreen::new(160.0, 100.0, 2.0).unwrap();
+        Context::new(theme).frame(&mut opaque, &mut Card);
+        let mut target = Offscreen::new_transparent(160.0, 100.0, 2.0).unwrap();
+        let mut ctx = Context::new(theme);
+        ctx.frame(&mut target, &mut Card);
+
+        let (drawn, kept) = (opaque.snapshot(), target.snapshot());
+        assert_eq!(kept.pixels[0] >> 24, 0, "empty pixels are clear");
+        let background = drawn.pixels[0];
+        // Composited over the background; 8-bit premultiplied color is off by at most one.
+        let matches = |kept: u32, drawn: u32| {
+            let alpha = kept >> 24;
+            [16, 8, 0].into_iter().all(|shift| {
+                let [c, b, d] = [kept, background, drawn].map(|p| (p >> shift) & 0xff);
+                (c + ((255 - alpha) * b + 127) / 255).abs_diff(d) <= 1
+            })
+        };
+        assert!(kept.pixels.iter().zip(&drawn.pixels).all(|(&k, &d)| matches(k, d)));
+
+        assert_eq!(ctx.frame(&mut target, &mut Card).damaged, 0.0);
+        ctx.set_text_antialias(TextAntialias::System);
+        assert!(ctx.frame(&mut target, &mut Card).damaged > 0.0);
+        target.invalidate();
+        assert!(ctx.frame(&mut target, &mut Card).damaged > 0.0);
     }
 }

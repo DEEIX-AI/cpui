@@ -359,25 +359,23 @@ impl Widget for Avatar<'_> {
         ui.ctx.widgets.push((id, node));
         let picture = self.image.and_then(|source| {
             let side = (size * ui.renderer.scale()).round().max(1.0) as u32;
-            // Made once for this picture at this size. Keeping the source keeps its address,
-            // which tells pictures apart, from being reused by another.
-            type Kept = Option<(Bitmap, u32, Bitmap)>;
+            // Made once for this picture at this size.
+            type Kept = Option<(u64, u32, Bitmap)>;
             ui.local_mut(
                 (id, "avatar"),
                 || None,
                 |kept: &mut Kept| {
-                    let stale = |(of, at, _): &(Bitmap, u32, Bitmap)| {
-                        of.key() != source.key() || *at != side
-                    };
+                    let stale =
+                        |&(of, at, _): &(u64, u32, Bitmap)| of != source.key() || at != side;
                     if kept.as_ref().is_none_or(stale) {
-                        *kept = circle(source, side).map(|round| (source.clone(), side, round));
+                        *kept = circle(source, side).map(|round| (source.key(), side, round));
                     }
                     kept.as_ref().map(|(_, _, round)| round.clone())
                 },
             )
         });
-        // DisCometix patch: a hue-tinted 1px ring for initials on an identity color (the
-        // placeholder API's companion look); avatars without one stay borderless as before.
+        // A hue-tinted 1px ring for initials on an identity color (the placeholder API's
+        // companion look); avatars without one stay borderless.
         let inner = match (self.placeholder, self.image) {
             (Some(identity), None) => disc(size).border(1, identity_border(&t, identity)),
             _ => disc(size),
@@ -394,7 +392,7 @@ impl Widget for Avatar<'_> {
                 ui.open(inner.bg(fill), Content::Box);
                 let name = &ui.ctx.strings[self.name.start as usize..self.name.end as usize];
                 let letters = Initials(initials(name));
-                let text = ui.text(letters).text_size(size * 0.4).font_medium();
+                let text = ui.widget_text(letters).text_size(size * 0.4).font_medium();
                 text.text_color(ink);
                 ui.ctx.tree.close();
             }
@@ -476,7 +474,7 @@ impl<'a> AvatarGroup<'_, 'a> {
             let size = group.size;
             ui.open(disc(size + 2.0 * RING).bg(t.background), Content::Box);
             ui.open(disc(size).bg(t.muted), Content::Box);
-            let text = ui.text(format_args!("+{rest}")).text_size(size * 0.36).font_medium();
+            let text = ui.widget_text(format_args!("+{rest}")).text_size(size * 0.36).font_medium();
             text.text_color(t.muted_foreground);
             ui.ctx.tree.close();
             ui.ctx.tree.close();

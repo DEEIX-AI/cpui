@@ -14,7 +14,8 @@ use std::process::{Command, ExitCode, Stdio};
 use std::time::{Duration, Instant};
 
 use cpui::{
-    App, Color, Context, CustomOptions, Frame, Offscreen, Options, Rect, Sizing, Theme, Ui,
+    App, Color, Context, Frame, Offscreen, Options, Rect, Sizing, SubpixelOrder, TextAntialias,
+    Theme, Ui,
 };
 
 const FRAMES: usize = 240;
@@ -29,6 +30,8 @@ const FULL_6K: (f32, f32) = (2764.0, 1660.0);
 const TREE_BUDGET: f64 = 2.3;
 const SELECT_BUDGET: f64 = 0.12;
 const TEXTAREA_BUDGET: f64 = 2.25;
+const CARDS_BUDGET: f64 = 2.85;
+const CARDS_6K_BUDGET: f64 = 4.55;
 
 /// Idle memory budget (MB) of an 800×600 window at 2×.
 const BUDGET_IDLE_MB: f64 = 30.0;
@@ -119,14 +122,32 @@ impl App for List {
                 ui.text(i + 1).muted();
                 ui.text(format_args!("第 {} 行：CPU 合成，只画看得见的部分", i + 1));
                 ui.spacer();
-                let options = CustomOptions::new().revision(i as u64);
-                ui.custom(0, Sizing::Fixed(60.0), Sizing::Fixed(10.0), options);
+                ui.custom_area(0, Sizing::Fixed(60.0), Sizing::Fixed(10.0)).revision(i as u64);
             });
         });
     }
 
     fn paint(&mut self, _key: u32, frame: &mut Frame<'_>, rect: Rect) {
         frame.rounded(rect, 3.0, Color::hex(0x3574f0));
+    }
+}
+
+/// A feed of 200 cards with shadows, which cost more to draw again than to copy.
+struct Cards;
+
+impl App for Cards {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.scroll().fill().children(|ui| {
+            ui.column().w_fill().p(16).gap(12).children(|ui| {
+                for i in 0..200 {
+                    let card = ui.column().w_fill().p(12).gap(6).bg_surface().rounded_md();
+                    card.shadow_md().children(|ui| {
+                        ui.heading(format_args!("第 {} 条", i + 1));
+                        ui.text("CPU 合成：滚动时复制已经画好的像素，只画新露出的部分");
+                    });
+                }
+            });
+        });
     }
 }
 
@@ -253,6 +274,10 @@ fn frame_timings() -> Vec<(&'static str, f64, Timing)> {
         ctx.input.pointer = Some((200.0, 300.0));
         ctx.input.scroll = 7.0;
     };
+    let scroll_cards = |ctx: &mut Context, _: &Cards, _| {
+        ctx.input.pointer = Some((200.0, 300.0));
+        ctx.input.scroll = 7.0;
+    };
     vec![
         (
             "idle frame 800×600",
@@ -338,6 +363,24 @@ fn frame_timings() -> Vec<(&'static str, f64, Timing)> {
             "list full frame 6K",
             1.35,
             measure(FULL_6K, List, true, scroll),
+        ),
+        (
+            "subpixel list frame 6K",
+            2.0,
+            measure(FULL_6K, List, true, |ctx, app, i| {
+                ctx.set_text_antialias(TextAntialias::Subpixel(SubpixelOrder::Rgb));
+                scroll(ctx, app, i);
+            }),
+        ),
+        (
+            "cards scroll 800×600",
+            CARDS_BUDGET,
+            measure(SMALL, Cards, false, scroll_cards),
+        ),
+        (
+            "cards scroll 6K",
+            CARDS_6K_BUDGET,
+            measure(FULL_6K, Cards, false, scroll_cards),
         ),
     ]
 }

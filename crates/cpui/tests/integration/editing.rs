@@ -103,6 +103,14 @@ impl Driver {
         self.ctx.input.text.push_str(text);
         self.frame();
     }
+
+    /// Composes `preedit` with an input method, which draws it at the caret, then commits `text`.
+    fn compose(&mut self, preedit: &str, text: &str) {
+        self.ctx.input.preedit = preedit.into();
+        self.frame();
+        self.ctx.input.preedit.clear();
+        self.type_text(text);
+    }
 }
 
 #[test]
@@ -653,4 +661,63 @@ fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
     let mut d = Driver::new("", true);
     set_by_assistive_technology(&mut d, "a\r\nb");
     assert_eq!(d.app.value, "a\nb");
+}
+
+#[test]
+fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
+    // At the end of a paragraph, the caret moves past a typed space.
+    let mut d = Driver::new("", true);
+    d.focus();
+    d.type_text("hello");
+    let ime_x = |d: &mut Driver| d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap().x;
+    let before = ime_x(&mut d);
+    d.type_text(" ");
+    assert!(ime_x(&mut d) > before, "the caret passes the space");
+    d.compose("ni", "你");
+    assert_eq!(d.app.value, "hello 你");
+
+    // On a line of spaces, before a newline, and among spaces where a line wraps.
+    let prefix = "a".repeat(28);
+    let inside = [vec![Key::Up, Key::Home], vec![Key::Right; prefix.len() + 1]].concat();
+    for (value, keys, composed) in [
+        ("   ".to_owned(), vec![], "   你".to_owned()),
+        (
+            "hello \nworld".to_owned(),
+            vec![Key::Up, Key::End],
+            "hello 你\nworld".to_owned(),
+        ),
+        (
+            format!("{prefix}   next"),
+            inside,
+            format!("{prefix} 你  next"),
+        ),
+    ] {
+        let mut d = Driver::new(&value, true);
+        d.focus();
+        d.keys(&keys);
+        d.compose("ni", "你");
+        assert_eq!(d.app.value, composed);
+    }
+}
+
+#[test]
+fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
+    let mut d = Driver::new("hello ", true);
+    d.focus();
+    d.keys(&[Key::Home, Key::End]);
+    d.type_text("world");
+    assert_eq!(d.app.value, "hello world");
+
+    let mut d = Driver::new("hello ", true);
+    let r = d.app.input;
+    d.click((r.right() - 6.0, r.y + 12.0));
+    d.type_text("world");
+    assert_eq!(d.app.value, "hello world");
+
+    // Spaces hanging past the edge where the line wraps keep the caret inside.
+    let mut d = Driver::new(&format!("{}{}", "a".repeat(28), " ".repeat(30)), true);
+    d.focus();
+    d.keys(&[Key::End]);
+    let caret = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
+    assert!(caret.right() <= d.app.input.right(), "{caret:?}");
 }

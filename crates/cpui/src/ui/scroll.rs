@@ -1,7 +1,7 @@
 //! Scroll areas and scrollbars, shared by `Ui::scroll`, virtual lists, tables and popups.
 
 use super::{Kind, Response, Ui};
-use crate::context::ScrollState;
+use crate::context::{ScrollState, snap_scroll};
 use crate::element::Content;
 use crate::id::Id;
 use crate::layout::Pin;
@@ -243,7 +243,7 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        self.ctx.tree.nodes[node as usize].scroll = state.offset;
+        self.ctx.tree.nodes[node as usize].scroll = snap_scroll(state.offset, self.ctx.scale);
         self.ctx.scrollers.push((id, node));
         let result = self.nested(id, f);
         self.scrollbar(id, state);
@@ -285,7 +285,7 @@ impl<'a> Ui<'a> {
         // Read directly rather than through `respond`: like `scroll_state`, a disabled scope
         // still scrolls.
         let ctx = &mut *self.ctx;
-        let (hovered, pressed) = (ctx.hot == Some(thumb), ctx.active == Some(thumb));
+        let (hovered, pressed) = (ctx.hovered() == Some(thumb), ctx.active == Some(thumb));
         let shown = ctx.hot_scroll.contains(&Some(id)) || pressed || ctx.scrolling() == Some(id);
         let alpha = ctx.animate(thumb, 0, if shown { 1.0 } else { 0.0 });
         if alpha <= 0.0 {

@@ -113,7 +113,8 @@ impl Response {
         self.ring
     }
 
-    /// The pointer is over the widget.
+    /// The mouse pointer is over the widget. A touch does not hover; see
+    /// [`pressed`](Response::pressed).
     ///
     /// # Examples
     ///
@@ -129,7 +130,8 @@ impl Response {
         self.hovered
     }
 
-    /// The primary button is held after a press on the widget.
+    /// The primary button is held after a press on the widget, or a finger rests on it without
+    /// scrolling or tapped it a moment ago.
     ///
     /// # Examples
     ///
@@ -878,7 +880,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self.response().secondary_clicked
     }
 
-    /// Places the widget and returns whether the pointer is over it.
+    /// Places the widget and returns whether the mouse pointer is over it. A touch does not hover.
     ///
     /// # Examples
     ///

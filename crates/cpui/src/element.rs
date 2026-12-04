@@ -7,6 +7,7 @@ use cpui_render::{Color, Font, Rect};
 use crate::style::Align;
 use crate::ui::Bitmap;
 use crate::ui::IconName;
+use crate::wrap::LineBox;
 
 #[derive(Debug, Clone)]
 pub(crate) enum Content {
@@ -17,12 +18,13 @@ pub(crate) enum Content {
         color: Color,
         /// Wraps to the container's width.
         wrap: bool,
+        /// Wraps to at most this many lines.
+        line_clamp: Option<u32>,
         /// Wrapped lines in `Context::lines`. Without wrapping: empty, or the one truncated line.
         lines: Range<u32>,
-        /// Truncated with a trailing ellipsis.
+        /// Its last line ends with an ellipsis.
         ellipsis: bool,
-        /// The most wrapped lines kept; the last is shortened with an ellipsis.
-        max_lines: Option<u32>,
+        metrics: LineBox,
         /// A line under each line's text, as gpui's `underline`.
         underline: bool,
         align: Align,
@@ -37,15 +39,16 @@ pub(crate) enum Content {
         /// The paragraph's color, for the ellipsis.
         color: Color,
         wrap: bool,
+        /// Wraps to at most this many lines.
+        line_clamp: Option<u32>,
         /// Its runs in `Context::runs` and links in `Context::links`.
         runs: Range<u32>,
         links: Range<u32>,
         /// Its lines in `Context::lines` and their pieces in `Context::pieces`.
         lines: Range<u32>,
         pieces: Range<u32>,
-        /// Line height and the distance between baselines.
-        metrics: (f32, f32),
-        /// Where a truncated line's ellipsis starts, from the content left.
+        metrics: LineBox,
+        /// Where the ellipsis ending the last line starts, from the content left.
         ellipsis: Option<f32>,
         align: Align,
         /// Selected bytes of `text`; empty without a selection.
@@ -99,6 +102,16 @@ pub(crate) enum Content {
         key: u32,
         revision: Option<u64>,
     },
+}
+
+impl Content {
+    /// How far glyphs taller than their lines reach past the node.
+    pub(crate) fn overflow(&self) -> f32 {
+        match self {
+            Content::Text { metrics, .. } | Content::Rich { metrics, .. } => metrics.overflow(),
+            _ => 0.0,
+        }
+    }
 }
 
 /// A canvas command, in logical pixels from the canvas's top left.

@@ -12,9 +12,35 @@ fn lines(text: &str, width: f32) -> Vec<&str> {
 }
 
 #[test]
+fn units_without_trailing_spaces_are_measured_once() {
+    let mut measured = Vec::new();
+    let mut width_of = |unit: &str| {
+        measured.push(unit.to_owned());
+        w(unit)
+    };
+    measure("中英文", &mut width_of);
+    break_lines("中英文", 20.0, &mut width_of, |_| {});
+    // Once to measure the text and once to break it.
+    assert_eq!(measured, ["中", "英", "文", "中", "英", "文"]);
+}
+
+#[test]
 fn latin_breaks_at_spaces_and_trims_trailing_space() {
     assert_eq!(lines("hello world foo", 120.0), ["hello world", "foo"]);
     assert_eq!(lines("hello world foo", 50.0), ["hello", "world", "foo"]);
+}
+
+#[test]
+fn editable_wrapping_keeps_trailing_spaces() {
+    fn editable(text: &str, width: f32) -> Vec<&str> {
+        let mut out = Vec::new();
+        break_editable_lines(text, width, w, |r| out.push(&text[r]));
+        out
+    }
+    assert_eq!(editable("hello ", 120.0), ["hello "]);
+    assert_eq!(editable("   ", 120.0), ["   "]);
+    assert_eq!(editable("hello \nworld", 120.0), ["hello ", "world"]);
+    assert_eq!(editable("hello   world", 50.0), ["hello   ", "world"]);
 }
 
 #[test]
@@ -67,10 +93,11 @@ fn graphemes_are_never_split() {
 
 #[test]
 fn truncate_keeps_whole_graphemes_and_drops_trailing_spaces() {
-    assert_eq!(truncate("abcdef", 30.0, w), 3);
-    assert_eq!(truncate("ab cdef", 30.0, w), 2);
-    assert_eq!(truncate("中文字", 25.0, w), "中文".len());
-    assert_eq!(truncate("👍🏽x", 5.0, w), 0);
+    let cut = |text: &str, width| truncate(text, 0..text.len(), width, &mut w);
+    assert_eq!(cut("abcdef", 30.0), 3);
+    assert_eq!(cut("ab cdef", 30.0), 2);
+    assert_eq!(cut("中文字", 25.0), "中文".len());
+    assert_eq!(cut("👍🏽x", 5.0), 0);
 }
 
 #[test]
@@ -112,7 +139,10 @@ fn punctuation_squeezed_across_units_counts_once_joined() {
     break_lines(text, 35.0, squeezed, |r| out.push(&text[r]));
     assert_eq!(out, [text]);
     assert_eq!(measure(text, squeezed).0, 35.0);
-    assert_eq!(truncate(text, 35.0, squeezed), text.len());
+    assert_eq!(
+        truncate(text, 0..text.len(), 35.0, &mut squeezed),
+        text.len()
+    );
     // A break at the seam does not carry the squeeze over.
     let mut out = Vec::new();
     break_lines(text, 30.0, squeezed, |r| out.push(&text[r]));
@@ -186,7 +216,7 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
             text.replace_range(a..b, &inserted);
             wrapped.rewrap(&text, width, (0, 0), w, &mut kept);
             let mut fresh = Vec::new();
-            break_lines(&text, width, w, |r| fresh.push((r.start, r.end)));
+            break_editable_lines(&text, width, w, |r| fresh.push((r.start, r.end)));
             assert_eq!(kept, fresh, "{text:?} at {width}");
         }
     }

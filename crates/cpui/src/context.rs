@@ -11,7 +11,7 @@ use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use cpui_render::{Color, Rect, Renderer};
+use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
@@ -26,7 +26,7 @@ use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
-use crate::paint::paint;
+use crate::paint::{Ink, paint};
 use crate::style::{Direction, Style};
 use crate::theme::Theme;
 use crate::ui::Ui;
@@ -36,6 +36,13 @@ use crate::wrap::Wrapped;
 
 /// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
 pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
+
+/// Nodes built under a scoped theme.
+pub(crate) struct ThemeScope {
+    pub(crate) nodes: std::ops::Range<u32>,
+    pub(crate) theme: Theme,
+    pub(crate) ink: Ink,
+}
 
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
@@ -163,6 +170,13 @@ pub struct FrameOutput {
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
+    /// Whether the pointer goes through the window. It repeats while the app keeps asking:
+    /// apply it when it changes.
+    pub click_through: Option<bool>,
+    /// Move the window so that its top left corner is here on the screen, in logical pixels.
+    pub window_position: Option<(f32, f32)>,
+    /// Resize the window to this content size, in logical pixels.
+    pub window_size: Option<(f32, f32)>,
     /// Bring the window to the front.
     pub focus_window: bool,
     /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
@@ -238,8 +252,18 @@ pub struct Context {
     themes: [Theme; 2],
     appearance: Appearance,
     system_dark: bool,
+    /// See [`Context::set_text_antialias`]; `None` keeps the renderer's.
+    text_antialias: Option<TextAntialias>,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
     theme_fade: Option<(Theme, Theme, f32)>,
+    /// The app's theme while a scoped theme is built with.
+    pub(crate) app_theme: Option<Theme>,
+    /// What painting reads from the app's theme.
+    app_ink: Ink,
+    /// Scoped themes of the build, outermost first.
+    pub(crate) theme_scopes: Vec<ThemeScope>,
+    /// One more than the index of each node's innermost scope, 0 for none; empty without scopes.
+    node_scopes: Vec<u32>,
     /// Input for the next frame, written by the window layer.
     pub input: Input,
 
@@ -298,6 +322,14 @@ pub struct Context {
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
+    pub(crate) click_through: Option<bool>,
+    /// Requested window position and content size.
+    pub(crate) move_window: Option<(f32, f32)>,
+    pub(crate) resize_window: Option<(f32, f32)>,
+    /// Where the window is on the screen; see [`Self::set_window_position`].
+    pub(crate) window_position: Option<(f32, f32)>,
+    /// Whether the last frame read the position, so that a move is worth a frame.
+    pub(crate) position_read: std::cell::Cell<bool>,
     pub(crate) focus_window: bool,
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
@@ -397,13 +429,15 @@ pub struct Context {
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
     pub(crate) hot: Option<Id>,
-    /// Topmost vertical and horizontal scroll areas under the pointer.
+    /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
     /// Where the press that started the current drag landed.
     pub(crate) drag_start: Option<(f32, f32)>,
     /// Pointer movement since the previous frame, for `Response::drag_delta`.
     pub(crate) drag_delta: (f32, f32),
     pub(crate) active: Option<Id>,
+    /// A finger rests on it, or tapped it a moment ago: it looks pressed.
+    pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
     pub(crate) focus: Option<Id>,
     pub(crate) focus_claimed: bool,
@@ -434,6 +468,8 @@ pub struct Context {
     settle: bool,
     /// This pass relied on unknown or stale layout: build again.
     pub(crate) relayout: bool,
+    /// A finger is scrolling: it hovers nothing, and its moves need no second pass.
+    touch_scrolling: bool,
     /// Window size of the last pass; a change invalidates widget positions.
     built_size: Option<(f32, f32)>,
     last_pointer: Option<(f32, f32)>,
@@ -446,9 +482,12 @@ pub struct Context {
     chain: Vec<bool>,
     background: Option<Color>,
 
-    /// Paint rect and content hash of each node, compared to find damage.
-    paints: Vec<(Rect, u64)>,
-    painted: Vec<(Rect, u64)>,
+    /// What each node paints, compared with the last frame to find damage.
+    paints: Vec<damage::Paint>,
+    painted: Vec<damage::Paint>,
+    /// Scroll areas, compared with the last frame to find content that only moved.
+    scrolled: Vec<damage::Scrolled>,
+    scrolled_before: Vec<damage::Scrolled>,
     /// A change of theme or window size redraws everything.
     painted_with: Option<(Theme, (f32, f32))>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
@@ -510,7 +549,12 @@ impl Context {
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
+            text_antialias: None,
             theme_fade: None,
+            app_theme: None,
+            app_ink: Ink::of(&theme),
+            theme_scopes: Vec::new(),
+            node_scopes: Vec::new(),
             input: Input::default(),
             tree: Tree::default(),
             elements: Vec::new(),
@@ -546,6 +590,11 @@ impl Context {
             quit: false,
             fullscreen: None,
             always_on_top: None,
+            click_through: None,
+            move_window: None,
+            resize_window: None,
+            window_position: None,
+            position_read: std::cell::Cell::new(false),
             focus_window: false,
             attention: None,
             badge: Shown::default(),
@@ -606,6 +655,7 @@ impl Context {
             drag_start: None,
             drag_delta: (0.0, 0.0),
             active: None,
+            touched: None,
             clicked: None,
             focus: None,
             focus_claimed: false,
@@ -624,6 +674,7 @@ impl Context {
             repaint: false,
             settle: false,
             relayout: false,
+            touch_scrolling: false,
             built_size: None,
             last_pointer: None,
             base: Vec::new(),
@@ -632,6 +683,8 @@ impl Context {
             background: None,
             paints: Vec::new(),
             painted: Vec::new(),
+            scrolled: Vec::new(),
+            scrolled_before: Vec::new(),
             painted_with: None,
             insets: crate::style::Edges::default(),
             title_bar_insets: crate::window::TitleBarInsets::default(),
@@ -701,6 +754,38 @@ impl Context {
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
         self.scale = renderer.scale();
+        let ime_area = self.run_passes(renderer, app);
+        self.sync_renderer(renderer);
+        self.declare_hints(renderer);
+        let damaged = self.declare_damage(renderer);
+        let drawn = renderer.draw(|frame| paint(self, frame, app));
+        if drawn {
+            self.keep_paints(renderer.logical_size());
+        }
+        self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Passes the theme's background, which text is also tuned for, and the text antialiasing to
+    /// `renderer`.
+    fn sync_renderer(&mut self, renderer: &mut Renderer) {
+        if self.background != Some(self.theme.background) {
+            renderer.set_background(self.theme.background);
+            self.background = Some(self.theme.background);
+        }
+        if let Some(antialias) = self.text_antialias {
+            renderer.set_text_antialias(antialias);
+        }
+    }
+
+    /// Keeps what a drawn frame of logical `size` painted, to compare the next frame with.
+    fn keep_paints(&mut self, size: (f32, f32)) {
+        std::mem::swap(&mut self.paints, &mut self.painted);
+        std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
+        self.painted_with = Some((self.theme, size));
+    }
+
+    /// Rebuilds the interface until it is stable.
+    fn run_passes<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
@@ -729,17 +814,11 @@ impl Context {
             || self.unsettled()
             || !self.access_requests.is_empty()
             || self.theme_fade.is_some();
-        if self.background != Some(self.theme.background) {
-            renderer.set_background(self.theme.background);
-            self.background = Some(self.theme.background);
-        }
-        self.declare_hints(renderer);
-        let damaged = self.declare_damage(renderer);
-        let drawn = renderer.draw(|frame| paint(self, frame, app));
-        if drawn {
-            std::mem::swap(&mut self.paints, &mut self.painted);
-            self.painted_with = Some((self.theme, renderer.logical_size()));
-        }
+        ime_area
+    }
+
+    /// Collects the output of a drawn frame and clears the per-frame input.
+    fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
         let ime = self.ime.is_some();
         let output = FrameOutput {
             drawn,
@@ -753,6 +832,9 @@ impl Context {
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
+            click_through: self.click_through.take(),
+            window_position: self.move_window.take(),
+            window_size: self.resize_window.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
             badge: self.badge.take_change(),
@@ -802,13 +884,12 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let hot = self.topmost(&self.hits).map(|(id, _)| id);
+        let (hot, hot_scroll) = self.under_pointer();
         if hot != self.hot {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        self.hot = hot;
-        self.hot_scroll = self.scrollers_under_pointer();
+        (self.hot, self.hot_scroll) = (hot, hot_scroll);
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
@@ -822,6 +903,7 @@ impl Context {
     }
 
     fn begin(&mut self) {
+        self.position_read.set(false);
         // The framework's text follows the installed translations' language.
         #[cfg(feature = "i18n")]
         if let Some(locale) = crate::i18n::locale_since(&mut self.translations_seen) {
@@ -837,8 +919,11 @@ impl Context {
         });
         self.frame_dt = self.dt;
         self.last_time = Some(now);
+        // Also while a scrolling finger rests.
+        self.touch_scrolling =
+            self.input.touch_scroll || (self.input.down && self.inertia.dragging().is_some());
         let top = self.topmost(&self.hits);
-        let hot = top.map(|(id, _)| id);
+        let (hot, hot_scroll) = self.under_pointer();
         if hot != self.hot || self.hot_since.is_none() {
             self.hot_since = Some(now);
         }
@@ -846,8 +931,7 @@ impl Context {
             self.tooltip_pressed = false;
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        self.hot = hot;
-        self.hot_scroll = self.scrollers_under_pointer();
+        (self.hot, self.hot_scroll) = (hot, hot_scroll);
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
@@ -860,7 +944,7 @@ impl Context {
         self.relayout = false;
         self.fade_theme();
         let input = &self.input;
-        let dragged = input.down && input.pointer != self.last_pointer;
+        let dragged = input.down && !self.touch_scrolling && input.pointer != self.last_pointer;
         // Pointer movement this frame, for `Response::drag_delta`.
         self.drag_delta = match (input.pointer, self.last_pointer) {
             (Some((x, y)), Some((x0, y0))) if input.down => (x - x0, y - y0),
@@ -911,7 +995,7 @@ impl Context {
             }
         }
         if self.input.cancel {
-            self.active = None;
+            (self.active, self.touched) = (None, None);
             self.drag_start = None;
         }
         if self.input.released && !release_first {
@@ -969,6 +1053,11 @@ impl Context {
         self.modal = None;
         self.access.clear();
         self.keys.clear();
+        self.theme_scopes.clear();
+        // A build that panicked within a scoped theme left it in place.
+        if let Some(app) = self.app_theme.take() {
+            self.theme = app;
+        }
         let (w, h) = renderer.logical_size();
         self.tree.open(Style::column().w(w).h(h).padding(self.insets));
         self.elements.push(Content::Box);
@@ -978,6 +1067,42 @@ impl Context {
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
         }
+        self.scope_nodes();
+    }
+
+    /// Gives each node the innermost scoped theme it was built under.
+    fn scope_nodes(&mut self) {
+        self.app_ink = Ink::of(&self.theme);
+        self.node_scopes.clear();
+        if self.theme_scopes.is_empty() {
+            return;
+        }
+        self.node_scopes.resize(self.tree.nodes.len(), 0);
+        for (k, scope) in self.theme_scopes.iter().enumerate() {
+            let nodes = scope.nodes.start as usize..scope.nodes.end as usize;
+            self.node_scopes[nodes].fill(k as u32 + 1);
+        }
+    }
+
+    /// The scoped theme node `i` was built under, if any.
+    fn scope_of(&self, i: usize) -> Option<&ThemeScope> {
+        let k = *self.node_scopes.get(i)?;
+        k.checked_sub(1).map(|k| &self.theme_scopes[k as usize])
+    }
+
+    /// The theme node `i` was built under.
+    pub(crate) fn theme_of(&self, i: usize) -> Theme {
+        self.scope_of(i).map_or(self.theme, |s| s.theme)
+    }
+
+    /// What painting reads from the theme node `i` was built under.
+    pub(crate) fn ink(&self, i: usize) -> &Ink {
+        self.scope_of(i).map_or(&self.app_ink, |s| &s.ink)
+    }
+
+    /// What painting reads from the scoped theme node `i` was built under, if any.
+    pub(crate) fn scoped_ink(&self, i: usize) -> Option<&Ink> {
+        self.scope_of(i).map(|s| &s.ink)
     }
 
     fn after_layout(&mut self) -> Option<Rect> {
@@ -1112,22 +1237,28 @@ impl Context {
             let viewport = viewport.max(0.0);
             let max = (n.extent - viewport).max(0.0);
             let visible = self.clips[node as usize].intersect(n.rect);
+            let scale = self.scale;
             let state = self.scroll.entry(id).or_default();
             // At the end before this layout: a sticky area stays there as its content grows.
             let to_end =
                 self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
+            // The offset itself, not the one drawn, so that steps below a pixel add up.
             let mut offset = if to_end {
                 max
             } else {
-                n.scroll.clamp(0.0, max)
+                state.offset.clamp(0.0, max)
             };
             // An offset asked for through `Ui::scroll_to` wins over the one
             // the area declared, clamped to what this layout allows.
             if let Some(target) = self.pending_scroll.remove(&id) {
                 offset = target.clamp(0.0, max);
             }
-            let resized =
-                (state.viewport, state.extent, state.frame) != (viewport, n.extent, n.rect);
+            let clamped = offset != state.offset;
+            // The thumb depends on the area's size. Where an outer scroll moved the area matters
+            // only to a thumb being dragged, which follows the pointer from there.
+            let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
+                != (viewport, n.extent, n.rect.w, n.rect.h)
+                || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
             *state = ScrollState {
                 offset,
                 viewport,
@@ -1137,10 +1268,11 @@ impl Context {
                 horizontal,
                 seen: self.frames,
             };
-            if offset != n.scroll {
+            if clamped {
                 self.inertia.stop(id);
             }
-            self.relayout |= offset != n.scroll || (resized && max > 0.0);
+            let drawn = snap_scroll(offset, scale) != n.scroll;
+            self.relayout |= drawn || (resized && max > 0.0);
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {
@@ -1332,6 +1464,22 @@ impl Transition {
             false => self.from + (self.to - self.from) * eased,
         };
         self.shown
+    }
+}
+
+/// Whether logical pixels at `scale` map to physical ones without rounding error, as at powers
+/// of two: content moved by whole physical pixels then draws exactly the same pixels, moved.
+fn exact_scale(scale: f32) -> bool {
+    scale > 0.0 && scale == 2f32.powi(scale.log2().round() as i32)
+}
+
+/// The scroll offset to draw: whole physical pixels where [`exact_scale`] holds, so that
+/// scrolled content can be copied rather than drawn again.
+pub(crate) fn snap_scroll(offset: f32, scale: f32) -> f32 {
+    if exact_scale(scale) {
+        (offset * scale).round() / scale
+    } else {
+        offset
     }
 }
 

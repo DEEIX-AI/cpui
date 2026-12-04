@@ -18,6 +18,48 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Dialog::w`, `Dialog::p` and `Dialog::top` size, pad and place a dialog, and `Ui::set_toast_offset` keeps toasts clear of a self-drawn title bar or a footer. (#48)
 - `.padding()`, `.height()` and `.text_color()` on a button adjust it beyond the defaults of its size, and `.placeholder_color()` on an avatar tints the disc behind initials and draws its border in the same hue. (#48)
 - Setting `CPUI_TRACE` logs input events, the hit stack under the pointer and per-frame damage, for debugging input across platforms. (#48)
+- `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
+- An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)
+- `line_height` on text, rich text and containers sets the height of each line of text, so that a layout can match a given line spacing; headings and the text of built-in widgets keep their own. (#128)
+- `Options::decorations(false)` opens a window without the system's title bar and border, which is still resized by its edges and moved with `Container::drag_window`. (#133)
+- `Options::transparent(true)` opens a window that shows what is behind it wherever the interface draws nothing, on Windows, macOS and X11 with a compositing manager, and `Renderer::set_transparent` makes a renderer keep per-pixel alpha. (#133)
+- `Options::click_through` and `Ui::set_click_through` let the pointer through a window to what is behind it, as for an overlay. (#133)
+- `Ui::window_position`, `Ui::set_window_position` and `Ui::set_window_size` tell where a window is and move and resize it, for example to open it where it was last. (#133)
+- `Options::focused(false)` opens a window without giving it the keyboard focus on Windows and macOS, and `Options::skip_taskbar(true)` leaves it out of the taskbar on Windows. (#133)
+- `Offscreen::new_transparent` creates a target that draws no window background and keeps per-pixel alpha, for a host that composites the interface itself, such as a texture over a game scene. (#121)
+- On Linux, text also follows the desktop's font settings, such as those its settings app changes, and updates as soon as they change, while fontconfig's rules for a font still take precedence. (#123)
+- On Linux, text follows fontconfig's settings for each font and size, including subpixel antialiasing on LCD displays, and `Ui::set_text_antialias` chooses grayscale or subpixel text for a window. (#107)
+- `Ui::with_theme` builds and paints part of the window with another theme, such as a denser toolbar, without changing the app's themes or costing another build pass. (#105)
+- `Renderer::scroll_next_frame` declares that the pixels of an area move in the next frame, so that they are copied instead of drawn again, and only what comes into view is drawn. (#97)
+
+### Changed
+
+- Wrapping text with few spaces, such as Chinese, measures most of it once instead of twice, so a frame of 2,000 Chinese labels takes about a third less time. (#125)
+- A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)
+- Scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
+- Scrolling content covered largely by shadows, such as a feed of cards, at a scale of 1, 2 or 4, copies the pixels already drawn and draws only what comes into view, which makes it more than 4 times faster at 6K. (#97)
+
+### Fixed
+
+- A frame redrawn whole after `Offscreen::invalidate` or a change of fonts or text antialiasing reports its whole area in `FrameOutput::damaged` instead of 0. (#133)
+- On Android, `request_repaint` redraws on each display refresh instead of on a 60 Hz timer, and on Windows and Linux the time between animation frames no longer grows by the time a frame takes to draw. (#132)
+- The Copy icon draws its back sheet's edges at full length, so it reads as two stacked sheets at small sizes, as the Files icon does. (#129)
+- A canvas or custom area declared opaque inside a container with opacity below 1 blends over the window background instead of black or an earlier frame. (#122)
+- Clicking the close button on a toast with an action no longer triggers its action, conflates hover and focus between the two buttons, or hides the close button from assistive technology. (#104)
+- Images rebuilt in the same pixel allocation now show their new pixels immediately. (#117)
+- Starting input method composition or moving to the end of a line after trailing spaces in a multiline text input no longer panics or places the caret before the spaces. (#94)
+- Starting to scroll with a finger on a text input or another control no longer presses or focuses it, and a control now looks pressed while a finger rests on it and briefly after a tap. (#98)
+- Shift selection in a table starts at the new target after the previous anchor row is removed. (#118)
+- A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
+- After `Renderer::set_fonts`, text in a variable font with an optical-size axis uses the optical sizes of the new font, not those cached for the old one. (#96)
+- A drawer stays open while its grip is held outside the window and returns to rest if the drag is cancelled. (#119)
+
+## [0.1.3] - 2026-12-03
+
+System notifications, bringing windows forward with badges and attention requests, rich text paragraphs, scroll areas that stay at their end, integrated title bars on macOS, custom areas that take focus and text, macOS text at the width the system draws it, and keys and assistive technology requests handled in the order they arrive.
+
+### Added
+
 - The new `cpui-notify` crate shows system notifications on macOS, iOS, Windows and Linux, replaces or removes them by key, and reports which one the user clicked. (#78)
 - `Ui::focus_window` brings a window to the front, `Ui::request_attention` asks for the user's attention with a bouncing Dock icon or a flashing taskbar button, and `Ui::set_badge` shows a count on the application's icon. (#77)
 - `Ui::rich_text` lays out one paragraph of bold, italic, inline code, colored text, links and tags that wraps, selects and copies as one text, with links and tags reachable by keyboard and screen readers and reporting the key they were given when clicked. (#76)
@@ -42,8 +84,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Searching large combobox lists is faster when labels start with ASCII text. (#58)
 - Closed, unfocused comboboxes take less time to redraw. (#50)
 
+### Deprecated
+
+- `Ui::custom` and `CustomOptions` are deprecated in favor of `Ui::custom_area`, whose `opaque` and `revision` take the same settings, and will be removed in 0.2.0 at the earliest. (#84)
+
 ### Fixed
 
+- Text in variable fonts with an optical-size axis, such as the macOS system font, now uses the design the font has for its size, so small text is no longer about 10% narrower than in other apps. (#83)
 - A disabled widget whose only accessible description comes from its `aria_*` settings is reported to assistive technology as disabled. (#70)
 - Several requests from assistive technology before the same frame each apply to their own control, in the order they arrived, instead of one replacing another or stepping the wrong slider. (#61)
 - Keys and text that arrive before the same frame take effect in the order they were typed, so Backspace no longer removes a later character, text typed after Tab goes to the next field, and text typed after Enter follows what Enter did. (#53)
@@ -204,7 +251,8 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...HEAD
+[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...HEAD
+[0.1.3]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/DEEIX-AI/cpui/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/DEEIX-AI/cpui/releases/tag/v0.1.0

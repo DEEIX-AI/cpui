@@ -1,7 +1,9 @@
 //! Android features through JNI: insets, system bar icons, dark mode, clipboard and input method
-//! support through the input view of `CpuiActivity`.
+//! support through the input view of `CpuiActivity`; and frame callbacks through the NDK.
 
 #![allow(unsafe_code)] // VM and activity from raw pointers
+
+mod frame_clock;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
@@ -13,6 +15,8 @@ use jni::{Env, JValue, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
 use super::TextEvent;
 use winit::platform::android::activity::AndroidApp;
+
+pub(crate) use frame_clock::FrameClock;
 
 /// Light status and navigation bar flags of `WindowInsetsController` (dark icons).
 const LIGHT_BARS: i32 = 0x8 | 0x10;

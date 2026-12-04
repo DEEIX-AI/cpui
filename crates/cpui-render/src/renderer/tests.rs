@@ -6,7 +6,7 @@ use super::*;
 use crate::text::{self, FontStyle};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
-use crate::{FontSpec, FontWeight, FontWeights, Stroke};
+use crate::{FontSpec, FontWeight, FontWeights, Stroke, SubpixelOrder};
 
 /// Returns the default fonts with `ui` and `mono` set.
 fn fonts(ui: &[FontSpec], mono: &[FontSpec]) -> FontSet {
@@ -902,4 +902,93 @@ fn cell_text_stays_in_its_cells() {
         ((left + right) as f32 / 2.0 - middle).abs() < 2.0,
         "{left} {right} {middle}"
     );
+}
+
+#[test]
+fn moves_missed_by_a_buffer_add_up_to_one() {
+    let all = IRect::new(0, 0, 200, 400);
+    let list = IRect::new(0, 40, 200, 360);
+    let strip = |y, h| {
+        let mut region = Region::EMPTY;
+        region.add(IRect::new(0, y, 200, h));
+        region
+    };
+    let history = [
+        Some(Change {
+            damage: strip(385, 15),
+            moved: Some((list, (0, -15))),
+        }),
+        Some(Change {
+            damage: strip(380, 20),
+            moved: Some((list, (0, -20))),
+        }),
+        None,
+        None,
+    ];
+    let plan = |damage, moved, age| plan(damage, moved, Some(age), false, all, &history).unwrap();
+
+    // Three frames old: one move by 45 rows, and the 45 rows they brought into view.
+    let (region, moved) = plan(strip(390, 10), Some((list, (0, -10))), 3);
+    assert_eq!(moved, Some((list, (0, -45))));
+    let bottom = IRect::new(0, 355, 200, 45);
+    assert!(region.iter().all(|r| r.intersect(bottom) == *r));
+    assert_eq!(region.area(), bottom.pixels() as i64);
+
+    // A frame that moves nothing still moves an older buffer.
+    let mut thumb = Region::EMPTY;
+    thumb.add(IRect::new(190, 80, 8, 40));
+    let (region, moved) = plan(thumb, None, 2);
+    assert_eq!(moved, Some((list, (0, -15))));
+    assert_eq!(region.area(), 200 * 15 + 8 * 40);
+
+    // Moving back cancels out: nothing moves, and only the strip in view is redrawn.
+    let (region, moved) = plan(strip(40, 15), Some((list, (0, 15))), 2);
+    assert_eq!(moved, None);
+    assert_eq!(
+        region.iter().copied().collect::<Vec<_>>(),
+        [IRect::new(0, 40, 200, 15)]
+    );
+
+    // Another rectangle moving redraws both instead.
+    let inner = IRect::new(10, 100, 180, 120);
+    let (region, moved) = plan(strip(390, 10), Some((inner, (0, -10))), 2);
+    assert_eq!(moved, None);
+    assert!(region.area() >= list.pixels() as i64);
+}
+
+#[test]
+fn subpixel_text_colors_edges_in_the_stripe_order_except_on_transparent_images() {
+    let text = |frame: &mut Frame<'_>, color: u32| {
+        let clip = frame.bounds();
+        frame.text(
+            Font::ui(16.0),
+            (4.0, 22.0),
+            "Hello",
+            Color::hex(color),
+            clip,
+        );
+    };
+    let draw = |antialias| {
+        let mut renderer = Renderer::offscreen(60.0, 30.0, 1.0, Color::hex(0xffffff)).unwrap();
+        renderer.set_text_antialias(antialias);
+        renderer.draw(|frame| text(frame, 0x000000));
+        renderer.snapshot().unwrap().pixels.clone()
+    };
+    let neutral = |&p: &u32| (p >> 16) & 0xff == p & 0xff && (p >> 8) & 0xff == p & 0xff;
+    assert!(draw(TextAntialias::Grayscale).iter().all(neutral));
+    let rgb = draw(TextAntialias::Subpixel(SubpixelOrder::Rgb));
+    assert!(!rgb.iter().all(neutral));
+    // The same coverage, with red and blue stripes swapped.
+    let swapped: Vec<u32> = rgb
+        .iter()
+        .map(|&p| p & 0xff00_ff00 | (p >> 16) & 0xff | (p & 0xff) << 16)
+        .collect();
+    assert_eq!(draw(TextAntialias::Subpixel(SubpixelOrder::Bgr)), swapped);
+
+    // Without a backdrop, coverage per channel would tint the edges.
+    let mut renderer = Renderer::offscreen(60.0, 30.0, 1.0, Color::hex(0xffffff)).unwrap();
+    renderer.set_text_antialias(TextAntialias::Subpixel(SubpixelOrder::Rgb));
+    let image = renderer.draw_transparent(60.0, 30.0, |frame| text(frame, 0xffffff));
+    assert!(image.pixels.iter().any(|&p| p >> 24 > 0));
+    assert!(image.pixels.iter().all(neutral));
 }

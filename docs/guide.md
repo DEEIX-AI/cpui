@@ -13,7 +13,7 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.1.2"
+cpui = "0.1.3"
 ```
 
 Optional features add capabilities that not every application needs:
@@ -27,7 +27,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.2", features = ["png", "i18n"] }
+cpui = { version = "0.1.3", features = ["png", "i18n"] }
 ```
 
 ## 2. A first window
@@ -109,7 +109,7 @@ The following results are available on the widget and on its `Response`:
 | `double_clicked()` | The click that completed this frame is a double click |
 | `clicks()` | How many clicks in a row the click that completed this frame makes, such as 3 for a triple click; 0 without a click |
 | `secondary_clicked()` | The secondary (right) button was pressed this frame; on touch screens, a long press |
-| `hovered()`, `pressed()` | The pointer is over the widget; the primary button is held on it (`pressed` only on `Response`) |
+| `hovered()`, `pressed()` | The mouse pointer is over the widget, which a touch never makes true; the primary button is held on it, or a finger rests on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
 | `submitted()` | Enter was pressed in a single-line text input |
 | `response()` | Places the widget and returns its `Response`, for reading several results or `rect()`, the widget's position after the previous frame's layout |
@@ -202,7 +202,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
-| Custom drawing | `canvas`, `custom`, `custom_area` |
+| Custom drawing | `canvas`, `custom_area` |
 | Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |
 
 `disabled(true)` disables a widget. On a container, it disables all of its contents.
@@ -445,9 +445,9 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 }
 ```
 
-Use `ui.custom` for the full drawing API (bitmaps, polygons, clipping) or for large content. Its
-content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom` for an example.
-`ui.custom_area` declares the same area with chained methods, and can take focus, keys and text.
+Use `ui.custom_area` for the full drawing API (bitmaps, polygons, clipping) or for large content.
+Its content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom_area` for an
+example.
 
 Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
 Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
@@ -485,8 +485,21 @@ are drawn.
   bottom and bottom-right ones). From any thread,
   `cpui::window_state()` reports whether the window is focused or minimized. Desktop windows
   only; mobile and the web ignore the window controls.
+- `Options::transparent(true)` makes the window show what is behind it wherever the interface
+  draws nothing, as around a rounded overlay. The window has no background of its own, so give
+  the parts that need one a background, such as `.bg_surface()`. A frame with a change is drawn
+  twice and whole, which suits small windows. On Windows such a window has no decorations. X11
+  needs a compositing manager; without one, and on Wayland, the window stays opaque.
+- `Options::click_through(true)` lets the pointer through the window to what is behind it, and
+  `ui.set_click_through(…)` changes that later. Such a window gets no clicks, so turn it off
+  from another window, through the state the windows share. `Options::focused(false)` opens a
+  window without giving it the keyboard (Windows, macOS), and `Options::skip_taskbar(true)`
+  leaves it out of the taskbar (Windows). The `overlay` example combines these.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
-  in a narrow window.
+  in a narrow window. `ui.window_position()` returns where the window is on the screen, and
+  `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
+  example to open a window where it was last. Wayland tells no position and lets no window
+  place itself.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.
@@ -650,11 +663,80 @@ impl App for Viewer {
   it is already open. `Window::named(key)` identifies a window by name. For several windows of
   the same kind, use `Window::named(("document", number))`.
 - `ui.close_window()` closes the window being built. The program exits when the last window
-  closes. The main window may close before the others.
+  closes, unless `App::update` keeps it running (see below). The main window may close before the
+  others.
 - Fonts and the glyph cache are shared by all windows, so the cost of an additional window is
   mainly its own presentation buffers.
 - iOS and Android support a single window; requests to open more are ignored. The `windows`
   example shows a complete program.
+
+### Without a window
+
+An app in the tray or menu bar starts with `cpui::run_in_background` instead of `run`, and opens
+no window. `App::update` runs when the app starts, when a `Waker` wakes it and after a window
+closes, also while no window is open. There the app reads what other threads sent it, such as the
+clicks on a tray icon, and opens or closes windows. The other threads only send a message and wake
+the app:
+
+```rust,no_run
+use std::sync::mpsc::{Receiver, channel};
+
+use cpui::{App, AppControl, Options, Ui, Window};
+
+enum Message {
+    ShowHistory,
+    Quit,
+}
+
+#[derive(Default)]
+struct Messages {
+    inbox: Option<Receiver<Message>>,
+}
+
+impl App for Messages {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Recent messages");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        let inbox = self.inbox.get_or_insert_with(|| {
+            let (sender, inbox) = channel();
+            let waker = app.waker();
+            // Hand the sender and the waker to the tray icon's click handler, or to a thread
+            // that listens on a socket.
+            std::thread::spawn(move || {
+                let _ = sender.send(Message::ShowHistory);
+                waker.wake();
+            });
+            inbox
+        });
+        for message in inbox.try_iter() {
+            match message {
+                Message::ShowHistory => {
+                    let options = Options::new("History").size(360, 480);
+                    app.open_window(Window::named("history"), options);
+                }
+                Message::Quit => app.quit(),
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("Messages"), Messages::default())
+}
+```
+
+- By default, `update` quits when no window is open, which is why closing the last window ends
+  an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
+- `app.open_window(window, options)` opens a window or brings it to the front, and can open
+  `Window::MAIN` again. `app.close_window(window)` closes one.
+- Closing a window frees its window, renderer and buffers, and closing the last one also frees
+  the glyph cache. What the first window learned about the system's fonts stays for later
+  windows.
+- On macOS, `app.reopened()` is true when the user clicks the Dock icon of the running app, which
+  usually opens a window if none is open. Setting `LSUIElement` in the bundle's `Info.plist`
+  hides the Dock icon. `run_in_background` is not available on iOS, Android and the web.
 
 ## 11. Testing
 
@@ -693,6 +775,11 @@ fn main() -> Result<(), cpui::Error> {
 `target.snapshot()` returns the pixels of the latest frame, for screenshot comparison.
 `ctx.accessibility()` returns the accessibility tree, in which widgets can be found by role and
 name.
+
+`Offscreen::new_transparent` creates a target that draws no window background and keeps
+per-pixel alpha, for a host that composites the interface itself, such as a texture over a game
+scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
+drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
 
 ## 12. Next steps
 

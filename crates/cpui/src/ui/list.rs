@@ -1,6 +1,7 @@
 //! Virtual list: only visible rows are built, laid out and drawn.
 
 use super::{Kind, Response, Ui};
+use crate::context::snap_scroll;
 use crate::element::Content;
 use crate::id::Id;
 use crate::style::{Length, Sizing, Style};
@@ -183,7 +184,7 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        self.ctx.tree.nodes[node as usize].scroll = offset;
+        self.ctx.tree.nodes[node as usize].scroll = snap_scroll(offset, self.ctx.scale);
         self.ctx.scrollers.push((id, node));
         if hit {
             self.ctx.widgets.push((id, node));
@@ -415,8 +416,8 @@ impl<'a> List<'_, 'a> {
             ui.ctx.sticky.push(id);
         }
         let mut response = ui.respond(id);
-        response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
-        response.pressed = live && ui.within(id, widgets, ui.ctx.active);
+        response.hovered = live && ui.within(id, widgets, ui.ctx.hovered());
+        response.pressed = live && ui.within(id, widgets, ui.ctx.active.or(ui.ctx.touched));
         response.secondary_clicked = live && ui.within(id, widgets, ui.ctx.secondary);
         response
     }

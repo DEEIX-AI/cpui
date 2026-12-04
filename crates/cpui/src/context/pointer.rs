@@ -38,8 +38,7 @@ impl Context {
     /// # }
     /// ```
     pub fn hover_changed(&self) -> bool {
-        self.topmost(&self.hits).map(|(id, _)| id) != self.hot
-            || self.scrollers_under_pointer() != self.hot_scroll
+        self.under_pointer() != (self.hot, self.hot_scroll)
     }
 
     /// Whether the pointer is over the interface: an interactive widget of the
@@ -64,8 +63,18 @@ impl Context {
         on_thumb(&self.scroll_hits) || on_thumb(&self.scroll_hits_x)
     }
 
-    pub(super) fn scrollers_under_pointer(&self) -> [Option<Id>; 2] {
-        [&self.scroll_hits, &self.scroll_hits_x].map(|hits| self.topmost(hits).map(|(id, _)| id))
+    /// The widget under the pointer, and the vertical and horizontal scroll areas it hovers, which
+    /// a touch does not. A finger that scrolls is over nothing.
+    pub(super) fn under_pointer(&self) -> (Option<Id>, [Option<Id>; 2]) {
+        if self.touch_scrolling {
+            return (None, [None; 2]);
+        }
+        let top = |hits| self.topmost(hits).map(|(id, _)| id);
+        let scrollers = match self.input.touch {
+            true => [None; 2],
+            false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
+        };
+        (top(&self.hits), scrollers)
     }
 
     /// Returns whether the hovered widget handles drags, so touch movement should not scroll.
@@ -122,6 +131,11 @@ impl Context {
         (!scrolls).then_some(id)
     }
 
+    /// Stops an active fling on touch down and returns whether one was running.
+    pub(crate) fn catch_fling(&mut self) -> bool {
+        self.inertia.catch()
+    }
+
     /// `top` is the topmost widget under the pointer and its layer.
     pub(super) fn route_scroll(&mut self, top: Option<(Id, u16)>, now: Instant) {
         let (mut dx, mut dy) = (self.input.scroll_x, self.input.scroll);
@@ -174,6 +188,11 @@ impl Context {
         self.active = None;
         // The drag ends with the press.
         self.drag_start = None;
+    }
+
+    /// The widget the mouse pointer hovers. A touch does not hover.
+    pub(crate) fn hovered(&self) -> Option<Id> {
+        self.hot.filter(|_| !self.input.touch)
     }
 
     /// Extends the click count if within [`DOUBLE_CLICK_TIME`] and [`DOUBLE_CLICK_DISTANCE`].

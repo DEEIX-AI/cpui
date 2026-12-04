@@ -6,6 +6,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
 use crate::geometry::pixel;
 use crate::parallel;
+use crate::text::glyphs::GlyphFormat;
 
 mod layer;
 mod wall;
@@ -118,6 +119,49 @@ impl<'a> Canvas<'a> {
         }
     }
 
+    /// Moves the pixels in `rect` by `(dx, dy)`. Pixels moved past `rect` are dropped, and those
+    /// it leaves behind keep their old values for the caller to redraw.
+    pub(crate) fn move_rect(&mut self, rect: IRect, (dx, dy): (i32, i32), seam: &mut Vec<u32>) {
+        let rect = rect.intersect(IRect::new(0, 0, self.width as i32, self.height as i32));
+        // Where the pixels land within `rect`.
+        let to = IRect {
+            x0: rect.x0 + dx.max(0),
+            y0: rect.y0 + dy.max(0),
+            x1: rect.x1 + dx.min(0),
+            y1: rect.y1 + dy.min(0),
+        };
+        if to.is_empty() || (dx, dy) == (0, 0) {
+            return;
+        }
+        let (stride, x0, width) = (self.stride, to.x0 as usize, to.width());
+        let rows = to.y0 as usize..to.y1 as usize;
+        if dx == 0 {
+            let columns = (x0, width);
+            if parallel::move_rows(
+                self.px,
+                stride,
+                self.threads,
+                columns,
+                rows.clone(),
+                dy,
+                seam,
+            ) {
+                return;
+            }
+        }
+        let from_x = (to.x0 - dx) as usize;
+        let mut copy = |y: usize| {
+            let from = (y as isize - dy as isize) as usize * stride + from_x;
+            self.px.copy_within(from..from + width, y * stride + x0);
+        };
+        // Rows that are read later are written last.
+        if dy > 0 {
+            rows.rev().for_each(&mut copy);
+        } else {
+            rows.for_each(&mut copy);
+        }
+    }
+
     pub(crate) fn shape(&self) -> Shape {
         Shape {
             width: self.width,
@@ -192,6 +236,16 @@ fn mix(dst: u32, src: u32, sa: u32) -> u32 {
     let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
     let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * da);
     0xff00_0000 | rb | (g << 8)
+}
+
+/// Blends the color of `src` over `dst` with alphas (0–255) per channel, ignoring its own alpha.
+#[inline(always)]
+fn mix_channels(dst: u32, src: u32, [ar, ag, ab]: [u32; 3]) -> u32 {
+    let channel = |shift: u32, a: u32| {
+        let (s, d) = ((src >> shift) & 0xff, (dst >> shift) & 0xff);
+        div255(s * a + d * (255 - a)) << shift
+    };
+    0xff00_0000 | channel(16, ar) | channel(8, ag) | channel(0, ab)
 }
 
 /// Moves the opaque `d` toward `s` by weight `a` (1/256 units, 0–256).
@@ -887,6 +941,54 @@ impl Canvas<'_> {
             } else {
                 for (p, &m) in pixels {
                     *p = mix(*p, color, div255(alpha * u32::from(m)));
+                }
+            }
+        }
+    }
+
+    /// Draws a glyph's bitmap of `format` the size of `area`: in `color`, or at the opacity
+    /// `color` (0–255) for color glyphs.
+    pub(crate) fn glyph(
+        &mut self,
+        format: GlyphFormat,
+        area: IRect,
+        data: &[u8],
+        color: u32,
+        clip: IRect,
+    ) {
+        match format {
+            GlyphFormat::Coverage => self.coverage(area, data, color, clip),
+            GlyphFormat::Subpixel => self.subpixel(area, data, color, clip),
+            GlyphFormat::Color => self.rgba(area, data, color, clip),
+        }
+    }
+
+    /// Draws red, green and blue coverage, three bytes per pixel of `area`, in `color`, without
+    /// remapping coverage. Each channel blends by its own coverage.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `data` is shorter than three bytes per pixel of `area` and the visible part
+    /// reaches past it.
+    pub(crate) fn subpixel(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
+        let alpha = (color >> 24) & 0xff;
+        let Some(v) = self.visible(area, clip).filter(|_| alpha > 0) else {
+            return;
+        };
+        let (w, cols) = (area.width(), v.width());
+
+        for y in v.y0..v.y1 {
+            let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 3;
+            let coverage = data[src..src + cols * 3].as_chunks::<3>().0;
+            for (p, &rgb) in self.row(y, v).iter_mut().zip(coverage) {
+                let rgb = match alpha {
+                    255 => rgb.map(u32::from),
+                    _ => rgb.map(|m| div255(alpha * u32::from(m))),
+                };
+                match rgb {
+                    [0, 0, 0] => {}
+                    [r, g, b] if r == g && g == b => *p = mix(*p, color, r),
+                    rgb => *p = mix_channels(*p, color, rgb),
                 }
             }
         }

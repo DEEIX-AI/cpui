@@ -1,5 +1,7 @@
 //! Draws the layout tree in preorder.
 
+use std::hash::{Hash, Hasher};
+
 use cpui_render::{Color, Direction, Font, Frame, Rect, Stroke};
 
 use crate::app::App;
@@ -8,6 +10,58 @@ use crate::element::{Cmd, Content};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
+
+/// What painting reads from a theme. Everything else is resolved into styles while building, so
+/// damage compares these for a node built under a scoped theme.
+pub(crate) struct Ink {
+    foreground: Color,
+    muted_foreground: Color,
+    surface: Color,
+    border_strong: Color,
+    accent: Color,
+    accent_hover: Color,
+    accent_foreground: Color,
+    pub(crate) ring: Color,
+    pub(crate) selection: Color,
+    radius_sm: f32,
+}
+
+impl Ink {
+    pub(crate) fn of(theme: &Theme) -> Ink {
+        Ink {
+            foreground: theme.foreground,
+            muted_foreground: theme.muted_foreground,
+            surface: theme.surface,
+            border_strong: theme.border_strong,
+            accent: theme.accent,
+            accent_hover: theme.accent_hover,
+            accent_foreground: theme.accent_foreground,
+            ring: theme.ring,
+            selection: theme.selection,
+            radius_sm: theme.radius_sm,
+        }
+    }
+}
+
+impl Hash for Ink {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        let colors = [
+            self.foreground,
+            self.muted_foreground,
+            self.surface,
+            self.border_strong,
+            self.accent,
+            self.accent_hover,
+            self.accent_foreground,
+            self.ring,
+            self.selection,
+        ];
+        for c in colors {
+            [c.r, c.g, c.b, c.a].map(f32::to_bits).hash(h);
+        }
+        self.radius_sm.to_bits().hash(h);
+    }
+}
 
 pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
     // Base rects go first; the renderer skips them when filling the background.
@@ -29,7 +83,7 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
             continue;
         }
         let node = &ctx.tree.nodes[i];
-        let out = node.style.outset();
+        let out = node.style.outset() + ctx.elements[i].overflow();
         let r = node.rect;
         let reach = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out);
         let seen = ctx.clips[i].intersect(reach);
@@ -53,7 +107,7 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
 }
 
 fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usize) {
-    let theme = &ctx.theme;
+    let theme = ctx.ink(i);
     let node = &ctx.tree.nodes[i];
     let (style, rect, clip) = (&node.style, node.rect, ctx.clips[i]);
     let visible = clip.intersect(rect);
@@ -85,6 +139,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
             color,
             lines,
             ellipsis,
+            metrics,
             underline,
             align,
             selection,
@@ -108,7 +163,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
             // Selection background of the line `s` at byte `a` of `strings`, top left `(x, top)`.
             let selected = (text.start + selection.start, text.start + selection.end);
             let m = frame.metrics(face);
-            let line = (m.ascent + m.descent).ceil();
+            let line = metrics.line;
             let highlight = |frame: &mut Frame<'_>, (a, s): (u32, &str), dir, x: f32, top: f32| {
                 let lo = selected.0.max(a) as usize - a as usize;
                 let hi = (selected.1.min(a + s.len() as u32)).saturating_sub(a) as usize;
@@ -120,17 +175,14 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                     }
                 }
             };
-            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
-            if lines.len() <= 1 {
-                let top = inner.y + (inner.h - line) / 2.0;
-                let baseline = baseline_of(frame, top, &m, line);
-                let (a, b) = lines.first().copied().unwrap_or((text.start, text.end));
+            // Draws the line `(a, b)` of `strings` at `top` and `baseline`, ending with an
+            // ellipsis if `ends`: at the text's end, so on the left for right-to-left.
+            let mut draw = |frame: &mut Frame<'_>, (a, b): (u32, u32), top, baseline, ends| {
                 let s = &ctx.strings[a as usize..b as usize];
                 let dir = dir_of(a);
-                let x = start(frame, s, dir, *ellipsis);
-                // The ellipsis goes at the text's end: on the left for right-to-left.
+                let x = start(frame, s, dir, ends);
                 let ell = crate::wrap::ELLIPSIS;
-                let lead = if *ellipsis && dir.is_rtl() {
+                let lead = if ends && dir.is_rtl() {
                     frame.text(face, (x, baseline), ell, *color, clip) - x
                 } else {
                     0.0
@@ -141,27 +193,28 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                     let line_rect = Rect::new(x + lead, baseline + 2.0, end - x - lead, 1.0);
                     frame.rect_clipped(line_rect, 0.0, *color, clip);
                 }
-                if *ellipsis && !dir.is_rtl() {
+                if ends && !dir.is_rtl() {
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
+            };
+            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
+            if lines.len() <= 1 {
+                let top = inner.y + (inner.h - line) / 2.0;
+                let baseline = baseline_of(frame, top, &m, line);
+                let first = lines.first().copied().unwrap_or((text.start, text.end));
+                draw(frame, first, top, baseline, *ellipsis);
             } else {
-                let advance = crate::wrap::line_advance(line, face.size);
+                let advance = metrics.advance;
                 let mut baseline = baseline_of(frame, inner.y, &m, line);
-                for (i, &(a, b)) in lines.iter().enumerate() {
-                    let s = &ctx.strings[a as usize..b as usize];
-                    let dir = dir_of(a);
-                    let x = start(frame, s, dir, false);
-                    highlight(frame, (a, s), dir, x, inner.y + i as f32 * advance);
-                    let end = frame.text_line(face, (x, baseline), s, dir, *color, clip);
-                    if *underline && end > x {
-                        let line_rect = Rect::new(x, baseline + 2.0, end - x, 1.0);
-                        frame.rect_clipped(line_rect, 0.0, *color, clip);
-                    }
-                    // A line_clamp keeps the ellipsis on the last line.
-                    if *ellipsis && i + 1 == lines.len() {
-                        let ell = crate::wrap::ELLIPSIS;
-                        frame.text(face, (end, baseline), ell, *color, clip);
-                    }
+                for (i, &bytes) in lines.iter().enumerate() {
+                    let top = inner.y + i as f32 * advance;
+                    draw(
+                        frame,
+                        bytes,
+                        top,
+                        baseline,
+                        *ellipsis && i + 1 == lines.len(),
+                    );
                     baseline += advance;
                 }
             }
@@ -362,7 +415,7 @@ fn outline(frame: &mut Frame<'_>, rect: Rect, radius: f32, width: f32, color: Co
 }
 
 /// The edge of a checkbox or radio: stronger under the pointer, then the accent as it fills.
-fn choice_edge(theme: &Theme, on: f32, hover: f32) -> Color {
+fn choice_edge(theme: &Ink, on: f32, hover: f32) -> Color {
     let off = theme.border_strong.mix(theme.muted_foreground, 0.5 * hover);
     off.mix(theme.accent.mix(theme.accent_hover, hover), on)
 }
@@ -370,7 +423,7 @@ fn choice_edge(theme: &Theme, on: f32, hover: f32) -> Color {
 /// `checked` (0–1) fades in the fill and mark.
 fn check(
     frame: &mut Frame<'_>,
-    theme: &Theme,
+    theme: &Ink,
     rect: Rect,
     clip: Rect,
     (checked, mixed, hover): (f32, f32, f32),
@@ -407,7 +460,7 @@ fn check(
 }
 
 /// `on` (0–1) fades in the fill and dot.
-fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32, hover: f32) {
+fn radio(frame: &mut Frame<'_>, theme: &Ink, rect: Rect, clip: Rect, on: f32, hover: f32) {
     let r = rect.h / 2.0;
     frame.rect_clipped(rect, r, choice_edge(theme, on, hover), clip);
     let fill = theme.surface.mix(theme.accent.mix(theme.accent_hover, hover), on);
@@ -427,7 +480,7 @@ fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32, 
 /// `on` (0–1) moves the knob and blends the track.
 fn switch(
     frame: &mut Frame<'_>,
-    theme: &Theme,
+    theme: &Ink,
     rect: Rect,
     clip: Rect,
     (on, hover, press): (f32, f32, f32),

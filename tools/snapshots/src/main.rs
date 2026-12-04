@@ -13,9 +13,7 @@ mod gallery;
 #[path = "../../../assets/fonts.rs"]
 mod web_fonts;
 
-use cpui::{
-    App, Color, Context, CustomOptions, Edges, Frame, Offscreen, Rect, Sizing, Style, Theme, Ui,
-};
+use cpui::{App, Color, Context, Edges, Frame, Offscreen, Rect, Sizing, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Hello {
@@ -58,12 +56,7 @@ impl App for Hello {
                 ui.text(format_args!("第 {} 行：只画看得见的部分", i + 1));
             });
         });
-        ui.custom(
-            0,
-            Sizing::Grow(1.0),
-            Sizing::Fixed(60.0),
-            CustomOptions::new().opaque(),
-        );
+        ui.custom_area(0, Sizing::Grow(1.0), Sizing::Fixed(60.0)).opaque();
     }
 
     fn paint(&mut self, _key: u32, frame: &mut Frame<'_>, rect: Rect) {

@@ -578,7 +578,7 @@ impl Widget for TextInput<'_> {
         let mut response = ui.respond(id);
         let theme = ui.ctx.theme;
         let size = control.font(&theme);
-        let line = ui.line_height(size);
+        let line = ui.glyph_height(size);
         let pad = (
             control.padding(&theme) * 10.0 / 14.0,
             ((control.height(&theme) - line) / 2.0).max(2.0),
@@ -840,7 +840,7 @@ impl Widget for TextInput<'_> {
                     && y + line <= last.bottom() + 1.0;
                 inside.then_some((x, y, y + line))
             });
-            ctx.touch.write(true, ends, collapsed);
+            ctx.touch.write(ctx.theme, true, ends, collapsed);
         }
 
         // The frame: its border follows hover and focus, and icons sit in an outer row.

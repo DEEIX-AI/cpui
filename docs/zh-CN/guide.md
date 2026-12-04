@@ -10,7 +10,7 @@ CPUI 需要 Rust 1.89 或更高版本。在项目的依赖中加入 CPUI：
 
 ```toml
 [dependencies]
-cpui = "0.1.2"
+cpui = "0.1.3"
 ```
 
 可选功能提供并非每个应用都需要的能力：
@@ -24,7 +24,7 @@ cpui = "0.1.2"
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.2", features = ["png", "i18n"] }
+cpui = { version = "0.1.3", features = ["png", "i18n"] }
 ```
 
 ## 2. 第一个窗口
@@ -93,7 +93,7 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `double_clicked()` | 本帧完成的点击是双击 |
 | `clicks()` | 本帧完成的点击是连续的第几次点击，例如三击为 3；没有点击时为 0 |
 | `secondary_clicked()` | 本帧在组件上按下了次键（右键）；触屏上是长按 |
-| `hovered()`、`pressed()` | 指针位于组件上方；主键在组件上保持按下（`pressed` 只在 `Response` 上） |
+| `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
 | `submitted()` | 在单行输入框中按下了回车 |
 | `response()` | 放入组件并返回其 `Response`，用于读取多项结果或 `rect()`（组件在上一帧布局后的位置） |
@@ -176,7 +176,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
-| 自定义绘制 | `canvas`、`custom`、`custom_area` |
+| 自定义绘制 | `canvas`、`custom_area` |
 | 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list` |
 
 `disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。
@@ -395,7 +395,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 }
 ```
 
-如需完整的绘制接口（位图、多边形、裁剪），或内容规模较大，使用 `ui.custom`。其内容由 `App::paint` 通过 `Frame` 直接绘制。示例见 `Ui::custom`。`ui.custom_area` 用链式方法声明同样的区域，并且可以接收焦点、按键和文字。
+如需完整的绘制接口（位图、多边形、裁剪），或内容规模较大，使用 `ui.custom_area`。其内容由 `App::paint` 通过 `Frame` 直接绘制。示例见 `Ui::custom_area`。
 
 自行排版的文字（例如编辑器中的文字）在 `ui` 中用 `ui.font_system()` 测量，得到的宽度、光标位置和字体度量与绘制它的 `Frame` 一致。`ui.scale_factor()` 给出每个逻辑像素对应的物理像素数，可用来按绘制时的尺寸准备图片。
 
@@ -407,7 +407,9 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 - 系统通知由可选的 `cpui-notify` crate 提供，见[系统通知](notifications.md)。
 - `Options::integrated_title_bar(true)` 在 macOS 上让内容延伸到标题栏，标题栏只保留窗口按钮。用 `ui.title_bar_insets()` 让自己的顶栏避开这些按钮，并给顶栏加上 `.drag_window()`：拖动其中的空白处会移动窗口，双击空白处的效果与双击标题栏相同。其他平台保留系统标题栏。
 - `Options::decorations(false)` 绘制没有系统标题栏和边框的窗口。自行绘制顶栏，并用 `.drag_window()` 从顶栏拖动窗口；用 `ui.minimize_window()`、`ui.maximize_window()` 和 `ui.toggle_maximize_window()` 最小化、最大化或还原，并根据 `ui.is_maximized()` 和 `ui.is_minimized()` 绘制按钮。`ui.drag_resize_window(WindowEdge::SouthEast)` 从自绘的把手调整窗口大小，窗口的边和角不画把手也能调整（macOS 上为右侧、底部和右下角）。`cpui::window_state()` 可在任意线程读取窗口是否聚焦、是否最小化。仅限桌面窗口；移动端和网页忽略这些窗口控制。
-- `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。
+- `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。有变化的帧会整帧绘制两遍，因此适合小窗口。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时以及在 Wayland 上，窗口保持不透明。
+- `Options::click_through(true)` 让指针穿过窗口，落到后面的内容上，之后可以用 `ui.set_click_through(…)` 切换。这样的窗口收不到点击，所以要在别的窗口里通过共用的状态把它关掉。`Options::focused(false)` 打开窗口时不抢键盘焦点（Windows、macOS），`Options::skip_taskbar(true)` 让窗口不出现在任务栏上（Windows）。`overlay` 示例把这些组合在一起。
+- `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。`ui.window_position()` 返回窗口在屏幕上的位置，`ui.set_window_position(x, y)` 和 `ui.set_window_size(宽, 高)` 移动窗口和改变窗口大小，例如让窗口在上次的位置打开。Wayland 不提供窗口位置，也不允许窗口自己定位。
 - `ui.dropped_files()` 返回本帧拖放到窗口上的文件。`ui.files_hovering()` 返回是否有文件正被拖过窗口上方，可用于显示拖放提示。
 - 文件对话框不阻塞界面。`ui.show_file_dialog(键, 对话框)` 在本帧结束后打开对话框。用户选择后，`ui.file_dialog_result(键)` 在之后的某一帧返回路径。用户取消时不返回结果。
 
@@ -536,9 +538,66 @@ impl App for Viewer {
 ```
 
 - `ui.open_window(窗口, 选项)` 在本帧结束后打开窗口；窗口已打开时将其移到最前。`Window::named(键)` 按名字区分窗口。同一种窗口打开多个时，使用 `Window::named(("文档", 编号))`。
-- `ui.close_window()` 关闭正在构建的窗口。最后一个窗口关闭后程序退出。主窗口可以先于其他窗口关闭。
+- `ui.close_window()` 关闭正在构建的窗口。最后一个窗口关闭后程序退出，除非 `App::update` 让它继续运行（见下文）。主窗口可以先于其他窗口关闭。
 - 字体和字形缓存由所有窗口共用，因此每个新增窗口的开销主要是其自身的呈现缓冲区。
 - iOS 和 Android 只支持一个窗口，打开更多窗口的请求会被忽略。完整程序见 `windows` 示例。
+
+### 不开窗口运行
+
+托盘或菜单栏应用用 `cpui::run_in_background` 代替 `run` 启动，不打开窗口。`App::update` 在应用启动时、被 `Waker` 唤醒时和有窗口关闭后运行，没有窗口打开时也会运行。应用在这里读取其他线程发来的消息，例如托盘图标的点击，并打开或关闭窗口。其他线程只发送消息并唤醒应用：
+
+```rust,no_run
+use std::sync::mpsc::{Receiver, channel};
+
+use cpui::{App, AppControl, Options, Ui, Window};
+
+enum Message {
+    ShowHistory,
+    Quit,
+}
+
+#[derive(Default)]
+struct Messages {
+    inbox: Option<Receiver<Message>>,
+}
+
+impl App for Messages {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("最近的消息");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        let inbox = self.inbox.get_or_insert_with(|| {
+            let (sender, inbox) = channel();
+            let waker = app.waker();
+            // 把发送端和唤醒器交给托盘图标的点击处理，或监听套接字的线程。
+            std::thread::spawn(move || {
+                let _ = sender.send(Message::ShowHistory);
+                waker.wake();
+            });
+            inbox
+        });
+        for message in inbox.try_iter() {
+            match message {
+                Message::ShowHistory => {
+                    let options = Options::new("历史").size(360, 480);
+                    app.open_window(Window::named("history"), options);
+                }
+                Message::Quit => app.quit(),
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("消息"), Messages::default())
+}
+```
+
+- `update` 默认在没有窗口打开时退出，所以最后一个窗口关闭后应用结束。改写了它的应用会一直运行，直到调用 `app.quit()` 或 `ui.quit()`。
+- `app.open_window(窗口, 选项)` 打开窗口，或将已打开的窗口移到最前，也可以重新打开 `Window::MAIN`。`app.close_window(窗口)` 关闭指定窗口。
+- 窗口关闭后，其窗口、渲染器和缓冲区随之释放；最后一个窗口关闭时，字形缓存也会释放。第一个窗口查到的系统字体信息会保留给之后的窗口。
+- 在 macOS 上，用户点击正在运行的应用的程序坞图标时，`app.reopened()` 为真，这时通常在没有窗口时打开一个。在应用包的 `Info.plist` 中设置 `LSUIElement` 可以隐藏程序坞图标。iOS、Android 和网页不提供 `run_in_background`。
 
 ## 11. 测试
 
@@ -574,6 +633,8 @@ fn main() -> Result<(), cpui::Error> {
 ```
 
 `target.snapshot()` 返回最近一帧的像素，用于截图对比。`ctx.accessibility()` 返回无障碍树，可在其中按角色和名称查找组件。
+
+`Offscreen::new_transparent` 创建不画窗口背景、保留逐像素透明度的目标，供自行合成界面的宿主使用，例如叠加在游戏画面上的纹理。它的快照是预乘透明度的像素；与上一帧画出内容相同的帧不会重画，其 `FrameOutput::damaged` 为 0，宿主无需重新上传。
 
 ## 12. 接下来
 

@@ -31,8 +31,8 @@ scripts/check.sh
 |---|---|
 | 平台相关代码 | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
 | 系统通知（`cpui-notify`） | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
-| Linux 上的深浅色外观 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
-| Linux 上的窗口、输入或剪贴板 | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip 和 ImageMagick |
+| Linux 上的深浅色外观和字体设置 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
+| Linux 上的窗口、输入或剪贴板 | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip、xrdb 和 ImageMagick |
 | iOS 或 Android | `scripts/ios-sim.sh` 或 `scripts/android.sh`，所需工具见各脚本开头的注释 |
 | 绘制或布局 | `cargo run -p cpui-snapshots`，然后检查 `target/snapshots/` 中的截图 |
 | 每帧执行的代码 | `cargo build --release -p cpui --example hello` 和 `cargo run --release -p cpui-bench` |
@@ -43,9 +43,12 @@ scripts/check.sh
 
 - pull request 请提交到默认分支 `dev`。`main` 只存放已发布的版本。
 - 每个 pull request 只做一件事，新功能和修复的问题须附带测试。
+- 关联它解决的 issue：在描述中写 `Fixes #123`，或在 Development 中关联。还没有 issue 时，请先创建一个。
 - 用户可见的改动记入 `CHANGELOG.md` 的 `[Unreleased]`：用一句话写清用户能感知到的变化，末尾附 pull request 编号，如 `(#18)`。原因和实现细节写在 pull request 里。
 - 改动影响指南中描述的行为时，同步更新指南。
 - 签署一次[贡献者许可协议](CLA.md)。首次提交 pull request 时，机器人会请你在 pull request 下留言签署；所有提交作者都签署后，“CLA”检查才会通过。
+- 没有关联 issue 的 pull request 会立即转为草稿；创建 30 分钟后仍有提交作者未签署 CLA 的，也会转为草稿。草稿不会被审核，两项都完成后会自动恢复为待审核。
+- 项目外部贡献者的 pull request，构建要等维护者批准后才会运行。
 
 ## 约定
 
