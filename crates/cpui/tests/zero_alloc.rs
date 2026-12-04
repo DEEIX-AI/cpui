@@ -43,6 +43,24 @@ unsafe impl GlobalAlloc for Counting {
     }
 }
 
+/// Installs the translations `translated_text_does_not_allocate` reads, once for the whole
+/// program and before any test draws: installed while another test counts, they would change its
+/// built-in text then, which allocates.
+fn translations() {
+    #[cfg(feature = "i18n")]
+    {
+        static INSTALLED: std::sync::Once = std::sync::Once::new();
+        INSTALLED.call_once(|| {
+            cpui::i18n::Translations::new()
+                .add(
+                    "en-US",
+                    "title = Notes\nsave = Save\n    .tooltip = Save the note",
+                )
+                .install();
+        });
+    }
+}
+
 /// `CPUI_ALLOC_TRACE` prints a backtrace for each counted allocation.
 fn count() {
     let _ = COUNTING.try_with(|on| {
@@ -191,6 +209,7 @@ fn center(r: Rect) -> (f32, f32) {
 
 #[test]
 fn steady_frames_do_not_allocate() {
+    translations();
     let mut renderer = Offscreen::new(800.0, 600.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme::light());
     ctx.set_keymap(Keymap::new().bind("mod-s", Command::Save).bind("f5", Command::Rescan));
@@ -271,6 +290,7 @@ impl App for Searching {
 
 #[test]
 fn an_open_combobox_filtering_by_a_query_does_not_allocate() {
+    translations();
     let mut renderer = Offscreen::new(400.0, 300.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme::light());
     let mut app = Searching::default();
@@ -327,12 +347,7 @@ impl App for Translated {
 #[cfg(feature = "i18n")]
 #[test]
 fn translated_text_does_not_allocate() {
-    cpui::i18n::Translations::new()
-        .add(
-            "en-US",
-            "title = Notes\nsave = Save\n    .tooltip = Save the note",
-        )
-        .install();
+    translations();
     let mut renderer = Offscreen::new(400.0, 300.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme::light());
     let mut app = Translated;
@@ -371,6 +386,7 @@ impl App for OpenSubmenu {
 
 #[test]
 fn an_open_submenu_does_not_allocate() {
+    translations();
     let mut renderer = Offscreen::new(600.0, 300.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme {
         motion: 0.0,
@@ -442,6 +458,7 @@ impl App for DragDemo {
 
 #[test]
 fn active_drag_motion_does_not_allocate() {
+    translations();
     let mut renderer = Offscreen::new(400.0, 200.0, 2.0).unwrap();
     let mut ctx = Context::new(Theme {
         motion: 0.0,
