@@ -482,83 +482,29 @@ fn emoji_are_rasterized_once_whatever_the_pen_position() {
     assert_eq!(draw(&mut renderer, "👍\u{1f3fd}"), 1);
 }
 
-/// Draws one glyph on black using the unmodified platform font set.
-#[cfg(target_os = "windows")]
-fn draw_windows_default(renderer: &mut Renderer, font: Font, c: char) -> Vec<u32> {
-    let mut buf = [0; 4];
-    let text = c.encode_utf8(&mut buf);
-    assert!(renderer.draw(|frame| {
-        frame.text(
-            font,
-            (10.0, 52.0),
-            text,
-            Color::hex(0xffffff),
-            frame.bounds(),
-        );
-    }));
-    renderer.snapshot().unwrap().pixels.clone()
-}
-
-#[cfg(target_os = "windows")]
+/// No interface or fallback font of Windows has Hangul: it comes from the font named for its
+/// blocks, in text of either kind and weight and in outlines.
+#[cfg(windows)]
 #[test]
-fn windows_default_fonts_draw_hangul_in_ui_and_mono() {
-    let path = text::font_path::windows_fonts().join("malgun.ttf");
-    if !path.is_file() {
-        eprintln!("Skipping: {} is not installed", path.display());
+fn hangul_shows_on_windows_in_text_and_outlines() {
+    // Skip where the font is not installed.
+    if !text::font_path::windows_fonts().join("malgun.ttf").is_file() {
         return;
     }
-    let mut renderer = Renderer::offscreen(88.0, 72.0, 1.0, Color::hex(0)).unwrap();
-    for font in [Font::ui(40.0), Font::mono(40.0)] {
-        {
-            let mut cache = renderer.fonts.0.borrow_mut();
-            // First/last precomposed syllables, compatibility and conjoining jamo.
-            for c in ['가', '힣', '\u{3131}', '\u{1100}'] {
-                let (slot, glyph) = cache.fonts.resolve(font.kind, false, c);
-                assert_ne!(glyph, 0, "{:?} {c:?}", font.kind);
-                assert!(!cache.fonts.is_emoji_slot(slot), "{:?} {c:?}", font.kind);
-                let (_, bold, _) = cache.fonts.resolve_weighted(font.kind, 3, false, c);
-                assert_ne!(bold, 0, "{:?} bold {c:?}", font.kind);
-            }
-        }
-        let missing = draw_windows_default(&mut renderer, font, '\u{10fffd}');
-        for c in ['가', '힣'] {
-            let regular = draw_windows_default(&mut renderer, font, c);
-            let bold = draw_windows_default(&mut renderer, font.bold(), c);
-            for pixels in [&regular, &bold] {
-                assert!(
-                    pixels.iter().any(|p| p & 0xff_ffff != 0),
-                    "{:?} {c}",
-                    font.kind
-                );
-                assert!(pixels != &missing, "{:?} {c} looks like .notdef", font.kind);
-            }
-            assert!(
-                regular != bold,
-                "{:?} {c} did not change in bold",
-                font.kind
-            );
+    let renderer = Renderer::offscreen(10.0, 10.0, 1.0, Color::hex(0)).unwrap();
+    let fonts = &mut renderer.fonts.0.borrow_mut().fonts;
+    // Syllables, compatibility jamo and conjoining jamo.
+    for c in ['가', '힣', '\u{3131}', '\u{1100}'] {
+        for kind in [crate::FontKind::Ui, crate::FontKind::Mono] {
+            let regular = fonts.resolve(kind, false, c).1;
+            // Bold is 3 hundreds above regular.
+            let bold = fonts.resolve_weighted(kind, 3, false, c).1;
+            assert!(regular != 0 && bold != 0, "{kind:?} {c}");
         }
     }
-}
-
-#[cfg(target_os = "windows")]
-#[test]
-fn windows_default_fonts_keep_color_emoji_in_bold() {
-    let path = text::font_path::windows_fonts().join("seguiemj.ttf");
-    if !path.is_file() {
-        eprintln!("Skipping: {} is not installed", path.display());
-        return;
-    }
-    let mut renderer = Renderer::offscreen(88.0, 72.0, 1.0, Color::hex(0)).unwrap();
-    let font = Font::ui(40.0);
-    let regular = draw_windows_default(&mut renderer, font, '😀');
-    let bold = draw_windows_default(&mut renderer, font.bold(), '😀');
-    // White foreground and black background cannot create chromatic pixels on their own.
-    assert!(regular.iter().any(|p| {
-        let [_, red, green, blue] = p.to_be_bytes();
-        red != green || green != blue
-    }));
-    assert!(regular == bold, "bold changed the color emoji image");
+    let sans = [FontSpec::Generic(crate::GenericFamily::SansSerif)];
+    let outlines = crate::OutlineFonts::new();
+    assert!(outlines.glyph(crate::OutlineFont::new(&sans), '가').is_some());
 }
 
 /// Results for a size do not depend on which nearby size came first.

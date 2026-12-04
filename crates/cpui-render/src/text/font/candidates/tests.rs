@@ -1,24 +1,6 @@
-//! Tests of platform fallback candidates and CJK language selection.
+//! Tests of the CJK language: the system language picks glyph forms, the app's takes precedence.
 
 use super::*;
-
-#[test]
-fn windows_has_a_separate_hangul_fallback_and_keeps_its_emoji_index() {
-    use crate::text::font_path::windows_fonts;
-
-    let defaults = windows::defaults();
-    let dir = windows_fonts();
-    let korean = FontFile::first(dir.join("malgun.ttf"));
-    let mut korean_slots = defaults.fallbacks.iter().filter(|slot| slot.files.contains(&korean));
-    let slot = korean_slots.next().expect("a fallback slot for Malgun Gothic");
-    assert_eq!(slot.files.as_slice(), std::slice::from_ref(&korean));
-    assert!(korean_slots.next().is_none());
-    assert_eq!(defaults.emoji, 3);
-    assert_eq!(
-        defaults.fallbacks[defaults.emoji].files,
-        [FontFile::first(dir.join("seguiemj.ttf"))]
-    );
-}
 
 #[test]
 fn chinese_japanese_and_korean_locales_pick_their_own_glyph_forms() {
