@@ -6,18 +6,18 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Options::decorations(false)` opens a window without the system title bar and borders, and `Ui::minimize_window`, `Ui::maximize_window`, `Ui::toggle_maximize_window`, `Ui::is_maximized`, `Ui::is_minimized` and `Ui::drag_resize_window` with `WindowEdge` let the app's own title bar and edge grips control it. `window_state()` reports whether the window is focused or minimized from any thread, also while no frame is drawn. (#48)
-- `cpui::read_clipboard_image` reads an image from the system clipboard as encoded PNG or BMP together with its pixel size, alongside `cpui::read_clipboard_text`. (#48)
-- `Ui::scroll_metrics` returns the `ScrollMetrics` of a scroll area or list (offset, viewport, extent and rectangle), `Ui::scroll_offset` reads its distance scrolled, and `Ui::scroll_to` scrolls it to a pixel offset. `.on_scroll()` on a container takes the wheel over its area, so an overlay can pan without scrolling the page behind it. (#48)
-- `Response::dragging`, `Response::drag_start` and `Response::drag_delta` report a pointer held on a widget and moved, for image viewers, timeline sliders and other dragged surfaces. (#48)
-- `Ui::passive` declares decorations that take no pointer hits, so icons and painted glyphs inside a clickable row no longer steal its clicks. (#48)
-- `Ui::input_mut` gives a frame mutable access to its input, so a feature can take keys before the widget below handles them. Text inputs keep an undo and redo history; `TextInput::edit_slot` applies a `SelectionEdit` at the caret, `.report_caret()`, `.report_edit_anchor()` and `.report_scroll()` report the caret (`EditAnchor`), the selection and the visible range, and `.scrollbar()` shows a draggable scrollbar in multiline inputs. (#48)
-- `Text::underline` draws a line under text, `Text::line_clamp` cuts it after a number of wrapped lines with an ellipsis, and `TextInput::unframed` draws an input without its own frame for containers that draw it. (#48)
-- `Ui::popover_open` reports whether a popover is open before it is declared, `Popover::open` opens or closes one for a hover-driven trigger, and `Ui::wake_in` asks for another pass after a delay, so a hover panel can close on a timer. (#48)
-- Menus mark the current choice of a single-choice group with `.selected(true)` on a menu item. (#48)
-- `Dialog::w`, `Dialog::p` and `Dialog::top` size, pad and place a dialog, and `Ui::set_toast_offset` keeps toasts clear of a self-drawn title bar or a footer. (#48)
-- `.padding()`, `.height()` and `.text_color()` on a button adjust it beyond the defaults of its size, and `.placeholder_color()` on an avatar tints the disc behind initials and draws its border in the same hue. (#48)
-- Setting `CPUI_TRACE` logs input events, the hit stack under the pointer and per-frame damage, for debugging input across platforms. (#48)
+- `Options::decorations(false)` opens a window without the system title bar and borders, and `Ui::minimize_window`, `Ui::maximize_window`, `Ui::toggle_maximize_window`, `Ui::is_maximized`, `Ui::is_minimized` and `Ui::drag_resize_window` with `WindowEdge` let the app's own title bar and edge grips control it. `window_state()` reports whether the window is focused or minimized from any thread, also while no frame is drawn. (#91)
+- `cpui::read_clipboard_image` reads an image from the system clipboard as encoded PNG or BMP together with its pixel size, alongside `cpui::read_clipboard_text`. (#91)
+- `Ui::scroll_metrics` returns the `ScrollMetrics` of a scroll area or list (offset, viewport, extent and rectangle), `Ui::scroll_offset` reads its distance scrolled, and `Ui::scroll_to` scrolls it to a pixel offset. `.on_scroll()` on a container takes the wheel over its area, so an overlay can pan without scrolling the page behind it. (#91)
+- `Response::dragging`, `Response::drag_start` and `Response::drag_delta` report a pointer held on a widget and moved, for image viewers, timeline sliders and other dragged surfaces. (#91)
+- `Ui::passive` declares decorations that take no pointer hits, so icons and painted glyphs inside a clickable row no longer steal its clicks. (#91)
+- `Ui::input_mut` gives a frame mutable access to its input, so a feature can take keys before the widget below handles them. Text inputs keep an undo and redo history; `TextInput::edit_slot` applies a `SelectionEdit` at the caret, `.report_caret()`, `.report_edit_anchor()` and `.report_scroll()` report the caret (`EditAnchor`), the selection and the visible range, and `.scrollbar()` shows a draggable scrollbar in multiline inputs. (#91)
+- `Text::underline` draws a line under text, `Text::line_clamp` cuts it after a number of wrapped lines with an ellipsis, and `TextInput::unframed` draws an input without its own frame for containers that draw it. (#91)
+- `Ui::popover_open` reports whether a popover is open before it is declared, `Popover::open` opens or closes one for a hover-driven trigger, and `Ui::wake_in` asks for another pass after a delay, so a hover panel can close on a timer. (#91)
+- Menus mark the current choice of a single-choice group with `.selected(true)` on a menu item. (#91)
+- `Dialog::w`, `Dialog::p` and `Dialog::top` size, pad and place a dialog, and `Ui::set_toast_offset` keeps toasts clear of a self-drawn title bar or a footer. (#91)
+- `.padding()`, `.height()` and `.text_color()` on a button adjust it beyond the defaults of its size, and `.placeholder_color()` on an avatar tints the disc behind initials and draws its border in the same hue. (#91)
+- Setting `CPUI_TRACE` logs input events, the hit stack under the pointer and per-frame damage, for debugging input across platforms. (#91)
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)
 - `line_height` on text, rich text and containers sets the height of each line of text, so that a layout can match a given line spacing; headings and the text of built-in widgets keep their own. (#128)
@@ -38,6 +38,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)
 - Scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
 - Scrolling content covered largely by shadows, such as a feed of cards, at a scale of 1, 2 or 4, copies the pixels already drawn and draws only what comes into view, which makes it more than 4 times faster at 6K. (#97)
+- Text is drawn unhinted, so CJK glyphs keep their strokes at small sizes. (#91)
 
 ### Fixed
 
@@ -53,6 +54,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
 - After `Renderer::set_fonts`, text in a variable font with an optical-size axis uses the optical sizes of the new font, not those cached for the old one. (#96)
 - A drawer stays open while its grip is held outside the window and returns to rest if the drag is cancelled. (#119)
+- A 1px separator keeps its background: it is no longer skipped by the base layer. (#91)
 
 ## [0.1.3] - 2026-12-03
 
@@ -76,8 +78,8 @@ System notifications, bringing windows forward with badges and attention request
 
 ### Changed
 
-- Images scaled down for display are averaged over the source area instead of sampled nearest-neighbour, so thumbnails and emoji no longer alias; upscaling is unchanged. (#48)
-- Avatars draw a 1 px border in the theme's border color, or in a shade of the identity hue when a placeholder color is set. (#48)
+- Images scaled down for display are averaged over the source area instead of sampled nearest-neighbour, so thumbnails and emoji no longer alias; upscaling is unchanged. (#91)
+- Avatars draw a 1 px border in the theme's border color, or in a shade of the identity hue when a placeholder color is set. (#91)
 - Setting the same window title again, as a frame may, no longer allocates or sets it on the window again. (#77)
 - Comboboxes search large option lists faster for queries containing Han characters. (#60)
 - Opening large combobox lists is faster when the search field is empty. (#59)
