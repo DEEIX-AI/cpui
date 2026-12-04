@@ -99,7 +99,7 @@ use crate::app::{Appearance, Waker};
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
-use crate::input::{CursorIcon, Key, KeySet, Shortcut};
+use crate::input::{CursorIcon, Key, KeyEvent, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
 use crate::motion::Motion;
 use crate::paint::Ink;
@@ -1238,6 +1238,79 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
+    /// Raw keyboard press and release events delivered while the widget of `response` has focus.
+    ///
+    /// Returns an empty slice when unfocused. Use this in custom editors or terminals that need
+    /// key release events, auto-repeat flags, physical key codes or standalone modifier keys.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{KeyState, Sizing};
+    /// # cpui::doctest::show(move |ui| {
+    /// let terminal = ui.custom_area(0, Sizing::FILL, 120).focusable().response();
+    /// for event in ui.key_events_on(&terminal) {
+    ///     if event.state == KeyState::Released {
+    ///         // Forward key-up event.
+    ///     }
+    /// }
+    /// # });
+    /// ```
+    pub fn key_events_on(&self, response: &Response) -> &[KeyEvent] {
+        if response.focused && self.ctx.focus == Some(response.id) {
+            &self.ctx.input.key_events
+        } else {
+            &[]
+        }
+    }
+
+    /// Returns whether the mouse navigation Back side button was pressed this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.back_pressed() {
+    ///     // Navigate back.
+    /// }
+    /// # });
+    /// ```
+    pub fn back_pressed(&self) -> bool {
+        self.ctx.input.back
+    }
+
+    /// Returns whether the mouse navigation Forward side button was pressed this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.forward_pressed() {
+    ///     // Navigate forward.
+    /// }
+    /// # });
+    /// ```
+    pub fn forward_pressed(&self) -> bool {
+        self.ctx.input.forward
+    }
+
+    /// Returns the trackpad pinch magnification delta this frame, positive to zoom in.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut scale = 1.0_f32;
+    /// # cpui::doctest::show(move |ui| {
+    /// let delta = ui.pinch();
+    /// if delta != 0.0 {
+    ///     scale = (scale * (1.0 + delta)).clamp(0.5, 4.0);
+    /// }
+    /// # });
+    /// ```
+    pub fn pinch(&self) -> f32 {
+        self.ctx.input.pinch
+    }
+
     /// The text the canvas or custom area of `response` receives: typed, pasted and composed
     /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
     /// [`custom_area`](Self::custom_area), and has focus.
@@ -1374,6 +1447,7 @@ impl<'a> Ui<'a> {
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
+            middle_clicked: live && ctx.middle_clicked == Some(id),
             focused: live && ctx.focus == Some(id),
             ring: 0.0,
             changed: false,

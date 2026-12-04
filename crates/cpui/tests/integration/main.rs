@@ -26,6 +26,7 @@ mod form;
 mod frame;
 mod icons;
 mod ime;
+mod input_primitives;
 mod interaction;
 mod jpeg;
 mod keys;

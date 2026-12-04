@@ -152,7 +152,10 @@ pub use cpui_render::{
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};
 pub use id::Id;
-pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Shortcut};
+pub use input::{
+    CursorIcon, Input, Key, KeyCode, KeyEvent, KeyState, LogicalKey, ModifierKey, Mods,
+    PhysicalKey, Shortcut,
+};
 pub use layout::{Place, Side};
 pub use locale::{Locale, preferred_languages};
 pub use motion::{Easing, Motion};

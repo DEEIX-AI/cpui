@@ -23,6 +23,8 @@ pub enum Key {
     Backspace,
     /// Forward delete.
     Delete,
+    /// Insert.
+    Insert,
     /// Left arrow.
     Left,
     /// Right arrow.
@@ -83,9 +85,10 @@ pub enum Key {
     F12,
 }
 
-const KEY_NAMES: [(&str, Key); 28] = [
+const KEY_NAMES: [(&str, Key); 29] = [
     ("backspace", Key::Backspace),
     ("delete", Key::Delete),
+    ("insert", Key::Insert),
     ("left", Key::Left),
     ("right", Key::Right),
     ("up", Key::Up),
@@ -347,6 +350,7 @@ fn key_label(key: Key) -> &'static str {
     let (apple, other) = match key {
         Key::Backspace => ("⌫", "Backspace"),
         Key::Delete => ("⌦", "Delete"),
+        Key::Insert => ("Insert", "Insert"),
         Key::Left | Key::WordLeft => ("←", "Left"),
         Key::Right | Key::WordRight => ("→", "Right"),
         Key::Up => ("↑", "Up"),
@@ -580,6 +584,298 @@ fn parse_key(text: &str) -> Option<KeyCode> {
     }
 }
 
+/// Whether a key in a [`KeyEvent`] was pressed or released.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{KeyEvent, KeyState, LogicalKey, Mods};
+///
+/// let event = KeyEvent {
+///     state: KeyState::Pressed,
+///     key: Some(LogicalKey::Char('k')),
+///     physical: None,
+///     mods: Mods::default(),
+///     repeat: false,
+/// };
+/// assert_eq!(event.state, KeyState::Pressed);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum KeyState {
+    /// Key pressed down.
+    Pressed,
+    /// Key released.
+    Released,
+}
+
+/// A standalone modifier key reported in a [`KeyEvent`].
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{LogicalKey, ModifierKey};
+///
+/// let shift = LogicalKey::Modifier(ModifierKey::Shift);
+/// assert_eq!(shift, LogicalKey::Modifier(ModifierKey::Shift));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum ModifierKey {
+    /// Shift (left or right).
+    Shift,
+    /// Control (left or right).
+    Control,
+    /// Alt, or Option on macOS (left or right).
+    Alt,
+    /// Command on macOS/iOS, Windows/Meta key elsewhere (left or right).
+    Super,
+}
+
+/// Logical key of a [`KeyEvent`]: a character, a named [`Key`], or a [`ModifierKey`].
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Key, LogicalKey};
+///
+/// let enter = LogicalKey::Named(Key::Enter);
+/// assert_ne!(enter, LogicalKey::Char('a'));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum LogicalKey {
+    /// A character produced by the keyboard layout.
+    Char(char),
+    /// A named key.
+    Named(Key),
+    /// A standalone modifier key.
+    Modifier(ModifierKey),
+}
+
+/// Physical key position on a standard US QWERTY layout, independent of keyboard layout.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{KeyEvent, KeyState, Mods, PhysicalKey};
+///
+/// let event = KeyEvent {
+///     state: KeyState::Pressed,
+///     key: None,
+///     physical: Some(PhysicalKey::KeyK),
+///     mods: Mods::default(),
+///     repeat: false,
+/// };
+/// assert_eq!(event.physical, Some(PhysicalKey::KeyK));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PhysicalKey {
+    /// A key.
+    KeyA,
+    /// B key.
+    KeyB,
+    /// C key.
+    KeyC,
+    /// D key.
+    KeyD,
+    /// E key.
+    KeyE,
+    /// F key.
+    KeyF,
+    /// G key.
+    KeyG,
+    /// H key.
+    KeyH,
+    /// I key.
+    KeyI,
+    /// J key.
+    KeyJ,
+    /// K key.
+    KeyK,
+    /// L key.
+    KeyL,
+    /// M key.
+    KeyM,
+    /// N key.
+    KeyN,
+    /// O key.
+    KeyO,
+    /// P key.
+    KeyP,
+    /// Q key.
+    KeyQ,
+    /// R key.
+    KeyR,
+    /// S key.
+    KeyS,
+    /// T key.
+    KeyT,
+    /// U key.
+    KeyU,
+    /// V key.
+    KeyV,
+    /// W key.
+    KeyW,
+    /// X key.
+    KeyX,
+    /// Y key.
+    KeyY,
+    /// Z key.
+    KeyZ,
+    /// 0 key.
+    Digit0,
+    /// 1 key.
+    Digit1,
+    /// 2 key.
+    Digit2,
+    /// 3 key.
+    Digit3,
+    /// 4 key.
+    Digit4,
+    /// 5 key.
+    Digit5,
+    /// 6 key.
+    Digit6,
+    /// 7 key.
+    Digit7,
+    /// 8 key.
+    Digit8,
+    /// 9 key.
+    Digit9,
+    /// Backquote / grave accent key.
+    Backquote,
+    /// Minus (-) key.
+    Minus,
+    /// Equal (=) key.
+    Equal,
+    /// Left bracket ([) key.
+    BracketLeft,
+    /// Right bracket (]) key.
+    BracketRight,
+    /// Backslash (\) key.
+    Backslash,
+    /// Semicolon (;) key.
+    Semicolon,
+    /// Quote (') key.
+    Quote,
+    /// Comma (,) key.
+    Comma,
+    /// Period (.) key.
+    Period,
+    /// Slash (/) key.
+    Slash,
+    /// Backspace key.
+    Backspace,
+    /// Tab key.
+    Tab,
+    /// Enter key.
+    Enter,
+    /// Space bar.
+    Space,
+    /// Escape key.
+    Escape,
+    /// Caps Lock key.
+    CapsLock,
+    /// Left Shift key.
+    ShiftLeft,
+    /// Right Shift key.
+    ShiftRight,
+    /// Left Control key.
+    ControlLeft,
+    /// Right Control key.
+    ControlRight,
+    /// Left Alt / Option key.
+    AltLeft,
+    /// Right Alt / Option key.
+    AltRight,
+    /// Left Super / Command key.
+    SuperLeft,
+    /// Right Super / Command key.
+    SuperRight,
+    /// Insert key.
+    Insert,
+    /// Delete key.
+    Delete,
+    /// Home key.
+    Home,
+    /// End key.
+    End,
+    /// Page Up key.
+    PageUp,
+    /// Page Down key.
+    PageDown,
+    /// Left arrow key.
+    ArrowLeft,
+    /// Right arrow key.
+    ArrowRight,
+    /// Up arrow key.
+    ArrowUp,
+    /// Down arrow key.
+    ArrowDown,
+    /// F1 key.
+    F1,
+    /// F2 key.
+    F2,
+    /// F3 key.
+    F3,
+    /// F4 key.
+    F4,
+    /// F5 key.
+    F5,
+    /// F6 key.
+    F6,
+    /// F7 key.
+    F7,
+    /// F8 key.
+    F8,
+    /// F9 key.
+    F9,
+    /// F10 key.
+    F10,
+    /// F11 key.
+    F11,
+    /// F12 key.
+    F12,
+    /// Numpad Enter key.
+    NumpadEnter,
+}
+
+/// A raw keyboard press or release event, including repeats, physical key codes and standalone
+/// modifier keys.
+///
+/// Read for a focused canvas or custom area with [`Ui::key_events_on`](crate::Ui::key_events_on),
+/// or globally from [`Input::key_events`].
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::{KeyState, LogicalKey, ModifierKey};
+/// # cpui::doctest::show(move |ui| {
+/// for event in &ui.input().key_events {
+///     if event.state == KeyState::Pressed
+///         && !event.repeat
+///         && event.key == Some(LogicalKey::Modifier(ModifierKey::Shift))
+///     {
+///         // Handle a standalone Shift tap.
+///     }
+/// }
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KeyEvent {
+    /// Whether the key was pressed or released.
+    pub state: KeyState,
+    /// Logical key produced by the current keyboard layout, if known.
+    pub key: Option<LogicalKey>,
+    /// Physical key position, independent of layout, if known.
+    pub physical: Option<PhysicalKey>,
+    /// Modifier keys held when the event occurred.
+    pub mods: Mods,
+    /// Whether this event is an OS auto-repeat of a held key.
+    pub repeat: bool,
+}
+
 /// The input of one frame. Cleared at the end of the frame.
 ///
 /// # Examples
@@ -606,12 +902,24 @@ pub struct Input {
     pub down: bool,
     /// Secondary button pressed.
     pub secondary: bool,
+    /// Middle button pressed this frame.
+    pub middle_pressed: bool,
+    /// Middle button released this frame.
+    pub middle_released: bool,
+    /// Middle button held.
+    pub middle_down: bool,
+    /// Mouse back button pressed this frame.
+    pub back: bool,
+    /// Mouse forward button pressed this frame.
+    pub forward: bool,
     /// The press was cancelled (a touch became a drag). Its release is not a click.
     pub cancel: bool,
     /// Vertical scroll in logical pixels, positive downwards.
     pub scroll: f32,
     /// Horizontal scroll in logical pixels, positive rightwards.
     pub scroll_x: f32,
+    /// Trackpad pinch magnification delta this frame, positive to zoom in.
+    pub pinch: f32,
     /// The scroll is a finger drag. Content keeps scrolling after release.
     pub touch_scroll: bool,
     /// The pointer is a touch, which does not hover: a long press sets
@@ -619,12 +927,17 @@ pub struct Input {
     pub touch: bool,
     /// Editing keys pressed.
     pub keys: Vec<Key>,
+    /// Currently held modifier keys.
+    pub mods: Mods,
     /// Shift held, which extends the selection.
     pub shift: bool,
     /// Command (macOS) or Control held, which toggles rows in a multiple selection.
     pub command: bool,
     /// Key presses, including those also in `keys` and `text`.
     pub shortcuts: Vec<Shortcut>,
+    /// Raw key press and release events, including repeats, physical keys and standalone
+    /// modifiers.
+    pub key_events: Vec<KeyEvent>,
     /// Typed or committed text.
     pub text: String,
     /// Composing text of the input method.
@@ -721,12 +1034,15 @@ impl Input {
     pub(crate) fn end_frame(&mut self) {
         (self.pressed, self.released, self.cancel) = (false, false, false);
         self.secondary = false;
-        (self.scroll, self.scroll_x, self.touch_scroll) = (0.0, 0.0, false);
+        (self.middle_pressed, self.middle_released) = (false, false);
+        (self.back, self.forward) = (false, false);
+        (self.scroll, self.scroll_x, self.pinch, self.touch_scroll) = (0.0, 0.0, 0.0, false);
         self.keys.clear();
         self.key_text.clear();
         self.dropped.clear();
         self.file_dialog = None;
         self.shortcuts.clear();
+        self.key_events.clear();
         self.text.clear();
     }
 }
