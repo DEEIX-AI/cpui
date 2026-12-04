@@ -3,6 +3,12 @@
 
 use super::Transition;
 
+use crate::app::App;
+use crate::context::Context;
+use crate::offscreen::Offscreen;
+use crate::theme::Theme;
+use crate::ui::Ui;
+
 /// Values shown at each step of `dt` seconds towards `target`, `motion` 0.2 seconds.
 fn run(t: &mut Transition, target: f32, steps: usize) -> Vec<f32> {
     (0..steps).map(|_| t.step(target, 0.02, 0.2)).collect()
@@ -56,4 +62,29 @@ fn without_motion_the_target_is_shown_at_once() {
     let mut t = Transition::at(0.0);
     assert_eq!(t.step(1.0, 0.016, 0.0), 1.0);
     assert_eq!(t.step(0.0, 0.016, 0.0), 0.0);
+}
+
+#[test]
+fn a_hairline_separator_stays_out_of_the_base_layer() {
+    struct Page;
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let line = ui.theme().border;
+            ui.column().w(100.0).children(|ui| {
+                ui.row().w_fill().h(20.0).bg(line);
+                ui.row().w_fill().h(1.0).bg(line);
+                ui.row().w_fill().h(20.0).bg(line);
+            });
+        }
+    }
+
+    let mut target = Offscreen::new(100.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    ctx.frame(&mut target, &mut Page);
+    assert!(
+        ctx.base.iter().all(|(rect, _)| rect.h > 1.0),
+        "a hairline reached the base layer: {:?}",
+        ctx.base
+    );
 }
