@@ -42,6 +42,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Clicking or hit-testing inside a combining mark or emoji ZWJ sequence on a shaped line now snaps to a grapheme cluster boundary instead of placing the caret inside the cluster, while ligatures remain split between graphemes. (#186)
 - A click on an image, icon, avatar, badge or key in a card or row clicked as a whole clicks the card, as one on its text does, instead of nothing; they still show their tooltips. (#196)
 - Calling `Ui::scroll_to_row` or `Ui::scroll_to_end` every frame, such as to keep a selected row in view, lets the window idle instead of drawing frame after frame. (#200)
 - A table row, list row or combobox option taller than the visible area shows its start, not its end, when it is selected or scrolled to. (#200)
