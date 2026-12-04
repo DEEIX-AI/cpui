@@ -46,45 +46,10 @@ use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::Window;
 
+use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
 use crate::window::Attention;
-
-/// The clipboard's image, encoded; see [`crate::read_clipboard_image`].
-pub(crate) enum ClipboardImageData {
-    /// PNG bytes.
-    Png(Vec<u8>),
-    /// BMP file bytes, made from a clipboard DIB.
-    Bmp(Vec<u8>),
-}
-
-/// The clipboard's image, if it holds one in a format this platform reads.
-#[cfg(windows)]
-pub(crate) fn clipboard_image() -> Option<ClipboardImageData> {
-    windows::image()
-}
-
-/// macOS and iOS read the pasteboard's PNG data.
-#[cfg(target_vendor = "apple")]
-pub(crate) fn clipboard_image() -> Option<ClipboardImageData> {
-    apple::clipboard_image().map(ClipboardImageData::Png)
-}
-
-/// The X11 selection's `image/png` target.
-#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-pub(crate) fn clipboard_image() -> Option<ClipboardImageData> {
-    linux::image().map(ClipboardImageData::Png)
-}
-
-/// Android, the browser and other platforms: reading an image is not supported.
-#[cfg(not(any(
-    windows,
-    target_vendor = "apple",
-    all(unix, not(any(target_vendor = "apple", target_os = "android")))
-)))]
-pub(crate) fn clipboard_image() -> Option<ClipboardImageData> {
-    None
-}
 
 /// Clipboard text with `\n` newlines; a pasted `\r` would stay invisible in inputs.
 pub(crate) fn clipboard_text() -> Option<String> {
@@ -110,6 +75,19 @@ fn unix_newlines(text: String) -> String {
 
 fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
+}
+
+/// The clipboard's image as PNG, on Windows, Apple platforms and the X11 clipboard.
+pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
+    #[cfg(windows)]
+    let image = windows::image();
+    #[cfg(target_vendor = "apple")]
+    let image = apple::clipboard_image().and_then(ClipboardImage::from_png);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let image = linux::image().and_then(ClipboardImage::from_png);
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    let image = None;
+    image
 }
 
 /// Receives the chosen paths of a file dialog, `None` if cancelled.

@@ -98,6 +98,7 @@ use accesskit::Role;
 
 use crate::access::Access;
 use crate::app::{Appearance, TextScale, Waker};
+use crate::clipboard::ClipboardImage;
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
@@ -661,6 +662,32 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn clipboard_text(&self) -> Option<String> {
         (self.ctx.clipboard.clone()).or_else(crate::platform::clipboard_text)
+    }
+
+    /// Reads the clipboard's image as PNG, such as a screenshot or an image copied in a browser;
+    /// `None` if it holds none.
+    ///
+    /// Read it when the user pastes, as [`Response::pasted`] reports for a text input, or asks,
+    /// not every frame: the image may be converted to PNG first. Images are read on Windows,
+    /// macOS, iOS and Linux (the X11 clipboard); Android and the web give `None`. iOS asks the
+    /// user for permission when the image comes from another app.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut message).response();
+    /// if input.pasted()
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Upload `image.png()`, then link it in the message.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn clipboard_image(&self) -> Option<ClipboardImage> {
+        crate::platform::clipboard_image()
     }
 
     /// Sets the pointer shape. Call it every frame that needs it.
@@ -1472,6 +1499,7 @@ impl<'a> Ui<'a> {
             ring: 0.0,
             changed: false,
             submitted: false,
+            pasted: false,
         }
     }
 

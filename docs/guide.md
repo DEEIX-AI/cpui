@@ -555,9 +555,9 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   a keyboard, for moving through a history.
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
-  Read it when the user asks, such as from a Paste button, not every frame. Outside a frame,
-  `cpui::read_clipboard_text()` and `cpui::read_clipboard_image()` read text or an encoded
-  image, the size of a pasted screenshot included.
+  Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
+  reads an image, such as a screenshot, as PNG with its size; `response.pasted()` tells when the
+  user pastes into a text input, even when the clipboard holds an image and no text.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only

@@ -41,6 +41,7 @@ pub struct Response {
     pub(crate) ring: f32,
     pub(crate) changed: bool,
     pub(crate) submitted: bool,
+    pub(crate) pasted: bool,
 }
 
 impl Response {
@@ -272,6 +273,28 @@ impl Response {
     /// ```
     pub fn submitted(&self) -> bool {
         self.submitted
+    }
+
+    /// The user pasted into the text input this frame, with the keyboard or the touch menu,
+    /// whether or not the clipboard held text. Read an image it held with
+    /// [`Ui::clipboard_image`](crate::Ui::clipboard_image).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut message).response();
+    /// if input.pasted()
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Upload `image.png()`, then link it in the message.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn pasted(&self) -> bool {
+        self.pasted
     }
 
     /// Marks the value as changed. For custom widgets.
