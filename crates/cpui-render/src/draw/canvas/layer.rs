@@ -120,7 +120,11 @@ impl Canvas<'_> {
             vec![0u32; columns],
             vec![0u32; columns],
         );
-        let weights: Vec<u32> = xs.iter().map(|&(_, _, fx)| fx).collect();
+        let weights: Vec<u32> = if scaled {
+            xs.iter().map(|&(_, _, fx)| fx).collect()
+        } else {
+            Vec::new()
+        };
 
         for (y, &(y0, y1, fy)) in ys.iter().enumerate() {
             let line = area.y0 + y as i32;
