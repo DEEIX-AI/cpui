@@ -43,7 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
 - After `Renderer::set_fonts`, text in a variable font with an optical-size axis uses the optical sizes of the new font, not those cached for the old one. (#96)
 - A drawer stays open while its grip is held outside the window and returns to rest if the drag is cancelled. (#119)
-- A 1px separator keeps its background: it is no longer skipped by the base layer.
+- A 1px separator keeps its background: it is no longer skipped by the base layer. (#158)
 
 ## [0.1.3] - 2026-12-03
 
