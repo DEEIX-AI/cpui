@@ -6,13 +6,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Options::decorations(false)` opens a window without the system title bar and borders, and `Ui::minimize_window`, `Ui::maximize_window`, `Ui::toggle_maximize_window`, `Ui::is_maximized`, `Ui::is_minimized` and `Ui::drag_resize_window` with `WindowEdge` let the app's own title bar and edge grips control it. `window_state()` reports whether the window is focused or minimized from any thread, also while no frame is drawn. (#91)
+- `Ui::minimize_window`, `Ui::maximize_window`, `Ui::toggle_maximize_window`, `Ui::is_maximized`, `Ui::is_minimized` and `Ui::drag_resize_window` with `WindowEdge` let a self-drawn title bar and edge grips control a window opened with `Options::decorations(false)`. `window_state()` reports whether the window is focused or minimized from any thread, also while no frame is drawn. (#91)
 - `cpui::read_clipboard_image` reads an image from the system clipboard as encoded PNG or BMP together with its pixel size, alongside `cpui::read_clipboard_text`. (#91)
 - `Ui::scroll_metrics` returns the `ScrollMetrics` of a scroll area or list (offset, viewport, extent and rectangle), `Ui::scroll_offset` reads its distance scrolled, and `Ui::scroll_to` scrolls it to a pixel offset. `.on_scroll()` on a container takes the wheel over its area, so an overlay can pan without scrolling the page behind it. (#91)
 - `Response::dragging`, `Response::drag_start` and `Response::drag_delta` report a pointer held on a widget and moved, for image viewers, timeline sliders and other dragged surfaces. (#91)
 - `Ui::passive` declares decorations that take no pointer hits, so icons and painted glyphs inside a clickable row no longer steal its clicks. (#91)
 - `Ui::input_mut` gives a frame mutable access to its input, so a feature can take keys before the widget below handles them. Text inputs keep an undo and redo history; `TextInput::edit_slot` applies a `SelectionEdit` at the caret, `.report_caret()`, `.report_edit_anchor()` and `.report_scroll()` report the caret (`EditAnchor`), the selection and the visible range, and `.scrollbar()` shows a draggable scrollbar in multiline inputs. (#91)
-- `Text::underline` draws a line under text, `Text::line_clamp` cuts it after a number of wrapped lines with an ellipsis, and `TextInput::unframed` draws an input without its own frame for containers that draw it. (#91)
+- `Text::underline` draws a line under text, and `TextInput::unframed` draws an input without its own frame for containers that draw it. (#91)
 - `Ui::popover_open` reports whether a popover is open before it is declared, `Popover::open` opens or closes one for a hover-driven trigger, and `Ui::wake_in` asks for another pass after a delay, so a hover panel can close on a timer. (#91)
 - Menus mark the current choice of a single-choice group with `.selected(true)` on a menu item. (#91)
 - `Dialog::w`, `Dialog::p` and `Dialog::top` size, pad and place a dialog, and `Ui::set_toast_offset` keeps toasts clear of a self-drawn title bar or a footer. (#91)
