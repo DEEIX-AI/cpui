@@ -121,6 +121,9 @@ impl<A: App> Runner<A> {
             None => Renderer::new(Arc::clone(&window), background, &self.fonts),
         };
         let renderer = renderer.map_err(|e| Error(e.to_string()))?;
+        // DisCometix patch: draw unhinted, like gpui. Hinted CJK glyphs grid-fit their strokes
+        // at small sizes; the top-left of 徽, for one, loses strokes and reads as deformed.
+        let renderer = renderer.with_hinting(false);
         if main {
             self.shared.mark("renderer created");
         }
