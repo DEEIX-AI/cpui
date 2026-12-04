@@ -354,6 +354,30 @@ pub enum Appearance {
     Dark,
 }
 
+/// The text size: the system's, or a fixed scale.
+///
+/// The system's is Windows' text size, GNOME's text scaling factor on Wayland, Android's font size
+/// and the text size of iOS. Elsewhere it is 1: macOS has no such setting, and on X11 and the web
+/// it is part of the display scale. A window scales its themes' text by it with
+/// [`Theme::with_text_scale`], so built-in widgets follow it.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Options, TextScale};
+///
+/// // Text at the platform's sizes, whatever the system's setting.
+/// let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum TextScale {
+    /// The system's.
+    #[default]
+    System,
+    /// A scale from 0.5 to 3; 1 gives the platform's sizes.
+    Fixed(f32),
+}
+
 /// Window options. Fields may be added: use the methods or `..Options::default()`.
 ///
 /// # Examples
@@ -406,6 +430,8 @@ pub struct Options {
     pub icon: Option<Bitmap>,
     /// Appearance.
     pub appearance: Appearance,
+    /// Text size. See [`TextScale`].
+    pub text_scale: TextScale,
     /// Light and dark themes.
     pub themes: (Theme, Theme),
     /// The fonts and their weights; what is left empty uses the platform's.
@@ -414,6 +440,8 @@ pub struct Options {
     pub keymap: Keymap,
     /// Built-in text, such as alert dialog buttons.
     pub locale: Locale,
+    /// Interface zoom factor (1.0 for none), shared by all windows. See [`Options::zoom`].
+    pub zoom: f32,
     /// `id` of the page's `<canvas>` to draw into (web only). See [`Options::canvas`].
     #[cfg(target_arch = "wasm32")]
     pub canvas: Option<String>,
@@ -438,10 +466,12 @@ impl Default for Options {
             integrated_title_bar: false,
             icon: None,
             appearance: Appearance::System,
+            text_scale: TextScale::System,
             themes: (Theme::light(), Theme::dark()),
             fonts: FontSet::default(),
             keymap: Keymap::new(),
             locale: Locale::en(),
+            zoom: 1.0,
             #[cfg(target_arch = "wasm32")]
             canvas: None,
         }
@@ -758,6 +788,22 @@ impl Options {
         self
     }
 
+    /// Sets the text size: the system's, as by default, or a fixed scale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, TextScale};
+    ///
+    /// let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+    /// assert_eq!(options.text_scale, TextScale::Fixed(1.0));
+    /// ```
+    #[must_use]
+    pub fn text_scale(mut self, scale: TextScale) -> Options {
+        self.text_scale = scale;
+        self
+    }
+
     /// Sets one theme for both light and dark appearance.
     ///
     /// # Examples
@@ -828,6 +874,24 @@ impl Options {
     #[must_use]
     pub fn locale(mut self, locale: Locale) -> Options {
         self.locale = locale;
+        self
+    }
+
+    /// Sets the interface zoom factor (1.0 for none), shared by all windows: from 0.5 to 3, as the
+    /// text size is, and 1 when not finite. Change it later with
+    /// [`Ui::set_zoom`](crate::Ui::set_zoom).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Editor").zoom(1.25);
+    /// assert_eq!(options.zoom, 1.25);
+    /// ```
+    #[must_use]
+    pub fn zoom(mut self, zoom: f32) -> Options {
+        self.zoom = crate::context::zoom_within(zoom);
         self
     }
 

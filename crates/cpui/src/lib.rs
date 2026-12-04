@@ -143,7 +143,7 @@ pub use action::{Action, Keymap, KeymapProblem};
 pub use app::AndroidApp;
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 pub use app::run_in_background;
-pub use app::{App, AppControl, Appearance, Error, Options, Waker, run};
+pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
     Color, Covered, Direction as TextDirection, Font, FontError, FontKind, FontSet, FontSpec,
@@ -202,8 +202,8 @@ pub use ui::{
     DropdownMenu, Element, Empty, Field, Form, Icon, IconCategory, IconName, Image, Ime, Kbd, List,
     Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress, Radio, RangeSlider,
     Resizable, ResizableSecond, Response, RichText, RichTextUi, Select, Sheet, SidebarItem, Slider,
-    Sort, SortDirection, Spinner, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text,
-    TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone,
-    Tree, TreeItem, TreeUi, Ui, Widget,
+    Sort, SortDirection, Spinner, Submenu, Switch, Table, TableColumn, TableResponse, TableRow,
+    Tabs, Text, TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi,
+    ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, TitleBarInsets, Window};

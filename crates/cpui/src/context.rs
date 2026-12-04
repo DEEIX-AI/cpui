@@ -7,6 +7,8 @@ mod settings;
 mod text;
 pub(crate) mod touch;
 
+pub(crate) use settings::zoom_within;
+
 use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -15,7 +17,7 @@ use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
-use crate::app::{App, Appearance, Options, Waker};
+use crate::app::{App, Appearance, Options, TextScale, Waker};
 use crate::edit::Cursor;
 use crate::element::{Cmd, Content};
 use crate::file_dialog::FileDialog;
@@ -238,10 +240,14 @@ pub struct FrameOutput {
 pub struct Context {
     pub(crate) theme: Theme,
     pub(crate) locale: Locale,
+    pub(crate) zoom: f32,
     /// Light and dark.
     themes: [Theme; 2],
     appearance: Appearance,
     system_dark: bool,
+    text_scale: TextScale,
+    /// The system's text size; see [`Context::set_system_text_scale`].
+    system_text_scale: f32,
     /// See [`Context::set_text_antialias`]; `None` keeps the renderer's.
     text_antialias: Option<TextAntialias>,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
@@ -306,6 +312,10 @@ pub struct Context {
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
+    /// Widget the middle button was pressed on.
+    middle_active: Option<Id>,
+    /// Widget clicked with the middle button.
+    pub(crate) middle_clicked: Option<Id>,
     /// Consecutive click count (2 for a double click).
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
@@ -448,8 +458,8 @@ pub struct Context {
     /// Scroll areas, compared with the last frame to find content that only moved.
     scrolled: Vec<damage::Scrolled>,
     scrolled_before: Vec<damage::Scrolled>,
-    /// A change of theme or window size redraws everything.
-    painted_with: Option<(Theme, (f32, f32))>,
+    /// A change of theme, window size or scale redraws everything.
+    painted_with: Option<(Theme, (f32, f32), f32)>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
     pub(crate) insets: crate::style::Edges,
     /// Integrated title-bar safe-area insets.
@@ -499,12 +509,17 @@ impl Context {
     /// assert!(ctx.theme().is_dark());
     /// ```
     pub fn new(theme: Theme) -> Context {
+        // The system's text size is 1 until set.
+        let theme = theme.with_text_scale(1.0);
         Context {
             theme,
             locale: Locale::en(),
+            zoom: 1.0,
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
+            text_scale: TextScale::System,
+            system_text_scale: 1.0,
             text_antialias: None,
             theme_fade: None,
             app_theme: None,
@@ -541,6 +556,8 @@ impl Context {
             menus: IdMap::default(),
             cursor: CursorIcon::Default,
             secondary: None,
+            middle_active: None,
+            middle_clicked: None,
             clicks: 0,
             last_press: None,
             clipboard: None,
@@ -696,6 +713,9 @@ impl Context {
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+        }
         self.scale = renderer.scale();
         let ime_area = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
@@ -724,11 +744,11 @@ impl Context {
     fn keep_paints(&mut self, size: (f32, f32)) {
         std::mem::swap(&mut self.paints, &mut self.painted);
         std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
-        self.painted_with = Some((self.theme, size));
+        self.painted_with = Some((self.theme, size, self.scale));
     }
 
     /// Rebuilds the interface until it is stable.
-    fn run_passes<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
+    fn run_passes<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
@@ -746,8 +766,17 @@ impl Context {
                 self.settle = true;
             }
             self.settle |= self.apply_access_request();
+            if renderer.zoom() != self.zoom {
+                renderer.set_zoom(self.zoom);
+                self.scale = renderer.scale();
+            }
             ime_area = self.pass(renderer, app);
             passes += 1;
+        }
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+            self.scale = renderer.scale();
+            self.repaint = true;
         }
         // A row or end request for an area that was not declared expires with the frame.
         self.row_requests.clear();
@@ -839,6 +868,7 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = None;
+        self.middle_clicked = None;
         self.focus_claimed = false;
         self.ime = None;
         self.repaint = self.inertia.active();
@@ -881,6 +911,7 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
+        self.middle_clicked = None;
         self.touch_begin();
         self.focus_claimed = false;
         self.ime = None;
@@ -892,6 +923,10 @@ impl Context {
         self.settle = input.pressed
             || input.secondary
             || input.released
+            || input.middle_pressed
+            || input.middle_released
+            || input.back
+            || input.forward
             || input.cancel
             || dragged
             || !input.keys.is_empty()
@@ -912,10 +947,22 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
-            (self.active, self.touched) = (None, None);
+            (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {
             self.release();
+        }
+        // The middle button clicks as the primary one does: released on the widget pressed.
+        let middle_release_first =
+            self.input.middle_pressed && self.input.middle_released && self.input.middle_down;
+        if middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
+        }
+        if self.input.middle_pressed {
+            self.middle_active = self.hot;
+        }
+        if self.input.middle_released && !middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
         }
         self.settle |= self.apply_access_request();
         self.route_scroll(top, now);
