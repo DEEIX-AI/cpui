@@ -144,7 +144,7 @@ pub use action::{Action, Keymap, KeymapProblem};
 pub use app::AndroidApp;
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 pub use app::run_in_background;
-pub use app::{App, AppControl, Appearance, Error, Options, Waker, run};
+pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run};
 pub use clipboard::{
     ClipboardImage, ClipboardImageFormat, read_clipboard_image, read_clipboard_text,
 };

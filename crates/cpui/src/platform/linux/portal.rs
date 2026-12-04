@@ -1,11 +1,11 @@
 //! Desktop settings from the XDG desktop portal (`org.freedesktop.portal.Settings`): the light or
-//! dark appearance, and GNOME's font settings.
+//! dark appearance, and GNOME's font settings and text scaling factor.
 //!
 //! winit does not know the appearance on X11 or report changes on Wayland, and nothing else gives
-//! GNOME's font settings on Wayland. Only a few reads and one signal are needed, so D-Bus messages
-//! are encoded here without a library. A background thread reads the settings and waits for
-//! `SettingChanged`; without a bus or portal it ends, the appearance is light and the font
-//! settings are unknown.
+//! GNOME's font settings and text scaling factor on Wayland. Only a few reads and one signal are
+//! needed, so D-Bus messages are encoded here without a library. A background thread reads the
+//! settings and waits for `SettingChanged`; without a bus or portal it ends, the appearance is
+//! light and the font settings and text scaling factor are unknown.
 
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
@@ -19,6 +19,8 @@ const KEY: &str = "color-scheme";
 /// GNOME's interface settings, which hold its font settings.
 const INTERFACE: &str = "org.gnome.desktop.interface";
 const FONT_KEYS: [&str; 3] = ["font-antialiasing", "font-rgba-order", "font-hinting"];
+/// GNOME's text size, a scale of the font sizes.
+const TEXT_KEY: &str = "text-scaling-factor";
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
@@ -33,10 +35,13 @@ const MAX_PART: usize = 64 * 1024;
 const FONT_SERIAL: u32 = 3;
 /// Serial of the appearance's read, sent after the font settings', whose replies so arrive first.
 const READ_SERIAL: u32 = FONT_SERIAL + FONT_KEYS.len() as u32;
+/// Serial of the text scaling factor's read, sent last.
+const TEXT_SERIAL: u32 = READ_SERIAL + 1;
 
 /// The answers shared with the background thread.
 static ANSWER: Answer<bool> = Answer::new();
 static FONTS: Answer<DesktopTextSettings> = Answer::new();
+static TEXT_SCALE: Answer<f32> = Answer::new();
 
 /// Follows the settings in the background, calling `changed`. Starts once.
 pub(crate) fn watch(changed: impl Fn() + Send + 'static) {
@@ -45,14 +50,19 @@ pub(crate) fn watch(changed: impl Fn() + Send + 'static) {
         let spawned = std::thread::Builder::new().name("cpui-portal".into()).spawn(move || {
             let _ = follow(&changed);
             // No portal or disconnected: keep any value, else record unavailable.
-            ANSWER.publish(None, false);
-            FONTS.publish(None, false);
+            unavailable();
         });
         if spawned.is_err() {
-            ANSWER.publish(None, false);
-            FONTS.publish(None, false);
+            unavailable();
         }
     });
+}
+
+/// Records the settings not read as unavailable.
+fn unavailable() {
+    ANSWER.publish(None, false);
+    FONTS.publish(None, false);
+    TEXT_SCALE.publish(None, false);
 }
 
 /// `None` if unavailable; waits up to [`FIRST_READ`] at first.
@@ -63,6 +73,11 @@ pub(crate) fn dark() -> Option<bool> {
 /// GNOME's font settings; `None` if unavailable. Waits up to [`FIRST_READ`] at first.
 pub(crate) fn fonts() -> Option<DesktopTextSettings> {
     FONTS.read(FIRST_READ)
+}
+
+/// GNOME's text scaling factor; `None` if unavailable. Waits up to [`FIRST_READ`] at first.
+pub(crate) fn text_scale() -> Option<f32> {
+    TEXT_SCALE.read(FIRST_READ)
 }
 
 /// A value once known: `None` until answered, and the inner `None` when unavailable.
@@ -126,11 +141,19 @@ fn follow(changed: &dyn Fn()) -> Option<()> {
     }
     let read = call(PORTAL, PATH, "Read").finish(READ_SERIAL, SETTINGS, "ss", &[NAMESPACE, KEY]);
     bus.write_all(&read).ok()?;
+    let read =
+        call(PORTAL, PATH, "Read").finish(TEXT_SERIAL, SETTINGS, "ss", &[INTERFACE, TEXT_KEY]);
+    bus.write_all(&read).ok()?;
     // No timeout when waiting for signals.
     bus.set_read_timeout(None).ok()?;
     // The font settings, published once all are read; and the reads that failed.
     let mut fonts: [Option<String>; 3] = Default::default();
     let (mut unread, mut failed) = (FONT_KEYS.len(), 0);
+    let publish_text_scale = |value: Option<Value<'_>>| {
+        if TEXT_SCALE.publish(value.and_then(Value::real).map(|v| v as f32), true) {
+            changed();
+        }
+    };
     let publish_fonts = |fonts: &[Option<String>; 3]| {
         let [antialiasing, order, hinting] = fonts.each_ref().map(Option::as_deref);
         if FONTS.publish(Some(gnome_fonts(antialiasing, order, hinting)), true) {
@@ -142,7 +165,15 @@ fn follow(changed: &dyn Fn()) -> Option<()> {
         let font_read = message.reply_to.and_then(|serial| serial.checked_sub(FONT_SERIAL));
         let font_read = font_read.map(|i| i as usize).filter(|&i| i < FONT_KEYS.len());
         let appearance_read = message.reply_to == Some(READ_SERIAL);
+        let text_read = message.reply_to == Some(TEXT_SERIAL);
         match (message.kind, font_read) {
+            (Kind::Return, None) if text_read => {
+                publish_text_scale(Body::new(&message.body, message.big).variant(0));
+            }
+            (Kind::Error, None) if text_read => {
+                publish_text_scale(None);
+                failed += 1;
+            }
             (Kind::Return, None) if appearance_read => {
                 let dark = Body::new(&message.body, message.big).variant(0);
                 let dark = dark.and_then(Value::number).map(is_dark);
@@ -187,11 +218,14 @@ fn follow(changed: &dyn Fn()) -> Option<()> {
                     fonts[i] = value.and_then(Value::text).map(str::to_owned);
                     publish_fonts(&fonts);
                 }
+                if (namespace, key) == (INTERFACE, TEXT_KEY) {
+                    publish_text_scale(value);
+                }
             }
             _ => {}
         }
         // No portal, or none of the settings: nothing to follow.
-        if failed > FONT_KEYS.len() {
+        if failed > FONT_KEYS.len() + 1 {
             return None;
         }
     }
@@ -528,6 +562,16 @@ impl<'a> Body<'a> {
         std::str::from_utf8(text).ok()
     }
 
+    fn f64(&mut self) -> Option<f64> {
+        self.align(8);
+        let bytes: [u8; 8] = self.bytes.get(self.at..self.at + 8)?.try_into().ok()?;
+        self.at += 8;
+        Some(f64::from_bits(match self.big {
+            true => u64::from_be_bytes(bytes),
+            false => u64::from_le_bytes(bytes),
+        }))
+    }
+
     fn string(&mut self) -> Option<&'a str> {
         let length = self.u32()? as usize;
         self.text(length)
@@ -538,11 +582,12 @@ impl<'a> Body<'a> {
         self.text(length)
     }
 
-    /// A u32 or a string in a variant. Variants nest (the portal's `Read` has two); stops at
-    /// depth 4.
+    /// A u32, a double or a string in a variant. Variants nest (the portal's `Read` has two);
+    /// stops at depth 4.
     fn variant(&mut self, depth: u8) -> Option<Value<'a>> {
         match self.signature()? {
             "u" => self.u32().map(Value::Number),
+            "d" => self.f64().map(Value::Real),
             "s" => self.string().map(Value::Text),
             "v" if depth < 4 => self.variant(depth + 1),
             _ => None,
@@ -551,9 +596,10 @@ impl<'a> Body<'a> {
 }
 
 /// A setting's value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Value<'a> {
     Number(u32),
+    Real(f64),
     Text(&'a str),
 }
 
@@ -561,14 +607,21 @@ impl<'a> Value<'a> {
     fn number(self) -> Option<u32> {
         match self {
             Value::Number(number) => Some(number),
-            Value::Text(_) => None,
+            _ => None,
+        }
+    }
+
+    fn real(self) -> Option<f64> {
+        match self {
+            Value::Real(real) => Some(real),
+            _ => None,
         }
     }
 
     fn text(self) -> Option<&'a str> {
         match self {
             Value::Text(text) => Some(text),
-            Value::Number(_) => None,
+            _ => None,
         }
     }
 }

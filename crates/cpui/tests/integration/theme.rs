@@ -1,7 +1,7 @@
 //! Themes: choice by appearance, changes during a build, interaction in custom widgets and
 //! transitions with their own motion.
 
-use cpui::{App, Appearance, Color, Context, Motion, Offscreen, Rect, Theme, Ui};
+use cpui::{App, Appearance, Color, Context, Motion, Offscreen, Rect, TextScale, Theme, Ui};
 
 fn target() -> Offscreen {
     Offscreen::new(300.0, 200.0, 1.0).expect("offscreen target")
@@ -466,4 +466,84 @@ fn a_scoped_theme_paints_its_part_without_another_pass() {
     app.panics = false;
     ctx.frame(&mut r, &mut app);
     assert_eq!(fill(&r, app.boxes[0]), dark.accent);
+}
+
+#[test]
+fn text_scales_replace_each_other_exactly() {
+    let scales = [0.85, 1.0, 1.25, 1.5, 2.25];
+    // Both platform sizes, and a denser theme.
+    for base in [
+        Theme::light().with_font_size(14),
+        Theme::light().with_font_size(13),
+        Theme::dark().compact(),
+    ] {
+        for from in scales {
+            let scaled = base.with_text_scale(from);
+            assert_eq!(scaled.with_text_scale(1.0), base, "{from}");
+            for to in scales {
+                assert_eq!(
+                    scaled.with_text_scale(to),
+                    base.with_text_scale(to),
+                    "{from} {to}"
+                );
+            }
+            // Sizes set on a scaled theme are at 1, and keep its scale.
+            let built = (base.with_font_size(16), base.compact());
+            assert_eq!(scaled.with_font_size(16), built.0.with_text_scale(from));
+            assert_eq!(scaled.compact(), built.1.with_text_scale(from));
+        }
+    }
+}
+
+/// Records the theme a window shows, a scoped theme, and the height of text sized by the app.
+#[derive(Default)]
+struct Scaled {
+    label: f32,
+    shown: Option<Theme>,
+    scoped: Option<Theme>,
+    height: f32,
+}
+
+impl App for Scaled {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let shown = ui.theme();
+        self.shown = Some(shown);
+        let compact = Theme::light().with_font_size(14).compact();
+        ui.with_theme(compact, |ui| self.scoped = Some(ui.theme()));
+        let label = self.label;
+        let (_, column) = ui.column().children_with_response(|ui| {
+            ui.text("Label").text_size(label);
+        });
+        self.height = column.rect().h;
+        // Passed back, the theme shown does not compound the scale.
+        ui.set_theme(shown.with_accent(Color::hex(0x16a34a)));
+    }
+}
+
+#[test]
+fn the_text_size_scales_each_theme_once() {
+    let base = Theme::light().with_font_size(14);
+    let run = |scale: f32, label: f32| {
+        let (mut ctx, mut target) = (Context::new(base), target());
+        ctx.set_system_text_scale(scale);
+        let mut app = Scaled {
+            label,
+            ..Scaled::default()
+        };
+        for _ in 0..3 {
+            ctx.frame(&mut target, &mut app);
+        }
+        (ctx, app)
+    };
+    let (mut ctx, app) = run(1.5, 20.0);
+    let shown = app.shown.unwrap();
+    assert_eq!((shown.font_size, shown.control_height), (21.0, 40.0));
+    // A scoped theme is shown at the same scale.
+    let scoped = app.scoped.unwrap();
+    assert_eq!((scoped.font_size, scoped.control_height), (21.0, 36.0));
+    // 20 px of the app's grows as the theme's sizes do, to 27 px.
+    assert_eq!(app.height, run(1.0, 27.0).1.height);
+    // A fixed scale of 1 ignores the system's.
+    ctx.set_text_scale(TextScale::Fixed(1.0));
+    assert_eq!(ctx.theme().font_size, 14.0);
 }

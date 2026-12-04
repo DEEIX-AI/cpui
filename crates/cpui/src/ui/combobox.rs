@@ -12,7 +12,7 @@ use crate::input::{Key, KeySet};
 use crate::layout::Place;
 use crate::style::{Sizing, Style};
 
-/// Maximum list height in logical pixels; more scrolls.
+/// Maximum list height in logical pixels at a text scale of 1; more scrolls.
 const LIST_MAX: f32 = 240.0;
 /// Padding around the list, in logical pixels.
 const PAD: f32 = 4.0;
@@ -621,7 +621,8 @@ fn panel<V, T: Display>(
             scroll.offset = scroll.offset.min(top).max(lowest).max(0.0);
             state.reveal = false;
         }
-        let area = Style::column().w_fill().max_h(LIST_MAX).p(PAD).gap(0);
+        let tallest = ui.ctx.theme.taller_rows(LIST_MAX);
+        let area = Style::column().w_fill().max_h(tallest).p(PAD).gap(0);
         ui.scroll_area(area, |ui| {
             if count == 0 {
                 ui.open(Style::row().w_fill().py(12).center(), Content::Box);

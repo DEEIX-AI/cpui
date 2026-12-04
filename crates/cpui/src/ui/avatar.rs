@@ -392,7 +392,7 @@ impl Widget for Avatar<'_> {
                 ui.open(inner.bg(fill), Content::Box);
                 let name = &ui.ctx.strings[self.name.start as usize..self.name.end as usize];
                 let letters = Initials(initials(name));
-                let text = ui.widget_text(letters).text_size(size * 0.4).font_medium();
+                let text = ui.widget_text(letters).text_px(size * 0.4).font_medium();
                 text.text_color(ink);
                 ui.ctx.tree.close();
             }
@@ -474,7 +474,7 @@ impl<'a> AvatarGroup<'_, 'a> {
             let size = group.size;
             ui.open(disc(size + 2.0 * RING).bg(t.background), Content::Box);
             ui.open(disc(size).bg(t.muted), Content::Box);
-            let text = ui.widget_text(format_args!("+{rest}")).text_size(size * 0.36).font_medium();
+            let text = ui.widget_text(format_args!("+{rest}")).text_px(size * 0.36).font_medium();
             text.text_color(t.muted_foreground);
             ui.ctx.tree.close();
             ui.ctx.tree.close();
