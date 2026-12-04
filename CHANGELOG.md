@@ -37,7 +37,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- On Android, Enter and Backspace sent by an input method through `InputConnection.sendKeyEvent` now submit and delete text instead of being dropped. (#152)
+- On Android, keys an input method sends as key events reach the text input instead of being dropped: Enter, Backspace, characters such as digits, the arrows, Home, End, Page Up, Page Down, forward Delete and Tab. (#152)
 - Tapping or long-pressing outside a flinging scroll area, or on an overlay above it, no longer stops the fling or swallows the press. (#151)
 - Scrolled content on half physical pixels, such as at quarter logical pixels at 2×, stays on the pixels a full redraw puts it on as it scrolls past the top or left of the window, instead of one pixel off. (#100)
 - What the interface shows from `Input::shift` or `Input::command`, such as a hint while Shift is held, also updates when the key is released on its own. (#144)

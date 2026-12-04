@@ -628,10 +628,15 @@ fn parse_key(text: &str) -> Option<KeyCode> {
     let mut chars = text.chars();
     match (chars.next(), chars.next()) {
         (Some(key), None) if !key.is_whitespace() => Some(KeyCode::from(key)),
-        _ => KEY_NAMES
-            .iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(text))
-            .map(|&(_, key)| KeyCode::Named(key)),
+        _ => Key::named(text).map(KeyCode::Named),
+    }
+}
+
+impl Key {
+    /// The key of a name in [`Shortcut::parse`], such as `left`, ignoring case.
+    pub(crate) fn named(name: &str) -> Option<Key> {
+        let mut names = KEY_NAMES.iter();
+        names.find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|&(_, key)| key)
     }
 }
 
