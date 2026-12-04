@@ -23,6 +23,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- On Android, frames present directly through `ANativeWindow` with a retained backbuffer and dirty-region updates instead of `softbuffer`, cutting per-frame presentation time enough to sustain 120 Hz on partial redraws. (#153)
 - Wrapping text with few spaces, such as Chinese, measures most of it once instead of twice, so a frame of 2,000 Chinese labels takes about a third less time. (#125)
 - A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)
 - Scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
