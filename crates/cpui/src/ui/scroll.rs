@@ -94,8 +94,7 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        let max = (state.extent - state.viewport).max(0.0);
-        self.ctx.tree.nodes[node as usize].scroll = snap_scroll(state.offset, max, self.ctx.scale);
+        self.ctx.tree.nodes[node as usize].scroll = snap_scroll(state.offset, self.ctx.scale);
         self.ctx.scrollers.push((id, node));
         let result = self.nested(id, f);
         self.scrollbar(id, state);

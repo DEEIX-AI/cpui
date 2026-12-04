@@ -551,7 +551,7 @@ fn replay(frame: &mut Frame<'_>, cmd: &Cmd, strings: &str, (ox, oy): (f32, f32),
         Cmd::Icon { name, rect, color } => {
             // Snap to physical pixels: sharper lines and one shared mask per icon.
             let scale = frame.scale();
-            let snap = |v: f32| (v * scale).round() / scale;
+            let snap = |v: f32| round_half_up(v * scale) / scale;
             let rect = Rect::new(snap(rect.x + ox), snap(rect.y + oy), rect.w, rect.h);
             let shapes = Shapes::of(name, rect);
             frame.stroke(shapes.as_slice(), shapes.width(), color, clip);
@@ -588,7 +588,14 @@ const SPANS: usize = 16;
 /// by half a pixel depending on where the box happens to start, and off the icon beside it.
 pub(crate) fn baseline_of(frame: &Frame<'_>, top: f32, m: &cpui_render::Metrics, line: f32) -> f32 {
     let scale = frame.scale();
-    ((top + baseline_in(m, line)) * scale).round() / scale
+    round_half_up((top + baseline_in(m, line)) * scale) / scale
+}
+
+/// Rounds a position in physical pixels half up, as the renderer does: halves rounded away from
+/// zero would put content one pixel off after it scrolls across the window's top or left edge.
+pub(crate) fn round_half_up(v: f32) -> f32 {
+    let floor = v.floor();
+    if v - floor >= 0.5 { floor + 1.0 } else { floor }
 }
 
 /// Returns where the baseline lies in a line box `line` tall, from its top: where the capital

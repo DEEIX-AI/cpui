@@ -5,10 +5,11 @@ use std::ops::Range;
 
 use cpui_render::{Color, Font, Rect, Renderer};
 
-use super::{Context, scroll_step};
+use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
 use crate::layout::NONE;
+use crate::paint::round_half_up;
 use crate::style::Direction;
 
 /// Maximum number of base rects.
@@ -173,8 +174,7 @@ impl Context {
     /// plain backgrounds behind it, and shadows cover enough of it to cost more to draw again than
     /// to copy. Other content draws faster than its pixels are copied.
     fn moved_area(&self, renderer: &Renderer) -> Option<Moved> {
-        if self.top_layer > 0 || renderer.wallpaper().is_some() || scroll_step(self.scale).is_none()
-        {
+        if self.top_layer > 0 || renderer.wallpaper().is_some() || !exact_scale(self.scale) {
             return None;
         }
         let mut scrolled = self.scrolled.iter().filter_map(|now| {
@@ -285,11 +285,8 @@ impl Context {
         // indices of all others: find the shift from a few nodes in view.
         let inner = (now.start + 1..now.end, before.start + 1..before.end);
         let scale = self.scale;
-        let round = |v: f32| {
-            let floor = v.floor();
-            (if v - floor >= 0.5 { floor + 1.0 } else { floor }) as i32
-        };
-        let shifted = |old: f32, new: f32, by: i32| round(old * scale) + by == round(new * scale);
+        let round = |v: f32| round_half_up(v * scale) as i32;
+        let shifted = |old: f32, new: f32, by: i32| round(old) + by == round(new);
         let pinned = |p: &Paint, area: usize| p.pinned && p.parent as usize == area;
         let moved_along = |i: usize, j: usize| {
             let (a, b) = (&self.paints[i], &self.painted[j]);

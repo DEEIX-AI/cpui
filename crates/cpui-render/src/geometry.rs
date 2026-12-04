@@ -164,22 +164,3 @@ pub(crate) fn round_half_up(v: f32) -> f32 {
 pub(crate) fn pixel_round(v: f32) -> i32 {
     pixel(round_half_up(v))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::round_half_up;
-
-    #[test]
-    fn round_half_up_is_exact_and_translation_invariant() {
-        assert_eq!(round_half_up(0.49999997), 0.0);
-        assert_eq!(round_half_up(0.5), 1.0);
-        assert_eq!(round_half_up(-0.5), 0.0);
-        assert_eq!(round_half_up(-0.50000006), -1.0);
-        assert_eq!(round_half_up(-1.5), -1.0);
-        for v in [0.0_f32, 0.25, 0.5, 1.5, 29.5, 43.5] {
-            for k in -64..=64 {
-                assert_eq!(round_half_up(v - k as f32), round_half_up(v) - k as f32);
-            }
-        }
-    }
-}

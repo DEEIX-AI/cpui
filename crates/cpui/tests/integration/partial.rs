@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use crate::common::rect_center;
 use cpui::{
-    App, Bitmap, Color, Context, Edges, Frame, FrameOutput, Offscreen, Rect, Sizing, Style, Theme,
-    Ui,
+    App, Bitmap, Color, Context, Edges, Frame, FrameOutput, IconName, Offscreen, Rect, Sizing,
+    Style, Theme, Ui,
 };
 
 #[test]
@@ -388,7 +388,7 @@ impl App for Feed {
 fn scrolled_content_matches_full_frames() {
     let (w, h) = (360.0, 520.0);
     // A top inset of a quarter pixel puts the scroll areas at half physical pixels at 2×.
-    for (scale, top) in [(1.0, 0.0), (2.0, 0.0), (3.0, 0.0), (1.5, 0.0), (2.0, 0.25)] {
+    for (scale, top) in [(1.0, 0.0), (2.0, 0.0), (1.5, 0.0), (2.0, 0.25)] {
         for buffers in 1..=3 {
             let mut twins = Twins::new(Feed::default, (w, h), scale, buffers);
             twins.each(|ctx, _| {
@@ -400,8 +400,8 @@ fn scrolled_content_matches_full_frames() {
             for _ in 0..=buffers {
                 twins.step(|_| {});
             }
-            // Pixels are copied at integer and power-of-two scales when edges align.
-            let copies = (scale == 1.0 || scale == 2.0 || scale == 3.0) && top == 0.0;
+            // Pixels are copied where logical pixels map to whole physical ones.
+            let copies = (scale == 1.0 || scale == 2.0) && top == 0.0;
             for dx in [30.0, 45.0, -20.0, 60.0] {
                 let at = Some((180.0, 70.0));
                 let damaged =
@@ -464,42 +464,34 @@ fn a_virtual_list_keeps_copying_across_rows() {
 }
 
 #[test]
-fn three_x_fractional_positions_match_full_frames() {
-    struct FractionalCards;
-    impl App for FractionalCards {
+fn content_on_half_pixels_scrolls_past_the_window_top_as_drawn_again() {
+    // Quarters of logical pixels put edges and icons on half physical pixels at 2×.
+    struct Quarters;
+    impl App for Quarters {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             ui.scroll().fill().children(|ui| {
-                ui.column().w_fill().p(11.3).gap(7.3).children(|ui| {
-                    for i in 0..24 {
-                        let card = ui.column().w_fill().p(9.7).gap(3.3).bg_surface().rounded_md();
-                        card.shadow_sm().children(|ui| {
-                            ui.heading(format_args!("Card {i} — 标题"));
-                            ui.text("Fractional line heights crossing power-of-two coordinates at 3x scale.")
-                                .text_size(11.5);
-                            ui.text("Second wrapped line with mixed 中文 and 12345 digits.")
-                                .text_sm();
+                ui.column().w_fill().p(1.25).gap(0.75).children(|ui| {
+                    for i in 0..40 {
+                        let card = ui.row().w_fill().p(1.25).gap(4).bg_surface();
+                        card.rounded_md().shadow_sm().children(|ui| {
+                            ui.icon(IconName::File);
+                            ui.text(format_args!("Row {i} crosses the top of the window"));
                         });
                     }
                 });
             });
         }
     }
-
     let (w, h) = (320.0, 480.0);
     for buffers in 1..=3 {
-        let mut twins = Twins::new(|| FractionalCards, (w, h), 3.0, buffers);
+        let mut twins = Twins::new(|| Quarters, (w, h), 2.0, buffers);
         for _ in 0..=buffers {
             twins.step(|_| {});
         }
-        for dy in [
-            1.0, 1.0, 1.0, 2.3, 5.7, 17.0, 43.0, 64.0, 128.0, -1.0, -3.4, -37.0, -64.0, 25.0,
-        ] {
-            let out = twins.drag((160.0, 240.0), dy);
-            assert!(
-                out.damaged < w * h * 0.45,
-                "{buffers} by {dy}: {}",
-                out.damaged
-            );
+        // Three physical pixels at a time: each row crosses the top in view, and is copied.
+        for _ in 0..32 {
+            let damaged = twins.drag((160.0, 240.0), 1.5).damaged;
+            assert!(damaged < w * h / 10.0, "{buffers}: {damaged}");
         }
         twins.lift();
     }

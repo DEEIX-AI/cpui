@@ -1173,7 +1173,7 @@ impl Context {
             if clamped {
                 self.inertia.stop(id);
             }
-            let drawn = snap_scroll(offset, max, scale) != n.scroll;
+            let drawn = snap_scroll(offset, scale) != n.scroll;
             self.relayout |= drawn || (resized && max > 0.0);
             let hits = if horizontal {
                 &mut self.scroll_hits_x
@@ -1356,34 +1356,20 @@ impl Transition {
     }
 }
 
-/// Smallest power-of-two logical scroll step (at most 1 logical pixel) that maps to an exact
-/// whole number of physical pixels at `scale`: `1 / scale` at power-of-two scales, `1.0` at
-/// other integer scales such as `3×`.
-pub(crate) fn scroll_step(scale: f32) -> Option<f32> {
-    if !scale.is_finite() || scale <= 0.0 {
-        return None;
-    }
-    for exp in -4..=0 {
-        let step = 2f32.powi(exp);
-        let px = step * scale;
-        if px >= 1.0 && px == px.round() {
-            return Some(step);
-        }
-    }
-    None
+/// Whether logical pixels at `scale` map to physical ones without rounding error, as at powers
+/// of two: content moved by whole physical pixels then draws exactly the same pixels, moved.
+fn exact_scale(scale: f32) -> bool {
+    scale > 0.0 && scale == 2f32.powi(scale.log2().round() as i32)
 }
 
-/// The scroll offset to draw: snapped to [`scroll_step`] where one exists, while keeping exact
-/// endpoints `0` and `max` reachable.
-pub(crate) fn snap_scroll(offset: f32, max: f32, scale: f32) -> f32 {
-    let Some(step) = scroll_step(scale) else {
-        return offset;
-    };
-    if offset <= 0.0 || offset >= max {
-        return offset;
+/// The scroll offset to draw: whole physical pixels where [`exact_scale`] holds, so that
+/// scrolled content can be copied rather than drawn again.
+pub(crate) fn snap_scroll(offset: f32, scale: f32) -> f32 {
+    if exact_scale(scale) {
+        (offset * scale).round() / scale
+    } else {
+        offset
     }
-    let snapped = (offset / step).round() * step;
-    if snapped < max { snapped } else { offset }
 }
 
 #[cfg(test)]
