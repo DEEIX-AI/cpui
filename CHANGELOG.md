@@ -30,7 +30,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Keyboard navigation and Enter activation now work in a table without `.selected()` bound, including tables using only `.selection()`. (#138)
+- A table without `selected` bound keeps the row last chosen: it stays highlighted, the arrow keys move from it, Enter activates it, and choosing it again is not a change. (#138)
 - A press on a widget over a combobox, such as a field in a dialog or popup, or over a combobox scrolled out of view, goes to that widget instead of focusing the combobox. (#136)
 - A click on the arrow of a select or combobox, or on the check of a chosen option or menu item, acts as a click elsewhere on the field or the row. (#136)
 - A number input in a row sized to its content is as wide as its widest value, instead of narrowing to a sliver that hides the value. (#134)

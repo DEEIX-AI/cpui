@@ -546,7 +546,7 @@ impl<'u, 'a> Table<'u, 'a> {
         self.h(Sizing::FILL)
     }
 
-    /// Binds the selected row, which is highlighted.
+    /// Binds the selected row, which is highlighted. Without it the table keeps the row itself.
     ///
     /// A click or secondary click on a row, or the arrow keys while focused, change it.
     ///
