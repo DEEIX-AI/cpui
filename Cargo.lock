@@ -621,6 +621,7 @@ dependencies = [
  "fontconfig",
  "libc",
  "memmap2",
+ "ndk",
  "objc2 0.6.5",
  "objc2-core-foundation",
  "objc2-core-graphics",

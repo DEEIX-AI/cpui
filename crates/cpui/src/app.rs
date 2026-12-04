@@ -440,6 +440,8 @@ pub struct Options {
     pub keymap: Keymap,
     /// Built-in text, such as alert dialog buttons.
     pub locale: Locale,
+    /// Interface zoom factor (1.0 for none), shared by all windows. See [`Options::zoom`].
+    pub zoom: f32,
     /// `id` of the page's `<canvas>` to draw into (web only). See [`Options::canvas`].
     #[cfg(target_arch = "wasm32")]
     pub canvas: Option<String>,
@@ -469,6 +471,7 @@ impl Default for Options {
             fonts: FontSet::default(),
             keymap: Keymap::new(),
             locale: Locale::en(),
+            zoom: 1.0,
             #[cfg(target_arch = "wasm32")]
             canvas: None,
         }
@@ -871,6 +874,24 @@ impl Options {
     #[must_use]
     pub fn locale(mut self, locale: Locale) -> Options {
         self.locale = locale;
+        self
+    }
+
+    /// Sets the interface zoom factor (1.0 for none), shared by all windows: from 0.5 to 3, as the
+    /// text size is, and 1 when not finite. Change it later with
+    /// [`Ui::set_zoom`](crate::Ui::set_zoom).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Editor").zoom(1.25);
+    /// assert_eq!(options.zoom, 1.25);
+    /// ```
+    #[must_use]
+    pub fn zoom(mut self, zoom: f32) -> Options {
+        self.zoom = crate::context::zoom_within(zoom);
         self
     }
 

@@ -70,6 +70,17 @@ impl Context {
         self.input.keys.contains(&Key::Escape) && self.escape_target.is_none_or(|t| t == closer)
     }
 
+    /// Registers `closer` as closable with Escape without closing it this pass.
+    pub(crate) fn register_closer(&mut self, closer: Id) {
+        self.closers.push(closer);
+        self.claim_keys(crate::input::KeySet::of(&[Key::Escape]));
+    }
+
+    /// Returns whether `closer` was the topmost closable popup in the previous pass.
+    pub(crate) fn is_top_closer(&self, closer: Id) -> bool {
+        self.escape_target == Some(closer)
+    }
+
     pub(crate) fn modal_floor(&self) -> u16 {
         self.modal.map_or(0, |node| self.layers[node as usize])
     }

@@ -3,11 +3,8 @@
 use std::time::Duration;
 
 use crate::context::Context;
-use crate::input::Input;
+use crate::input::{Input, TOUCH_SLOP};
 use crate::platform::Instant;
-
-/// Movement in logical pixels beyond which a tap becomes a drag scroll.
-const DRAG_SLOP: f32 = 8.0;
 
 /// A press held this long is a secondary press, and its release is not a click.
 const LONG_PRESS: Duration = Duration::from_millis(500);
@@ -74,18 +71,19 @@ impl Touch {
         });
     }
 
-    /// Beyond [`DRAG_SLOP`] the press is cancelled and movement scrolls.
+    /// Beyond [`TOUCH_SLOP`] the press is cancelled and movement scrolls.
     pub(super) fn moved(&mut self, id: u64, at: (f32, f32), input: &mut Input) {
         let Some(finger) = self.finger.as_mut().filter(|f| f.id == id) else {
             return;
         };
         let travelled = (at.0 - finger.start.0).hypot(at.1 - finger.start.1);
-        if !finger.dragging && !finger.grabbed && !finger.held && travelled > DRAG_SLOP {
+        if !finger.dragging && !finger.grabbed && !finger.held && travelled > TOUCH_SLOP {
             finger.dragging = true;
             input.cancel = true;
         }
-        // A grabbed widget dragged past the slop is no longer a caught tap: its lift is not cancelled.
-        if finger.grabbed && travelled > DRAG_SLOP {
+        // A grabbed widget dragged past the slop is no longer a caught tap: its lift is not
+        // cancelled.
+        if finger.grabbed && travelled > TOUCH_SLOP {
             finger.caught = false;
         }
         if finger.dragging {
@@ -115,7 +113,8 @@ impl Touch {
             self.tapped = Some(now + TAP_TIME);
         }
         let input = &mut ctx.input;
-        input.cancel |= !tap;
+        // A long press cancelled its press already; lifting from it drops what it dragged.
+        input.cancel |= cancelled || finger.dragging || finger.caught;
         (input.pointer, input.released, input.down) = (Some(at), true, false);
         self.finger = None;
         true

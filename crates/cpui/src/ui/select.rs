@@ -267,6 +267,7 @@ pub(super) fn widest<'l, T: Display + 'l>(
     }
 }
 
+/// The arrow at the end of a select or combobox field, a part of the field.
 pub(super) fn chevron(ui: &mut Ui<'_>) {
     let (w, h) = CHEVRON;
     ui.canvas(w, h).paint(|p| {
@@ -274,4 +275,5 @@ pub(super) fn chevron(ui: &mut Ui<'_>) {
         p.line((1.0, 1.0), (w / 2.0, h - 1.0), 1.5, c);
         p.line((w / 2.0, h - 1.0), (w - 1.0, 1.0), 1.5, c);
     });
+    ui.part_of_parent();
 }
