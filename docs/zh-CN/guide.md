@@ -305,7 +305,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
 
-弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开。提示文字是每个组件都有的设置：`.tooltip("…")`。
+弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开。`ui.popover_open(&trigger)` 在声明之前返回弹出框是否打开，`.open(true)` 让弹出框由悬停而非点击打开；`Dialog::w`、`.p` 和 `.top` 设置对话框的宽度、内边距和位置。菜单用 `.selected(true)` 标记单选组中的当前选项。提示文字是每个组件都有的设置：`.tooltip("…")`。
 
 提示消息显示在窗口边缘。事件发生时调用一次 `ui.toast`，框架会使消息保持显示数秒。提示消息可以带一个触发动作的按钮（见第 10 节）：
 
@@ -331,7 +331,7 @@ fn delete(ui: &mut Ui<'_>, items: &mut Vec<String>, trash: &mut Vec<String>) {
 
 如需提示消息持续显示到某项工作结束，添加 `.persistent()` 并指定 `.key(…)`，工作结束时调用 `ui.close_toast(key)` 关闭。
 
-提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。
+提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。`ui.set_toast_offset(34)` 让提示消息避开自绘顶栏或底栏。
 
 ## 8. 后台任务
 

@@ -6,6 +6,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::popover_open` reports whether a popover is open before it is declared, `Popover::open` opens or closes one for a hover-driven trigger, and `Ui::wake_in` asks for another pass after a delay, so a hover panel can close on a timer.
+- Menus mark the current choice of a single-choice group with `.selected(true)` on a menu item.
+- `Dialog::w`, `Dialog::p` and `Dialog::top` size, pad and place a dialog, and `Ui::set_toast_offset` keeps toasts clear of a self-drawn title bar or a footer.
+- `.padding()`, `.height()` and `.text_color()` on a button adjust it beyond the defaults of its size, and `.placeholder_color()` on an avatar tints the disc behind initials and draws its border in the same hue.
 - Text follows the system's text size on Windows, Android, iOS and GNOME under Wayland: font sizes, line heights and the heights of controls and rows grow with it, headings less than body text; `Options::text_scale` and `Ui::set_text_scale` fix it instead, and `Theme::with_text_scale` scales a theme the same way. (#134)
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)

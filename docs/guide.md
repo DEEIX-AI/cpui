@@ -343,7 +343,10 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
-them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
+them. `ui.is_dialog_open(key)` reports whether a dialog is open. `ui.popover_open(&trigger)`
+reports whether a popover is open before it is declared, and `.open(true)` opens one on hover
+rather than on a click; `Dialog::w`, `.p` and `.top` size, pad and place a dialog. Menus mark the
+current choice of a single-choice group with `.selected(true)`. A tooltip is a setting available
 on every widget: `.tooltip("…")`.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
@@ -376,6 +379,7 @@ close it with `ui.close_toast(key)` when the work is done.
 Toasts appear at the bottom right, the newest in front, with the two previous toasts visible
 behind it. When the pointer is over the stack, the stack expands to show each toast in full.
 `ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
+`ui.set_toast_offset(34)` keeps them clear of a self-drawn title bar or a footer.
 
 ## 8. Background work
 
