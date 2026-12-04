@@ -43,6 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Checked menu items (`Role::MenuItemCheckBox`) now advertise and accept assistive Click and Focus actions and no longer expose duplicate inner label nodes. (#181)
 - Clicking or hit-testing inside a combining mark or emoji ZWJ sequence on a shaped line now snaps to a grapheme cluster boundary instead of placing the caret inside the cluster, while ligatures remain split between graphemes. (#186)
 - A click on an image, icon, avatar, badge or key in a card or row clicked as a whole clicks the card, as one on its text does, instead of nothing; they still show their tooltips. (#196)
 - Calling `Ui::scroll_to_row` or `Ui::scroll_to_end` every frame, such as to keep a selected row in view, lets the window idle instead of drawing frame after frame. (#200)
