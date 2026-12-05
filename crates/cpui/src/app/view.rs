@@ -453,7 +453,7 @@ impl View {
             if startup {
                 shared.mark("first frame drawn");
             }
-            window.set_visible(true);
+            platform::show_window(&window, self.options.focused);
             self.shown = true;
             if startup {
                 shared.mark("window shown");

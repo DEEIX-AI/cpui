@@ -44,6 +44,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On macOS, a window opened with `Options::focused(false)` no longer takes the keyboard when it appears. (#193)
 - Screen readers can switch and focus a checked menu item, and read its text once instead of twice. (#201)
 - A click in text on a letter written with a combining accent, or on an emoji made of several, such as a family, places the caret before or after it instead of inside it, where typing split it apart. (#201)
 - A click on an image, icon, avatar, badge or key in a card or row clicked as a whole clicks the card, as one on its text does, instead of nothing; they still show their tooltips. (#196)
