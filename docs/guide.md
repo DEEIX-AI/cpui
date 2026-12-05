@@ -760,9 +760,8 @@ fn main() -> Result<(), cpui::Error> {
   an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
 - `app.open_window(window, options)` opens a window or brings it to the front, and can open
   `Window::MAIN` again. `app.close_window(window)` closes one.
-- Closing a window frees its window, renderer and buffers, and closing the last one also frees
-  the glyph cache. What the first window learned about the system's fonts stays for later
-  windows.
+- Closing a window frees its window, renderer and buffers. The loaded fonts and glyph cache
+  stay for later windows, even while no window is open.
 - On macOS, `app.reopened()` is true when the user clicks the Dock icon of the running app, which
   usually opens a window if none is open. Setting `LSUIElement` in the bundle's `Info.plist`
   hides the Dock icon. `run_in_background` is not available on iOS, Android and the web.

@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use cpui_render::{FontSet, Renderer};
+use cpui_render::{FontSet, FontSystem, Renderer};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
@@ -39,6 +39,27 @@ impl From<accesskit_winit::Event> for Event {
     }
 }
 
+/// The app's fonts, loaded on the first window and kept while no window is open.
+struct SharedFonts {
+    spec: FontSet,
+    loaded: Option<FontSystem>,
+}
+
+impl SharedFonts {
+    fn new(spec: FontSet) -> Self {
+        Self { spec, loaded: None }
+    }
+
+    fn get(&mut self) -> Result<FontSystem, Error> {
+        if let Some(fonts) = &self.loaded {
+            return Ok(fonts.clone());
+        }
+        let fonts = FontSystem::new(&self.spec).map_err(|e| Error(e.to_string()))?;
+        self.loaded = Some(fonts.clone());
+        Ok(fonts)
+    }
+}
+
 pub(super) struct Runner<A: App> {
     app: A,
     /// The main window stays first until closed.
@@ -50,8 +71,8 @@ pub(super) struct Runner<A: App> {
     /// `App::update` ran at startup.
     started: bool,
     shared: Shared,
-    /// The main window's fonts. Later renderers share the first one's.
-    fonts: FontSet,
+    /// Loaded on the first window and shared by all windows, even across zero-window gaps.
+    fonts: SharedFonts,
     /// Shared by all windows; a change in one is synced to the others.
     style: Style,
     /// Synced like `style`.
@@ -89,7 +110,7 @@ impl<A: App> Runner<A> {
             options.text_scale,
             options.zoom,
         );
-        let fonts = std::mem::take(&mut options.fonts);
+        let fonts = SharedFonts::new(std::mem::take(&mut options.fonts));
         let keymap = Arc::new(std::mem::take(&mut options.keymap));
         let mut views = Vec::new();
         if main {
@@ -188,16 +209,9 @@ impl<A: App> Runner<A> {
         view.ctx.set_system_dark(platform::system_dark(&window));
         view.ctx.set_system_text_scale(platform::text_scale(&window));
         let background = view.ctx.theme().background;
-        let shared = (self.views.iter()).find_map(|v| v.surface.as_ref().map(|s| &s.renderer));
-        let renderer = match shared {
-            Some(other) => Renderer::with_font_system(
-                Arc::clone(&window),
-                background,
-                other.font_system().clone(),
-            ),
-            None => Renderer::new(Arc::clone(&window), background, &self.fonts),
-        };
-        let mut renderer = renderer.map_err(|e| Error(e.to_string()))?;
+        let fonts = self.fonts.get()?;
+        let mut renderer = Renderer::with_font_system(Arc::clone(&window), background, fonts)
+            .map_err(|e| Error(e.to_string()))?;
         renderer.set_transparent(transparent);
         if main {
             self.shared.mark("renderer created");
@@ -483,5 +497,26 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         let now = Instant::now();
         let wake = (self.views.iter_mut()).filter_map(|view| view.poll(now)).min();
         event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shared_fonts_load_lazily_and_survive_closing_all_windows() {
+        let mut fonts = SharedFonts::new(FontSet::default());
+        assert!(fonts.loaded.is_none());
+
+        let first = fonts.get().unwrap();
+        let first_revision = first.revision();
+        let concurrent = fonts.get().unwrap();
+        assert_eq!(concurrent.revision(), first_revision);
+        drop(first);
+        drop(concurrent);
+
+        let reopened = fonts.get().unwrap();
+        assert_eq!(reopened.revision(), first_revision);
     }
 }
