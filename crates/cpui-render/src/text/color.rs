@@ -30,7 +30,7 @@ fn layered(font: &Font, glyph: u16, size: f32, dx: f32, slant: f32) -> Option<Gl
     let glyphs = font.color_glyphs();
     let id = GlyphId::new(u32::from(glyph));
     let color = glyphs.get_with_version(id, ColorVersion::V0).or_else(|| glyphs.get(id))?;
-    let scale = size / f32::from(font.units_per_em().max(1));
+    let scale = size / f32::from(font.units_per_em());
     let mut painter = Painter {
         scaler: ScalerFont::force_unhinted(font.clone(), None),
         palette: font.palettes().get(0).map_or(&[], |palette| palette.colors()),
@@ -287,7 +287,7 @@ fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
         return None;
     }
     // Bearings in font units scale with the size; the image with the strike.
-    let units = size / f32::from(font.units_per_em().max(1));
+    let units = size / f32::from(font.units_per_em());
     let extents = bitmap.extents();
     let left = ((bitmap.x_bearing() as f32 + extents.x_bearing) * units).round();
     let mut top = (bitmap.y_bearing() as f32 + extents.y_bearing) * units;

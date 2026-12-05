@@ -8,25 +8,21 @@
 /// Says why when the data is not a PNG, is damaged or holds a larger image.
 pub fn decode(png: &[u8], max_pixels: usize) -> Result<(u32, u32, Vec<u8>), &'static str> {
     const DAMAGED: &str = "the image data is damaged";
-    let mut chunks = png.strip_prefix(SIGNATURE).ok_or("not a PNG image")?;
+    if !png.starts_with(SIGNATURE) {
+        return Err("not a PNG image");
+    }
     let mut header = None;
     let mut palette: &[u8] = &[];
     let mut transparency: &[u8] = &[];
     let mut compressed = Vec::new();
-    while chunks.len() >= 12 {
-        let len = u32::from_be_bytes([chunks[0], chunks[1], chunks[2], chunks[3]]) as usize;
-        let kind = &chunks[4..8];
-        let data = chunks.get(8..8 + len).ok_or(DAMAGED)?;
+    for (kind, data, _) in chunks(png) {
         match kind {
             b"IHDR" => header = Some(Header::read(data).ok_or(DAMAGED)?),
             b"PLTE" => palette = data,
             b"tRNS" => transparency = data,
             b"IDAT" => compressed.extend_from_slice(data),
-            b"IEND" => break,
             _ => {}
         }
-        // Data, then a CRC.
-        chunks = chunks.get(12 + len..).ok_or(DAMAGED)?;
     }
     let header = header.ok_or(DAMAGED)?;
     let (width, height) = (header.width as usize, header.height as usize);
@@ -122,7 +118,37 @@ pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     png
 }
 
+/// The size of the PNG at the start of `data` and its length in bytes, up to its end chunk;
+/// `None` if it is not one or is cut short.
+pub fn extent(data: &[u8]) -> Option<(u32, u32, usize)> {
+    if !data.starts_with(SIGNATURE) {
+        return None;
+    }
+    let mut chunks = chunks(data);
+    let (kind, header, _) = chunks.next()?;
+    let size = |at: usize| Some(u32::from_be_bytes(header.get(at..at + 4)?.try_into().ok()?));
+    let (width, height) = (size(0)?, size(4)?);
+    let (_, _, end) = chunks.find(|(kind, ..)| *kind == b"IEND")?;
+    (kind == b"IHDR" && width > 0 && height > 0).then_some((width, height, end))
+}
+
 const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+/// The chunks after the signature, up to the end chunk or the first one cut short: each one's type,
+/// data and the offset in `png` just past it.
+fn chunks(png: &[u8]) -> impl Iterator<Item = (&[u8; 4], &[u8], usize)> {
+    let mut at = SIGNATURE.len();
+    let mut ended = false;
+    std::iter::from_fn(move || {
+        let length = u32::from_be_bytes(png.get(at..at + 4)?.try_into().ok()?) as usize;
+        let kind: &[u8; 4] = png.get(at + 4..at + 8)?.try_into().ok()?;
+        // Length, type, data and checksum.
+        let end = (at + 12).checked_add(length).filter(|&end| end <= png.len() && !ended)?;
+        let data = &png[at + 8..end - 4];
+        (at, ended) = (end, kind == b"IEND");
+        Some((kind, data, end))
+    })
+}
 
 /// The CRC-32 of a chunk's type and data.
 fn crc32(bytes: &[u8]) -> u32 {

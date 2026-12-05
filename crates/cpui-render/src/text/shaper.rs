@@ -72,7 +72,7 @@ impl Shaper {
         self.glyphs.clear();
         self.clusters.clear();
         // Positions in 64ths of a font unit keep the fractions of variable fonts.
-        let shaper = ShaperFont::new(font).with_scale(i32::from(font.units_per_em().max(1)) * 64);
+        let shaper = ShaperFont::new(font).with_scale(i32::from(font.units_per_em()) * 64);
         if harfrust::shape(&shaper, buffer, options).is_err() {
             return;
         }

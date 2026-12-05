@@ -129,7 +129,7 @@ fn scan<'a>(paths: impl Iterator<Item = &'a std::path::PathBuf>) -> Vec<FontFami
         let Some(data) = load(path) else {
             continue;
         };
-        let count = super::font::font_count(&data).unwrap_or(0);
+        let count = super::font::font_count(&data);
         for (index, font) in super::font::fonts(&data) {
             let Some(name) = family_name(&font).filter(|n| !n.starts_with('.')) else {
                 continue;

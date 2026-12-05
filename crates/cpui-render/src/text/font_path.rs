@@ -283,7 +283,7 @@ pub(super) fn by_file_name(index: &[(String, PathBuf)], name: &str) -> Option<Fo
         let Some(data) = load(path) else {
             continue;
         };
-        let count = super::font::font_count(&data).unwrap_or(0);
+        let count = super::font::font_count(&data);
         for (face, font) in super::font::fonts(&data) {
             // A file of one face is named by its path alone, as the platform candidates are.
             let file = match count {

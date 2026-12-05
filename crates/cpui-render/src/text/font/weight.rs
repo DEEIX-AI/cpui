@@ -26,7 +26,7 @@ pub(super) fn sibling(file: &FontFile, font: &Font, shift: f32) -> Option<(FontF
     let wanted = own + shift;
     let mut best: Option<(FontFile, f32)> = None;
     let mut consider = |path: &Path, data: &Arc<FontData>| {
-        let count = font_count(data).unwrap_or(1);
+        let count = font_count(data);
         for (index, other) in fonts(data) {
             let other_attributes = other.default_attributes();
             let weight = other_attributes.weight.value();

@@ -4,8 +4,6 @@
 #[cfg(any(windows, test))]
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
 
-const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
-
 /// An image on the clipboard, such as a screenshot or an image copied in a browser, as PNG. Read
 /// it with [`Ui::clipboard_image`](crate::Ui::clipboard_image), and copy one with
 /// [`Ui::copy_image`](crate::Ui::copy_image).
@@ -99,28 +97,9 @@ impl ClipboardImage {
     /// ```
     pub fn from_png(png: impl Into<Vec<u8>>) -> Option<ClipboardImage> {
         let mut png = png.into();
-        let be = |png: &[u8], at: usize| -> Option<usize> {
-            let bytes = png.get(at..at.checked_add(4)?)?;
-            Some(u32::from_be_bytes(bytes.try_into().ok()?) as usize)
-        };
-        if png.get(..8)? != PNG_SIGNATURE || png.get(12..16)? != b"IHDR" {
-            return None;
-        }
-        let (width, height) = (be(&png, 16)? as u32, be(&png, 20)? as u32);
-        // Chunks: length, type, data and checksum, up to the end chunk.
-        let mut at: usize = 8;
-        loop {
-            let end = at.checked_add(12)?.checked_add(be(&png, at)?)?;
-            if end > png.len() {
-                return None;
-            }
-            if &png[at + 4..at + 8] == b"IEND" {
-                png.truncate(end);
-                break;
-            }
-            at = end;
-        }
-        (width > 0 && height > 0).then_some(ClipboardImage { width, height, png })
+        let (width, height, length) = cpui_render::png::extent(&png)?;
+        png.truncate(length);
+        Some(ClipboardImage { width, height, png })
     }
 
     /// An image of `bitmap`, encoded as PNG, to copy with

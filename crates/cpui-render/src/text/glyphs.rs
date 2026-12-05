@@ -832,7 +832,7 @@ fn grid_fits_at(gasp: Option<&[u8]>, ppem: u32) -> bool {
 /// (versions 0 and 1) lacks them.
 pub(crate) fn heights(font: &Font, size: f32) -> (f32, f32) {
     let metrics = font.metrics();
-    let scale = size / f32::from(font.units_per_em().max(1));
+    let scale = size / f32::from(font.units_per_em());
     let top = |stated: Option<skrifa::raw::types::F48Dot16>, c: char| {
         if let Some(stated) = stated.map(|stated| stated.to_f32()).filter(|&h| h > 0.0) {
             return stated * scale;

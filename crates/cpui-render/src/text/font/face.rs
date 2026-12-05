@@ -55,9 +55,9 @@ impl Face {
         glyph(&self.font, c)
     }
 
-    /// The size of the em square in font units, at least 1.
+    /// The size of the em square in font units.
     pub(crate) fn units_per_em(&self) -> f32 {
-        f32::from(self.font.units_per_em().max(1))
+        f32::from(self.font.units_per_em())
     }
 
     /// Whether the face has an optical-size axis for [`Self::optical_size`] to set.
@@ -204,18 +204,19 @@ pub(crate) fn open_font(data: &Arc<FontData>, index: u32) -> Option<Font> {
     Font::new(shared, index)
 }
 
-/// The number of fonts in `data`: 1 for a file of one font; `None` if it is neither a font nor a
+/// The number of fonts in `data`: 1 for a file of one font, 0 if it is neither a font nor a
 /// collection.
-pub(crate) fn font_count(data: &[u8]) -> Option<u32> {
-    match FileRef::new(data).ok()? {
-        FileRef::Font(_) => Some(1),
-        FileRef::Collection(collection) => Some(collection.len()),
+pub(crate) fn font_count(data: &[u8]) -> u32 {
+    match FileRef::new(data) {
+        Ok(FileRef::Font(_)) => 1,
+        Ok(FileRef::Collection(collection)) => collection.len(),
+        Err(_) => 0,
     }
 }
 
 /// The fonts of `data` with their indices.
 pub(crate) fn fonts(data: &Arc<FontData>) -> impl Iterator<Item = (u32, Font)> + '_ {
-    let count = font_count(data).unwrap_or(0);
+    let count = font_count(data);
     (0..count).filter_map(|index| Some((index, open_font(data, index)?)))
 }
 
