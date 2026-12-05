@@ -49,6 +49,7 @@ trait Selected<T> {
     fn insert(&mut self, value: &T) -> bool;
     fn remove(&mut self, value: &T) -> bool;
     fn clear(&mut self);
+    fn len(&self) -> usize;
 }
 
 impl<T: Ord + Clone> Selected<T> for BTreeSet<T> {
@@ -66,6 +67,10 @@ impl<T: Ord + Clone> Selected<T> for BTreeSet<T> {
 
     fn clear(&mut self) {
         BTreeSet::clear(self);
+    }
+
+    fn len(&self) -> usize {
+        BTreeSet::len(self)
     }
 }
 
@@ -213,7 +218,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
         let Tree {
             ui,
             selected,
-            mut selection,
+            selection,
         } = self;
         let id = ui.next_id(super::Kind::Container);
         let multi = selection.is_some();
@@ -223,23 +228,15 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
         let focus_now = ui.ctx.focus;
         let focused =
             (ui.ctx.last_tree_lines.iter()).any(|l| l.tree == id && Some(l.item) == focus_now);
-        let op = if let Some(sel) = &mut selection {
-            let op = ui.plan_tree_selection(id, &nav, focus_now);
-            if matches!(op, TreeOp::Only(_) | TreeOp::Range { .. }) {
-                sel.clear();
-            }
-            op
-        } else {
-            TreeOp::None
+        let op = match selection {
+            Some(_) => ui.plan_tree_selection(id, &nav, focus_now),
+            None => TreeOp::None,
         };
         let cursor = match op {
-            TreeOp::Only(_) | TreeOp::Range { .. } => ui
-                .ctx
-                .last_tree_lines
-                .iter()
+            TreeOp::Range { .. } => (ui.ctx.last_tree_lines.iter())
                 .position(|l| l.tree == id)
                 .unwrap_or(ui.ctx.last_tree_lines.len()),
-            TreeOp::None | TreeOp::Toggle(_) | TreeOp::All => 0,
+            _ => 0,
         };
         let node = ui.open(Style::column().w_fill(), Content::Box);
         ui.describe(id, node, accesskit::Role::Tree);
@@ -258,6 +255,9 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
                 has_selected,
                 focused,
                 tab_stop_placed: false,
+                found_selected: false,
+                chosen: 0,
+                kept: Vec::new(),
                 first: true,
                 closing: false,
                 y: 0.0,
@@ -266,6 +266,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             };
             f(&mut tree);
             tree.flush();
+            tree.keep_only_chosen();
         });
         ui.ctx.tree.close();
         ui.ctx.culled.push((id, node, window.0, window.1));
@@ -476,7 +477,7 @@ pub struct TreeUi<'t, 'a, T> {
     selected: &'t mut Option<T>,
     selection: Option<&'t mut dyn Selected<T>>,
     op: TreeOp,
-    /// Next expected index in `last_tree_lines` for O(1) lookup during `Only` and `Range`.
+    /// Next expected index in `last_tree_lines` for O(1) lookup during `Range`.
     cursor: usize,
     tree: Id,
     parent: Option<Id>,
@@ -489,6 +490,11 @@ pub struct TreeUi<'t, 'a, T> {
     focused: bool,
     /// Whether this pass already gave one item the tree's Tab stop.
     tab_stop_placed: bool,
+    /// A row this pass is selected: rows far from view after it need no look at the selection.
+    found_selected: bool,
+    /// Rows a click or range selects this pass, and their items but the one chosen last.
+    chosen: usize,
+    kept: Vec<T>,
     /// The next item is the tree's first.
     first: bool,
     /// The items are inside a branch that is closing: shown, but out of keyboard reach.
@@ -502,6 +508,25 @@ pub struct TreeUi<'t, 'a, T> {
 }
 
 impl<T> TreeUi<'_, '_, T> {
+    /// After a click or a range replaced the selection, drops what no row of this pass held, such
+    /// as items in closed branches.
+    fn keep_only_chosen(&mut self) {
+        let Some(sel) = self.selection.as_mut() else {
+            return;
+        };
+        if !matches!(self.op, TreeOp::Only(_) | TreeOp::Range { .. }) || sel.len() == self.chosen {
+            return;
+        }
+        let last = self.chosen > self.kept.len();
+        sel.clear();
+        for value in self.kept.drain(..) {
+            sel.insert(&value);
+        }
+        if let Some(value) = self.selected.as_ref().filter(|_| last) {
+            sel.insert(value);
+        }
+    }
+
     /// Places the space of the rows not built.
     fn flush(&mut self) {
         let h = std::mem::take(&mut self.skipped);
@@ -701,25 +726,26 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
         );
         let mods = ui.ctx.input.command || ui.ctx.input.shift;
         let multi = tree.selection.is_some();
+        // Rows far from view are only counted, except the ones focus is on or moves to.
+        let near = tree.y + t.row_height > tree.window.0 && tree.y < tree.window.1;
         let selected = if let Some(sel) = &mut tree.selection {
             match tree.op {
-                TreeOp::None => sel.contains(&value),
+                TreeOp::None => {
+                    // Far from view, only until the first selected row, for the Tab stop.
+                    let look = near || !tree.found_selected || focused || tree.focus == Some(id);
+                    let on = look && sel.contains(&value);
+                    tree.found_selected |= on;
+                    on
+                }
                 TreeOp::Only(target) => {
-                    let prev = (!tree.closing)
-                        .then(|| {
-                            last_line_index(
-                                &ui.ctx.last_tree_lines,
-                                tree.tree,
-                                &mut tree.cursor,
-                                id,
-                            )
-                        })
-                        .flatten()
-                        .is_some_and(|i| ui.ctx.last_tree_lines[i].selected);
+                    let prev = sel.contains(&value);
                     let on = !disabled && !tree.closing && id == target;
                     if on {
                         sel.insert(&value);
+                        tree.chosen += 1;
                         *tree.selected = Some(value);
+                    } else if prev {
+                        sel.remove(&value);
                     }
                     response.changed = on != prev;
                     on
@@ -740,24 +766,23 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                     }
                 }
                 TreeOp::Range { lo, hi, lead } => {
+                    let prev = sel.contains(&value);
+                    let lines = &ui.ctx.last_tree_lines;
                     let last = (!tree.closing)
-                        .then(|| {
-                            last_line_index(
-                                &ui.ctx.last_tree_lines,
-                                tree.tree,
-                                &mut tree.cursor,
-                                id,
-                            )
-                        })
+                        .then(|| last_line_index(lines, tree.tree, &mut tree.cursor, id))
                         .flatten();
-                    let prev = last.is_some_and(|i| ui.ctx.last_tree_lines[i].selected);
                     let in_range =
                         !disabled && !tree.closing && last.is_some_and(|i| (lo..=hi).contains(&i));
                     if in_range {
                         sel.insert(&value);
+                        tree.chosen += 1;
                         if id == lead {
                             *tree.selected = Some(value);
+                        } else {
+                            tree.kept.push(value);
                         }
+                    } else if prev {
+                        sel.remove(&value);
                     }
                     response.changed = in_range != prev;
                     in_range
@@ -806,10 +831,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
         } else {
             selected || (first && !tree.has_selected)
         };
-        // Rows far from view are only counted, except the ones focus is on or moves to.
-        let top = tree.y;
         tree.y += t.row_height;
-        let near = top + t.row_height > tree.window.0 && top < tree.window.1;
         if !(near || tab_stop || tree.focus == Some(id)) {
             tree.skipped += t.row_height;
         } else {

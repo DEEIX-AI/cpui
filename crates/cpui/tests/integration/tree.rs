@@ -284,7 +284,11 @@ impl Driver<MultiFiles> {
 
 #[test]
 fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
-    let mut d = Driver::new(MultiFiles::default());
+    // An item no row shows, as in a closed branch, leaves the selection on a click.
+    let mut d = Driver::new(MultiFiles {
+        picked: ["hidden"].into(),
+        ..MultiFiles::default()
+    });
     // Display order: src, main.rs, lib.rs, Cargo.toml, README.md.
     d.click_item("main.rs", false, false);
     assert_eq!((d.picked(), d.app.last), (vec!["main.rs"], Some("main.rs")));
@@ -295,7 +299,9 @@ fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
     d.click_item("Cargo.toml", true, false);
     assert_eq!(d.picked(), ["main.rs"]);
 
-    // Shift-click extends from the last non-Shift anchor (Cargo.toml) down to README.md.
+    // Shift-click extends from the last non-Shift anchor (Cargo.toml) down to README.md, and
+    // replaces the rest.
+    d.app.picked.insert("hidden");
     d.click_item("README.md", false, true);
     assert_eq!(d.picked(), ["Cargo.toml", "README.md"]);
     // Shift-click above the anchor selects upward from Cargo.toml to src.
