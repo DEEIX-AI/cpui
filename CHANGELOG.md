@@ -35,7 +35,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- Scrolling content covered largely by shadows, such as a feed of cards, now also copies already-drawn pixels at 3× and fractional display scales (such as 1.25×, 1.5×, 2.625×, 3.25× and 3.5×) via integer physical pixel offsets, instead of repainting the whole viewport.
+- Scrolling content covered largely by shadows copies the pixels already drawn at any display scale, such as 1.25×, 1.5× and 3×, not only at 1×, 2× and 4×: on a 3.25× phone screen, a frame of a scrolling feed of cards takes about 0.9 ms instead of 2.1. (#190)
 - A transparent window or offscreen target redraws only what changed, and draws it once instead of twice, so it costs about as much as an opaque one: at 1920 × 1080 and 2×, changing one label takes 0.2 ms instead of 31 ms. (#175)
 - A mouse wheel scrolls smoothly: each notch eases over 125 ms instead of jumping, notches in a row add up, and a press stops the scrolling where it is. Trackpads scroll as before, and with the theme's `motion` at 0 a notch jumps. (#200)
 - On Android, a frame paints and copies into the window only what changed, instead of the whole window through softbuffer, so on a 1080 × 2424 screen a frame takes about 8 ms instead of 16, enough for 120 Hz. (#153)
