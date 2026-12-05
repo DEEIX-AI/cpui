@@ -435,7 +435,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 - 系统通知由可选的 `cpui-notify` crate 提供，见[系统通知](notifications.md)。
 - `Options::integrated_title_bar(true)` 在 macOS 上让内容延伸到标题栏，标题栏只保留窗口按钮。用 `ui.title_bar_insets()` 让自己的顶栏避开这些按钮，并给顶栏加上 `.drag_window()`：拖动其中的空白处会移动窗口，双击空白处的效果与双击标题栏相同。其他平台保留系统标题栏。
 - `Options::decorations(false)` 打开没有系统标题栏和边框的窗口，用于自绘顶栏或浮层。给界面的某一部分加上 `.drag_window()` 来移动窗口；可缩放的窗口仍然可以拖动边缘来缩放。顶栏上的按钮调用 `ui.minimize_window()`、`ui.set_window_maximized(…)` 和 `ui.close_window()`；`ui.window_maximized()` 告诉最大化按钮是否该显示为还原，`ui.window_focused()` 告诉窗口是否处于激活状态，顶栏可以像系统标题栏一样在窗口未激活时变淡。
-- `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。画布保留逐像素透明度，透明帧的开销与不透明帧基本相同。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时以及在 Wayland 上，窗口保持不透明。
+- `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。和不透明窗口一样，它只重绘有变化的部分，开销也基本相同。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时以及在 Wayland 上，窗口保持不透明。
 - `Options::click_through(true)` 让指针穿过窗口，落到后面的内容上，之后可以用 `ui.set_click_through(…)` 切换。这样的窗口收不到点击，所以要在别的窗口里通过共用的状态把它关掉。`Options::focused(false)` 打开窗口时不抢键盘焦点（Windows、macOS），`Options::skip_taskbar(true)` 让窗口不出现在任务栏上（Windows）。`overlay` 示例把这些组合在一起。
 - `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。`ui.window_position()` 返回窗口在屏幕上的位置，`ui.set_window_position(x, y)` 和 `ui.set_window_size(宽, 高)` 移动窗口和改变窗口大小，例如让窗口在上次的位置打开。Wayland 不提供窗口位置，也不允许窗口自己定位。
 - `ui.dropped_files()` 返回本帧拖放到窗口上的文件。`ui.files_hovering()` 返回是否有文件正被拖过窗口上方，可用于显示拖放提示。
