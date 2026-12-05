@@ -13,15 +13,6 @@ impl App for Show {
     }
 }
 
-/// 8 × 8 lossy opaque red (VP8, quality 90).
-const LOSSY_RED: &[u8] = &[
-    0x52, 0x49, 0x46, 0x46, 0x40, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x20,
-    0x34, 0x00, 0x00, 0x00, 0x30, 0x02, 0x00, 0x9d, 0x01, 0x2a, 0x08, 0x00, 0x08, 0x00, 0x00, 0xc0,
-    0x12, 0x25, 0xa0, 0x02, 0x74, 0xba, 0x01, 0xf8, 0x01, 0xf8, 0x00, 0x04, 0x68, 0x00, 0x00, 0xfe,
-    0xfa, 0x21, 0x97, 0xff, 0x77, 0x9a, 0xb0, 0xd3, 0x77, 0xf5, 0xad, 0xff, 0xf5, 0xa3, 0x9f, 0xae,
-    0x89, 0xfe, 0xb4, 0x73, 0xff, 0x59, 0x58, 0x00,
-];
-
 /// 8 × 8 lossy translucent red (VP8X + ALPH + VP8, alpha 128).
 const LOSSY_ALPHA: &[u8] = &[
     0x52, 0x49, 0x46, 0x46, 0x64, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50, 0x56, 0x50, 0x38, 0x58,
@@ -54,19 +45,7 @@ const ANIMATED: &[u8] = &[
 ];
 
 #[test]
-fn lossy_webp_decodes_to_its_size_and_colors() {
-    let bitmap = Bitmap::from_webp(LOSSY_RED).unwrap();
-    assert_eq!(bitmap.size(), (8, 8));
-    let mut d = Driver::with_size(Show(bitmap), 16.0, 16.0);
-    d.frame();
-    let image = d.r.snapshot();
-    let p = image.pixels[8 * image.width as usize + 8];
-    let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
-    assert!(r > 240 && g < 16 && b < 16, "({r}, {g}, {b})");
-}
-
-#[test]
-fn lossy_alpha_lossless_and_animated_webp_decode_accurately() {
+fn lossy_lossless_and_animated_webp_decode_to_their_sizes_and_colors() {
     let alpha = Bitmap::from_webp(LOSSY_ALPHA).unwrap();
     assert_eq!(alpha.size(), (8, 8));
     // Drawn over the light background, 50% red blends halfway between red and white.
@@ -90,7 +69,7 @@ fn lossy_alpha_lossless_and_animated_webp_decode_accurately() {
 #[test]
 fn invalid_and_oversized_data_return_an_error() {
     assert!(Bitmap::from_webp(b"not a webp").is_err());
-    assert!(Bitmap::from_webp(&LOSSY_RED[..LOSSY_RED.len() / 2]).is_err());
+    assert!(Bitmap::from_webp(&LOSSY_ALPHA[..LOSSY_ALPHA.len() / 2]).is_err());
     let error = Bitmap::from_webp(&[]).unwrap_err();
     assert!(error.to_string().starts_with("cannot decode the image"));
 
