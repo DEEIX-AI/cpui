@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Tree::selection` lets a tree select several items into a `BTreeSet` with Command/Control-click, Shift-click, Shift + arrows, Command/Control + A and selection-preserving secondary clicks, matching `Table::selection`.
 - `Bitmap::from_webp`, behind the optional `webp` feature, decodes lossy, lossless and animated (first frame) WebP images to 8-bit RGBA.
 - `Ui::pinch_on` gives a widget a two-finger pinch on a touch screen or a macOS or Windows trackpad, or Command (Control outside Apple platforms) with the wheel, as a factor and a center to zoom about. (#225)
 - `Container::both_axes` makes a scroll area scroll down and across at once, moved diagonally by a trackpad or finger, and `Ui::scroll_offset_x` and `Ui::set_scroll_offset_x` read and set how far across. (#225)

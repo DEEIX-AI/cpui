@@ -1,7 +1,9 @@
-//! Single-selection trees with WAI-ARIA tree view keyboard behavior.
+//! Single- and multiple-selection trees with WAI-ARIA tree view keyboard behavior.
 
+use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::hash::Hash;
+use std::marker::PhantomData;
 use std::ops::Range;
 
 use super::collapsible::REVEAL;
@@ -38,6 +40,84 @@ const NAVIGATION_KEYS: KeySet = KeySet::of(&[
     Key::Home,
     Key::End,
 ]);
+const MULTI_NAVIGATION_KEYS: KeySet = NAVIGATION_KEYS.union(KeySet::of(&[Key::SelectAll]));
+
+/// Operations on a bound `BTreeSet<T>`, instantiated only when [`Tree::selection`] is used so
+/// single-selection trees require only `PartialEq + Hash`.
+struct SelectionOps<T> {
+    contains: fn(&BTreeSet<T>, &T) -> bool,
+    insert: fn(&mut BTreeSet<T>, T) -> bool,
+    remove: fn(&mut BTreeSet<T>, &T) -> bool,
+    clear: fn(&mut BTreeSet<T>),
+    clone: fn(&T) -> T,
+}
+
+struct Ops<T>(PhantomData<T>);
+
+impl<T: Ord + Clone> Ops<T> {
+    const VTABLE: SelectionOps<T> = SelectionOps {
+        contains: BTreeSet::contains,
+        insert: BTreeSet::insert,
+        remove: BTreeSet::remove,
+        clear: BTreeSet::clear,
+        clone: T::clone,
+    };
+}
+
+struct Selection<'u, T> {
+    set: &'u mut BTreeSet<T>,
+    ops: SelectionOps<T>,
+}
+
+impl<T> Selection<'_, T> {
+    fn contains(&self, value: &T) -> bool {
+        (self.ops.contains)(self.set, value)
+    }
+
+    fn insert(&mut self, value: T) -> bool {
+        (self.ops.insert)(self.set, value)
+    }
+
+    fn remove(&mut self, value: &T) -> bool {
+        (self.ops.remove)(self.set, value)
+    }
+
+    fn clear(&mut self) {
+        (self.ops.clear)(self.set);
+    }
+
+    fn clone_value(&self, value: &T) -> T {
+        (self.ops.clone)(value)
+    }
+}
+
+/// Multi-selection action planned for this pass before items are declared.
+#[derive(Clone, Copy)]
+enum TreeOp {
+    None,
+    /// Replace selection with only `Id`.
+    Only(Id),
+    /// Toggle `Id` in the selection.
+    Toggle(Id),
+    /// Replace selection with all items of this tree in `last_tree_lines[lo..=hi]`, with `lead`
+    /// recorded in `selected`.
+    Range {
+        lo: usize,
+        hi: usize,
+        lead: Id,
+    },
+    /// Select every visible (non-closing) item in the tree.
+    All,
+}
+
+/// Result of keyboard navigation on a focused tree.
+struct TreeNav {
+    focus: Option<Id>,
+    start: Option<usize>,
+    target: Option<usize>,
+    range_move: bool,
+    select_all: bool,
+}
 
 /// A tree being declared, created by [`Ui::tree`].
 ///
@@ -59,6 +139,7 @@ const NAVIGATION_KEYS: KeySet = KeySet::of(&[
 pub struct Tree<'u, 'a, T> {
     ui: &'u mut Ui<'a>,
     selected: &'u mut Option<T>,
+    selection: Option<Selection<'u, T>>,
 }
 
 impl<'a> Ui<'a> {
@@ -70,7 +151,9 @@ impl<'a> Ui<'a> {
     ///
     /// A click selects; the arrow or a double click toggles. The tree is one Tab stop. Focused, Up
     /// and Down select, Right expands or enters the first child, Left collapses or goes to the
-    /// parent, Home and End go to the ends, and Enter activates.
+    /// parent, Home and End go to the ends, and Enter activates. Chain [`Tree::selection`] to allow
+    /// selecting several items with Command/Control-click, Shift-click, Shift + arrows and
+    /// Command/Control + A.
     ///
     /// # Examples
     ///
@@ -91,7 +174,46 @@ impl<'a> Ui<'a> {
         &'u mut self,
         selected: &'u mut Option<T>,
     ) -> Tree<'u, 'a, T> {
-        Tree { ui: self, selected }
+        Tree {
+            ui: self,
+            selected,
+            selection: None,
+        }
+    }
+}
+
+impl<'u, 'a, T: Ord + Clone + Hash> Tree<'u, 'a, T> {
+    /// Allows selecting several items, bound to `items`.
+    ///
+    /// Click selects one item, Command-click (Control outside macOS) toggles it and Shift-click
+    /// selects the visible items from the last non-Shift anchor. Focused Up, Down, Home and End
+    /// move, or with Shift extend, the selection; Command + A selects all visible items.
+    /// `selected` holds the last chosen item. A secondary click inside the selection keeps it for
+    /// a context menu, and one outside selects only that item.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::collections::BTreeSet;
+    /// # use cpui::IconName;
+    /// # let mut last = None;
+    /// # let mut picked = BTreeSet::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.tree(&mut last).selection(&mut picked).children(|tree| {
+    ///     tree.item("src", "src").icon(IconName::Folder).default_open(true).children(|tree| {
+    ///         tree.item("src/main.rs", "main.rs").icon(IconName::File).show();
+    ///         tree.item("src/lib.rs", "lib.rs").icon(IconName::File).show();
+    ///     });
+    /// });
+    /// ui.text(format_args!("{} selected", picked.len()));
+    /// # });
+    /// ```
+    pub fn selection(mut self, items: &'u mut BTreeSet<T>) -> Self {
+        self.selection = Some(Selection {
+            set: items,
+            ops: Ops::<T>::VTABLE,
+        });
+        self
     }
 }
 
@@ -113,14 +235,37 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
     /// # });
     /// ```
     pub fn children(self, f: impl FnOnce(&mut TreeUi<'_, 'a, T>)) {
-        let Tree { ui, selected } = self;
+        let Tree {
+            ui,
+            selected,
+            mut selection,
+        } = self;
         let id = ui.next_id(super::Kind::Container);
-        let focus = ui.tree_navigation(id);
+        let multi = selection.is_some();
+        let nav = ui.tree_navigation(id, multi);
         let has_selected = (ui.ctx.last_tree_lines.iter()).any(|l| l.tree == id && l.selected);
         // The keyboard is in the tree: focus is on one of its rows.
         let focus_now = ui.ctx.focus;
         let focused =
             (ui.ctx.last_tree_lines.iter()).any(|l| l.tree == id && Some(l.item) == focus_now);
+        let op = if let Some(sel) = &mut selection {
+            let op = ui.plan_tree_selection(id, &nav, focus_now);
+            if matches!(op, TreeOp::Only(_) | TreeOp::Range { .. }) {
+                sel.clear();
+            }
+            op
+        } else {
+            TreeOp::None
+        };
+        let cursor = match op {
+            TreeOp::Only(_) | TreeOp::Range { .. } => ui
+                .ctx
+                .last_tree_lines
+                .iter()
+                .position(|l| l.tree == id)
+                .unwrap_or(ui.ctx.last_tree_lines.len()),
+            TreeOp::None | TreeOp::Toggle(_) | TreeOp::All => 0,
+        };
         let node = ui.open(Style::column().w_fill(), Content::Box);
         ui.describe(id, node, accesskit::Role::Tree);
         let window = ui.cull_window(id);
@@ -128,12 +273,16 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             let mut tree = TreeUi {
                 ui,
                 selected,
+                selection,
+                op,
+                cursor,
                 tree: id,
                 parent: None,
                 depth: 0,
-                focus,
+                focus: nav.focus,
                 has_selected,
                 focused,
+                tab_stop_placed: false,
                 first: true,
                 closing: false,
                 y: 0.0,
@@ -148,43 +297,90 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
     }
 }
 
+/// Finds `id` in `lines` for `tree`, advancing `cursor` in O(1) when rows stay in display order.
+fn last_line_index(lines: &[TreeLine], tree: Id, cursor: &mut usize, id: Id) -> Option<usize> {
+    if let Some(line) = lines.get(*cursor)
+        && line.tree == tree
+        && line.item == id
+    {
+        let idx = *cursor;
+        *cursor += 1;
+        return Some(idx);
+    }
+    let found = (*cursor..lines.len())
+        .find(|&i| lines[i].tree == tree && lines[i].item == id)
+        .or_else(|| (0..*cursor).find(|&i| lines[i].tree == tree && lines[i].item == id));
+    if let Some(idx) = found {
+        *cursor = idx + 1;
+    }
+    found
+}
+
 impl Ui<'_> {
-    /// Handles navigation keys using last pass's rows. Returns the item focus moved to.
-    fn tree_navigation(&mut self, tree: Id) -> Option<Id> {
+    /// Handles navigation keys using last pass's rows.
+    fn tree_navigation(&mut self, tree: Id, multi: bool) -> TreeNav {
+        let empty = TreeNav {
+            focus: None,
+            start: None,
+            target: None,
+            range_move: false,
+            select_all: false,
+        };
         let ctx = &mut *self.ctx;
-        let mut at = (ctx.last_tree_lines.iter())
-            .position(|l| l.tree == tree && Some(l.item) == ctx.focus)?;
-        ctx.claim_keys(NAVIGATION_KEYS);
+        let Some(start) =
+            (ctx.last_tree_lines.iter()).position(|l| l.tree == tree && Some(l.item) == ctx.focus)
+        else {
+            return empty;
+        };
+        ctx.claim_keys(if multi {
+            MULTI_NAVIGATION_KEYS
+        } else {
+            NAVIGATION_KEYS
+        });
         let lines = &ctx.last_tree_lines;
         // Last pass declared exactly the visible rows, in display order.
         let ours = |i: &usize| lines[*i].tree == tree;
-        let (mut focus, mut toggle) = (None, None);
+        let mut at = start;
+        let (mut focus, mut moved, mut range_move, mut select_all, mut toggle) =
+            (None, None, false, false, None);
         for &key in &ctx.input.keys {
+            if multi && key == Key::SelectAll {
+                select_all = true;
+                continue;
+            }
             let line = lines[at];
             let next = || (at + 1..lines.len()).find(ours);
-            let target = match key {
-                Key::Down => next(),
-                Key::Up => (0..at).rev().find(ours),
-                Key::Home => (0..lines.len()).find(ours),
-                Key::End => (0..lines.len()).rev().find(ours),
+            let (target, is_range) = match key {
+                Key::Down => (next(), true),
+                Key::Up => ((0..at).rev().find(ours), true),
+                Key::Home => ((0..lines.len()).find(ours), true),
+                Key::End => ((0..lines.len()).rev().find(ours), true),
                 Key::Right if line.branch && !line.open => {
                     toggle = Some((line.item, true));
-                    None
+                    (None, false)
                 }
                 // An open branch without children keeps the focus.
-                Key::Right if line.branch => next().filter(|&i| lines[i].parent == Some(line.item)),
+                Key::Right if line.branch => (
+                    next().filter(|&i| lines[i].parent == Some(line.item)),
+                    false,
+                ),
                 Key::Left if line.branch && line.open => {
                     toggle = Some((line.item, false));
-                    None
+                    (None, false)
                 }
-                Key::Left => line
-                    .parent
-                    .and_then(|p| (0..at).rev().find(|&i| ours(&i) && lines[i].item == p)),
-                _ => None,
+                Key::Left => (
+                    line.parent
+                        .and_then(|p| (0..at).rev().find(|&i| ours(&i) && lines[i].item == p)),
+                    false,
+                ),
+                _ => (None, false),
             };
             if let Some(target) = target {
                 at = target;
                 focus = Some(lines[target].item);
+                moved = Some(target);
+                range_move = is_range;
+                select_all = false;
             }
         }
         if let Some(focus) = focus {
@@ -196,7 +392,92 @@ impl Ui<'_> {
             let frame = ctx.frames;
             ctx.toggles.insert(item, (open, frame));
         }
-        focus
+        TreeNav {
+            focus,
+            start: Some(start),
+            target: moved,
+            range_move,
+            select_all,
+        }
+    }
+
+    /// Plans this pass's multi-selection change and updates the range anchor.
+    fn plan_tree_selection(&mut self, tree: Id, nav: &TreeNav, focus_now: Option<Id>) -> TreeOp {
+        if self.disabled {
+            return TreeOp::None;
+        }
+        let mut anchor = self.local((tree, "anchor"), || None::<Id>);
+        let lines = &self.ctx.last_tree_lines;
+        let pos = |item: Id| lines.iter().position(|l| l.tree == tree && l.item == item);
+        if anchor.is_some_and(|a| pos(a).is_none()) {
+            anchor = None;
+        }
+        let (command, shift) = (self.ctx.input.command, self.ctx.input.shift);
+        let op = if let Some((clicked, idx)) = self.ctx.clicked.and_then(|c| Some((c, pos(c)?))) {
+            if command {
+                anchor = Some(clicked);
+                TreeOp::Toggle(clicked)
+            } else if shift {
+                let from = anchor.and_then(pos).unwrap_or(idx);
+                TreeOp::Range {
+                    lo: from.min(idx),
+                    hi: from.max(idx),
+                    lead: clicked,
+                }
+            } else {
+                anchor = Some(clicked);
+                TreeOp::Only(clicked)
+            }
+        } else if let Some((sec, idx)) = self.ctx.secondary.and_then(|s| Some((s, pos(s)?))) {
+            // A secondary click inside the selection keeps it for a context menu.
+            if lines[idx].selected {
+                TreeOp::None
+            } else {
+                anchor = Some(sec);
+                TreeOp::Only(sec)
+            }
+        } else if nav.select_all {
+            TreeOp::All
+        } else if let Some(target_idx) = nav.target {
+            let lead = lines[target_idx].item;
+            if shift && nav.range_move {
+                if anchor.is_none()
+                    && let Some(start) = nav.start
+                {
+                    anchor = Some(lines[start].item);
+                }
+                let from = anchor.and_then(pos).or(nav.start).unwrap_or(target_idx);
+                TreeOp::Range {
+                    lo: from.min(target_idx),
+                    hi: from.max(target_idx),
+                    lead,
+                }
+            } else {
+                anchor = Some(lead);
+                TreeOp::Only(lead)
+            }
+        } else if self.ctx.input.keys.contains(&Key::Space)
+            && let Some((focused, idx)) = focus_now.and_then(|f| Some((f, pos(f)?)))
+        {
+            if command {
+                anchor = Some(focused);
+                TreeOp::Toggle(focused)
+            } else if shift {
+                let from = anchor.and_then(pos).unwrap_or(idx);
+                TreeOp::Range {
+                    lo: from.min(idx),
+                    hi: from.max(idx),
+                    lead: focused,
+                }
+            } else {
+                anchor = Some(focused);
+                TreeOp::Only(focused)
+            }
+        } else {
+            TreeOp::None
+        };
+        self.local_mut((tree, "anchor"), || None::<Id>, |a| *a = anchor);
+        op
     }
 }
 
@@ -218,6 +499,10 @@ impl Ui<'_> {
 pub struct TreeUi<'t, 'a, T> {
     ui: &'t mut Ui<'a>,
     selected: &'t mut Option<T>,
+    selection: Option<Selection<'t, T>>,
+    op: TreeOp,
+    /// Next expected index in `last_tree_lines` for O(1) lookup during `Only` and `Range`.
+    cursor: usize,
     tree: Id,
     parent: Option<Id>,
     depth: usize,
@@ -227,6 +512,8 @@ pub struct TreeUi<'t, 'a, T> {
     has_selected: bool,
     /// Focus is on one of the tree's items.
     focused: bool,
+    /// Whether this pass already gave one item the tree's Tab stop.
+    tab_stop_placed: bool,
     /// The next item is the tree's first.
     first: bool,
     /// The items are inside a branch that is closing: shown, but out of keyboard reach.
@@ -437,21 +724,113 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
             focused && keys.contains(&Key::Space),
             focused && keys.contains(&Key::Enter),
         );
-        let mut selected = tree.selected.as_ref() == Some(&value);
-        let chosen = response.clicked || space || (tree.focus == Some(id) && !disabled);
-        if chosen && !selected {
-            *tree.selected = Some(value);
-            (selected, response.changed) = (true, true);
-        }
-        let activated = response.double_clicked() || enter;
+        let mods = ui.ctx.input.command || ui.ctx.input.shift;
+        let multi = tree.selection.is_some();
+        let selected = if let Some(sel) = &mut tree.selection {
+            match tree.op {
+                TreeOp::None => sel.contains(&value),
+                TreeOp::Only(target) => {
+                    let prev = (!tree.closing)
+                        .then(|| {
+                            last_line_index(
+                                &ui.ctx.last_tree_lines,
+                                tree.tree,
+                                &mut tree.cursor,
+                                id,
+                            )
+                        })
+                        .flatten()
+                        .is_some_and(|i| ui.ctx.last_tree_lines[i].selected);
+                    let on = !disabled && !tree.closing && id == target;
+                    if on {
+                        sel.insert(sel.clone_value(&value));
+                        *tree.selected = Some(value);
+                    }
+                    response.changed = on != prev;
+                    on
+                }
+                TreeOp::Toggle(target) => {
+                    if !disabled && !tree.closing && id == target {
+                        let on = if sel.remove(&value) {
+                            false
+                        } else {
+                            sel.insert(sel.clone_value(&value));
+                            true
+                        };
+                        *tree.selected = Some(value);
+                        response.changed = true;
+                        on
+                    } else {
+                        sel.contains(&value)
+                    }
+                }
+                TreeOp::Range { lo, hi, lead } => {
+                    let last = (!tree.closing)
+                        .then(|| {
+                            last_line_index(
+                                &ui.ctx.last_tree_lines,
+                                tree.tree,
+                                &mut tree.cursor,
+                                id,
+                            )
+                        })
+                        .flatten();
+                    let prev = last.is_some_and(|i| ui.ctx.last_tree_lines[i].selected);
+                    let in_range =
+                        !disabled && !tree.closing && last.is_some_and(|i| (lo..=hi).contains(&i));
+                    if in_range {
+                        sel.insert(sel.clone_value(&value));
+                        if id == lead {
+                            *tree.selected = Some(value);
+                        }
+                    }
+                    response.changed = in_range != prev;
+                    in_range
+                }
+                TreeOp::All => {
+                    if !disabled && !tree.closing {
+                        let added = sel.insert(sel.clone_value(&value));
+                        response.changed = added;
+                        true
+                    } else {
+                        sel.contains(&value)
+                    }
+                }
+            }
+        } else {
+            let mut on = tree.selected.as_ref() == Some(&value);
+            let chosen = response.clicked || space || (tree.focus == Some(id) && !disabled);
+            if chosen && !on {
+                *tree.selected = Some(value);
+                (on, response.changed) = (true, true);
+            }
+            on
+        };
+        let activated = (response.double_clicked() && !(multi && mods)) || enter;
         response.submitted = activated;
         let mut toggle = branch && activated;
         let turn = match branch {
             true => ui.ctx.animate_slower(id, 1, f32::from(open), REVEAL),
             false => 0.0,
         };
-        // The tree's one Tab stop is the selected item, or the first without a selection.
-        let tab_stop = !tree.closing && (selected || focused || (first && !tree.has_selected));
+        // The tree's one Tab stop is the focused item, the first selected item, or the first item
+        // without a selection.
+        let tab_stop = if tree.closing {
+            false
+        } else if focused {
+            tree.tab_stop_placed = true;
+            true
+        } else if multi {
+            let pick = !tree.focused
+                && !tree.tab_stop_placed
+                && (selected || (first && !tree.has_selected));
+            if pick {
+                tree.tab_stop_placed = true;
+            }
+            pick
+        } else {
+            selected || (first && !tree.has_selected)
+        };
         // Rows far from view are only counted, except the ones focus is on or moves to.
         let top = tree.y;
         tree.y += t.row_height;
