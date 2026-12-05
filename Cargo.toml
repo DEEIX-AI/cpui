@@ -48,6 +48,7 @@ softbuffer = "0.4"
 ndk = { version = "0.9", default-features = false }
 png = "0.18"
 zune-jpeg = { version = "0.5", default-features = false, features = ["std", "neon", "x86"] }
+image-webp = "0.2"
 accesskit = "0.25"
 accesskit_winit = "0.34"
 accesskit_consumer = "0.39"

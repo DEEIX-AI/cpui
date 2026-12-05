@@ -60,7 +60,7 @@ pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
 pub use icon::{Icon, IconCategory, IconName};
-#[cfg(any(feature = "png", feature = "jpeg"))]
+#[cfg(any(feature = "png", feature = "jpeg", feature = "webp"))]
 pub use image::ImageError;
 pub use image::{Bitmap, Image};
 pub use list::List;

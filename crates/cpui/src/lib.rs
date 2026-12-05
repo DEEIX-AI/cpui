@@ -194,7 +194,7 @@ pub use style::{Align, Direction, Edges, Length, Shadow, Sizing, Style};
 pub use theme::{BaseColor, Theme};
 #[allow(deprecated)]
 pub use ui::CustomOptions;
-#[cfg(any(feature = "png", feature = "jpeg"))]
+#[cfg(any(feature = "png", feature = "jpeg", feature = "webp"))]
 pub use ui::ImageError;
 pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,

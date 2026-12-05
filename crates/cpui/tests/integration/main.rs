@@ -61,6 +61,7 @@ mod toggle;
 mod tree;
 mod values;
 mod variants;
+mod webp;
 mod widgets;
 mod windows;
 mod zoom;
