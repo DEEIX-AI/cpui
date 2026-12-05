@@ -51,6 +51,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Checkerboards with very large squares draw their visible area without panicking. (#207)
 - Toasts at the top of the window no longer cover an integrated title bar. (#204)
 - A table whose rows shrink past its selected row deselects it, instead of selecting the record that later takes that place. (#204)
 - Images drawn smaller than their bitmap, such as photo thumbnails, are smooth instead of grainy, and redraw as fast as before: each size is made once and kept while shown. (#159)
