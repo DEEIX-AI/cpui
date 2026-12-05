@@ -320,7 +320,12 @@ impl<A: App> Runner<A> {
     fn open(&mut self, event_loop: &ActiveEventLoop, key: Window, options: Options) {
         if let Some(view) = self.views.iter().find(|v| v.key == key) {
             if let Some(window) = view.window() {
-                platform::focus_window(window);
+                // One that opened without taking the keyboard comes back without taking it.
+                match view.options.focused {
+                    true => platform::focus_window(window),
+                    false if !MOBILE => window.set_minimized(false),
+                    false => {}
+                }
             }
             return;
         }

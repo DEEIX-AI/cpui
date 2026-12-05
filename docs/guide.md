@@ -695,7 +695,8 @@ impl App for Viewer {
 ```
 
 - `ui.open_window(window, options)` opens a window after this frame, or brings it to the front if
-  it is already open. `Window::named(key)` identifies a window by name. For several windows of
+  it is already open, restoring it if minimized; one opened with `Options::focused(false)` is
+  restored without taking the keyboard. `Window::named(key)` identifies a window by name. For several windows of
   the same kind, use `Window::named(("document", number))`.
 - `ui.close_window()` closes the window being built. The program exits when the last window
   closes, unless `App::update` keeps it running (see below). The main window may close before the

@@ -723,7 +723,8 @@ impl Options {
     }
 
     /// Sets whether the window takes the keyboard focus when it opens. One that does not, such
-    /// as a notification, leaves the focus where the user is working.
+    /// as a notification, leaves the focus where the user is working, also when it is opened
+    /// again while open.
     ///
     /// Only Windows and macOS can open a window without focusing it.
     ///
