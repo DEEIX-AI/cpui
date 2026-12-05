@@ -20,6 +20,8 @@ const SCROLL_EDGE: f32 = 32.0;
 const SCROLL_SPEED: f32 = 960.0;
 /// Wheel and trackpad scrolls this close together make one gesture, which keeps to one area.
 const GESTURE: Duration = Duration::from_millis(300);
+/// Logical pixels of wheel scroll that zoom by a factor of e, with Command over a pinch target.
+const WHEEL_ZOOM: f32 = 200.0;
 
 impl Context {
     /// Returns whether pointer motion changed the hover, requiring a redraw.
@@ -188,6 +190,41 @@ impl Context {
         }
         let sideways = targets[1].is_some() && (dx.abs() > dy.abs() || targets[0].is_none());
         [!sideways, sideways]
+    }
+
+    /// Finds the widget this frame's pinch zooms: the topmost under its center that asked for
+    /// pinches in the last frame, and not covered by a higher layer. Over one, Command with the
+    /// wheel pinches instead of scrolling. `top` is the topmost widget under the pointer.
+    pub(super) fn route_pinch(&mut self, top: Option<(Id, u16)>) {
+        self.pinched = None;
+        let input = &self.input;
+        let control = input.command || input.wheel_control;
+        let wheel = control && !input.touch_scroll && (input.scroll, input.scroll_x) != (0.0, 0.0);
+        let Some((x, y)) = input.pinch.map(|p| p.center).or(input.pointer.filter(|_| wheel)) else {
+            return;
+        };
+        let mut best: Option<(Id, u16)> = None;
+        for &(id, rect, layer) in &self.hits {
+            if self.pinchers.contains(&id)
+                && rect.contains(x, y)
+                && best.is_none_or(|(_, top)| layer >= top)
+            {
+                best = Some((id, layer));
+            }
+        }
+        let Some((id, layer)) = best else {
+            return;
+        };
+        if top.is_some_and(|(_, above)| layer < above) {
+            return;
+        }
+        self.pinched = Some(id);
+        if wheel && input.pinch.is_none() {
+            // A wheel notch zooms by about a fifth.
+            let factor = (-(input.scroll + input.scroll_x) / WHEEL_ZOOM).exp();
+            self.input.pinch_by(factor, (x, y));
+            (self.input.scroll, self.input.scroll_x) = (0.0, 0.0);
+        }
     }
 
     /// `top` is the topmost widget under the pointer and its layer.

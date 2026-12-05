@@ -31,3 +31,25 @@ fn shortcuts_on_non_latin_layouts_name_the_latin_key() {
     // A key with no Latin letter or digit keeps its character.
     assert_eq!(shortcut_char('х', at(KeyCode::BracketLeft), true), 'х');
 }
+
+#[cfg(windows)]
+#[test]
+fn a_wheel_message_with_control_reads_as_control_held() {
+    use windows_sys::Win32::Foundation::POINT;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_MOUSEWHEEL};
+    // What a precision touchpad sends for a pinch: a notch in the high word, Control in the low.
+    let wheel = |w_param: usize| {
+        let msg = MSG {
+            hwnd: std::ptr::null_mut(),
+            message: WM_MOUSEWHEEL,
+            wParam: w_param,
+            lParam: 0,
+            time: 0,
+            pt: POINT { x: 0, y: 0 },
+        };
+        super::windows::watch_wheel(std::ptr::from_ref(&msg).cast());
+        super::wheel_control()
+    };
+    assert!(wheel((120 << 16) | 0x0008));
+    assert!(!wheel(120 << 16));
+}

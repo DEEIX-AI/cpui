@@ -912,6 +912,14 @@ impl View {
                 self.touched = true;
                 self.redraw();
             }
+            WindowEvent::PinchGesture { delta, .. } => {
+                // Reported for macOS trackpads; elsewhere pinches come as touches, or as Control
+                // with the wheel.
+                if let Some(at) = self.ctx.input.pointer {
+                    self.ctx.input.pinch_by(1.0 + delta as f32, at);
+                    self.redraw();
+                }
+            }
             WindowEvent::MouseWheel { delta, .. } => {
                 let (x, y) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => (-x * LINE_SCROLL, -y * LINE_SCROLL),
@@ -929,6 +937,7 @@ impl View {
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
                 self.ctx.input.scroll_notches |= matches!(delta, MouseScrollDelta::LineDelta(..));
+                self.ctx.input.wheel_control |= platform::wheel_control();
                 self.redraw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {

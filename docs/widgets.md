@@ -101,6 +101,10 @@ When the required look cannot be composed from built-in widgets, draw it with `u
   declare it with `ui.grab`, so that a touch drag on it is not treated as scrolling and its press
   arrives as the finger touches down. Other widgets are pressed when a finger lifts as a tap, and
   look pressed while it rests on them.
+- **Zoom.** For a map, an image or a diagram, `ui.pinch_on(&response)` gives the pinch of two
+  fingers over it on a touch screen or a macOS or Windows trackpad, or of Command
+  (Control outside Apple platforms) with the wheel, as a factor and the point to zoom about.
+  Linux does not report trackpad pinches to applications.
 - **Transitions.** Call `ui.animate(key, target)` before the canvas to obtain a smoothly changing
   value.
 

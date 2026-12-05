@@ -18,10 +18,37 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    LWA_ALPHA, MSG, SetLayeredWindowAttributes, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::clipboard::{ClipboardImage, dib_rgba};
+
+/// The flag of a mouse message that Control is held.
+const MK_CONTROL: usize = 0x0008;
+
+thread_local! {
+    /// The last wheel message said Control was held.
+    static WHEEL_CONTROL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Notes whether each wheel message says Control is held, before it is handled: a precision
+/// touchpad pinches as Control with the wheel, which the key state may not report. Lets every
+/// message through.
+pub(crate) fn watch_wheel(msg: *const std::ffi::c_void) -> bool {
+    // SAFETY: winit passes the message it is about to handle, valid during the call.
+    let msg = unsafe { &*msg.cast::<MSG>() };
+    if matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
+        WHEEL_CONTROL.set(msg.wParam & MK_CONTROL != 0);
+    }
+    false
+}
+
+/// Whether the last wheel message said Control was held.
+pub(crate) fn wheel_control() -> bool {
+    WHEEL_CONTROL.get()
+}
 
 /// Keeps showing what `window` draws once it is a layered window, as winit makes one the
 /// pointer goes through: the system shows such a window only after it is told how. Not for a

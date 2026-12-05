@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::pinch_on` gives a widget a two-finger pinch on a touch screen or a macOS or Windows trackpad, or Command (Control outside Apple platforms) with the wheel, as a factor and a center to zoom about. (#H)
 - `Container::both_axes` makes a scroll area scroll down and across at once, moved diagonally by a trackpad or finger, and `Ui::scroll_offset_x` and `Ui::set_scroll_offset_x` read and set how far across. (#H)
 - `Painter::fill_path` and `Painter::stroke_path`, and the same methods on `Frame`, draw a `Path` of lines, Bézier curves and arcs, filled by a `FillRule` or stroked with a `StrokeStyle` of width, caps, joins and dashes. (#146)
 - `Shortcut::to_text` writes a shortcut as `Shortcut::parse` and keymaps read it, such as `mod-shift-s`, for a library that registers system-wide shortcuts or menu accelerators; a key without a name gives `None`. (#214)

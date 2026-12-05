@@ -455,6 +455,9 @@ pub struct Context {
     inertia: [Inertia; 2],
     /// The area each wheel or trackpad gesture scrolls, down and across, and when it last did.
     scroll_gesture: [Option<(Id, Instant)>; 2],
+    /// Widgets that asked for pinches, and the one this frame's pinch zooms.
+    pub(crate) pinchers: Vec<Id>,
+    pub(crate) pinched: Option<Id>,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
@@ -695,6 +698,8 @@ impl Context {
             scroll: IdMap::default(),
             inertia: Default::default(),
             scroll_gesture: [None; 2],
+            pinchers: Vec::new(),
+            pinched: None,
             carets: IdMap::default(),
             wraps: IdMap::default(),
             labels: labels::Labels::default(),
@@ -1035,7 +1040,8 @@ impl Context {
             || !input.text.is_empty()
             || !input.shortcuts.is_empty()
             || !input.dropped.is_empty()
-            || input.file_dialog.is_some();
+            || input.file_dialog.is_some()
+            || input.pinch.is_some();
         self.last_pointer = input.pointer;
         // Press and release in one frame: release first if still held, else it is a full click.
         let release_first = input.pressed && input.released && input.down;
@@ -1071,6 +1077,7 @@ impl Context {
             self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
         }
         self.settle |= self.apply_access_request();
+        self.route_pinch(top);
         self.route_scroll(top, now);
         for inertia in &mut self.inertia {
             if self.input.released {
@@ -1103,6 +1110,7 @@ impl Context {
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
         self.grabbers.clear();
+        self.pinchers.clear();
         self.scrollers.clear();
         self.sticky.clear();
         self.opaque.clear();
