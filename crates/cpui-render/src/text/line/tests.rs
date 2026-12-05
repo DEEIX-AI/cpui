@@ -19,7 +19,8 @@ fn only_text_that_needs_it_is_complex() {
     for letters in ["Hello", "中文和English", "Привет", "γειά", "é"] {
         assert!(is_complex(letters), "{letters}");
     }
-    for complex in ["שלום", "مرحبا", "1\u{200F}2", "नमस्ते", "١٢٣"] {
+    for complex in ["שלום", "مرحبا", "1\u{200F}2", "नमस्ते", "١٢٣", "ที่", "ດີ"]
+    {
         assert!(is_complex(complex), "{complex}");
     }
 }

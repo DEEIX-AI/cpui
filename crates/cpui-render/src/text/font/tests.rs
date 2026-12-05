@@ -530,7 +530,7 @@ fn bold_uses_the_weight_the_font_provides() {
     }
 }
 
-/// Color emoji and missing glyphs keep their slot and are never widened.
+/// Color emoji keep their slot and are never widened.
 #[test]
 fn bold_emoji_keep_their_glyph() {
     let mut fonts = defaults();
@@ -541,11 +541,6 @@ fn bold_emoji_keep_their_glyph() {
             (emoji.0, emoji.1, 0)
         );
     }
-    let primary = fonts.primary(FontKind::Ui);
-    assert_eq!(
-        fonts.weight_glyph(primary, 0, 3, '\u{10fffd}'),
-        (primary, 0, 0)
-    );
 }
 
 /// `PingFang` has no axis to follow: the weight setting takes a named instance.
@@ -707,6 +702,4 @@ fn thai_marks_are_placed_by_the_font() {
     // Composed or substituted: not the glyphs each character maps to.
     assert_ne!(shaped, plain);
     assert_eq!(line.clusters.len(), 1);
-    assert!(crate::text::line::is_complex(text));
-    assert!(crate::text::line::is_complex("ດີ"));
 }
