@@ -705,7 +705,7 @@ impl Frame<'_> {
         let (clip_px, shift) = (self.clip(clip), self.shift);
         let transform = swash::zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
         let vector = &mut self.scratch.vector;
-        let style = paint.to_zeno(s, &mut vector.dashes);
+        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
         let Some(bounds) = raster_bounds(data, style, transform, &mut vector.zeno) else {
             return;
         };
@@ -714,7 +714,7 @@ impl Frame<'_> {
         };
         self.settle(visible);
         let vector = &mut self.scratch.vector;
-        let style = paint.to_zeno(s, &mut vector.dashes);
+        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
         let (zeno, mask) = (&mut vector.zeno, &mut vector.mask);
         let color = color.argb();
         let canvas = &mut self.canvas;

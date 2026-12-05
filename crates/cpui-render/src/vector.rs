@@ -14,6 +14,9 @@ use crate::draw::canvas::{Canvas, IRect, Stroke};
 use crate::geometry::pixel;
 use crate::{Color, Frame, Rect};
 
+/// The most dashes a path is stroked with: about as many as a frame's worth of time allows.
+const MAX_DASHES: f32 = 100_000.0;
+
 /// How overlapping subpaths determine what is inside a filled [`Path`].
 ///
 /// # Examples
@@ -252,18 +255,22 @@ impl<'a> StrokeStyle<'a> {
         self.width
     }
 
-    /// The stroke in physical pixels, dashes scaled into `scaled_dashes`.
+    /// The stroke of `points` in physical pixels, dashes scaled into `scaled_dashes`.
     pub(crate) fn to_zeno<'b>(
         self,
         scale: f32,
         scaled_dashes: &'b mut Vec<f32>,
+        points: &[Point],
     ) -> zeno::Stroke<'b> {
         let mut stroke = zeno::Stroke::new(self.width * scale);
         stroke.scale(false);
         stroke.cap(self.cap.to_zeno());
         stroke.join(self.join.to_zeno());
         stroke.miter_limit(self.miter_limit);
-        if !self.dashes.is_empty() {
+        // Dashing walks the whole path however little of it shows: too many dashes stroke solid.
+        let period: f32 = self.dashes.iter().sum();
+        let length: f32 = points.windows(2).map(|p| (p[1].x - p[0].x).hypot(p[1].y - p[0].y)).sum();
+        if !self.dashes.is_empty() && length / period <= MAX_DASHES {
             scaled_dashes.clear();
             scaled_dashes.extend(self.dashes.iter().map(|&d| d * scale));
             stroke.dash(scaled_dashes.as_slice(), self.dash_offset * scale);
@@ -486,11 +493,16 @@ pub(crate) enum Paint<'a> {
 }
 
 impl Paint<'_> {
-    /// The style in physical pixels, dashes scaled into `dashes`.
-    pub(crate) fn to_zeno<'b>(self, scale: f32, dashes: &'b mut Vec<f32>) -> zeno::Style<'b> {
+    /// The style of `points` in physical pixels, dashes scaled into `dashes`.
+    pub(crate) fn to_zeno<'b>(
+        self,
+        scale: f32,
+        dashes: &'b mut Vec<f32>,
+        points: &[Point],
+    ) -> zeno::Style<'b> {
         match self {
             Paint::Fill(rule) => zeno::Style::Fill(rule.to_zeno()),
-            Paint::Stroke(style) => zeno::Style::Stroke(style.to_zeno(scale, dashes)),
+            Paint::Stroke(style) => zeno::Style::Stroke(style.to_zeno(scale, dashes, points)),
         }
     }
 }
