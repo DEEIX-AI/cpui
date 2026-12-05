@@ -173,3 +173,23 @@ fn checkers_alternate_cell_by_cell() {
     assert_eq!(row(2), [b, a, a, b, b, 0]);
     assert_eq!(row(3), [b, a, a, b, b, 0]);
 }
+
+#[test]
+fn a_checker_cell_wider_than_any_canvas_fills_what_shows_of_it() {
+    let first = 0xff11_1111;
+    let clip = IRect::new(2, 1, 5, 4);
+    for cell in [1 << 31, usize::MAX] {
+        let mut pixels = vec![0; 8 * 6];
+        let area = IRect::new(-9, -9, 24, 24);
+        canvas(&mut pixels, 8, 6).checker(area, cell, (first, 0xff22_2222), clip);
+        for (i, &pixel) in pixels.iter().enumerate() {
+            let (x, y) = ((i % 8) as i32, (i / 8) as i32);
+            let shown = (clip.x0..clip.x1).contains(&x) && (clip.y0..clip.y1).contains(&y);
+            assert_eq!(
+                pixel,
+                if shown { first } else { 0 },
+                "cell {cell}, ({x}, {y})"
+            );
+        }
+    }
+}

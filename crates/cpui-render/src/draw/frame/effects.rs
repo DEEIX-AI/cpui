@@ -201,7 +201,7 @@ impl Frame<'_> {
     /// top left and `second` beside it, within `clip`; the backdrop of transparent images.
     ///
     /// Only the squares inside `clip` are drawn, so the cost does not grow with the rest of
-    /// `rect`.
+    /// `rect`. Squares are at least a physical pixel wide.
     ///
     /// # Examples
     ///
@@ -224,16 +224,18 @@ impl Frame<'_> {
             return;
         }
         let seen = rect.intersect(clip).intersect(self.limit_rect());
-        if seen.w <= 0.0 || seen.h <= 0.0 || cell <= 0.0 {
+        if seen.w <= 0.0 || seen.h <= 0.0 {
             return;
         }
+        // As wide as a pixel at least, as on the opaque path: smaller squares blend into one color
+        // and come in any number.
+        let cell = cell.max(1.0 / self.scale);
         self.rect_clipped(rect, 0.0, second, clip);
-        // Rows and columns of the squares meeting `seen`; `first` where their sum is even.
+        // Rows and columns of the squares meeting `seen`, at least the one it starts in; `first`
+        // where their sum is even.
         let span = |from: f32, to: f32| {
-            (
-                (from / cell).floor().max(0.0) as usize,
-                (to / cell).ceil() as usize,
-            )
+            let start = (from / cell).floor().max(0.0) as usize;
+            (start, ((to / cell).ceil() as usize).max(start + 1))
         };
         let (left, right) = span(seen.x - rect.x, seen.right() - rect.x);
         let (top, bottom) = span(seen.y - rect.y, seen.bottom() - rect.y);
