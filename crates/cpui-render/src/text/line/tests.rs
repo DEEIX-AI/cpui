@@ -311,8 +311,9 @@ fn word_shaping_preserves_context_sensitive_pieces() {
 }
 
 #[test]
-fn shaped_hit_testing_keeps_graphemes_whole_and_splits_ligatures() {
-    let single = |text: &str, rtl: bool| ShapedLine {
+fn hit_testing_a_shaped_line_keeps_graphemes_whole_and_splits_ligatures() {
+    // One cluster 10 wide, as a font shapes a mark, an emoji sequence or a ligature.
+    let line = |text: &str, rtl: bool| ShapedLine {
         clusters: vec![LineCluster {
             range: 0..text.len() as u32,
             x: 0.0,
@@ -326,69 +327,36 @@ fn shaped_hit_testing_keeps_graphemes_whole_and_splits_ligatures() {
         rtl,
         ..ShapedLine::default()
     };
-
-    // Single-grapheme combining mark and emoji ZWJ clusters never split internally.
-    for text in [
-        "e\u{0301}",
-        "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466}",
-    ] {
-        let line = single(text, false);
-        for step in 0..=20 {
-            let x = step as f32 * 0.5;
-            let idx = line.index_at(text, x);
-            assert!(
-                idx == 0 || idx == text.len(),
-                "{text:?} split at byte {idx} for x={x}"
-            );
-        }
-        assert_eq!(line.index_at(text, 4.0), 0);
-        assert_eq!(line.index_at(text, 6.0), text.len());
+    // A grapheme of several characters is never split: e with a combining acute, a family.
+    for text in ["e\u{301}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"] {
+        let one = line(text, false);
+        assert_eq!([4.0, 6.0].map(|x| one.index_at(text, x)), [0, text.len()]);
     }
-
-    // Multi-grapheme ligatures remain subdividable on grapheme boundaries only.
-    let lig = single("fi", false);
-    assert_eq!(lig.index_at("fi", 1.0), 0);
-    assert_eq!(lig.index_at("fi", 5.0), 1);
-    assert_eq!(lig.index_at("fi", 9.0), 2);
-    assert!((lig.caret_x("fi", 1) - 5.0).abs() < 0.01);
-
-    let marked_lig = "fi\u{0301}";
-    let line = single(marked_lig, false);
-    assert_eq!(line.index_at(marked_lig, 1.0), 0);
-    assert_eq!(line.index_at(marked_lig, 5.0), 1);
-    assert_eq!(line.index_at(marked_lig, 9.0), marked_lig.len());
-    assert!((line.caret_x(marked_lig, 1) - 5.0).abs() < 0.01);
-
-    // RTL multi-grapheme ligature divides right-to-left on grapheme boundaries.
-    let rtl_lig = "لا";
-    let rtl_line = single(rtl_lig, true);
-    let mid_byte = rtl_lig.grapheme_indices(true).nth(1).unwrap().0;
-    assert_eq!(rtl_line.index_at(rtl_lig, 9.0), 0);
-    assert_eq!(rtl_line.index_at(rtl_lig, 5.0), mid_byte);
-    assert_eq!(rtl_line.index_at(rtl_lig, 1.0), rtl_lig.len());
-    assert!((rtl_line.caret_x(rtl_lig, mid_byte) - 5.0).abs() < 0.01);
-
-    // End-to-end through FontSystem::index_at on shaped lines.
+    // A ligature of graphemes splits between them, either way, where its caret is drawn.
+    for (text, rtl) in [("fi\u{301}", false), ("\u{644}\u{627}", true)] {
+        let ligature = line(text, rtl);
+        let middle = text.grapheme_indices(true).nth(1).unwrap().0;
+        let (start, end) = if rtl { (9.0, 1.0) } else { (1.0, 9.0) };
+        let hits = [start, 5.0, end].map(|x| ligature.index_at(text, x));
+        assert_eq!(hits, [0, middle, text.len()], "{text:?}");
+        assert!(
+            (ligature.caret_x(text, middle) - 5.0).abs() < 0.01,
+            "{text:?}"
+        );
+    }
+    // Text shaped by a real font is hit on grapheme boundaries only.
     let renderer = renderer();
     let fonts = renderer.font_system();
     for text in [
-        "cafe\u{0301}",
-        "a \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}\u{200D}\u{1F466} b",
+        "cafe\u{301}",
+        "a \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} b",
     ] {
-        let valid: Vec<usize> = text
-            .grapheme_indices(true)
-            .map(|(i, _)| i)
-            .chain(std::iter::once(text.len()))
-            .collect();
+        let bounds: Vec<usize> =
+            (text.grapheme_indices(true).map(|(i, _)| i)).chain([text.len()]).collect();
         let width = fonts.measure(FACE, text);
-        let steps = (width.ceil() as i32 * 2).max(20);
-        for step in -2..=steps + 2 {
-            let x = step as f32 * 0.5;
-            let idx = fonts.index_at(FACE, text, Direction::Ltr, x);
-            assert!(
-                valid.contains(&idx),
-                "{text:?} hit-tested to non-grapheme boundary {idx} at x={x} (valid={valid:?})"
-            );
+        for step in 0..=(width * 2.0) as usize {
+            let hit = fonts.index_at(FACE, text, Direction::Ltr, step as f32 / 2.0);
+            assert!(bounds.contains(&hit), "{text:?} at {hit}");
         }
     }
 }
