@@ -238,8 +238,8 @@ impl Context {
         best
     }
 
-    /// Returns whether this press is in `panel` or a popup opened from it, by the last layout.
-    pub(crate) fn press_inside(&self, panel: Id) -> bool {
+    /// Returns whether the pointer is in `panel` or a popup opened from it, by the last layout.
+    pub(crate) fn pointer_inside(&self, panel: Id) -> bool {
         let Some((_, mut layer)) = self.topmost(&self.hits) else {
             return false;
         };

@@ -70,7 +70,9 @@ pub use number::{Num, NumberInput};
 #[allow(deprecated)]
 pub use painter::CustomOptions;
 pub use painter::Painter;
-pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover, Sheet};
+pub use popup::{
+    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet,
+};
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};

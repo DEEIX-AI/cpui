@@ -15,6 +15,7 @@ use super::{Kind, Response, Ui};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
 use crate::layout::{FLOAT_GAP, Place, Side};
+use crate::platform::Instant;
 use crate::style::{Align, Edges, Sizing, Style};
 
 /// How long the pointer rests on a widget before its tooltip shows.
@@ -22,6 +23,12 @@ const TOOLTIP_DELAY: Duration = Duration::from_millis(100);
 /// After a tooltip, how long the next one shows without that wait: moving along a toolbar
 /// names each button at once.
 const TOOLTIP_WARM: Duration = Duration::from_millis(500);
+/// How long the pointer rests on the trigger of a hover card before the card opens: longer than
+/// for a tooltip, so that passing over the trigger does not open it.
+const HOVER_CARD_OPEN: Duration = Duration::from_millis(700);
+/// How long a hover card stays open once the pointer has left it and its trigger, so that the
+/// pointer can cross the gap between them.
+const HOVER_CARD_CLOSE: Duration = Duration::from_millis(300);
 /// Logical pixels at a text scale of 1, as are the two below.
 const DIALOG_WIDTH: f32 = 512.0;
 const ALERT_WIDTH: f32 = 420.0;
@@ -130,6 +137,36 @@ impl<'a> Ui<'a> {
     pub fn close_popover(&mut self) {
         if let Some(id) = self.popover {
             self.ctx.popups.remove(&id);
+        }
+    }
+
+    /// A card below `trigger` that opens while the pointer rests on it, for rich content such
+    /// as a person's details on their name or the preview of a link. [`side`](HoverCard::side)
+    /// and [`align`](HoverCard::align) place it elsewhere around the trigger.
+    ///
+    /// It stays open while the pointer moves from the trigger into the card and rests there, and
+    /// closes a moment after the pointer leaves both, or on Escape. Focusing the trigger with the
+    /// keyboard opens it too. A touch screen does not hover: a tap does what the trigger does, so
+    /// the card shows a preview of what is reached otherwise, not the only way to it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let name = ui.button("@ada").link().response();
+    /// ui.hover_card(&name).children(|ui| {
+    ///     ui.avatar("Ada Lovelace");
+    ///     ui.text("Ada Lovelace").font_bold();
+    /// });
+    /// # });
+    /// ```
+    pub fn hover_card(&mut self, trigger: &Response) -> HoverCard<'_, 'a> {
+        HoverCard {
+            ui: self,
+            trigger: *trigger,
+            side: Side::Bottom,
+            align: Align::Start,
+            width: None,
         }
     }
 
@@ -404,7 +441,7 @@ impl<'a> Ui<'a> {
         let Some((x, y)) = input.pointer.filter(|_| input.pressed) else {
             return false;
         };
-        !self.ctx.press_inside(panel) && !anchor.contains(x, y)
+        !self.ctx.pointer_inside(panel) && !anchor.contains(x, y)
     }
 
     /// Shows or hides the popup `id` when `toggle`, and keeps it for this frame: a popup whose
@@ -714,6 +751,190 @@ impl<'a> Popover<'_, 'a> {
             ui.ctx.popups.remove(&id);
         }
         (ui.popover, ui.chosen) = outer;
+        ui.describe(panel, node, accesskit::Role::Group);
+        Some(result)
+    }
+}
+
+/// A hover card being declared, created by [`Ui::hover_card`].
+///
+/// # Examples
+///
+/// ```
+/// # cpui::doctest::show(move |ui| {
+/// let link = ui.button("cpui.io").link().response();
+/// ui.hover_card(&link).w(280).children(|ui| {
+///     ui.text("CPUI").font_bold();
+///     ui.text("Native interfaces drawn on the CPU.").text_sm().muted();
+/// });
+/// # });
+/// ```
+#[must_use = "a hover card is declared by `children`"]
+pub struct HoverCard<'u, 'a> {
+    ui: &'u mut Ui<'a>,
+    trigger: Response,
+    side: Side,
+    align: Align,
+    width: Option<Sizing>,
+}
+
+/// What a hover card keeps between frames.
+#[derive(Clone, Copy, Default)]
+struct HoverCardState {
+    /// When the pointer and keyboard focus left the trigger and the card, while it is open.
+    left: Option<Instant>,
+    /// Closed by Escape or a press outside: it opens again once the pointer and keyboard focus
+    /// have left the trigger.
+    dismissed: bool,
+    /// Keyboard focus is in the card.
+    focused: bool,
+}
+
+impl<'a> HoverCard<'_, 'a> {
+    /// The side of the trigger to appear on, below it by default. Without room there, it
+    /// appears on the opposite side.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Side;
+    /// # cpui::doctest::show(move |ui| {
+    /// let name = ui.button("@ada").link().response();
+    /// ui.hover_card(&name).side(Side::Top).children(|ui| {
+    ///     ui.text("Shown above the name");
+    /// });
+    /// # });
+    /// ```
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// Where along that side: [`Align::Start`] lines it up with the start of the trigger, the
+    /// default, [`Align::Center`] centers it on the trigger and [`Align::End`] lines up the ends.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Align;
+    /// # cpui::doctest::show(move |ui| {
+    /// let name = ui.button("@ada").link().response();
+    /// ui.hover_card(&name).align(Align::Center).children(|ui| {
+    ///     ui.text("Centered under the name");
+    /// });
+    /// # });
+    /// ```
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// The width; a plain length is a fixed width. By default it is as wide as its content, so
+    /// set one for text that wraps.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let name = ui.button("@ada").link().response();
+    /// ui.hover_card(&name).w(280).children(|ui| {
+    ///     ui.text("Wrote the first program, for a machine that was never built.");
+    /// });
+    /// # });
+    /// ```
+    pub fn w(mut self, width: impl Into<Sizing>) -> Self {
+        self.width = Some(width.into());
+        self
+    }
+
+    /// Declares the content with `f` while open.
+    ///
+    /// Returns the result of `f`, or `None` when closed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let name = ui.button("@ada").link().response();
+    /// ui.hover_card(&name).children(|ui| {
+    ///     ui.text("Ada Lovelace").font_bold();
+    ///     ui.text("Joined December 1842").text_sm().muted();
+    /// });
+    /// # });
+    /// ```
+    pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
+        let ui = self.ui;
+        let trigger = self.trigger;
+        let id = trigger.id.with("hover card");
+        let panel = ui.peek_id(Kind::Overlay);
+        let mut state = ui.local(id, HoverCardState::default);
+        let mut open = ui.ctx.popups.contains_key(&id);
+        if open && ui.dismissed(panel, trigger.last_rect) {
+            (open, state.dismissed) = (false, true);
+            // Escape from the card returns focus to the trigger.
+            if state.focused {
+                ui.ctx.focus = Some(trigger.id);
+            }
+        }
+        let ctx = &mut *ui.ctx;
+        let now = ctx.now();
+        let on_trigger = trigger.hovered;
+        let on_card = open && !ctx.input.touch && ctx.pointer_inside(panel);
+        let keyboard = ctx.focus == Some(trigger.id) && ctx.focus_visible;
+        if !on_trigger && !on_card && !keyboard {
+            state.dismissed = false;
+        }
+        open = if open {
+            if on_trigger || on_card || keyboard || state.focused {
+                state.left = None;
+                true
+            } else {
+                let at = *state.left.get_or_insert(now) + HOVER_CARD_CLOSE;
+                if now < at {
+                    ctx.wake_at(at);
+                }
+                now < at
+            }
+        } else if state.dismissed {
+            false
+        } else if keyboard {
+            true
+        } else if on_trigger
+            && !ctx.input.down
+            && let Some(since) = ctx.hot_since
+        {
+            let at = since + HOVER_CARD_OPEN;
+            if now < at {
+                ctx.wake_at(at);
+            }
+            now >= at
+        } else {
+            false
+        };
+        if !open {
+            ctx.popups.remove(&id);
+            state = HoverCardState {
+                dismissed: state.dismissed,
+                ..Default::default()
+            };
+            ui.local_mut(id, HoverCardState::default, |kept| *kept = state);
+            return None;
+        }
+        ctx.popups.insert(id, ctx.frames);
+        let spacing = ctx.theme.spacing;
+        let mut style = ui.panel_style(spacing * 2.0).gap(spacing);
+        if let Some(width) = self.width {
+            style = style.w(width);
+        }
+        let place = Place::Anchored {
+            anchor: trigger.last_rect,
+            side: self.side,
+            align: self.align,
+        };
+        let widgets = ui.ctx.widgets.len();
+        let (result, panel, node) = ui.panel_layer(place, style, FLOAT_GAP, f);
+        state.focused = ui.within(panel, widgets, ui.ctx.focus) && ui.ctx.focus_visible;
+        ui.local_mut(id, HoverCardState::default, |kept| *kept = state);
         ui.describe(panel, node, accesskit::Role::Group);
         Some(result)
     }

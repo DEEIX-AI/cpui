@@ -206,7 +206,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
-| Popups | `popover`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
@@ -372,6 +372,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | Popup | Opens | Closes |
 |---|---|---|
 | `popover(&trigger)`, placed with `.side(Side::Top)` and `.align(Align::Center)` | A click on the trigger | A press outside, Escape, a chosen menu item, `close_popover()` |
+| `hover_card(&trigger)`, placed as a popover is | The pointer resting on the trigger, or keyboard focus on it | The pointer leaving the trigger and the card, Escape, a press outside |
 | `dropdown_menu(&trigger)` | A click on the trigger | A chosen item, a click on the trigger, a press outside, Escape |
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |

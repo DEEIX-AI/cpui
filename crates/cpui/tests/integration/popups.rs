@@ -113,6 +113,77 @@ fn a_press_hides_the_tooltip_until_the_pointer_leaves() {
 }
 
 #[derive(Default)]
+struct Card {
+    open: bool,
+    name: Rect,
+    inside: Rect,
+}
+
+impl App for Card {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(20)).children(|ui| {
+            let name = ui.button("@ada").link().response();
+            self.name = name.rect();
+            let shown = ui.hover_card(&name).children(|ui| {
+                self.inside = ui.button("关注").response().rect();
+            });
+            self.open = shown.is_some();
+        });
+    }
+}
+
+#[test]
+fn a_hover_card_opens_on_a_rest_and_stays_while_the_pointer_moves_into_it() {
+    let mut d = Driver::new(Card::default());
+    d.hover(rect_center(d.app.name));
+    let out = d.frame();
+    assert!(
+        !d.app.open && out.wake.is_some(),
+        "waits for the pointer to rest"
+    );
+    d.wait(700);
+    d.frame();
+    assert!(d.app.open);
+    // Across the gap between the name and the card, then on the card.
+    d.hover((d.app.name.x + 2.0, d.app.name.bottom() + 1.0));
+    assert!(d.app.open, "a moment to cross the gap");
+    d.hover(rect_center(d.app.inside));
+    d.wait(400);
+    d.frame();
+    assert!(d.app.open, "open while the pointer is on the card");
+    d.hover((590.0, 390.0));
+    d.wait(400);
+    d.frame();
+    assert!(!d.app.open, "closed once the pointer has left both");
+}
+
+#[test]
+fn the_keyboard_opens_a_hover_card_and_escape_closes_it() {
+    let mut d = Driver::new(Card::default());
+    let focused = |d: &Driver<Card>| {
+        let tree = d.ctx.accessibility();
+        let node = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
+        node.and_then(|(_, n)| n.label().map(str::to_owned))
+    };
+    d.key(Key::Tab);
+    assert!(d.app.open, "focusing the trigger opens it at once");
+    d.key(Key::Tab);
+    d.wait(1000);
+    d.frame();
+    assert!(d.app.open, "open while focus is in it");
+    d.key(Key::Escape);
+    assert!(!d.app.open);
+    assert_eq!(
+        focused(&d).as_deref(),
+        Some("@ada"),
+        "focus back on the trigger"
+    );
+    d.wait(1000);
+    d.frame();
+    assert!(!d.app.open, "stays closed while the trigger keeps focus");
+}
+
+#[derive(Default)]
 struct Pop {
     open: bool,
     toggle: Rect,

@@ -1848,6 +1848,18 @@ impl Catalog {
                 ui.button("Hover me").outline().tooltip("This is a tooltip");
             },
         );
+        row(
+            ui,
+            "ui.hover_card",
+            "Opens while the pointer rests on the trigger",
+            |ui| {
+                let name = ui.button("@cpui").link().response();
+                ui.hover_card(&name).w(260).children(|ui| {
+                    ui.text("CPUI").font_semibold();
+                    ui.text("Native interfaces drawn on the CPU.").text_sm().muted();
+                });
+            },
+        );
     }
 
     fn layout(&mut self, ui: &mut Ui<'_>) {

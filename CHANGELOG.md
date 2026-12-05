@@ -7,6 +7,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - `Ui::request_repaint_after` draws a frame once a delay has passed and none before it, for a clock or a time such as "5 min ago", instead of drawing every frame. (#204)
+- `Ui::hover_card` shows rich content, such as a person's details, while the pointer rests on a trigger or the keyboard focuses it, and stays open while the pointer moves into it. (#204)
+- `Ui::request_repaint_after` draws a frame once a delay has passed and none before it, for a clock or a time such as "5 min ago", instead of drawing every frame. (#204)
 - `AppControl::focus_window` brings an open window to the front from `App::update`, such as on a click on a tray icon, restoring it if minimized. Opening a window that is already open also restores it now, and on macOS brings the app forward, unless it was opened with `Options::focused(false)`, which comes back without taking the keyboard. (#193)
 - `middle_clicked_key` on rich text returns the key of a link or tag clicked with the middle button, such as to open it in a new tab, without taking focus, and `key_with_response` returns the key of either click with the paragraph's `Response`, whose `clicked` tells which. (#201)
 - `Ui::scroll_offset` tells how far a scroll area or list is scrolled, and `Ui::set_scroll_offset` scrolls it to a given offset in the same frame, for example to open it where the user left off. (#196)

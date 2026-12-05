@@ -553,7 +553,7 @@ impl<'a> Submenu<'_, 'a> {
             let escape = ui.ctx.escape_closes(panel);
             // The widget pressed decides, not the row's rect, which may be covered.
             let outside =
-                ui.ctx.input.pressed && !ui.ctx.press_inside(panel) && ui.ctx.hot != Some(id);
+                ui.ctx.input.pressed && !ui.ctx.pointer_inside(panel) && ui.ctx.hot != Some(id);
             if left || escape || outside {
                 open = false;
                 if left || escape {

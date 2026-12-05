@@ -326,7 +326,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             [id, chosen_box, input].contains(&hot) || (0..chips).any(|n| hot == chip_id(id, n))
         };
         let pressed = ctx.input.pressed && !disabled;
-        if pressed && (ctx.hot.is_some_and(on_field) || (open && ctx.press_inside(overlay))) {
+        if pressed && (ctx.hot.is_some_and(on_field) || (open && ctx.pointer_inside(overlay))) {
             (ctx.focus, ctx.focus_claimed) = (Some(input), true);
         }
         let focused = ctx.focus == Some(input) && !disabled;
