@@ -33,7 +33,8 @@ pub(crate) const GLYPH_CACHE_BYTES: usize = 2 << 20;
 /// Maximum advance cache entries; cleared when full.
 pub(crate) const ADVANCE_CACHE_ENTRIES: usize = 1 << 16;
 
-/// Maximum fonts and sizes whose system settings are kept; cleared when full.
+/// Maximum fonts and sizes whose system settings, and whether the font grid-fits there, are kept;
+/// each cleared when full.
 const RENDERING_ENTRIES: usize = 1024;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -113,6 +114,9 @@ pub(crate) struct GlyphCache {
     /// (slot, size × 4) to the system's settings for drawing it, the last one apart.
     renderings: FastMap<(u8, u32), Rendering>,
     last_rendering: Option<((u8, u32), Rendering)>,
+    /// (slot, pixels per em) to whether its font asks for grid fitting there, the last one apart.
+    grid_fits: FastMap<(u8, u32), bool>,
+    last_grid_fit: Option<((u8, u32), bool)>,
 }
 
 /// A text and the line it is shaped as, kept so that its parts, drawn one after another, find
@@ -213,6 +217,8 @@ impl GlyphCache {
             desktop: DesktopTextSettings::default(),
             renderings: FastMap::default(),
             last_rendering: None,
+            grid_fits: FastMap::default(),
+            last_grid_fit: None,
         }
     }
 
@@ -231,6 +237,8 @@ impl GlyphCache {
         self.last_text = LastText::default();
         self.renderings = FastMap::default();
         self.last_rendering = None;
+        self.grid_fits = FastMap::default();
+        self.last_grid_fit = None;
     }
 
     /// Returns the sequence `unit` shaped by the emoji font, cached.
@@ -659,10 +667,12 @@ impl GlyphCache {
             TextAntialias::System => self.rendering(slot, quarters),
             _ => Rendering::DEFAULT,
         };
-        (
-            antialias.raster(system, opaque),
-            self.hinting && system.hinting,
-        )
+        // Fonts' instructions run at a whole number of pixels per em: between two, they snap stems
+        // as for one of them, and weights jump from size to size. Fonts also tell where their
+        // instructions help: snapping wider stems to whole pixels thickens some by half.
+        let whole = quarters.is_multiple_of(4);
+        let hinted = self.hinting && system.hinting && whole && self.grid_fits(slot, quarters / 4);
+        (antialias.raster(system, opaque), hinted)
     }
 
     /// Sets the desktop's settings; returns whether they changed.
@@ -698,6 +708,29 @@ impl GlyphCache {
         });
         self.last_rendering = Some((key, rendering));
         rendering
+    }
+
+    /// Whether the font in `slot` asks for grid fitting at `ppem`, cached.
+    fn grid_fits(&mut self, slot: u8, ppem: u32) -> bool {
+        let key = (slot, ppem);
+        if let Some((last, fits)) = self.last_grid_fit
+            && last == key
+        {
+            return fits;
+        }
+        if self.grid_fits.len() >= RENDERING_ENTRIES {
+            self.grid_fits.clear();
+        }
+        let fonts = &self.fonts;
+        let fits = *self.grid_fits.entry(key).or_insert_with(|| {
+            let face = fonts.face(slot);
+            grid_fits_at(
+                face.and_then(|face| face.font().table(swash::tag_from_bytes(b"gasp"))),
+                ppem,
+            )
+        });
+        self.last_grid_fit = Some((key, fits));
+        fits
     }
 
     /// The optical-size coordinate of the face in `slot` at `size` logical pixels, cached; 0
@@ -762,6 +795,32 @@ pub(crate) fn widening(hundreds: u8) -> f32 {
 
 /// Returns x-height and cap height in logical pixels, measured from `x` and `H` if the OS/2 table
 /// (versions 0 and 1) lacks them.
+/// Whether a font's `gasp` table asks for grid fitting at `ppem` in antialiased text, as each
+/// range up to a size tells; yes without the table. Version 1 tells it for `ClearType`'s symmetric
+/// smoothing, which antialiased text follows, as on Windows; version 0 only for the older font
+/// smoothing.
+fn grid_fits_at(gasp: Option<&[u8]>, ppem: u32) -> bool {
+    /// Grid fitting for the older font smoothing, and for `ClearType`'s symmetric smoothing.
+    const GRIDFIT: u16 = 0x1;
+    const SYMMETRIC_GRIDFIT: u16 = 0x4;
+    let Some(gasp) = gasp else {
+        return true;
+    };
+    let at = |i: usize| gasp.get(i..i + 2).map(|b| u16::from_be_bytes([b[0], b[1]]));
+    let (Some(version), Some(count)) = (at(0), at(2)) else {
+        return true;
+    };
+    let bit = if version == 0 {
+        GRIDFIT
+    } else {
+        SYMMETRIC_GRIDFIT
+    };
+    (0..usize::from(count))
+        .map_while(|i| Some((at(4 + 4 * i)?, at(6 + 4 * i)?)))
+        .find(|&(max, _)| ppem <= u32::from(max))
+        .is_none_or(|(_, behavior)| behavior & bit != 0)
+}
+
 pub(crate) fn heights(font: FontRef<'_>, coords: &[i16], size: f32) -> (f32, f32) {
     let metrics = font.metrics(coords).scale(size);
     let top = |stated: f32, c: char| {

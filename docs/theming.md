@@ -377,6 +377,10 @@ first, then fontconfig's rules for each font and size. Changes made in the deskt
 apply at once. Subpixel antialiasing samples each stripe separately, which sharpens text on LCD
 displays of normal density. Elsewhere, text is grayscale.
 
+Outside Apple platforms, glyphs are hinted, their stems moved onto whole pixels, only at sizes of
+a whole number of physical pixels where the font asks for it, so that text keeps an even weight
+at scales such as 125% and in large text.
+
 `ui.set_text_antialias` chooses for a window instead, for example from a setting of the app:
 
 ```rust
