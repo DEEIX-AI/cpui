@@ -268,7 +268,7 @@ fn paths_too_long_to_dash_stroke_solid() {
     renderer.draw(|frame| {
         let clip = frame.bounds();
         let dashes = [4.0, 4.0];
-        for (y, end) in [(5.0, 20.0), (15.0, 1e9)] {
+        for (y, end) in [(5.0, 20.0), (15.0, 1e6)] {
             let mut path = Path::new();
             path.move_to(0.0, y).line_to(end, y);
             let style = StrokeStyle::new(2.0).dash(&dashes, 0.0);

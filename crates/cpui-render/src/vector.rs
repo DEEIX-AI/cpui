@@ -17,6 +17,10 @@ use crate::{Color, Frame, Rect};
 /// The most dashes a path is stroked with: about as many as a frame's worth of time allows.
 const MAX_DASHES: f32 = 100_000.0;
 
+/// How far from the origin, in physical pixels, a path is drawn: beyond, the rasterizer's fixed
+/// point overflows, drawing nothing on some processors and something on others.
+const MAX_COORDINATE: f32 = 8_000_000.0;
+
 /// How overlapping subpaths determine what is inside a filled [`Path`].
 ///
 /// # Examples
@@ -282,6 +286,7 @@ impl<'a> StrokeStyle<'a> {
 /// A 2D vector path in logical pixels: subpaths of lines, Bézier curves and circular arcs.
 ///
 /// [`Path::clear`] keeps its buffers, so a path kept across frames is rebuilt without allocating.
+/// A path reaching more than 8,000,000 physical pixels from the origin is not drawn.
 ///
 /// # Examples
 ///
@@ -734,8 +739,9 @@ pub(crate) fn raster_bounds(
         return None;
     }
     let b = scratch.bounds(path, style, Some(transform));
-    if !b.min.x.is_finite() || !b.min.y.is_finite() || !b.max.x.is_finite() || !b.max.y.is_finite()
-    {
+    // Also false for NaN and infinities.
+    let near = [b.min.x, b.min.y, b.max.x, b.max.y].iter().all(|v| v.abs() <= MAX_COORDINATE);
+    if !near {
         return None;
     }
     let area = IRect {
