@@ -324,7 +324,9 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 
 For many rows of equal height, use `ui.list(rows).row_height(h).show(|ui, row| …)`, which
 builds only the visible rows. For data with a header, use `ui.table`; its body also builds only
-the visible rows.
+the visible rows. When one scroll area or list is nested inside another on the same layer and
+axis, scrolling past its edge passes the remainder on to the outer area; scrolling inside a
+popup or dialog stays inside that overlay.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not

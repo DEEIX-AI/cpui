@@ -269,7 +269,7 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 }
 ```
 
-行数多且行高相同时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。
+行数多且行高相同时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。同一图层、同一方向的滚动区或列表嵌套时，内层滚动到边界后会将余量传递给外层；弹出框和对话框内的滚动仍留在浮层内，不会带动底层页面。
 
 需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。`ui.scroll_offset(&area)` 返回滚动区或列表已经滚动的距离，`ui.set_scroll_offset(&area, 距离)` 滚动到指定距离，例如下次打开时回到用户上次看到的位置。
 
