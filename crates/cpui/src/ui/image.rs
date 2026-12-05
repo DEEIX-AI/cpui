@@ -94,35 +94,8 @@ impl Bitmap {
     /// ```
     #[cfg(feature = "png")]
     pub fn from_png(bytes: &[u8]) -> Result<Bitmap, ImageError> {
-        use png::{ColorType, Transformations};
-
-        let error = |e: png::DecodingError| ImageError(e.to_string());
-        let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
-        decoder.set_transformations(Transformations::normalize_to_color8());
-        decoder.set_limits(png::Limits {
-            bytes: 256 * 1024 * 1024,
-        });
-        let mut reader = decoder.read_info().map_err(error)?;
-        let size = reader
-            .output_buffer_size()
-            .ok_or_else(|| ImageError("the image is too large".into()))?;
-        let mut buffer = vec![0; size];
-        let info = reader.next_frame(&mut buffer).map_err(error)?;
-        buffer.truncate(info.buffer_size());
-        let rgba: Vec<u8> = match info.color_type {
-            ColorType::Rgba => buffer,
-            ColorType::Rgb => (buffer.as_chunks::<3>().0.iter())
-                .flat_map(|&[r, g, b]| [r, g, b, 255])
-                .collect(),
-            ColorType::GrayscaleAlpha => {
-                (buffer.as_chunks::<2>().0.iter()).flat_map(|&[g, a]| [g, g, g, a]).collect()
-            }
-            ColorType::Grayscale => buffer.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-            ColorType::Indexed => {
-                return Err(ImageError("unexpanded palette image".into()));
-            }
-        };
-        Bitmap::from_rgba(info.width, info.height, rgba)
+        let (width, height, rgba) = png_rgba(bytes).map_err(ImageError)?;
+        Bitmap::from_rgba(width, height, rgba)
             .ok_or_else(|| ImageError("the decoded data does not match the image size".into()))
     }
 
@@ -342,6 +315,38 @@ impl Spans {
         let (first, ref range) = self.spans[at];
         (first, &self.weights[range.clone()])
     }
+}
+
+/// Decodes a PNG of any color type and depth to its size and 8-bit RGBA, up to 256 MB decoded.
+#[cfg(any(feature = "png", windows))]
+pub(crate) fn png_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    use png::{ColorType, Transformations};
+
+    let error = |e: png::DecodingError| e.to_string();
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(bytes));
+    decoder.set_transformations(Transformations::normalize_to_color8());
+    decoder.set_limits(png::Limits {
+        bytes: 256 * 1024 * 1024,
+    });
+    let mut reader = decoder.read_info().map_err(error)?;
+    let size = reader.output_buffer_size().ok_or_else(|| "the image is too large".to_owned())?;
+    let mut buffer = vec![0; size];
+    let info = reader.next_frame(&mut buffer).map_err(error)?;
+    buffer.truncate(info.buffer_size());
+    let rgba: Vec<u8> = match info.color_type {
+        ColorType::Rgba => buffer,
+        ColorType::Rgb => (buffer.as_chunks::<3>().0.iter())
+            .flat_map(|&[r, g, b]| [r, g, b, 255])
+            .collect(),
+        ColorType::GrayscaleAlpha => {
+            (buffer.as_chunks::<2>().0.iter()).flat_map(|&[g, a]| [g, g, g, a]).collect()
+        }
+        ColorType::Grayscale => buffer.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        ColorType::Indexed => {
+            return Err("unexpanded palette image".into());
+        }
+    };
+    Ok((info.width, info.height, rgba))
 }
 
 /// An error from `Bitmap::from_png`, `Bitmap::from_jpeg` or `Bitmap::from_webp`.

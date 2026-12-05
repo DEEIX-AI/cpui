@@ -550,6 +550,13 @@ impl View {
                 eprintln!("cpui: clipboard set, {} chars", text.chars().count());
             }
         }
+        if let (Some(image), Some(write)) = (&output.clipboard_image, self.ctx.write_image) {
+            write(image);
+            if trace {
+                let (width, height) = image.size();
+                eprintln!("cpui: clipboard set, {width} x {height} image");
+            }
+        }
         self.wake = output.wake;
         #[cfg(target_os = "android")]
         {

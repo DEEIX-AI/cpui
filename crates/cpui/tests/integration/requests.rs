@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Offscreen, Response, Shortcut, Theme, Ui};
+use cpui::{App, ClipboardImage, Context, Offscreen, Response, Shortcut, Theme, Ui};
 
 #[derive(Default)]
 struct Search {
@@ -82,20 +82,46 @@ fn a_timed_redraw_waits_for_the_earliest_request() {
 }
 
 #[test]
-fn clipboard_text_returns_text_copied_earlier_in_the_frame() {
-    struct Copy(Option<String>);
+fn the_clipboard_returns_what_was_copied_earlier_in_the_frame() {
+    /// Copies text, then an image when it has one, and reads both back.
+    struct Copy {
+        image: Option<ClipboardImage>,
+        read: (Option<String>, Option<ClipboardImage>),
+    }
     impl App for Copy {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             ui.copy_text("first\nsecond");
-            self.0 = ui.clipboard_text();
+            if let Some(image) = self.image.clone() {
+                ui.copy_image(image);
+            }
+            self.read = (ui.clipboard_text(), ui.clipboard_image());
         }
     }
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, 1, 1);
+    encoder.set_color(png::ColorType::Rgba);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&[37, 99, 235, 255]).unwrap();
+    writer.finish().unwrap();
+    let image = ClipboardImage::from_png(png).unwrap();
+
     let mut target = Offscreen::new(100.0, 100.0, 1.0).unwrap();
     let mut ctx = Context::new(Theme::light());
-    let mut app = Copy(None);
+    let mut app = Copy {
+        image: None,
+        read: (None, None),
+    };
     let output = ctx.frame(&mut target, &mut app);
-    assert_eq!(app.0.as_deref(), Some("first\nsecond"));
+    assert_eq!(app.read.0.as_deref(), Some("first\nsecond"));
     assert_eq!(output.clipboard.as_deref(), Some("first\nsecond"));
+    // The image copied after the text takes its place.
+    app.image = Some(image.clone());
+    let output = ctx.frame(&mut target, &mut app);
+    assert_eq!(app.read, (None, Some(image.clone())));
+    assert_eq!(
+        (output.clipboard, output.clipboard_image),
+        (None, Some(image))
+    );
 }
 
 #[derive(Default)]

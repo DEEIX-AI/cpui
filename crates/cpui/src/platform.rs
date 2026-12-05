@@ -112,6 +112,20 @@ pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
     image
 }
 
+/// Writes `image` to the clipboard, on Windows, Apple platforms and the X11 clipboard.
+#[cfg_attr(
+    any(target_os = "android", target_arch = "wasm32"),
+    allow(unused_variables)
+)]
+pub(crate) fn set_clipboard_image(image: &ClipboardImage) {
+    #[cfg(windows)]
+    windows::set_image(image);
+    #[cfg(target_vendor = "apple")]
+    apple::set_clipboard_image(image.png());
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::set_image(image.png());
+}
+
 /// Receives the chosen paths of a file dialog, `None` if cancelled.
 pub(crate) type Done = Box<dyn FnOnce(Option<Vec<PathBuf>>) + Send>;
 

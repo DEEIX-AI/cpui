@@ -197,6 +197,8 @@ pub struct FrameOutput {
     pub cursor: CursorIcon,
     /// Copied or cut text for the system clipboard.
     pub clipboard: Option<String>,
+    /// A copied image for the system clipboard, instead of text.
+    pub clipboard_image: Option<crate::ClipboardImage>,
     /// New window title, sent only when it changes.
     pub title: Option<String>,
     /// Requested full screen state.
@@ -358,7 +360,12 @@ pub struct Context {
     /// Consecutive click count (2 for a double click).
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
+    /// Text or an image copied this frame; copying one drops the other.
     pub(crate) clipboard: Option<String>,
+    pub(crate) clipboard_image: Option<crate::ClipboardImage>,
+    /// Writes an image to the system clipboard. Set once an image is copied, so that apps that
+    /// copy none link none of it, nor the PNG decoder Windows needs.
+    pub(crate) write_image: Option<fn(&crate::ClipboardImage)>,
     pub(crate) title: Shown,
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
@@ -639,6 +646,8 @@ impl Context {
             clicks: 0,
             last_press: None,
             clipboard: None,
+            clipboard_image: None,
+            write_image: None,
             title: Shown::default(),
             quit: false,
             fullscreen: None,
@@ -905,6 +914,7 @@ impl Context {
                 false => self.cursor,
             },
             clipboard: self.clipboard.take(),
+            clipboard_image: self.clipboard_image.take(),
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),

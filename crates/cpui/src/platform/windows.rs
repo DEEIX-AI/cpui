@@ -23,7 +23,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
-use crate::clipboard::{ClipboardImage, dib_rgba};
+use crate::clipboard::{ClipboardImage, dib_rgba, rgba_dib};
 
 /// The flag of a mouse message that Control is held.
 const MK_CONTROL: usize = 0x0008;
@@ -115,28 +115,56 @@ pub(crate) fn text() -> Option<String> {
 
 pub(crate) fn set_text(text: &str) {
     let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let bytes: Vec<u8> = wide.iter().flat_map(|unit| unit.to_ne_bytes()).collect();
     with_clipboard(|| {
-        // SAFETY: the clipboard is open; NUL-terminated UTF-16 is written to movable global memory,
-        // which the system owns once handed over; it is freed here if that fails.
-        unsafe {
-            EmptyClipboard();
-            let memory = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2);
-            if memory.is_null() {
-                return None;
-            }
-            let data = GlobalLock(memory).cast::<u16>();
-            if data.is_null() {
-                GlobalFree(memory);
-                return None;
-            }
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), data, wide.len());
-            GlobalUnlock(memory);
-            if SetClipboardData(CF_UNICODETEXT, memory).is_null() {
-                GlobalFree(memory);
-            }
-            Some(())
-        }
+        // SAFETY: the clipboard is open.
+        unsafe { EmptyClipboard() };
+        put(CF_UNICODETEXT, &bytes);
+        Some(())
     });
+}
+
+/// Copies an image: as the PNG that browsers and other programs read first, and as a bitmap with
+/// alpha, which the system turns into the other bitmap forms for programs that read only those.
+pub(crate) fn set_image(image: &ClipboardImage) {
+    let name: Vec<u16> = "PNG".encode_utf16().chain([0]).collect();
+    // SAFETY: a NUL-terminated name, copied by the call; registering a known name returns its id.
+    let png = unsafe { RegisterClipboardFormatW(name.as_ptr()) };
+    let dib = crate::ui::png_rgba(image.png()).ok().map(|(w, h, rgba)| rgba_dib(w, h, &rgba));
+    with_clipboard(|| {
+        // SAFETY: the clipboard is open.
+        unsafe { EmptyClipboard() };
+        if png != 0 {
+            put(png, image.png());
+        }
+        if let Some(dib) = &dib {
+            put(CF_DIBV5, dib);
+        }
+        Some(())
+    });
+}
+
+/// Puts `bytes` on the open clipboard in `format`, in movable global memory, which the system
+/// owns once it takes it.
+fn put(format: u32, bytes: &[u8]) {
+    // SAFETY: the clipboard is open; the memory is written within its size, and freed here if the
+    // system does not take it.
+    unsafe {
+        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
+        if memory.is_null() {
+            return;
+        }
+        let data = GlobalLock(memory).cast::<u8>();
+        if data.is_null() {
+            GlobalFree(memory);
+            return;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
+        GlobalUnlock(memory);
+        if SetClipboardData(format, memory).is_null() {
+            GlobalFree(memory);
+        }
+    }
 }
 
 /// The clipboard's image: the PNG that browsers and other programs add, else the bitmap the
