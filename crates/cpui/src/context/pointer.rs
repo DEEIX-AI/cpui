@@ -6,6 +6,7 @@ use cpui_render::Rect;
 
 use super::Context;
 use crate::id::Id;
+use crate::layout::NONE;
 use crate::platform::Instant;
 
 /// Longest gap within a double click.
@@ -43,21 +44,56 @@ impl Context {
     /// # }
     /// ```
     pub fn hover_changed(&self) -> bool {
-        self.under_pointer() != (self.hot, self.hot_scroll)
+        self.under_pointer() != (self.hot, self.hot_decoration, self.hot_scroll)
     }
 
-    /// The widget under the pointer, and the vertical and horizontal scroll areas it hovers, which
-    /// a touch does not. A finger that scrolls is over nothing.
-    pub(super) fn under_pointer(&self) -> (Option<Id>, [Option<Id>; 2]) {
+    /// The widget under the pointer, the decoration in it the pointer is on, and the vertical and
+    /// horizontal scroll areas it hovers, which a touch does not. A finger that scrolls is over
+    /// nothing.
+    pub(super) fn under_pointer(&self) -> (Option<Id>, Option<Id>, [Option<Id>; 2]) {
         if self.touch_scrolling {
-            return (None, [None; 2]);
+            return (None, None, [None; 2]);
         }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
         let scrollers = match self.input.touch {
             true => [None; 2],
             false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
         };
-        (top(&self.hits), scrollers)
+        let widget = top(&self.hits);
+        match widget.and_then(|id| self.pressed_through.get(&id)) {
+            Some(&owner) => (Some(owner), widget, scrollers),
+            None => (widget, None, scrollers),
+        }
+    }
+
+    /// Finds the widget that takes the presses on each decoration: the nearest one it is in on
+    /// its layer that is not a decoration itself. A decoration in none takes its own.
+    pub(super) fn press_through_decorations(&mut self) {
+        self.pressed_through.clear();
+        if self.decorations.is_empty() {
+            return;
+        }
+        // The widget of each node, if any, but decorations.
+        let owners = &mut self.node_widgets;
+        owners.clear();
+        owners.resize(self.tree.nodes.len(), None);
+        for &(id, node) in &self.widgets {
+            owners[node as usize] = Some(id);
+        }
+        for &(_, node) in &self.decorations {
+            owners[node as usize] = None;
+        }
+        for &(id, node) in &self.decorations {
+            let layer = self.layers[node as usize];
+            let mut at = self.tree.nodes[node as usize].parent;
+            while at != NONE && self.layers[at as usize] == layer {
+                if let Some(owner) = owners[at as usize] {
+                    self.pressed_through.insert(id, owner);
+                    break;
+                }
+                at = self.tree.nodes[at as usize].parent;
+            }
+        }
     }
 
     /// Returns whether the hovered widget handles drags, so touch movement should not scroll.
@@ -84,7 +120,9 @@ impl Context {
     /// # }
     /// ```
     pub fn pointer_grabbed(&self) -> bool {
-        (self.topmost(&self.hits)).is_some_and(|(id, _)| self.grabbers.contains(&id))
+        let widget = self.topmost(&self.hits).map(|(id, _)| id);
+        let widget = widget.map(|id| self.pressed_through.get(&id).copied().unwrap_or(id));
+        widget.is_some_and(|id| self.grabbers.contains(&id))
     }
 
     /// Scroll area being dragged or flinging.
@@ -156,6 +194,11 @@ impl Context {
     /// The widget the mouse pointer hovers. A touch does not hover.
     pub(crate) fn hovered(&self) -> Option<Id> {
         self.hot.filter(|_| !self.input.touch)
+    }
+
+    /// The decoration the mouse pointer is on in the hovered widget.
+    pub(crate) fn hovered_decoration(&self) -> Option<Id> {
+        self.hot_decoration.filter(|_| !self.input.touch)
     }
 
     /// Extends the click count if within [`DOUBLE_CLICK_TIME`] and [`DOUBLE_CLICK_DISTANCE`].

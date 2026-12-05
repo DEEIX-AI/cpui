@@ -356,6 +356,13 @@ pub struct Context {
     pub(crate) waker: Waker,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
+    /// Those of them that only show something, such as images and icons, whose presses go to a
+    /// widget they are in.
+    pub(crate) decorations: Vec<(Id, u32)>,
+    /// By the last layout: the widget each decoration's presses go to.
+    pressed_through: IdMap<Id, Id>,
+    /// Scratch: the widget of each node.
+    node_widgets: Vec<Option<Id>>,
     /// Labels with selectable text.
     pub(crate) selectables: Vec<(Id, u32)>,
     /// Selection in a label, in byte positions.
@@ -414,6 +421,8 @@ pub struct Context {
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
     pub(crate) hot: Option<Id>,
+    /// The decoration the pointer hovers in `hot`, which takes its presses.
+    pub(crate) hot_decoration: Option<Id>,
     /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
@@ -597,6 +606,9 @@ impl Context {
             close_window: false,
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
+            decorations: Vec::new(),
+            pressed_through: IdMap::default(),
+            node_widgets: Vec::new(),
             selectables: Vec::new(),
             text_selection: None,
             editables: Vec::new(),
@@ -629,6 +641,7 @@ impl Context {
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
             hot: None,
+            hot_decoration: None,
             hot_scroll: [None; 2],
             active: None,
             touched: None,
@@ -876,12 +889,12 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let (hot, hot_scroll) = self.under_pointer();
-        if hot != self.hot {
+        let (hot, decoration, hot_scroll) = self.under_pointer();
+        if (hot, decoration) != (self.hot, self.hot_decoration) {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        (self.hot, self.hot_scroll) = (hot, hot_scroll);
+        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
@@ -917,15 +930,16 @@ impl Context {
         self.touch_scrolling =
             self.input.touch_scroll || (self.input.down && self.inertia.dragging().is_some());
         let top = self.topmost(&self.hits);
-        let (hot, hot_scroll) = self.under_pointer();
-        if hot != self.hot || self.hot_since.is_none() {
+        let (hot, decoration, hot_scroll) = self.under_pointer();
+        let moved = (hot, decoration) != (self.hot, self.hot_decoration);
+        if moved || self.hot_since.is_none() {
             self.hot_since = Some(now);
         }
-        if hot != self.hot {
+        if moved {
             self.tooltip_pressed = false;
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        (self.hot, self.hot_scroll) = (hot, hot_scroll);
+        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
@@ -1003,6 +1017,7 @@ impl Context {
         self.elements.clear();
         self.strings.clear();
         self.widgets.clear();
+        self.decorations.clear();
         self.selectables.clear();
         self.editables.clear();
         self.menu_items.clear();
@@ -1160,6 +1175,7 @@ impl Context {
                 self.relayout = true;
             }
         }
+        self.press_through_decorations();
         for &(id, node, top, bottom) in &self.culled {
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);

@@ -203,7 +203,7 @@ impl Widget for Badge {
         let (bg, fg) = self.tone.colors(&t);
         let style = Style::row().px(8).py(2).gap(4).bg(bg).rounded(9999);
         let node = ui.open(style, Content::Box);
-        ui.ctx.widgets.push((id, node));
+        ui.decoration(id, node);
         if let Some(icon) = self.icon {
             ui.icon_leaf(icon, t.font_size_sm + 1.0, fg);
         }
@@ -443,7 +443,7 @@ impl Widget for Kbd {
         let cap = t.font_size_sm + 8.0;
         let style = Style::row().h(cap).min_w(cap).px(5).center().bg(t.muted).rounded(t.radius_sm);
         let node = ui.open(style, Content::Box);
-        ui.ctx.widgets.push((id, node));
+        ui.decoration(id, node);
         ui.nested(id, |ui| {
             // The interface's face: its key symbols sit on the line with the letters.
             let text = ui.text_from(self.text.clone()).text_sm().font_medium();

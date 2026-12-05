@@ -407,7 +407,9 @@ counts as over the container. A touch does not hover: a finger resting on the co
 tap, shows its pressed look.
 
 For a card or row that is clicked as a whole, use `children_with_response`, which also returns
-the container's `Response`. A click on a widget inside goes to that widget.
+the container's `Response`. A click on a control inside, such as a button, goes to that control.
+A click on an image, icon, avatar, badge or key inside goes to the container, and they still
+report hover, for a tooltip.
 
 ```rust
 use cpui::Ui;
