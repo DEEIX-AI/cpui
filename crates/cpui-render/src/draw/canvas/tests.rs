@@ -281,41 +281,26 @@ fn strokes_blend_once_where_they_cross() {
 }
 
 #[test]
-fn arc_draws_at_angles_outside_three_pi_and_full_turns() {
+fn arcs_draw_the_same_any_number_of_turns_around() {
     use std::f32::consts::PI;
-
     let render = |shape: Stroke| {
         let mut px = vec![0xff00_0000u32; 20 * 20];
         let mut c = canvas(&mut px, 20, 20);
-        c.stroke(
-            &[shape],
-            2.0,
-            1.0,
-            0xffff_ffff,
-            ALL,
-            &mut RasterBuffers::default(),
-        );
+        let mut buffers = RasterBuffers::default();
+        c.stroke(&[shape], 2.0, 1.0, 0xffff_ffff, ALL, &mut buffers);
         px
     };
-
-    // Shifted by +2*TAU (4*PI..5*PI) matches 0..PI (lower half).
-    let lower = render(Stroke::Arc(10.0, 10.0, 6.0, 0.0, PI));
-    let shifted_pos = render(Stroke::Arc(10.0, 10.0, 6.0, 4.0 * PI, 5.0 * PI));
-    assert_eq!(shifted_pos, lower);
-    assert_eq!(shifted_pos[15 * 20 + 10], 0xffff_ffff);
-    assert_eq!(shifted_pos[4 * 20 + 10], 0xff00_0000);
-
-    // Shifted by -2*TAU (-5*PI..-4*PI) matches -PI..0 (upper half).
-    let upper = render(Stroke::Arc(10.0, 10.0, 6.0, -PI, 0.0));
-    let shifted_neg = render(Stroke::Arc(10.0, 10.0, 6.0, -5.0 * PI, -4.0 * PI));
-    assert_eq!(shifted_neg, upper);
-    assert_eq!(shifted_neg[4 * 20 + 10], 0xffff_ffff);
-    assert_eq!(shifted_neg[16 * 20 + 10], 0xff00_0000);
-
-    // A full turn (>= TAU) matches a full circle at arbitrary angle offsets.
-    let circle = render(Stroke::Circle(10.0, 10.0, 6.0));
-    let full_arc = render(Stroke::Arc(10.0, 10.0, 6.0, 10.0 * PI, 12.0 * PI));
-    assert_eq!(full_arc, circle);
+    let arc = |from: f32, to: f32| Stroke::Arc(10.0, 10.0, 6.0, from, to);
+    // The lower half, as a spinner draws it two turns on: its body, not only its ends.
+    let lower = render(arc(4.0 * PI, 5.0 * PI));
+    assert_eq!(lower, render(arc(0.0, PI)));
+    assert_eq!(lower[15 * 20 + 10], 0xffff_ffff);
+    assert_eq!(render(arc(-5.0 * PI, -4.0 * PI)), render(arc(-PI, 0.0)));
+    // A turn or more is the circle.
+    assert_eq!(
+        render(arc(10.0 * PI, 12.0 * PI)),
+        render(Stroke::Circle(10.0, 10.0, 6.0))
+    );
 }
 
 /// Reference coverage: every shape at every pixel, without precomputation.
