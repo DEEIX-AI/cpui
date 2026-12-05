@@ -151,6 +151,7 @@ pub struct AppControl<'a> {
 pub(crate) struct Requests {
     pub(crate) open: Vec<(Window, Options)>,
     pub(crate) close: Vec<Window>,
+    pub(crate) focus: Vec<Window>,
     pub(crate) quit: bool,
 }
 
@@ -231,6 +232,26 @@ impl<'a> AppControl<'a> {
     /// ```
     pub fn close_window(&mut self, window: Window) {
         self.requests.close.push(window);
+    }
+
+    /// Brings `window` to the front with the keyboard after `update` returns, restoring it if
+    /// minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for the current window. A
+    /// window that is not open is ignored. On Wayland it asks for attention instead, and on the
+    /// web and mobile it is ignored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// let settings = Window::named("settings");
+    /// if app.windows().contains(&settings) {
+    ///     app.focus_window(settings);
+    /// }
+    /// # });
+    /// ```
+    pub fn focus_window(&mut self, window: Window) {
+        self.requests.focus.push(window);
     }
 
     /// Closes all windows and returns from [`run`] or [`run_in_background`] after `update`
@@ -636,9 +657,12 @@ impl Options {
     /// Sets whether the window has the system's title bar and border.
     ///
     /// Without them, let a part of the interface move the window with
-    /// [`Container::drag_window`](crate::Container::drag_window). A [resizable](Self::resizable)
-    /// window is still resized by its edges, and [`Options::integrated_title_bar`] has nothing
-    /// to extend into. Ignored on the web and mobile.
+    /// [`Container::drag_window`](crate::Container::drag_window), and draw the window's buttons
+    /// with [`Ui::minimize_window`](crate::Ui::minimize_window),
+    /// [`Ui::set_window_maximized`](crate::Ui::set_window_maximized) and
+    /// [`Ui::close_window`](crate::Ui::close_window). A [resizable](Self::resizable) window is
+    /// still resized by its edges, and [`Options::integrated_title_bar`] has nothing to extend
+    /// into. Ignored on the web and mobile.
     ///
     /// # Examples
     ///
@@ -658,8 +682,8 @@ impl Options {
     /// draws with alpha: it then has no background of its own, so give the parts that need one a
     /// background, such as [`Container::bg_surface`](crate::Container::bg_surface).
     ///
-    /// A frame is drawn twice to recover its alpha, and whole when anything changes, so this
-    /// suits small windows such as overlays; a frame without a change is not drawn. On Windows
+    /// A frame is drawn once, into a canvas that keeps alpha, and only where it changes, so it
+    /// costs about as much as an opaque one; a frame without a change is not drawn. On Windows
     /// the window has no [decorations](Self::decorations), and the pointer goes through fully
     /// transparent pixels to what is behind. X11 needs a compositing manager. Without one, and
     /// on Wayland, the web and mobile, the window stays opaque, with the theme's background.
@@ -699,7 +723,8 @@ impl Options {
     }
 
     /// Sets whether the window takes the keyboard focus when it opens. One that does not, such
-    /// as a notification, leaves the focus where the user is working.
+    /// as a notification, leaves the focus where the user is working, also when it is opened
+    /// again while open.
     ///
     /// Only Windows and macOS can open a window without focusing it.
     ///

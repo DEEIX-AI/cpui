@@ -33,7 +33,8 @@ pub(crate) use inserted::{capture_inserted_text, with_inserted_text};
 pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_events};
 #[cfg(target_os = "macos")]
 pub(crate) use title_bar::{
-    DoubleClick, double_click as title_bar_double_click, keep_window_drags, title_bar_insets,
+    DoubleClick, double_click as title_bar_double_click, is_zoomed, keep_window_drags,
+    title_bar_insets,
 };
 
 use std::ffi::{CStr, c_char};
@@ -77,6 +78,23 @@ fn ns_view(window: &Window) -> Option<&AnyObject> {
     // SAFETY: the handle is from a live winit window, so `ns_view` is a valid NSView, and callers
     // are on the main thread. The reference lives no longer than `window`.
     Some(unsafe { handle.ns_view.cast().as_ref() })
+}
+
+/// Shows `window` in front of the others without making it the key window, for one opened without
+/// taking the keyboard: winit shows a window by making it key.
+#[cfg(target_os = "macos")]
+pub(crate) fn order_front(window: &Window) {
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    // SAFETY: a public AppKit method on a live view's window, on the main thread; the window is
+    // null-checked before it is messaged.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if let Some(ns_window) = ns_window.as_ref() {
+            let _: () = msg_send![ns_window, orderFront: std::ptr::null::<AnyObject>()];
+        }
+    }
 }
 
 /// Copies an `NSString`; null is empty.

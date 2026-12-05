@@ -67,10 +67,10 @@ impl Offscreen {
     ///
     /// [`Offscreen::snapshot`] returns pixels premultiplied by their alpha in sRGB-encoded space,
     /// where CPUI blends; a host that blends in linear space converts them first. Text is drawn
-    /// for the theme's background, as in a window. Canvases keep no alpha, so a frame is drawn
-    /// twice, on black and on white, and in full. A frame that paints what the last one did is
-    /// not drawn again: its [`damaged`](crate::FrameOutput::damaged) area is 0, and
-    /// [`App::paint`](crate::App::paint) does not run. When a frame is drawn, it runs twice.
+    /// for the theme's background, as in a window. Canvases keep alpha, so a frame is drawn once,
+    /// in the areas it changes. A frame that paints what the last one did is not drawn again: its
+    /// [`damaged`](crate::FrameOutput::damaged) area is 0, and
+    /// [`App::paint`](crate::App::paint) does not run.
     ///
     /// # Errors
     ///
@@ -188,22 +188,27 @@ impl Offscreen {
     #[doc(hidden)]
     #[must_use]
     pub fn with_hinting(self, hinting: bool) -> Offscreen {
-        let renderer = self.renderer.with_hinting(hinting);
-        Offscreen { renderer }
+        self.rebuilt(|renderer| renderer.with_hinting(hinting))
     }
 
     #[doc(hidden)]
     #[must_use]
     pub fn with_threads(self, threads: usize) -> Offscreen {
-        let renderer = self.renderer.with_threads(threads);
-        Offscreen { renderer }
+        self.rebuilt(|renderer| renderer.with_threads(threads))
     }
 
     /// Cycles through `buffers` images, like a window's buffers, to test partial redraws.
     #[doc(hidden)]
     #[must_use]
     pub fn with_buffers(self, buffers: usize) -> Offscreen {
-        let renderer = self.renderer.with_buffers(buffers);
+        self.rebuilt(|renderer| renderer.with_buffers(buffers))
+    }
+
+    /// The same target drawn by `renderer`, which draws anew.
+    fn rebuilt(self, renderer: impl FnOnce(Renderer) -> Renderer) -> Offscreen {
+        let transparent = self.renderer.is_transparent();
+        let mut renderer = renderer(self.renderer);
+        renderer.set_transparent(transparent);
         Offscreen { renderer }
     }
 }

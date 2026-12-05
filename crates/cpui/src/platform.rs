@@ -341,6 +341,16 @@ pub(crate) fn handle_app_events(
     apple::handle_app_events(quit, reopen);
 }
 
+/// Shows `window`, created hidden. One opened without taking the keyboard leaves it where it is.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn show_window(window: &Window, focused: bool) {
+    #[cfg(target_os = "macos")]
+    if !focused {
+        return apple::order_front(window);
+    }
+    window.set_visible(true);
+}
+
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {
@@ -359,7 +369,15 @@ pub(crate) fn title_bar_double_click(window: &Window) {
         apple::DoubleClick::Minimize => return window.set_minimized(true),
         apple::DoubleClick::Nothing => return,
     }
-    window.set_maximized(!window.is_maximized());
+    window.set_maximized(!is_maximized(window));
+}
+
+/// Whether `window` is maximized, or on macOS zoomed.
+pub(crate) fn is_maximized(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return apple::is_zoomed(window);
+    #[cfg(not(target_os = "macos"))]
+    window.is_maximized()
 }
 
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.

@@ -328,7 +328,9 @@ the visible rows.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not
-built yet. Both scroll just enough and take effect in the same frame.
+built yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offset(&area)`
+tells how far a scroll area or list is scrolled, and `ui.set_scroll_offset(&area, offset)`
+scrolls it there, for example to open it where the user left off.
 
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user
@@ -407,7 +409,9 @@ counts as over the container. A touch does not hover: a finger resting on the co
 tap, shows its pressed look.
 
 For a card or row that is clicked as a whole, use `children_with_response`, which also returns
-the container's `Response`. A click on a widget inside goes to that widget.
+the container's `Response`. A click on a control inside, such as a button, goes to that control.
+A click on an image, icon, avatar, badge or key inside goes to the container, and they still
+report hover, for a tooltip.
 
 ```rust
 use cpui::Ui;

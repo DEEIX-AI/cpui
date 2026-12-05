@@ -94,6 +94,8 @@ pub(crate) struct Canvas<'a> {
     pub(crate) top: usize,
     /// Maximum threads; 1 disables parallelism.
     pub(crate) threads: usize,
+    /// Pixels keep their alpha; the ones of an opaque canvas are all `0xff`.
+    pub(crate) alpha: bool,
 }
 
 impl<'a> Canvas<'a> {
@@ -107,6 +109,7 @@ impl<'a> Canvas<'a> {
             region,
             top: 0,
             threads: 1,
+            alpha: false,
         }
     }
 
@@ -168,6 +171,7 @@ impl<'a> Canvas<'a> {
             height: self.height,
             stride: self.stride,
             region: self.region,
+            alpha: self.alpha,
         }
     }
 
@@ -183,6 +187,7 @@ impl<'a> Canvas<'a> {
             region: shape.region.intersect(lines),
             top,
             threads: 1,
+            alpha: shape.alpha,
         }
     }
 
@@ -200,6 +205,7 @@ pub(crate) struct Shape {
     height: usize,
     stride: usize,
     region: IRect,
+    alpha: bool,
 }
 
 /// `x / 255` rounded, exact for `0..=65025`.
@@ -238,6 +244,36 @@ fn mix(dst: u32, src: u32, sa: u32) -> u32 {
     0xff00_0000 | rb | (g << 8)
 }
 
+/// Blends the non-premultiplied `src` over `dst` with coverage `cov` (0–255), as src-over of
+/// premultiplied pixels: `dst` keeps its alpha, moved toward opaque by `cov`.
+#[inline(always)]
+fn blend_alpha(dst: u32, src: u32, cov: u32) -> u32 {
+    let a = (src >> 24) & 0xff;
+
+    if a == 0 || cov == 0 {
+        return dst;
+    }
+
+    let sa = div255(a * cov);
+
+    if sa >= 255 {
+        return src | 0xff00_0000;
+    }
+    mix_alpha(dst, src, sa)
+}
+
+/// [`mix`] over premultiplied pixels, which keep their alpha: the colors add up as their
+/// coverage does, and the alpha becomes `sa + dst_alpha * (255 - sa) / 255`.
+#[inline(always)]
+fn mix_alpha(dst: u32, src: u32, sa: u32) -> u32 {
+    let da = 255 - sa;
+    let alpha = sa + div255((dst >> 24) * da);
+    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
+    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+    let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * da);
+    (alpha << 24) | rb | (g << 8)
+}
+
 /// Blends the color of `src` over `dst` with alphas (0–255) per channel, ignoring its own alpha.
 #[inline(always)]
 fn mix_channels(dst: u32, src: u32, [ar, ag, ab]: [u32; 3]) -> u32 {
@@ -260,16 +296,13 @@ fn lerp(d: u32, s: u32, a: u32) -> u32 {
     0xff00_0000 | (rb & 0x00ff_00ff) | (g & 0x0000_ff00)
 }
 
-/// Recovers a premultiplied pixel from the same content drawn on black and on white.
-///
-/// White shows through by the difference of the green channels, which gives the opacity; the
-/// pixel on black is the color times the opacity.
-pub(crate) fn unblend(on_black: u32, on_white: u32) -> u32 {
-    let shown = ((on_white >> 8) & 0xff).saturating_sub((on_black >> 8) & 0xff);
-    let alpha = 255 - shown;
-    // Rounding can put a component one above the opacity, which premultiplied colors cannot.
-    let channel = |shift: u32| ((on_black >> shift) & 0xff).min(alpha) << shift;
-    (alpha << 24) | channel(16) | channel(8) | channel(0)
+/// [`lerp`] including the alpha channel, for premultiplied pixels.
+#[inline(always)]
+fn lerp_alpha(d: u32, s: u32, a: u32) -> u32 {
+    let da = 256 - a;
+    let channel =
+        |shift: u32| ((((d >> shift) & 0xff) * da + ((s >> shift) & 0xff) * a) >> 8) << shift;
+    channel(24) | channel(16) | channel(8) | channel(0)
 }
 
 /// `radii`: top left, top right, bottom right, bottom left.
@@ -318,13 +351,26 @@ pub enum Stroke {
     /// A circle around `(x, y)` with radius `r`.
     Circle(f32, f32, f32),
     /// An arc of the circle around `(x, y)` with radius `r`, from the angle `from` to `to`
-    /// (radians, `from < to`).
+    /// (radians, `from < to`). The angles may be any number of turns around, as a spinner's
+    /// grow: from 4π to 5π is the arc from 0 to π, and an arc of a turn or more is the circle.
     ///
     /// Angle 0 points right; screen y points down, so -π to 0 is the top half. The ends are round.
     Arc(f32, f32, f32, f32, f32),
 }
 
 impl Stroke {
+    /// The same shape, with an arc starting within the first turn, which draws and caches alike.
+    pub(crate) fn wrapped(self) -> Stroke {
+        match self {
+            Stroke::Arc(cx, cy, r, from, to) => {
+                // `rem_euclid` can round up to a whole turn.
+                let start = from.rem_euclid(TAU) % TAU;
+                Stroke::Arc(cx, cy, r, start, start + (to - from))
+            }
+            other => other,
+        }
+    }
+
     /// Returns the outline of a rounded rectangle as four sides and four corner arcs.
     ///
     /// `radius` should be at most half the short side of `rect` (logical pixels).
@@ -398,6 +444,7 @@ struct Prepared {
 
 impl Prepared {
     fn new(shape: Stroke, half: f32, scale: f32) -> Self {
+        let shape = shape.wrapped();
         let ends = match shape {
             Stroke::Arc(_, _, r, from, to) => [from, to].map(|a| (r * a.cos(), r * a.sin())),
             _ => [(0.0, 0.0); 2],
@@ -474,12 +521,19 @@ impl Prepared {
             }
             Stroke::Circle(cx, cy, r) => ((px - cx).hypot(py - cy) - r).abs(),
             Stroke::Arc(cx, cy, r, from, to) => {
-                let angle = (py - cy).atan2(px - cx);
-                // An arc's angles may lie outside the ±π range of `atan2`, so try ±2π too.
-                let on_arc =
-                    [angle - TAU, angle, angle + TAU].iter().any(|a| (from..=to).contains(a));
-
-                if on_arc {
+                let span = to - from;
+                if span >= TAU {
+                    return ((px - cx).hypot(py - cy) - r).abs();
+                }
+                let mut angle = (py - cy).atan2(px - cx);
+                if angle < 0.0 {
+                    angle += TAU;
+                }
+                let mut delta = angle - from;
+                if delta < 0.0 {
+                    delta += TAU;
+                }
+                if delta <= span {
                     ((px - cx).hypot(py - cy) - r).abs()
                 } else {
                     let end = |(ex, ey): (f32, f32)| (px - cx - ex).hypot(py - cy - ey);
@@ -623,10 +677,15 @@ impl<'b> StrokeRaster<'b> {
 }
 
 impl Canvas<'_> {
-    /// Fills the canvas, forcing opacity.
+    /// Fills the canvas, forcing opacity unless it keeps alpha.
     pub(crate) fn fill(&mut self, color: u32) {
         let n = (self.stride * self.height).min(self.px.len());
-        let (color, stride, threads) = (color | 0xff00_0000, self.stride, self.threads);
+        let color = if self.alpha {
+            color
+        } else {
+            color | 0xff00_0000
+        };
+        let (color, stride, threads) = (color, self.stride, self.threads);
         parallel::bands(&mut self.px[..n], stride, threads, n, |_, band| {
             band.fill(color);
         });
@@ -643,9 +702,14 @@ impl Canvas<'_> {
             x1: self.width as i32,
             y1: self.height as i32,
         };
+        let color = if self.alpha {
+            color
+        } else {
+            color | 0xff00_0000
+        };
         for y in 0..self.height as i32 {
             for (a, b) in uncovered(all, Some(covered), y) {
-                self.span(y, a, b).fill(color | 0xff00_0000);
+                self.span(y, a, b).fill(color);
             }
         }
     }
@@ -660,6 +724,7 @@ impl Canvas<'_> {
             return;
         }
         let n = (stride * self.height).min(self.px.len());
+        let force = if self.alpha { 0 } else { 0xff00_0000 };
         parallel::bands(&mut self.px[..n], stride, threads, n, |first, band| {
             let (mut y, bottom) = (first as i32, (first + band.len().div_ceil(stride)) as i32);
             while y < bottom {
@@ -671,12 +736,12 @@ impl Canvas<'_> {
                 let from = (y as usize - first) * stride;
                 let to = ((end as usize - first) * stride).min(band.len());
                 let (head, rest) = band[from..to].split_at_mut(stride.min(to - from));
-                head.fill(background | 0xff00_0000);
+                head.fill(background | force);
                 for &(r, color) in rects {
                     let last = (w as usize).min(head.len());
                     let (a, b) = (r.x0.clamp(0, w) as usize, r.x1.clamp(0, w) as usize);
                     if r.y0 <= y && y < r.y1 && a < b.min(last) {
-                        head[a..b.min(last)].fill(color | 0xff00_0000);
+                        head[a..b.min(last)].fill(color | force);
                     }
                 }
                 for line in rest.chunks_mut(stride) {
@@ -685,6 +750,17 @@ impl Canvas<'_> {
                 y = end;
             }
         });
+    }
+
+    /// Clears `area`, within the canvas, to transparent: where a frame that keeps alpha redraws.
+    pub(crate) fn clear(&mut self, area: IRect) {
+        let all = IRect::new(0, 0, self.width as i32, self.height as i32);
+        let Some(v) = self.visible(area, all) else {
+            return;
+        };
+        for y in v.y0..v.y1 {
+            self.span(y, v.x0, v.x1).fill(0);
+        }
     }
 
     /// Draws a rectangle, blending unless opaque, and skips `covered`. With `tint` it writes the
@@ -701,6 +777,7 @@ impl Canvas<'_> {
             return;
         };
         let opaque = color >> 24 == 0xff;
+        let alpha = self.alpha;
         let (stride, threads) = (self.stride, self.threads);
         let work = v.pixels() * if opaque { 1 } else { BLEND_COST };
 
@@ -720,6 +797,8 @@ impl Canvas<'_> {
                             tint.write(y, a, row);
                         } else if opaque {
                             row.fill(color);
+                        } else if alpha {
+                            wide::mix_span_alpha(row, color, color >> 24);
                         } else {
                             wide::mix_span(row, color, color >> 24);
                         }
@@ -733,6 +812,22 @@ impl Canvas<'_> {
     ///
     /// `radii` start top left, clockwise, each capped at half the short side.
     pub(crate) fn rounded_rect(
+        &mut self,
+        area: IRect,
+        radii: [f32; 4],
+        color: u32,
+        clip: IRect,
+        covered: Option<Covered>,
+        tint: Option<Tinted<'_>>,
+    ) {
+        match self.alpha {
+            true => self.rounded_rect_as::<true>(area, radii, color, clip, covered, tint),
+            false => self.rounded_rect_as::<false>(area, radii, color, clip, covered, tint),
+        }
+    }
+
+    /// [`Self::rounded_rect`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn rounded_rect_as<const ALPHA: bool>(
         &mut self,
         area: IRect,
         radii: [f32; 4],
@@ -757,6 +852,7 @@ impl Canvas<'_> {
             (area.y0 + area.y1) as f32 / 2.0,
         );
         let opaque = color >> 24 == 0xff;
+        let alpha = ALPHA;
         // Only the corners need distances to an arc.
         let r_max = radii.iter().copied().fold(0.0, f32::max).ceil() as i32;
 
@@ -780,6 +876,8 @@ impl Canvas<'_> {
                     tint.write(y, mid0, mid);
                 } else if opaque {
                     mid.fill(color);
+                } else if alpha {
+                    wide::mix_span_alpha(mid, color, color >> 24);
                 } else {
                     wide::mix_span(mid, color, color >> 24);
                 }
@@ -793,7 +891,11 @@ impl Canvas<'_> {
 
                         if cov > 0 {
                             let color = tint.map_or(color, |t| t.at(start + i as i32, y));
-                            *p = blend(*p, color, cov);
+                            *p = if alpha {
+                                blend_alpha(*p, color, cov)
+                            } else {
+                                blend(*p, color, cov)
+                            };
                         }
                     }
                 }
@@ -806,6 +908,21 @@ impl Canvas<'_> {
     ///
     /// `radius` is capped at half the short side.
     pub(crate) fn round_corners(
+        &mut self,
+        area: IRect,
+        radius: f32,
+        color: u32,
+        clip: IRect,
+        tint: Option<Tinted<'_>>,
+    ) {
+        match self.alpha {
+            true => self.round_corners_as::<true>(area, radius, color, clip, tint),
+            false => self.round_corners_as::<false>(area, radius, color, clip, tint),
+        }
+    }
+
+    /// [`Self::round_corners`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn round_corners_as<const ALPHA: bool>(
         &mut self,
         area: IRect,
         radius: f32,
@@ -827,6 +944,7 @@ impl Canvas<'_> {
             IRect::new(area.x0, area.y1 - n, n, n),
         ];
 
+        let alpha = ALPHA;
         for corner in corners {
             let Some(v) = self.visible(corner, clip) else {
                 continue;
@@ -842,7 +960,11 @@ impl Canvas<'_> {
 
                     if cov > 0 {
                         let color = tint.map_or(color, |t| t.at(v.x0 + i as i32, y));
-                        *p = blend(*p, color, cov);
+                        *p = if alpha {
+                            blend_alpha(*p, color, cov)
+                        } else {
+                            blend(*p, color, cov)
+                        };
                     }
                 }
             }
@@ -852,6 +974,22 @@ impl Canvas<'_> {
     /// Draws a rounded rectangle's shadow, fading from `blur` pixels inside the edge to `blur`
     /// outside. Skips `covered`.
     pub(crate) fn shadow(
+        &mut self,
+        area: IRect,
+        radius: f32,
+        blur: f32,
+        color: u32,
+        clip: IRect,
+        covered: Option<Covered>,
+    ) {
+        match self.alpha {
+            true => self.shadow_as::<true>(area, radius, blur, color, clip, covered),
+            false => self.shadow_as::<false>(area, radius, blur, color, clip, covered),
+        }
+    }
+
+    /// [`Self::shadow`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn shadow_as<const ALPHA: bool>(
         &mut self,
         area: IRect,
         radius: f32,
@@ -871,9 +1009,11 @@ impl Canvas<'_> {
             return;
         };
         let r = radius.min(area.max_radius()).max(0.0);
-        let alpha = ((color >> 24) & 0xff) as f32;
+        let strength = ((color >> 24) & 0xff) as f32;
+        let alpha = ALPHA;
 
-        // No per-pixel branch, to allow vectorizing; [`mix`] with alpha 0 changes nothing.
+        // No per-pixel branch on the coverage, to allow vectorizing; [`mix`] with alpha 0 changes
+        // nothing. The canvas mode is loop-invariant.
         for y in v.y0..v.y1 {
             let py = y as f32 + 0.5;
 
@@ -883,8 +1023,12 @@ impl Canvas<'_> {
 
                     // Smoothstep: half strength at the edge.
                     let u = ((d / blur + 1.0) / 2.0).clamp(0.0, 1.0);
-                    let a = (alpha * (1.0 - u * u * (3.0 - 2.0 * u))) as u32;
-                    *p = mix(*p, color, a);
+                    let a = (strength * (1.0 - u * u * (3.0 - 2.0 * u))) as u32;
+                    *p = if alpha {
+                        mix_alpha(*p, color, a)
+                    } else {
+                        mix(*p, color, a)
+                    };
                 }
             }
         }
@@ -896,6 +1040,24 @@ impl Canvas<'_> {
     /// Each pixel blends once, by its nearest shape, so translucent crossings do not darken.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn stroke(
+        &mut self,
+        shapes: &[Stroke],
+        width: f32,
+        scale: f32,
+        origin: (i32, i32),
+        color: u32,
+        clip: IRect,
+        buffers: &mut RasterBuffers,
+    ) {
+        match self.alpha {
+            true => self.stroke_as::<true>(shapes, width, scale, origin, color, clip, buffers),
+            false => self.stroke_as::<false>(shapes, width, scale, origin, color, clip, buffers),
+        }
+    }
+
+    /// [`Self::stroke`] with the canvas mode fixed, so that its loops do not branch on it.
+    #[allow(clippy::too_many_arguments)]
+    fn stroke_as<const ALPHA: bool>(
         &mut self,
         shapes: &[Stroke],
         width: f32,
@@ -919,11 +1081,16 @@ impl Canvas<'_> {
             return;
         };
 
+        let alpha = ALPHA;
         for y in v.y0..v.y1 {
             let row = self.row(y, v);
             raster.row(y - oy, (v.x0 - ox, v.x1 - ox), |rx, cov| {
                 let p = &mut row[(rx + ox - v.x0) as usize];
-                *p = blend(*p, color, cov);
+                *p = if alpha {
+                    blend_alpha(*p, color, cov)
+                } else {
+                    blend(*p, color, cov)
+                };
             });
         }
     }
@@ -934,23 +1101,47 @@ impl Canvas<'_> {
     ///
     /// Panics if `data` is shorter than the area of `area` and the visible part reaches past it.
     pub(crate) fn coverage(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
-        let alpha = (color >> 24) & 0xff;
-        let Some(v) = self.visible(area, clip).filter(|_| alpha > 0) else {
+        match self.alpha {
+            true => self.coverage_as::<true>(area, data, color, clip),
+            false => self.coverage_as::<false>(area, data, color, clip),
+        }
+    }
+
+    /// [`Self::coverage`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn coverage_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        data: &[u8],
+        color: u32,
+        clip: IRect,
+    ) {
+        let opacity = (color >> 24) & 0xff;
+        let Some(v) = self.visible(area, clip).filter(|_| opacity > 0) else {
             return;
         };
         let (w, cols) = (area.width(), v.width());
+        let alpha = ALPHA;
 
         for y in v.y0..v.y1 {
             let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
             let pixels = self.row(y, v).iter_mut().zip(&data[src..src + cols]);
 
-            if alpha == 255 {
+            if opacity == 255 {
                 for (p, &m) in pixels {
-                    *p = mix(*p, color, u32::from(m));
+                    *p = if alpha {
+                        mix_alpha(*p, color, u32::from(m))
+                    } else {
+                        mix(*p, color, u32::from(m))
+                    };
                 }
             } else {
                 for (p, &m) in pixels {
-                    *p = mix(*p, color, div255(alpha * u32::from(m)));
+                    let sa = div255(opacity * u32::from(m));
+                    *p = if alpha {
+                        mix_alpha(*p, color, sa)
+                    } else {
+                        mix(*p, color, sa)
+                    };
                 }
             }
         }
@@ -1011,10 +1202,19 @@ impl Canvas<'_> {
     /// Panics if `data` is shorter than 4 bytes per pixel of `area` and the visible part reaches
     /// past it.
     pub(crate) fn rgba(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
+        match self.alpha {
+            true => self.rgba_as::<true>(area, data, opacity, clip),
+            false => self.rgba_as::<false>(area, data, opacity, clip),
+        }
+    }
+
+    /// [`Self::rgba`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn rgba_as<const ALPHA: bool>(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
         let Some(v) = self.visible(area, clip) else {
             return;
         };
         let (w, cols) = (area.width(), v.width());
+        let alpha = ALPHA;
 
         for y in v.y0..v.y1 {
             let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 4;
@@ -1023,7 +1223,12 @@ impl Canvas<'_> {
                 self.row(y, v).iter_mut().zip(data[src..src + cols * 4].as_chunks::<4>().0)
             {
                 let [r, g, b, a] = rgba.map(u32::from);
-                *p = blend(*p, (a << 24) | (r << 16) | (g << 8) | b, opacity);
+                let color = (a << 24) | (r << 16) | (g << 8) | b;
+                *p = if alpha {
+                    blend_alpha(*p, color, opacity)
+                } else {
+                    blend(*p, color, opacity)
+                };
             }
         }
     }
@@ -1034,6 +1239,21 @@ impl Canvas<'_> {
     ///
     /// Panics if `data` is shorter than 4 bytes per pixel of `size`.
     pub(crate) fn rgba_scaled(
+        &mut self,
+        area: IRect,
+        (width, height): (usize, usize),
+        data: &[u8],
+        opacity: u32,
+        clip: IRect,
+    ) {
+        match self.alpha {
+            true => self.rgba_scaled_as::<true>(area, (width, height), data, opacity, clip),
+            false => self.rgba_scaled_as::<false>(area, (width, height), data, opacity, clip),
+        }
+    }
+
+    /// [`Self::rgba_scaled`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn rgba_scaled_as<const ALPHA: bool>(
         &mut self,
         area: IRect,
         (width, height): (usize, usize),
@@ -1052,6 +1272,7 @@ impl Canvas<'_> {
         // take the previous pixel, unlike the vertical integer division.
         let step = ((width as u64) << 32).div_ceil(w as u64);
         let first = (v.x0 - area.x0) as u64 * step;
+        let alpha = ALPHA;
         for y in v.y0..v.y1 {
             let row = ((y - area.y0) as usize * height / h).min(height - 1);
             let line = &data[row * width * 4..(row + 1) * width * 4];
@@ -1059,7 +1280,12 @@ impl Canvas<'_> {
             for p in self.row(y, v) {
                 let x = ((at >> 32) as usize).min(width - 1) * 4;
                 let [r, g, b, a] = [line[x], line[x + 1], line[x + 2], line[x + 3]].map(u32::from);
-                *p = blend(*p, (a << 24) | (r << 16) | (g << 8) | b, opacity);
+                let color = (a << 24) | (r << 16) | (g << 8) | b;
+                *p = if alpha {
+                    blend_alpha(*p, color, opacity)
+                } else {
+                    blend(*p, color, opacity)
+                };
                 at += step;
             }
         }
@@ -1068,6 +1294,21 @@ impl Canvas<'_> {
     /// Fills an antialiased convex polygon (physical pixels, either winding), shifted by `origin`
     /// physical pixels, 4 scanlines per row.
     pub(crate) fn polygon(
+        &mut self,
+        points: &[(f32, f32)],
+        origin: (i32, i32),
+        color: u32,
+        clip: IRect,
+        cover: &mut Vec<f32>,
+    ) {
+        match self.alpha {
+            true => self.polygon_as::<true>(points, origin, color, clip, cover),
+            false => self.polygon_as::<false>(points, origin, color, clip, cover),
+        }
+    }
+
+    /// [`Self::polygon`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn polygon_as<const ALPHA: bool>(
         &mut self,
         points: &[(f32, f32)],
         origin: (i32, i32),
@@ -1095,6 +1336,7 @@ impl Canvas<'_> {
         cover.clear();
         cover.resize(v.width(), 0.0);
         let (vx0, vx1) = (v.x0 - ox, v.x1 - ox);
+        let alpha = ALPHA;
         for y in v.y0..v.y1 {
             cover.fill(0.0);
             for k in 0..4 {
@@ -1121,7 +1363,11 @@ impl Canvas<'_> {
             for (p, &c) in self.row(y, v).iter_mut().zip(cover.iter()) {
                 let cov = (c.min(1.0) * 255.0).round() as u32;
                 if cov > 0 {
-                    *p = blend(*p, color, cov);
+                    *p = if alpha {
+                        blend_alpha(*p, color, cov)
+                    } else {
+                        blend(*p, color, cov)
+                    };
                 }
             }
         }

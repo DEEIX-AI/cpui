@@ -767,7 +767,13 @@ impl<'u, 'a> Table<'u, 'a> {
             {
                 let top = row as f32 * row_height;
                 let lowest = top + row_height - state.viewport;
-                state.offset = state.offset.min(top).max(lowest);
+                // Align the top when the row is taller than the viewport. A fling or wheel glide
+                // would carry it off.
+                let offset = state.offset.max(lowest).min(top);
+                if offset != state.offset {
+                    state.offset = offset;
+                    ui.ctx.stop_scrolling(list);
+                }
             }
             let current = sort.as_deref().copied();
             sorted = ui.table_header(

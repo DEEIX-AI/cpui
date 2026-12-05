@@ -6,6 +6,14 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::style::{Length, Sizing, Style};
 
+/// The least scroll from `offset` that shows the whole of row `row`, or its top if it is taller
+/// than `viewport`; a row past the end is the last. The layout clamps it to the end.
+fn row_offset(offset: f32, viewport: f32, row: usize, row_height: f32, count: usize) -> f32 {
+    let top = row.min(count.saturating_sub(1)) as f32 * row_height;
+    let lowest = top + row_height - viewport;
+    offset.max(lowest).min(top)
+}
+
 /// Rows of one height in any scroll area, of which only those near view are built; the others
 /// leave their space. Created by [`Ui::begin_culled`].
 pub(crate) struct Culled {
@@ -114,10 +122,12 @@ impl<'a> Ui<'a> {
     }
 
     /// Scrolls the list of `list`, the result of [`List::show`] this or the previous frame, just
-    /// enough to show row `row`: to its top if the row is above, to its bottom if below.
+    /// enough to show row `row`: to its top if the row is above, to its bottom if below, and to
+    /// its top if it is taller than the view.
     ///
     /// Takes effect this frame, and the rows far from the view are still not declared. A row past
-    /// the end shows the last row.
+    /// the end shows the last row. A row already shown asks for nothing, so calling this every
+    /// frame to keep a selected row in view lets the window idle.
     ///
     /// # Examples
     ///
@@ -133,6 +143,15 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn scroll_to_row(&mut self, list: &Response, row: usize) {
+        if let Some(state) = self.ctx.scroll.get(&list.id)
+            && state.row > 0.0
+            && state.viewport > 0.0
+        {
+            let count = (state.extent / state.row).round() as usize;
+            if row_offset(state.offset, state.viewport, row, state.row, count) == state.offset {
+                return;
+            }
+        }
         let requests = &mut self.ctx.row_requests;
         match requests.iter_mut().find(|(id, _)| *id == list.id) {
             Some(request) => request.1 = row,
@@ -161,14 +180,14 @@ impl<'a> Ui<'a> {
             } else {
                 fallback
             };
-            // The least scroll that shows the whole row; the layout clamps it to the end.
-            let top = index.min(count.saturating_sub(1)) as f32 * row_height;
-            if top < state.offset {
-                state.offset = top;
-            } else if top + row_height > state.offset + viewport {
-                state.offset = top + row_height - viewport;
+            let offset = row_offset(state.offset, viewport, index, row_height, count);
+            // A fling or wheel glide would carry it off.
+            if offset != state.offset {
+                state.offset = offset;
+                self.ctx.stop_scrolling(id);
             }
         }
+        self.ctx.scroll.entry(id).or_default().row = row_height;
         let state = self.scroll_state(id);
         let (offset, viewport) = (state.offset, state.viewport);
         let viewport = if viewport > 0.0 { viewport } else { fallback };

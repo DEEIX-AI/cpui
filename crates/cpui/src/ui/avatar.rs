@@ -259,7 +259,7 @@ impl Widget for Avatar<'_> {
             None => disc(size),
         };
         let node = ui.open(outer, Content::Box);
-        ui.ctx.widgets.push((id, node));
+        ui.decoration(id, node);
         let picture = self.image.and_then(|source| {
             let side = (size * ui.renderer.scale()).round().max(1.0) as u32;
             // Made once for this picture at this size.

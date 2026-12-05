@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use cpui_render::{Color, Font, Rect, Renderer};
 
+use super::text::union;
 use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
@@ -13,6 +14,9 @@ use crate::style::Direction;
 
 /// Maximum number of base rects.
 const BASE_LIMIT: usize = 256;
+/// Maximum number of individual non-base rects tracked before collapsing into a union bound. The
+/// list holds as many from the start, so that frames do not allocate as their number varies.
+pub(super) const NON_BASE_LIMIT: usize = 512;
 
 /// About how many times more a shadow costs to draw than to copy, per pixel. On the reference
 /// machine, the shadows of a 6K feed of cards draw in 6.8 ms, and its pixels copy in 0.76 ms.
@@ -68,6 +72,8 @@ impl Context {
         self.base.clear();
         self.based.clear();
         self.chain.clear();
+        self.non_base.clear();
+        let mut non_base_overflow: Option<Rect> = None;
         let mut base_area = 0.0;
         let (w, h) = renderer.logical_size();
         let window = Rect::new(0.0, 0.0, w, h);
@@ -76,19 +82,39 @@ impl Context {
         let has_scroll = self.tree.has_scroll_px;
         for i in 0..n {
             let node = &self.tree.nodes[i];
+            // Overlays draw on higher layers; invisible subtrees draw nothing.
+            if self.layers[i] != 0 || self.opacities[i] <= 0.0 {
+                self.chain.push(false);
+                self.based.push(false);
+                continue;
+            }
             let style = &node.style;
+            let has_content = !matches!(self.elements[i], Content::Box);
+            let empty = style.background.is_none_or(|c| c.a <= 0.0)
+                && style.border.is_none()
+                && style.outset() == 0.0
+                && self.opacities[i] >= 1.0;
             let plain = style.background.is_some_and(|c| c.a >= 1.0)
                 && style.radius == 0.0
                 && style.border.is_none()
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
             let parent_ok = node.parent == NONE || self.chain[node.parent as usize];
-            // Overlays draw last and cannot be a base.
-            let ok = parent_ok && node.float.is_none() && (style.background.is_none() || plain);
-            self.chain.push(ok);
-            let take = ok && plain && i != 0;
+            // Only the visible part in scroll areas.
+            let rect = node.rect.intersect(self.clips[i]).intersect(window);
+            let visible_rect = visible(rect);
+            // A base rect is drawn before everything: over what is drawn before it, it would end up
+            // under it instead.
+            let over = |r: Rect| visible(r.intersect(rect));
+            let blocked = visible_rect
+                && (non_base_overflow.is_some_and(over) || self.non_base.iter().any(|&r| over(r)));
+            let take = parent_ok && plain && i != 0 && !blocked;
+            self.chain.push(parent_ok && !has_content && (empty || take));
             self.based.push(take);
-            if take && let Some(color) = style.background {
+            if take
+                && visible_rect
+                && let Some(color) = style.background
+            {
                 let (x0, y0, x1, y1) = if has_scroll {
                     let (px, py) = self.tree.paint_pos[i];
                     let (sx, sy) = self.tree.shifts[i];
@@ -116,6 +142,21 @@ impl Context {
                 if x1 > x0 && y1 > y0 {
                     self.base.push(((x0, y0, x1, y1), color));
                     base_area += (x1 - x0) as f32 * (y1 - y0) as f32 / (scale * scale);
+                }
+            }
+            if has_content || (!take && !empty) {
+                let ink = self.reach(i, self.text_pad(i)).intersect(window);
+                if visible(ink) {
+                    if self.non_base.last().is_some_and(|&prev| contains(prev, ink)) {
+                        // Already covered by the previous non-base container.
+                    } else if self.non_base.len() < NON_BASE_LIMIT {
+                        self.non_base.push(ink);
+                    } else {
+                        non_base_overflow = Some(match non_base_overflow {
+                            Some(u) => union(u, ink),
+                            None => ink,
+                        });
+                    }
                 }
             }
         }
@@ -574,6 +615,14 @@ impl Context {
 
 fn visible(rect: Rect) -> bool {
     rect.w > 0.0 && rect.h > 0.0
+}
+
+/// Whether `inner` lies within `outer`.
+fn contains(outer: Rect, inner: Rect) -> bool {
+    inner.x >= outer.x
+        && inner.y >= outer.y
+        && inner.right() <= outer.right()
+        && inner.bottom() <= outer.bottom()
 }
 
 fn hash_color(color: Option<Color>, h: &mut FxHasher) {

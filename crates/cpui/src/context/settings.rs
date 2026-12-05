@@ -374,6 +374,38 @@ impl Context {
         self.window_position = position;
     }
 
+    /// Sets whether the window is maximized, which
+    /// [`Ui::window_maximized`](crate::Ui::window_maximized) returns; `false` until set. A host
+    /// sets it when the window opens and whenever it resizes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_window_maximized(true);
+    /// ```
+    pub fn set_window_maximized(&mut self, maximized: bool) {
+        self.window_maximized = maximized;
+    }
+
+    /// Sets whether the window has the keyboard, which
+    /// [`Ui::window_focused`](crate::Ui::window_focused) returns; `true` until set. A host sets
+    /// it when the window opens and whenever it gains or loses focus.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_window_focused(false);
+    /// ```
+    pub fn set_window_focused(&mut self, focused: bool) {
+        self.window_focused = focused;
+    }
+
     /// Returns the application's keymap. See [`Keymap`].
     ///
     /// # Examples

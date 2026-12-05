@@ -89,7 +89,7 @@ impl Widget for Icon {
         let id = ui.next_id(Kind::Icon);
         let response = ui.respond(id);
         let node = ui.icon_leaf(self.name, self.size, self.color);
-        ui.ctx.widgets.push((id, node));
+        ui.decoration(id, node);
         response
     }
 }

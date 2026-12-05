@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use super::{Canvas, IRect, lerp, wide};
+use super::{Canvas, IRect, lerp, lerp_alpha, wide};
 
 impl Canvas<'_> {
     /// Copies the pixels of `area` within the writable region into `out`, row by row, reusing its
@@ -38,8 +38,13 @@ impl Canvas<'_> {
             self.paste(area, px);
             return;
         }
+        let alpha = self.alpha;
         for (dst, src) in self.paste_rows(area, px) {
-            wide::lerp_to_color(&mut self.px[dst], &px[src], tint, a);
+            if alpha {
+                wide::lerp_to_color_alpha(&mut self.px[dst], &px[src], tint, a);
+            } else {
+                wide::lerp_to_color(&mut self.px[dst], &px[src], tint, a);
+            }
         }
     }
 
@@ -81,6 +86,21 @@ impl Canvas<'_> {
         scale: f32,
         radius: f32,
     ) {
+        match self.alpha {
+            true => self.blend_layer_as::<true>(area, layer, opacity, scale, radius),
+            false => self.blend_layer_as::<false>(area, layer, opacity, scale, radius),
+        }
+    }
+
+    /// [`Self::blend_layer`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn blend_layer_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        layer: &[u32],
+        opacity: f32,
+        scale: f32,
+        radius: f32,
+    ) {
         let all = IRect::new(0, 0, self.width as i32, self.height as i32);
         let (w, h) = (area.width(), area.height());
         if area.intersect(all) != area || area.is_empty() || layer.len() != w * h {
@@ -107,6 +127,7 @@ impl Canvas<'_> {
         let (xs, ys) = (samples(w, cx), samples(h, cy));
         let scaled = (scale - 1.0).abs() >= 1e-4;
         let full = (opacity * 256.0).round() as u32;
+        let alpha = ALPHA;
         // Coverage (1/256) at the edge and corners, from the distance of the pixel center.
         let edge = |px: f32, py: f32| {
             let qx = px - (hw - r);
@@ -120,7 +141,11 @@ impl Canvas<'_> {
             vec![0u32; columns],
             vec![0u32; columns],
         );
-        let weights: Vec<u32> = xs.iter().map(|&(_, _, fx)| fx).collect();
+        let weights: Vec<u32> = if scaled {
+            xs.iter().map(|&(_, _, fx)| fx).collect()
+        } else {
+            Vec::new()
+        };
 
         for (y, &(y0, y1, fy)) in ys.iter().enumerate() {
             let line = area.y0 + y as i32;
@@ -146,7 +171,11 @@ impl Canvas<'_> {
             let (m0, m1) = (inner.0.clamp(lo, hi), inner.1.clamp(lo, hi));
             let source: &[u32] = if scaled {
                 let (top, bottom) = (&layer[y0 * w..][..w], &layer[y1 * w..][..w]);
-                wide::lerp_rows(&mut blended, top, bottom, fy);
+                if alpha {
+                    wide::lerp_rows_alpha(&mut blended, top, bottom, fy);
+                } else {
+                    wide::lerp_rows(&mut blended, top, bottom, fy);
+                }
                 &blended
             } else {
                 &layer[y * w..][..w]
@@ -154,7 +183,11 @@ impl Canvas<'_> {
             let sample = |x: usize| {
                 if scaled {
                     let (x0, x1, fx) = xs[x];
-                    lerp(source[x0], source[x1], fx)
+                    if alpha {
+                        lerp_alpha(source[x0], source[x1], fx)
+                    } else {
+                        lerp(source[x0], source[x1], fx)
+                    }
                 } else {
                     source[x]
                 }
@@ -170,7 +203,13 @@ impl Canvas<'_> {
                 for ((a, b), &(x0, x1, _)) in first.iter_mut().zip(&mut *second).zip(span) {
                     (*a, *b) = (source[x0], source[x1]);
                 }
-                wide::lerp_pairs_onto(middle, first, second, fxs, full);
+                if alpha {
+                    wide::lerp_pairs_onto_alpha(middle, first, second, fxs, full);
+                } else {
+                    wide::lerp_pairs_onto(middle, first, second, fxs, full);
+                }
+            } else if alpha {
+                wide::lerp_onto_alpha(middle, &source[m0..m1], full);
             } else {
                 wide::lerp_onto(middle, &source[m0..m1], full);
             }
@@ -181,7 +220,11 @@ impl Canvas<'_> {
                 }
                 let a = edge(px, py);
                 if a > 0 {
-                    row[x] = lerp(row[x], sample(x), a);
+                    row[x] = if alpha {
+                        lerp_alpha(row[x], sample(x), a)
+                    } else {
+                        lerp(row[x], sample(x), a)
+                    };
                 }
             }
         }

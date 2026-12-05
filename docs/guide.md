@@ -159,6 +159,12 @@ fn message(ui: &mut Ui<'_>) -> Option<Target> {
 }
 ```
 
+`middle_clicked_key()` returns the key of the one clicked with the middle button, such as to open
+it in a new tab. `key_with_response()` returns the key of either with the paragraph's `Response`,
+whose `clicked()` tells a click from a middle click. A trackpad has no middle button, so also open
+in a new tab on a click while `ui.input().command` is held (⌘ on macOS, Ctrl elsewhere), as
+browsers do.
+
 A paragraph without links or tags names any key type, such as `ui.rich_text::<()>(…)`. All runs
 of a paragraph share its size, set with `text_size` or `text_sm`.
 
@@ -508,11 +514,14 @@ are drawn.
   system title bar.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
   a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
-  window; a resizable one is still resized by its edges.
+  window; a resizable one is still resized by its edges. The bar's buttons call
+  `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.close_window()`;
+  `ui.window_maximized()` tells the maximize button to show itself as restore, and
+  `ui.window_focused()` whether the window is active, for a bar that dims as the system's does.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
-  the parts that need one a background, such as `.bg_surface()`. A frame with a change is drawn
-  twice and whole, which suits small windows. On Windows such a window has no decorations. X11
+  the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws
+  only what changes, at about the same cost. On Windows such a window has no decorations. X11
   needs a compositing manager; without one, and on Wayland, the window stays opaque.
 - `Options::click_through(true)` lets the pointer through the window to what is behind it, and
   `ui.set_click_through(…)` changes that later. Such a window gets no clicks, so turn it off
@@ -686,7 +695,8 @@ impl App for Viewer {
 ```
 
 - `ui.open_window(window, options)` opens a window after this frame, or brings it to the front if
-  it is already open. `Window::named(key)` identifies a window by name. For several windows of
+  it is already open, restoring it if minimized; one opened with `Options::focused(false)` is
+  restored without taking the keyboard. `Window::named(key)` identifies a window by name. For several windows of
   the same kind, use `Window::named(("document", number))`.
 - `ui.close_window()` closes the window being built. The program exits when the last window
   closes, unless `App::update` keeps it running (see below). The main window may close before the
@@ -756,7 +766,8 @@ fn main() -> Result<(), cpui::Error> {
 - By default, `update` quits when no window is open, which is why closing the last window ends
   an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
 - `app.open_window(window, options)` opens a window or brings it to the front, and can open
-  `Window::MAIN` again. `app.close_window(window)` closes one.
+  `Window::MAIN` again. `app.close_window(window)` closes one, and `app.focus_window(window)`
+  brings an open window to the front, restoring it if minimized.
 - Closing a window frees its window, renderer and buffers, and closing the last one also frees
   the glyph cache. What the first window learned about the system's fonts stays for later
   windows.

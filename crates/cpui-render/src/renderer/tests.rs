@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::text::{self, FontStyle};
+use crate::{Capture, FontSpec, FontWeight, FontWeights, Stroke, SubpixelOrder};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
-use crate::{FontSpec, FontWeight, FontWeights, Stroke, SubpixelOrder};
 
 /// Returns the default fonts with `ui` and `mono` set.
 fn fonts(ui: &[FontSpec], mono: &[FontSpec]) -> FontSet {
@@ -72,6 +72,42 @@ fn opacity_fades_everything_drawn_inside_it() {
     let red = |x: usize| image.pixels[5 * 20 + x] & 0xff;
     assert!((126..=129).contains(&red(5)), "{}", red(5));
     assert!((62..=66).contains(&red(15)), "{}", red(15));
+}
+
+#[test]
+fn a_blended_capture_matches_on_a_canvas_that_keeps_alpha() {
+    let background = 0xf4f4f5;
+    let paint = |renderer: &mut Renderer| {
+        renderer.draw(|frame| {
+            let card = Rect::new(8.0, 8.0, 60.0, 30.0);
+            frame.rounded(card, 8.0, Color::hex(0x2563eb));
+            let mut saved = Capture::default();
+            frame.capture_into(card, &mut saved);
+            frame.blend(&saved, 8.0, 0.5, 0.9);
+        });
+    };
+    let mut opaque = Renderer::offscreen(80.0, 50.0, 1.0, Color::hex(background)).unwrap();
+    paint(&mut opaque);
+    let mut clear = Renderer::offscreen(80.0, 50.0, 1.0, Color::hex(background)).unwrap();
+    clear.set_transparent(true);
+    paint(&mut clear);
+
+    // What the premultiplied pixel shows over the background.
+    let composited = |pm: u32, shift: u32| {
+        let (alpha, color) = (pm >> 24, (pm >> shift) & 0xff);
+        color + ((255 - alpha) * ((background >> shift) & 0xff) + 127) / 255
+    };
+    let (kept, drawn) = (clear.snapshot().unwrap(), opaque.snapshot().unwrap());
+    for (i, (&pm, &drawn)) in kept.pixels.iter().zip(&drawn.pixels).enumerate() {
+        for shift in [0, 8, 16] {
+            // Off by up to 3 at the edges: each interpolation rounds, and the premultiplied
+            // result rounds again when composited.
+            assert!(
+                composited(pm, shift).abs_diff((drawn >> shift) & 0xff) <= 3,
+                "pixel {i}: {pm:08x} over the background, not {drawn:08x}"
+            );
+        }
+    }
 }
 
 #[test]

@@ -105,7 +105,8 @@ fn lerp_matches_per_channel() {
 }
 
 #[test]
-fn unblend_recovers_what_was_painted() {
+fn alpha_blending_keeps_premultiplied_pixels() {
+    // Over a clear canvas, a pixel becomes its color times its opacity.
     for src in [
         0xff7d_8ba3,
         0x737d_8ba3,
@@ -114,12 +115,39 @@ fn unblend_recovers_what_was_painted() {
         0x00ff_0000,
     ] {
         let a = src >> 24;
-        let pixel = unblend(blend(0xff00_0000, src, 255), blend(0xffff_ffff, src, 255));
+        let pixel = blend_alpha(0, src, 255);
         assert_eq!(pixel >> 24, a, "{src:08x}");
         for shift in [0, 8, 16] {
             let want = div255(((src >> shift) & 0xff) * a);
             assert!(((pixel >> shift) & 0xff).abs_diff(want) <= 1, "{src:08x}");
         }
+    }
+    // Opaque content stays opaque.
+    assert_eq!(blend_alpha(0, 0xff33_66cc, 255), 0xff33_66cc);
+}
+
+#[test]
+fn blending_adds_up_the_opacity_of_what_is_there() {
+    // Three quarter-opaque layers over a clear canvas, as `blend_alpha` composes them.
+    let mut pixel = 0;
+    for _ in 0..3 {
+        pixel = blend_alpha(pixel, 0x4012_3456, 255);
+    }
+    assert_eq!(pixel >> 24, 148);
+    // The destination's own alpha raises the result, whatever its color.
+    let sum = |dst_alpha: u32| mix_alpha(dst_alpha << 24, 0x4000_0000, 128) >> 24;
+    assert_eq!(sum(0), 128);
+    assert_eq!(sum(128), 192);
+    assert_eq!(sum(255), 255);
+    // Colors composite as premultiplied: each is weighed by the coverage, then added.
+    let mixed = mix_alpha(0x4020_3010, 0x4000_4080, 128);
+    for shift in [0, 8, 16] {
+        let (dst, src) = ((0x4020_3010 >> shift) & 0xff, (0x4000_4080 >> shift) & 0xff);
+        let want = div255(dst * 127 + src * 128);
+        assert!(
+            ((mixed >> shift) & 0xff).abs_diff(want) <= 1,
+            "shift {shift}"
+        );
     }
 }
 
@@ -281,6 +309,23 @@ fn strokes_blend_once_where_they_cross() {
     // Only the upper half is drawn.
     assert_eq!(px[4 * 20 + 10], 0xffff_ffff);
     assert_eq!(px[16 * 20 + 10], 0xff00_0000);
+}
+
+#[test]
+fn arcs_draw_the_same_any_number_of_turns_around() {
+    use std::f32::consts::PI;
+    let render = |shape: Stroke| {
+        let mut px = vec![0xff00_0000u32; 20 * 20];
+        let mut c = canvas(&mut px, 20, 20);
+        let mut buffers = RasterBuffers::default();
+        c.stroke(&[shape], 2.0, 1.0, (0, 0), 0xffff_ffff, ALL, &mut buffers);
+        px
+    };
+    let arc = |from: f32, to: f32| Stroke::Arc(10.0, 10.0, 6.0, from, to);
+    // The lower half, as a spinner draws it two turns on: its body, not only its ends.
+    let lower = render(arc(4.0 * PI, 5.0 * PI));
+    assert_eq!(lower, render(arc(0.0, PI)));
+    assert_eq!(lower[15 * 20 + 10], 0xffff_ffff);
 }
 
 /// Reference coverage: every shape at every pixel, without precomputation.
