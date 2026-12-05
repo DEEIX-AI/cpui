@@ -120,7 +120,7 @@ fn scroll_offsets_children_and_records_extent() {
         t.leaf(fixed(100.0, 20.0), (0.0, 0.0));
     }
     t.close();
-    t.nodes[list as usize].scroll = 30.0;
+    t.nodes[list as usize].scroll = 30;
     t.layout();
     assert_eq!(t.nodes[list as usize].extent, 218.0);
     assert_eq!(t.nodes[1].rect.y, -30.0);

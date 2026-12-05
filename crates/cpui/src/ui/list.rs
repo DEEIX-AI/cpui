@@ -203,8 +203,7 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        let px = scroll_px(offset, self.ctx.scale);
-        self.ctx.tree.set_scroll_px(node, px, self.ctx.scale);
+        self.ctx.tree.nodes[node as usize].scroll = scroll_px(offset, self.ctx.scale);
         self.ctx.scrollers.push((id, node));
         if hit {
             self.ctx.widgets.push((id, node));

@@ -160,26 +160,7 @@ pub(crate) fn round_half_up(v: f32) -> f32 {
 }
 
 /// Rounds `v` with [`round_half_up`] and converts to a pixel index.
-#[doc(hidden)]
 #[inline]
-pub fn pixel_round(v: f32) -> i32 {
+pub(crate) fn pixel_round(v: f32) -> i32 {
     pixel(round_half_up(v))
-}
-
-/// Physical pixel edges `(x0, y0, x1, y1)`.
-#[doc(hidden)]
-pub type PixelRect = (i32, i32, i32, i32);
-
-/// Converts `rect` to rounded physical pixel edges `(x0, y0, x1, y1)`.
-#[doc(hidden)]
-pub fn pixel_rect(rect: Rect, scale: f32) -> PixelRect {
-    let r = rect.to_pixels(scale);
-    (r.x0, r.y0, r.x1, r.y1)
-}
-
-/// Converts `rect` to outward-rounded physical pixel edges `(x0, y0, x1, y1)`.
-#[doc(hidden)]
-pub fn pixel_rect_outer(rect: Rect, scale: f32) -> PixelRect {
-    let r = rect.to_pixels_outer(scale);
-    (r.x0, r.y0, r.x1, r.y1)
 }

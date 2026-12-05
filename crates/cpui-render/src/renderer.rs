@@ -9,7 +9,7 @@ use winit::window::Window;
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{Canvas, IRect, Scratch, Wall};
 use crate::draw::frame::Pending;
-use crate::geometry::{PixelRect, pixel};
+use crate::geometry::{pixel, pixel_round};
 use crate::parallel;
 use crate::present::{self, Presenter};
 use crate::region::Region;
@@ -981,25 +981,6 @@ impl Renderer {
         }
     }
 
-    /// Like [`Self::base_next_frame`], with pre-rounded physical pixel rects `(x0, y0, x1, y1)`.
-    #[doc(hidden)]
-    pub fn base_next_frame_px(&mut self, rects: &[(PixelRect, Color)]) {
-        self.base.clear();
-        if rects.iter().all(|(_, color)| color.a >= 1.0) {
-            self.base.extend(rects.iter().map(|&(r, c)| {
-                (
-                    IRect {
-                        x0: r.0,
-                        y0: r.1,
-                        x1: r.2,
-                        y1: r.3,
-                    },
-                    c.argb(),
-                )
-            }));
-        }
-    }
-
     /// Declares that only `rect` (logical pixels) changes next frame; calls accumulate.
     ///
     /// Without a declaration the whole frame is redrawn. With one, only these areas and those the
@@ -1012,10 +993,10 @@ impl Renderer {
     /// Declares that the pixels in `area` move by `(dx, dy)` next frame, as when the content of a
     /// scroll area scrolls, so that they are copied instead of drawn again; logical pixels.
     ///
-    /// The renderer redraws what comes into view. Declare whatever else changes in `area` with
-    /// [`Self::damage_next_frame`]. Pixels are copied for one area per frame, when the area and
-    /// the move are whole physical pixels; otherwise, and when a wallpaper shows, `area` is
-    /// redrawn whole.
+    /// The renderer redraws what comes into view, and the pixels `area` covers only in part. Declare
+    /// whatever else changes in `area` with [`Self::damage_next_frame`]. Pixels are copied for one
+    /// area per frame, when the move is whole physical pixels; otherwise, and when a wallpaper
+    /// shows, `area` is redrawn whole.
     ///
     /// # Examples
     ///
@@ -1038,73 +1019,50 @@ impl Renderer {
         }
         let scale = self.scale;
         let whole = |v: f32| (v * scale - (v * scale).round()).abs() < 1e-3;
-        let rect = area.to_pixels(scale);
+        // Edges between pixels, within rounding error, or the nearest one inside the area.
+        let edge = |v: f32, inward: fn(f32) -> f32| match whole(v) {
+            true => pixel_round(v * scale),
+            false => pixel(inward(v * scale)),
+        };
+        let inner = IRect {
+            x0: edge(area.x, f32::ceil),
+            y0: edge(area.y, f32::ceil),
+            x1: edge(area.right(), f32::floor),
+            y1: edge(area.bottom(), f32::floor),
+        };
         let by = ((dx * scale).round() as i32, (dy * scale).round() as i32);
         let copied = self.moved.is_none()
-            && [area.x, area.y, area.right(), area.bottom(), dx, dy].into_iter().all(whole)
-            && by.0.unsigned_abs() < rect.width() as u32
-            && by.1.unsigned_abs() < rect.height() as u32;
+            && whole(dx)
+            && whole(dy)
+            && by.0.unsigned_abs() < inner.width() as u32
+            && by.1.unsigned_abs() < inner.height() as u32;
         if !copied {
             self.damage_next_frame(area);
             return;
         }
-        self.moved = Some((rect, by));
-        let damage = self.damage.get_or_insert(Region::EMPTY);
-        left_behind(rect, by).into_iter().for_each(|strip| damage.add(strip));
-    }
-
-    /// Declares that the pixels in `area` move by `(dx, dy)` physical pixels next frame.
-    ///
-    /// Copies the strict physical interior of `area`, and damages both the newly revealed strips
-    /// and any 1-pixel fractional edges around the interior.
-    #[doc(hidden)]
-    pub fn scroll_next_frame_px(&mut self, area: Rect, dx: i32, dy: i32) {
-        if (dx, dy) == (0, 0) || area.w <= 0.0 || area.h <= 0.0 {
-            return;
-        }
-        let scale = self.scale;
+        self.moved = Some((inner, by));
         let outer = area.to_pixels_outer(scale);
-        let inner = IRect {
-            x0: pixel((area.x * scale).ceil()),
-            y0: pixel((area.y * scale).ceil()),
-            x1: pixel((area.right() * scale).floor()),
-            y1: pixel((area.bottom() * scale).floor()),
-        };
-        let copied = self.moved.is_none()
-            && !inner.is_empty()
-            && dx.unsigned_abs() < inner.width() as u32
-            && dy.unsigned_abs() < inner.height() as u32;
-        if !copied {
-            self.damage_next_frame(area);
-            return;
-        }
-        self.moved = Some((inner, (dx, dy)));
         let damage = self.damage.get_or_insert(Region::EMPTY);
-        left_behind(inner, (dx, dy)).into_iter().for_each(|strip| damage.add(strip));
-        if outer.y0 < inner.y0 {
-            damage.add(IRect {
+        let part = [
+            IRect {
                 y1: inner.y0,
                 ..outer
-            });
-        }
-        if outer.y1 > inner.y1 {
-            damage.add(IRect {
+            },
+            IRect {
                 y0: inner.y1,
                 ..outer
-            });
-        }
-        if outer.x0 < inner.x0 {
-            damage.add(IRect {
+            },
+            IRect {
                 x1: inner.x0,
                 ..outer
-            });
-        }
-        if outer.x1 > inner.x1 {
-            damage.add(IRect {
+            },
+            IRect {
                 x0: inner.x1,
                 ..outer
-            });
-        }
+            },
+        ];
+        let strips = left_behind(inner, by).into_iter().chain(part);
+        strips.filter(|strip| !strip.is_empty()).for_each(|strip| damage.add(strip));
     }
 
     /// Draws a frame and presents it (offscreen, only into the image).
@@ -1220,9 +1178,8 @@ impl Renderer {
                         opaque: !transparent,
                         scale,
                         bounds,
-                        limit: bounds,
-                        limit_px: all,
-                        origin_px: (0, 0),
+                        limit: all,
+                        shift: (0, 0),
                         opacity: 1.0,
                         background,
                         based,
@@ -1267,9 +1224,8 @@ impl Renderer {
                 opaque: !transparent,
                 scale,
                 bounds,
-                limit: bounds,
-                limit_px: all,
-                origin_px: (0, 0),
+                limit: all,
+                shift: (0, 0),
                 opacity: 1.0,
                 background,
                 based,
@@ -1360,9 +1316,8 @@ impl Renderer {
                 opaque: false,
                 scale: self.scale,
                 bounds,
-                limit: bounds,
-                limit_px: IRect::new(0, 0, w as i32, h as i32),
-                origin_px: (0, 0),
+                limit: IRect::new(0, 0, w as i32, h as i32),
+                shift: (0, 0),
                 opacity: 1.0,
                 background: 0,
                 based: &[],

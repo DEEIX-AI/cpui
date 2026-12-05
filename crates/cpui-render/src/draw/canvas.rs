@@ -33,6 +33,16 @@ impl IRect {
         }
     }
 
+    /// Moved by `(dx, dy)`.
+    pub(crate) fn translate(self, (dx, dy): (i32, i32)) -> IRect {
+        IRect {
+            x0: self.x0 + dx,
+            y0: self.y0 + dy,
+            x1: self.x1 + dx,
+            y1: self.y1 + dy,
+        }
+    }
+
     /// May return an empty rectangle.
     pub(crate) fn intersect(self, other: IRect) -> IRect {
         IRect {
@@ -1034,8 +1044,8 @@ impl Canvas<'_> {
         }
     }
 
-    /// Strokes `shapes`; coordinates and `width` are logical pixels, shifted by `origin` physical
-    /// pixels on the canvas.
+    /// Strokes `shapes`, moved by `shift` whole physical pixels; coordinates and `width` are
+    /// logical pixels.
     ///
     /// Each pixel blends once, by its nearest shape, so translucent crossings do not darken.
     #[allow(clippy::too_many_arguments)]
@@ -1044,14 +1054,14 @@ impl Canvas<'_> {
         shapes: &[Stroke],
         width: f32,
         scale: f32,
-        origin: (i32, i32),
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         buffers: &mut RasterBuffers,
     ) {
         match self.alpha {
-            true => self.stroke_as::<true>(shapes, width, scale, origin, color, clip, buffers),
-            false => self.stroke_as::<false>(shapes, width, scale, origin, color, clip, buffers),
+            true => self.stroke_as::<true>(shapes, width, scale, shift, color, clip, buffers),
+            false => self.stroke_as::<false>(shapes, width, scale, shift, color, clip, buffers),
         }
     }
 
@@ -1062,7 +1072,7 @@ impl Canvas<'_> {
         shapes: &[Stroke],
         width: f32,
         scale: f32,
-        origin: (i32, i32),
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         buffers: &mut RasterBuffers,
@@ -1070,22 +1080,16 @@ impl Canvas<'_> {
         let Some(mut raster) = StrokeRaster::new(shapes, width, scale, buffers) else {
             return;
         };
-        let (ox, oy) = origin;
-        let area = IRect {
-            x0: raster.area.x0 + ox,
-            y0: raster.area.y0 + oy,
-            x1: raster.area.x1 + ox,
-            y1: raster.area.y1 + oy,
-        };
-        let Some(v) = self.visible(area, clip) else {
+        let Some(v) = self.visible(raster.area.translate(shift), clip) else {
             return;
         };
+        let (dx, dy) = shift;
 
         let alpha = ALPHA;
         for y in v.y0..v.y1 {
             let row = self.row(y, v);
-            raster.row(y - oy, (v.x0 - ox, v.x1 - ox), |rx, cov| {
-                let p = &mut row[(rx + ox - v.x0) as usize];
+            raster.row(y - dy, (v.x0 - dx, v.x1 - dx), |x, cov| {
+                let p = &mut row[(x + dx - v.x0) as usize];
                 *p = if alpha {
                     blend_alpha(*p, color, cov)
                 } else {
@@ -1291,19 +1295,19 @@ impl Canvas<'_> {
         }
     }
 
-    /// Fills an antialiased convex polygon (physical pixels, either winding), shifted by `origin`
-    /// physical pixels, 4 scanlines per row.
+    /// Fills an antialiased convex polygon (physical pixels, either winding), moved by `shift`
+    /// whole pixels, 4 scanlines per row.
     pub(crate) fn polygon(
         &mut self,
         points: &[(f32, f32)],
-        origin: (i32, i32),
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         cover: &mut Vec<f32>,
     ) {
         match self.alpha {
-            true => self.polygon_as::<true>(points, origin, color, clip, cover),
-            false => self.polygon_as::<false>(points, origin, color, clip, cover),
+            true => self.polygon_as::<true>(points, shift, color, clip, cover),
+            false => self.polygon_as::<false>(points, shift, color, clip, cover),
         }
     }
 
@@ -1311,7 +1315,7 @@ impl Canvas<'_> {
     fn polygon_as<const ALPHA: bool>(
         &mut self,
         points: &[(f32, f32)],
-        origin: (i32, i32),
+        shift: (i32, i32),
         color: u32,
         clip: IRect,
         cover: &mut Vec<f32>,
@@ -1323,24 +1327,25 @@ impl Canvas<'_> {
         for &(x, y) in points {
             (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
         }
-        let (ox, oy) = origin;
         let area = IRect {
-            x0: pixel(x0.floor()) + ox,
-            y0: pixel(y0.floor()) + oy,
-            x1: pixel(x1.ceil()) + ox,
-            y1: pixel(y1.ceil()) + oy,
+            x0: pixel(x0.floor()),
+            y0: pixel(y0.floor()),
+            x1: pixel(x1.ceil()),
+            y1: pixel(y1.ceil()),
         };
-        let Some(v) = self.visible(area, clip) else {
+        let Some(v) = self.visible(area.translate(shift), clip) else {
             return;
         };
         cover.clear();
         cover.resize(v.width(), 0.0);
-        let (vx0, vx1) = (v.x0 - ox, v.x1 - ox);
+        // Crossings are found where the points are, before the shift.
+        let (dx, dy) = shift;
+        let (vx0, vx1) = (v.x0 - dx, v.x1 - dx);
         let alpha = ALPHA;
         for y in v.y0..v.y1 {
             cover.fill(0.0);
             for k in 0..4 {
-                let sy = (y - oy) as f32 + 0.125 + k as f32 * 0.25;
+                let sy = (y - dy) as f32 + 0.125 + k as f32 * 0.25;
                 // A convex polygon spans from the leftmost to the rightmost crossing.
                 let (mut l, mut r) = (f32::MAX, f32::MIN);
                 for (i, &(ax, ay)) in points.iter().enumerate() {
@@ -1355,9 +1360,9 @@ impl Canvas<'_> {
                     continue;
                 }
                 let (from, to) = ((l.floor() as i32).max(vx0), (r.ceil() as i32).min(vx1));
-                for rx in from..to {
-                    let part = (r.min(rx as f32 + 1.0) - l.max(rx as f32)).clamp(0.0, 1.0);
-                    cover[(rx - vx0) as usize] += part * 0.25;
+                for x in from..to {
+                    let part = (r.min(x as f32 + 1.0) - l.max(x as f32)).clamp(0.0, 1.0);
+                    cover[(x - vx0) as usize] += part * 0.25;
                 }
             }
             for (p, &c) in self.row(y, v).iter_mut().zip(cover.iter()) {

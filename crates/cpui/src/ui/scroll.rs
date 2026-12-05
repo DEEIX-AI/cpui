@@ -153,8 +153,7 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        let px = scroll_px(state.offset, self.ctx.scale);
-        self.ctx.tree.set_scroll_px(node, px, self.ctx.scale);
+        self.ctx.tree.nodes[node as usize].scroll = scroll_px(state.offset, self.ctx.scale);
         self.ctx.scrollers.push((id, node));
         let result = self.nested(id, f);
         self.scrollbar(id, state);
