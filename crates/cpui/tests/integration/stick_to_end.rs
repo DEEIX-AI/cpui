@@ -14,7 +14,7 @@ struct Log {
     horizontal: bool,
     jump: bool,
     at_end: bool,
-    /// An offset to set, and the one read.
+    /// An offset to set every pass, and the one read.
     set: Option<f32>,
     offset: f32,
 }
@@ -45,7 +45,7 @@ impl App for Log {
         if std::mem::take(&mut self.jump) {
             ui.scroll_to_end(&area);
         }
-        if let Some(offset) = self.set.take() {
+        if let Some(offset) = self.set {
             ui.set_scroll_offset(&area, offset);
         }
         self.at_end = ui.is_scrolled_to_end(&area);
@@ -205,6 +205,7 @@ fn the_offset_reads_how_far_an_area_is_scrolled_and_sets_it_in_the_same_frame() 
         d.app.set = Some(2000.0);
         d.frame();
         assert_eq!(d.app.offset, 2000.0);
+        assert!(!d.frame().repaint, "asked again, it idles");
         let top = if list { 100 } else { 125 };
         assert_eq!(line(&d, top).map(|r| r.y0), start, "list: {list}");
         // Past the end, as far as the content allows.

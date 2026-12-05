@@ -113,7 +113,8 @@ impl<'a> Ui<'a> {
 
     /// Scrolls the scroll area or list of `area` to `offset` logical pixels from its start along
     /// its axis, as far as its content allows. Takes effect this frame, and stops a fling. An
-    /// area that sticks to its end follows again once scrolled back there.
+    /// area that sticks to its end follows again once scrolled back there. Asked every frame, as
+    /// to keep two areas in step, it lets the window idle while nothing moves.
     ///
     /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
     /// [`Container::children_with_response`](crate::Container::children_with_response), this or
@@ -140,7 +141,6 @@ impl<'a> Ui<'a> {
         requests.retain(|&(id, _)| id != area.id);
         requests.push((area.id, offset.px().max(0.0)));
         self.ctx.end_requests.retain(|&id| id != area.id);
-        self.ctx.relayout = true;
     }
 
     pub(crate) fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
