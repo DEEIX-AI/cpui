@@ -4,6 +4,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::collections::BTreeSet;
 
 use cpui::{
     App, Color, Context, Frame, Keymap, Offscreen, Rect, Shortcut, Sizing, Style, Theme, Ui,
@@ -90,6 +91,7 @@ struct Everything {
     /// Not displayed: changed text would need shaping again.
     saved: u32,
     selected: Option<u32>,
+    picked: BTreeSet<u32>,
     sort: Option<cpui::Sort>,
     city: usize,
     card: cpui_render::Capture,
@@ -121,7 +123,7 @@ impl App for Everything {
         });
         ui.row().w_fill().h(100).gap(8).children(|ui| {
             ui.column().w(200).children(|ui| {
-                ui.tree(&mut self.selected).children(|tree| {
+                ui.tree(&mut self.selected).selection(&mut self.picked).children(|tree| {
                     tree.item(1, "src").default_open(true).children(|tree| {
                         tree.item(2, "main.rs").show();
                         tree.item(3, "lib.rs").show();
@@ -218,6 +220,7 @@ fn steady_frames_do_not_allocate() {
     let mut app = Everything {
         name: "已有内容 שלום".into(),
         selected: Some(2),
+        picked: [2, 3].into_iter().collect(),
         sort: Some(cpui::Sort::descending(1)),
         ..Everything::default()
     };
