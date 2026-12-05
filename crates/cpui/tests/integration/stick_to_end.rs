@@ -12,6 +12,7 @@ struct Log {
     list: bool,
     horizontal: bool,
     jump: bool,
+    keep_jumping: bool,
     at_end: bool,
 }
 
@@ -38,7 +39,7 @@ impl App for Log {
                 });
             area
         };
-        if std::mem::take(&mut self.jump) {
+        if std::mem::take(&mut self.jump) || self.keep_jumping {
             ui.scroll_to_end(&area);
         }
         self.at_end = ui.is_scrolled_to_end(&area);
@@ -122,6 +123,10 @@ fn scroll_to_end_reaches_lines_added_in_the_same_frame() {
     d.app.jump = true;
     d.frame();
     assert!(in_view(&d, 39));
+    // Asked every pass at the end already, the window idles.
+    d.app.keep_jumping = true;
+    d.frame();
+    assert!(!d.frame().repaint);
     // A sticky area brought back to its end follows again.
     let mut d = log(20, true);
     wheel(&mut d, -60.0);

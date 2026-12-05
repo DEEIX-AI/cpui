@@ -173,10 +173,11 @@ fn virtual_list_builds_only_visible_rows_and_clamps_scroll() {
     assert_eq!(app.built.first(), Some(&0));
 }
 
-/// A list of buttons that scrolls to `jump` when set.
+/// A list of buttons that scrolls to `jump` when set, every pass while `keep` is.
 struct Jump {
     built: Vec<usize>,
     jump: Option<usize>,
+    keep: bool,
 }
 
 impl App for Jump {
@@ -187,8 +188,9 @@ impl App for Jump {
             built.push(i);
             ui.button(format_args!("Row {i}"));
         });
-        if let Some(row) = self.jump.take() {
+        if let Some(row) = self.jump {
             ui.scroll_to_row(&list, row);
+            self.jump = self.jump.filter(|_| self.keep);
         }
     }
 }
@@ -206,6 +208,7 @@ fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
     let mut app = Jump {
         built: Vec::new(),
         jump: None,
+        keep: false,
     };
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
@@ -221,11 +224,13 @@ fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
         "{top}..{bottom}"
     );
 
-    // Already in view: nothing moves.
+    // Already in view: nothing moves. Kept in view every pass, the window idles.
     let first = app.built[0];
-    app.jump = Some(89_995);
+    (app.jump, app.keep) = (Some(89_995), true);
     ctx.frame(&mut r, &mut app);
+    assert!(!ctx.frame(&mut r, &mut app).repaint);
     assert_eq!(app.built[0], first);
+    (app.jump, app.keep) = (None, false);
 
     // Above the view: the row starts at the top.
     app.jump = Some(10);

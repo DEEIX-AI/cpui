@@ -113,6 +113,8 @@ pub(crate) struct ScrollState {
     /// While dragging the scrollbar: press position relative to the thumb start.
     pub(crate) grab: f32,
     pub(crate) horizontal: bool,
+    /// The row height of a virtual list, 0 for another area.
+    pub(crate) row: f32,
     /// Offset after the previous layout, to tell input moving away from the end from growth.
     laid: f32,
     /// Whether input moved away from the end, even while still within `END_SLACK`.
@@ -122,7 +124,8 @@ pub(crate) struct ScrollState {
 }
 
 impl ScrollState {
-    /// Whether the end of the content is in view, or all of it; an area not laid out yet is.
+    /// Whether the end of the content is in view, or all of it; an area not laid out yet is. One
+    /// scrolled away from the end is not, even while it is still within `END_SLACK` of it.
     pub(crate) fn at_end(&self) -> bool {
         let max = (self.extent - self.viewport).max(0.0);
         let offset = self.offset.clamp(0.0, max);
@@ -1239,6 +1242,7 @@ impl Context {
                 frame: n.rect,
                 grab: state.grab,
                 horizontal,
+                row: state.row,
                 laid: offset,
                 detached,
                 seen: self.frames,

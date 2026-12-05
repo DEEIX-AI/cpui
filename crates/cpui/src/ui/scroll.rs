@@ -78,10 +78,10 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn scroll_to_end(&mut self, area: &Response) {
+        // The layout of this pass takes it, and lays out again only if it moves.
         if !self.ctx.end_requests.contains(&area.id) {
             self.ctx.end_requests.push(area.id);
         }
-        self.ctx.relayout = true;
     }
 
     pub(crate) fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
