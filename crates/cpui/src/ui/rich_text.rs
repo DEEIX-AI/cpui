@@ -770,6 +770,8 @@ impl<K> Element<'_, '_, RichText<K>> {
 
     /// Places the paragraph and returns the key of the link or tag clicked with the middle
     /// button this frame, such as one to open in a new tab. A middle click does not take focus.
+    /// A trackpad has no middle button: as browsers do, also open in a new tab on a click while
+    /// [`Input::command`](crate::Input::command) is held, with [`Self::key_with_response`].
     ///
     /// # Examples
     ///
