@@ -18,7 +18,8 @@ const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
 const SCROLL_EDGE: f32 = 32.0;
 /// How fast a drag at the very edge of a scroll area scrolls it, in logical pixels per second.
 const SCROLL_SPEED: f32 = 960.0;
-/// Wheel and trackpad scrolls this close together make one gesture, which keeps to one area.
+/// Wheel and trackpad scrolls this close together make one gesture, which keeps to one area,
+/// unless [`Input::scroll_began`](crate::Input::scroll_began) tells a new one began.
 const GESTURE: Duration = Duration::from_millis(300);
 /// Logical pixels of wheel scroll that zoom by a factor of e, with Command over a pinch target.
 const WHEEL_ZOOM: f32 = 200.0;
@@ -229,6 +230,9 @@ impl Context {
 
     /// `top` is the topmost widget under the pointer and its layer.
     pub(super) fn route_scroll(&mut self, top: Option<(Id, u16)>, now: Instant) {
+        if self.input.scroll_began {
+            self.scroll_gesture = [None; 2];
+        }
         let (mut dx, mut dy) = (self.input.scroll_x, self.input.scroll);
         if dx == 0.0 && dy == 0.0 {
             return;

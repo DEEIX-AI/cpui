@@ -485,8 +485,9 @@ fn a_gesture_keeps_to_its_area_and_the_next_one_at_its_edge_moves_the_area_aroun
         ctx.input.time = Some(start + std::time::Duration::from_millis(ms));
         ctx.input.pointer = Some((50.0, 30.0));
         (ctx.input.scroll, ctx.input.touch_scroll, ctx.input.down) = (scroll, touch, touch);
-        // The finger lifts in the frame after it moved.
+        // The finger lifts in the frame after it moved, and later touches the trackpad again.
         ctx.input.released = !touch && ms == 64;
+        ctx.input.scroll_began = ms == 864;
         ctx.frame(&mut r, app);
         app.offsets
     };
@@ -498,14 +499,16 @@ fn a_gesture_keeps_to_its_area_and_the_next_one_at_its_edge_moves_the_area_aroun
     at(64, 0.0, false, &mut app);
     let (page, inner) = at(400, 0.0, false, &mut app);
     assert!(page == 0.0 && inner > 200.0, "{page} {inner}");
-    // A new gesture moves the page, and keeps to it even back past where it started.
+    // After a pause, a new gesture moves the page, and keeps to it even back past where it
+    // started.
     at(800, 50.0, false, &mut app);
     assert_eq!(at(816, 0.0, false, &mut app), (50.0, inner));
     at(832, -400.0, false, &mut app);
     assert_eq!(at(848, 0.0, false, &mut app), (0.0, inner));
-    // The next one moves the innermost area with room again.
-    at(1200, -50.0, false, &mut app);
-    assert_eq!(at(1216, 0.0, false, &mut app), (0.0, inner - 50.0));
+    // A finger touching the trackpad starts the next one at once, in the innermost area with
+    // room again.
+    at(864, -50.0, false, &mut app);
+    assert_eq!(at(880, 0.0, false, &mut app), (0.0, inner - 50.0));
 }
 
 /// A sheet larger than its area both ways, as offsets (across, down) after the last layout.

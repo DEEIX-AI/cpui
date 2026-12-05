@@ -754,6 +754,10 @@ pub struct Input {
     /// The scroll comes from the notches of a mouse wheel, whole lines at a time, and eases over
     /// a moment instead of jumping. Scrolls from a trackpad or another precise device do not.
     pub scroll_notches: bool,
+    /// A trackpad gesture began this frame: a finger touched it, where the platform tells. The
+    /// scroll that follows starts in the innermost area that can move, and keeps to it. Without
+    /// it, a pause between scrolls starts a gesture.
+    pub scroll_began: bool,
     /// A pinch of two fingers on a touch screen or a macOS trackpad this frame, about a point in
     /// logical pixels from the window's top left. Widgets read it with
     /// [`Ui::pinch_on`](crate::Ui::pinch_on), which also takes Command (Control outside Apple
@@ -873,7 +877,7 @@ impl Input {
         (self.middle_pressed, self.middle_released) = (false, false);
         (self.back, self.forward) = (false, false);
         (self.scroll, self.scroll_x, self.touch_scroll) = (0.0, 0.0, false);
-        self.scroll_notches = false;
+        (self.scroll_notches, self.scroll_began) = (false, false);
         (self.pinch, self.wheel_control) = (None, false);
         self.keys.clear();
         self.key_text.clear();

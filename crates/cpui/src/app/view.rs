@@ -27,6 +27,8 @@ use crate::window::{Attention, Window};
 
 /// Logical pixels per wheel line.
 const LINE_SCROLL: f32 = 40.0;
+/// Momentum that starts this soon after a finger lifts from a trackpad goes on with its gesture.
+const MOMENTUM_HANDOFF: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Whether a window without decorations is resized by its edges here, in [`EDGE`]. macOS does
 /// it itself, and the web and mobile have no windows to resize.
@@ -197,6 +199,8 @@ pub(super) struct View {
     pub(super) touch: Touch,
     /// A finger just lifted: clear the pointer after this frame, as touch has no hover.
     pub(super) lifted: bool,
+    /// When a trackpad gesture last ended, where the platform tells.
+    wheel_ended: Option<Instant>,
     /// Zero size because minimized (Windows, which sends no `WindowEvent::Occluded`). Neither draw
     /// nor lay out then, or scroll positions would change.
     minimized: bool,
@@ -275,6 +279,7 @@ impl View {
             ime_target: None,
             touch: Touch::default(),
             lifted: false,
+            wheel_ended: None,
             minimized: false,
             touched: false,
             attention: Asked::default(),
@@ -920,7 +925,7 @@ impl View {
                     self.redraw();
                 }
             }
-            WindowEvent::MouseWheel { delta, .. } => {
+            WindowEvent::MouseWheel { delta, phase, .. } => {
                 let (x, y) = match delta {
                     MouseScrollDelta::LineDelta(x, y) => (-x * LINE_SCROLL, -y * LINE_SCROLL),
                     MouseScrollDelta::PixelDelta(p) => {
@@ -934,6 +939,14 @@ impl View {
                 } else {
                     (x, y)
                 };
+                // A finger touching a trackpad starts a gesture, where the platform tells; the
+                // momentum that starts as it lifts goes on with it.
+                let now = Instant::now();
+                let handoff = (x, y) != (0.0, 0.0)
+                    && (self.wheel_ended)
+                        .is_some_and(|at| now.saturating_duration_since(at) < MOMENTUM_HANDOFF);
+                self.ctx.input.scroll_began |= phase == TouchPhase::Started && !handoff;
+                self.wheel_ended = (phase == TouchPhase::Ended).then_some(now);
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
                 self.ctx.input.scroll_notches |= matches!(delta, MouseScrollDelta::LineDelta(..));
