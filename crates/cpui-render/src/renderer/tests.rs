@@ -255,9 +255,9 @@ fn cached_strokes_look_the_same_as_direct_ones() {
     let mut canvas = Canvas::new(&mut px, w, h, w);
     canvas.fill(background.argb());
     let all = IRect::new(0, 0, w as i32, h as i32);
-    let mut buffers = crate::draw::canvas::RasterBuffers::default();
+    let mut scratch = crate::vector::VectorScratch::default();
     for x in [2.25, 22.25] {
-        canvas.stroke(&icon(x), 1.25, 2.0, (0, 0), color.argb(), all, &mut buffers);
+        canvas.stroke(&icon(x), 1.25, 2.0, (0, 0), color.argb(), all, &mut scratch);
     }
     assert!(image.pixels == px);
 }

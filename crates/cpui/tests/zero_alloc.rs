@@ -6,7 +6,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use cpui::{
-    App, Color, Context, Frame, Keymap, Offscreen, Rect, Shortcut, Sizing, Style, Theme, Ui,
+    App, Color, Context, FillRule, Frame, Keymap, LineCap, LineJoin, Offscreen, Path, Rect,
+    Shortcut, Sizing, StrokeStyle, Style, Theme, Ui,
 };
 
 cpui::actions! {
@@ -493,5 +494,82 @@ fn active_drag_motion_does_not_allocate() {
     assert_eq!(
         allocations, 0,
         "{allocations} allocations in 12 frames while dragging"
+    );
+}
+
+struct VectorDemo {
+    frame: u64,
+    path: Path,
+}
+
+impl App for VectorDemo {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.frame += 1;
+        let offset = (self.frame % 12) as f32;
+        ui.column().p(12).gap(8).children(|ui| {
+            ui.canvas(200, 80).paint(|p| {
+                let accent = p.theme().accent;
+                p.fill_path(FillRule::EvenOdd, accent, |path| {
+                    path.move_to(10.0, 10.0)
+                        .line_to(90.0, 10.0)
+                        .line_to(90.0, 70.0)
+                        .line_to(10.0, 70.0)
+                        .close()
+                        .move_to(30.0, 25.0)
+                        .line_to(70.0, 25.0)
+                        .line_to(70.0, 55.0)
+                        .line_to(30.0, 55.0)
+                        .close();
+                });
+                let dashes = [8.0, 4.0];
+                let style = StrokeStyle::new(2.0)
+                    .cap(LineCap::Round)
+                    .join(LineJoin::Round)
+                    .dash(&dashes, offset);
+                p.stroke_path(style, Color::hex(0xdc2626), |path| {
+                    path.move_to(105.0, 40.0).cubic_to(130.0, 10.0, 165.0, 70.0, 190.0, 40.0);
+                });
+            });
+            ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(60.0))
+                .revision(self.frame);
+        });
+    }
+
+    fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, rect: Rect) {
+        self.path.clear();
+        self.path.move_to(rect.x + 8.0, rect.y + 45.0).quad_to(
+            rect.x + 100.0,
+            rect.y + 5.0,
+            rect.x + 192.0,
+            rect.y + 45.0,
+        );
+        let style = StrokeStyle::new(2.5).cap(LineCap::Square);
+        frame.stroke_path(&self.path, style, Color::hex(0x16a34a), rect);
+    }
+}
+
+#[test]
+fn vector_paths_do_not_allocate_on_steady_frames() {
+    translations();
+    let mut renderer = Offscreen::new(260.0, 180.0, 2.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = VectorDemo {
+        frame: 0,
+        path: Path::new(),
+    };
+    for _ in 0..4 {
+        ctx.frame(&mut renderer, &mut app);
+    }
+
+    ALLOCATIONS.with(|n| n.set(0));
+    COUNTING.with(|on| on.set(true));
+    for _ in 0..12 {
+        ctx.frame(&mut renderer, &mut app);
+    }
+    COUNTING.with(|on| on.set(false));
+    let allocations = ALLOCATIONS.with(Cell::get);
+    assert_eq!(
+        allocations, 0,
+        "{allocations} allocations in 12 frames drawing vector paths"
     );
 }

@@ -39,6 +39,7 @@ mod number;
 mod parallel;
 mod partial;
 mod password;
+mod paths;
 mod png;
 mod pointer_dnd;
 mod popups;
