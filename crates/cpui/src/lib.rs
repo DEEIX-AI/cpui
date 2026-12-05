@@ -135,7 +135,6 @@ mod style;
 mod theme;
 mod ui;
 mod window;
-mod window_state;
 mod wrap;
 
 pub use accesskit;
@@ -207,5 +206,4 @@ pub use ui::{
     TableResponse, TableRow, Tabs, Text, TextInput, TextRun, Toast, ToastPosition, Toggle,
     ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
-pub use window::{Attention, TitleBarInsets, Window, WindowEdge};
-pub use window_state::{WindowState, window_state};
+pub use window::{Attention, TitleBarInsets, Window};

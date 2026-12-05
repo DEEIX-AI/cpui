@@ -33,7 +33,7 @@ use crate::style::{Direction, Style};
 use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
-use crate::window::{Attention, Window, WindowEdge};
+use crate::window::{Attention, Window};
 use crate::wrap::Wrapped;
 
 /// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
@@ -179,6 +179,10 @@ pub struct FrameOutput {
     pub window_position: Option<(f32, f32)>,
     /// Resize the window to this content size, in logical pixels.
     pub window_size: Option<(f32, f32)>,
+    /// Minimize the window.
+    pub minimize_window: bool,
+    /// Maximize the window, or with `false` restore it.
+    pub window_maximized: Option<bool>,
     /// Bring the window to the front.
     pub focus_window: bool,
     /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
@@ -191,14 +195,6 @@ pub struct FrameOutput {
     /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
     /// System Settings, and maximize or restore elsewhere.
     pub title_bar_double_click: bool,
-    /// `DisCometix` patch: minimize this window, as [`Ui::minimize_window`] asks.
-    pub minimize: bool,
-    /// `DisCometix` patch: maximize (`true`) or restore (`false`) this window, as
-    /// [`Ui::maximize_window`] and [`Ui::toggle_maximize_window`] ask.
-    pub maximize: Option<bool>,
-    /// `DisCometix` patch: resize this window by dragging this edge, as
-    /// [`Ui::drag_resize_window`] asks.
-    pub resize: Option<WindowEdge>,
     /// Quit the application.
     pub quit: bool,
     /// File dialog to open. Return the result with the same id in
@@ -338,8 +334,13 @@ pub struct Context {
     /// Requested window position and content size.
     pub(crate) move_window: Option<(f32, f32)>,
     pub(crate) resize_window: Option<(f32, f32)>,
+    pub(crate) minimize_window: bool,
+    pub(crate) maximize_window: Option<bool>,
     /// Where the window is on the screen; see [`Self::set_window_position`].
     pub(crate) window_position: Option<(f32, f32)>,
+    /// See [`Self::set_window_maximized`] and [`Self::set_window_focused`].
+    pub(crate) window_maximized: bool,
+    pub(crate) window_focused: bool,
     /// Whether the last frame read the position, so that a move is worth a frame.
     pub(crate) position_read: std::cell::Cell<bool>,
     pub(crate) focus_window: bool,
@@ -347,19 +348,6 @@ pub struct Context {
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
     pub(crate) title_bar_double_click: bool,
-    /// `DisCometix` patch: window control asked this frame; the window layer applies it.
-    pub(crate) minimize: bool,
-    pub(crate) maximize: Option<bool>,
-    pub(crate) resize: Option<WindowEdge>,
-    /// `DisCometix` patch: whether the window is maximized, refreshed by the window layer before
-    /// each frame for [`Ui::is_maximized`].
-    pub(crate) maximized: bool,
-    /// `DisCometix` patch: whether the window is minimized, refreshed by the window layer before
-    /// each frame for [`Ui::is_minimized`].
-    pub(crate) minimized: bool,
-    /// `DisCometix` patch: whether the window has the keyboard focus, refreshed by the window
-    /// layer on focus changes for [`Ui::window_focused`].
-    pub(crate) focused: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
     pub(crate) windows: Vec<Window>,
@@ -591,19 +579,17 @@ impl Context {
             click_through: None,
             move_window: None,
             resize_window: None,
+            minimize_window: false,
+            maximize_window: None,
             window_position: None,
+            window_maximized: false,
+            window_focused: true,
             position_read: std::cell::Cell::new(false),
             focus_window: false,
             attention: None,
             badge: Shown::default(),
             drag_window: false,
             title_bar_double_click: false,
-            minimize: false,
-            maximize: None,
-            resize: None,
-            maximized: false,
-            minimized: false,
-            focused: false,
             file_dialog: None,
             window: Window::MAIN,
             windows: vec![Window::MAIN],
@@ -841,14 +827,13 @@ impl Context {
             click_through: self.click_through.take(),
             window_position: self.move_window.take(),
             window_size: self.resize_window.take(),
+            minimize_window: std::mem::take(&mut self.minimize_window),
+            window_maximized: self.maximize_window.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
             badge: self.badge.take_change(),
             drag_window: std::mem::take(&mut self.drag_window),
             title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
-            minimize: std::mem::take(&mut self.minimize),
-            maximize: self.maximize.take(),
-            resize: self.resize.take(),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),
@@ -1337,16 +1322,6 @@ impl Context {
             self.anims.remove(&(id, slot));
         }
         shown
-    }
-
-    /// `DisCometix` patch: records the window's maximized state, read by [`Ui::is_maximized`].
-    pub(crate) fn set_maximized(&mut self, maximized: bool) {
-        self.maximized = maximized;
-    }
-
-    /// `DisCometix` patch: records the window's minimized state, read by [`Ui::is_minimized`].
-    pub(crate) fn set_minimized(&mut self, minimized: bool) {
-        self.minimized = minimized;
     }
 
     pub(crate) fn now(&self) -> Instant {

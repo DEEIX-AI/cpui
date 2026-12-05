@@ -57,38 +57,6 @@ impl TitleBarInsets {
     }
 }
 
-/// An edge or corner of a window, for
-/// [`Ui::drag_resize_window`].
-///
-/// # Examples
-///
-/// ```
-/// use cpui::WindowEdge;
-///
-/// // Bottom-right corner grip.
-/// let edge = WindowEdge::SouthEast;
-/// # let _ = edge;
-/// ```
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum WindowEdge {
-    /// Top edge.
-    North,
-    /// Bottom edge.
-    South,
-    /// Left edge.
-    West,
-    /// Right edge.
-    East,
-    /// Top-left corner.
-    NorthWest,
-    /// Top-right corner.
-    NorthEast,
-    /// Bottom-left corner.
-    SouthWest,
-    /// Bottom-right corner.
-    SouthEast,
-}
-
 /// A window of the application.
 ///
 /// The main window opened by [`run`](crate::run) is [`Window::MAIN`]. Other windows are opened by
@@ -203,132 +171,6 @@ impl Ui<'_> {
         self.ctx.close_window = true;
     }
 
-    /// `DisCometix` patch: minimizes this window, as its title bar button does.
-    ///
-    /// Mobile and browser windows ignore it.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// if ui.button("Minimize").clicked() {
-    ///     ui.minimize_window();
-    /// }
-    /// # });
-    /// ```
-    pub fn minimize_window(&mut self) {
-        self.ctx.minimize = true;
-    }
-
-    /// `DisCometix` patch: maximizes this window, as its title bar button does. A maximized window
-    /// restores with [`Ui::toggle_maximize_window`].
-    ///
-    /// Mobile and browser windows ignore it. iOS and Android have one window that fills the screen.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// if ui.button("Maximize").clicked() {
-    ///     ui.maximize_window();
-    /// }
-    /// # });
-    /// ```
-    pub fn maximize_window(&mut self) {
-        self.ctx.maximize = Some(true);
-    }
-
-    /// `DisCometix` patch: maximizes this window, or restores it if already maximized, for a
-    /// self-drawn title bar whose maximize button changes meaning with [`Ui::is_maximized`].
-    ///
-    /// Mobile and browser windows ignore it.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// let title = if ui.is_maximized() { "Restore" } else { "Maximize" };
-    /// if ui.button(title).clicked() {
-    ///     ui.toggle_maximize_window();
-    /// }
-    /// # });
-    /// ```
-    pub fn toggle_maximize_window(&mut self) {
-        self.ctx.maximize = Some(!self.ctx.maximized);
-    }
-
-    /// `DisCometix` patch: whether this window is maximized, as of its last frame. The window layer
-    /// refreshes it before each frame, so a title bar can draw its maximize or restore icon.
-    ///
-    /// Always false on mobile and in browsers, and in offscreen tests.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// if ui.is_maximized() {
-    ///     ui.text("Restore");
-    /// } else {
-    ///     ui.text("Maximize");
-    /// }
-    /// # });
-    /// ```
-    pub fn is_maximized(&self) -> bool {
-        self.ctx.maximized
-    }
-
-    /// `DisCometix` patch: whether this window is minimized, as of its last frame. The window
-    /// layer refreshes it before each frame, so an app can hold back system notifications while
-    /// the window is out of sight, also on platforms where a background thread cannot ask the
-    /// system.
-    ///
-    /// Always false on mobile and in browsers, and in offscreen tests.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// if !ui.is_minimized() {
-    ///     ui.text("Visible");
-    /// }
-    /// # });
-    /// ```
-    pub fn is_minimized(&self) -> bool {
-        self.ctx.minimized
-    }
-
-    /// `DisCometix` patch: resizes this window by dragging `edge` with the primary button, as a
-    /// native border does. Call it on the press frame of a grip or border drawn by the app, for a
-    /// borderless window ([`Options::decorations(false)`](crate::Options::decorations)).
-    ///
-    /// A borderless desktop window also resizes from its edges without this: the window layer
-    /// shows the resize cursor within 4 px of an edge or corner, wherever no widget or scrollbar
-    /// covers that band, and starts the drag on a press. On macOS only the right, bottom and
-    /// bottom-right edges do, as winit cannot start a system resize drag there.
-    ///
-    /// The system follows the pointer until the button is released. The left button must have been
-    /// pressed right before, with no intervening frame gap. This call itself is unsupported on
-    /// macOS, mobile and in browsers, where it does nothing; a borderless macOS window resizes
-    /// from the edges above instead.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui::{CursorIcon, WindowEdge};
-    /// # cpui::doctest::show(move |ui| {
-    /// let grip = ui.canvas(8, 8).paint(|_| {});
-    /// if grip.hovered() {
-    ///     ui.set_cursor(CursorIcon::ResizeHorizontal);
-    /// }
-    /// if ui.input().pressed && grip.hovered() {
-    ///     ui.drag_resize_window(WindowEdge::East);
-    /// }
-    /// # });
-    /// ```
-    pub fn drag_resize_window(&mut self, edge: WindowEdge) {
-        self.ctx.resize = Some(edge);
-    }
-
     /// Returns whether the window `window` is open.
     ///
     /// # Examples
@@ -418,6 +260,58 @@ impl Ui<'_> {
         self.ctx.resize_window = Some((width.px(), height.px()));
     }
 
+    /// Minimizes the window after the frame, as the minimize button of the system's title bar
+    /// does. [`Self::focus_window`] brings it back. Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Minimize").clicked() {
+    ///     ui.minimize_window();
+    /// }
+    /// # });
+    /// ```
+    pub fn minimize_window(&mut self) {
+        self.ctx.minimize_window = true;
+    }
+
+    /// Returns whether the window is maximized, or on macOS zoomed, so that a title bar of the
+    /// app's own shows its maximize button as a restore button. Always `false` on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let maximized = ui.window_maximized();
+    /// if ui.button(if maximized { "Restore" } else { "Maximize" }).clicked() {
+    ///     ui.set_window_maximized(!maximized);
+    /// }
+    /// # });
+    /// ```
+    pub fn window_maximized(&self) -> bool {
+        self.ctx.window_maximized
+    }
+
+    /// Maximizes the window after the frame, or with `false` restores it, as the maximize button
+    /// of the system's title bar does. On macOS the window zooms to fill the screen apart from
+    /// the menu bar and the Dock; full screen is [`Self::set_fullscreen`]. Ignored on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Maximize").clicked() {
+    ///     ui.set_window_maximized(true);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_maximized(&mut self, maximized: bool) {
+        self.ctx.maximize_window = Some(maximized);
+    }
+
     /// Lets the pointer through the window to what is behind it, or stops doing so; see
     /// [`Options::click_through`]. A window the pointer goes through gets no clicks to turn this
     /// off with: do it from another window, a shortcut or a timer, through the state the windows
@@ -456,6 +350,21 @@ impl Ui<'_> {
     /// ```
     pub fn drag_window(&mut self) {
         self.ctx.drag_window = true;
+    }
+
+    /// Returns whether this window has the keyboard, that is, whether it is the active window. A
+    /// title bar of the app's own can dim when it is not, as the system's does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let focused = ui.window_focused();
+    /// ui.text("Notes").when(!focused, |title| title.muted());
+    /// # });
+    /// ```
+    pub fn window_focused(&self) -> bool {
+        self.ctx.window_focused
     }
 
     /// Brings this window to the front and gives it the keyboard after the frame, restoring it if

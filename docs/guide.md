@@ -508,14 +508,10 @@ are drawn.
   system title bar.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
   a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
-  window; a resizable one is still resized by its edges.
-- A window opened with `Options::decorations(false)` can be controlled from the interface:
-  `ui.minimize_window()`, `ui.maximize_window()` and `ui.toggle_maximize_window()` change its
-  state, `ui.is_maximized()` and `ui.is_minimized()` report it, and
-  `ui.drag_resize_window(WindowEdge::SouthEast)` resizes it from a grip of your own. A resizable
-  window also resizes from its edges and corners (on macOS, the right, bottom and bottom-right
-  ones). From any thread, `cpui::window_state()` reports whether the window is focused or
-  minimized. Desktop windows only; mobile and the web ignore the window controls.
+  window; a resizable one is still resized by its edges. The bar's buttons call
+  `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.close_window()`;
+  `ui.window_maximized()` tells the maximize button to show itself as restore, and
+  `ui.window_focused()` whether the window is active, for a bar that dims as the system's does.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. A frame with a change is drawn

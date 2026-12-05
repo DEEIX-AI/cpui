@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::minimize_window`, `Ui::maximize_window`, `Ui::toggle_maximize_window`, `Ui::is_maximized`, `Ui::is_minimized` and `Ui::drag_resize_window` with `WindowEdge` let a self-drawn title bar and edge grips control a window opened with `Options::decorations(false)`. `window_state()` reports whether the window is focused or minimized from any thread, also while no frame is drawn. (#157)
+- `Ui::minimize_window`, `Ui::set_window_maximized`, `Ui::window_maximized` and `Ui::window_focused` let a title bar of the app's own, in a window opened with `Options::decorations(false)`, minimize, maximize and restore the window and show whether it is maximized or active, as the system's does. (#157)
 - `Ui::clipboard_image` reads an image on the clipboard, such as a screenshot, as PNG with its size on Windows, macOS, Linux and iOS, and `Response::pasted` and `Ime::pasted` report a paste into a text input or a canvas that takes text even when the clipboard holds no text, so a message box can take pasted images. (#156)
 - `Ui::drag_source` and `Ui::drop_target` drag a value from one widget onto another in a window, such as to reorder tabs, starting from a long press on a touch screen; a drag near the edge of a scroll area scrolls it, and `Ui::take_dropped_outside` takes one dropped outside the window. (#147)
 - `Ui::submenu` declares a row of a menu or popover that opens another menu beside it, on hover, a click or the arrow keys; crossing other rows on the way to it keeps it open. (#145)

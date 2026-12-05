@@ -359,7 +359,15 @@ pub(crate) fn title_bar_double_click(window: &Window) {
         apple::DoubleClick::Minimize => return window.set_minimized(true),
         apple::DoubleClick::Nothing => return,
     }
-    window.set_maximized(!window.is_maximized());
+    window.set_maximized(!is_maximized(window));
+}
+
+/// Whether `window` is maximized, or on macOS zoomed.
+pub(crate) fn is_maximized(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return apple::is_zoomed(window);
+    #[cfg(not(target_os = "macos"))]
+    window.is_maximized()
 }
 
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.

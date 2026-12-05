@@ -410,14 +410,12 @@ pub struct Options {
     pub max_size: Option<(f32, f32)>,
     /// User resizable.
     pub resizable: bool,
-    /// `DisCometix` patch: whether the system draws the title bar and borders (the default).
-    /// Turn off for a self-drawn title bar, dragged with
-    /// [`Container::drag_window`](crate::Container::drag_window).
-    pub decorations: bool,
     /// Start in full screen.
     pub fullscreen: bool,
     /// Keep above other windows. See [`Options::always_on_top`].
     pub always_on_top: bool,
+    /// The system's title bar and border. See [`Options::decorations`].
+    pub decorations: bool,
     /// Show what is behind the window where nothing is drawn. See [`Options::transparent`].
     pub transparent: bool,
     /// Let the pointer through to what is behind. See [`Options::click_through`].
@@ -458,9 +456,9 @@ impl Default for Options {
             min_size: None,
             max_size: None,
             resizable: true,
-            decorations: true,
             fullscreen: false,
             always_on_top: false,
+            decorations: true,
             transparent: false,
             click_through: false,
             focused: true,
@@ -600,33 +598,6 @@ impl Options {
         self
     }
 
-    /// `DisCometix` patch: sets whether the system draws the title bar and borders, the default.
-    ///
-    /// Without them, draw a title bar of your own and make a container of it draggable with
-    /// [`Container::drag_window`](crate::Container::drag_window). System title bar buttons and
-    /// window icons go away with it.
-    ///
-    /// macOS drops the decorations too, here, so draw the three window buttons yourself with
-    /// [`Ui::minimize_window`](crate::Ui::minimize_window),
-    /// [`Ui::toggle_maximize_window`](crate::Ui::toggle_maximize_window) and
-    /// [`Ui::close_window`](crate::Ui::close_window), as the system traffic lights would. The
-    /// window layer resizes such a window by hand from its right, bottom and bottom-right edges,
-    /// as winit cannot start a system resize drag on macOS.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cpui::Options;
-    ///
-    /// let options = Options::new("Notes").decorations(false);
-    /// assert!(!options.decorations);
-    /// ```
-    #[must_use]
-    pub fn decorations(mut self, decorations: bool) -> Options {
-        self.decorations = decorations;
-        self
-    }
-
     /// Sets whether to start in full screen.
     ///
     /// # Examples
@@ -659,6 +630,30 @@ impl Options {
     #[must_use]
     pub fn always_on_top(mut self, always_on_top: bool) -> Options {
         self.always_on_top = always_on_top;
+        self
+    }
+
+    /// Sets whether the window has the system's title bar and border.
+    ///
+    /// Without them, let a part of the interface move the window with
+    /// [`Container::drag_window`](crate::Container::drag_window), and draw the window's buttons
+    /// with [`Ui::minimize_window`](crate::Ui::minimize_window),
+    /// [`Ui::set_window_maximized`](crate::Ui::set_window_maximized) and
+    /// [`Ui::close_window`](crate::Ui::close_window). A [resizable](Self::resizable) window is
+    /// still resized by its edges, and [`Options::integrated_title_bar`] has nothing to extend
+    /// into. Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Timer").size(240, 120).decorations(false);
+    /// assert!(!options.decorations);
+    /// ```
+    #[must_use]
+    pub fn decorations(mut self, decorations: bool) -> Options {
+        self.decorations = decorations;
         self
     }
 

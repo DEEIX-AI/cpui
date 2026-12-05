@@ -1,9 +1,10 @@
 //! Windows: open and close requests, the host's report of open windows, a window's place on the
-//! screen, and a bar of the app's own that works as the title bar.
+//! screen, and a bar of the app's own that works as the title bar, with its buttons.
 
 use std::time::{Duration, Instant};
 
-use crate::common::{Driver, rect_center};
+use crate::common::{Driver, center, rect_center};
+use cpui::accesskit::Role;
 use cpui::{
     App, Context, FrameOutput, Offscreen, Options, Rect, Theme, TitleBarInsets, Ui, Window,
 };
@@ -224,4 +225,40 @@ fn a_disabled_title_bar_leaves_the_window_alone() {
     let mut d = bar(true);
     assert!(!double_click(&mut d, EMPTY, Instant::now()).title_bar_double_click);
     assert!(!drag(&mut d, EMPTY).drag_window);
+}
+
+#[test]
+fn title_bar_buttons_control_the_window_and_follow_its_state() {
+    #[derive(Default)]
+    struct Buttons {
+        focused: bool,
+    }
+    impl App for Buttons {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.focused = ui.window_focused();
+            if ui.button("Minimize").clicked() {
+                ui.minimize_window();
+            }
+            let maximized = ui.window_maximized();
+            if ui.button(if maximized { "Restore" } else { "Maximize" }).clicked() {
+                ui.set_window_maximized(!maximized);
+            }
+        }
+    }
+
+    let mut d = Driver::new(Buttons::default());
+    assert!(d.app.focused, "focused until the host tells");
+    let click = |d: &mut Driver<Buttons>, label: &str| {
+        let output = d.click_at(center(&d.node(Role::Button, label)));
+        (output.minimize_window, output.window_maximized)
+    };
+    assert_eq!(click(&mut d, "Maximize"), (false, Some(true)));
+    d.ctx.set_window_maximized(true);
+    d.frame();
+    assert_eq!(click(&mut d, "Restore"), (false, Some(false)));
+    assert_eq!(click(&mut d, "Minimize"), (true, None));
+
+    d.ctx.set_window_focused(false);
+    d.frame();
+    assert!(!d.app.focused);
 }

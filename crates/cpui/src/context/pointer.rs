@@ -60,13 +60,6 @@ impl Context {
         (top(&self.hits), scrollers)
     }
 
-    /// Whether the pointer is over an interactive widget of the last frame. The window-edge
-    /// resize grips give way to these, so only the blank band the interface leaves at an edge
-    /// resizes the window.
-    pub(crate) fn pointer_on_ui(&self) -> bool {
-        self.input.pointer.is_some() && self.topmost(&self.hits).is_some()
-    }
-
     /// Returns whether the hovered widget handles drags, so touch movement should not scroll.
     ///
     /// # Examples

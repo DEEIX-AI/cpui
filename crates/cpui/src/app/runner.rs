@@ -230,6 +230,9 @@ impl<A: App> Runner<A> {
         view.set_click_through(Some(view.options.click_through));
         view.sync_insets();
         view.sync_position();
+        view.sync_maximized();
+        let focused = view.window().is_some_and(|window| window.has_focus());
+        view.ctx.set_window_focused(focused);
         if platform::DRAW_ON_CREATE {
             self.frame(event_loop, index);
         } else {
