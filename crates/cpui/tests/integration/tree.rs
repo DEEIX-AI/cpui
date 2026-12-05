@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::common::Driver;
+use crate::common::{Driver, center};
 use cpui::accesskit::{Node, Role};
 use cpui::{App, Key, Ui};
 
@@ -261,25 +261,20 @@ impl App for MultiFiles {
     }
 }
 
-impl Driver<MultiFiles> {
-    fn click_item(&mut self, label: &str, command: bool, shift: bool) {
-        let b = self.node(Role::TreeItem, label).bounds().unwrap();
-        (self.ctx.input.command, self.ctx.input.shift) = (command, shift);
-        self.click_at(((b.x0 + 60.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
-        (self.ctx.input.command, self.ctx.input.shift) = (false, false);
-    }
+fn click(d: &mut Driver<MultiFiles>, label: &str, command: bool, shift: bool) {
+    (d.ctx.input.command, d.ctx.input.shift) = (command, shift);
+    d.click(Role::TreeItem, label);
+    (d.ctx.input.command, d.ctx.input.shift) = (false, false);
+}
 
-    fn secondary_item(&mut self, label: &str) {
-        let b = self.node(Role::TreeItem, label).bounds().unwrap();
-        self.ctx.input.pointer = Some(((b.x0 + 60.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
-        self.ctx.input.secondary = true;
-        self.frame();
-        self.frame();
-    }
+fn secondary_click(d: &mut Driver<MultiFiles>, label: &str) {
+    d.ctx.input.pointer = Some(center(&d.node(Role::TreeItem, label)));
+    d.ctx.input.secondary = true;
+    d.frame();
+}
 
-    fn picked(&self) -> Vec<&'static str> {
-        self.app.picked.iter().copied().collect()
-    }
+fn picked(d: &Driver<MultiFiles>) -> Vec<&'static str> {
+    d.app.picked.iter().copied().collect()
 }
 
 #[test]
@@ -290,23 +285,23 @@ fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
         ..MultiFiles::default()
     });
     // Display order: src, main.rs, lib.rs, Cargo.toml, README.md.
-    d.click_item("main.rs", false, false);
-    assert_eq!((d.picked(), d.app.last), (vec!["main.rs"], Some("main.rs")));
+    click(&mut d, "main.rs", false, false);
+    assert_eq!((picked(&d), d.app.last), (vec!["main.rs"], Some("main.rs")));
 
     // Command-click toggles another item on, then off.
-    d.click_item("Cargo.toml", true, false);
-    assert_eq!(d.picked(), ["Cargo.toml", "main.rs"]);
-    d.click_item("Cargo.toml", true, false);
-    assert_eq!(d.picked(), ["main.rs"]);
+    click(&mut d, "Cargo.toml", true, false);
+    assert_eq!(picked(&d), ["Cargo.toml", "main.rs"]);
+    click(&mut d, "Cargo.toml", true, false);
+    assert_eq!(picked(&d), ["main.rs"]);
 
     // Shift-click extends from the last non-Shift anchor (Cargo.toml) down to README.md, and
     // replaces the rest.
     d.app.picked.insert("hidden");
-    d.click_item("README.md", false, true);
-    assert_eq!(d.picked(), ["Cargo.toml", "README.md"]);
+    click(&mut d, "README.md", false, true);
+    assert_eq!(picked(&d), ["Cargo.toml", "README.md"]);
     // Shift-click above the anchor selects upward from Cargo.toml to src.
-    d.click_item("src", false, true);
-    assert_eq!(d.picked(), ["Cargo.toml", "lib.rs", "main.rs", "src"]);
+    click(&mut d, "src", false, true);
+    assert_eq!(picked(&d), ["Cargo.toml", "lib.rs", "main.rs", "src"]);
     assert_eq!(d.node(Role::TreeItem, "lib.rs").is_selected(), Some(true));
     assert_eq!(
         d.node(Role::TreeItem, "README.md").is_selected(),
@@ -314,9 +309,9 @@ fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
     );
 
     // Plain click collapses back to one item.
-    d.click_item("README.md", false, false);
+    click(&mut d, "README.md", false, false);
     assert_eq!(
-        (d.picked(), d.app.last),
+        (picked(&d), d.app.last),
         (vec!["README.md"], Some("README.md"))
     );
 }
@@ -324,29 +319,29 @@ fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
 #[test]
 fn multi_select_keyboard_extends_selects_all_and_keeps_one_tab_stop() {
     let mut d = Driver::new(MultiFiles::default());
-    d.click_item("main.rs", false, false);
+    click(&mut d, "main.rs", false, false);
     d.ctx.input.shift = true;
     d.key(Key::Down);
     d.key(Key::Down);
     assert_eq!(
-        (d.picked(), d.app.last),
+        (picked(&d), d.app.last),
         (vec!["Cargo.toml", "lib.rs", "main.rs"], Some("Cargo.toml"))
     );
     d.key(Key::Up);
     assert_eq!(
-        (d.picked(), d.app.last),
+        (picked(&d), d.app.last),
         (vec!["lib.rs", "main.rs"], Some("lib.rs"))
     );
     d.ctx.input.shift = false;
 
     // Plain arrow collapses back to one item.
     d.key(Key::Down);
-    assert_eq!(d.picked(), ["Cargo.toml"]);
+    assert_eq!(picked(&d), ["Cargo.toml"]);
 
     // Command + A selects all visible items; repeating it reports no change.
     d.key(Key::SelectAll);
     assert_eq!(
-        d.picked(),
+        picked(&d),
         ["Cargo.toml", "README.md", "lib.rs", "main.rs", "src"]
     );
     let changes = d.app.changes;
@@ -355,11 +350,7 @@ fn multi_select_keyboard_extends_selects_all_and_keeps_one_tab_stop() {
     assert_eq!(d.app.changes, changes);
 
     // Only one item in the tree stays a Tab stop even with 5 items selected.
-    d.ctx.input.pointer = Some((290.0, 290.0));
-    d.ctx.input.pressed = true;
-    d.frame();
-    d.ctx.input.released = true;
-    d.frame();
+    d.click_at((290.0, 290.0));
     d.key(Key::Tab);
     let first_focus = d.ctx.accessibility().focus;
     d.key(Key::Tab);
@@ -373,18 +364,18 @@ fn multi_select_keyboard_extends_selects_all_and_keeps_one_tab_stop() {
 #[test]
 fn multi_select_secondary_click_preserves_existing_selection() {
     let mut d = Driver::new(MultiFiles::default());
-    d.click_item("src", false, false);
-    d.click_item("lib.rs", false, true);
-    assert_eq!(d.picked(), ["lib.rs", "main.rs", "src"]);
+    click(&mut d, "src", false, false);
+    click(&mut d, "lib.rs", false, true);
+    assert_eq!(picked(&d), ["lib.rs", "main.rs", "src"]);
 
     // Right-clicking an item already inside the selection keeps all three selected.
-    d.secondary_item("main.rs");
-    assert_eq!(d.picked(), ["lib.rs", "main.rs", "src"]);
+    secondary_click(&mut d, "main.rs");
+    assert_eq!(picked(&d), ["lib.rs", "main.rs", "src"]);
 
     // Right-clicking outside the selection selects only that item.
-    d.secondary_item("README.md");
+    secondary_click(&mut d, "README.md");
     assert_eq!(
-        (d.picked(), d.app.last),
+        (picked(&d), d.app.last),
         (vec!["README.md"], Some("README.md"))
     );
 }

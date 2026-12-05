@@ -82,11 +82,10 @@ enum TreeOp {
     Only(Id),
     /// Toggle `Id` in the selection.
     Toggle(Id),
-    /// Replace selection with all items of this tree in `last_tree_lines[lo..=hi]`, with `lead`
-    /// recorded in `selected`.
+    /// Replace selection with the rows from one end to the other, with `lead` recorded in
+    /// `selected`.
     Range {
-        lo: usize,
-        hi: usize,
+        ends: (Id, Id),
         lead: Id,
     },
     /// Select every visible (non-closing) item in the tree.
@@ -232,12 +231,6 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             Some(_) => ui.plan_tree_selection(id, &nav, focus_now),
             None => TreeOp::None,
         };
-        let cursor = match op {
-            TreeOp::Range { .. } => (ui.ctx.last_tree_lines.iter())
-                .position(|l| l.tree == id)
-                .unwrap_or(ui.ctx.last_tree_lines.len()),
-            _ => 0,
-        };
         let node = ui.open(Style::column().w_fill(), Content::Box);
         ui.describe(id, node, accesskit::Role::Tree);
         let window = ui.cull_window(id);
@@ -247,7 +240,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
                 selected,
                 selection: selection.map(|s| s as &mut dyn Selected<T>),
                 op,
-                cursor,
+                between: false,
                 tree: id,
                 parent: None,
                 depth: 0,
@@ -271,25 +264,6 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
         ui.ctx.tree.close();
         ui.ctx.culled.push((id, node, window.0, window.1));
     }
-}
-
-/// Finds `id` in `lines` for `tree`, advancing `cursor` in O(1) when rows stay in display order.
-fn last_line_index(lines: &[TreeLine], tree: Id, cursor: &mut usize, id: Id) -> Option<usize> {
-    if let Some(line) = lines.get(*cursor)
-        && line.tree == tree
-        && line.item == id
-    {
-        let idx = *cursor;
-        *cursor += 1;
-        return Some(idx);
-    }
-    let found = (*cursor..lines.len())
-        .find(|&i| lines[i].tree == tree && lines[i].item == id)
-        .or_else(|| (0..*cursor).find(|&i| lines[i].tree == tree && lines[i].item == id));
-    if let Some(idx) = found {
-        *cursor = idx + 1;
-    }
-    found
 }
 
 impl Ui<'_> {
@@ -389,21 +363,25 @@ impl Ui<'_> {
             anchor = None;
         }
         let (command, shift) = (self.ctx.input.command, self.ctx.input.shift);
-        let op = if let Some((clicked, idx)) = self.ctx.clicked.and_then(|c| Some((c, pos(c)?))) {
-            if command {
-                anchor = Some(clicked);
-                TreeOp::Toggle(clicked)
-            } else if shift {
-                let from = anchor.and_then(pos).unwrap_or(idx);
-                TreeOp::Range {
-                    lo: from.min(idx),
-                    hi: from.max(idx),
-                    lead: clicked,
-                }
-            } else {
-                anchor = Some(clicked);
-                TreeOp::Only(clicked)
+        // A click or Space on `item`: toggles it with Command, selects up to it from the anchor
+        // with Shift, else selects only it.
+        let choose = |item: Id, anchor: &mut Option<Id>| {
+            if shift && !command {
+                let from = anchor.unwrap_or(item);
+                return TreeOp::Range {
+                    ends: (from, item),
+                    lead: item,
+                };
             }
+            *anchor = Some(item);
+            match command {
+                true => TreeOp::Toggle(item),
+                false => TreeOp::Only(item),
+            }
+        };
+        let on_line = |item: Id| pos(item).map(|_| item);
+        let op = if let Some(clicked) = self.ctx.clicked.and_then(on_line) {
+            choose(clicked, &mut anchor)
         } else if let Some((sec, idx)) = self.ctx.secondary.and_then(|s| Some((s, pos(s)?))) {
             // A secondary click inside the selection keeps it for a context menu.
             if lines[idx].selected {
@@ -414,18 +392,13 @@ impl Ui<'_> {
             }
         } else if nav.select_all {
             TreeOp::All
-        } else if let Some(target_idx) = nav.target {
-            let lead = lines[target_idx].item;
+        } else if let Some(target) = nav.target {
+            let lead = lines[target].item;
             if shift && nav.range_move {
-                if anchor.is_none()
-                    && let Some(start) = nav.start
-                {
-                    anchor = Some(lines[start].item);
-                }
-                let from = anchor.and_then(pos).or(nav.start).unwrap_or(target_idx);
+                let from = anchor.or(nav.start.map(|start| lines[start].item));
+                anchor = from;
                 TreeOp::Range {
-                    lo: from.min(target_idx),
-                    hi: from.max(target_idx),
+                    ends: (from.unwrap_or(lead), lead),
                     lead,
                 }
             } else {
@@ -433,22 +406,9 @@ impl Ui<'_> {
                 TreeOp::Only(lead)
             }
         } else if self.ctx.input.keys.contains(&Key::Space)
-            && let Some((focused, idx)) = focus_now.and_then(|f| Some((f, pos(f)?)))
+            && let Some(focused) = focus_now.and_then(on_line)
         {
-            if command {
-                anchor = Some(focused);
-                TreeOp::Toggle(focused)
-            } else if shift {
-                let from = anchor.and_then(pos).unwrap_or(idx);
-                TreeOp::Range {
-                    lo: from.min(idx),
-                    hi: from.max(idx),
-                    lead: focused,
-                }
-            } else {
-                anchor = Some(focused);
-                TreeOp::Only(focused)
-            }
+            choose(focused, &mut anchor)
         } else {
             TreeOp::None
         };
@@ -477,8 +437,8 @@ pub struct TreeUi<'t, 'a, T> {
     selected: &'t mut Option<T>,
     selection: Option<&'t mut dyn Selected<T>>,
     op: TreeOp,
-    /// Next expected index in `last_tree_lines` for O(1) lookup during `Range`.
-    cursor: usize,
+    /// The rows declared so far reached one end of a range and not the other.
+    between: bool,
     tree: Id,
     parent: Option<Id>,
     depth: usize,
@@ -765,14 +725,15 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                         sel.contains(&value)
                     }
                 }
-                TreeOp::Range { lo, hi, lead } => {
+                TreeOp::Range { ends, lead } => {
                     let prev = sel.contains(&value);
-                    let lines = &ui.ctx.last_tree_lines;
-                    let last = (!tree.closing)
-                        .then(|| last_line_index(lines, tree.tree, &mut tree.cursor, id))
-                        .flatten();
-                    let in_range =
-                        !disabled && !tree.closing && last.is_some_and(|i| (lo..=hi).contains(&i));
+                    // Rows come in display order: the range runs from the end met first to the
+                    // other.
+                    let end = !tree.closing && (id == ends.0 || id == ends.1);
+                    let in_range = !disabled && !tree.closing && (tree.between || end);
+                    if end {
+                        tree.between = !tree.between && ends.0 != ends.1;
+                    }
                     if in_range {
                         sel.insert(&value);
                         tree.chosen += 1;
