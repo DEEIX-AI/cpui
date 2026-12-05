@@ -505,6 +505,8 @@ pub struct Context {
     pub(crate) title_bar_insets: crate::window::TitleBarInsets,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
+    /// How far the app's own bars reach in from each edge; see [`Ui::set_toast_insets`].
+    pub(crate) toast_insets: crate::style::Edges,
     /// Pass count. Also varies the hash of always-redrawn custom areas.
     pub(crate) frames: u64,
     /// Effective opacity of each node.
@@ -702,6 +704,7 @@ impl Context {
             title_bar_insets: crate::window::TitleBarInsets::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
+            toast_insets: crate::style::Edges::default(),
             frames: 0,
             opacities: Vec::new(),
             anims: IdMap::default(),

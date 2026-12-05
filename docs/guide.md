@@ -417,6 +417,9 @@ close it with `ui.close_toast(key)` when the work is done.
 Toasts appear at the bottom right, the newest in front, with the two previous toasts visible
 behind it. When the pointer is over the stack, the stack expands to show each toast in full.
 `ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
+Toasts keep clear of the safe area and of an integrated title bar. For a bar the app draws itself,
+such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
+of it too, `edges` saying how far it reaches in from its edge.
 
 ## 8. Background work
 

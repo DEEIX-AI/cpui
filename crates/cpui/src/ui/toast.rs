@@ -182,6 +182,27 @@ impl<'a> Ui<'a> {
         self.ctx.toast_position = position;
     }
 
+    /// Keeps toasts clear of bars the app draws along the edges of the window: each of `insets`
+    /// is how far one reaches in from its edge, such as the height of a title bar drawn with
+    /// [`Options::decorations`](crate::Options::decorations) off. Toasts keep clear of the safe
+    /// area and of an [integrated title bar](crate::Options::integrated_title_bar) on their own.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Edges, ToastPosition};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().w_fill().h(40).drag_window().children(|ui| {
+    ///     ui.text("Notes");
+    /// });
+    /// ui.set_toast_position(ToastPosition::TopCenter);
+    /// ui.set_toast_insets(Edges { top: 40.0, ..Edges::default() });
+    /// # });
+    /// ```
+    pub fn set_toast_insets(&mut self, insets: Edges) {
+        self.ctx.toast_insets = insets;
+    }
+
     /// Closes the toast with the key `key`, which without [`Toast::key`] is its text.
     ///
     /// # Examples
@@ -506,15 +527,17 @@ impl Ui<'_> {
     /// where it belongs, whatever changed: a new toast, one closing, or the stack opening.
     fn build_toasts(&mut self, open: bool) {
         let t = self.ctx.theme;
-        let insets = self.ctx.insets;
+        let (safe, own) = (self.ctx.insets, self.ctx.toast_insets);
+        let bar = self.ctx.title_bar_insets.height;
         let (window, height) = self.renderer.logical_size();
         let narrow = window < NARROW;
         let position = self.ctx.toast_position;
+        // The safe area, a title bar and the app's own bars overlap at an edge: the deepest counts.
         let padding = Edges {
-            left: insets.left + MARGIN,
-            top: insets.top + MARGIN,
-            right: insets.right + MARGIN,
-            bottom: insets.bottom + MARGIN,
+            left: safe.left.max(own.left) + MARGIN,
+            top: safe.top.max(bar).max(own.top) + MARGIN,
+            right: safe.right.max(own.right) + MARGIN,
+            bottom: safe.bottom.max(own.bottom) + MARGIN,
         };
         let inner = (
             (window - padding.left - padding.right).max(0.0),
