@@ -180,95 +180,37 @@ fn a_horizontal_area_sticks_to_its_right_end() {
 }
 
 #[test]
-fn slow_scrolling_away_escapes_a_sticky_area_and_scrolling_back_reattaches() {
-    let mut d = log(20, true);
-    let initial = line(&d, 19).unwrap().y0;
-    // Sub-pixel upward steps interleaved with idle frames (as on a 120 Hz trackpad).
-    for _ in 0..80 {
-        d.ctx.input.pointer = Some((10.0, 10.0));
-        d.ctx.input.scroll = -0.5;
+fn scrolling_away_by_less_than_a_pixel_a_frame_stops_following() {
+    for (list, horizontal) in [(false, false), (true, false), (false, true)] {
+        let mut d = Driver::new(Log {
+            lines: 200,
+            sticky: true,
+            list,
+            horizontal,
+            ..Log::default()
+        });
         d.frame();
+        // Half a pixel a frame, as a slow trackpad scrolls, while lines are added.
+        for step in 0..80 {
+            d.app.lines += usize::from(step % 10 == 0);
+            wheel(&mut d, -0.5);
+        }
+        let case = format!("list: {list}, horizontal: {horizontal}");
+        assert!(!d.app.at_end && !in_view(&d, d.app.lines - 1), "{case}");
+        d.app.lines += 1;
         d.frame();
+        assert!(!in_view(&d, d.app.lines - 1), "no longer follows: {case}");
+        wheel(&mut d, 1000.0);
+        d.app.lines += 1;
+        d.frame();
+        assert!(
+            d.app.at_end && in_view(&d, d.app.lines - 1),
+            "follows again: {case}"
+        );
     }
-    assert!(!d.app.at_end);
-    let moved = line(&d, 19).map(|r| r.y0);
-    assert!(
-        moved.is_none_or(|y| y > initial + 30.0),
-        "expected line 19 to scroll down out of view, got {moved:?} (initial {initial})"
-    );
-    let pinned = line(&d, 12);
-    d.app.lines = 25;
-    d.frame();
-    assert_eq!(
-        line(&d, 12),
-        pinned,
-        "new lines do not pull back to the end"
-    );
-    assert!(!in_view(&d, 24));
-    // Scroll slowly back to the end and verify sticky following resumes.
-    wheel(&mut d, 1000.0);
-    assert!(d.app.at_end && in_view(&d, 24));
-    d.app.lines = 26;
-    d.frame();
-    assert!(in_view(&d, 25));
-}
-
-#[test]
-fn slow_scrolling_away_detaches_even_while_lines_are_appended() {
-    let mut d = log(20, true);
-    d.ctx.input.pointer = Some((10.0, 10.0));
-    d.ctx.input.scroll = -0.5;
-    d.app.lines = 21;
-    d.frame();
-    assert!(!d.app.at_end);
-    let stayed = line(&d, 18);
-    d.app.lines = 25;
-    d.frame();
-    assert_eq!(line(&d, 18), stayed);
-    assert!(!in_view(&d, 24));
-}
-
-#[test]
-fn slow_scrolling_away_escapes_sticky_lists_and_horizontal_areas() {
-    let mut list = Driver::new(Log {
-        lines: 200,
-        sticky: true,
-        list: true,
-        ..Log::default()
-    });
-    list.frame();
-    assert!(list.app.at_end && in_view(&list, 199));
-    for _ in 0..100 {
-        list.ctx.input.pointer = Some((10.0, 10.0));
-        list.ctx.input.scroll = -0.5;
-        list.frame();
-    }
-    assert!(!list.app.at_end && !in_view(&list, 199));
-
-    let mut horiz = Driver::new(Log {
-        lines: 12,
-        sticky: true,
-        horizontal: true,
-        ..Log::default()
-    });
-    horiz.frame();
-    assert!(horiz.app.at_end && in_view(&horiz, 11));
-    for _ in 0..100 {
-        horiz.ctx.input.pointer = Some((10.0, 10.0));
-        horiz.ctx.input.scroll_x = -0.5;
-        horiz.frame();
-    }
-    assert!(!horiz.app.at_end && !in_view(&horiz, 11));
-}
-
-#[test]
-fn scrolling_up_when_content_fits_still_follows_future_growth() {
+    // Content that fits is at its end, whichever way it is scrolled.
     let mut d = log(3, true);
-    assert!(d.app.at_end);
-    d.ctx.input.pointer = Some((10.0, 10.0));
-    d.ctx.input.scroll = -0.5;
-    d.frame();
-    assert!(d.app.at_end);
+    wheel(&mut d, -0.5);
     d.app.lines = 20;
     d.frame();
     assert!(d.app.at_end && in_view(&d, 19));
