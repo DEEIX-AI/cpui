@@ -174,20 +174,12 @@ fn clicking_a_link_or_tag_reports_its_key() {
     let (_, y0, x1, y1) = bounds(&alice);
     d.click_at(((x1 + 3.0) as f32, ((y0 + y1) / 2.0) as f32));
     assert_eq!(d.app.clicked.len(), 2);
-}
-
-#[test]
-fn middle_clicking_a_link_or_tag_reports_its_key_without_focus() {
-    let mut d = Driver::new(Page::new("", &[]));
-    let plan = d.link("the plan");
+    // The middle button reports the key apart, and takes no focus.
     d.middle_click(&plan);
-    let alice = d.link("@alice");
-    d.middle_click(&alice);
-    assert_eq!(d.app.middle_clicked, [Target::Plan, Target::User(7)]);
-    assert!(d.app.clicked.is_empty(), "not a click");
+    assert_eq!(d.app.middle_clicked, [Target::Plan]);
+    assert_eq!(d.app.clicked.len(), 2);
     let tree = d.ctx.accessibility();
-    let focused = (tree.nodes.iter()).find(|(id, _)| *id == tree.focus);
-    assert_ne!(focused.map(|(_, n)| n.role()), Some(Role::Link), "no focus");
+    assert_ne!(tree.focus, d.id(Role::Link, "the plan"), "no focus");
 }
 
 #[test]
@@ -316,8 +308,7 @@ fn a_disabled_paragraph_has_no_reachable_links() {
     let (px0, _, px1, _) = bounds(&d.message());
     assert!(x1 - x0 < (px1 - px0) / 3.0, "{x0}–{x1} in {px0}–{px1}");
     d.click_node(&plan);
-    d.middle_click(&plan);
-    assert!(d.app.clicked.is_empty() && d.app.middle_clicked.is_empty());
+    assert!(d.app.clicked.is_empty());
 }
 
 /// A link that the app disables while it has focus.

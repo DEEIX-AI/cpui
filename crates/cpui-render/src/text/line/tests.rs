@@ -327,11 +327,6 @@ fn hit_testing_a_shaped_line_keeps_graphemes_whole_and_splits_ligatures() {
         rtl,
         ..ShapedLine::default()
     };
-    // A grapheme of several characters is never split: e with a combining acute, a family.
-    for text in ["e\u{301}", "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"] {
-        let one = line(text, false);
-        assert_eq!([4.0, 6.0].map(|x| one.index_at(text, x)), [0, text.len()]);
-    }
     // A ligature of graphemes splits between them, either way, where its caret is drawn.
     for (text, rtl) in [("fi\u{301}", false), ("\u{644}\u{627}", true)] {
         let ligature = line(text, rtl);
@@ -344,7 +339,8 @@ fn hit_testing_a_shaped_line_keeps_graphemes_whole_and_splits_ligatures() {
             "{text:?}"
         );
     }
-    // Text shaped by a real font is hit on grapheme boundaries only.
+    // Text shaped by a real font is hit on grapheme boundaries only, never inside a letter with a
+    // combining accent or a family emoji.
     let renderer = renderer();
     let fonts = renderer.font_system();
     for text in [
