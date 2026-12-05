@@ -548,7 +548,9 @@ impl<'u, 'a> Table<'u, 'a> {
 
     /// Binds the selected row, which is highlighted. Without it the table keeps the row itself.
     ///
-    /// A click or secondary click on a row, or the arrow keys while focused, change it.
+    /// A click or secondary click on a row, or the arrow keys while focused, change it. It is an
+    /// index: when rows past it are removed, it is cleared, and the table reports a change. When
+    /// rows before it are removed or the rows are reordered, update it to follow the record.
     ///
     /// # Examples
     ///
@@ -573,6 +575,7 @@ impl<'u, 'a> Table<'u, 'a> {
     /// Click selects a row, Command-click (Control outside macOS) toggles it and Shift-click
     /// selects from the last non-Shift one. Focused arrows move, or with Shift extend, the
     /// selection; Command + A selects all. [`selected`](Table::selected) is the last chosen.
+    /// Rows past the end are taken out of it, as for `selected`.
     ///
     /// # Examples
     ///
@@ -692,6 +695,11 @@ impl<'u, 'a> Table<'u, 'a> {
             Some(&row) => row,
             None => ui.local((table, "selected"), || None::<usize>),
         };
+        // A row past the end is gone; should rows come back, that index is another record.
+        let dropped = selected.is_some_and(|row| row >= rows);
+        if dropped {
+            selected = None;
+        }
         let keys = [
             Key::Up,
             Key::Down,
@@ -721,6 +729,9 @@ impl<'u, 'a> Table<'u, 'a> {
         let mut anchor = ui.local((table, "anchor"), || None::<usize>).filter(|&row| row < rows);
         let mut selection_changed = false;
         if let Some(set) = selection.as_deref_mut() {
+            let count = set.len();
+            set.retain(|&row| row < rows);
+            selection_changed |= set.len() != count;
             if let Some(row) = moved {
                 let from = if shift { anchor.unwrap_or(row) } else { row };
                 selection_changed |= select_range(set, from.min(row)..=from.max(row));
@@ -864,7 +875,7 @@ impl<'u, 'a> Table<'u, 'a> {
         if viewport.is_some() {
             ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = selected);
         }
-        response.changed = (chosen.is_some() && chosen != before) || selection_changed;
+        response.changed = (chosen.is_some() && chosen != before) || dropped || selection_changed;
         let mut sort_changed = false;
         if let (Some(column), Some(sort)) = (sorted, sort) {
             *sort = Sort::toggled(*sort, column);
@@ -890,8 +901,7 @@ fn navigate(
 ) -> (Option<usize>, Option<usize>, bool) {
     let (mut moved, mut activated, mut select_all) = (None, None, false);
     for &key in keys {
-        // The bound row may lie past a shrunken row count.
-        let current = moved.or(before).map(|row| row.min(rows - 1));
+        let current = moved.or(before);
         moved = Some(match key {
             Key::Down => current.map_or(0, |row| (row + 1).min(rows - 1)),
             Key::Up => current.map_or(rows - 1, |row| row.saturating_sub(1)),
@@ -899,9 +909,8 @@ fn navigate(
             Key::PageUp => current.map_or(rows - 1, |row| row.saturating_sub(page)),
             Key::Home => 0,
             Key::End => rows - 1,
-            // Enter does not activate the row clamped above.
             Key::Enter => {
-                activated = moved.or(before).filter(|&row| row < rows);
+                activated = current;
                 continue;
             }
             Key::SelectAll => {

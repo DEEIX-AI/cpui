@@ -96,11 +96,19 @@ fn the_keyboard_moves_extends_and_selects_all() {
 }
 
 #[test]
-fn shift_selects_from_the_target_once_the_anchor_row_is_gone() {
+fn rows_that_are_gone_leave_the_selection() {
     let mut d = Driver::new(Page::default());
     click(&mut d, 6, false, false);
+    let changes = d.app.changes;
     d.app.shrunk = true;
     d.frame();
+    assert_eq!((picked(&d), d.app.last), (vec![], None));
+    assert!(d.app.changes > changes, "reported as a change");
+    // Back, row 6 is another record: it stays deselected, so Enter activates nothing.
+    d.app.shrunk = false;
+    d.frame();
+    assert_eq!((picked(&d), d.app.last), (vec![], None));
+    // Shift selects from the target, as the anchor is gone too.
     click(&mut d, 1, false, true);
     assert_eq!(picked(&d), [1]);
 }
