@@ -382,6 +382,8 @@ pub struct Context {
     pub(crate) sticky: Vec<Id>,
     /// Scroll areas to bring to their end this frame.
     pub(crate) end_requests: Vec<Id>,
+    /// Offsets asked for through `Ui::set_scroll_offset` this frame.
+    pub(crate) offset_requests: Vec<(Id, f32)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
@@ -620,6 +622,7 @@ impl Context {
             scrollers: Vec::new(),
             sticky: Vec::new(),
             end_requests: Vec::new(),
+            offset_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
             lines: Vec::new(),
@@ -806,9 +809,10 @@ impl Context {
             self.scale = renderer.scale();
             self.repaint = true;
         }
-        // A row or end request for an area that was not declared expires with the frame.
+        // A row, end or offset request for an area that was not declared expires with the frame.
         self.row_requests.clear();
         self.end_requests.clear();
+        self.offset_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
         self.repaint |= held
@@ -1209,13 +1213,15 @@ impl Context {
             // At the end before this layout: a sticky area stays there as its content grows.
             let to_end =
                 self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
+            let asked = self.offset_requests.iter().find(|&&(area, _)| area == id);
             // The offset itself, not the one drawn, so that steps below a pixel add up.
-            let offset = if to_end {
-                max
-            } else {
-                state.offset.clamp(0.0, max)
+            let offset = match asked {
+                Some(&(_, offset)) => offset.min(max),
+                None if to_end => max,
+                None => state.offset.clamp(0.0, max),
             };
-            let clamped = offset != state.offset;
+            // Clamped or set, it stops a fling.
+            let stops = offset != state.offset || asked.is_some();
             // The thumb depends on the area's size. Where an outer scroll moved the area matters
             // only to a thumb being dragged, which follows the pointer from there.
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
@@ -1230,7 +1236,7 @@ impl Context {
                 horizontal,
                 seen: self.frames,
             };
-            if clamped {
+            if stops {
                 self.inertia.stop(id);
             }
             let drawn = snap_scroll(offset, scale) != n.scroll;

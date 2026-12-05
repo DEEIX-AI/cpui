@@ -1,4 +1,5 @@
-//! Scroll areas and lists that keep to their end while there, and scrolling to the end.
+//! Scroll areas and lists that keep to their end while there, scrolling to the end, and reading and
+//! setting how far they are scrolled.
 
 use crate::common::Driver;
 use cpui::{App, Ui};
@@ -13,6 +14,9 @@ struct Log {
     horizontal: bool,
     jump: bool,
     at_end: bool,
+    /// An offset to set, and the one read.
+    set: Option<f32>,
+    offset: f32,
 }
 
 impl App for Log {
@@ -41,7 +45,11 @@ impl App for Log {
         if std::mem::take(&mut self.jump) {
             ui.scroll_to_end(&area);
         }
+        if let Some(offset) = self.set.take() {
+            ui.set_scroll_offset(&area, offset);
+        }
         self.at_end = ui.is_scrolled_to_end(&area);
+        self.offset = ui.scroll_offset(&area);
     }
 }
 
@@ -177,4 +185,31 @@ fn a_horizontal_area_sticks_to_its_right_end() {
     d.app.lines = 13;
     d.frame();
     assert!(in_view(&d, 12));
+}
+
+#[test]
+fn the_offset_reads_how_far_an_area_is_scrolled_and_sets_it_in_the_same_frame() {
+    for list in [false, true] {
+        let mut d = Driver::new(Log {
+            lines: 200,
+            list,
+            ..Log::default()
+        });
+        d.frame();
+        let start = line(&d, 0).map(|r| r.y0);
+        assert_eq!(d.app.offset, 0.0);
+        wheel(&mut d, 30.0);
+        assert_eq!(d.app.offset, 30.0, "list: {list}");
+        // Rows of the list are 20 high and lines of text 16: 2000 puts row 100 or line 125 where
+        // the first was.
+        d.app.set = Some(2000.0);
+        d.frame();
+        assert_eq!(d.app.offset, 2000.0);
+        let top = if list { 100 } else { 125 };
+        assert_eq!(line(&d, top).map(|r| r.y0), start, "list: {list}");
+        // Past the end, as far as the content allows.
+        d.app.set = Some(1.0e9);
+        d.frame();
+        assert!(d.app.at_end && in_view(&d, 199), "list: {list}");
+    }
 }
