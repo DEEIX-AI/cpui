@@ -328,7 +328,7 @@ impl Frame<'_> {
             if self.canvas.alpha {
                 // No background to fill: the canvas clears, and the opaque rects follow.
                 let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
-                self.canvas.replace(all);
+                self.canvas.clear(all);
             } else {
                 let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
                 let background = self.background | 0xff00_0000;

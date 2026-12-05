@@ -1126,7 +1126,7 @@ impl Renderer {
                     canvas.threads = threads_for(rect.pixels());
                     if transparent {
                         // Clearing the pixels, not blending the background into them.
-                        canvas.replace(rect);
+                        canvas.clear(rect);
                     } else {
                         let fill = tinted(background);
                         canvas.rect(rect, background | 0xff00_0000, rect, cover, fill);

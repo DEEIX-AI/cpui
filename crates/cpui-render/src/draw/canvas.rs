@@ -752,9 +752,8 @@ impl Canvas<'_> {
         });
     }
 
-    /// Writes `color` over `area`, replacing what was there within the canvas: what clears a
-    /// frame that keeps alpha.
-    pub(crate) fn replace(&mut self, area: IRect) {
+    /// Clears `area`, within the canvas, to transparent: where a frame that keeps alpha redraws.
+    pub(crate) fn clear(&mut self, area: IRect) {
         let all = IRect::new(0, 0, self.width as i32, self.height as i32);
         let Some(v) = self.visible(area, all) else {
             return;
