@@ -779,3 +779,20 @@ fn changing_fonts_lays_out_the_same_text_again() {
     cache.set_fonts(Fonts::load(&contextual_fonts()).unwrap());
     assert_eq!(cache.measure_in(face, "AA", 0..1), 20.0);
 }
+
+#[test]
+fn the_gasp_table_tells_where_to_grid_fit() {
+    let gasp = |version: u16, ranges: &[(u16, u16)]| -> Vec<u8> {
+        let head = [version, ranges.len() as u16];
+        let words = head.into_iter().chain(ranges.iter().flat_map(|&(max, flags)| [max, flags]));
+        words.flat_map(u16::to_be_bytes).collect()
+    };
+    // As Microsoft YaHei: antialiased text grid-fitted up to 21 pixels per em, not above.
+    let yahei = gasp(1, &[(8, 0x0e), (21, 0x07), (0xffff, 0x0b)]);
+    let fits = |ppem| grid_fits_at(Some(&yahei), ppem);
+    assert!(fits(12) && fits(21) && !fits(22) && !fits(40));
+    // Version 0 tells only for the older font smoothing, which antialiased text then follows.
+    assert!(!grid_fits_at(Some(&gasp(0, &[(0xffff, 0x02)])), 16));
+    // Without a table, or with a short one, fonts are grid-fitted as before.
+    assert!(grid_fits_at(None, 16) && grid_fits_at(Some(&[0, 1]), 16));
+}

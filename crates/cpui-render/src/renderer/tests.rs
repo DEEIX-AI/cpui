@@ -475,14 +475,15 @@ fn hinted_font() -> Option<FontSpec> {
     path.is_file().then_some(FontSpec::Path(path))
 }
 
-/// Hinting leaves fewer partial pixels and keeps advances.
+/// Hinting leaves fewer partial pixels at whole pixel sizes, none between, and keeps advances.
 #[test]
-fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
+fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
     let Some(font) = hinted_font() else {
         return;
     };
-    // Returns the end x and the ink's total distance from empty or full; lower is sharper.
-    let draw = |hinting: bool| {
+    // Returns the end x, the ink's total distance from empty or full (lower is sharper) and the
+    // pixels.
+    let draw = |hinting: bool, size: f32| {
         let black = Color::hex(0x000000);
         let mut renderer = Renderer::offscreen_with(
             120.0,
@@ -496,19 +497,25 @@ fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
         let mut end = 0.0;
         renderer.draw(|frame| {
             let (all, white) = (frame.bounds(), Color::hex(0xffffff));
-            end = frame.text(Font::mono(13.0), (4.0, 17.0), "EFHLTZ=_-+", white, all);
+            end = frame.text(Font::mono(size), (4.0, 17.0), "EFHLTZ=_-+", white, all);
         });
         let image = renderer.snapshot().unwrap();
         let ink = |p: &u32| (p & 0xff).min(255 - (p & 0xff));
-        (end, image.pixels.iter().map(ink).sum::<u32>())
+        (
+            end,
+            image.pixels.iter().map(ink).sum::<u32>(),
+            image.pixels.clone(),
+        )
     };
-    let (plain_end, plain) = draw(false);
-    let (hinted_end, hinted) = draw(true);
+    let (plain_end, plain, _) = draw(false, 13.0);
+    let (hinted_end, hinted, _) = draw(true, 13.0);
     assert_eq!(hinted_end, plain_end);
     assert!(
         (hinted as f32) < plain as f32 * 0.9,
         "unhinted {plain}, hinted {hinted}"
     );
+    // Between whole pixels, the font's instructions would snap stems as for another size.
+    assert!(draw(true, 13.25).2 == draw(false, 13.25).2);
 }
 
 #[test]

@@ -1227,6 +1227,12 @@ impl Frame<'_> {
         out
     }
 
+    /// Whether glyphs of `slot` at `quarters` (physical pixels × 4) are drawn hinted, for measuring
+    /// them as they are drawn.
+    fn hinted(&mut self, slot: u8, quarters: u32) -> bool {
+        (self.glyphs).raster(slot, quarters, self.antialias, self.opaque).1
+    }
+
     /// Returns how far the ink of `c` drawn with `style` reaches above and below the baseline, in
     /// logical pixels, below positive; `None` for characters without ink, such as spaces.
     ///
@@ -1259,7 +1265,7 @@ impl Frame<'_> {
             widen: resolved.widen,
             dark: self.dark,
             raster: Raster::Grayscale,
-            hinted: self.glyphs.hinting,
+            hinted: self.hinted(resolved.slot, quarters),
         };
         let glyph = self.glyphs.get(key, size_px, size, self.gamma)?;
         (glyph.height > 0).then(|| {

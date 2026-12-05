@@ -113,7 +113,7 @@ impl Frame<'_> {
             dark: self.dark,
             // Ink is measured the same however text is antialiased.
             raster: Raster::Grayscale,
-            hinted: self.glyphs.hinting,
+            hinted: self.hinted(slot, quarters),
         };
         let Some(measured) = self.glyphs.get(key, size_px, size, self.gamma) else {
             return;
@@ -134,7 +134,7 @@ impl Frame<'_> {
                 for step in 0..3 {
                     draw_size = q as f32 / 4.0;
                     let (quarters, size_px) = crate::text::quantize(draw_size * s);
-                    key.size = quarters;
+                    (key.size, key.hinted) = (quarters, self.hinted(slot, quarters));
                     let Some(scaled) = self.glyphs.get(key, size_px, size, self.gamma) else {
                         return;
                     };
