@@ -17,6 +17,8 @@ use crate::input::Key;
 use crate::ui::{Response, Ui};
 use crate::wrap::Wrapped;
 
+use super::state::{self, EditKind};
+
 pub(super) const DOT: &str = "•";
 
 /// The room the caret takes after its position.
@@ -368,6 +370,8 @@ pub(super) struct Editor<'v, 'r> {
     pub(super) multiline: bool,
     pub(super) read_only: bool,
     pub(super) max_length: Option<usize>,
+    /// The id under which the undo and redo history is kept in the context.
+    pub(super) history: Id,
 }
 
 impl Editor<'_, '_> {
@@ -506,6 +510,9 @@ impl Editor<'_, '_> {
         if matches!(command, Some(EditCommand::Copy | EditCommand::Cut)) {
             ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
         }
+        // The menu's edits go into the undo history too.
+        let before = matches!(command, Some(EditCommand::Cut | EditCommand::Paste))
+            .then(|| (self.value.clone(), self.cursor));
         let edited = match command {
             Some(EditCommand::Cut) => edit::delete(self.value, &mut self.cursor),
             Some(EditCommand::Paste) => {
@@ -525,10 +532,34 @@ impl Editor<'_, '_> {
             ctx.touch.owner = None;
         }
         if edited {
+            if let Some(before) = before {
+                state::record(ctx, self.history, EditKind::Other, before, self.cursor);
+            }
             self.relayout();
         }
         response.changed |= edited;
         response.pasted |= command == Some(EditCommand::Paste);
+    }
+
+    /// Runs `edit`, recording what it replaced in the undo history as a step of `kind`, unless
+    /// nothing changed. A run of edits of one kind joins one undo step, so the text is cloned
+    /// only when this edit opens one: a merged edit hands back the same text uncloned and the
+    /// history drops it.
+    fn edit_recorded(
+        &mut self,
+        ctx: &mut Context,
+        kind: EditKind,
+        edit: impl FnOnce(&mut Self) -> bool,
+    ) -> bool {
+        let cursor_before = self.cursor;
+        let snapshot = state::opens_step(ctx, self.history, kind, cursor_before)
+            .then(|| self.value.clone());
+        let edited = edit(self);
+        if edited && snapshot.as_ref().is_none_or(|before| *self.value != *before) {
+            let before = (snapshot.unwrap_or_default(), cursor_before);
+            state::record(ctx, self.history, kind, before, self.cursor);
+        }
+        edited
     }
 
     /// Applies what was typed and the keys pressed this frame, and records a change or a
@@ -539,23 +570,50 @@ impl Editor<'_, '_> {
         let mut changed = false;
         // Reported apart from the text, which an image on the clipboard leaves empty.
         response.pasted |= !read_only && ctx.input.shortcuts.iter().any(|s| s.pastes());
-        if !read_only && self.insert(&flatten(&ctx.input.text, multiline)) {
-            changed = true;
-            self.relayout();
+        if !read_only {
+            // Without the empty check, an idle frame would snapshot the text for nothing.
+            let typed = flatten(&ctx.input.text, multiline).into_owned();
+            if !typed.is_empty()
+                && self.edit_recorded(ctx, EditKind::Typing, |editor| editor.insert(&typed))
+            {
+                changed = true;
+                self.relayout();
+            }
         }
         let shift = ctx.input.shift;
         for i in 0..ctx.input.keys.len() {
             let key = ctx.input.keys[i];
+            // Undo and redo move the text and the selection between steps.
+            if !read_only && matches!(key, Key::Undo | Key::Redo) {
+                let edited = match key {
+                    Key::Undo => state::undo(ctx, self.history, self.value, &mut self.cursor),
+                    _ => state::redo(ctx, self.history, self.value, &mut self.cursor),
+                };
+                if edited {
+                    changed = true;
+                    self.relayout();
+                }
+                continue;
+            }
             let edited = match key {
                 Key::Backspace | Key::Delete | Key::Cut if read_only => false,
                 Key::Enter if multiline && read_only => false,
-                Key::Backspace => edit::backspace(self.value, &mut self.cursor),
-                Key::Delete => edit::delete(self.value, &mut self.cursor),
+                Key::Backspace | Key::Delete => {
+                    let backspace = key == Key::Backspace;
+                    self.edit_recorded(ctx, EditKind::Deleting, |editor| match backspace {
+                        true => edit::backspace(editor.value, &mut editor.cursor),
+                        false => edit::delete(editor.value, &mut editor.cursor),
+                    })
+                }
                 Key::Cut if self.cursor.has_selection() && !password => {
                     ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
-                    edit::delete(self.value, &mut self.cursor)
+                    self.edit_recorded(ctx, EditKind::Other, |editor| {
+                        edit::delete(editor.value, &mut editor.cursor)
+                    })
                 }
-                Key::Enter if multiline => self.insert("\n"),
+                Key::Enter if multiline => {
+                    self.edit_recorded(ctx, EditKind::Typing, |editor| editor.insert("\n"))
+                }
                 _ => false,
             };
             if edited {

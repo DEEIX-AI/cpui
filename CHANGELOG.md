@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Text inputs keep an undo and redo history: Command / Ctrl + Z undoes the last step, and Command / Ctrl + Shift + Z, or Control + Y outside Apple platforms, redoes it. A run of typing or deleting joins one step, while a paste, a cut, clearing and text set by assistive technology are one step each; the history is kept per input and drops when the input does. (#231)
 - `Ui::copy_image` writes an image to the clipboard on Windows, macOS, iOS and Linux, made with `ClipboardImage::from_png` or, with the `png` feature, `ClipboardImage::from_bitmap`. (#226)
 - `Tree::selection` selects several items of a tree into a `BTreeSet`, with the clicks and keys of `Table::selection`. (#226)
 - `Bitmap::from_webp`, behind the optional `webp` feature, decodes lossy, lossless and animated (first frame) WebP images to 8-bit RGBA. (#226)

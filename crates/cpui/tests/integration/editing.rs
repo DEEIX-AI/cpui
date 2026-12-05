@@ -741,3 +741,81 @@ fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
     let caret = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
     assert!(caret.right() <= d.app.input.right(), "{caret:?}");
 }
+
+#[test]
+fn a_run_of_typing_undoes_as_one_step_and_redo_replays_it() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.type_text("he");
+    d.type_text("llo");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "");
+    assert!(d.app.changed > 0);
+    d.keys(&[Key::Redo]);
+    assert_eq!(d.app.value, "hello");
+}
+
+#[test]
+fn a_pause_between_edits_makes_two_undo_steps() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.type_text("hello");
+    // Past the second within which edits of one kind join one step.
+    d.ms += 1100;
+    d.type_text(" world");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "");
+    d.keys(&[Key::Redo]);
+    d.keys(&[Key::Redo]);
+    assert_eq!(d.app.value, "hello world");
+}
+
+#[test]
+fn a_run_of_deletes_undoes_together_but_typing_after_it_does_not_join() {
+    let mut d = Driver::new("hello world", false);
+    d.focus();
+    d.keys(&[Key::End]);
+    for _ in 0..5 {
+        d.keys(&[Key::Backspace]);
+    }
+    assert_eq!(d.app.value, "hello ");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello world");
+    // Deleting and typing are different kinds, so they are separate steps.
+    d.keys(&[Key::End]);
+    d.keys(&[Key::Backspace]);
+    d.type_text("x");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello worl");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello world");
+}
+
+#[test]
+fn an_edit_after_undo_drops_the_redo_steps() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.type_text("hello");
+    d.keys(&[Key::Undo]);
+    d.type_text("hey");
+    d.keys(&[Key::Redo]);
+    assert_eq!(d.app.value, "hey");
+}
+
+#[test]
+fn undo_without_history_changes_nothing() {
+    let mut d = Driver::new("hello", false);
+    d.focus();
+    let changed = d.app.changed;
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello");
+    assert_eq!(d.app.changed, changed);
+    // Nor does a read-only input take it.
+    let mut d = Driver::new("hello", false);
+    d.app.read_only = true;
+    d.focus();
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello");
+}
