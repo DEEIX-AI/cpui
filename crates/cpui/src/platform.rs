@@ -46,6 +46,7 @@ use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::Window;
 
+use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
 use crate::window::Attention;
@@ -74,6 +75,19 @@ fn unix_newlines(text: String) -> String {
 
 fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
+}
+
+/// The clipboard's image as PNG, on Windows, Apple platforms and the X11 clipboard.
+pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
+    #[cfg(windows)]
+    let image = windows::image();
+    #[cfg(target_vendor = "apple")]
+    let image = apple::clipboard_image().and_then(ClipboardImage::from_png);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let image = linux::image().and_then(ClipboardImage::from_png);
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    let image = None;
+    image
 }
 
 /// Receives the chosen paths of a file dialog, `None` if cancelled.
@@ -519,9 +533,9 @@ pub(crate) enum TextEvent {
     Commit(String),
     /// Composing text; empty ends composition.
     Preedit(String),
-    /// Backspace in an empty control.
-    Backspace,
-    Enter,
+    /// A key the control leaves to the text input, such as Enter, an arrow, or Backspace with
+    /// nothing left in the control.
+    Key(crate::input::Key),
 }
 
 /// Syncs the system text control and returns true, where one handles input (iOS, and `CpuiActivity`
@@ -552,7 +566,6 @@ pub(crate) fn sync_text_field(
 /// Merges system control input into `input` (iOS, Android); `trace` logs to stderr.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn take_text(input: &mut Input, trace: bool) {
-    use crate::input::Key;
     #[cfg(target_os = "ios")]
     let events = apple::take_text_events();
     #[cfg(target_os = "android")]
@@ -564,8 +577,7 @@ pub(crate) fn take_text(input: &mut Input, trace: bool) {
         match event {
             TextEvent::Commit(text) => input.text.push_str(&text),
             TextEvent::Preedit(text) => (input.preedit, input.preedit_cursor) = (text, None),
-            TextEvent::Backspace => input.push_key(Key::Backspace),
-            TextEvent::Enter => input.push_key(Key::Enter),
+            TextEvent::Key(key) => input.push_key(key),
         }
     }
 }

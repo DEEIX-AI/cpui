@@ -2,7 +2,7 @@
 //! ligature runs, each kept on its cells so that columns stay aligned.
 
 use super::Frame;
-use crate::geometry::pixel;
+use crate::geometry::{pixel, pixel_round};
 use crate::text::antialias::Raster;
 use crate::text::glyphs::GlyphKey;
 use crate::{Color, Direction, Font, Rect, TextCluster};
@@ -96,8 +96,8 @@ impl Frame<'_> {
             return;
         }
         let s = self.scale;
-        let cell_x0 = pixel((x * s).round());
-        let room = pixel(((x + width) * s).round()) - cell_x0;
+        let cell_x0 = pixel_round(x * s);
+        let room = pixel_round((x + width) * s) - cell_x0;
         if room <= 0 {
             return;
         }
@@ -148,8 +148,8 @@ impl Frame<'_> {
                 if !c.is_alphanumeric() {
                     // Keep scaled symbols vertically centered on their original ink, while letters
                     // and digits stay on the baseline.
-                    let shift = pixel((scaled_center - orig_center).round());
-                    draw_baseline = (pixel((baseline * s).round()) + shift) as f32 / s;
+                    let shift = pixel_round(scaled_center - orig_center);
+                    draw_baseline = (pixel_round(baseline * s) + shift) as f32 / s;
                 }
             }
             let target = cell_x0 + (room - width_px) / 2;

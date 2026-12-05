@@ -1,5 +1,5 @@
-//! Windows features winit lacks: clipboard text, file dialogs, the system appearance, the
-//! taskbar badge and showing a window the pointer goes through.
+//! Windows features winit lacks: clipboard text and images, file dialogs, the system appearance,
+//! the taskbar badge and showing a window the pointer goes through.
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Win32 clipboard, dialog, registry and taskbar APIs
@@ -12,13 +12,16 @@ pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialo
 
 use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::{
-    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, SetClipboardData,
+    CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
+    SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{LWA_ALPHA, SetLayeredWindowAttributes};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+
+use crate::clipboard::{ClipboardImage, dib_rgba};
 
 /// Keeps showing what `window` draws once it is a layered window, as winit makes one the
 /// pointer goes through: the system shows such a window only after it is told how. Not for a
@@ -33,6 +36,10 @@ pub(crate) fn show_layered(window: &winit::window::Window) {
 
 /// NUL-terminated UTF-16 text.
 const CF_UNICODETEXT: u32 = 13;
+/// A device-independent bitmap.
+const CF_DIB: u32 = 8;
+/// A device-independent bitmap whose header keeps alpha.
+const CF_DIBV5: u32 = 17;
 
 /// Clipboard managers and others hold the clipboard briefly, so retry.
 const OPEN_ATTEMPTS: u32 = 5;
@@ -103,4 +110,49 @@ pub(crate) fn set_text(text: &str) {
             Some(())
         }
     });
+}
+
+/// The clipboard's image: the PNG that browsers and other programs add, else the bitmap the
+/// system makes of any image, encoded once the clipboard is closed again.
+pub(crate) fn image() -> Option<ClipboardImage> {
+    let name: Vec<u16> = "PNG".encode_utf16().chain([0]).collect();
+    // SAFETY: a NUL-terminated name, copied by the call; registering a known name returns its id.
+    let png = unsafe { RegisterClipboardFormatW(name.as_ptr()) };
+    enum Read {
+        Png(ClipboardImage),
+        Pixels(u32, u32, Vec<u8>),
+    }
+    let read = with_clipboard(|| {
+        let file = (png != 0).then(|| data(png)).flatten();
+        if let Some(image) = file.and_then(ClipboardImage::from_png) {
+            return Some(Read::Png(image));
+        }
+        // The system makes each of these from the other; the first keeps alpha.
+        let pixels = [CF_DIBV5, CF_DIB].into_iter().find_map(|format| dib_rgba(&data(format)?));
+        pixels.map(|(width, height, rgba)| Read::Pixels(width, height, rgba))
+    })?;
+    match read {
+        Read::Png(image) => Some(image),
+        Read::Pixels(width, height, rgba) => ClipboardImage::from_rgba(width, height, rgba),
+    }
+}
+
+/// Copies the clipboard's data in `format`, which must be in global memory; `None` if absent.
+fn data(format: u32) -> Option<Vec<u8>> {
+    // SAFETY: the clipboard is open; the valid handle is locked, read within `GlobalSize` and
+    // unlocked.
+    unsafe {
+        let handle = GetClipboardData(format);
+        if handle.is_null() {
+            return None;
+        }
+        let size = GlobalSize(handle);
+        let bytes = GlobalLock(handle).cast::<u8>();
+        if bytes.is_null() {
+            return None;
+        }
+        let copy = std::slice::from_raw_parts(bytes, size).to_vec();
+        GlobalUnlock(handle);
+        Some(copy)
+    }
 }
