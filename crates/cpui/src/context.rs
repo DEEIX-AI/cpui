@@ -684,7 +684,7 @@ impl Context {
             base: Vec::new(),
             based: Vec::new(),
             chain: Vec::new(),
-            non_base: Vec::new(),
+            non_base: Vec::with_capacity(damage::NON_BASE_LIMIT),
             background: None,
             paints: Vec::new(),
             painted: Vec::new(),

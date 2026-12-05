@@ -14,8 +14,9 @@ use crate::style::Direction;
 
 /// Maximum number of base rects.
 const BASE_LIMIT: usize = 256;
-/// Maximum number of individual non-base rects tracked before collapsing into a union bound.
-const NON_BASE_LIMIT: usize = 512;
+/// Maximum number of individual non-base rects tracked before collapsing into a union bound. The
+/// list holds as many from the start, so that frames do not allocate as their number varies.
+pub(super) const NON_BASE_LIMIT: usize = 512;
 
 /// About how many times more a shadow costs to draw than to copy, per pixel. On the reference
 /// machine, the shadows of a 6K feed of cards draw in 6.8 ms, and its pixels copy in 0.76 ms.
