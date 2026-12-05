@@ -238,18 +238,19 @@ fn the_offset_reads_how_far_an_area_is_scrolled_and_sets_it_in_the_same_frame() 
             ..Log::default()
         });
         d.frame();
-        let start = line(&d, 0).map(|r| r.y0);
+        let start = line(&d, 0).unwrap().y0;
         assert_eq!(d.app.offset, 0.0);
         wheel(&mut d, 30.0);
         assert_eq!(d.app.offset, 30.0, "list: {list}");
-        // Rows of the list are 20 high and lines of text 16: 2000 puts row 100 or line 125 where
-        // the first was.
+        // The first line moves up by 2000; a list, which builds only rows near the view, puts
+        // row 100 of its 20 high rows where the first was.
         d.app.set = Some(2000.0);
         d.frame();
         assert_eq!(d.app.offset, 2000.0);
         assert!(!d.frame().repaint, "asked again, it idles");
-        let top = if list { 100 } else { 125 };
-        assert_eq!(line(&d, top).map(|r| r.y0), start, "list: {list}");
+        let (row, moved) = if list { (100, 0.0) } else { (0, 2000.0) };
+        let at = line(&d, row).map(|r| r.y0 + moved);
+        assert_eq!(at, Some(start), "list: {list}");
         // Past the end, as far as the content allows.
         d.app.set = Some(1.0e9);
         d.frame();
