@@ -10,6 +10,9 @@ use crate::text::font::postscript_name;
 use crate::text::glyphs::{Glyph, GlyphFormat, mask};
 use crate::text::system_outline::GlyphPath;
 
+/// Largest emoji image accepted, in pixels: far above any strike.
+const STRIKE_PIXELS: usize = 1024 * 1024;
+
 /// The color of layers painted in the text's own color. The image is shared by every text color.
 const FOREGROUND: [f32; 4] = [128.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 1.0];
 
@@ -270,7 +273,7 @@ fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
     }
     let bitmap = strikes.select_bitmap(GlyphId::new(u32::from(glyph)), Some(size))?;
     let (width, height, rgba) = match bitmap.pixels() {
-        Pixels::Png(png) => crate::text::png::decode(png)?,
+        Pixels::Png(png) => crate::png::decode(png, STRIKE_PIXELS).ok()?,
         Pixels::Bgra(bgra) => {
             let pixels = bgra.data().as_chunks::<4>().0.iter().flat_map(|&[b, g, r, a]| {
                 let a = f32::from(a) / 255.0;

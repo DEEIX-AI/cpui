@@ -84,11 +84,11 @@ fn save(renderer: &Offscreen, name: &str) -> PathBuf {
     for &p in &image.pixels {
         rgba.extend([(p >> 16) as u8, (p >> 8) as u8, p as u8, 0xff]);
     }
-    let file = std::io::BufWriter::new(std::fs::File::create(&path).unwrap());
-    let mut encoder = png::Encoder::new(file, image.width, image.height);
-    encoder.set_color(png::ColorType::Rgba);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.write_header().unwrap().write_image_data(&rgba).unwrap();
+    std::fs::write(
+        &path,
+        cpui_render::png::encode(image.width, image.height, &rgba),
+    )
+    .unwrap();
     path
 }
 

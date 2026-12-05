@@ -51,6 +51,16 @@ fn cjk_breaks_between_characters() {
     );
 }
 
+/// Lines also break after hyphens and at zero-width spaces, never at no-break spaces or within
+/// numbers.
+#[test]
+fn breaks_follow_the_unicode_rules() {
+    let units = |text| -> Vec<&str> { units(text, 0).map(|r| &text[r]).collect() };
+    assert_eq!(units("well-known"), ["well-", "known"]);
+    assert_eq!(units("a\u{200b}b"), ["a\u{200b}", "b"]);
+    assert_eq!(units("10\u{a0}km 1,000.5"), ["10\u{a0}km ", "1,000.5"]);
+}
+
 #[test]
 fn closing_punctuation_never_starts_a_line() {
     // "，" cannot start a line, so "吗" moves down with it.

@@ -28,15 +28,8 @@ fn from_dib(dib: &[u8]) -> Option<ClipboardImage> {
 
 /// The size and RGBA pixels of a PNG.
 fn decoded(png: &[u8]) -> ((u32, u32), Vec<u8>) {
-    let mut reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
-    let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
-    let info = reader.next_frame(&mut pixels).unwrap();
-    pixels.truncate(info.buffer_size());
-    if info.color_type == png::ColorType::Rgb {
-        let rgb = pixels.as_chunks::<3>().0.iter();
-        pixels = rgb.flat_map(|&[r, g, b]| [r, g, b, 255]).collect();
-    }
-    ((info.width, info.height), pixels)
+    let (width, height, rgba) = cpui_render::png::decode(png, usize::MAX).unwrap();
+    ((width, height), rgba)
 }
 
 #[test]

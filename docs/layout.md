@@ -186,8 +186,8 @@ the window's content and takes no space, such as a menu, use an [overlay](#7-ove
 
 ## 4. Text
 
-Text wraps to the width of its container according to standard line-breaking rules: CJK text
-breaks between characters, and other text breaks at spaces. `\n` forces a line break. A
+Text wraps to the width of its container according to the Unicode line-breaking rules: CJK text
+breaks between characters, and other text at spaces and after hyphens. `\n` forces a line break. A
 container without a fixed width narrows with its text, but not below the longest word.
 
 Thai, Lao, Khmer and Myanmar are written without spaces between words. The `word-break` feature

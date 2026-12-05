@@ -61,7 +61,6 @@ pub(crate) mod generic;
 pub(crate) mod glyphs;
 pub(crate) mod line;
 pub(crate) mod outline;
-pub(crate) mod png;
 pub(crate) mod punctuation;
 pub(crate) mod shaper;
 pub(crate) mod squeeze;

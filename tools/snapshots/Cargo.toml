@@ -9,7 +9,7 @@ license.workspace = true
 
 [dependencies]
 cpui.workspace = true
-png.workspace = true
+cpui-render.workspace = true
 
 [lints]
 workspace = true

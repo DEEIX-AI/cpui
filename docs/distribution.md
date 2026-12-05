@@ -73,13 +73,12 @@ To create the application icon:
 3. For Linux, also list 128, 256 and 512 pixel PNG files. Linux packages install each PNG under
    its size, and the fallback icon theme used by launchers has no 1024 pixel folder.
 
-For the window icon, add a small PNG next to the others and decode it with the `png` feature:
+For the window icon, add a small PNG next to the others and decode it:
 
 ```rust
 use cpui::{Bitmap, Options};
 
 // In `main`: `with_window_icon(options, include_bytes!("../icons/window.png"))`.
-# #[cfg(feature = "png")]
 fn with_window_icon(options: Options, png: &[u8]) -> Options {
     match Bitmap::from_png(png) {
         Ok(icon) => options.icon(icon),

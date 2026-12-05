@@ -1,22 +1,24 @@
-//! PNG decoding for the bitmap glyphs of emoji fonts.
-
-/// Largest decoded image accepted, in pixels: far above any glyph strike.
-const MAX_PIXELS: usize = 4096 * 4096;
+//! PNG images: decoding, for emoji bitmaps and images, and encoding, for the clipboard.
 
 /// Decodes a PNG of any color type and bit depth, interlaced or not, to its size and straight
-/// 8-bit RGBA. `None` if it is malformed or too large.
-pub(crate) fn decode(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
-    let mut chunks = png.strip_prefix(b"\x89PNG\r\n\x1a\n")?;
+/// 8-bit RGBA, of at most `max_pixels` pixels.
+///
+/// # Errors
+///
+/// Says why when the data is not a PNG, is damaged or holds a larger image.
+pub fn decode(png: &[u8], max_pixels: usize) -> Result<(u32, u32, Vec<u8>), &'static str> {
+    const DAMAGED: &str = "the image data is damaged";
+    let mut chunks = png.strip_prefix(SIGNATURE).ok_or("not a PNG image")?;
     let mut header = None;
     let mut palette: &[u8] = &[];
     let mut transparency: &[u8] = &[];
     let mut compressed = Vec::new();
     while chunks.len() >= 12 {
-        let len = u32::from_be_bytes(chunks[..4].try_into().ok()?) as usize;
+        let len = u32::from_be_bytes([chunks[0], chunks[1], chunks[2], chunks[3]]) as usize;
         let kind = &chunks[4..8];
-        let data = chunks.get(8..8usize.checked_add(len)?)?;
+        let data = chunks.get(8..8 + len).ok_or(DAMAGED)?;
         match kind {
-            b"IHDR" => header = Some(Header::read(data)?),
+            b"IHDR" => header = Some(Header::read(data).ok_or(DAMAGED)?),
             b"PLTE" => palette = data,
             b"tRNS" => transparency = data,
             b"IDAT" => compressed.extend_from_slice(data),
@@ -24,11 +26,14 @@ pub(crate) fn decode(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
             _ => {}
         }
         // Data, then a CRC.
-        chunks = chunks.get(12 + len..)?;
+        chunks = chunks.get(12 + len..).ok_or(DAMAGED)?;
     }
-    let header = header?;
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&compressed).ok()?;
+    let header = header.ok_or(DAMAGED)?;
     let (width, height) = (header.width as usize, header.height as usize);
+    if width.checked_mul(height).is_none_or(|pixels| pixels > max_pixels) {
+        return Err("the image is too large");
+    }
+    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&compressed).map_err(|_| DAMAGED)?;
     let mut rgba = vec![0; width * height * 4];
     let mut rest = &raw[..];
     for pass in header.passes() {
@@ -37,22 +42,132 @@ pub(crate) fn decode(png: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
             continue;
         }
         let stride = (columns * header.bits_per_pixel()).div_ceil(8);
-        let image = rest.get(..(stride + 1) * rows)?;
+        let image = rest.get(..(stride + 1) * rows).ok_or(DAMAGED)?;
         rest = &rest[image.len()..];
         let mut previous = vec![0; stride];
         let mut line = vec![0; stride];
         for (row, scanline) in image.chunks_exact(stride + 1).enumerate() {
             line.copy_from_slice(&scanline[1..]);
-            unfilter(scanline[0], &mut line, &previous, header.bytes_per_pixel())?;
-            for column in 0..columns {
-                let (x, y) = pass.at(column, row);
-                let pixel = header.pixel(&line, column, palette, transparency)?;
-                rgba[(y * width + x) * 4..][..4].copy_from_slice(&pixel);
+            unfilter(scanline[0], &mut line, &previous, header.bytes_per_pixel()).ok_or(DAMAGED)?;
+            let keyed = !transparency.is_empty();
+            let whole = &mut rgba[row * width * 4..][..width * 4];
+            if header.interlaced || !header.copies(&line, keyed, whole) {
+                for column in 0..columns {
+                    let (x, y) = pass.at(column, row);
+                    let pixel =
+                        header.pixel(&line, column, palette, transparency).ok_or(DAMAGED)?;
+                    rgba[(y * width + x) * 4..][..4].copy_from_slice(&pixel);
+                }
             }
             std::mem::swap(&mut line, &mut previous);
         }
     }
-    Some((header.width, header.height, rgba))
+    Ok((header.width, header.height, rgba))
+}
+
+/// Encodes `width` × `height` straight RGBA pixels, without alpha when all are opaque. Favors
+/// speed over size: images on the clipboard are read once.
+///
+/// # Panics
+///
+/// Panics if `rgba` is not `width × height × 4` bytes.
+pub fn encode(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    assert_eq!(
+        rgba.len(),
+        width as usize * height as usize * 4,
+        "one RGBA pixel each"
+    );
+    let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
+    let (color, channels) = if opaque { (2, 3) } else { (6, 4) };
+    let stride = width as usize * channels;
+    // Each row is filtered as the one of the five filters with the smallest sum of magnitudes, as
+    // most encoders choose.
+    let mut raw = Vec::with_capacity((stride + 1) * height as usize);
+    let (mut previous, mut line) = (vec![0; stride], Vec::with_capacity(stride));
+    let mut filtered = vec![0; stride];
+    for row in rgba.chunks_exact((width as usize * 4).max(1)).take(height as usize) {
+        line.clear();
+        line.extend(row.as_chunks::<4>().0.iter().flat_map(|p| p[..channels].iter().copied()));
+        let mut best = (u64::MAX, 0);
+        for kind in 0..5 {
+            filter(kind, &line, &previous, channels, &mut filtered);
+            let cost = filtered.iter().map(|&b| u64::from((b as i8).unsigned_abs())).sum();
+            if cost < best.0 {
+                best = (cost, kind);
+            }
+        }
+        filter(best.1, &line, &previous, channels, &mut filtered);
+        raw.push(best.1);
+        raw.extend_from_slice(&filtered);
+        std::mem::swap(&mut line, &mut previous);
+        line.resize(stride, 0);
+    }
+    let mut header = Vec::with_capacity(13);
+    header.extend(width.to_be_bytes());
+    header.extend(height.to_be_bytes());
+    header.extend([8, color, 0, 0, 0]);
+    let mut png = SIGNATURE.to_vec();
+    for (kind, data) in [
+        (b"IHDR", header),
+        (b"IDAT", miniz_oxide::deflate::compress_to_vec_zlib(&raw, 1)),
+        (b"IEND", Vec::new()),
+    ] {
+        png.extend((data.len() as u32).to_be_bytes());
+        let start = png.len();
+        png.extend(kind);
+        png.extend(&data);
+        let crc = crc32(&png[start..]);
+        png.extend(crc.to_be_bytes());
+    }
+    png
+}
+
+const SIGNATURE: &[u8; 8] = b"\x89PNG\r\n\x1a\n";
+
+/// The CRC-32 of a chunk's type and data.
+fn crc32(bytes: &[u8]) -> u32 {
+    const TABLE: [u32; 256] = {
+        let mut table = [0; 256];
+        let mut n = 0;
+        while n < 256 {
+            let mut c = n as u32;
+            let mut k = 0;
+            while k < 8 {
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
+                k += 1;
+            }
+            table[n] = c;
+            n += 1;
+        }
+        table
+    };
+    !bytes.iter().fold(!0, |c, &b| {
+        TABLE[((c ^ u32::from(b)) & 0xFF) as usize] ^ (c >> 8)
+    })
+}
+
+/// Filters `line` with `kind`, given the line above, into `out`.
+fn filter(kind: u8, line: &[u8], above: &[u8], step: usize, out: &mut [u8]) {
+    for at in 0..line.len() {
+        let left = if at >= step { line[at - step] } else { 0 };
+        let corner = if at >= step { above[at - step] } else { 0 };
+        out[at] = line[at].wrapping_sub(predict(kind, left, above[at], corner));
+    }
+}
+
+/// The value filter `kind` predicts from the bytes to the left, above and above left.
+fn predict(kind: u8, left: u8, up: u8, corner: u8) -> u8 {
+    match kind {
+        1 => left,
+        2 => up,
+        3 => ((u16::from(left) + u16::from(up)) / 2) as u8,
+        4 => paeth(left, up, corner),
+        _ => 0,
+    }
 }
 
 struct Header {
@@ -79,8 +194,24 @@ impl Header {
             2 | 4 | 6 => matches!(header.depth, 8 | 16),
             _ => false,
         };
-        let pixels = (header.width as usize).checked_mul(header.height as usize)?;
-        (valid && header.width > 0 && pixels <= MAX_PIXELS).then_some(header)
+        (valid && header.width > 0 && header.height > 0).then_some(header)
+    }
+
+    /// Copies an unfiltered `line` of 8-bit RGBA, or RGB without a transparent color, into
+    /// `rgba`, as most images are, and returns whether it did; other lines go pixel by pixel.
+    fn copies(&self, line: &[u8], keyed: bool, rgba: &mut [u8]) -> bool {
+        match (self.color, self.depth) {
+            (6, 8) => rgba.copy_from_slice(line),
+            (2, 8) if !keyed => {
+                for (out, &[r, g, b]) in
+                    rgba.as_chunks_mut::<4>().0.iter_mut().zip(line.as_chunks::<3>().0)
+                {
+                    *out = [r, g, b, 255];
+                }
+            }
+            _ => return false,
+        }
+        true
     }
 
     fn channels(&self) -> usize {
@@ -171,19 +302,13 @@ impl Header {
 
 /// Reverses the filter `kind` of `line` in place, given the unfiltered line above.
 fn unfilter(kind: u8, line: &mut [u8], above: &[u8], step: usize) -> Option<()> {
+    if kind > 4 {
+        return None;
+    }
     for at in 0..line.len() {
         let left = if at >= step { line[at - step] } else { 0 };
-        let up = above[at];
         let corner = if at >= step { above[at - step] } else { 0 };
-        let predicted = match kind {
-            0 => 0,
-            1 => left,
-            2 => up,
-            3 => ((u16::from(left) + u16::from(up)) / 2) as u8,
-            4 => paeth(left, up, corner),
-            _ => return None,
-        };
-        line[at] = line[at].wrapping_add(predicted);
+        line[at] = line[at].wrapping_add(predict(kind, left, above[at], corner));
     }
     Some(())
 }

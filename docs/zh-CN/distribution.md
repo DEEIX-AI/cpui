@@ -61,13 +61,12 @@ fn main() -> Result<(), cpui::Error> {
 2. 为 macOS 生成 `.icns`，为 Windows 生成 `.ico`。任意图标生成工具都能从 PNG 生成这两种文件。在 Mac 上使用系统自带工具即可：用 `sips` 将 PNG 缩放到 `icon.iconset` 文件夹中，再运行 `iconutil -c icns icon.iconset`。
 3. Linux 还需列出 128、256 和 512 像素的 PNG。Linux 包按尺寸分别安装每张 PNG，而启动器回退使用的图标主题中没有 1024 像素的目录。
 
-窗口图标：在其他图标旁放一张小尺寸 PNG，启用 `png` 特性后解码：
+窗口图标：在其他图标旁放一张小尺寸 PNG，再解码：
 
 ```rust
 use cpui::{Bitmap, Options};
 
 // 在 `main` 中：`with_window_icon(options, include_bytes!("../icons/window.png"))`。
-# #[cfg(feature = "png")]
 fn with_window_icon(options: Options, png: &[u8]) -> Options {
     match Bitmap::from_png(png) {
         Ok(icon) => options.icon(icon),

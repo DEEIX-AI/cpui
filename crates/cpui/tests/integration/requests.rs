@@ -97,12 +97,7 @@ fn the_clipboard_returns_what_was_copied_earlier_in_the_frame() {
             self.read = (ui.clipboard_text(), ui.clipboard_image());
         }
     }
-    let mut png = Vec::new();
-    let mut encoder = png::Encoder::new(&mut png, 1, 1);
-    encoder.set_color(png::ColorType::Rgba);
-    let mut writer = encoder.write_header().unwrap();
-    writer.write_image_data(&[37, 99, 235, 255]).unwrap();
-    writer.finish().unwrap();
+    let png = cpui_render::png::encode(1, 1, &[37, 99, 235, 255]);
     let image = ClipboardImage::from_png(png).unwrap();
 
     let mut target = Offscreen::new(100.0, 100.0, 1.0).unwrap();

@@ -20,7 +20,6 @@ Optional features add capabilities that not every application needs:
 
 | Feature | Adds | Size |
 |---|---|---|
-| `png` | `Bitmap::from_png` for PNG images | small |
 | `jpeg` | `Bitmap::from_jpeg` for JPEG images | small |
 | `webp` | `Bitmap::from_webp` for WebP images | small |
 | `i18n` | Fluent translations with `t!`; see [Internationalization](i18n.md) | about 0.1 MB |
@@ -28,7 +27,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.3", features = ["png", "i18n"] }
+cpui = { version = "0.1.3", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. A first window
@@ -572,7 +571,7 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
   Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
   reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes
-  one, made with `ClipboardImage::from_png` or, with the `png` feature, from a `Bitmap`;
+  one, made with `ClipboardImage::from_png` or `ClipboardImage::from_bitmap`;
   `response.pasted()` tells when the user pastes into a text input, even when the clipboard holds
   an image and no text.
 - To keep a window open when the user closes it, for example to offer saving first, return false

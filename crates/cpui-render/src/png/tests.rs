@@ -1,4 +1,4 @@
-use super::decode;
+use super::{decode, encode};
 
 /// Decodes 5 × 5 images of each color type, several bit depths, every filter and interlacing.
 /// Each case gives the pixels its image below was made from.
@@ -33,9 +33,25 @@ fn decodes_color_types_depths_filters_and_interlacing() {
         (GRAY_ALPHA, |x, y| [x * 60, x * 60, x * 60, y * 60]),
     ];
     for (png, pixel) in cases {
-        assert_eq!(decode(png), Some((5, 5, expect(pixel))));
+        assert_eq!(decode(png, 25), Ok((5, 5, expect(pixel))));
     }
-    assert_eq!(decode(&RGBA_INTERLACED[..RGBA_INTERLACED.len() - 30]), None);
+    assert!(decode(&RGBA_INTERLACED[..RGBA_INTERLACED.len() - 30], 25).is_err());
+    assert!(decode(RGBA_INTERLACED, 24).is_err(), "larger than allowed");
+    assert!(decode(b"GIF89a", 25).is_err());
+}
+
+/// Encoded images decode to the same pixels, without alpha when all are opaque.
+#[test]
+fn encoded_images_decode_to_the_same_pixels() {
+    let gradient: Vec<u8> = (0..7 * 3).flat_map(|i| [i * 12, 255 - i * 9, i * 5, 255]).collect();
+    let mut translucent = gradient.clone();
+    translucent[3] = 0;
+    for rgba in [gradient, translucent] {
+        let png = encode(7, 3, &rgba);
+        assert_eq!(decode(&png, 21), Ok((7, 3, rgba.clone())));
+        // Color type 2 is RGB, 6 RGBA.
+        assert_eq!(png[25], if rgba[3] == 255 { 2 } else { 6 });
+    }
 }
 
 const RGBA_INTERLACED: &[u8] = &[

@@ -11,7 +11,7 @@ const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 /// [`Ui::copy_image`](crate::Ui::copy_image).
 ///
 /// Upload [`png`](Self::png) as it is, or decode it to show it with
-/// [`Bitmap::from_png`](crate::Bitmap), which needs the `png` feature.
+/// [`Bitmap::from_png`](crate::Bitmap::from_png).
 ///
 /// # Examples
 ///
@@ -124,12 +124,11 @@ impl ClipboardImage {
     }
 
     /// An image of `bitmap`, encoded as PNG, to copy with
-    /// [`Ui::copy_image`](crate::Ui::copy_image). Needs the `png` feature.
+    /// [`Ui::copy_image`](crate::Ui::copy_image).
     ///
     /// # Examples
     ///
     /// ```
-    /// # #[cfg(feature = "png")]
     /// # cpui::doctest::show(move |ui| {
     /// let swatch = cpui::Bitmap::from_rgba(2, 1, vec![37, 99, 235, 255, 255, 255, 255, 255]);
     /// if ui.button("Copy swatch").clicked()
@@ -139,7 +138,6 @@ impl ClipboardImage {
     /// }
     /// # });
     /// ```
-    #[cfg(feature = "png")]
     pub fn from_bitmap(bitmap: &crate::Bitmap) -> Option<ClipboardImage> {
         let (width, height) = bitmap.size();
         ClipboardImage::from_rgba(width, height, bitmap.rgba().to_vec())
@@ -147,26 +145,13 @@ impl ClipboardImage {
 
     /// Encodes `width` × `height` non-premultiplied RGBA pixels, without alpha when all are
     /// opaque.
-    #[cfg(any(windows, test, feature = "png"))]
     pub(crate) fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<ClipboardImage> {
-        let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
-        let (color, pixels) = match opaque {
-            true => {
-                let rgb = rgba.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, _]| [r, g, b]);
-                (png::ColorType::Rgb, rgb.collect())
-            }
-            false => (png::ColorType::Rgba, rgba),
-        };
-        let mut png = Vec::new();
-        let mut encoder = png::Encoder::new(&mut png, width, height);
-        encoder.set_color(color);
-        encoder.set_depth(png::BitDepth::Eight);
-        // Read on a paste: speed over a slightly smaller file.
-        encoder.set_compression(png::Compression::Fast);
-        let mut writer = encoder.write_header().ok()?;
-        writer.write_image_data(&pixels).ok()?;
-        writer.finish().ok()?;
-        Some(ClipboardImage { width, height, png })
+        let size = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+        (size == rgba.len() && size > 0).then(|| ClipboardImage {
+            width,
+            height,
+            png: cpui_render::png::encode(width, height, &rgba),
+        })
     }
 }
 

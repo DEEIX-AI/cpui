@@ -45,6 +45,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Lines break where the Unicode line breaking rules allow, also after hyphens and at zero-width spaces, and never inside numbers such as `1,000.5` or at no-break spaces; Chinese and Japanese keep their strict rules for punctuation and small kana.
+- Emoji follow Unicode 18: newer emoji show in color, and a skin tone joins only an emoji that takes one.
+- `Bitmap::from_png` and `ClipboardImage::from_bitmap` no longer need the `png` feature, which now does nothing: PNG images are decoded and encoded without another dependency.
 - Text is shaped by the full OpenType and Apple layout rules: Indic, Sinhala, Khmer, Myanmar, Thai and other scripts join and place their marks as the system does, Thai on macOS uses the system's own font, and the `hello` executable grows from 2.4 MB to 2.8 MB.
 - In a scroll area or list inside another, a wheel, trackpad or touch gesture that reaches its edge stops there, and the next one moves the area around it; scrolling inside a popup or dialog still never moves the page under it. (#225)
 - Blending a capture, as a dialog does while it fades and zooms, no longer allocates each frame. (#212)

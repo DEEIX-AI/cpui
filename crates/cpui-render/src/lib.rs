@@ -12,6 +12,8 @@ mod draw;
 mod error;
 mod geometry;
 mod parallel;
+#[doc(hidden)]
+pub mod png;
 mod present;
 mod region;
 mod renderer;
@@ -38,6 +40,10 @@ pub use text::font_path::{FontError, FontSpec};
 pub use text::generic::GenericFamily;
 pub use text::line::{Direction, TextCluster};
 pub use text::outline::{OutlineFont, OutlineFonts, OutlineGlyph, OutlineMetrics};
+/// Whether `c` is punctuation that may be squeezed against its neighbour, so that text layout
+/// measures the two together.
+#[doc(hidden)]
+pub use text::squeeze::candidate as squeezable;
 pub use text::{Font, FontWeight, Metrics};
 #[doc(hidden)]
 pub use vector::PathList;

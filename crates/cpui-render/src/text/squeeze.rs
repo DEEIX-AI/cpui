@@ -35,7 +35,7 @@ pub(crate) struct Trim {
 }
 
 /// Prefilters characters that may be squeezed: CJK and full-width punctuation and curly quotes.
-pub(crate) fn candidate(c: char) -> bool {
+pub fn candidate(c: char) -> bool {
     matches!(c as u32,
         0x2018..=0x201F | 0x3001..=0x303F | 0xFF01..=0xFF0F | 0xFF1A..=0xFF1F
         | 0xFF3B..=0xFF3D | 0xFF5B..=0xFF65)

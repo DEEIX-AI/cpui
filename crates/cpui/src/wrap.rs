@@ -1,9 +1,7 @@
 //! Line wrapping without allocation.
 //!
-//! Lines break after spaces, beside CJK characters, between the words of scripts written without
-//! spaces (see [`words`]) and at `\n`, only between grapheme clusters.
-//! Closing punctuation never starts a line and opening punctuation never ends one. An unbreakable
-//! run wider than the line is split by grapheme. Trailing spaces take no width. Punctuation
+//! Lines break where the Unicode line breaking algorithm allows (see [`breaks`]) and at `\n`. An
+//! unbreakable run wider than the line is split by grapheme. Trailing spaces take no width. Punctuation
 //! squeezed across a seam is measured squeezed (see [`joint`]). Text in styled runs measures
 //! each range by its runs and may keep a run on one line (see [`Measure`]).
 
@@ -12,7 +10,7 @@ use std::ops::Range;
 
 use unicode_segmentation::UnicodeSegmentation;
 
-mod words;
+mod breaks;
 
 /// Baseline distance of wrapped lines: 1.5 × `size`, at least `line`.
 pub(crate) fn line_advance(line: f32, size: f32) -> f32 {
@@ -164,9 +162,9 @@ pub(crate) fn truncate(
 /// Returns how much wider (usually negative) `a` and `b` are joined than measured apart.
 ///
 /// Full-width punctuation is squeezed across the seam (see `cpui-render`). Measured only when both
-/// sides are non-ASCII punctuation barred from a line start or end; otherwise 0.
+/// sides are punctuation it squeezes; otherwise 0.
 fn joint(text: &str, a: Range<usize>, b: Range<usize>, width_of: &mut impl Measure) -> f32 {
-    let punct = |c: char| !c.is_ascii() && (no_break_before(c) || no_break_after(c));
+    let punct = cpui_render::squeezable;
     let (Some(p), Some(n)) = (
         text[a.clone()].chars().next_back(),
         text[b.clone()].chars().next(),
@@ -436,131 +434,12 @@ fn common_suffix(a: &[u8], b: &[u8]) -> usize {
 /// Byte ranges of the unbreakable units of the paragraph `text`, each with its trailing spaces,
 /// offset by `base`.
 fn units(text: &str, base: usize) -> impl Iterator<Item = Range<usize>> + '_ {
-    let mut graphemes = text.grapheme_indices(true).peekable();
-    let words = words::Words::of(text);
     let mut start = 0;
-    std::iter::from_fn(move || {
-        let (_, first) = graphemes.next()?;
-        let mut prev = first;
-        while let Some(&(at, next)) = graphemes.peek() {
-            if breaks_between(prev, next) || words.breaks_at(at) {
-                let unit = base + start..base + at;
-                start = at;
-                return Some(unit);
-            }
-            prev = next;
-            graphemes.next();
-        }
-        let unit = base + start..base + text.len();
-        start = text.len();
-        Some(unit)
+    breaks::breaks(text).filter(|&at| at > 0).map(move |at| {
+        let unit = base + start..base + at;
+        start = at;
+        unit
     })
-}
-
-fn breaks_between(prev: &str, next: &str) -> bool {
-    let (Some(p), Some(n)) = (prev.chars().next_back(), next.chars().next()) else {
-        return false;
-    };
-    if n == ' ' {
-        return false;
-    }
-    if p == ' ' {
-        return !no_break_before(n);
-    }
-    if no_break_after(p) || no_break_before(n) {
-        return false;
-    }
-    is_cjk(p) || is_cjk(n)
-}
-
-/// CJK, full-width and emoji characters, breakable on both sides.
-fn is_cjk(c: char) -> bool {
-    matches!(c as u32,
-        0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
-        | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
-        | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x1F300..=0x1FAFF
-        | 0x20000..=0x3FFFD)
-}
-
-/// Never starts a line.
-fn no_break_before(c: char) -> bool {
-    matches!(
-        c,
-        '，' | '。'
-            | '、'
-            | '；'
-            | '：'
-            | '！'
-            | '？'
-            | '）'
-            | '」'
-            | '』'
-            | '】'
-            | '》'
-            | '〉'
-            | '〕'
-            | '〗'
-            | '〙'
-            | '〛'
-            | '…'
-            | '—'
-            | '～'
-            | '・'
-            | '’'
-            | '”'
-            | '％'
-            | '·'
-            | ','
-            | '.'
-            | ';'
-            | ':'
-            | '!'
-            | '?'
-            | ')'
-            | ']'
-            | '}'
-            | '%'
-            | 'ぁ'
-            | 'ぃ'
-            | 'ぅ'
-            | 'ぇ'
-            | 'ぉ'
-            | 'っ'
-            | 'ゃ'
-            | 'ゅ'
-            | 'ょ'
-            | 'ー'
-            | 'ァ'
-            | 'ィ'
-            | 'ゥ'
-            | 'ェ'
-            | 'ォ'
-            | 'ッ'
-            | 'ャ'
-            | 'ュ'
-            | 'ョ'
-    )
-}
-
-/// Never ends a line.
-fn no_break_after(c: char) -> bool {
-    matches!(
-        c,
-        '（' | '「'
-            | '『'
-            | '【'
-            | '《'
-            | '〈'
-            | '〔'
-            | '〖'
-            | '〘'
-            | '〚'
-            | '‘'
-            | '“'
-            | '('
-            | '['
-            | '{'
-    )
 }
 
 #[cfg(test)]
