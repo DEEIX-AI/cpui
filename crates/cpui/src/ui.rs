@@ -14,6 +14,7 @@ mod collapsible;
 mod color_picker;
 mod combobox;
 mod container;
+pub(crate) mod drag;
 mod feedback;
 mod form;
 mod icon;
@@ -54,6 +55,7 @@ pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
 pub use combobox::Combobox;
 pub use container::Container;
+pub use drag::DropTarget;
 pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
@@ -62,7 +64,7 @@ pub use icon::{Icon, IconCategory, IconName};
 pub use image::ImageError;
 pub use image::{Bitmap, Image};
 pub use list::List;
-pub use menu::MenuItem;
+pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
 #[allow(deprecated)]
@@ -96,6 +98,7 @@ use accesskit::Role;
 
 use crate::access::Access;
 use crate::app::{Appearance, TextScale, Waker};
+use crate::clipboard::ClipboardImage;
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
@@ -243,6 +246,7 @@ pub struct Ui<'a> {
     menu_icons: (bool, bool),
     pub(crate) in_modal: bool,
     menu_bar: Option<menu_bar::BarScope>,
+    menu: Option<menu::MenuScope>,
 }
 
 impl<'a> Ui<'a> {
@@ -266,6 +270,7 @@ impl<'a> Ui<'a> {
             menu_icons: (false, false),
             in_modal: false,
             menu_bar: None,
+            menu: None,
         }
     }
 
@@ -470,6 +475,38 @@ impl<'a> Ui<'a> {
         self.ctx.set_locale(locale);
     }
 
+    /// Returns the interface zoom factor (1.0 for none).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text(format_args!("Zoom: {:.0}%", ui.zoom() * 100.0));
+    /// # });
+    /// ```
+    pub fn zoom(&self) -> f32 {
+        self.ctx.zoom
+    }
+
+    /// Sets the interface zoom factor (1.0 for none) in every window, effective immediately.
+    ///
+    /// Scales everything drawn while keeping physical window size unchanged, so logical layout
+    /// size shrinks or grows and glyphs re-rasterize sharply. From 0.5 to 3, as the text size is,
+    /// and 1 when not finite.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Zoom In").clicked() {
+    ///     ui.set_zoom((ui.zoom() + 0.1).min(2.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.ctx.set_zoom(zoom);
+    }
+
     /// Switches the installed [translations](crate::i18n::Translations) to the language that
     /// best matches `tag`, and the framework's own text with them, in every window. Returns
     /// whether a language matched.
@@ -625,6 +662,32 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn clipboard_text(&self) -> Option<String> {
         (self.ctx.clipboard.clone()).or_else(crate::platform::clipboard_text)
+    }
+
+    /// Reads the clipboard's image as PNG, such as a screenshot or an image copied in a browser;
+    /// `None` if it holds none.
+    ///
+    /// Read it when the user pastes, as [`Response::pasted`] reports for a text input, or asks,
+    /// not every frame: the image may be converted to PNG first. Images are read on Windows,
+    /// macOS, iOS and Linux (the X11 clipboard); Android and the web give `None`. iOS asks the
+    /// user for permission when the image comes from another app.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut message).response();
+    /// if input.pasted()
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Upload `image.png()`, then link it in the message.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn clipboard_image(&self) -> Option<ClipboardImage> {
+        crate::platform::clipboard_image()
     }
 
     /// Sets the pointer shape. Call it every frame that needs it.
@@ -1277,6 +1340,37 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
+    /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.back_pressed() {
+    ///     // Navigate back.
+    /// }
+    /// # });
+    /// ```
+    pub fn back_pressed(&self) -> bool {
+        self.ctx.input.back
+    }
+
+    /// Whether the Forward button of a mouse or a keyboard was pressed, for going forward in a
+    /// history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.forward_pressed() {
+    ///     // Navigate forward.
+    /// }
+    /// # });
+    /// ```
+    pub fn forward_pressed(&self) -> bool {
+        self.ctx.input.forward
+    }
+
     /// The text the canvas or custom area of `response` receives: typed, pasted and composed
     /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
     /// [`custom_area`](Self::custom_area), and has focus.
@@ -1413,10 +1507,12 @@ impl<'a> Ui<'a> {
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
+            middle_clicked: live && ctx.middle_clicked == Some(id),
             focused: live && ctx.focus == Some(id),
             ring: 0.0,
             changed: false,
             submitted: false,
+            pasted: false,
         }
     }
 

@@ -305,8 +305,8 @@ Differences from the desktop:
 - Text input goes through the system keyboard, including its input methods.
 - Suggestions and autocorrect on letter keyboards are disabled.
 - When the user pastes text copied from another app through CPUI's touch edit menu, or the app
-  reads it with `ui.clipboard_text()`, iOS asks for permission. Only the system's own edit menu
-  and paste button avoid the prompt.
+  reads it with `ui.clipboard_text()` or an image with `ui.clipboard_image()`, iOS asks for
+  permission. Only the system's own edit menu and paste button avoid the prompt.
 
 ### Tools
 

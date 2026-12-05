@@ -26,8 +26,12 @@ memmap2.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-[target.'cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))'.dependencies]
+[target.'cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))'.dependencies]
 softbuffer.workspace = true
+
+# Copies what changed into the window's `ANativeWindow`; already built for winit.
+[target.'cfg(target_os = "android")'.dependencies]
+ndk.workspace = true
 
 # Queries fonts through libfontconfig, loaded with `dlopen`: systems without it still start
 # (scanning font directories), and building needs no headers. `yeslogic-fontconfig-sys` covers

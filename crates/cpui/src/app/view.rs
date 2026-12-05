@@ -45,12 +45,27 @@ fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
         CursorIcon::Default => W::Default,
         CursorIcon::Pointer => W::Pointer,
         CursorIcon::Text => W::Text,
+        CursorIcon::VerticalText => W::VerticalText,
         CursorIcon::Grab => W::Grab,
         CursorIcon::Grabbing => W::Grabbing,
         CursorIcon::ResizeHorizontal => W::EwResize,
         CursorIcon::ResizeVertical => W::NsResize,
-        CursorIcon::ResizeNwSe => W::NwseResize,
-        CursorIcon::ResizeNeSw => W::NeswResize,
+        CursorIcon::ResizeNwse => W::NwseResize,
+        CursorIcon::ResizeNesw => W::NeswResize,
+        CursorIcon::ResizeColumn => W::ColResize,
+        CursorIcon::ResizeRow => W::RowResize,
+        CursorIcon::Move => W::Move,
+        CursorIcon::AllScroll => W::AllScroll,
+        CursorIcon::Crosshair => W::Crosshair,
+        CursorIcon::Cell => W::Cell,
+        CursorIcon::Progress => W::Progress,
+        CursorIcon::Wait => W::Wait,
+        CursorIcon::Copy => W::Copy,
+        CursorIcon::Alias => W::Alias,
+        CursorIcon::ContextMenu => W::ContextMenu,
+        CursorIcon::Help => W::Help,
+        CursorIcon::ZoomIn => W::ZoomIn,
+        CursorIcon::ZoomOut => W::ZoomOut,
         CursorIcon::NotAllowed => W::NotAllowed,
     }
 }
@@ -60,8 +75,8 @@ fn grip_cursor(edge: WindowEdge) -> CursorIcon {
     match edge {
         WindowEdge::North | WindowEdge::South => CursorIcon::ResizeVertical,
         WindowEdge::East | WindowEdge::West => CursorIcon::ResizeHorizontal,
-        WindowEdge::NorthWest | WindowEdge::SouthEast => CursorIcon::ResizeNwSe,
-        WindowEdge::NorthEast | WindowEdge::SouthWest => CursorIcon::ResizeNeSw,
+        WindowEdge::NorthWest | WindowEdge::SouthEast => CursorIcon::ResizeNwse,
+        WindowEdge::NorthEast | WindowEdge::SouthWest => CursorIcon::ResizeNesw,
     }
 }
 
@@ -107,7 +122,8 @@ fn window_grip(
     if window.is_maximized() || window.fullscreen().is_some() {
         return None;
     }
-    let size = (window.inner_size()).to_logical::<f64>(window.scale_factor());
+    let scale = window.scale_factor() * f64::from(ctx.zoom());
+    let size = (window.inner_size()).to_logical::<f64>(scale);
     let edge = edge_at(
         size.width,
         size.height,
@@ -190,8 +206,8 @@ struct ResizeDrag {
     start_outer: winit::dpi::PhysicalPosition<i32>,
 }
 
-/// Light theme, dark theme, appearance, locale and text size.
-pub(super) type Style = (Theme, Theme, Appearance, Locale, TextScale);
+/// Light theme, dark theme, appearance, locale, text size and zoom.
+pub(super) type Style = (Theme, Theme, Appearance, Locale, TextScale, f32);
 
 pub(super) struct Shared {
     pub(super) proxy: EventLoopProxy<Event>,
@@ -305,12 +321,13 @@ impl Asked {
 impl View {
     /// The system window is created later.
     pub(super) fn new(key: Window, options: Options, style: Style, shared: &Shared) -> View {
-        let (light, dark, appearance, locale, text_scale) = style;
+        let (light, dark, appearance, locale, text_scale, zoom) = style;
         let mut ctx = Context::new(light);
         ctx.set_themes(light, dark);
         ctx.set_appearance(appearance);
         ctx.set_locale(locale);
         ctx.set_text_scale(text_scale);
+        ctx.set_zoom(zoom);
         let wake = shared.proxy.clone();
         ctx.set_waker(Waker::new(move || {
             let _ = wake.send_event(Event::Wake);
@@ -366,6 +383,19 @@ impl View {
         crate::window_state::set_state(window.has_focus(), minimized);
     }
 
+    /// Physical pixels per logical interface pixel, including the zoom.
+    fn input_scale(&self) -> f64 {
+        self.window().map_or(1.0, |w| w.scale_factor()) * f64::from(self.ctx.zoom())
+    }
+
+    /// Keeps the logical pointer over the same physical pixel when zoom changes.
+    pub(super) fn rescale_pointer(&mut self, from: f32, to: f32) {
+        if let Some((x, y)) = &mut self.ctx.input.pointer {
+            let ratio = from / to;
+            (*x, *y) = (*x * ratio, *y * ratio);
+        }
+    }
+
     pub(super) fn redraw(&self) {
         if let Some(window) = self.window() {
             window.request_redraw();
@@ -404,6 +434,10 @@ impl View {
                 return;
             };
             let size = (window.inner_size()).to_logical::<f32>(window.scale_factor());
+            // The pointer comes in interface pixels, which the zoom scales up from the
+            // window's logical pixels used for the size.
+            let zoom = self.ctx.zoom();
+            let pointer = (pointer.0 * zoom, pointer.1 * zoom);
             self.resize_drag = Some(ResizeDrag {
                 edge,
                 start_pointer: pointer,
@@ -579,7 +613,9 @@ impl View {
         // The timer counts from the start, so that drawing does not lengthen the interval.
         self.last_frame = Instant::now();
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
+        let zoom_before = ctx.zoom();
         let mut output = ctx.draw(&mut surface.renderer, app);
+        let zoom_after = ctx.zoom();
         #[cfg(target_arch = "wasm32")]
         platform::web::frame_drawn(self.last_frame.elapsed(), output.drawn, output.damaged);
         // Build the accessibility tree only when assistive technology is active.
@@ -698,6 +734,12 @@ impl View {
             (self.ctx).set_system_dark(platform::system_dark(&window));
             window.request_redraw();
         }
+        if zoom_after != zoom_before {
+            self.rescale_pointer(zoom_before, zoom_after);
+            if self.sync_insets() {
+                window.request_redraw();
+            }
+        }
         self.sync_ime(&output, tapped, trace);
         self.animating = output.repaint || !output.drawn || lifted;
         if let Some(text) = &output.clipboard {
@@ -809,7 +851,11 @@ impl View {
         if !output.ime {
             self.ctx.input.preedit.clear();
         }
-        if platform::sync_text_field(&window, output.ime, output.ime_area, switched) {
+        let zoom = self.ctx.zoom();
+        let ime_area = output
+            .ime_area
+            .map(|a| Rect::new(a.x * zoom, a.y * zoom, a.w * zoom, a.h * zoom));
+        if platform::sync_text_field(&window, output.ime, ime_area, switched) {
             return;
         }
         if changed || switched {
@@ -822,8 +868,8 @@ impl View {
             }
             window.set_ime_allowed(output.ime);
         }
-        if let Some(area) = output.ime_area {
-            let sent = Some((area, window.scale_factor()));
+        if let Some(area) = ime_area {
+            let sent = Some((area, self.input_scale()));
             if self.ime_area != sent {
                 window.set_ime_cursor_area(
                     LogicalPosition::new(area.x, area.y),
@@ -841,8 +887,18 @@ impl View {
             return false;
         };
         let mut changed = false;
+        let zoom = self.ctx.zoom();
         if self.integrated() {
             let bar = platform::title_bar_insets(&window);
+            let bar = if zoom != 1.0 {
+                crate::window::TitleBarInsets::new(
+                    bar.left / zoom,
+                    bar.right / zoom,
+                    bar.height / zoom,
+                )
+            } else {
+                bar
+            };
             if self.ctx.title_bar_insets != bar {
                 self.ctx.set_title_bar_insets(bar);
                 changed = true;
@@ -851,7 +907,7 @@ impl View {
         if !MOBILE {
             return changed;
         }
-        let scale = window.scale_factor();
+        let scale = self.input_scale();
         let px = |v: i64| (v.max(0) as f64 / scale) as f32;
         #[cfg(target_os = "android")]
         let sides = platform::android::insets().map(|s| s.map(i64::from));
@@ -909,7 +965,7 @@ impl View {
     }
 
     pub(super) fn input(&mut self, event: WindowEvent, trace: bool) {
-        let scale = self.window().map_or(1.0, |w| w.scale_factor());
+        let scale = self.input_scale();
         match event {
             WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.resized(),
             WindowEvent::Moved(_) => {
@@ -950,7 +1006,7 @@ impl View {
                     }
                 }
                 self.ctx.input.pointer = None;
-                if self.ctx.hover_changed() {
+                if self.ctx.hover_changed() || self.ctx.is_dragging() {
                     self.redraw();
                 }
             }
@@ -1000,6 +1056,38 @@ impl View {
                 self.touched = true;
                 self.redraw();
             }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Middle,
+                ..
+            } => {
+                let input = &mut self.ctx.input;
+                input.touch = false;
+                match state {
+                    ElementState::Pressed => {
+                        (input.middle_pressed, input.middle_down) = (true, true);
+                    }
+                    ElementState::Released => {
+                        (input.middle_released, input.middle_down) = (true, false);
+                    }
+                }
+                self.touched = true;
+                self.redraw();
+            }
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: button @ (MouseButton::Back | MouseButton::Forward),
+                ..
+            } => {
+                let input = &mut self.ctx.input;
+                match button {
+                    MouseButton::Back => input.back = true,
+                    _ => input.forward = true,
+                }
+                input.touch = false;
+                self.touched = true;
+                self.redraw();
+            }
             WindowEvent::Touch(touch) => {
                 let p = touch.location.to_logical::<f32>(scale);
                 let (id, at) = (touch.id, (p.x, p.y));
@@ -1036,12 +1124,17 @@ impl View {
             }
             WindowEvent::ModifiersChanged(modifiers) => {
                 self.modifiers = modifiers.state();
-                self.ctx.input.shift = self.modifiers.shift_key();
-                self.ctx.input.command = if platform::apple_keys() {
-                    self.modifiers.super_key()
-                } else {
-                    self.modifiers.control_key()
+                let command = match platform::apple_keys() {
+                    true => self.modifiers.super_key(),
+                    false => self.modifiers.control_key(),
                 };
+                let held = (self.modifiers.shift_key(), command);
+                // What is shown may follow them, such as a hint while Shift is held.
+                let input = &mut self.ctx.input;
+                if (input.shift, input.command) != held {
+                    (input.shift, input.command) = held;
+                    self.redraw();
+                }
             }
             WindowEvent::KeyboardInput {
                 event,
@@ -1146,6 +1239,11 @@ impl View {
     pub(super) fn key(&mut self, event: &winit::event::KeyEvent) {
         let modifiers = self.modifiers;
         let input = &mut self.ctx.input;
+        match event.logical_key {
+            WinitKey::Named(NamedKey::BrowserBack) => input.back = true,
+            WinitKey::Named(NamedKey::BrowserForward) => input.forward = true,
+            _ => {}
+        }
         let code = match &event.logical_key {
             WinitKey::Named(named) => named_key(*named).map(KeyCode::Named),
             WinitKey::Character(_) => platform::shortcut_key(event).map(|c| {
@@ -1162,7 +1260,7 @@ impl View {
             };
             input.shortcuts.push(shortcut);
             editing = shortcut.editing();
-            if shortcut.mods.command() && key == KeyCode::Char('v') {
+            if shortcut.pastes() {
                 if let Some(text) = platform::clipboard_text() {
                     input.text.push_str(&text);
                 }
@@ -1277,6 +1375,7 @@ fn named_key(key: NamedKey) -> Option<Key> {
     Some(match key {
         NamedKey::Backspace => Key::Backspace,
         NamedKey::Delete => Key::Delete,
+        NamedKey::Insert => Key::Insert,
         NamedKey::ArrowLeft => Key::Left,
         NamedKey::ArrowRight => Key::Right,
         NamedKey::ArrowUp => Key::Up,
