@@ -3,7 +3,6 @@
 use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::hash::Hash;
-use std::marker::PhantomData;
 use std::ops::Range;
 
 use super::collapsible::REVEAL;
@@ -42,52 +41,31 @@ const NAVIGATION_KEYS: KeySet = KeySet::of(&[
 ]);
 const MULTI_NAVIGATION_KEYS: KeySet = NAVIGATION_KEYS.union(KeySet::of(&[Key::SelectAll]));
 
-/// Operations on a bound `BTreeSet<T>`, instantiated only when [`Tree::selection`] is used so
-/// single-selection trees require only `PartialEq + Hash`.
-struct SelectionOps<T> {
-    contains: fn(&BTreeSet<T>, &T) -> bool,
-    insert: fn(&mut BTreeSet<T>, T) -> bool,
-    remove: fn(&mut BTreeSet<T>, &T) -> bool,
-    clear: fn(&mut BTreeSet<T>),
-    clone: fn(&T) -> T,
+/// The set a multiple selection goes into. Behind a reference, it needs no ordering of the items
+/// of a tree with one selection.
+trait Selected<T> {
+    fn contains(&self, value: &T) -> bool;
+    /// Adds `value` if missing; returns whether it was.
+    fn insert(&mut self, value: &T) -> bool;
+    fn remove(&mut self, value: &T) -> bool;
+    fn clear(&mut self);
 }
 
-struct Ops<T>(PhantomData<T>);
-
-impl<T: Ord + Clone> Ops<T> {
-    const VTABLE: SelectionOps<T> = SelectionOps {
-        contains: BTreeSet::contains,
-        insert: BTreeSet::insert,
-        remove: BTreeSet::remove,
-        clear: BTreeSet::clear,
-        clone: T::clone,
-    };
-}
-
-struct Selection<'u, T> {
-    set: &'u mut BTreeSet<T>,
-    ops: SelectionOps<T>,
-}
-
-impl<T> Selection<'_, T> {
+impl<T: Ord + Clone> Selected<T> for BTreeSet<T> {
     fn contains(&self, value: &T) -> bool {
-        (self.ops.contains)(self.set, value)
+        BTreeSet::contains(self, value)
     }
 
-    fn insert(&mut self, value: T) -> bool {
-        (self.ops.insert)(self.set, value)
+    fn insert(&mut self, value: &T) -> bool {
+        !BTreeSet::contains(self, value) && BTreeSet::insert(self, value.clone())
     }
 
     fn remove(&mut self, value: &T) -> bool {
-        (self.ops.remove)(self.set, value)
+        BTreeSet::remove(self, value)
     }
 
     fn clear(&mut self) {
-        (self.ops.clear)(self.set);
-    }
-
-    fn clone_value(&self, value: &T) -> T {
-        (self.ops.clone)(value)
+        BTreeSet::clear(self);
     }
 }
 
@@ -139,7 +117,7 @@ struct TreeNav {
 pub struct Tree<'u, 'a, T> {
     ui: &'u mut Ui<'a>,
     selected: &'u mut Option<T>,
-    selection: Option<Selection<'u, T>>,
+    selection: Option<&'u mut dyn Selected<T>>,
 }
 
 impl<'a> Ui<'a> {
@@ -209,10 +187,7 @@ impl<'u, 'a, T: Ord + Clone + Hash> Tree<'u, 'a, T> {
     /// # });
     /// ```
     pub fn selection(mut self, items: &'u mut BTreeSet<T>) -> Self {
-        self.selection = Some(Selection {
-            set: items,
-            ops: Ops::<T>::VTABLE,
-        });
+        self.selection = Some(items);
         self
     }
 }
@@ -273,7 +248,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             let mut tree = TreeUi {
                 ui,
                 selected,
-                selection,
+                selection: selection.map(|s| s as &mut dyn Selected<T>),
                 op,
                 cursor,
                 tree: id,
@@ -499,7 +474,7 @@ impl Ui<'_> {
 pub struct TreeUi<'t, 'a, T> {
     ui: &'t mut Ui<'a>,
     selected: &'t mut Option<T>,
-    selection: Option<Selection<'t, T>>,
+    selection: Option<&'t mut dyn Selected<T>>,
     op: TreeOp,
     /// Next expected index in `last_tree_lines` for O(1) lookup during `Only` and `Range`.
     cursor: usize,
@@ -743,7 +718,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                         .is_some_and(|i| ui.ctx.last_tree_lines[i].selected);
                     let on = !disabled && !tree.closing && id == target;
                     if on {
-                        sel.insert(sel.clone_value(&value));
+                        sel.insert(&value);
                         *tree.selected = Some(value);
                     }
                     response.changed = on != prev;
@@ -754,7 +729,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                         let on = if sel.remove(&value) {
                             false
                         } else {
-                            sel.insert(sel.clone_value(&value));
+                            sel.insert(&value);
                             true
                         };
                         *tree.selected = Some(value);
@@ -779,7 +754,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                     let in_range =
                         !disabled && !tree.closing && last.is_some_and(|i| (lo..=hi).contains(&i));
                     if in_range {
-                        sel.insert(sel.clone_value(&value));
+                        sel.insert(&value);
                         if id == lead {
                             *tree.selected = Some(value);
                         }
@@ -789,7 +764,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                 }
                 TreeOp::All => {
                     if !disabled && !tree.closing {
-                        let added = sel.insert(sel.clone_value(&value));
+                        let added = sel.insert(&value);
                         response.changed = added;
                         true
                     } else {
