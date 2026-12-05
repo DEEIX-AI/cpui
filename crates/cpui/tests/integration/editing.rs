@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Key, Offscreen, Rect, Style, Theme, Ui};
+use cpui::{App, Context, Key, Offscreen, Rect, Shortcut, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Form {
@@ -15,6 +15,7 @@ struct Form {
     input: Rect,
     changed: u32,
     submitted: u32,
+    pasted: u32,
 }
 
 impl App for Form {
@@ -30,6 +31,7 @@ impl App for Form {
             self.input = r.rect();
             self.changed += u32::from(r.changed());
             self.submitted += u32::from(r.submitted());
+            self.pasted += u32::from(r.pasted());
         });
     }
 }
@@ -426,6 +428,24 @@ fn passwords_are_masked_and_cannot_be_copied() {
     d.keys(&[Key::End]);
     d.type_text("b");
     assert!(d.app.value.ends_with("ab") && d.app.value.len() == 201);
+}
+
+/// A paste is reported once, with the text the clipboard held or without, as when it held an
+/// image; a read-only input takes none.
+#[test]
+fn pastes_are_reported_with_or_without_text() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.frame();
+    assert_eq!((d.app.pasted, d.app.changed), (1, 0));
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.type_text("粘贴");
+    assert_eq!((d.app.pasted, d.app.value.as_str()), (2, "粘贴"));
+    d.app.read_only = true;
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.frame();
+    assert_eq!(d.app.pasted, 2);
 }
 
 /// Focus, selection and copy work; nothing changes the text.

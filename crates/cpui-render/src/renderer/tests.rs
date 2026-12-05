@@ -482,6 +482,31 @@ fn emoji_are_rasterized_once_whatever_the_pen_position() {
     assert_eq!(draw(&mut renderer, "👍\u{1f3fd}"), 1);
 }
 
+/// No interface or fallback font of Windows has Hangul: it comes from the font named for its
+/// blocks, in text of either kind and weight and in outlines.
+#[cfg(windows)]
+#[test]
+fn hangul_shows_on_windows_in_text_and_outlines() {
+    // Skip where the font is not installed.
+    if !text::font_path::windows_fonts().join("malgun.ttf").is_file() {
+        return;
+    }
+    let renderer = Renderer::offscreen(10.0, 10.0, 1.0, Color::hex(0)).unwrap();
+    let fonts = &mut renderer.fonts.0.borrow_mut().fonts;
+    // Syllables, compatibility jamo and conjoining jamo.
+    for c in ['가', '힣', '\u{3131}', '\u{1100}'] {
+        for kind in [crate::FontKind::Ui, crate::FontKind::Mono] {
+            let regular = fonts.resolve(kind, false, c).1;
+            // Bold is 3 hundreds above regular.
+            let bold = fonts.resolve_weighted(kind, 3, false, c).1;
+            assert!(regular != 0 && bold != 0, "{kind:?} {c}");
+        }
+    }
+    let sans = [FontSpec::Generic(crate::GenericFamily::SansSerif)];
+    let outlines = crate::OutlineFonts::new();
+    assert!(outlines.glyph(crate::OutlineFont::new(&sans), '가').is_some());
+}
+
 /// Results for a size do not depend on which nearby size came first.
 #[test]
 fn nearby_sizes_measure_the_same_whatever_came_first() {

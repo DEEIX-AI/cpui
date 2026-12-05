@@ -109,6 +109,7 @@ The following results are available on the widget and on its `Response`:
 | `double_clicked()` | The click that completed this frame is a double click |
 | `clicks()` | How many clicks in a row the click that completed this frame makes, such as 3 for a triple click; 0 without a click |
 | `secondary_clicked()` | The secondary (right) button was pressed this frame; on touch screens, a long press |
+| `middle_clicked()` | A middle-button click completed this frame: pressed and released on the widget |
 | `hovered()`, `pressed()` | The mouse pointer is over the widget, which a touch never makes true; the primary button is held on it, or a finger rests on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
 | `submitted()` | Enter was pressed in a single-line text input |
@@ -198,8 +199,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
-| Popups | `popover`, `dropdown_menu`, `context_menu`, `menu_item`, `dialog`, `drawer`, `alert_dialog` |
-| Menu bar | `menu_bar`, `menu`, with `menu_item`, `menu_separator`, `menu_label` |
+| Popups | `popover`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
 | Custom drawing | `canvas`, `custom_area` |
@@ -309,6 +310,33 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+To let the user reorder items, make each one a drag source and a drop target. A drag starts when
+the mouse moves a few pixels with its button held, or from a long press on a touch screen. Escape
+cancels it, `ui.drag_preview` shows content beside the pointer, and a drag near the edge of a
+scroll area scrolls it. Drops reach targets in the window the drag started in; one outside the
+window is taken with `ui.take_dropped_outside`, for opening a dragged tab in a window of its own.
+
+```rust
+use cpui::Ui;
+
+fn tabs(ui: &mut Ui<'_>, tabs: &mut Vec<String>) {
+    let mut moved = None;
+    ui.row().gap(4).children(|ui| {
+        for (i, title) in tabs.iter().enumerate() {
+            let tab = ui.key(title, |ui| ui.button(title).ghost().response());
+            ui.drag_source(&tab, || i);
+            if let Some(from) = ui.drop_target::<usize>(&tab).drop() {
+                moved = Some((from, i));
+            }
+        }
+    });
+    if let Some((from, to)) = moved {
+        let tab = tabs.remove(from);
+        tabs.insert(to, tab);
+    }
+}
+```
+
 ## 7. Popups
 
 The framework, not the app, tracks whether a popup is open, so the closure that declares a
@@ -341,6 +369,11 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
+
+In a menu or a popover, `ui.submenu("Export").children(|ui| …)` declares a row that opens a menu
+beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape closes it, and
+choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
+keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
@@ -518,9 +551,13 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   Keys handled by the focused widget or by an open popup are not reported. For example,
   Backspace in a text input deletes a character and does not also trigger the app's own
   Backspace handling. For commands, prefer actions (below).
+- `ui.back_pressed()` and `ui.forward_pressed()` report the Back and Forward buttons of a mouse or
+  a keyboard, for moving through a history.
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
-  Read it when the user asks, such as from a Paste button, not every frame.
+  Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
+  reads an image, such as a screenshot, as PNG with its size; `response.pasted()` tells when the
+  user pastes into a text input, even when the clipboard holds an image and no text.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only

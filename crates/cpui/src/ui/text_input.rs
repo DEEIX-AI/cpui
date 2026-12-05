@@ -470,7 +470,7 @@ impl Widget for TextInput<'_> {
         }
         let focused = ctx.focus == Some(id) && !disabled;
         if focused && ctx.touch.owner == Some(id) {
-            response.changed |= editor.touch(ctx, to_text);
+            editor.touch(ctx, to_text, &mut response);
         }
         if focused {
             ctx.claim_keys(KeySet::EDITING);

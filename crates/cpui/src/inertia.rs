@@ -78,9 +78,13 @@ impl Inertia {
         self.drag.as_ref().map(|d| d.id)
     }
 
+    /// The scroll area flinging, if one is.
+    pub(crate) fn flinging(&self) -> Option<Id> {
+        self.fling.map(|(id, _)| id)
+    }
+
     pub(crate) fn target(&self) -> Option<Id> {
-        let fling = self.fling.map(|(id, _)| id);
-        fling.or(self.drag.as_ref().map(|d| d.id))
+        self.flinging().or(self.drag.as_ref().map(|d| d.id))
     }
 
     /// Advances `dt` seconds and returns the flinging area and its scroll distance.
