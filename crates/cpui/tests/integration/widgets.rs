@@ -1,5 +1,6 @@
 //! Sliders, tabs, progress bars and bitmaps.
 
+use crate::common::Driver;
 use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
 
 #[derive(Default)]
@@ -147,4 +148,49 @@ fn bitmaps_check_their_size_and_draw_without_redrawing_when_unchanged() {
     let reds = image.pixels.iter().filter(|&&p| p & 0xffffff == 0xff0000).count();
     let greens = image.pixels.iter().filter(|&&p| p & 0xffffff == 0x00ff00).count();
     assert_eq!((reds, greens), (4, 4));
+}
+
+#[test]
+fn bitmaps_drawn_smaller_average_the_pixels_they_cover() {
+    struct Images(Vec<(Bitmap, (f32, f32))>, Vec<Rect>);
+    impl App for Images {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.1 = (self.0.iter())
+                .map(|(bitmap, (w, h))| ui.image(bitmap).size(*w, *h).response().rect())
+                .collect();
+        }
+    }
+    let gray = |v: u8| [v, v, v, 255];
+    // Black, white and black two pixels wide: each covers one and a half.
+    let thirds = [gray(0), gray(255), gray(0)].concat();
+    // A 4 × 4 checkerboard 2 × 2: each covers two white pixels of four.
+    let board: Vec<u8> =
+        (0..16).flat_map(|i| gray(if (i + i / 4) % 2 == 0 { 255 } else { 0 })).collect();
+    // Red beside clear, one pixel wide: half covered, and still red.
+    let edge = [[255, 0, 0, 255], [0, 0, 0, 0]].concat();
+    let images = vec![
+        (Bitmap::from_rgba(3, 1, thirds).unwrap(), (2.0, 1.0)),
+        (Bitmap::from_rgba(4, 4, board).unwrap(), (2.0, 2.0)),
+        (Bitmap::from_rgba(2, 1, edge).unwrap(), (1.0, 1.0)),
+    ];
+    let mut d = Driver::new(Images(images, Vec::new()));
+    d.frame();
+    let image = d.r.snapshot();
+    let at = |rect: Rect, x: f32, y: f32| {
+        let (x, y) = ((rect.x + x) as usize, (rect.y + y) as usize);
+        image.pixels[y * image.width as usize + x] & 0xff_ffff
+    };
+    let [thirds, board, edge] = d.app.1[..] else {
+        panic!("three images")
+    };
+    assert_eq!([at(thirds, 0.0, 0.0), at(thirds, 1.0, 0.0)], [0x55_5555; 2]);
+    assert_eq!(
+        [0.0, 1.0].map(|y| [at(board, 0.0, y), at(board, 1.0, y)]),
+        [[0x80_8080; 2]; 2]
+    );
+    assert_eq!(
+        at(edge, 0.0, 0.0),
+        0xff_7f7f,
+        "half red over the white background"
+    );
 }

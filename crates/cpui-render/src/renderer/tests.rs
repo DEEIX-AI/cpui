@@ -372,7 +372,7 @@ fn declared_base_rects_are_painted_for_one_frame_only() {
 }
 
 #[test]
-fn upscaled_pixels_take_the_nearest_source_pixel() {
+fn scaled_pixels_take_the_nearest_source_pixel() {
     // Red, green, blue and white, scaled to 8 × 8.
     let rgba = [
         255, 0, 0, 255, 0, 255, 0, 255, //
@@ -390,30 +390,6 @@ fn upscaled_pixels_take_the_nearest_source_pixel() {
     assert_eq!((at(2, 6), at(5, 8)), (0x0000ff, 0x0000ff));
     assert_eq!(at(9, 8), 0xffffff);
     assert_eq!((at(1, 2), at(10, 2), at(5, 9)), (0, 0, 0));
-}
-
-/// Downscaling averages the source pixels each target pixel covers, so a checkerboard
-/// turns to its mean gray instead of aliasing to one square's color.
-#[test]
-fn downscaled_pixels_average_the_source_area() {
-    // A 4 × 4 black and white checkerboard, scaled to 1 × 1.
-    let mut rgba = Vec::new();
-    for y in 0..4 {
-        for x in 0..4 {
-            let v = if (x + y) % 2 == 0 { 255 } else { 0 };
-            rgba.extend_from_slice(&[v, v, v, 255]);
-        }
-    }
-    let mut renderer = Renderer::offscreen(3.0, 3.0, 1.0, Color::hex(0x000000)).unwrap();
-    renderer.draw(|frame| {
-        let clip = Rect::new(0.0, 0.0, 3.0, 3.0);
-        frame.pixels_scaled(Rect::new(1.0, 1.0, 1.0, 1.0), 4, 4, &rgba, clip);
-    });
-    let image = renderer.snapshot().unwrap();
-    let at = |x: usize, y: usize| image.pixels[y * image.width as usize + x] & 0xff_ffff;
-    // 8 of the 16 source pixels are white.
-    assert_eq!(at(1, 1), 0x7f7f7f);
-    assert_eq!(at(0, 0), 0);
 }
 
 /// Boundaries stay exact when scaling tens of thousands of pixels wide.

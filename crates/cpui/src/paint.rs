@@ -115,13 +115,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
         decorate(frame, style, rect, clip);
     }
 
-    let pad = style.padding;
-    let inner = Rect::new(
-        rect.x + pad.left,
-        rect.y + pad.top,
-        rect.w - pad.left - pad.right,
-        rect.h - pad.top - pad.bottom,
-    );
+    let inner = node.content_rect();
     match &ctx.elements[i] {
         Content::Box => {}
         content @ Content::Rich { pieces, .. } => {
@@ -323,6 +317,8 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
             }
         }
         Content::Image(bitmap) => {
+            // Drawn smaller, the copy averaged to the size.
+            let bitmap = ctx.images.get(bitmap, inner, ctx.scale).unwrap_or(bitmap);
             let (w, h) = bitmap.size();
             frame.pixels_scaled(inner, w, h, bitmap.rgba(), visible);
         }

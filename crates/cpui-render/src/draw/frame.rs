@@ -262,8 +262,7 @@ impl Frame<'_> {
         self.canvas.rgba(area, rgba, opacity, clip);
     }
 
-    /// Draws a non-premultiplied RGBA image scaled to `rect` (logical pixels) with a box
-    /// filter, so downscales average instead of aliasing.
+    /// Draws a non-premultiplied RGBA image scaled to `rect` (logical pixels), unfiltered.
     ///
     /// Nothing is drawn outside `clip`, or at all when `rgba` is shorter than `width * height * 4`
     /// bytes.

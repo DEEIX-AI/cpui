@@ -2,6 +2,7 @@
 
 mod damage;
 mod focus;
+mod images;
 mod pointer;
 mod settings;
 mod text;
@@ -437,8 +438,10 @@ pub struct Context {
     pub(crate) modal: Option<u32>,
     /// See [`Context::accessibility`].
     pub(crate) access: Vec<Access>,
-    /// Physical per logical pixel, for accessibility coordinates.
+    /// Physical per logical pixel, for accessibility coordinates and images.
     pub(crate) scale: f32,
+    /// Bitmaps drawn smaller than they are, averaged once per size.
+    pub(crate) images: images::Images,
     /// Requests from assistive technology, applied in order, one per pass.
     pub(crate) access_requests: VecDeque<(Id, AccessRequest)>,
     /// Input text set by assistive technology for its target to take this pass.
@@ -644,6 +647,7 @@ impl Context {
             modal: None,
             access: Vec::new(),
             scale: 1.0,
+            images: images::Images::default(),
             access_requests: VecDeque::new(),
             access_value: None,
             ime: None,
@@ -736,6 +740,7 @@ impl Context {
         self.sync_renderer(renderer);
         self.declare_hints(renderer);
         let damaged = self.declare_damage(renderer);
+        self.shrink_images();
         let drawn = renderer.draw(|frame| paint(self, frame, app));
         if drawn {
             self.keep_paints(renderer.logical_size());
