@@ -488,12 +488,13 @@ impl Editor<'_, '_> {
     }
 
     /// Follows a dragged selection handle and runs a command of the touch edit menu. `to_text`
-    /// maps a window position into the text area. Returns whether the text changed.
+    /// maps a window position into the text area.
     pub(super) fn touch(
         &mut self,
         ctx: &mut Context,
         to_text: impl Fn((f32, f32)) -> (f32, f32),
-    ) -> bool {
+        response: &mut Response,
+    ) {
         if let Some((end, at)) = ctx.touch.drag {
             self.cursor = move_end(self.cursor, end, self.offset(to_text(at)).0);
         }
@@ -526,7 +527,8 @@ impl Editor<'_, '_> {
         if edited {
             self.relayout();
         }
-        edited
+        response.changed |= edited;
+        response.pasted |= command == Some(EditCommand::Paste);
     }
 
     /// Applies what was typed and the keys pressed this frame, and records a change or a
@@ -535,6 +537,8 @@ impl Editor<'_, '_> {
         let (multiline, read_only, password) =
             (self.multiline, self.read_only, self.layout.password);
         let mut changed = false;
+        // Reported apart from the text, which an image on the clipboard leaves empty.
+        response.pasted |= !read_only && ctx.input.shortcuts.iter().any(|s| s.pastes());
         if !read_only && self.insert(&flatten(&ctx.input.text, multiline)) {
             changed = true;
             self.relayout();

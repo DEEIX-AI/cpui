@@ -7,6 +7,8 @@ mod settings;
 mod text;
 pub(crate) mod touch;
 
+pub(crate) use settings::zoom_within;
+
 use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -177,6 +179,10 @@ pub struct FrameOutput {
     pub window_position: Option<(f32, f32)>,
     /// Resize the window to this content size, in logical pixels.
     pub window_size: Option<(f32, f32)>,
+    /// Minimize the window.
+    pub minimize_window: bool,
+    /// Maximize the window, or with `false` restore it.
+    pub window_maximized: Option<bool>,
     /// Bring the window to the front.
     pub focus_window: bool,
     /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
@@ -238,6 +244,7 @@ pub struct FrameOutput {
 pub struct Context {
     pub(crate) theme: Theme,
     pub(crate) locale: Locale,
+    pub(crate) zoom: f32,
     /// Light and dark.
     themes: [Theme; 2],
     appearance: Appearance,
@@ -304,9 +311,17 @@ pub struct Context {
     pub(crate) forms: IdMap<Id, (f32, u64)>,
     /// State of `Ui::local`.
     pub(crate) locals: IdMap<Id, (Box<dyn std::any::Any>, u64)>,
+    /// A press on a drag source that becomes a drag once the pointer moves far enough.
+    pub(crate) pending_drag: Option<crate::ui::drag::PendingDrag>,
+    /// The drag in progress.
+    pub(crate) drag: Option<crate::ui::drag::ActiveDrag>,
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
+    /// Widget the middle button was pressed on.
+    middle_active: Option<Id>,
+    /// Widget clicked with the middle button.
+    pub(crate) middle_clicked: Option<Id>,
     /// Consecutive click count (2 for a double click).
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
@@ -319,8 +334,13 @@ pub struct Context {
     /// Requested window position and content size.
     pub(crate) move_window: Option<(f32, f32)>,
     pub(crate) resize_window: Option<(f32, f32)>,
+    pub(crate) minimize_window: bool,
+    pub(crate) maximize_window: Option<bool>,
     /// Where the window is on the screen; see [`Self::set_window_position`].
     pub(crate) window_position: Option<(f32, f32)>,
+    /// See [`Self::set_window_maximized`] and [`Self::set_window_focused`].
+    pub(crate) window_maximized: bool,
+    pub(crate) window_focused: bool,
     /// Whether the last frame read the position, so that a move is worth a frame.
     pub(crate) position_read: std::cell::Cell<bool>,
     pub(crate) focus_window: bool,
@@ -426,7 +446,7 @@ pub struct Context {
     pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
-    settle: bool,
+    pub(crate) settle: bool,
     /// This pass relied on unknown or stale layout: build again.
     pub(crate) relayout: bool,
     /// A finger is scrolling: it hovers nothing, and its moves need no second pass.
@@ -449,8 +469,8 @@ pub struct Context {
     /// Scroll areas, compared with the last frame to find content that only moved.
     scrolled: Vec<damage::Scrolled>,
     scrolled_before: Vec<damage::Scrolled>,
-    /// A change of theme or window size redraws everything.
-    painted_with: Option<(Theme, (f32, f32))>,
+    /// A change of theme, window size or scale redraws everything.
+    painted_with: Option<(Theme, (f32, f32), f32)>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
     pub(crate) insets: crate::style::Edges,
     /// Integrated title-bar safe-area insets.
@@ -505,6 +525,7 @@ impl Context {
         Context {
             theme,
             locale: Locale::en(),
+            zoom: 1.0,
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
@@ -541,9 +562,13 @@ impl Context {
             toggles: IdMap::default(),
             forms: IdMap::default(),
             locals: IdMap::default(),
+            pending_drag: None,
+            drag: None,
             menus: IdMap::default(),
             cursor: CursorIcon::Default,
             secondary: None,
+            middle_active: None,
+            middle_clicked: None,
             clicks: 0,
             last_press: None,
             clipboard: None,
@@ -554,7 +579,11 @@ impl Context {
             click_through: None,
             move_window: None,
             resize_window: None,
+            minimize_window: false,
+            maximize_window: None,
             window_position: None,
+            window_maximized: false,
+            window_focused: true,
             position_read: std::cell::Cell::new(false),
             focus_window: false,
             attention: None,
@@ -699,6 +728,9 @@ impl Context {
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+        }
         self.scale = renderer.scale();
         let ime_area = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
@@ -727,15 +759,16 @@ impl Context {
     fn keep_paints(&mut self, size: (f32, f32)) {
         std::mem::swap(&mut self.paints, &mut self.painted);
         std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
-        self.painted_with = Some((self.theme, size));
+        self.painted_with = Some((self.theme, size, self.scale));
     }
 
     /// Rebuilds the interface until it is stable.
-    fn run_passes<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
+    fn run_passes<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
         self.begin();
+        self.drag_begin(renderer.logical_size());
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
@@ -748,8 +781,17 @@ impl Context {
                 self.settle = true;
             }
             self.settle |= self.apply_access_request();
+            if renderer.zoom() != self.zoom {
+                renderer.set_zoom(self.zoom);
+                self.scale = renderer.scale();
+            }
             ime_area = self.pass(renderer, app);
             passes += 1;
+        }
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+            self.scale = renderer.scale();
+            self.repaint = true;
         }
         // A row or end request for an area that was not declared expires with the frame.
         self.row_requests.clear();
@@ -773,7 +815,11 @@ impl Context {
             ime_area,
             damaged,
             wake: self.wake,
-            cursor: self.cursor,
+            // Over whatever it passes, a drag shows the closed hand.
+            cursor: match self.drag.as_ref().is_some_and(|d| !d.dropped) {
+                true => CursorIcon::Grabbing,
+                false => self.cursor,
+            },
             clipboard: self.clipboard.take(),
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
@@ -781,6 +827,8 @@ impl Context {
             click_through: self.click_through.take(),
             window_position: self.move_window.take(),
             window_size: self.resize_window.take(),
+            minimize_window: std::mem::take(&mut self.minimize_window),
+            window_maximized: self.maximize_window.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
             badge: self.badge.take_change(),
@@ -791,6 +839,7 @@ impl Context {
             open_windows: std::mem::take(&mut self.open_windows),
             close_window: std::mem::take(&mut self.close_window),
         };
+        self.drag_end_frame();
         self.input.end_frame();
         self.input.release_held();
         output
@@ -839,9 +888,11 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = None;
+        self.middle_clicked = None;
         self.focus_claimed = false;
         self.ime = None;
-        self.repaint = self.inertia.active();
+        // Scrolling by a drag at an edge goes on, as a fling does.
+        self.repaint = self.inertia.active() || self.drag.as_ref().is_some_and(|d| d.scrolls);
         (self.settle, self.relayout) = (false, false);
     }
 
@@ -880,6 +931,7 @@ impl Context {
         self.clicked = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
+        self.middle_clicked = None;
         self.touch_begin();
         self.focus_claimed = false;
         self.ime = None;
@@ -891,6 +943,10 @@ impl Context {
         self.settle = input.pressed
             || input.secondary
             || input.released
+            || input.middle_pressed
+            || input.middle_released
+            || input.back
+            || input.forward
             || input.cancel
             || dragged
             || !input.keys.is_empty()
@@ -907,14 +963,26 @@ impl Context {
         if self.input.pressed {
             self.count_click(now);
             // A press that stops a fling is not a click.
-            let caught = self.inertia.catch();
+            let caught = self.catch_fling();
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
-            (self.active, self.touched) = (None, None);
+            (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {
             self.release();
+        }
+        // The middle button clicks as the primary one does: released on the widget pressed.
+        let middle_release_first =
+            self.input.middle_pressed && self.input.middle_released && self.input.middle_down;
+        if middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
+        }
+        if self.input.middle_pressed {
+            self.middle_active = self.hot;
+        }
+        if self.input.middle_released && !middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
         }
         self.settle |= self.apply_access_request();
         self.route_scroll(top, now);

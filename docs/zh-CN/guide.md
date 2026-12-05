@@ -93,6 +93,7 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `double_clicked()` | 本帧完成的点击是双击 |
 | `clicks()` | 本帧完成的点击是连续的第几次点击，例如三击为 3；没有点击时为 0 |
 | `secondary_clicked()` | 本帧在组件上按下了次键（右键）；触屏上是长按 |
+| `middle_clicked()` | 本帧在组件上完成了一次中键点击：在组件上按下并松开 |
 | `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
 | `submitted()` | 在单行输入框中按下了回车 |
@@ -172,8 +173,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明 |
 | 状态 | `progress`、`badge`、`alert`、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
-| 弹出层 | `popover`、`dropdown_menu`、`context_menu`、`menu_item`、`dialog`、`drawer`、`alert_dialog` |
-| 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`menu_separator`、`menu_label` |
+| 弹出层 | `popover`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
+| 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`submenu`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
 | 自定义绘制 | `canvas`、`custom_area` |
@@ -274,6 +275,29 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+要让用户调整条目顺序，把每个条目同时设为拖动源和放置目标。按住鼠标键移动几个像素，或在触屏上长按，就开始拖动。按 Esc 取消，`ui.drag_preview` 在指针旁显示内容，拖到滚动区域边缘时会自动滚动。放置只会落到拖动开始时所在窗口的目标上；拖到窗口外放下的，用 `ui.take_dropped_outside` 取得，可用于把拖出的标签页放进一个新窗口。
+
+```rust
+use cpui::Ui;
+
+fn tabs(ui: &mut Ui<'_>, tabs: &mut Vec<String>) {
+    let mut moved = None;
+    ui.row().gap(4).children(|ui| {
+        for (i, title) in tabs.iter().enumerate() {
+            let tab = ui.key(title, |ui| ui.button(title).ghost().response());
+            ui.drag_source(&tab, || i);
+            if let Some(from) = ui.drop_target::<usize>(&tab).drop() {
+                moved = Some((from, i));
+            }
+        }
+    });
+    if let Some((from, to)) = moved {
+        let tab = tabs.remove(from);
+        tabs.insert(to, tab);
+    }
+}
+```
+
 ## 7. 弹出层
 
 弹出层是否打开由框架而非应用记录，因此声明弹出层内容的闭包可以自由使用 `self`。弹出框和右键菜单从其所属的组件打开。对话框通过应用指定的键打开：
@@ -304,6 +328,8 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
+
+在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
 弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开。提示文字是每个组件都有的设置：`.tooltip("…")`。
 
@@ -406,7 +432,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 - `ui.focus_window()` 把窗口带到最前面，例如用户点了关于它的通知时。`ui.request_attention(Attention::Critical)` 在不抢焦点的情况下提醒用户：macOS 上 Dock 图标跳动，Windows 上任务栏按钮闪烁，直到窗口获得焦点或调用 `ui.cancel_attention()`。`ui.set_badge(3)` 在应用图标上显示一个数字：macOS 在 Dock 图标上，Windows 在任务栏按钮上；`ui.clear_badge()` 去掉它。提醒和角标都可以每帧调用，例如写成 `if waiting { … }`：没有变化的提醒或角标不产生任何开销。网页和移动端都不支持这三项，Linux 不支持角标。
 - 系统通知由可选的 `cpui-notify` crate 提供，见[系统通知](notifications.md)。
 - `Options::integrated_title_bar(true)` 在 macOS 上让内容延伸到标题栏，标题栏只保留窗口按钮。用 `ui.title_bar_insets()` 让自己的顶栏避开这些按钮，并给顶栏加上 `.drag_window()`：拖动其中的空白处会移动窗口，双击空白处的效果与双击标题栏相同。其他平台保留系统标题栏。
-- `Options::decorations(false)` 打开没有系统标题栏和边框的窗口，用于自绘顶栏或浮层。给界面的某一部分加上 `.drag_window()` 来移动窗口；可缩放的窗口仍然可以拖动边缘来缩放。
+- `Options::decorations(false)` 打开没有系统标题栏和边框的窗口，用于自绘顶栏或浮层。给界面的某一部分加上 `.drag_window()` 来移动窗口；可缩放的窗口仍然可以拖动边缘来缩放。顶栏上的按钮调用 `ui.minimize_window()`、`ui.set_window_maximized(…)` 和 `ui.close_window()`；`ui.window_maximized()` 告诉最大化按钮是否该显示为还原，`ui.window_focused()` 告诉窗口是否处于激活状态，顶栏可以像系统标题栏一样在窗口未激活时变淡。
 - `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。有变化的帧会整帧绘制两遍，因此适合小窗口。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时以及在 Wayland 上，窗口保持不透明。
 - `Options::click_through(true)` 让指针穿过窗口，落到后面的内容上，之后可以用 `ui.set_click_through(…)` 切换。这样的窗口收不到点击，所以要在别的窗口里通过共用的状态把它关掉。`Options::focused(false)` 打开窗口时不抢键盘焦点（Windows、macOS），`Options::skip_taskbar(true)` 让窗口不出现在任务栏上（Windows）。`overlay` 示例把这些组合在一起。
 - `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。`ui.window_position()` 返回窗口在屏幕上的位置，`ui.set_window_position(x, y)` 和 `ui.set_window_size(宽, 高)` 移动窗口和改变窗口大小，例如让窗口在上次的位置打开。Wayland 不提供窗口位置，也不允许窗口自己定位。
@@ -430,7 +456,8 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 ```
 
 - `ui.key_pressed(Key::Escape)` 和 `ui.shortcut_pressed(Shortcut::command('s'))` 用于检测按键。已由有焦点的组件或打开的弹出层处理的键不会再报告。例如，在输入框中按退格键只删除一个字符，不会同时触发应用自身的退格处理。实现命令时优先使用动作（见下文）。
-- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。
+- `ui.back_pressed()` 和 `ui.forward_pressed()` 报告鼠标或键盘上的后退键和前进键，用于在浏览历史中后退和前进。
+- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。`ui.clipboard_image()` 以 PNG 格式读取剪贴板中的图片（例如截图）及其尺寸；`response.pasted()` 报告用户在输入框中粘贴了内容，即使剪贴板中只有图片、没有文字。
 - 如需在用户关闭窗口时保持窗口打开（例如先询问是否保存），在 `App::close_requested(窗口)` 中返回 false。示例见 `App`。在 macOS 上，通过“退出”菜单项、⌘Q 或程序坞退出时，也会这样逐个询问每个窗口，全部同意才退出。
 
 ### 动作和键位

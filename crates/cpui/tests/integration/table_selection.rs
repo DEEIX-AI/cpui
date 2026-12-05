@@ -15,14 +15,20 @@ struct Page {
     changes: u32,
     /// Shows 3 rows instead of 8.
     shrunk: bool,
+    /// Leaves the last chosen row to the table.
+    unbound: bool,
 }
 
 impl App for Page {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         let columns = [TableColumn::new("名称")];
         let rows = if self.shrunk { 3 } else { 8 };
-        let table = ui.table(&columns, rows).row_height(20.0).h(240);
-        let table = table.selected(&mut self.last).selection(&mut self.picked);
+        let table = ui.table(&columns, rows).row_height(20.0).h(240).selection(&mut self.picked);
+        let table = if self.unbound {
+            table
+        } else {
+            table.selected(&mut self.last)
+        };
         let result = table.show(|row, i| {
             row.text(format_args!("第 {i} 行"));
         });
@@ -87,6 +93,18 @@ fn the_keyboard_moves_extends_and_selects_all() {
     d.key(Key::SelectAll);
     d.frame();
     assert_eq!(d.app.changes, changes);
+}
+
+#[test]
+fn an_unbound_table_keeps_the_last_chosen_row() {
+    let mut d = Driver::new(Page {
+        unbound: true,
+        ..Page::default()
+    });
+    click(&mut d, 2, false, false);
+    click(&mut d, 2, false, false);
+    d.key(Key::Down);
+    assert_eq!((picked(&d), d.app.changes), (vec![3], 2));
 }
 
 #[test]

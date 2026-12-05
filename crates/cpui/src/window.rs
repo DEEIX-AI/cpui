@@ -260,6 +260,58 @@ impl Ui<'_> {
         self.ctx.resize_window = Some((width.px(), height.px()));
     }
 
+    /// Minimizes the window after the frame, as the minimize button of the system's title bar
+    /// does. [`Self::focus_window`] brings it back. Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Minimize").clicked() {
+    ///     ui.minimize_window();
+    /// }
+    /// # });
+    /// ```
+    pub fn minimize_window(&mut self) {
+        self.ctx.minimize_window = true;
+    }
+
+    /// Returns whether the window is maximized, or on macOS zoomed, so that a title bar of the
+    /// app's own shows its maximize button as a restore button. Always `false` on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let maximized = ui.window_maximized();
+    /// if ui.button(if maximized { "Restore" } else { "Maximize" }).clicked() {
+    ///     ui.set_window_maximized(!maximized);
+    /// }
+    /// # });
+    /// ```
+    pub fn window_maximized(&self) -> bool {
+        self.ctx.window_maximized
+    }
+
+    /// Maximizes the window after the frame, or with `false` restores it, as the maximize button
+    /// of the system's title bar does. On macOS the window zooms to fill the screen apart from
+    /// the menu bar and the Dock; full screen is [`Self::set_fullscreen`]. Ignored on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Maximize").clicked() {
+    ///     ui.set_window_maximized(true);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_maximized(&mut self, maximized: bool) {
+        self.ctx.maximize_window = Some(maximized);
+    }
+
     /// Lets the pointer through the window to what is behind it, or stops doing so; see
     /// [`Options::click_through`]. A window the pointer goes through gets no clicks to turn this
     /// off with: do it from another window, a shortcut or a timer, through the state the windows
@@ -298,6 +350,21 @@ impl Ui<'_> {
     /// ```
     pub fn drag_window(&mut self) {
         self.ctx.drag_window = true;
+    }
+
+    /// Returns whether this window has the keyboard, that is, whether it is the active window. A
+    /// title bar of the app's own can dim when it is not, as the system's does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let focused = ui.window_focused();
+    /// ui.text("Notes").when(!focused, |title| title.muted());
+    /// # });
+    /// ```
+    pub fn window_focused(&self) -> bool {
+        self.ctx.window_focused
     }
 
     /// Brings this window to the front and gives it the keyboard after the frame, restoring it if

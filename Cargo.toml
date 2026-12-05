@@ -45,6 +45,7 @@ fluent-syntax = "0.12"
 fluent-langneg = "0.13"
 unic-langid = "0.9"
 softbuffer = "0.4"
+ndk = { version = "0.9", default-features = false }
 png = "0.18"
 zune-jpeg = { version = "0.5", default-features = false, features = ["std", "neon", "x86"] }
 accesskit = "0.25"

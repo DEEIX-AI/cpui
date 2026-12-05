@@ -19,7 +19,9 @@ mod text_field;
 #[cfg(target_os = "macos")]
 mod title_bar;
 
-pub(crate) use clipboard::{set_text as set_clipboard_text, text as clipboard_text};
+pub(crate) use clipboard::{
+    image as clipboard_image, set_text as set_clipboard_text, text as clipboard_text,
+};
 #[cfg(target_os = "macos")]
 pub(crate) use delegate::handle_app_events;
 pub(crate) use display_link::DisplayLink;
@@ -31,7 +33,8 @@ pub(crate) use inserted::{capture_inserted_text, with_inserted_text};
 pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_events};
 #[cfg(target_os = "macos")]
 pub(crate) use title_bar::{
-    DoubleClick, double_click as title_bar_double_click, keep_window_drags, title_bar_insets,
+    DoubleClick, double_click as title_bar_double_click, is_zoomed, keep_window_drags,
+    title_bar_insets,
 };
 
 use std::ffi::{CStr, c_char};
