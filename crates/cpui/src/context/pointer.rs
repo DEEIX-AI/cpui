@@ -145,6 +145,50 @@ impl Context {
         on && self.inertia.catch()
     }
 
+    /// The innermost area in `start`'s chain that still has room to scroll in `delta`'s direction.
+    fn scroll_target(&self, start: Id, delta: f32) -> Option<Id> {
+        let mut current = Some(start);
+        while let Some(id) = current {
+            let state = self.scroll.get(&id)?;
+            if state.room(delta) > 0.0 {
+                return Some(id);
+            }
+            current = state.parent;
+        }
+        None
+    }
+
+    /// Scrolls `start` by `delta`, passing any remainder past its edge up to enclosing scroll
+    /// areas on the same layer and axis. Returns `(moved, outermost, remaining)`: the outermost
+    /// area that moved (if any), the outermost area reached in the chain, and any distance left
+    /// unconsumed past the outermost edge.
+    pub(super) fn scroll_chain(&mut self, start: Id, delta: f32) -> (Option<Id>, Id, f32) {
+        let mut remaining = delta;
+        let mut moved = None;
+        let mut outermost = start;
+        let mut current = Some(start);
+        while let Some(id) = current {
+            outermost = id;
+            let Some(state) = self.scroll.get_mut(&id) else {
+                break;
+            };
+            let parent = state.parent;
+            let room = state.room(remaining);
+            if room > 0.0 {
+                let max = (state.extent - state.viewport).max(0.0);
+                let take = remaining.signum() * remaining.abs().min(room);
+                state.offset = (state.offset + take).clamp(0.0, max);
+                remaining -= take;
+                moved = Some(id);
+                if remaining.abs() <= 1e-4 {
+                    return (moved, outermost, 0.0);
+                }
+            }
+            current = parent;
+        }
+        (moved, outermost, remaining)
+    }
+
     /// `top` is the topmost widget under the pointer and its layer.
     pub(super) fn route_scroll(&mut self, top: Option<(Id, u16)>, now: Instant) {
         let (mut dx, mut dy) = (self.input.scroll_x, self.input.scroll);
@@ -160,7 +204,7 @@ impl Context {
         if self.input.touch_scroll {
             // A drag keeps the axis it started with.
             let sideways = match self.inertia.dragging() {
-                Some(id) => horizontal == Some(id),
+                Some(id) => self.scroll.get(&id).is_some_and(|s| s.horizontal),
                 None => horizontal.is_some() && (dx.abs() > dy.abs() || vertical.is_none()),
             };
             if sideways {
@@ -178,15 +222,22 @@ impl Context {
         for (id, delta) in [(vertical, dy), (horizontal, dx)] {
             if let Some(id) = id
                 && delta != 0.0
-                && let Some(state) = self.scroll.get_mut(&id)
             {
                 if glides {
-                    self.inertia.notch(id, delta);
+                    match self.scroll_target(id, delta) {
+                        Some(target) => self.inertia.notch(target, delta),
+                        None => self.inertia.settle(),
+                    }
                     continue;
                 }
-                state.offset += delta;
+                let (moved, outermost, _) = self.scroll_chain(id, delta);
                 if self.input.touch_scroll {
-                    self.inertia.drag(id, delta, now);
+                    match moved {
+                        Some(target) => self.inertia.drag(target, delta, now),
+                        // Record a zero-velocity drag on the edge area so its scrollbar stays
+                        // visible while the finger holds, without launching a fling on lift.
+                        None => self.inertia.drag(outermost, 0.0, now),
+                    }
                 }
             }
         }

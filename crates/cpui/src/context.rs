@@ -117,6 +117,8 @@ pub(crate) struct ScrollState {
     pub(crate) horizontal: bool,
     /// The row height of a virtual list, 0 for another area.
     pub(crate) row: f32,
+    /// Enclosing scroll area on the same layer and axis, if any.
+    pub(crate) parent: Option<Id>,
     /// Offset after the previous layout, to tell input moving away from the end from growth.
     laid: f32,
     /// Whether input moved away from the end, even while still within `END_SLACK`.
@@ -133,6 +135,18 @@ impl ScrollState {
         let offset = self.offset.clamp(0.0, max);
         let backed_up = self.seen != 0 && self.offset < self.laid && offset < max;
         !self.detached && !backed_up && offset >= max - END_SLACK
+    }
+
+    /// Distance left to scroll in `delta`'s direction, in logical pixels.
+    pub(crate) fn room(&self, delta: f32) -> f32 {
+        let max = (self.extent - self.viewport).max(0.0);
+        if delta > 0.0 {
+            (max - self.offset).max(0.0)
+        } else if delta < 0.0 {
+            self.offset.max(0.0)
+        } else {
+            0.0
+        }
     }
 }
 
@@ -1046,11 +1060,20 @@ impl Context {
         if self.input.released {
             self.inertia.release(now);
         }
-        let steps = [self.inertia.step(self.dt), self.inertia.glide(self.dt)];
-        for (id, delta) in steps.into_iter().flatten() {
+        if let Some((id, delta)) = self.inertia.step(self.dt) {
             match self.scroll.get_mut(&id) {
                 Some(state) => state.offset += delta,
                 None => self.inertia.stop(id),
+            }
+        }
+        if let Some((id, delta)) = self.inertia.glide(self.dt) {
+            let (moved, _, remaining) = self.scroll_chain(id, delta);
+            if remaining.abs() > 1e-4 {
+                self.inertia.stop(id);
+            } else if let Some(target) = moved
+                && target != id
+            {
+                self.inertia.retarget_glide(id, target);
             }
         }
         self.repaint |= self.inertia.active();
@@ -1263,6 +1286,21 @@ impl Context {
             };
             let viewport = viewport.max(0.0);
             let max = (n.extent - viewport).max(0.0);
+            let layer = self.layers[node as usize];
+            let mut parent = None;
+            if self.scrollers.len() > 1 {
+                let mut ancestor = n.parent;
+                while ancestor != NONE && self.layers[ancestor as usize] == layer {
+                    if let Some(&(outer, _)) = self.scrollers.iter().find(|&&(_, s)| s == ancestor)
+                        && (self.tree.nodes[ancestor as usize].style.direction == Direction::Row)
+                            == horizontal
+                    {
+                        parent = Some(outer);
+                        break;
+                    }
+                    ancestor = self.tree.nodes[ancestor as usize].parent;
+                }
+            }
             let visible = self.clips[node as usize].intersect(n.rect);
             let scale = self.scale;
             let state = self.scroll.entry(id).or_default();
@@ -1310,6 +1348,7 @@ impl Context {
                 grab: state.grab,
                 horizontal,
                 row: state.row,
+                parent,
                 laid: offset,
                 detached,
                 seen: self.frames,
@@ -1324,7 +1363,7 @@ impl Context {
             } else {
                 &mut self.scroll_hits
             };
-            hits.push((id, visible, self.layers[node as usize]));
+            hits.push((id, visible, layer));
         }
         let inertia = &mut self.inertia;
         self.scroll.retain(|&id, state| {
