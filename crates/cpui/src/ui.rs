@@ -91,6 +91,7 @@ pub use widget::{Element, Response, Widget};
 use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
+use std::time::Duration;
 
 use cpui_render::{Color, Font, FontSystem, Rect, Renderer, TextAntialias};
 
@@ -907,6 +908,30 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn request_repaint(&mut self) {
         self.ctx.repaint = true;
+    }
+
+    /// Draws a frame once `delay` has passed, and none before it unless something else changes:
+    /// for a clock, a countdown, or a time such as "5 min ago". The earliest of a frame's
+    /// requests wins.
+    ///
+    /// The delay counts from this frame, and a later frame that asks again counts from itself: code
+    /// in `ui` that asks every frame draws one frame each `delay` while nothing else changes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::time::Duration;
+    /// # let start = std::time::Instant::now();
+    /// # cpui::doctest::show(move |ui| {
+    /// let seconds = start.elapsed().as_secs();
+    /// ui.text(format_args!("Running for {seconds} s"));
+    /// ui.request_repaint_after(Duration::from_secs(1));
+    /// # });
+    /// ```
+    pub fn request_repaint_after(&mut self, delay: Duration) {
+        if let Some(at) = self.ctx.now().checked_add(delay) {
+            self.ctx.wake_at(at);
+        }
     }
 
     /// Identifies the widgets in `f` by `key`.

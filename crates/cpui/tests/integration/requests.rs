@@ -1,4 +1,6 @@
-//! App requests: focus and the clipboard.
+//! App requests: focus, the clipboard and timed redraws.
+
+use std::time::{Duration, Instant};
 
 use cpui::{App, Context, Offscreen, Response, Shortcut, Theme, Ui};
 
@@ -59,6 +61,24 @@ fn copy_text_reaches_the_frame_output() {
     assert_eq!(output.clipboard.as_deref(), Some("copied 0"));
     let output = ctx.frame(&mut target, &mut app);
     assert_eq!(output.clipboard, None, "written only once");
+}
+
+#[test]
+fn a_timed_redraw_waits_for_the_earliest_request() {
+    struct Clock;
+    impl App for Clock {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.request_repaint_after(Duration::from_secs(60));
+            ui.request_repaint_after(Duration::from_secs(1));
+        }
+    }
+    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let now = Instant::now();
+    ctx.input.time = Some(now);
+    let output = ctx.frame(&mut target, &mut Clock);
+    assert_eq!(output.wake, Some(now + Duration::from_secs(1)));
+    assert!(!output.repaint, "no frame before it");
 }
 
 #[test]
