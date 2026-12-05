@@ -13,14 +13,15 @@ pub(crate) mod xsettings;
 pub(crate) use file_dialog::show as show_file_dialog;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
-use std::sync::{Mutex, OnceLock, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use x11rb::connection::Connection;
+use x11rb::connection::{Connection, RequestConnection as _};
 use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, CreateWindowAux, EventMask, PropMode, Property,
-    SELECTION_NOTIFY_EVENT, SelectionNotifyEvent, SelectionRequestEvent, Window, WindowClass,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, CreateWindowAux, EventMask,
+    PropMode, Property, PropertyNotifyEvent, SELECTION_NOTIFY_EVENT, SelectionNotifyEvent,
+    SelectionRequestEvent, Window, WindowClass,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -52,6 +53,37 @@ const TIMEOUT: Duration = Duration::from_millis(500);
 /// Largest data taken from another program.
 const MAX_BYTES: usize = 256 * 1024 * 1024;
 
+/// Data larger than this goes to another program in parts of this size, or of what one request
+/// to the server may carry.
+const PART: usize = 256 * 1024;
+
+/// The size of a part, within what one request may carry beside its header.
+fn part_size(x: &X11) -> usize {
+    PART.min(x.conn.maximum_request_bytes().saturating_sub(64))
+}
+
+/// What we own the clipboard with.
+#[derive(Clone)]
+enum Owned {
+    /// UTF-8 text.
+    Text(Arc<[u8]>),
+    /// A PNG file.
+    Png(Arc<[u8]>),
+}
+
+/// Data going to another program in parts: each one is written as it deletes the last.
+struct Sending {
+    requestor: Window,
+    property: Atom,
+    target: Atom,
+    data: Arc<[u8]>,
+    /// How much was written.
+    sent: usize,
+}
+
+/// Transfers in parts kept at once; a program that stops taking its parts holds one until then.
+const SENDING: usize = 8;
+
 struct Atoms {
     clipboard: Atom,
     utf8: Atom,
@@ -81,8 +113,10 @@ struct X11 {
     conn: RustConnection,
     window: Window,
     atoms: Atoms,
-    /// Text while we own the clipboard.
-    owned: Mutex<Option<String>>,
+    /// What we own the clipboard with, while we do.
+    owned: Mutex<Option<Owned>>,
+    /// Data going to other programs in parts.
+    sending: Mutex<Vec<Sending>>,
     /// The owner's answers, from the background thread.
     replies: Mutex<Receiver<Reply>>,
     /// Large data arriving for the current request.
@@ -127,6 +161,7 @@ fn connect() -> Option<&'static X11> {
         window,
         atoms,
         owned: Mutex::new(None),
+        sending: Mutex::new(Vec::new()),
         replies: Mutex::new(replies),
         parts: Mutex::new(None),
     }));
@@ -155,6 +190,10 @@ fn serve(x: &X11, replies: &Sender<Reply>) {
             {
                 part(x)
             }
+            Event::PropertyNotify(notify) if notify.state == Property::DELETE => {
+                send_part(x, &notify);
+                None
+            }
             _ => None,
         };
         if let Some(reply) = reply {
@@ -164,7 +203,7 @@ fn serve(x: &X11, replies: &Sender<Reply>) {
 }
 
 /// Handles selection loss. The notice may arrive after we copied and took ownership again, so check
-/// ownership first. Holding the `owned` lock prevents interleaving with [`set_text`].
+/// ownership first. Holding the `owned` lock prevents interleaving with [`own`].
 fn lost(x: &X11, selection: Atom) {
     let mut owned = x.owned.lock().unwrap_or_else(PoisonError::into_inner);
     let owner = (x.conn.get_selection_owner(selection).ok())
@@ -175,23 +214,55 @@ fn lost(x: &X11, selection: Atom) {
     }
 }
 
-/// Sends our text to a requester, refusing unsupported formats.
+/// Sends what we own to a requester in the format it asks for, refusing others. Large data goes
+/// in parts.
 fn answer(x: &X11, request: &SelectionRequestEvent) {
     let atoms = &x.atoms;
-    let owned = x.owned.lock().unwrap_or_else(PoisonError::into_inner);
+    let owned = x.owned.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let (target, property, requestor) = (request.target, request.property, request.requestor);
     let string = u32::from(AtomEnum::STRING);
+    let data = match &owned {
+        Some(Owned::Text(text)) if target == atoms.utf8 || target == string => Some(text),
+        Some(Owned::Png(png)) if target == atoms.png => Some(png),
+        _ => None,
+    };
+    let conn = &x.conn;
     let done = if target == atoms.targets {
-        let formats = [atoms.targets, atoms.utf8, string];
+        let formats: &[Atom] = match owned {
+            Some(Owned::Text(_)) => &[atoms.targets, atoms.utf8, string],
+            Some(Owned::Png(_)) => &[atoms.targets, atoms.png],
+            None => &[atoms.targets],
+        };
         let kind = AtomEnum::ATOM;
-        let set = x.conn.change_property32(PropMode::REPLACE, requestor, property, kind, &formats);
-        set.is_ok()
-    } else if let Some(text) = owned.as_deref()
-        && (target == atoms.utf8 || target == string)
-    {
-        let bytes = text.as_bytes();
-        let set = x.conn.change_property8(PropMode::REPLACE, requestor, property, target, bytes);
-        set.is_ok()
+        conn.change_property32(PropMode::REPLACE, requestor, property, kind, formats)
+            .is_ok()
+    } else if let Some(data) = data.filter(|data| data.len() > part_size(x)) {
+        // Announced with its size; each part follows as the requester deletes the last.
+        let watch = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        let size = [u32::try_from(data.len()).unwrap_or(u32::MAX)];
+        let incr = atoms.incr;
+        let announced = conn.change_window_attributes(requestor, &watch).is_ok()
+            && conn
+                .change_property32(PropMode::REPLACE, requestor, property, incr, &size)
+                .is_ok();
+        if announced {
+            let mut sending = x.sending.lock().unwrap_or_else(PoisonError::into_inner);
+            if sending.len() == SENDING {
+                sending.remove(0);
+            }
+            let data = Arc::clone(data);
+            sending.push(Sending {
+                requestor,
+                property,
+                target,
+                data,
+                sent: 0,
+            });
+        }
+        announced
+    } else if let Some(data) = data {
+        conn.change_property8(PropMode::REPLACE, requestor, property, target, data)
+            .is_ok()
     } else {
         false
     };
@@ -204,8 +275,34 @@ fn answer(x: &X11, request: &SelectionRequestEvent) {
         target,
         property: if done { property } else { NONE },
     };
-    let _ = x.conn.send_event(false, requestor, EventMask::NO_EVENT, notify);
-    let _ = x.conn.flush();
+    let _ = conn.send_event(false, requestor, EventMask::NO_EVENT, notify);
+    let _ = conn.flush();
+}
+
+/// Writes the next part of data going to another program, once it deleted the last; an empty
+/// part ends it.
+fn send_part(x: &X11, notify: &PropertyNotifyEvent) {
+    let mut sending = x.sending.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(at) =
+        (sending.iter()).position(|s| s.requestor == notify.window && s.property == notify.atom)
+    else {
+        return;
+    };
+    let Sending {
+        requestor,
+        property,
+        target,
+        data,
+        sent,
+    } = &mut sending[at];
+    let part = &data[*sent..data.len().min(*sent + part_size(x))];
+    let conn = &x.conn;
+    let _ = conn.change_property8(PropMode::REPLACE, *requestor, *property, *target, part);
+    let _ = conn.flush();
+    *sent += part.len();
+    if part.is_empty() {
+        sending.remove(at);
+    }
 }
 
 /// The owner's answer for `target`, written to `property` or refused with `NONE`. Large data
@@ -278,28 +375,41 @@ fn request(x: &X11, target: Atom) -> Option<Vec<u8>> {
 
 pub(crate) fn text() -> Option<String> {
     let x = (*X.get_or_init(connect))?;
-    if let Some(text) = x.owned.lock().unwrap_or_else(PoisonError::into_inner).clone() {
-        return Some(text);
+    match x.owned.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+        Some(Owned::Text(text)) => return Some(String::from_utf8_lossy(&text).into_owned()),
+        Some(Owned::Png(_)) => return None,
+        None => {}
     }
     request(x, x.atoms.utf8).map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
 }
 
-/// The clipboard's PNG image; `None` while we own it, as we only copy text.
+/// The clipboard's PNG image: ours while we own it with one, none while we own it with text.
 pub(crate) fn image() -> Option<Vec<u8>> {
     let x = (*X.get_or_init(connect))?;
-    if x.owned.lock().unwrap_or_else(PoisonError::into_inner).is_some() {
-        return None;
+    match x.owned.lock().unwrap_or_else(PoisonError::into_inner).clone() {
+        Some(Owned::Png(png)) => return Some(png.to_vec()),
+        Some(Owned::Text(_)) => return None,
+        None => {}
     }
     request(x, x.atoms.png)
 }
 
 pub(crate) fn set_text(text: &str) {
+    own(Owned::Text(Arc::from(text.as_bytes())));
+}
+
+pub(crate) fn set_image(png: &[u8]) {
+    own(Owned::Png(Arc::from(png)));
+}
+
+/// Owns the clipboard with `data`.
+fn own(data: Owned) {
     let Some(x) = *X.get_or_init(connect) else {
         return;
     };
     // Hold the lock until the ownership request is sent, so [`lost`] cannot interleave.
     let mut owned = x.owned.lock().unwrap_or_else(PoisonError::into_inner);
-    *owned = Some(text.to_owned());
+    *owned = Some(data);
     let _ = x.conn.set_selection_owner(x.window, x.atoms.clipboard, CURRENT_TIME);
     let _ = x.conn.flush();
 }

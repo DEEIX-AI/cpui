@@ -6,6 +6,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::copy_image` writes an image to the clipboard on Windows, macOS, iOS and Linux, made with `ClipboardImage::from_png` or, with the `png` feature, `ClipboardImage::from_bitmap`. (#226)
+- `Tree::selection` selects several items of a tree into a `BTreeSet`, with the clicks and keys of `Table::selection`. (#226)
+- `Bitmap::from_webp`, behind the optional `webp` feature, decodes lossy, lossless and animated (first frame) WebP images to 8-bit RGBA. (#226)
 - `Ui::pinch_on` gives a widget a two-finger pinch on a touch screen or a macOS or Windows trackpad, or Command (Control outside Apple platforms) with the wheel, as a factor and a center to zoom about. (#225)
 - `Container::both_axes` makes a scroll area scroll down and across at once, moved diagonally by a trackpad or finger, and `Ui::scroll_offset_x` and `Ui::set_scroll_offset_x` read and set how far across. (#225)
 - `Painter::fill_path` and `Painter::stroke_path`, and the same methods on `Frame`, draw a `Path` of lines, Bézier curves and arcs, filled by a `FillRule` or stroked with a `StrokeStyle` of width, caps, joins and dashes. (#146)

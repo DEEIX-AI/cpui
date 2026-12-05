@@ -60,8 +60,10 @@ pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
 pub use icon::{Icon, IconCategory, IconName};
-#[cfg(any(feature = "png", feature = "jpeg"))]
+#[cfg(any(feature = "png", feature = "jpeg", feature = "webp"))]
 pub use image::ImageError;
+#[cfg(windows)]
+pub(crate) use image::png_rgba;
 pub use image::{Bitmap, Image};
 pub use list::List;
 pub use menu::{MenuItem, Submenu};
@@ -640,11 +642,33 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn copy_text(&mut self, text: impl Display) {
-        self.ctx.clipboard = Some(text.to_string());
+        (self.ctx.clipboard, self.ctx.clipboard_image) = (Some(text.to_string()), None);
+    }
+
+    /// Writes `image` to the clipboard after this frame, as PNG and in the form the system keeps
+    /// images in, for pasting into other programs. Images are written on Windows, macOS, iOS and
+    /// Linux (the X11 clipboard); Android and the web keep the clipboard as it is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let chart: Vec<u8> = Vec::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Copy chart").clicked()
+    ///     && let Some(image) = cpui::ClipboardImage::from_png(chart.clone())
+    /// {
+    ///     ui.copy_image(image);
+    /// }
+    /// # });
+    /// ```
+    pub fn copy_image(&mut self, image: ClipboardImage) {
+        (self.ctx.clipboard, self.ctx.clipboard_image) = (None, Some(image));
+        self.ctx.write_image = Some(crate::platform::set_clipboard_image);
     }
 
     /// Reads the clipboard's text (the X11 clipboard on Linux), `None` if it holds none. Text
-    /// copied earlier in this frame is returned, though it is written only after the frame.
+    /// copied earlier in this frame is returned, though it is written only after the frame, and
+    /// an image copied then leaves none.
     ///
     /// Read it when the user asks, such as from a Paste button, not every frame: the system can
     /// take a moment to answer, up to half a second on Linux, and iOS asks the user for permission
@@ -664,11 +688,16 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn clipboard_text(&self) -> Option<String> {
-        (self.ctx.clipboard.clone()).or_else(crate::platform::clipboard_text)
+        match (&self.ctx.clipboard, &self.ctx.clipboard_image) {
+            (Some(text), _) => Some(text.clone()),
+            (None, Some(_)) => None,
+            (None, None) => crate::platform::clipboard_text(),
+        }
     }
 
     /// Reads the clipboard's image as PNG, such as a screenshot or an image copied in a browser;
-    /// `None` if it holds none.
+    /// `None` if it holds none. An image [copied](Self::copy_image) earlier in this frame is
+    /// returned, and text copied then leaves none.
     ///
     /// Read it when the user pastes, as [`Response::pasted`] reports for a text input, or asks,
     /// not every frame: the image may be converted to PNG first. Images are read on Windows,
@@ -690,7 +719,11 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn clipboard_image(&self) -> Option<ClipboardImage> {
-        crate::platform::clipboard_image()
+        match (&self.ctx.clipboard_image, &self.ctx.clipboard) {
+            (Some(image), _) => Some(image.clone()),
+            (None, Some(_)) => None,
+            (None, None) => crate::platform::clipboard_image(),
+        }
     }
 
     /// Sets the pointer shape. Call it every frame that needs it.

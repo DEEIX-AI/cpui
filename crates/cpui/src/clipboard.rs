@@ -1,4 +1,4 @@
-//! Images on the clipboard, read as PNG whatever form the system keeps them in.
+//! Images on the clipboard, read and written as PNG whatever form the system keeps them in.
 
 /// Largest image read, decoded: 256 MB, as for [`Bitmap`](crate::Bitmap).
 #[cfg(any(windows, test))]
@@ -7,7 +7,8 @@ const MAX_BYTES: u64 = 256 * 1024 * 1024;
 const PNG_SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 
 /// An image on the clipboard, such as a screenshot or an image copied in a browser, as PNG. Read
-/// it with [`Ui::clipboard_image`](crate::Ui::clipboard_image).
+/// it with [`Ui::clipboard_image`](crate::Ui::clipboard_image), and copy one with
+/// [`Ui::copy_image`](crate::Ui::copy_image).
 ///
 /// Upload [`png`](Self::png) as it is, or decode it to show it with
 /// [`Bitmap::from_png`](crate::Bitmap), which needs the `png` feature.
@@ -80,10 +81,24 @@ impl ClipboardImage {
         self.png
     }
 
-    /// A PNG file of a nonempty image; `None` if it is not one or is cut short. Bytes after its
-    /// end, which clipboards may pad it with, are dropped.
-    #[cfg_attr(any(target_os = "android", target_arch = "wasm32"), allow(dead_code))]
-    pub(crate) fn from_png(mut png: Vec<u8>) -> Option<ClipboardImage> {
+    /// An image from a PNG file of a nonempty image, to copy with
+    /// [`Ui::copy_image`](crate::Ui::copy_image); `None` if it is not one or is cut short. Bytes
+    /// after its end are dropped.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let file: Vec<u8> = Vec::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Copy chart").clicked()
+    ///     && let Some(image) = cpui::ClipboardImage::from_png(file.clone())
+    /// {
+    ///     ui.copy_image(image);
+    /// }
+    /// # });
+    /// ```
+    pub fn from_png(png: impl Into<Vec<u8>>) -> Option<ClipboardImage> {
+        let mut png = png.into();
         let be = |png: &[u8], at: usize| -> Option<usize> {
             let bytes = png.get(at..at.checked_add(4)?)?;
             Some(u32::from_be_bytes(bytes.try_into().ok()?) as usize)
@@ -108,9 +123,31 @@ impl ClipboardImage {
         (width > 0 && height > 0).then_some(ClipboardImage { width, height, png })
     }
 
+    /// An image of `bitmap`, encoded as PNG, to copy with
+    /// [`Ui::copy_image`](crate::Ui::copy_image). Needs the `png` feature.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "png")]
+    /// # cpui::doctest::show(move |ui| {
+    /// let swatch = cpui::Bitmap::from_rgba(2, 1, vec![37, 99, 235, 255, 255, 255, 255, 255]);
+    /// if ui.button("Copy swatch").clicked()
+    ///     && let Some(image) = swatch.as_ref().and_then(cpui::ClipboardImage::from_bitmap)
+    /// {
+    ///     ui.copy_image(image);
+    /// }
+    /// # });
+    /// ```
+    #[cfg(feature = "png")]
+    pub fn from_bitmap(bitmap: &crate::Bitmap) -> Option<ClipboardImage> {
+        let (width, height) = bitmap.size();
+        ClipboardImage::from_rgba(width, height, bitmap.rgba().to_vec())
+    }
+
     /// Encodes `width` × `height` non-premultiplied RGBA pixels, without alpha when all are
     /// opaque.
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, test, feature = "png"))]
     pub(crate) fn from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<ClipboardImage> {
         let opaque = rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255);
         let (color, pixels) = match opaque {
@@ -142,6 +179,36 @@ const BI_BITFIELDS: u32 = 3;
 /// Uncompressed, with color and alpha masks.
 #[cfg(any(windows, test))]
 const BI_ALPHABITFIELDS: u32 = 6;
+
+/// Encodes non-premultiplied RGBA rows, top row first, as a device-independent bitmap with alpha
+/// (`CF_DIBV5`): a version 5 header with color masks and sRGB colors, then 32-bit rows, bottom row
+/// first, as most programs read them.
+#[cfg(any(windows, test))]
+pub(crate) fn rgba_dib(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let mut dib = Vec::with_capacity(124 + rgba.len());
+    let size = width * height * 4;
+    for word in [124, width, height] {
+        dib.extend(word.to_le_bytes());
+    }
+    // One plane of 32 bits per pixel.
+    dib.extend([1, 0, 32, 0]);
+    for word in [BI_BITFIELDS, size, 0, 0, 0, 0] {
+        dib.extend(word.to_le_bytes());
+    }
+    // Red, green, blue and alpha masks, then sRGB colors ("sRGB" read backwards).
+    for word in [0xff_0000, 0xff00, 0xff, 0xff00_0000_u32, 0x7352_4742] {
+        dib.extend(word.to_le_bytes());
+    }
+    // Unused end points and gammas, then the intent of images and no profile.
+    dib.resize(dib.len() + 48, 0);
+    for word in [4_u32, 0, 0, 0] {
+        dib.extend(word.to_le_bytes());
+    }
+    for row in rgba.chunks_exact(width as usize * 4).rev() {
+        dib.extend(row.as_chunks::<4>().0.iter().flat_map(|&[r, g, b, a]| [b, g, r, a]));
+    }
+    dib
+}
 
 /// Decodes a device-independent bitmap, the form Windows keeps images in: a header, color masks
 /// or a palette, then rows, bottom row first unless the height is negative, each padded to 4

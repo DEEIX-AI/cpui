@@ -1,5 +1,5 @@
-//! Tests of clipboard images: bitmaps as Windows keeps them read as the same pixels in PNG, and
-//! PNG files are taken as they are.
+//! Tests of clipboard images: bitmaps as Windows keeps them read as the same pixels in PNG and
+//! are written so, and PNG files are taken as they are.
 
 use super::*;
 
@@ -84,6 +84,13 @@ fn bitmaps_read_as_the_same_pixels_in_png() {
 
     // Compressed with run lengths: refused.
     assert_eq!(from_dib(&header(2, 2, 8, 1)), None);
+
+    // A copied image reads back the same, alpha too.
+    let translucent = [RED, GREEN, BLUE, [255, 255, 255, 128]].concat();
+    assert_eq!(
+        dib_rgba(&rgba_dib(2, 2, &translucent)),
+        Some((2, 2, translucent))
+    );
 }
 
 #[test]

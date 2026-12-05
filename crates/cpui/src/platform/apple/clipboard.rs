@@ -134,3 +134,42 @@ pub(crate) fn set_text(text: &str) {
         }
     }
 }
+
+/// Copies a PNG file to the pasteboard: as it is, and on macOS also as the TIFF most apps read.
+pub(crate) fn set_image(png: &[u8]) {
+    autoreleasepool(|_| {
+        // SAFETY: public pasteboard and image methods on the main thread; `png` outlives the copy
+        // `NSData` makes of it, and each object is checked for nil before use.
+        unsafe {
+            let bytes = png.as_ptr().cast::<c_void>();
+            let data: *mut AnyObject =
+                msg_send![class!(NSData), dataWithBytes: bytes, length: png.len()];
+            if data.is_null() {
+                return;
+            }
+            #[cfg(target_os = "macos")]
+            {
+                let board: *mut AnyObject = msg_send![class!(NSPasteboard), generalPasteboard];
+                let _: isize = msg_send![board, clearContents];
+                let _: Bool = msg_send![board, setData: data, forType: NSPasteboardTypePNG];
+                let image: *mut AnyObject =
+                    msg_send![class!(NSBitmapImageRep), imageRepWithData: data];
+                if !image.is_null() {
+                    let tiff: *mut AnyObject = msg_send![image, TIFFRepresentation];
+                    if !tiff.is_null() {
+                        let _: Bool =
+                            msg_send![board, setData: tiff, forType: NSPasteboardTypeTIFF];
+                    }
+                }
+            }
+            #[cfg(target_os = "ios")]
+            {
+                let Some(kind) = ns_string("public.png") else {
+                    return;
+                };
+                let board: *mut AnyObject = msg_send![class!(UIPasteboard), generalPasteboard];
+                let _: () = msg_send![board, setData: data, forPasteboardType: &*kind];
+            }
+        }
+    });
+}
