@@ -308,6 +308,23 @@ fn strokes_blend_once_where_they_cross() {
     assert_eq!(px[16 * 20 + 10], 0xff00_0000);
 }
 
+#[test]
+fn arcs_draw_the_same_any_number_of_turns_around() {
+    use std::f32::consts::PI;
+    let render = |shape: Stroke| {
+        let mut px = vec![0xff00_0000u32; 20 * 20];
+        let mut c = canvas(&mut px, 20, 20);
+        let mut buffers = RasterBuffers::default();
+        c.stroke(&[shape], 2.0, 1.0, 0xffff_ffff, ALL, &mut buffers);
+        px
+    };
+    let arc = |from: f32, to: f32| Stroke::Arc(10.0, 10.0, 6.0, from, to);
+    // The lower half, as a spinner draws it two turns on: its body, not only its ends.
+    let lower = render(arc(4.0 * PI, 5.0 * PI));
+    assert_eq!(lower, render(arc(0.0, PI)));
+    assert_eq!(lower[15 * 20 + 10], 0xffff_ffff);
+}
+
 /// Reference coverage: every shape at every pixel, without precomputation.
 fn reference_coverage(shapes: &[Stroke], width: f32, scale: f32, x: i32, y: i32) -> u32 {
     let (px, py) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);

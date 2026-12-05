@@ -210,7 +210,8 @@ impl StrokeCache {
         key.clear();
         key.push(q(width * scale));
         for &shape in shapes {
-            match shape {
+            // A spinner's arcs come round again every turn.
+            match shape.wrapped() {
                 Stroke::Line(x0, y0, x1, y1) => key.extend([0, qx(x0), qy(y0), qx(x1), qy(y1)]),
                 Stroke::Circle(cx, cy, r) => key.extend([1, qx(cx), qy(cy), q(r * scale)]),
                 Stroke::Arc(cx, cy, r, from, to) => {

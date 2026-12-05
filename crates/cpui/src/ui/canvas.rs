@@ -649,6 +649,28 @@ impl<'a> Ime<'a> {
         &self.input.text
     }
 
+    /// The user pasted with the keyboard this frame, whether or not the clipboard held text,
+    /// which arrives in [`text`](Self::text). Read an image it held with
+    /// [`Ui::clipboard_image`](crate::Ui::clipboard_image).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Sizing;
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.canvas(Sizing::FILL, 20).ime().paint(|_| {});
+    /// if ui.ime_on(&editor).is_some_and(|ime| ime.pasted())
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Insert the image at the caret.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn pasted(&self) -> bool {
+        self.input.shortcuts.iter().any(|shortcut| shortcut.pastes())
+    }
+
     /// Text the input method is composing, not committed yet: draw it at the caret, usually
     /// underlined, without adding it to the text. Empty when not composing.
     ///

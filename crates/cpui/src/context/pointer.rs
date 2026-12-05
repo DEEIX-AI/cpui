@@ -6,12 +6,18 @@ use cpui_render::Rect;
 
 use super::Context;
 use crate::id::Id;
+use crate::layout::NONE;
 use crate::platform::Instant;
 
 /// Longest gap within a double click.
 const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(500);
 /// Largest distance within a double click, in logical pixels.
 const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
+
+/// How near the edge of a scroll area a drag scrolls it, in logical pixels.
+const SCROLL_EDGE: f32 = 32.0;
+/// How fast a drag at the very edge of a scroll area scrolls it, in logical pixels per second.
+const SCROLL_SPEED: f32 = 960.0;
 
 impl Context {
     /// Returns whether pointer motion changed the hover, requiring a redraw.
@@ -38,21 +44,56 @@ impl Context {
     /// # }
     /// ```
     pub fn hover_changed(&self) -> bool {
-        self.under_pointer() != (self.hot, self.hot_scroll)
+        self.under_pointer() != (self.hot, self.hot_decoration, self.hot_scroll)
     }
 
-    /// The widget under the pointer, and the vertical and horizontal scroll areas it hovers, which
-    /// a touch does not. A finger that scrolls is over nothing.
-    pub(super) fn under_pointer(&self) -> (Option<Id>, [Option<Id>; 2]) {
+    /// The widget under the pointer, the decoration in it the pointer is on, and the vertical and
+    /// horizontal scroll areas it hovers, which a touch does not. A finger that scrolls is over
+    /// nothing.
+    pub(super) fn under_pointer(&self) -> (Option<Id>, Option<Id>, [Option<Id>; 2]) {
         if self.touch_scrolling {
-            return (None, [None; 2]);
+            return (None, None, [None; 2]);
         }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
         let scrollers = match self.input.touch {
             true => [None; 2],
             false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
         };
-        (top(&self.hits), scrollers)
+        let widget = top(&self.hits);
+        match widget.and_then(|id| self.pressed_through.get(&id)) {
+            Some(&owner) => (Some(owner), widget, scrollers),
+            None => (widget, None, scrollers),
+        }
+    }
+
+    /// Finds the widget that takes the presses on each decoration: the nearest one it is in on
+    /// its layer that is not a decoration itself. A decoration in none takes its own.
+    pub(super) fn press_through_decorations(&mut self) {
+        self.pressed_through.clear();
+        if self.decorations.is_empty() {
+            return;
+        }
+        // The widget of each node, if any, but decorations.
+        let owners = &mut self.node_widgets;
+        owners.clear();
+        owners.resize(self.tree.nodes.len(), None);
+        for &(id, node) in &self.widgets {
+            owners[node as usize] = Some(id);
+        }
+        for &(_, node) in &self.decorations {
+            owners[node as usize] = None;
+        }
+        for &(id, node) in &self.decorations {
+            let layer = self.layers[node as usize];
+            let mut at = self.tree.nodes[node as usize].parent;
+            while at != NONE && self.layers[at as usize] == layer {
+                if let Some(owner) = owners[at as usize] {
+                    self.pressed_through.insert(id, owner);
+                    break;
+                }
+                at = self.tree.nodes[at as usize].parent;
+            }
+        }
     }
 
     /// Returns whether the hovered widget handles drags, so touch movement should not scroll.
@@ -79,7 +120,9 @@ impl Context {
     /// # }
     /// ```
     pub fn pointer_grabbed(&self) -> bool {
-        (self.topmost(&self.hits)).is_some_and(|(id, _)| self.grabbers.contains(&id))
+        let widget = self.topmost(&self.hits).map(|(id, _)| id);
+        let widget = widget.map(|id| self.pressed_through.get(&id).copied().unwrap_or(id));
+        widget.is_some_and(|id| self.grabbers.contains(&id))
     }
 
     /// Scroll area being dragged or flinging.
@@ -87,9 +130,19 @@ impl Context {
         self.inertia.target()
     }
 
-    /// Stops an active fling on touch down and returns whether one was running.
+    /// Stops a fling on a press in its scroll area that nothing above covers, and returns whether
+    /// it did, so that the press is not a click. A press elsewhere reaches its widget, and the
+    /// fling goes on.
     pub(crate) fn catch_fling(&mut self) -> bool {
-        self.inertia.catch()
+        let (Some(id), Some((x, y))) = (self.inertia.flinging(), self.input.pointer) else {
+            return false;
+        };
+        let top = self.topmost(&self.hits).map(|(_, layer)| layer);
+        let mut areas = self.scroll_hits.iter().chain(&self.scroll_hits_x);
+        let on = areas.any(|&(area, rect, layer)| {
+            area == id && rect.contains(x, y) && top.is_none_or(|top| layer >= top)
+        });
+        on && self.inertia.catch()
     }
 
     /// `top` is the topmost widget under the pointer and its layer.
@@ -119,11 +172,18 @@ impl Context {
             // Only a horizontal area: the vertical wheel scrolls it.
             (dx, dy) = (dy, 0.0);
         }
+        // A wheel's notches glide, unless motion is off.
+        let glides =
+            self.input.scroll_notches && !self.input.touch_scroll && self.theme.motion > 0.0;
         for (id, delta) in [(vertical, dy), (horizontal, dx)] {
             if let Some(id) = id
                 && delta != 0.0
                 && let Some(state) = self.scroll.get_mut(&id)
             {
+                if glides {
+                    self.inertia.notch(id, delta);
+                    continue;
+                }
                 state.offset += delta;
                 if self.input.touch_scroll {
                     self.inertia.drag(id, delta, now);
@@ -141,6 +201,11 @@ impl Context {
     /// The widget the mouse pointer hovers. A touch does not hover.
     pub(crate) fn hovered(&self) -> Option<Id> {
         self.hot.filter(|_| !self.input.touch)
+    }
+
+    /// The decoration the mouse pointer is on in the hovered widget.
+    pub(crate) fn hovered_decoration(&self) -> Option<Id> {
+        self.hot_decoration.filter(|_| !self.input.touch)
     }
 
     /// Extends the click count if within [`DOUBLE_CLICK_TIME`] and [`DOUBLE_CLICK_DISTANCE`].
@@ -190,5 +255,71 @@ impl Context {
             }
             layer = self.layer_parents[usize::from(layer)];
         }
+    }
+
+    /// Returns `(visible, full)` rects of `id` if `(x, y)` lies inside it without being occluded
+    /// by a higher overlay layer.
+    pub(crate) fn pointer_in_widget(&self, id: Id, x: f32, y: f32) -> Option<(Rect, Rect)> {
+        let (visible, full) = self.rects_of(id)?;
+        if !visible.contains(x, y) {
+            return None;
+        }
+        let own = self.hits.iter().find(|h| h.0 == id).map(|h| h.2)?;
+        if let Some((_, top)) = self.topmost(&self.hits)
+            && top > own
+        {
+            return None;
+        }
+        Some((visible, full))
+    }
+
+    /// Scrolls the area under the pointer toward an edge it is near, faster nearer the edge.
+    /// Returns whether it can go on scrolling, so that frames keep coming.
+    pub(crate) fn drag_scroll(&mut self) -> bool {
+        let Some((x, y)) = self.input.pointer else {
+            return false;
+        };
+        // Areas covered by a higher layer, such as an open menu, do not scroll.
+        let top = self.topmost(&self.hits).map(|(_, layer)| layer);
+        let mut more = false;
+        for horizontal in [false, true] {
+            let hits = if horizontal {
+                &self.scroll_hits_x
+            } else {
+                &self.scroll_hits
+            };
+            let Some((id, layer)) = self.topmost(hits) else {
+                continue;
+            };
+            let Some(&(_, area, _)) = hits.iter().find(|h| h.0 == id) else {
+                continue;
+            };
+            if top.is_some_and(|top| layer < top) {
+                continue;
+            }
+            let (at, start, len) = match horizontal {
+                true => (x, area.x, area.w),
+                false => (y, area.y, area.h),
+            };
+            let edge = SCROLL_EDGE.min(len / 4.0);
+            let toward = if at < start + edge {
+                (at - start) / edge - 1.0
+            } else if at > start + len - edge {
+                1.0 - (start + len - at) / edge
+            } else {
+                continue;
+            };
+            let Some(state) = self.scroll.get_mut(&id) else {
+                continue;
+            };
+            let end = (state.extent - state.viewport).max(0.0);
+            state.offset = (state.offset + toward * SCROLL_SPEED * self.dt).clamp(0.0, end);
+            more |= if toward < 0.0 {
+                state.offset > 0.0
+            } else {
+                state.offset < end
+            };
+        }
+        more
     }
 }

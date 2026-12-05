@@ -112,6 +112,7 @@ fn speaks_for_children(role: Role) -> bool {
             | Role::ComboBox
             | Role::ListBoxOption
             | Role::MenuItem
+            | Role::MenuItemCheckBox
             | Role::Tab
             | Role::Link
             | Role::ColumnHeader
@@ -468,6 +469,7 @@ fn actions(role: Role) -> &'static [Action] {
         | Role::Switch
         | Role::ListBoxOption
         | Role::MenuItem
+        | Role::MenuItemCheckBox
         | Role::Tab
         | Role::Link
         | Role::ColumnHeader

@@ -203,7 +203,7 @@ impl Widget for Badge {
         let (bg, fg) = self.tone.colors(&t);
         let style = Style::row().px(8).py(2).gap(4).bg(bg).rounded(9999);
         let node = ui.open(style, Content::Box);
-        ui.ctx.widgets.push((id, node));
+        ui.decoration(id, node);
         if let Some(icon) = self.icon {
             ui.icon_leaf(icon, t.font_size_sm + 1.0, fg);
         }
@@ -443,7 +443,7 @@ impl Widget for Kbd {
         let cap = t.font_size_sm + 8.0;
         let style = Style::row().h(cap).min_w(cap).px(5).center().bg(t.muted).rounded(t.radius_sm);
         let node = ui.open(style, Content::Box);
-        ui.ctx.widgets.push((id, node));
+        ui.decoration(id, node);
         ui.nested(id, |ui| {
             // The interface's face: its key symbols sit on the line with the letters.
             let text = ui.text_from(self.text.clone()).text_sm().font_medium();
@@ -555,7 +555,7 @@ impl<'a> Empty<'_, 'a> {
         let (title, description, icon) = (self.title.clone(), self.description.clone(), self.icon);
         let outer = Style::column().fill().center().p(t.spacing * 3.0);
         self.ui.container(outer).children(|ui| {
-            let inner = Style::column().max_w(400).items_center();
+            let inner = Style::column().max_w(t.wider(400.0)).items_center();
             ui.container(inner).children(|ui| {
                 // The icon sits in a tile, as a picture of what is missing.
                 if let Some(icon) = icon {
@@ -565,7 +565,7 @@ impl<'a> Empty<'_, 'a> {
                     });
                     ui.container(Style::default().h(t.spacing * 2.0));
                 }
-                let title = ui.text_from(title).text_size(t.font_size_heading).font_medium();
+                let title = ui.text_from(title).text_px(t.font_size_heading).font_medium();
                 title.text_align(Align::Center);
                 if let Some(text) = description {
                     ui.container(Style::default().h(t.spacing * 0.75));

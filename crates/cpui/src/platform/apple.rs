@@ -19,7 +19,9 @@ mod text_field;
 #[cfg(target_os = "macos")]
 mod title_bar;
 
-pub(crate) use clipboard::{set_text as set_clipboard_text, text as clipboard_text};
+pub(crate) use clipboard::{
+    image as clipboard_image, set_text as set_clipboard_text, text as clipboard_text,
+};
 #[cfg(target_os = "macos")]
 pub(crate) use delegate::handle_app_events;
 pub(crate) use display_link::DisplayLink;
@@ -31,7 +33,8 @@ pub(crate) use inserted::{capture_inserted_text, with_inserted_text};
 pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_events};
 #[cfg(target_os = "macos")]
 pub(crate) use title_bar::{
-    DoubleClick, double_click as title_bar_double_click, keep_window_drags, title_bar_insets,
+    DoubleClick, double_click as title_bar_double_click, is_zoomed, keep_window_drags,
+    title_bar_insets,
 };
 
 use std::ffi::{CStr, c_char};
@@ -77,6 +80,23 @@ fn ns_view(window: &Window) -> Option<&AnyObject> {
     Some(unsafe { handle.ns_view.cast().as_ref() })
 }
 
+/// Shows `window` in front of the others without making it the key window, for one opened without
+/// taking the keyboard: winit shows a window by making it key.
+#[cfg(target_os = "macos")]
+pub(crate) fn order_front(window: &Window) {
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    // SAFETY: a public AppKit method on a live view's window, on the main thread; the window is
+    // null-checked before it is messaged.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if let Some(ns_window) = ns_window.as_ref() {
+            let _: () = msg_send![ns_window, orderFront: std::ptr::null::<AnyObject>()];
+        }
+    }
+}
+
 /// Copies an `NSString`; null is empty.
 ///
 /// # Safety
@@ -96,4 +116,37 @@ pub(crate) unsafe fn rust_string(string: *mut AnyObject) -> String {
             CStr::from_ptr(utf8).to_string_lossy().into_owned()
         }
     }
+}
+
+/// The text size of iOS as a scale: the body text size of the preferred content size category
+/// over that of the default, Large.
+#[cfg(target_os = "ios")]
+pub(crate) fn text_scale() -> f32 {
+    use objc2::class;
+    // SAFETY: called on the main thread, as UIKit requires; `preferredContentSizeCategory` is an
+    // `NSString`, copied at once.
+    let category = unsafe {
+        let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
+        if app.is_null() {
+            return 1.0;
+        }
+        let category: *mut AnyObject = msg_send![app, preferredContentSizeCategory];
+        rust_string(category)
+    };
+    // Body text in points, as UIKit sets it for each category.
+    let body = match category.strip_prefix("UICTContentSizeCategory") {
+        Some("XS") => 14.0,
+        Some("S") => 15.0,
+        Some("M") => 16.0,
+        Some("XL") => 19.0,
+        Some("XXL") => 21.0,
+        Some("XXXL") => 23.0,
+        Some("AccessibilityM") => 28.0,
+        Some("AccessibilityL") => 33.0,
+        Some("AccessibilityXL") => 40.0,
+        Some("AccessibilityXXL") => 47.0,
+        Some("AccessibilityXXXL") => 53.0,
+        _ => 17.0,
+    };
+    body / 17.0
 }

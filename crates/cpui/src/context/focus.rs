@@ -70,6 +70,17 @@ impl Context {
         self.input.keys.contains(&Key::Escape) && self.escape_target.is_none_or(|t| t == closer)
     }
 
+    /// Registers `closer` as closable with Escape without closing it this pass.
+    pub(crate) fn register_closer(&mut self, closer: Id) {
+        self.closers.push(closer);
+        self.claim_keys(crate::input::KeySet::of(&[Key::Escape]));
+    }
+
+    /// Returns whether `closer` was the topmost closable popup in the previous pass.
+    pub(crate) fn is_top_closer(&self, closer: Id) -> bool {
+        self.escape_target == Some(closer)
+    }
+
     pub(crate) fn modal_floor(&self) -> u16 {
         self.modal.map_or(0, |node| self.layers[node as usize])
     }
@@ -184,7 +195,9 @@ impl Context {
         while parent != NONE {
             let n = &self.tree.nodes[parent as usize];
             let scroller = self.scrollers.iter().find(|&&(_, s)| s == parent);
-            if let Some(state) = scroller.and_then(|&(id, _)| self.scroll.get_mut(&id)) {
+            if let Some(&(id, _)) = scroller
+                && let Some(state) = self.scroll.get_mut(&id)
+            {
                 let p = n.style.padding;
                 let len = state.viewport;
                 let (start, item) = if state.horizontal {
@@ -207,6 +220,7 @@ impl Context {
                 let moved = offset - state.offset;
                 if moved != 0.0 {
                     state.offset = offset;
+                    self.inertia.stop(id);
                     self.relayout = true;
                     if state.horizontal {
                         rect.x -= moved;

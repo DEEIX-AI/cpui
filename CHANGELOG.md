@@ -6,6 +6,19 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `AppControl::focus_window` brings an open window to the front from `App::update`, such as on a click on a tray icon, restoring it if minimized. Opening a window that is already open also restores it now, and on macOS brings the app forward, unless it was opened with `Options::focused(false)`, which comes back without taking the keyboard. (#193)
+- `middle_clicked_key` on rich text returns the key of a link or tag clicked with the middle button, such as to open it in a new tab, without taking focus, and `key_with_response` returns the key of either click with the paragraph's `Response`, whose `clicked` tells which. (#201)
+- `Ui::scroll_offset` tells how far a scroll area or list is scrolled, and `Ui::set_scroll_offset` scrolls it to a given offset in the same frame, for example to open it where the user left off. (#196)
+- `Ui::minimize_window`, `Ui::set_window_maximized`, `Ui::window_maximized` and `Ui::window_focused` let a title bar of the app's own, in a window opened with `Options::decorations(false)`, minimize, maximize and restore the window and show whether it is maximized or active, as the system's does. (#157)
+- `Ui::clipboard_image` reads an image on the clipboard, such as a screenshot, as PNG with its size on Windows, macOS, Linux and iOS, and `Response::pasted` and `Ime::pasted` report a paste into a text input or a canvas that takes text even when the clipboard holds no text, so a message box can take pasted images. (#156)
+- `Ui::drag_source` and `Ui::drop_target` drag a value from one widget onto another in a window, such as to reorder tabs, starting from a long press on a touch screen; a drag near the edge of a scroll area scrolls it, and `Ui::take_dropped_outside` takes one dropped outside the window. (#147)
+- `Ui::submenu` declares a row of a menu or popover that opens another menu beside it, on hover, a click or the arrow keys; crossing other rows on the way to it keeps it open. (#145)
+- `Options::zoom` and `Ui::set_zoom` scale the whole interface in every window, from 0.5 to 3, as the zoom of an editor does. (#145)
+- `CursorIcon` has the system's other pointer shapes, such as diagonal resizing, moving, a crosshair, waiting and zooming; where a system has no such shape, the arrow shows. (#145)
+- `middle_clicked` on a widget and its `Response` reports a click of the middle button, such as one that closes a tab, and a list or table reports one on any of its rows. (#144)
+- `Ui::back_pressed` and `Ui::forward_pressed` report the Back and Forward buttons of a mouse or a keyboard. (#144)
+- `Key::Insert` is the Insert key, and outside Apple platforms Control + Insert copies, Shift + Insert pastes and Shift + Delete cuts in text. (#144)
+- Text follows the system's text size on Windows, Android, iOS and GNOME under Wayland: font sizes, line heights and the heights of controls and rows grow with it, headings less than body text; `Options::text_scale` and `Ui::set_text_scale` fix it instead, and `Theme::with_text_scale` scales a theme the same way. (#134)
 - `line_clamp` on text and rich text wraps them to at most a given number of lines, ending the last with an ellipsis when the text goes on, such as in a message preview. (#131)
 - An app, such as one in the tray or menu bar, can start without a window with `run_in_background`, keep running after its windows close, and open them again from `App::update`, including when its Dock icon is clicked on macOS. (#130)
 - `line_height` on text, rich text and containers sets the height of each line of text, so that a layout can match a given line spacing; headings and the text of built-in widgets keep their own. (#128)
@@ -23,6 +36,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Changed
 
 - A transparent window or offscreen target draws each frame once into a canvas that keeps alpha, instead of twice on black and on white, so it costs about as much as an opaque one. (#121)
+- A mouse wheel scrolls smoothly: each notch eases over 125 ms instead of jumping, notches in a row add up, and a press stops the scrolling where it is. Trackpads scroll as before, and with the theme's `motion` at 0 a notch jumps. (#200)
+- On Android, a frame paints and copies into the window only what changed, instead of the whole window through softbuffer, so on a 1080 × 2424 screen a frame takes about 8 ms instead of 16, enough for 120 Hz. (#153)
 - Wrapping text with few spaces, such as Chinese, measures most of it once instead of twice, so a frame of 2,000 Chinese labels takes about a third less time. (#125)
 - A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)
 - Scrolling with a finger, or scrolling a page that holds other scroll areas, builds each frame once instead of twice. (#99)
@@ -30,6 +45,26 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- An arc drawn with `Stroke::Arc` at angles more than a turn and a half from 0, as a spinner's become, is drawn whole instead of as its two round ends. (#202)
+- A box with a plain background drawn over something declared before it, in a stack or moved with `.offset()`, covers it instead of showing it through its background. (#202)
+- On macOS, a window opened with `Options::focused(false)` no longer takes the keyboard when it appears. (#193)
+- Screen readers can switch and focus a checked menu item, and read its text once instead of twice. (#201)
+- A click in text on a letter written with a combining accent, or on an emoji made of several, such as a family, places the caret before or after it instead of inside it, where typing split it apart. (#201)
+- A click on an image, icon, avatar, badge or key in a card or row clicked as a whole clicks the card, as one on its text does, instead of nothing; they still show their tooltips. (#196)
+- Calling `Ui::scroll_to_row` or `Ui::scroll_to_end` every frame, such as to keep a selected row in view, lets the window idle instead of drawing frame after frame. (#200)
+- A table row, list row or combobox option taller than the visible area shows its start, not its end, when it is selected or scrolled to. (#200)
+- Slowly scrolling away from the end of a `stick_to_end` scroll area or list no longer snaps back to the end when a frame's step is within one logical pixel. (#200)
+- On Linux, large text copied in another app, which it sends in parts, is pasted instead of nothing. (#156)
+- On Windows, Hangul shows in Malgun Gothic instead of as empty boxes when the fonts in use lack it. (#155)
+- Text drawn as outlines with `OutlineFonts`, such as in SVG images, shows scripts no requested or fallback font has, such as Thai or Devanagari, in the font the system picks for them, as other text does. (#155)
+- On Android, keys an input method sends as key events reach the text input instead of being dropped: Enter, Backspace, characters such as digits, the arrows, Home, End, Page Up, Page Down, forward Delete and Tab. (#152)
+- Tapping or long-pressing outside a flinging scroll area, or on an overlay above it, no longer stops the fling or swallows the press. (#151)
+- Scrolled content on half physical pixels, such as at quarter logical pixels at 2×, stays on the pixels a full redraw puts it on as it scrolls past the top or left of the window, instead of one pixel off. (#100)
+- What the interface shows from `Input::shift` or `Input::command`, such as a hint while Shift is held, also updates when the key is released on its own. (#144)
+- A table without `selected` bound keeps the row last chosen: it stays highlighted, the arrow keys move from it, Enter activates it, and choosing it again is not a change. (#138)
+- A press on a widget over a combobox, such as a field in a dialog or popup, or over a combobox scrolled out of view, goes to that widget instead of focusing the combobox. (#136)
+- A click on the arrow of a select or combobox, or on the check of a chosen option or menu item, acts as a click elsewhere on the field or the row. (#136)
+- A number input in a row sized to its content is as wide as its widest value, instead of narrowing to a sliver that hides the value. (#134)
 - A frame redrawn whole after `Offscreen::invalidate` or a change of fonts or text antialiasing reports its whole area in `FrameOutput::damaged` instead of 0. (#133)
 - On Android, `request_repaint` redraws on each display refresh instead of on a 60 Hz timer, and on Windows and Linux the time between animation frames no longer grows by the time a frame takes to draw. (#132)
 - The Copy icon draws its back sheet's edges at full length, so it reads as two stacked sheets at small sizes, as the Files icon does. (#129)

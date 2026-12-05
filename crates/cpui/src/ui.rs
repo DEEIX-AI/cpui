@@ -14,6 +14,7 @@ mod collapsible;
 mod color_picker;
 mod combobox;
 mod container;
+pub(crate) mod drag;
 mod feedback;
 mod form;
 mod icon;
@@ -54,6 +55,7 @@ pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
 pub use combobox::Combobox;
 pub use container::Container;
+pub use drag::DropTarget;
 pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
@@ -62,7 +64,7 @@ pub use icon::{Icon, IconCategory, IconName};
 pub use image::ImageError;
 pub use image::{Bitmap, Image};
 pub use list::List;
-pub use menu::MenuItem;
+pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
 #[allow(deprecated)]
@@ -95,7 +97,8 @@ use cpui_render::{Color, Font, FontSystem, Rect, Renderer, TextAntialias};
 use accesskit::Role;
 
 use crate::access::Access;
-use crate::app::{Appearance, Waker};
+use crate::app::{Appearance, TextScale, Waker};
+use crate::clipboard::ClipboardImage;
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
@@ -243,6 +246,7 @@ pub struct Ui<'a> {
     menu_icons: (bool, bool),
     pub(crate) in_modal: bool,
     menu_bar: Option<menu_bar::BarScope>,
+    menu: Option<menu::MenuScope>,
 }
 
 impl<'a> Ui<'a> {
@@ -266,11 +270,14 @@ impl<'a> Ui<'a> {
             menu_icons: (false, false),
             in_modal: false,
             menu_bar: None,
+            menu: None,
         }
     }
 
     /// Returns the current theme, scoped within [`Ui::with_theme`]. Read it before a setting chain,
-    /// which borrows `ui`.
+    /// which borrows `ui`. Its sizes include the window's text size
+    /// ([`TextScale`](crate::TextScale)), so a custom control sized from them matches the built-in
+    /// ones.
     ///
     /// # Examples
     ///
@@ -290,17 +297,17 @@ impl<'a> Ui<'a> {
     /// theme, which does not change. Derived from [`Ui::theme`], it follows appearance changes
     /// and theme transitions.
     ///
+    /// `theme` is shown at the window's text size, as [`Theme::with_text_scale`] scales it. Sizes
+    /// set with its methods, such as [`Theme::with_font_size`], follow the text size; sizes set as
+    /// fields are taken as they are at the theme's [`text_scale`](Theme::text_scale).
+    ///
     /// # Examples
     ///
     /// ```
-    /// # use cpui::Theme;
     /// # let mut query = String::new();
     /// # cpui::doctest::show(move |ui| {
-    /// let compact = Theme {
-    ///     control_height: 28.0,
-    ///     font_size: 12.0,
-    ///     ..ui.theme()
-    /// };
+    /// // Lower controls and smaller text, at the window's text size.
+    /// let compact = ui.theme().compact().with_font_size(12);
     /// ui.with_theme(compact, |ui| {
     ///     ui.text_input(&mut query).placeholder("Search");
     /// });
@@ -308,6 +315,7 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn with_theme<R>(&mut self, theme: Theme, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
         let ctx = &mut *self.ctx;
+        let theme = theme.with_text_scale(ctx.text_scale_now());
         let start = ctx.tree.nodes.len() as u32;
         let scope = ctx.theme_scopes.len();
         ctx.theme_scopes.push(ThemeScope {
@@ -390,6 +398,29 @@ impl<'a> Ui<'a> {
         self.ctx.set_appearance(appearance);
     }
 
+    /// Sets the text size of every window, effective immediately: the system's, as by default, or
+    /// a fixed scale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TextScale;
+    /// # let mut scale = TextScale::System;
+    /// # cpui::doctest::show(move |ui| {
+    /// let options = [
+    ///     (TextScale::System, "System"),
+    ///     (TextScale::Fixed(1.0), "Default"),
+    ///     (TextScale::Fixed(1.25), "Large"),
+    /// ];
+    /// if ui.select(&mut scale, &options).changed() {
+    ///     ui.set_text_scale(scale);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_text_scale(&mut self, scale: TextScale) {
+        self.ctx.set_text_scale(scale);
+    }
+
     /// Sets how this window's text is antialiased, effective immediately. It follows the system
     /// until this is called.
     ///
@@ -442,6 +473,38 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn set_locale(&mut self, locale: crate::Locale) {
         self.ctx.set_locale(locale);
+    }
+
+    /// Returns the interface zoom factor (1.0 for none).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text(format_args!("Zoom: {:.0}%", ui.zoom() * 100.0));
+    /// # });
+    /// ```
+    pub fn zoom(&self) -> f32 {
+        self.ctx.zoom
+    }
+
+    /// Sets the interface zoom factor (1.0 for none) in every window, effective immediately.
+    ///
+    /// Scales everything drawn while keeping physical window size unchanged, so logical layout
+    /// size shrinks or grows and glyphs re-rasterize sharply. From 0.5 to 3, as the text size is,
+    /// and 1 when not finite.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Zoom In").clicked() {
+    ///     ui.set_zoom((ui.zoom() + 0.1).min(2.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.ctx.set_zoom(zoom);
     }
 
     /// Switches the installed [translations](crate::i18n::Translations) to the language that
@@ -599,6 +662,32 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn clipboard_text(&self) -> Option<String> {
         (self.ctx.clipboard.clone()).or_else(crate::platform::clipboard_text)
+    }
+
+    /// Reads the clipboard's image as PNG, such as a screenshot or an image copied in a browser;
+    /// `None` if it holds none.
+    ///
+    /// Read it when the user pastes, as [`Response::pasted`] reports for a text input, or asks,
+    /// not every frame: the image may be converted to PNG first. Images are read on Windows,
+    /// macOS, iOS and Linux (the X11 clipboard); Android and the web give `None`. iOS asks the
+    /// user for permission when the image comes from another app.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut message).response();
+    /// if input.pasted()
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Upload `image.png()`, then link it in the message.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn clipboard_image(&self) -> Option<ClipboardImage> {
+        crate::platform::clipboard_image()
     }
 
     /// Sets the pointer shape. Call it every frame that needs it.
@@ -1238,6 +1327,37 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
+    /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.back_pressed() {
+    ///     // Navigate back.
+    /// }
+    /// # });
+    /// ```
+    pub fn back_pressed(&self) -> bool {
+        self.ctx.input.back
+    }
+
+    /// Whether the Forward button of a mouse or a keyboard was pressed, for going forward in a
+    /// history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.forward_pressed() {
+    ///     // Navigate forward.
+    /// }
+    /// # });
+    /// ```
+    pub fn forward_pressed(&self) -> bool {
+        self.ctx.input.forward
+    }
+
     /// The text the canvas or custom area of `response` receives: typed, pasted and composed
     /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
     /// [`custom_area`](Self::custom_area), and has focus.
@@ -1369,16 +1489,25 @@ impl<'a> Ui<'a> {
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
-            hovered: live && ctx.hovered() == Some(id),
+            hovered: live && (ctx.hovered() == Some(id) || ctx.hovered_decoration() == Some(id)),
             pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
+            middle_clicked: live && ctx.middle_clicked == Some(id),
             focused: live && ctx.focus == Some(id),
             ring: 0.0,
             changed: false,
             submitted: false,
+            pasted: false,
         }
+    }
+
+    /// Registers a widget that only shows something, such as an image or an icon. In a widget
+    /// that takes presses, such as a card clicked as a whole, its presses go to that widget.
+    fn decoration(&mut self, id: Id, node: u32) {
+        self.ctx.widgets.push((id, node));
+        self.ctx.decorations.push((id, node));
     }
 
     fn open(&mut self, style: Style, element: Content) -> u32 {

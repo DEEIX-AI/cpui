@@ -309,3 +309,50 @@ fn word_shaping_preserves_context_sensitive_pieces() {
     }
     assert_eq!(cache.lines.words.0.len(), 0);
 }
+
+#[test]
+fn hit_testing_a_shaped_line_keeps_graphemes_whole_and_splits_ligatures() {
+    // One cluster 10 wide, as a font shapes a mark, an emoji sequence or a ligature.
+    let line = |text: &str, rtl: bool| ShapedLine {
+        clusters: vec![LineCluster {
+            range: 0..text.len() as u32,
+            x: 0.0,
+            w: 10.0,
+            rtl,
+            pen: 0.0,
+            glyph: 0,
+        }],
+        width: 10.0,
+        dir: if rtl { Direction::Rtl } else { Direction::Ltr },
+        rtl,
+        ..ShapedLine::default()
+    };
+    // A ligature of graphemes splits between them, either way, where its caret is drawn.
+    for (text, rtl) in [("fi\u{301}", false), ("\u{644}\u{627}", true)] {
+        let ligature = line(text, rtl);
+        let middle = text.grapheme_indices(true).nth(1).unwrap().0;
+        let (start, end) = if rtl { (9.0, 1.0) } else { (1.0, 9.0) };
+        let hits = [start, 5.0, end].map(|x| ligature.index_at(text, x));
+        assert_eq!(hits, [0, middle, text.len()], "{text:?}");
+        assert!(
+            (ligature.caret_x(text, middle) - 5.0).abs() < 0.01,
+            "{text:?}"
+        );
+    }
+    // Text shaped by a real font is hit on grapheme boundaries only, never inside a letter with a
+    // combining accent or a family emoji.
+    let renderer = renderer();
+    let fonts = renderer.font_system();
+    for text in [
+        "cafe\u{301}",
+        "a \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} b",
+    ] {
+        let bounds: Vec<usize> =
+            (text.grapheme_indices(true).map(|(i, _)| i)).chain([text.len()]).collect();
+        let width = fonts.measure(FACE, text);
+        for step in 0..=(width * 2.0) as usize {
+            let hit = fonts.index_at(FACE, text, Direction::Ltr, step as f32 / 2.0);
+            assert!(bounds.contains(&hit), "{text:?} at {hit}");
+        }
+    }
+}

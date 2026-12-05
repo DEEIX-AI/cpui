@@ -151,6 +151,7 @@ pub struct AppControl<'a> {
 pub(crate) struct Requests {
     pub(crate) open: Vec<(Window, Options)>,
     pub(crate) close: Vec<Window>,
+    pub(crate) focus: Vec<Window>,
     pub(crate) quit: bool,
 }
 
@@ -231,6 +232,26 @@ impl<'a> AppControl<'a> {
     /// ```
     pub fn close_window(&mut self, window: Window) {
         self.requests.close.push(window);
+    }
+
+    /// Brings `window` to the front with the keyboard after `update` returns, restoring it if
+    /// minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for the current window. A
+    /// window that is not open is ignored. On Wayland it asks for attention instead, and on the
+    /// web and mobile it is ignored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// let settings = Window::named("settings");
+    /// if app.windows().contains(&settings) {
+    ///     app.focus_window(settings);
+    /// }
+    /// # });
+    /// ```
+    pub fn focus_window(&mut self, window: Window) {
+        self.requests.focus.push(window);
     }
 
     /// Closes all windows and returns from [`run`] or [`run_in_background`] after `update`
@@ -354,6 +375,30 @@ pub enum Appearance {
     Dark,
 }
 
+/// The text size: the system's, or a fixed scale.
+///
+/// The system's is Windows' text size, GNOME's text scaling factor on Wayland, Android's font size
+/// and the text size of iOS. Elsewhere it is 1: macOS has no such setting, and on X11 and the web
+/// it is part of the display scale. A window scales its themes' text by it with
+/// [`Theme::with_text_scale`], so built-in widgets follow it.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Options, TextScale};
+///
+/// // Text at the platform's sizes, whatever the system's setting.
+/// let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum TextScale {
+    /// The system's.
+    #[default]
+    System,
+    /// A scale from 0.5 to 3; 1 gives the platform's sizes.
+    Fixed(f32),
+}
+
 /// Window options. Fields may be added: use the methods or `..Options::default()`.
 ///
 /// # Examples
@@ -406,6 +451,8 @@ pub struct Options {
     pub icon: Option<Bitmap>,
     /// Appearance.
     pub appearance: Appearance,
+    /// Text size. See [`TextScale`].
+    pub text_scale: TextScale,
     /// Light and dark themes.
     pub themes: (Theme, Theme),
     /// The fonts and their weights; what is left empty uses the platform's.
@@ -414,6 +461,8 @@ pub struct Options {
     pub keymap: Keymap,
     /// Built-in text, such as alert dialog buttons.
     pub locale: Locale,
+    /// Interface zoom factor (1.0 for none), shared by all windows. See [`Options::zoom`].
+    pub zoom: f32,
     /// `id` of the page's `<canvas>` to draw into (web only). See [`Options::canvas`].
     #[cfg(target_arch = "wasm32")]
     pub canvas: Option<String>,
@@ -438,10 +487,12 @@ impl Default for Options {
             integrated_title_bar: false,
             icon: None,
             appearance: Appearance::System,
+            text_scale: TextScale::System,
             themes: (Theme::light(), Theme::dark()),
             fonts: FontSet::default(),
             keymap: Keymap::new(),
             locale: Locale::en(),
+            zoom: 1.0,
             #[cfg(target_arch = "wasm32")]
             canvas: None,
         }
@@ -606,9 +657,12 @@ impl Options {
     /// Sets whether the window has the system's title bar and border.
     ///
     /// Without them, let a part of the interface move the window with
-    /// [`Container::drag_window`](crate::Container::drag_window). A [resizable](Self::resizable)
-    /// window is still resized by its edges, and [`Options::integrated_title_bar`] has nothing
-    /// to extend into. Ignored on the web and mobile.
+    /// [`Container::drag_window`](crate::Container::drag_window), and draw the window's buttons
+    /// with [`Ui::minimize_window`](crate::Ui::minimize_window),
+    /// [`Ui::set_window_maximized`](crate::Ui::set_window_maximized) and
+    /// [`Ui::close_window`](crate::Ui::close_window). A [resizable](Self::resizable) window is
+    /// still resized by its edges, and [`Options::integrated_title_bar`] has nothing to extend
+    /// into. Ignored on the web and mobile.
     ///
     /// # Examples
     ///
@@ -669,7 +723,8 @@ impl Options {
     }
 
     /// Sets whether the window takes the keyboard focus when it opens. One that does not, such
-    /// as a notification, leaves the focus where the user is working.
+    /// as a notification, leaves the focus where the user is working, also when it is opened
+    /// again while open.
     ///
     /// Only Windows and macOS can open a window without focusing it.
     ///
@@ -758,6 +813,22 @@ impl Options {
         self
     }
 
+    /// Sets the text size: the system's, as by default, or a fixed scale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, TextScale};
+    ///
+    /// let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
+    /// assert_eq!(options.text_scale, TextScale::Fixed(1.0));
+    /// ```
+    #[must_use]
+    pub fn text_scale(mut self, scale: TextScale) -> Options {
+        self.text_scale = scale;
+        self
+    }
+
     /// Sets one theme for both light and dark appearance.
     ///
     /// # Examples
@@ -828,6 +899,24 @@ impl Options {
     #[must_use]
     pub fn locale(mut self, locale: Locale) -> Options {
         self.locale = locale;
+        self
+    }
+
+    /// Sets the interface zoom factor (1.0 for none), shared by all windows: from 0.5 to 3, as the
+    /// text size is, and 1 when not finite. Change it later with
+    /// [`Ui::set_zoom`](crate::Ui::set_zoom).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Editor").zoom(1.25);
+    /// assert_eq!(options.zoom, 1.25);
+    /// ```
+    #[must_use]
+    pub fn zoom(mut self, zoom: f32) -> Options {
+        self.zoom = crate::context::zoom_within(zoom);
         self
     }
 

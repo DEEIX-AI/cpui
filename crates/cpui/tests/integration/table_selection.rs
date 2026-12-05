@@ -15,14 +15,20 @@ struct Page {
     changes: u32,
     /// Shows 3 rows instead of 8.
     shrunk: bool,
+    /// Leaves the last chosen row to the table.
+    unbound: bool,
 }
 
 impl App for Page {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         let columns = [TableColumn::new("名称")];
         let rows = if self.shrunk { 3 } else { 8 };
-        let table = ui.table(&columns, rows).row_height(20.0).h(240);
-        let table = table.selected(&mut self.last).selection(&mut self.picked);
+        let table = ui.table(&columns, rows).row_height(20.0).h(240).selection(&mut self.picked);
+        let table = if self.unbound {
+            table
+        } else {
+            table.selected(&mut self.last)
+        };
         let result = table.show(|row, i| {
             row.text(format_args!("第 {i} 行"));
         });

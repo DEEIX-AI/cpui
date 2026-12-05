@@ -351,13 +351,26 @@ pub enum Stroke {
     /// A circle around `(x, y)` with radius `r`.
     Circle(f32, f32, f32),
     /// An arc of the circle around `(x, y)` with radius `r`, from the angle `from` to `to`
-    /// (radians, `from < to`).
+    /// (radians, `from < to`). The angles may be any number of turns around, as a spinner's
+    /// grow: from 4π to 5π is the arc from 0 to π, and an arc of a turn or more is the circle.
     ///
     /// Angle 0 points right; screen y points down, so -π to 0 is the top half. The ends are round.
     Arc(f32, f32, f32, f32, f32),
 }
 
 impl Stroke {
+    /// The same shape, with an arc starting within the first turn, which draws and caches alike.
+    pub(crate) fn wrapped(self) -> Stroke {
+        match self {
+            Stroke::Arc(cx, cy, r, from, to) => {
+                // `rem_euclid` can round up to a whole turn.
+                let start = from.rem_euclid(TAU) % TAU;
+                Stroke::Arc(cx, cy, r, start, start + (to - from))
+            }
+            other => other,
+        }
+    }
+
     /// Returns the outline of a rounded rectangle as four sides and four corner arcs.
     ///
     /// `radius` should be at most half the short side of `rect` (logical pixels).
@@ -431,6 +444,7 @@ struct Prepared {
 
 impl Prepared {
     fn new(shape: Stroke, half: f32, scale: f32) -> Self {
+        let shape = shape.wrapped();
         let ends = match shape {
             Stroke::Arc(_, _, r, from, to) => [from, to].map(|a| (r * a.cos(), r * a.sin())),
             _ => [(0.0, 0.0); 2],
@@ -507,12 +521,19 @@ impl Prepared {
             }
             Stroke::Circle(cx, cy, r) => ((px - cx).hypot(py - cy) - r).abs(),
             Stroke::Arc(cx, cy, r, from, to) => {
-                let angle = (py - cy).atan2(px - cx);
-                // An arc's angles may lie outside the ±π range of `atan2`, so try ±2π too.
-                let on_arc =
-                    [angle - TAU, angle, angle + TAU].iter().any(|a| (from..=to).contains(a));
-
-                if on_arc {
+                let span = to - from;
+                if span >= TAU {
+                    return ((px - cx).hypot(py - cy) - r).abs();
+                }
+                let mut angle = (py - cy).atan2(px - cx);
+                if angle < 0.0 {
+                    angle += TAU;
+                }
+                let mut delta = angle - from;
+                if delta < 0.0 {
+                    delta += TAU;
+                }
+                if delta <= span {
                     ((px - cx).hypot(py - cy) - r).abs()
                 } else {
                     let end = |(ex, ey): (f32, f32)| (px - cx - ex).hypot(py - cy - ey);

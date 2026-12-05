@@ -46,6 +46,7 @@ use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::Window;
 
+use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
 use crate::window::Attention;
@@ -74,6 +75,19 @@ fn unix_newlines(text: String) -> String {
 
 fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
+}
+
+/// The clipboard's image as PNG, on Windows, Apple platforms and the X11 clipboard.
+pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
+    #[cfg(windows)]
+    let image = windows::image();
+    #[cfg(target_vendor = "apple")]
+    let image = apple::clipboard_image().and_then(ClipboardImage::from_png);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let image = linux::image().and_then(ClipboardImage::from_png);
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    let image = None;
+    image
 }
 
 /// Receives the chosen paths of a file dialog, `None` if cancelled.
@@ -114,6 +128,39 @@ pub(crate) fn system_dark(window: &Window) -> bool {
     #[cfg(any(target_vendor = "apple", target_arch = "wasm32"))]
     {
         window.theme() == Some(winit::window::Theme::Dark)
+    }
+}
+
+/// The system's text size as a scale of the platform's sizes: Windows' text size, GNOME's text
+/// scaling factor on Wayland, Android's font size and the text size of iOS. 1 elsewhere: macOS has
+/// none, and on X11 and the web it is already in the display scale that winit reports.
+pub(crate) fn text_scale(window: &Window) -> f32 {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        match linux::is_wayland(window) {
+            true => linux::portal::text_scale().unwrap_or(1.0),
+            false => 1.0,
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = window;
+        windows::appearance::text_scale()
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = window;
+        android::font_scale()
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = window;
+        apple::text_scale()
+    }
+    #[cfg(any(target_os = "macos", target_arch = "wasm32"))]
+    {
+        let _ = window;
+        1.0
     }
 }
 
@@ -294,6 +341,16 @@ pub(crate) fn handle_app_events(
     apple::handle_app_events(quit, reopen);
 }
 
+/// Shows `window`, created hidden. One opened without taking the keyboard leaves it where it is.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn show_window(window: &Window, focused: bool) {
+    #[cfg(target_os = "macos")]
+    if !focused {
+        return apple::order_front(window);
+    }
+    window.set_visible(true);
+}
+
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {
@@ -312,7 +369,15 @@ pub(crate) fn title_bar_double_click(window: &Window) {
         apple::DoubleClick::Minimize => return window.set_minimized(true),
         apple::DoubleClick::Nothing => return,
     }
-    window.set_maximized(!window.is_maximized());
+    window.set_maximized(!is_maximized(window));
+}
+
+/// Whether `window` is maximized, or on macOS zoomed.
+pub(crate) fn is_maximized(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return apple::is_zoomed(window);
+    #[cfg(not(target_os = "macos"))]
+    window.is_maximized()
 }
 
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
@@ -486,9 +551,9 @@ pub(crate) enum TextEvent {
     Commit(String),
     /// Composing text; empty ends composition.
     Preedit(String),
-    /// Backspace in an empty control.
-    Backspace,
-    Enter,
+    /// A key the control leaves to the text input, such as Enter, an arrow, or Backspace with
+    /// nothing left in the control.
+    Key(crate::input::Key),
 }
 
 /// Syncs the system text control and returns true, where one handles input (iOS, and `CpuiActivity`
@@ -519,7 +584,6 @@ pub(crate) fn sync_text_field(
 /// Merges system control input into `input` (iOS, Android); `trace` logs to stderr.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn take_text(input: &mut Input, trace: bool) {
-    use crate::input::Key;
     #[cfg(target_os = "ios")]
     let events = apple::take_text_events();
     #[cfg(target_os = "android")]
@@ -531,8 +595,7 @@ pub(crate) fn take_text(input: &mut Input, trace: bool) {
         match event {
             TextEvent::Commit(text) => input.text.push_str(&text),
             TextEvent::Preedit(text) => (input.preedit, input.preedit_cursor) = (text, None),
-            TextEvent::Backspace => input.push_key(Key::Backspace),
-            TextEvent::Enter => input.push_key(Key::Enter),
+            TextEvent::Key(key) => input.push_key(key),
         }
     }
 }
