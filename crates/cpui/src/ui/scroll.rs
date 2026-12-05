@@ -1,11 +1,11 @@
 //! Scroll areas and scrollbars, shared by `Ui::scroll`, virtual lists, tables and popups.
 
 use super::{Kind, Response, Ui};
-use crate::context::{ScrollState, scroll_px};
+use crate::context::{ScrollState, across, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
 use crate::layout::Pin;
-use crate::style::{Length, Style};
+use crate::style::{Direction, Length, Style};
 
 /// Logical pixels, as are the two below.
 const BAR: f32 = 6.0;
@@ -13,14 +13,15 @@ const BAR_INSET: f32 = 2.0;
 const BAR_MIN: f32 = 24.0;
 
 /// The thumb's offset and length and the track length; `None` if the content fits.
-fn thumb_of(state: &ScrollState) -> Option<(f32, f32, f32)> {
+fn thumb_of(state: &ScrollState, corner: bool) -> Option<(f32, f32, f32)> {
     let (view, extent) = (state.viewport, state.extent);
     let side = if state.horizontal {
         state.frame.w
     } else {
         state.frame.h
     };
-    let track = side - 2.0 * BAR_INSET;
+    // With both bars shown, each stops short of the other.
+    let track = side - 2.0 * BAR_INSET - if corner { BAR + BAR_INSET } else { 0.0 };
     if extent <= view || view <= 0.0 || track <= 0.0 {
         return None;
     }
@@ -86,7 +87,8 @@ impl<'a> Ui<'a> {
     }
 
     /// Returns how far the scroll area or list of `area` is scrolled from its start, in logical
-    /// pixels along its axis, as of the last layout; 0 for an area not laid out yet. Keep it to
+    /// pixels along its axis (down for an area scrolling [both ways](crate::Container::both_axes)),
+    /// as of the last layout; 0 for an area not laid out yet. Keep it to
     /// open the area at the same place the next time with [`Self::set_scroll_offset`].
     ///
     /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
@@ -105,14 +107,46 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn scroll_offset(&self, area: &Response) -> f32 {
-        let state = self.ctx.scroll.get(&area.id);
+        self.offset_of(area.id)
+    }
+
+    /// Returns how far a scroll area that scrolls [both ways](crate::Container::both_axes) is
+    /// scrolled from its left, in logical pixels, as of the last layout; 0 for another area or
+    /// one not laid out yet. [`Self::scroll_offset`] gives how far it is scrolled down.
+    ///
+    /// `area` is the result of
+    /// [`Container::children_with_response`](crate::Container::children_with_response).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let (_, sheet) = ui.scroll().both_axes().w_fill().h(160).children_with_response(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Row {n}")).w(800);
+    ///     }
+    /// });
+    /// let (x, y) = (ui.scroll_offset_x(&sheet), ui.scroll_offset(&sheet));
+    /// if (x, y) != (0.0, 0.0) && ui.button("Back to the top left").clicked() {
+    ///     ui.set_scroll_offset_x(&sheet, 0);
+    ///     ui.set_scroll_offset(&sheet, 0);
+    /// }
+    /// # });
+    /// ```
+    pub fn scroll_offset_x(&self, area: &Response) -> f32 {
+        self.offset_of(across(area.id))
+    }
+
+    fn offset_of(&self, id: Id) -> f32 {
+        let state = self.ctx.scroll.get(&id);
         state.map_or(0.0, |s| {
             s.offset.clamp(0.0, (s.extent - s.viewport).max(0.0))
         })
     }
 
     /// Scrolls the scroll area or list of `area` to `offset` logical pixels from its start along
-    /// its axis, as far as its content allows. Takes effect this frame, and stops a fling. An
+    /// its axis (down for an area scrolling [both ways](crate::Container::both_axes)), as far as
+    /// its content allows. Takes effect this frame, and stops a fling. An
     /// area that sticks to its end follows again once scrolled back there. Asked every frame, as
     /// to keep two areas in step, it lets the window idle while nothing moves.
     ///
@@ -137,15 +171,59 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn set_scroll_offset(&mut self, area: &Response, offset: impl Length) {
-        let requests = &mut self.ctx.offset_requests;
-        requests.retain(|&(id, _)| id != area.id);
-        requests.push((area.id, offset.px().max(0.0)));
-        self.ctx.end_requests.retain(|&id| id != area.id);
+        self.request_offset(area.id, offset.px());
     }
 
-    pub(crate) fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
+    /// Scrolls a scroll area that scrolls [both ways](crate::Container::both_axes) to `offset`
+    /// logical pixels from its left, as far as its content allows, as
+    /// [`Self::set_scroll_offset`] does down. Other areas ignore it.
+    ///
+    /// `area` is the result of
+    /// [`Container::children_with_response`](crate::Container::children_with_response), this or
+    /// the previous frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut saved = Some((320.0, 480.0));
+    /// # cpui::doctest::show(move |ui| {
+    /// let (_, sheet) = ui.scroll().both_axes().w_fill().h(160).children_with_response(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Row {n}")).w(800);
+    ///     }
+    /// });
+    /// // Where the user left off last time.
+    /// if let Some((x, y)) = saved.take() {
+    ///     ui.set_scroll_offset_x(&sheet, x);
+    ///     ui.set_scroll_offset(&sheet, y);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_scroll_offset_x(&mut self, area: &Response, offset: impl Length) {
+        self.request_offset(across(area.id), offset.px());
+    }
+
+    fn request_offset(&mut self, id: Id, offset: f32) {
+        let requests = &mut self.ctx.offset_requests;
+        requests.retain(|&(other, _)| other != id);
+        requests.push((id, offset.max(0.0)));
+        self.ctx.end_requests.retain(|&other| other != id);
+    }
+
+    /// A scroll area along `style`'s direction, or down and across with `both_axes`.
+    pub(crate) fn scroll_area<R>(
+        &mut self,
+        style: Style,
+        both_axes: bool,
+        f: impl FnOnce(&mut Ui<'a>) -> R,
+    ) -> R {
         let id = self.next_id(Kind::Scroll);
-        let state = self.scroll_state(id);
+        let horizontal = !both_axes && style.direction == Direction::Row;
+        let x_id = across(id);
+        let overflows = |id| self.ctx.scroll.get(&id).is_some_and(ScrollState::overflows);
+        let corner = both_axes && overflows(id) && overflows(x_id);
+        let state = self.scroll_state(id, corner);
+        let x_state = both_axes.then(|| self.scroll_state(x_id, corner));
         let node = self.open(
             Style {
                 clip: true,
@@ -153,22 +231,37 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        self.ctx.tree.nodes[node as usize].scroll = scroll_px(state.offset, self.ctx.scale);
-        self.ctx.scrollers.push((id, node));
+        let px = |state: &ScrollState| scroll_px(state.offset, self.ctx.scale);
+        let scroll = match (x_state, horizontal) {
+            (Some(x_state), _) => (px(&x_state), px(&state)),
+            (None, true) => (px(&state), 0),
+            (None, false) => (0, px(&state)),
+        };
+        let n = &mut self.ctx.tree.nodes[node as usize];
+        (n.scroll, n.both_axes) = (scroll, both_axes);
+        self.ctx.scrollers.push((id, node, horizontal));
+        if both_axes {
+            self.ctx.scrollers.push((x_id, node, true));
+        }
         let result = self.nested(id, f);
-        self.scrollbar(id, state);
+        self.scrollbar(id, state, corner);
+        if let Some(x_state) = x_state {
+            self.scrollbar(x_id, x_state, corner);
+        }
         self.ctx.tree.close();
         result
     }
 
     /// Last frame's state of scroll area `id`, first applying a scrollbar drag.
-    pub(super) fn scroll_state(&mut self, id: Id) -> ScrollState {
+    pub(super) fn scroll_state(&mut self, id: Id, corner: bool) -> ScrollState {
         let thumb = id.with("thumb");
         let ctx = &mut *self.ctx;
         let Some(state) = ctx.scroll.get_mut(&id) else {
             return ScrollState::default();
         };
-        let (Some((start, len, track)), Some((x, y))) = (thumb_of(state), ctx.input.pointer) else {
+        let (Some((start, len, track)), Some((x, y))) =
+            (thumb_of(state, corner), ctx.input.pointer)
+        else {
             return *state;
         };
         let at = if state.horizontal {
@@ -190,8 +283,8 @@ impl<'a> Ui<'a> {
 
     /// Places the scrollbar of the open area `id`, shown on overflow while hovered, dragged or
     /// swiped.
-    pub(super) fn scrollbar(&mut self, id: Id, state: ScrollState) {
-        let Some((start, len, _)) = thumb_of(&state) else {
+    pub(super) fn scrollbar(&mut self, id: Id, state: ScrollState, corner: bool) {
+        let Some((start, len, _)) = thumb_of(&state, corner) else {
             return;
         };
         let thumb = id.with("thumb");
@@ -199,7 +292,7 @@ impl<'a> Ui<'a> {
         // still scrolls.
         let ctx = &mut *self.ctx;
         let (hovered, pressed) = (ctx.hovered() == Some(thumb), ctx.active == Some(thumb));
-        let shown = ctx.hot_scroll.contains(&Some(id)) || pressed || ctx.scrolling() == Some(id);
+        let shown = ctx.hot_scroll.contains(&Some(id)) || pressed || ctx.scrolls(id);
         let alpha = ctx.animate(thumb, 0, if shown { 1.0 } else { 0.0 });
         if alpha <= 0.0 {
             return;

@@ -100,15 +100,6 @@ impl Inertia {
         self.glide = None;
     }
 
-    /// Moves an active wheel glide from `from` to `to` when `from` hits its edge.
-    pub(crate) fn retarget_glide(&mut self, from: Id, to: Id) {
-        if let Some(glide) = &mut self.glide
-            && glide.id == from
-        {
-            glide.id = to;
-        }
-    }
-
     /// Stops the fling or glide of `id`, which hit its edge, was scrolled otherwise or is gone.
     pub(crate) fn stop(&mut self, id: Id) {
         if self.fling.is_some_and(|(f, _)| f == id) {

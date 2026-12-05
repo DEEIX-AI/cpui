@@ -31,7 +31,7 @@ use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
-use crate::style::{Direction, Style};
+use crate::style::Style;
 use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
@@ -135,6 +135,11 @@ impl ScrollState {
         let offset = self.offset.clamp(0.0, max);
         let backed_up = self.seen != 0 && self.offset < self.laid && offset < max;
         !self.detached && !backed_up && offset >= max - END_SLACK
+    }
+
+    /// Whether its content is longer than its viewport.
+    pub(crate) fn overflows(&self) -> bool {
+        self.viewport > 0.0 && self.extent > self.viewport
     }
 
     /// Distance left to scroll in `delta`'s direction, in logical pixels.
@@ -405,7 +410,11 @@ pub struct Context {
     pub(crate) last_tree_lines: Vec<TreeLine>,
     /// Widgets that handle drags themselves: dragging on them does not scroll.
     pub(crate) grabbers: Vec<Id>,
-    pub(crate) scrollers: Vec<(Id, u32)>,
+    /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
+    /// scrolls both ways has a state for each.
+    pub(crate) scrollers: Vec<(Id, u32, bool)>,
+    /// The scroll area of each node, down and across, while more than one is declared.
+    scroll_nodes: Vec<[Option<Id>; 2]>,
     /// Scroll areas that keep to their end while there, this pass.
     pub(crate) sticky: Vec<Id>,
     /// Scroll areas to bring to their end this frame.
@@ -442,7 +451,10 @@ pub struct Context {
     /// Previous frame: horizontal scroll areas.
     scroll_hits_x: Vec<(Id, Rect, u16)>,
     pub(crate) scroll: IdMap<Id, ScrollState>,
-    inertia: Inertia,
+    /// Down and across.
+    inertia: [Inertia; 2],
+    /// The area each wheel or trackpad gesture scrolls, down and across, and when it last did.
+    scroll_gesture: [Option<(Id, Instant)>; 2],
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
@@ -661,6 +673,7 @@ impl Context {
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
             scrollers: Vec::new(),
+            scroll_nodes: Vec::new(),
             sticky: Vec::new(),
             end_requests: Vec::new(),
             offset_requests: Vec::new(),
@@ -680,7 +693,8 @@ impl Context {
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
             scroll: IdMap::default(),
-            inertia: Inertia::default(),
+            inertia: Default::default(),
+            scroll_gesture: [None; 2],
             carets: IdMap::default(),
             wraps: IdMap::default(),
             labels: labels::Labels::default(),
@@ -958,7 +972,8 @@ impl Context {
         self.focus_claimed = false;
         self.ime = None;
         // Scrolling by a drag at an edge goes on, as a fling does.
-        self.repaint = self.inertia.active() || self.drag.as_ref().is_some_and(|d| d.scrolls);
+        self.repaint = self.inertia.iter().any(Inertia::active)
+            || self.drag.as_ref().is_some_and(|d| d.scrolls);
         (self.settle, self.relayout) = (false, false);
     }
 
@@ -980,8 +995,8 @@ impl Context {
         self.frame_dt = self.dt;
         self.last_time = Some(now);
         // Also while a scrolling finger rests.
-        self.touch_scrolling =
-            self.input.touch_scroll || (self.input.down && self.inertia.dragging().is_some());
+        self.touch_scrolling = self.input.touch_scroll
+            || (self.input.down && self.inertia.iter().any(|i| i.dragging().is_some()));
         let top = self.topmost(&self.hits);
         let (hot, decoration, hot_scroll) = self.under_pointer();
         let moved = (hot, decoration) != (self.hot, self.hot_decoration);
@@ -1029,7 +1044,7 @@ impl Context {
         }
         // A press lands on what is shown: a wheel glide stops where it is.
         if self.input.pressed || self.input.secondary || self.input.middle_pressed {
-            self.inertia.settle();
+            self.inertia.iter_mut().for_each(Inertia::settle);
         }
         if self.input.pressed {
             self.count_click(now);
@@ -1057,26 +1072,20 @@ impl Context {
         }
         self.settle |= self.apply_access_request();
         self.route_scroll(top, now);
-        if self.input.released {
-            self.inertia.release(now);
-        }
-        if let Some((id, delta)) = self.inertia.step(self.dt) {
-            match self.scroll.get_mut(&id) {
-                Some(state) => state.offset += delta,
-                None => self.inertia.stop(id),
+        for inertia in &mut self.inertia {
+            if self.input.released {
+                inertia.release(now);
             }
-        }
-        if let Some((id, delta)) = self.inertia.glide(self.dt) {
-            let (moved, _, remaining) = self.scroll_chain(id, delta);
-            if remaining.abs() > 1e-4 {
-                self.inertia.stop(id);
-            } else if let Some(target) = moved
-                && target != id
-            {
-                self.inertia.retarget_glide(id, target);
+            // At an edge, the layout stops it.
+            let steps = [inertia.step(self.dt), inertia.glide(self.dt)];
+            for (id, delta) in steps.into_iter().flatten() {
+                match self.scroll.get_mut(&id) {
+                    Some(state) => state.offset += delta,
+                    None => inertia.stop(id),
+                }
             }
+            self.repaint |= inertia.active();
         }
-        self.repaint |= self.inertia.active();
     }
 
     fn build<A: App>(&mut self, renderer: &Renderer, app: &mut A) {
@@ -1275,31 +1284,36 @@ impl Context {
             .map(|(_, id)| id);
         self.scroll_hits.clear();
         self.scroll_hits_x.clear();
-        for &(id, node) in &self.scrollers {
+        // The scroll area of each node, down and across, to find the one around another.
+        let areas = &mut self.scroll_nodes;
+        areas.clear();
+        if self.scrollers.len() > 1 {
+            areas.resize(self.tree.nodes.len(), [None; 2]);
+            for &(id, node, horizontal) in &self.scrollers {
+                areas[node as usize][usize::from(horizontal)] = Some(id);
+            }
+        }
+        for &(id, node, horizontal) in &self.scrollers {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;
-            let horizontal = n.style.direction == Direction::Row;
-            let viewport = if horizontal {
-                n.rect.w - p.left - p.right
+            let (viewport, extent, drawn) = if horizontal {
+                (n.rect.w - p.left - p.right, n.extent.0, n.scroll.0)
             } else {
-                n.rect.h - p.top - p.bottom
+                (n.rect.h - p.top - p.bottom, n.extent.1, n.scroll.1)
             };
             let viewport = viewport.max(0.0);
-            let max = (n.extent - viewport).max(0.0);
+            let max = (extent - viewport).max(0.0);
             let layer = self.layers[node as usize];
+            // The nearest area around it on its layer that scrolls the same way.
             let mut parent = None;
-            if self.scrollers.len() > 1 {
-                let mut ancestor = n.parent;
-                while ancestor != NONE && self.layers[ancestor as usize] == layer {
-                    if let Some(&(outer, _)) = self.scrollers.iter().find(|&&(_, s)| s == ancestor)
-                        && (self.tree.nodes[ancestor as usize].style.direction == Direction::Row)
-                            == horizontal
-                    {
-                        parent = Some(outer);
-                        break;
-                    }
-                    ancestor = self.tree.nodes[ancestor as usize].parent;
-                }
+            let mut at = if self.scroll_nodes.is_empty() {
+                NONE
+            } else {
+                n.parent
+            };
+            while at != NONE && self.layers[at as usize] == layer && parent.is_none() {
+                parent = self.scroll_nodes[at as usize][usize::from(horizontal)];
+                at = self.tree.nodes[at as usize].parent;
             }
             let visible = self.clips[node as usize].intersect(n.rect);
             let scale = self.scale;
@@ -1338,12 +1352,12 @@ impl Context {
             // The thumb depends on the area's size. Where an outer scroll moved the area matters
             // only to a thumb being dragged, which follows the pointer from there.
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
-                != (viewport, n.extent, n.rect.w, n.rect.h)
+                != (viewport, extent, n.rect.w, n.rect.h)
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
             *state = ScrollState {
                 offset,
                 viewport,
-                extent: n.extent,
+                extent,
                 frame: n.rect,
                 grab: state.grab,
                 horizontal,
@@ -1354,9 +1368,9 @@ impl Context {
                 seen: self.frames,
             };
             if stops {
-                self.inertia.stop(id);
+                self.inertia.iter_mut().for_each(|i| i.stop(id));
             }
-            let drawn = scroll_px(offset, scale) != n.scroll;
+            let drawn = scroll_px(offset, scale) != drawn;
             self.relayout |= drawn || (resized && max > 0.0) || detached_changed;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
@@ -1369,7 +1383,7 @@ impl Context {
         self.scroll.retain(|&id, state| {
             let kept = state.seen == frame;
             if !kept {
-                inertia.stop(id);
+                inertia.iter_mut().for_each(|i| i.stop(id));
             }
             kept
         });
@@ -1470,7 +1484,7 @@ impl Context {
     /// Stops a fling or wheel glide of the scroll area `id`, which a scrollbar or code scrolls
     /// instead.
     pub(crate) fn stop_scrolling(&mut self, id: Id) {
-        self.inertia.stop(id);
+        self.inertia.iter_mut().for_each(|i| i.stop(id));
     }
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
@@ -1549,6 +1563,11 @@ impl Transition {
 /// of two.
 pub(crate) fn exact_scale(scale: f32) -> bool {
     scale > 0.0 && scale == 2f32.powi(scale.log2().round() as i32)
+}
+
+/// The horizontal state of a scroll area that scrolls both ways; its own id holds the vertical.
+pub(crate) fn across(id: Id) -> Id {
+    id.with("across")
 }
 
 /// The scroll offset to draw, in whole physical pixels: scrolled content then moves by whole

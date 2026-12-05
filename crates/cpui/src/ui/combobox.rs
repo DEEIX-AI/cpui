@@ -640,7 +640,7 @@ fn panel<V, T: Display>(
         }
         let tallest = ui.ctx.theme.taller_rows(LIST_MAX);
         let area = Style::column().w_fill().max_h(tallest).p(PAD).gap(0);
-        ui.scroll_area(area, |ui| {
+        ui.scroll_area(area, false, |ui| {
             if count == 0 {
                 ui.open(Style::row().w_fill().py(12).center(), Content::Box);
                 ui.widget_text(locale.no_results).text_sm().muted();

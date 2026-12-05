@@ -1036,7 +1036,7 @@ impl<'a> Ui<'a> {
             padding: Default::default(),
             ..style
         };
-        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, f))
+        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, false, f))
     }
 
     /// Returns the content width of the current container, to choose a layout by available space.

@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Container::both_axes` makes a scroll area scroll down and across at once, moved diagonally by a trackpad or finger, and `Ui::scroll_offset_x` and `Ui::set_scroll_offset_x` read and set how far across. (#H)
 - `Painter::fill_path` and `Painter::stroke_path`, and the same methods on `Frame`, draw a `Path` of lines, Bézier curves and arcs, filled by a `FillRule` or stroked with a `StrokeStyle` of width, caps, joins and dashes. (#146)
 - `Shortcut::to_text` writes a shortcut as `Shortcut::parse` and keymaps read it, such as `mod-shift-s`, for a library that registers system-wide shortcuts or menu accelerators; a key without a name gives `None`. (#214)
 - `Ui::request_repaint_after` draws a frame once a delay has passed and none before it, for a clock or a time such as "5 min ago", instead of drawing every frame. (#204)
@@ -40,7 +41,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- Scrolling a nested scroll area or list past its edge — by wheel, trackpad or touch drag — now passes the remainder on to enclosing scroll areas on the same layer and axis instead of stopping dead, while scrolls inside popups and dialogs still stay inside their overlay.
+- In a scroll area or list inside another, a wheel, trackpad or touch gesture that reaches its edge stops there, and the next one moves the area around it; scrolling inside a popup or dialog still never moves the page under it. (#H)
 - Blending a capture, as a dialog does while it fades and zooms, no longer allocates each frame. (#212)
 - Wrapped labels keep their measured widths and lines from one frame to the next until their text, font or width changes, so a frame of 2,000 unchanged ones takes 0.4 ms instead of 6.4, and scrolling a feed of cards takes a third of the time. (#210)
 - Soft shadows blend the part of each row at full strength in one go, and on x86-64 the rest with AVX2 where the processor has it: at 2×, a shadow the size of the window draws in about 1.1 ms instead of 3 on Apple silicon and 11 on x86-64, where a frame of 800 small cards with shadows also takes 31 ms instead of 66. (#210)

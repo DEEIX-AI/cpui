@@ -18,6 +18,8 @@ const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
 const SCROLL_EDGE: f32 = 32.0;
 /// How fast a drag at the very edge of a scroll area scrolls it, in logical pixels per second.
 const SCROLL_SPEED: f32 = 960.0;
+/// Wheel and trackpad scrolls this close together make one gesture, which keeps to one area.
+const GESTURE: Duration = Duration::from_millis(300);
 
 impl Context {
     /// Returns whether pointer motion changed the hover, requiring a redraw.
@@ -125,68 +127,67 @@ impl Context {
         widget.is_some_and(|id| self.grabbers.contains(&id))
     }
 
-    /// Scroll area being dragged or flinging.
-    pub(crate) fn scrolling(&self) -> Option<Id> {
-        self.inertia.target()
+    /// Whether the scroll area `id` is being dragged or flinging.
+    pub(crate) fn scrolls(&self, id: Id) -> bool {
+        self.inertia.iter().any(|i| i.target() == Some(id))
     }
 
     /// Stops a fling on a press in its scroll area that nothing above covers, and returns whether
     /// it did, so that the press is not a click. A press elsewhere reaches its widget, and the
     /// fling goes on.
     pub(crate) fn catch_fling(&mut self) -> bool {
-        let (Some(id), Some((x, y))) = (self.inertia.flinging(), self.input.pointer) else {
+        let Some((x, y)) = self.input.pointer else {
             return false;
         };
         let top = self.topmost(&self.hits).map(|(_, layer)| layer);
-        let mut areas = self.scroll_hits.iter().chain(&self.scroll_hits_x);
-        let on = areas.any(|&(area, rect, layer)| {
-            area == id && rect.contains(x, y) && top.is_none_or(|top| layer >= top)
-        });
-        on && self.inertia.catch()
-    }
-
-    /// The innermost area in `start`'s chain that still has room to scroll in `delta`'s direction.
-    fn scroll_target(&self, start: Id, delta: f32) -> Option<Id> {
-        let mut current = Some(start);
-        while let Some(id) = current {
-            let state = self.scroll.get(&id)?;
-            if state.room(delta) > 0.0 {
-                return Some(id);
-            }
-            current = state.parent;
-        }
-        None
-    }
-
-    /// Scrolls `start` by `delta`, passing any remainder past its edge up to enclosing scroll
-    /// areas on the same layer and axis. Returns `(moved, outermost, remaining)`: the outermost
-    /// area that moved (if any), the outermost area reached in the chain, and any distance left
-    /// unconsumed past the outermost edge.
-    pub(super) fn scroll_chain(&mut self, start: Id, delta: f32) -> (Option<Id>, Id, f32) {
-        let mut remaining = delta;
-        let mut moved = None;
-        let mut outermost = start;
-        let mut current = Some(start);
-        while let Some(id) = current {
-            outermost = id;
-            let Some(state) = self.scroll.get_mut(&id) else {
-                break;
+        let mut caught = false;
+        for (inertia, hits) in self.inertia.iter_mut().zip([&self.scroll_hits, &self.scroll_hits_x])
+        {
+            let Some(id) = inertia.flinging() else {
+                continue;
             };
-            let parent = state.parent;
-            let room = state.room(remaining);
-            if room > 0.0 {
-                let max = (state.extent - state.viewport).max(0.0);
-                let take = remaining.signum() * remaining.abs().min(room);
-                state.offset = (state.offset + take).clamp(0.0, max);
-                remaining -= take;
-                moved = Some(id);
-                if remaining.abs() <= 1e-4 {
-                    return (moved, outermost, 0.0);
-                }
-            }
-            current = parent;
+            let on = hits.iter().any(|&(area, rect, layer)| {
+                area == id && rect.contains(x, y) && top.is_none_or(|top| layer >= top)
+            });
+            caught |= on && inertia.catch();
         }
-        (moved, outermost, remaining)
+        caught
+    }
+
+    /// The area a scroll along `axis` (down, across) moves from `hit`, the innermost under the
+    /// pointer: the one its gesture started in while the gesture goes on, so that it stops at
+    /// that area's edge; else the innermost of `hit` and the areas around it that can still
+    /// scroll in `delta`'s direction, so that a new gesture at an edge moves the area around.
+    fn gesture_target(&self, axis: usize, hit: Id, delta: f32, now: Instant) -> Id {
+        let chain = || std::iter::successors(Some(hit), |id| self.scroll.get(id)?.parent);
+        if self.input.touch_scroll {
+            if let Some(id) = self.inertia[axis].dragging() {
+                return id;
+            }
+        } else if let Some((id, at)) = self.scroll_gesture[axis]
+            && now.saturating_duration_since(at) < GESTURE
+            && chain().any(|area| area == id)
+        {
+            return id;
+        }
+        let room = |id: &Id| self.scroll.get(id).is_some_and(|s| s.room(delta) > 0.0);
+        chain().find(room).unwrap_or(hit)
+    }
+
+    /// The axes (down, across) a finger drag moves `targets` along: both of an area scrolling
+    /// both ways, else the one the drag started along.
+    fn drag_axes(&self, targets: [Option<Id>; 2], (dy, dx): (f32, f32)) -> [bool; 2] {
+        let dragging = [0, 1].map(|axis| self.inertia[axis].dragging().is_some());
+        if dragging != [false, false] {
+            return dragging;
+        }
+        if let [Some(down), Some(across)] = targets
+            && across == super::across(down)
+        {
+            return [true, true];
+        }
+        let sideways = targets[1].is_some() && (dx.abs() > dy.abs() || targets[0].is_none());
+        [!sideways, sideways]
     }
 
     /// `top` is the topmost widget under the pointer and its layer.
@@ -199,46 +200,41 @@ impl Context {
         let reachable = |hits| {
             (self.topmost(hits)).filter(|&(_, layer)| top.is_none_or(|(_, above)| layer >= above))
         };
-        let vertical = reachable(&self.scroll_hits).map(|(id, _)| id);
-        let horizontal = reachable(&self.scroll_hits_x).map(|(id, _)| id);
-        if self.input.touch_scroll {
-            // A drag keeps the axis it started with.
-            let sideways = match self.inertia.dragging() {
-                Some(id) => self.scroll.get(&id).is_some_and(|s| s.horizontal),
-                None => horizontal.is_some() && (dx.abs() > dy.abs() || vertical.is_none()),
-            };
-            if sideways {
-                dy = 0.0;
-            } else {
-                dx = 0.0;
-            }
-        } else if vertical.is_none() && dx == 0.0 {
+        let hits = [&self.scroll_hits, &self.scroll_hits_x].map(|h| reachable(h).map(|(id, _)| id));
+        let touch = self.input.touch_scroll;
+        if !touch && hits[0].is_none() && dx == 0.0 {
             // Only a horizontal area: the vertical wheel scrolls it.
             (dx, dy) = (dy, 0.0);
         }
+        let deltas = [dy, dx];
+        let targets =
+            [0, 1].map(|axis| Some(self.gesture_target(axis, hits[axis]?, deltas[axis], now)));
+        let moved = if touch {
+            self.drag_axes(targets, (dy, dx))
+        } else {
+            deltas.map(|delta| delta != 0.0)
+        };
         // A wheel's notches glide, unless motion is off.
-        let glides =
-            self.input.scroll_notches && !self.input.touch_scroll && self.theme.motion > 0.0;
-        for (id, delta) in [(vertical, dy), (horizontal, dx)] {
-            if let Some(id) = id
-                && delta != 0.0
-            {
-                if glides {
-                    match self.scroll_target(id, delta) {
-                        Some(target) => self.inertia.notch(target, delta),
-                        None => self.inertia.settle(),
-                    }
-                    continue;
-                }
-                let (moved, outermost, _) = self.scroll_chain(id, delta);
-                if self.input.touch_scroll {
-                    match moved {
-                        Some(target) => self.inertia.drag(target, delta, now),
-                        // Record a zero-velocity drag on the edge area so its scrollbar stays
-                        // visible while the finger holds, without launching a fling on lift.
-                        None => self.inertia.drag(outermost, 0.0, now),
-                    }
-                }
+        let glides = self.input.scroll_notches && !touch && self.theme.motion > 0.0;
+        for axis in 0..2 {
+            let (Some(id), delta) = (targets[axis], deltas[axis]) else {
+                continue;
+            };
+            if !moved[axis] {
+                continue;
+            }
+            if !touch {
+                self.scroll_gesture[axis] = Some((id, now));
+            }
+            if glides {
+                self.inertia[axis].notch(id, delta);
+                continue;
+            }
+            if let Some(state) = self.scroll.get_mut(&id) {
+                state.offset += delta;
+            }
+            if touch {
+                self.inertia[axis].drag(id, delta, now);
             }
         }
     }

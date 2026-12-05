@@ -500,6 +500,44 @@ fn a_virtual_list_keeps_copying_across_rows() {
 }
 
 #[test]
+fn an_area_scrolling_both_ways_copies_diagonally() {
+    struct Grid;
+    impl App for Grid {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().both_axes().fill().p(8).gap(8).children(|ui| {
+                for row in 0..30 {
+                    ui.row().gap(8).children(|ui| {
+                        for column in 0..12 {
+                            let card = ui.row().w(90).h(40).p(6).bg_surface().shadow_sm();
+                            card.children(|ui| {
+                                ui.text(format_args!("{row}:{column}"));
+                            });
+                        }
+                    });
+                }
+            });
+        }
+    }
+    let (w, h) = (360.0, 280.0);
+    for scale in [1.0, 2.0, 1.5] {
+        let mut twins = Twins::new(|| Grid, (w, h), scale, 2);
+        for _ in 0..=2 {
+            twins.step(|_| {});
+        }
+        for (dx, dy) in [(13.0, 7.0), (-5.0, 21.0), (40.0, -9.0), (7.5, 7.5)] {
+            let at = Some((180.0, 140.0));
+            let out =
+                twins.step(|c| (c.input.pointer, c.input.scroll_x, c.input.scroll) = (at, dx, dy));
+            assert!(
+                out.damaged < w * h / 2.0,
+                "{scale}× by {dx}, {dy}: {}",
+                out.damaged
+            );
+        }
+    }
+}
+
+#[test]
 fn content_on_half_pixels_scrolls_past_the_window_top_as_drawn_again() {
     // Quarters of logical pixels put edges and icons on half physical pixels at 2×.
     struct Quarters;

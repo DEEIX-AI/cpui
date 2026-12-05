@@ -38,7 +38,6 @@ These items are independent of each other and are scheduled as needed:
 - mirroring the interface for right-to-left languages (shaping and bidirectional text are
   already supported);
 - formatting numbers and dates by region;
-- scrolling in both directions at once;
 - a time picker, more image formats such as WebP, and more icons;
 - multi-finger gestures;
 - blur effects beyond shadows;

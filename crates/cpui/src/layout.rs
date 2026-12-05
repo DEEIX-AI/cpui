@@ -104,11 +104,14 @@ pub(crate) struct Node {
     last: u32,
     next: u32,
     pub(crate) end: u32,
-    /// Scroll offset along the layout direction, in whole physical pixels.
-    pub(crate) scroll: i32,
+    /// Scroll offsets across and down, in whole physical pixels.
+    pub(crate) scroll: (i32, i32),
+    /// Scrolls across its direction too: its content does not size it either way.
+    pub(crate) both_axes: bool,
     pub(crate) rect: Rect,
-    /// Total child length along the layout direction, with gaps, without padding.
-    pub(crate) extent: f32,
+    /// Content width and height without padding: along the layout direction all children with
+    /// gaps, across it the widest.
+    pub(crate) extent: (f32, f32),
     /// Sized during growth because its share broke its minimum or maximum.
     frozen: bool,
     /// May be narrower than its content: shrinkable text and non-fixed containers of it.
@@ -183,9 +186,10 @@ impl Tree {
             last: NONE,
             next: NONE,
             end: NONE,
-            scroll: 0,
+            scroll: (0, 0),
+            both_axes: false,
             rect: Rect::new(0.0, 0.0, 0.0, 0.0),
-            extent: 0.0,
+            extent: (0.0, 0.0),
             frozen: false,
             shrink: false,
             min_content: 0.0,
@@ -371,7 +375,10 @@ impl Tree {
                     },
                 ),
                 // A clipping container scrolls and ignores content size, except up to a max size.
-                _ if along && node.style.clip && limits(&node.style, axis).1.is_infinite() => {
+                _ if (along || node.both_axes)
+                    && node.style.clip
+                    && limits(&node.style, axis).1.is_infinite() =>
+                {
                     (0.0, 0.0)
                 }
                 // Wrapping: as wide as the widest child, as high as all lines.
@@ -796,7 +803,8 @@ impl Tree {
             y += height + gap_y;
             start = end;
         }
-        self.nodes[i].extent = widest;
+        let top = rect.y + style.padding.top;
+        self.nodes[i].extent = (widest, (y - gap_y - top).max(0.0));
     }
 
     fn place(&mut self, scale: f32) {
@@ -856,12 +864,13 @@ impl Tree {
                 (inner_x, inner_w)
             };
 
-            let (mut used, mut count) = (0.0f32, 0u32);
+            let (mut used, mut widest, mut count) = (0.0f32, 0.0f32, 0u32);
             let mut child = node.first;
             while child != NONE {
                 let c = &self.nodes[child as usize];
                 if !c.detached() {
                     (used, count) = (used + get(c.rect, main), count + 1);
+                    widest = widest.max(get(c.rect, cross));
                 }
                 child = c.next;
             }
@@ -871,14 +880,18 @@ impl Tree {
             // Children draw where they would scrolled by whole blocks, moved by the rest in whole
             // physical pixels: their coordinates stay as small and precise as unscrolled ones,
             // and only crossing a block changes where they draw.
-            let scroll = self.nodes[i].scroll;
-            let blocks = scroll - scroll.rem_euclid(SCROLL_BLOCK);
-            let mut cursor = main_start + offset(style.main, free, count) - blocks as f32 / scale;
-            let scrolled = match main {
-                Axis::X => (shift.0 - (scroll - blocks), shift.1),
-                Axis::Y => (shift.0, shift.1 - (scroll - blocks)),
+            let (x, y) = self.nodes[i].scroll;
+            let blocks = |px: i32| px - px.rem_euclid(SCROLL_BLOCK);
+            let (bx, by) = (blocks(x), blocks(y));
+            let scrolled = (shift.0 - (x - bx), shift.1 - (y - by));
+            let (main_blocks, cross_blocks) = if main == Axis::X { (bx, by) } else { (by, bx) };
+            let mut cursor =
+                main_start + offset(style.main, free, count) - main_blocks as f32 / scale;
+            let cross_start = cross_start - cross_blocks as f32 / scale;
+            self.nodes[i].extent = match main {
+                Axis::X => (used, widest),
+                Axis::Y => (widest, used),
             };
-            self.nodes[i].extent = used;
             // Baseline row: align to the lowest baseline.
             let mut lowest = 0.0f32;
             if main == Axis::X {

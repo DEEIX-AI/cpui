@@ -43,6 +43,7 @@ pub struct Container<'u, 'a> {
     focus: Look,
     /// A scroll area keeps to its end while there.
     stick_to_end: bool,
+    both_axes: bool,
     drag_window: bool,
     placed: bool,
 }
@@ -80,6 +81,7 @@ impl<'u, 'a> Container<'u, 'a> {
             active: Look::default(),
             focus: Look::default(),
             stick_to_end: false,
+            both_axes: false,
             drag_window: false,
             placed: false,
         }
@@ -451,6 +453,31 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// Makes a scroll area scroll down and across at once, for content larger than it both ways,
+    /// such as a sheet or a diagram. Its content sizes it neither way, and a trackpad or finger
+    /// moves it diagonally. [`Ui::scroll_offset_x`](crate::Ui::scroll_offset_x) reads how far it
+    /// is scrolled across. Other containers ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().both_axes().w_fill().h(200).children(|ui| {
+    ///     for row in 1..=40 {
+    ///         ui.row().gap(8).children(|ui| {
+    ///             for column in 1..=12 {
+    ///                 ui.text(format_args!("R{row}C{column}")).w(64);
+    ///             }
+    ///         });
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn both_axes(mut self) -> Self {
+        self.both_axes = true;
+        self
+    }
+
     /// Makes the container work as a title bar: dragging its empty space moves the window, and a
     /// double click there does what it does on the title bar, such as zoom or maximize. The
     /// widgets inside keep their clicks. Disabled, it does neither; a scroll area or an overlay
@@ -674,7 +701,7 @@ impl<'u, 'a> Container<'u, 'a> {
                     ui.ctx.sticky.push(id);
                 }
                 let response = ui.respond(id);
-                (ui.scroll_area(self.style, f), response)
+                (ui.scroll_area(self.style, self.both_axes, f), response)
             }
             Mode::Overlay(place) => {
                 let (result, id, _) = ui.float_layer(place, self.style, true, f);
