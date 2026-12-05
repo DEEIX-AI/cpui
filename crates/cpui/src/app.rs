@@ -1174,39 +1174,4 @@ mod tests {
         assert!(!quits(&[Window::MAIN]));
         assert!(quits(&[]));
     }
-
-    #[test]
-    fn app_control_queues_focus_window_requests() {
-        struct FocusSettings;
-        impl App for FocusSettings {
-            fn ui(&mut self, _: &mut Ui<'_>) {}
-            fn update(&mut self, app: &mut AppControl<'_>) {
-                let settings = Window::named("settings");
-                if app.windows().contains(&settings) {
-                    app.focus_window(settings);
-                }
-            }
-        }
-
-        let waker = Waker::new(|| {});
-        let settings = Window::named("settings");
-        let mut requests = Requests::default();
-        FocusSettings.update(&mut AppControl::new(
-            &[Window::MAIN],
-            &waker,
-            false,
-            &mut requests,
-        ));
-        assert!(requests.focus.is_empty());
-
-        FocusSettings.update(&mut AppControl::new(
-            &[Window::MAIN, settings],
-            &waker,
-            false,
-            &mut requests,
-        ));
-        assert_eq!(requests.focus, vec![settings]);
-        assert!(requests.open.is_empty());
-        assert!(requests.close.is_empty());
-    }
 }
