@@ -19,6 +19,7 @@ cpui = "0.1.3"
 |---|---|---|
 | `png` | `Bitmap::from_png`，解码 PNG 图片 | 较小 |
 | `jpeg` | `Bitmap::from_jpeg`，解码 JPEG 图片 | 较小 |
+| `webp` | `Bitmap::from_webp`，解码 WebP 图片 | 较小 |
 | `i18n` | 用 `t!` 使用 Fluent 译文，见[国际化](i18n.md) | 约 0.1 MB |
 | `word-break` | 泰文、老挝文、高棉文和缅甸文按词断行 | 约 1.1 MB |
 

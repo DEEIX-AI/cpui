@@ -40,7 +40,7 @@ These items are independent of each other and are scheduled as needed:
 - formatting numbers and dates by region;
 - scrolling in both directions at once, and nested scroll areas that pass the scroll on to the
   outer area at their edges;
-- a time picker, more image formats such as WebP, and more icons;
+- a time picker, more image formats, and more icons;
 - multi-finger gestures;
 - blur effects beyond shadows;
 - an inspector laid over the window during development: layout bounds, widget identities, frame

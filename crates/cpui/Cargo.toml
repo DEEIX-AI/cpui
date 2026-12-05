@@ -25,6 +25,7 @@ accesskit.workspace = true
 accesskit_winit.workspace = true
 png = { workspace = true, optional = true }
 zune-jpeg = { workspace = true, optional = true }
+image-webp = { workspace = true, optional = true }
 icu_segmenter = { workspace = true, optional = true }
 fluent-bundle = { workspace = true, optional = true }
 fluent-syntax = { workspace = true, optional = true }
@@ -37,6 +38,8 @@ default = []
 png = ["dep:png"]
 # JPEG decoding (`Bitmap::from_jpeg`).
 jpeg = ["dep:zune-jpeg"]
+# WebP decoding (`Bitmap::from_webp`).
+webp = ["dep:image-webp"]
 # Wraps Thai, Lao, Khmer and Myanmar between words; without it, anywhere between characters.
 # Their dictionaries add about 1.1 MB to the program.
 word-break = ["dep:icu_segmenter"]

@@ -22,6 +22,7 @@ Optional features add capabilities that not every application needs:
 |---|---|---|
 | `png` | `Bitmap::from_png` for PNG images | small |
 | `jpeg` | `Bitmap::from_jpeg` for JPEG images | small |
+| `webp` | `Bitmap::from_webp` for WebP images | small |
 | `i18n` | Fluent translations with `t!`; see [Internationalization](i18n.md) | about 0.1 MB |
 | `word-break` | Line breaking between words in Thai, Lao, Khmer and Myanmar | about 1.1 MB |
 
