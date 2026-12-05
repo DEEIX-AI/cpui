@@ -194,3 +194,46 @@ fn bitmaps_drawn_smaller_average_the_pixels_they_cover() {
         "half red over the white background"
     );
 }
+
+#[test]
+fn bitmaps_drawn_smaller_stay_averaged_as_they_scroll() {
+    struct Board(Bitmap, Rect);
+    impl App for Board {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().w(40).h(60).children(|ui| {
+                // At 1.5×, its top is on the middle of a pixel.
+                ui.column().pt(7).h(400).children(|ui| {
+                    self.1 = ui.image(&self.0).size(3, 3).response().rect();
+                });
+            });
+        }
+    }
+    let gray = |v: u8| [v, v, v, 255];
+    // A 1-pixel checkerboard, drawn smaller: averaged, it has neither black nor white.
+    let board = (0..36).flat_map(|i| gray(if (i + i / 6) % 2 == 0 { 255 } else { 0 }));
+    let board = Bitmap::from_rgba(6, 6, board.collect::<Vec<u8>>()).unwrap();
+    let mut target = Offscreen::new(40.0, 60.0, 1.5).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Board(board, Rect::default());
+    ctx.frame(&mut target, &mut app);
+    for step in 0..24 {
+        (ctx.input.pointer, ctx.input.scroll) = (Some((20.0, 30.0)), 0.25);
+        (ctx.input.touch_scroll, ctx.input.down) = (true, true);
+        ctx.frame(&mut target, &mut app);
+        let image = target.snapshot();
+        // Its rect is from before this step: look a pixel inside it.
+        let px = |v: f32| (v * 1.5) as u32;
+        let r = app.1;
+        let (xs, ys) = (
+            px(r.x) + 1..px(r.right()) - 1,
+            px(r.y) + 1..px(r.bottom()) - 1,
+        );
+        for (x, y) in ys.flat_map(|y| xs.clone().map(move |x| (x, y))) {
+            let p = image.pixels[(y * image.width + x) as usize] & 0xff_ffff;
+            assert!(
+                p != 0 && p != 0xff_ffff,
+                "step {step}: {p:06x} at ({x}, {y})"
+            );
+        }
+    }
+}

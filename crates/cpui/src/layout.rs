@@ -126,14 +126,11 @@ pub(crate) struct Node {
 }
 
 impl Node {
-    /// Its rect without its padding, where its content is drawn.
-    pub(crate) fn content_rect(&self) -> Rect {
+    /// Where its content draws when it draws in `rect`: `rect` without its padding.
+    pub(crate) fn content_in(&self, rect: Rect) -> Rect {
         let pad = self.style.padding;
-        let (w, h) = (
-            self.rect.w - pad.left - pad.right,
-            self.rect.h - pad.top - pad.bottom,
-        );
-        Rect::new(self.rect.x + pad.left, self.rect.y + pad.top, w, h)
+        let (w, h) = (rect.w - pad.left - pad.right, rect.h - pad.top - pad.bottom);
+        Rect::new(rect.x + pad.left, rect.y + pad.top, w, h)
     }
 
     fn detached(&self) -> bool {

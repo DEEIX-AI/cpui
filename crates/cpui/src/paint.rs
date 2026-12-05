@@ -151,7 +151,7 @@ fn paint_node<A: App>(
         decorate(frame, style, rect, clip);
     }
 
-    let inner = node.content_rect();
+    let inner = ctx.tree.nodes[i].content_in(rect);
     match &ctx.elements[i] {
         Content::Box => {}
         content @ Content::Rich { pieces, .. } => {

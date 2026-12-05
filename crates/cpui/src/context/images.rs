@@ -97,9 +97,13 @@ impl Context {
             let Content::Image(bitmap) = content else {
                 continue;
             };
-            let rect = self.tree.nodes[i].content_rect();
-            let visible = self.clips[i].intersect(rect);
-            images.show(bitmap, rect, self.scale, visible.w > 0.0 && visible.h > 0.0);
+            let node = &self.tree.nodes[i];
+            // Sized where paint draws it: in a scroll area, where it lays out unscrolled.
+            let ((x, y), _) = self.tree.drawn[i];
+            let drawn = node.content_in(Rect::new(x, y, node.rect.w, node.rect.h));
+            let visible = self.clips[i].intersect(node.content_in(node.rect));
+            let seen = visible.w > 0.0 && visible.h > 0.0;
+            images.show(bitmap, drawn, self.scale, seen);
         }
         images.copies.retain(|_, (_, shown)| *shown);
         images.halved.retain(|_, (_, shown)| *shown);
