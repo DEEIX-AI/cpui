@@ -29,6 +29,8 @@ pub use draw::canvas::{Covered, Stroke};
 pub use draw::frame::{Capture, Frame};
 pub use error::Error;
 pub use geometry::Rect;
+#[doc(hidden)]
+pub use geometry::{PixelRect, pixel_rect, pixel_rect_outer, pixel_round};
 pub use renderer::{FontSystem, Renderer, Snapshot};
 pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};
 pub use text::font::{FontKind, FontSet, FontStack, FontWeights};

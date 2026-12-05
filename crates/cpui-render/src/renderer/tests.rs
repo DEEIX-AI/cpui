@@ -221,7 +221,7 @@ fn cached_strokes_look_the_same_as_direct_ones() {
     let all = IRect::new(0, 0, w as i32, h as i32);
     let mut buffers = crate::draw::canvas::RasterBuffers::default();
     for x in [2.25, 22.25] {
-        canvas.stroke(&icon(x), 1.25, 2.0, color.argb(), all, &mut buffers);
+        canvas.stroke(&icon(x), 1.25, 2.0, (0, 0), color.argb(), all, &mut buffers);
     }
     assert!(image.pixels == px);
 }

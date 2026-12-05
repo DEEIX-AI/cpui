@@ -107,6 +107,7 @@ impl Content {
     pub(crate) fn overflow(&self) -> f32 {
         match self {
             Content::Text { metrics, .. } | Content::Rich { metrics, .. } => metrics.overflow(),
+            Content::Switch { .. } => 2.0,
             _ => 0.0,
         }
     }

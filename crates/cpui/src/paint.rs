@@ -66,7 +66,7 @@ impl Hash for Ink {
 pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
     // Base rects go first; the renderer skips them when filling the background.
     if !ctx.base.is_empty() {
-        frame.base(&ctx.base);
+        frame.base_px(&ctx.base);
     }
     // Floating layers stack in declaration order.
     for layer in 0..=ctx.top_layer {
@@ -76,6 +76,8 @@ pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
 
 fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer: u16) {
     let n = ctx.tree.nodes.len();
+    let has_scroll = ctx.tree.has_scroll_px;
+    let scale = frame.scale();
     let mut i = 0;
     while i < n {
         if ctx.layers[i] != layer {
@@ -85,9 +87,34 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
         let node = &ctx.tree.nodes[i];
         let out = node.style.outset() + ctx.elements[i].overflow();
         let r = node.rect;
-        let reach = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out);
-        let seen = ctx.clips[i].intersect(reach);
-        if seen.w <= 0.0 || seen.h <= 0.0 || ctx.opacities[i] <= 0.0 {
+        let shift = if has_scroll {
+            ctx.tree.shifts[i]
+        } else {
+            (0, 0)
+        };
+        let invisible = if ctx.opacities[i] <= 0.0 {
+            true
+        } else if shift != (0, 0) {
+            let (px, py) = ctx.tree.paint_pos[i];
+            let clip_px = ctx.clips_px[i];
+            if clip_px.0 >= clip_px.2 || clip_px.1 >= clip_px.3 {
+                true
+            } else if r.w <= 0.0 || r.h <= 0.0 {
+                out <= 0.0
+            } else {
+                let reach = Rect::new(px - out, py - out, r.w + 2.0 * out, r.h + 2.0 * out);
+                let (x0, y0, x1, y1) = cpui_render::pixel_rect_outer(reach, scale);
+                x1 + shift.0 <= clip_px.0
+                    || x0 + shift.0 >= clip_px.2
+                    || y1 + shift.1 <= clip_px.1
+                    || y0 + shift.1 >= clip_px.3
+            }
+        } else {
+            let reach = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out);
+            let seen = ctx.clips[i].intersect(reach);
+            seen.w <= 0.0 || seen.h <= 0.0
+        };
+        if invisible {
             // An invisible clipping container hides its whole subtree.
             i = if node.style.clip || ctx.opacities[i] <= 0.0 {
                 node.end as usize
@@ -97,19 +124,47 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
             continue;
         }
         let opacity = ctx.opacities[i];
+        let mut draw = |frame: &mut Frame<'_>| {
+            if shift != (0, 0) && !matches!(ctx.elements[i], Content::Custom { .. }) {
+                let clip_px = ctx.clips_px[i];
+                let (px, py) = ctx.tree.paint_pos[i];
+                let rect = Rect::new(px, py, r.w, r.h);
+                let x0 = (clip_px.0 - shift.0 - 1) as f32 / scale;
+                let y0 = (clip_px.1 - shift.1 - 1) as f32 / scale;
+                let x1 = (clip_px.2 - shift.0 + 1) as f32 / scale;
+                let y1 = (clip_px.3 - shift.1 + 1) as f32 / scale;
+                let clip = Rect::new(x0, y0, (x1 - x0).max(0.0), (y1 - y0).max(0.0));
+                frame.with_pixel_offset(clip_px, shift, |frame| {
+                    paint_node(ctx, frame, app, i, rect, clip);
+                });
+            } else if shift != (0, 0) {
+                frame.with_pixel_offset(ctx.clips_px[i], (0, 0), |frame| {
+                    paint_node(ctx, frame, app, i, r, ctx.clips[i]);
+                });
+            } else {
+                paint_node(ctx, frame, app, i, r, ctx.clips[i]);
+            }
+        };
         if opacity < 1.0 {
-            frame.with_opacity(opacity, |frame| paint_node(ctx, frame, app, i));
+            frame.with_opacity(opacity, draw);
         } else {
-            paint_node(ctx, frame, app, i);
+            draw(frame);
         }
         i += 1;
     }
 }
 
-fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usize) {
+fn paint_node<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    i: usize,
+    rect: Rect,
+    clip: Rect,
+) {
     let theme = ctx.ink(i);
     let node = &ctx.tree.nodes[i];
-    let (style, rect, clip) = (&node.style, node.rect, ctx.clips[i]);
+    let style = &node.style;
     let visible = clip.intersect(rect);
     if !ctx.based[i] {
         decorate(frame, style, rect, clip);

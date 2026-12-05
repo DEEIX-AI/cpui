@@ -9,7 +9,6 @@ use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
 use crate::layout::NONE;
-use crate::paint::round_half_up;
 use crate::style::Direction;
 
 /// Maximum number of base rects.
@@ -24,7 +23,10 @@ const SHADOW_COST: f32 = 8.0;
 pub(super) struct Paint {
     /// Where it paints.
     ink: Rect,
-    rect: Rect,
+    /// Unscrolled logical `(x, y)` passed to `Frame`.
+    paint_pos: (f32, f32),
+    /// Accumulated physical pixel scroll shift applied by `Frame`.
+    shift_px: (i32, i32),
     /// Hash of what it paints, wherever it is.
     look: u64,
     /// Hash of what it paints and where.
@@ -42,7 +44,7 @@ pub(super) struct Scrolled {
     nodes: (u32, u32),
     rect: Rect,
     clip: Rect,
-    offset: f32,
+    offset_px: i32,
     horizontal: bool,
     /// The look of its own node.
     look: u64,
@@ -69,6 +71,9 @@ impl Context {
         let mut base_area = 0.0;
         let (w, h) = renderer.logical_size();
         let window = Rect::new(0.0, 0.0, w, h);
+        let scale = self.scale;
+        let window_px = cpui_render::pixel_rect_outer(window, scale);
+        let has_scroll = self.tree.has_scroll_px;
         for i in 0..n {
             let node = &self.tree.nodes[i];
             let style = &node.style;
@@ -84,11 +89,33 @@ impl Context {
             let take = ok && plain && i != 0;
             self.based.push(take);
             if take && let Some(color) = style.background {
-                // Only the visible part in scroll areas.
-                let rect = node.rect.intersect(self.clips[i]).intersect(window);
-                if rect.w > 0.0 && rect.h > 0.0 {
-                    self.base.push((rect, color));
-                    base_area += rect.w * rect.h;
+                let (x0, y0, x1, y1) = if has_scroll {
+                    let (px, py) = self.tree.paint_pos[i];
+                    let (sx, sy) = self.tree.shifts[i];
+                    let raw = Rect::new(px, py, node.rect.w, node.rect.h);
+                    let r = cpui_render::pixel_rect(raw, scale);
+                    let c = self.clips_px[i];
+                    (
+                        (r.0 + sx).max(c.0).max(window_px.0),
+                        (r.1 + sy).max(c.1).max(window_px.1),
+                        (r.2 + sx).min(c.2).min(window_px.2),
+                        (r.3 + sy).min(c.3).min(window_px.3),
+                    )
+                } else if self.clips[i].w <= 0.0 || self.clips[i].h <= 0.0 {
+                    (0, 0, 0, 0)
+                } else {
+                    let r = cpui_render::pixel_rect(node.rect, scale);
+                    let c = cpui_render::pixel_rect_outer(self.clips[i], scale);
+                    (
+                        r.0.max(c.0).max(window_px.0),
+                        r.1.max(c.1).max(window_px.1),
+                        r.2.min(c.2).min(window_px.2),
+                        r.3.min(c.3).min(window_px.3),
+                    )
+                };
+                if x1 > x0 && y1 > y0 {
+                    self.base.push(((x0, y0, x1, y1), color));
+                    base_area += (x1 - x0) as f32 * (y1 - y0) as f32 / (scale * scale);
                 }
             }
         }
@@ -110,7 +137,7 @@ impl Context {
                 self.based.iter_mut().for_each(|b| *b = false);
                 renderer.cover_next_frame(rect);
             }
-            _ => renderer.base_next_frame(&self.base),
+            _ => renderer.base_next_frame_px(&self.base),
         }
     }
 
@@ -130,7 +157,7 @@ impl Context {
                 nodes: (node, n.end),
                 rect: n.rect,
                 clip: self.clips[node as usize],
-                offset: n.scroll,
+                offset_px: n.scroll_px,
                 horizontal: n.style.direction == Direction::Row,
                 look: self.paints[node as usize].look,
             });
@@ -175,12 +202,12 @@ impl Context {
     /// plain backgrounds behind it, and shadows cover enough of it to cost more to draw again than
     /// to copy. Other content draws faster than its pixels are copied.
     fn moved_area(&self, renderer: &Renderer) -> Option<Moved> {
-        if self.top_layer > 0 || renderer.wallpaper().is_some() || !exact_scale(self.scale) {
+        if self.top_layer > 0 || renderer.wallpaper().is_some() || self.scale <= 0.0 {
             return None;
         }
         let mut scrolled = self.scrolled.iter().filter_map(|now| {
             let before = self.scrolled_before.iter().find(|before| before.id == now.id)?;
-            (now.offset != before.offset).then_some((now, before))
+            (now.offset_px != before.offset_px).then_some((now, before))
         });
         let (now, before) = scrolled.next()?;
         let same = |s: &Scrolled| (s.rect, s.clip, s.horizontal, s.look);
@@ -197,9 +224,13 @@ impl Context {
             && self.opacities[start] >= 1.0;
         let (w, h) = renderer.logical_size();
         let clip = now.clip.intersect(Rect::new(0.0, 0.0, w, h));
-        let delta = before.offset - now.offset;
-        let px = delta * self.scale;
-        if !plain || !visible(clip) || px.round() == 0.0 || (px - px.round()).abs() > 1e-3 {
+        let delta_px = before.offset_px - now.offset_px;
+        if !plain || !visible(clip) || delta_px == 0 {
+            return None;
+        }
+        if !exact_scale(self.scale)
+            && (start + 1..end).any(|i| matches!(self.elements[i], Content::Custom { .. }))
+        {
             return None;
         }
         let covers = |i: usize| visible(self.reach(i, self.text_pad(i)).intersect(clip));
@@ -232,10 +263,11 @@ impl Context {
         if shadowed * SHADOW_COST < area(clip) {
             return None;
         }
+        let delta = delta_px as f32 / self.scale;
         let (by, by_px) = if now.horizontal {
-            ((delta, 0.0), (px.round() as i32, 0))
+            ((delta, 0.0), (delta_px, 0))
         } else {
-            ((0.0, delta), (0, px.round() as i32))
+            ((0.0, delta), (0, delta_px))
         };
         let before = before.nodes.0 as usize..before.nodes.1 as usize;
         Some(Moved {
@@ -257,7 +289,7 @@ impl Context {
             by,
             by_px,
         } = moved;
-        renderer.scroll_next_frame(*clip, by.0, by.1);
+        renderer.scroll_next_frame_px(*clip, by_px.0, by_px.1);
         // What comes into view.
         let mut area = by.0.abs() * clip.h + by.1.abs() * clip.w;
         let mut add = |rect: Rect| {
@@ -285,21 +317,14 @@ impl Context {
         // Inside, a virtual list or a tree may add and drop rows at the ends, which shifts the
         // indices of all others: find the shift from a few nodes in view.
         let inner = (now.start + 1..now.end, before.start + 1..before.end);
-        let scale = self.scale;
-        let round = |v: f32| round_half_up(v * scale) as i32;
-        let shifted = |old: f32, new: f32, by: i32| round(old) + by == round(new);
         let pinned = |p: &Paint, area: usize| p.pinned && p.parent as usize == area;
         let moved_along = |i: usize, j: usize| {
             let (a, b) = (&self.paints[i], &self.painted[j]);
-            let (r, o) = (a.rect, b.rect);
             !pinned(a, now.start)
                 && !pinned(b, before.start)
                 && a.look == b.look
-                && shifted(o.x, r.x, by_px.0)
-                && shifted(o.right(), r.right(), by_px.0)
-                && shifted(o.y, r.y, by_px.1)
-                && shifted(o.bottom(), r.bottom(), by_px.1)
-                && shifted(o.y + o.h / 2.0, r.y + r.h / 2.0, by_px.1)
+                && a.paint_pos == b.paint_pos
+                && (b.shift_px.0 + by_px.0, b.shift_px.1 + by_px.1) == a.shift_px
         };
         let pair =
             |i: usize, shift: isize| i.checked_add_signed(shift).filter(|j| inner.1.contains(j));
@@ -521,12 +546,24 @@ impl Context {
             }
         }
         let look = h.finish();
-        for v in [ink.x, ink.y, ink.w, ink.h, node.rect.x, node.rect.y] {
+        let paint_pos = if self.tree.has_scroll_px {
+            self.tree.paint_pos[i]
+        } else {
+            (node.rect.x, node.rect.y)
+        };
+        let shift_px = if self.tree.has_scroll_px {
+            self.tree.shifts[i]
+        } else {
+            (0, 0)
+        };
+        for v in [ink.x, ink.y, ink.w, ink.h, paint_pos.0, paint_pos.1] {
             v.to_bits().hash(&mut h);
         }
+        shift_px.hash(&mut h);
         Paint {
             ink,
-            rect: node.rect,
+            paint_pos,
+            shift_px,
             look,
             hash: h.finish(),
             parent: node.parent,

@@ -31,6 +31,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Scrolling content covered largely by shadows, such as a feed of cards, now also copies already-drawn pixels at 3× and fractional display scales (such as 1.25×, 1.5×, 2.625×, 3.25× and 3.5×) via integer physical pixel offsets, instead of repainting the whole viewport.
 - On Android, a frame paints and copies into the window only what changed, instead of the whole window through softbuffer, so on a 1080 × 2424 screen a frame takes about 8 ms instead of 16, enough for 120 Hz. (#153)
 - Wrapping text with few spaces, such as Chinese, measures most of it once instead of twice, so a frame of 2,000 Chinese labels takes about a third less time. (#125)
 - A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)

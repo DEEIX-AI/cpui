@@ -9,7 +9,7 @@ use crate::cache::StrokeCache;
 use crate::draw::canvas::{
     BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, stroke_area,
 };
-use crate::geometry::{pixel, pixel_round, round_half_up};
+use crate::geometry::{PixelRect, pixel, pixel_round, round_half_up};
 use crate::parallel;
 use crate::text::antialias::Raster;
 use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
@@ -78,6 +78,10 @@ pub struct Frame<'a> {
     pub(crate) bounds: Rect,
     /// Nothing draws outside it; see [`Frame::within`].
     pub(crate) limit: Rect,
+    /// Active clip in screen physical pixels; see [`Frame::within`] and [`Frame::with_pixel_offset`].
+    pub(crate) limit_px: IRect,
+    /// Physical pixel shift added to drawn geometry; see [`Frame::with_pixel_offset`].
+    pub(crate) origin_px: (i32, i32),
     /// 0–1; see [`Frame::with_opacity`].
     pub(crate) opacity: f32,
     /// `0xAARRGGBB`.
@@ -148,6 +152,35 @@ impl Frame<'_> {
         self.bounds
     }
 
+    #[inline(always)]
+    pub(crate) fn shift(&self, area: IRect) -> IRect {
+        IRect {
+            x0: area.x0 + self.origin_px.0,
+            y0: area.y0 + self.origin_px.1,
+            x1: area.x1 + self.origin_px.0,
+            y1: area.y1 + self.origin_px.1,
+        }
+    }
+
+    #[inline(always)]
+    pub(crate) fn rect_px(&self, rect: Rect) -> IRect {
+        self.shift(rect.to_pixels(self.scale))
+    }
+
+    #[inline(always)]
+    pub(crate) fn clip_px(&self, clip: Rect) -> IRect {
+        if clip.w <= 0.0 || clip.h <= 0.0 {
+            return IRect::new(0, 0, 0, 0);
+        }
+        self.shift(clip.to_pixels_outer(self.scale)).intersect(self.limit_px)
+    }
+
+    /// Right edge of `limit_px` in the current (unscrolled) logical coordinate space.
+    #[inline(always)]
+    fn limit_right(&self) -> f32 {
+        (self.limit_px.x1 - self.origin_px.0) as f32 / self.scale + 1.0
+    }
+
     /// Runs `paint` with drawing limited to `clip`, whatever clip each call passes, and returns its
     /// result.
     ///
@@ -166,9 +199,37 @@ impl Frame<'_> {
     /// ```
     pub fn within<R>(&mut self, clip: Rect, paint: impl FnOnce(&mut Self) -> R) -> R {
         let outer = self.limit;
+        let outer_px = self.limit_px;
         self.limit = outer.intersect(clip);
+        self.limit_px = self.clip_px(clip);
         let result = paint(self);
         self.limit = outer;
+        self.limit_px = outer_px;
+        result
+    }
+
+    /// Runs `paint` with drawn geometry shifted by `origin_px` physical pixels and clipped to
+    /// `clip_px` in screen physical pixels.
+    #[doc(hidden)]
+    pub fn with_pixel_offset<R>(
+        &mut self,
+        clip_px: PixelRect,
+        origin_px: (i32, i32),
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer_px = self.limit_px;
+        let outer_origin = self.origin_px;
+        let clip = IRect {
+            x0: clip_px.0,
+            y0: clip_px.1,
+            x1: clip_px.2,
+            y1: clip_px.3,
+        };
+        self.limit_px = outer_px.intersect(clip);
+        self.origin_px = origin_px;
+        let result = paint(self);
+        self.limit_px = outer_px;
+        self.origin_px = outer_origin;
         result
     }
 
@@ -252,12 +313,12 @@ impl Frame<'_> {
             return;
         }
         let area = IRect::new(
-            pixel_round(x * self.scale),
-            pixel_round(y * self.scale),
+            pixel_round(x * self.scale) + self.origin_px.0,
+            pixel_round(y * self.scale) + self.origin_px.1,
             width as i32,
             height as i32,
         );
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
+        let clip = self.clip_px(clip);
         self.settle(area.intersect(clip));
         self.canvas.rgba(area, rgba, opacity, clip);
     }
@@ -284,8 +345,8 @@ impl Frame<'_> {
         if opacity == 0 || rgba.len() < size.0 * size.1 * 4 {
             return;
         }
-        let area = rect.to_pixels(self.scale);
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
+        let area = self.rect_px(rect);
+        let clip = self.clip_px(clip);
         self.settle(area.intersect(clip));
         self.canvas.rgba_scaled(area, size, rgba, opacity, clip);
     }
@@ -335,6 +396,44 @@ impl Frame<'_> {
         }
     }
 
+    /// Like [`Self::base`], for pre-rounded physical pixel rects `(x0, y0, x1, y1)`.
+    #[doc(hidden)]
+    pub fn base_px(&mut self, rects: &[(PixelRect, Color)]) {
+        let painted = self.based.len() == rects.len()
+            && (self.based.iter().zip(rects)).all(|(&(area, argb), &(r, color))| {
+                area == IRect {
+                    x0: r.0,
+                    y0: r.1,
+                    x1: r.2,
+                    y1: r.3,
+                } && argb == color.argb()
+            });
+        if painted {
+            return;
+        }
+        self.flush();
+        let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
+        if !self.based.is_empty() {
+            let background = self.background | 0xff00_0000;
+            let tint = self.wall.map(|wall| wall.tinted(Color::hex(background & 0x00ff_ffff)));
+            self.canvas.rect(all, background, all, None, tint);
+        }
+        for &(r, color) in rects {
+            let area = IRect {
+                x0: r.0,
+                y0: r.1,
+                x1: r.2,
+                y1: r.3,
+            };
+            let color = self.faded(color);
+            if color.a <= 0.0 || area.is_empty() {
+                continue;
+            }
+            let tint = self.tinted(color);
+            self.canvas.rect(area, color.argb(), self.limit_px, None, tint);
+        }
+    }
+
     /// Draws a rectangle with square corners, clipped to [`Self::bounds`].
     ///
     /// # Examples
@@ -346,7 +445,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn rect(&mut self, rect: Rect, color: Color) {
-        self.rect_clipped(rect, 0.0, color, self.bounds);
+        self.fill(rect, [0.0; 4], color, None, false);
     }
 
     /// Draws a rounded rectangle with corner radius `radius` (logical pixels).
@@ -360,7 +459,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn rounded(&mut self, rect: Rect, radius: f32, color: Color) {
-        self.rect_clipped(rect, radius, color, self.bounds);
+        self.fill(rect, [radius; 4], color, None, false);
     }
 
     /// Draws a rectangle inside `clip`, rounded when `radius` is above 0.
@@ -393,7 +492,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn rect_corners(&mut self, rect: Rect, radii: [f32; 4], color: Color, clip: Rect) {
-        self.fill(rect, radii, color, clip, false);
+        self.fill(rect, radii, color, Some(clip), false);
     }
 
     /// Fills `rect` with `color` as a surface of the window: the background image
@@ -416,7 +515,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn surface(&mut self, rect: Rect, color: Color) {
-        self.fill(rect, [0.0; 4], color, self.bounds, true);
+        self.fill(rect, [0.0; 4], color, None, true);
     }
 
     /// Like [`Self::surface`], inside `clip` and rounded when `radius` is above 0.
@@ -432,18 +531,25 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn surface_clipped(&mut self, rect: Rect, radius: f32, color: Color, clip: Rect) {
-        self.fill(rect, [radius; 4], color, clip, true);
+        self.fill(rect, [radius; 4], color, Some(clip), true);
     }
 
     /// Fills a rectangle; as a surface, with the background image showing through.
-    fn fill(&mut self, rect: Rect, radii: [f32; 4], color: Color, clip: Rect, surface: bool) {
+    fn fill(
+        &mut self,
+        rect: Rect,
+        radii: [f32; 4],
+        color: Color,
+        clip: Option<Rect>,
+        surface: bool,
+    ) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
         }
 
-        let area = rect.to_pixels(self.scale);
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
+        let area = self.rect_px(rect);
+        let clip = clip.map_or(self.limit_px, |c| self.clip_px(c));
         self.settle(area.intersect(clip));
 
         let tint = surface.then(|| self.tinted(color)).flatten();
@@ -470,7 +576,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn covered(&self, rect: Rect, radius: f32) -> Covered {
-        Covered::new(rect.to_pixels(self.scale), radius * self.scale)
+        Covered::new(self.rect_px(rect), radius * self.scale)
     }
 
     /// Draws a rounded rectangle, skipping the pixels in `covered`.
@@ -492,8 +598,8 @@ impl Frame<'_> {
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
         }
-        let area = rect.to_pixels(self.scale);
-        let clip = self.limit.to_pixels_outer(self.scale);
+        let area = self.rect_px(rect);
+        let clip = self.limit_px;
         let radii = [radius * self.scale; 4];
         self.settle(area.intersect(clip));
         (self.canvas).rounded_rect(area, radii, color.argb(), clip, Some(covered), None);
@@ -540,8 +646,8 @@ impl Frame<'_> {
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
         }
-        let area = rect.to_pixels(self.scale);
-        let clip = self.limit.to_pixels_outer(self.scale);
+        let area = self.rect_px(rect);
+        let clip = self.limit_px;
         self.settle(area.intersect(clip));
         let tint = surface.then(|| self.tinted(color)).flatten();
         (self.canvas).round_corners(area, radius * self.scale, color.argb(), clip, tint);
@@ -573,15 +679,33 @@ impl Frame<'_> {
             return;
         }
 
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
-        let bounds = stroke_area(shapes, width, self.scale).map_or(clip, |a| a.intersect(clip));
+        let clip = self.clip_px(clip);
+        let bounds =
+            stroke_area(shapes, width, self.scale).map_or(clip, |a| self.shift(a).intersect(clip));
         self.settle(bounds);
+        let origin = self.origin_px;
         match self.strokes.get(shapes, width, self.scale) {
             // Stroke coverage is linear: no text gamma.
-            Some((area, mask)) => self.canvas.coverage(area, mask, color.argb(), clip),
+            Some((area, mask)) => {
+                let area = IRect {
+                    x0: area.x0 + origin.0,
+                    y0: area.y0 + origin.1,
+                    x1: area.x1 + origin.0,
+                    y1: area.y1 + origin.1,
+                };
+                self.canvas.coverage(area, mask, color.argb(), clip);
+            }
             None => {
                 let buffers = &mut self.scratch.raster;
-                (self.canvas).stroke(shapes, width, self.scale, color.argb(), clip, buffers);
+                (self.canvas).stroke(
+                    shapes,
+                    width,
+                    self.scale,
+                    origin,
+                    color.argb(),
+                    clip,
+                    buffers,
+                );
             }
         }
     }
@@ -604,8 +728,9 @@ impl Frame<'_> {
             return;
         }
         let s = self.scale;
-        let clip = clip.intersect(self.limit).to_pixels_outer(s);
+        let clip = self.clip_px(clip);
         self.settle(clip);
+        let origin = self.origin_px;
         let Scratch {
             points: scaled,
             cover,
@@ -613,7 +738,7 @@ impl Frame<'_> {
         } = &mut *self.scratch;
         scaled.clear();
         scaled.extend(points.iter().map(|&(x, y)| (x * s, y * s)));
-        self.canvas.polygon(scaled, color.argb(), clip, cover);
+        self.canvas.polygon(scaled, origin, color.argb(), clip, cover);
     }
 
     /// Draws a soft shadow of a rounded rectangle, moved down by `offset` and spread by `blur`
@@ -644,8 +769,8 @@ impl Frame<'_> {
         if color.a <= 0.0 {
             return;
         }
-        let area = Rect::new(rect.x, rect.y + offset, rect.w, rect.h).to_pixels(self.scale);
-        let clip = self.limit.to_pixels_outer(self.scale);
+        let area = self.rect_px(Rect::new(rect.x, rect.y + offset, rect.w, rect.h));
+        let clip = self.limit_px;
         let reach = pixel((blur * self.scale).ceil()) + 1;
         let spread = IRect {
             x0: area.x0 - reach,
@@ -744,7 +869,7 @@ impl Frame<'_> {
         }
         let mut pen = x;
         let mut prev = None;
-        let right = clip.right().min(self.limit.right());
+        let right = clip.right().min(self.limit_right());
         for (at, unit) in sequence::indexed_units(slice) {
             let at = start + at;
             match unit {
@@ -906,7 +1031,7 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) {
-        let right = clip.right().min(self.limit.right());
+        let right = clip.right().min(self.limit_right());
         for g in glyphs {
             let gx = x + g.x;
             if gx > right {
@@ -1204,7 +1329,7 @@ impl Frame<'_> {
         let snapped = (quarters / 4.0).floor();
         let subpixel = (quarters - snapped * 4.0) as u8;
         let baseline_px = pixel_round(baseline * s);
-        let clip = clip.intersect(self.limit).to_pixels_outer(s);
+        let clip = self.clip_px(clip);
 
         // Quantize the size as measuring does, so glyphs match their advances.
         let (_, logical) = crate::text::quantize(size);
@@ -1226,8 +1351,8 @@ impl Frame<'_> {
         };
 
         let area = IRect::new(
-            pixel(snapped) + glyph.left as i32,
-            baseline_px - glyph.top as i32,
+            pixel(snapped) + glyph.left as i32 + self.origin_px.0,
+            baseline_px - glyph.top as i32 + self.origin_px.1,
             glyph.width as i32,
             glyph.height as i32,
         );

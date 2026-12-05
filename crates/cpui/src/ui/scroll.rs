@@ -1,7 +1,7 @@
 //! Scroll areas and scrollbars, shared by `Ui::scroll`, virtual lists, tables and popups.
 
 use super::{Kind, Response, Ui};
-use crate::context::{ScrollState, snap_scroll};
+use crate::context::{ScrollState, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
 use crate::layout::Pin;
@@ -94,7 +94,8 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        self.ctx.tree.nodes[node as usize].scroll = snap_scroll(state.offset, self.ctx.scale);
+        let px = scroll_px(state.offset, self.ctx.scale);
+        self.ctx.tree.set_scroll_px(node, px, self.ctx.scale);
         self.ctx.scrollers.push((id, node));
         let result = self.nested(id, f);
         self.scrollbar(id, state);

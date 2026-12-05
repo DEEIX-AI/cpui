@@ -890,14 +890,17 @@ impl Canvas<'_> {
         }
     }
 
-    /// Strokes `shapes`; coordinates and `width` are logical pixels.
+    /// Strokes `shapes`; coordinates and `width` are logical pixels, shifted by `origin` physical
+    /// pixels on the canvas.
     ///
     /// Each pixel blends once, by its nearest shape, so translucent crossings do not darken.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn stroke(
         &mut self,
         shapes: &[Stroke],
         width: f32,
         scale: f32,
+        origin: (i32, i32),
         color: u32,
         clip: IRect,
         buffers: &mut RasterBuffers,
@@ -905,14 +908,21 @@ impl Canvas<'_> {
         let Some(mut raster) = StrokeRaster::new(shapes, width, scale, buffers) else {
             return;
         };
-        let Some(v) = self.visible(raster.area, clip) else {
+        let (ox, oy) = origin;
+        let area = IRect {
+            x0: raster.area.x0 + ox,
+            y0: raster.area.y0 + oy,
+            x1: raster.area.x1 + ox,
+            y1: raster.area.y1 + oy,
+        };
+        let Some(v) = self.visible(area, clip) else {
             return;
         };
 
         for y in v.y0..v.y1 {
             let row = self.row(y, v);
-            raster.row(y, (v.x0, v.x1), |x, cov| {
-                let p = &mut row[(x - v.x0) as usize];
+            raster.row(y - oy, (v.x0 - ox, v.x1 - ox), |rx, cov| {
+                let p = &mut row[(rx + ox - v.x0) as usize];
                 *p = blend(*p, color, cov);
             });
         }
@@ -1055,10 +1065,12 @@ impl Canvas<'_> {
         }
     }
 
-    /// Fills an antialiased convex polygon (physical pixels, either winding), 4 scanlines per row.
+    /// Fills an antialiased convex polygon (physical pixels, either winding), shifted by `origin`
+    /// physical pixels, 4 scanlines per row.
     pub(crate) fn polygon(
         &mut self,
         points: &[(f32, f32)],
+        origin: (i32, i32),
         color: u32,
         clip: IRect,
         cover: &mut Vec<f32>,
@@ -1070,21 +1082,23 @@ impl Canvas<'_> {
         for &(x, y) in points {
             (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
         }
+        let (ox, oy) = origin;
         let area = IRect {
-            x0: pixel(x0.floor()),
-            y0: pixel(y0.floor()),
-            x1: pixel(x1.ceil()),
-            y1: pixel(y1.ceil()),
+            x0: pixel(x0.floor()) + ox,
+            y0: pixel(y0.floor()) + oy,
+            x1: pixel(x1.ceil()) + ox,
+            y1: pixel(y1.ceil()) + oy,
         };
         let Some(v) = self.visible(area, clip) else {
             return;
         };
         cover.clear();
         cover.resize(v.width(), 0.0);
+        let (vx0, vx1) = (v.x0 - ox, v.x1 - ox);
         for y in v.y0..v.y1 {
             cover.fill(0.0);
             for k in 0..4 {
-                let sy = y as f32 + 0.125 + k as f32 * 0.25;
+                let sy = (y - oy) as f32 + 0.125 + k as f32 * 0.25;
                 // A convex polygon spans from the leftmost to the rightmost crossing.
                 let (mut l, mut r) = (f32::MAX, f32::MIN);
                 for (i, &(ax, ay)) in points.iter().enumerate() {
@@ -1098,10 +1112,10 @@ impl Canvas<'_> {
                 if l >= r {
                     continue;
                 }
-                let (from, to) = ((l.floor() as i32).max(v.x0), (r.ceil() as i32).min(v.x1));
-                for x in from..to {
-                    let part = (r.min(x as f32 + 1.0) - l.max(x as f32)).clamp(0.0, 1.0);
-                    cover[(x - v.x0) as usize] += part * 0.25;
+                let (from, to) = ((l.floor() as i32).max(vx0), (r.ceil() as i32).min(vx1));
+                for rx in from..to {
+                    let part = (r.min(rx as f32 + 1.0) - l.max(rx as f32)).clamp(0.0, 1.0);
+                    cover[(rx - vx0) as usize] += part * 0.25;
                 }
             }
             for (p, &c) in self.row(y, v).iter_mut().zip(cover.iter()) {
