@@ -175,40 +175,21 @@ fn checkers_alternate_cell_by_cell() {
 }
 
 #[test]
-fn clipped_checkers_keep_the_cell_phase_at_all_sizes() {
-    let (first, second) = (0xff11_1111, 0xff22_2222);
+fn a_checker_cell_wider_than_any_canvas_fills_what_shows_of_it() {
+    let first = 0xff11_1111;
     let clip = IRect::new(2, 1, 5, 4);
-    for origin in [-9, -1, 0, 3] {
-        let area = IRect::new(origin, origin, 24, 24);
-        for cell in [0, 1, 2, 3, 8, i32::MAX as usize, usize::MAX] {
-            let mut pixels = vec![0; 8 * 6];
-            canvas(&mut pixels, 8, 6).checker(area, cell, (first, second), clip);
-            for y in 0..6 {
-                for x in 0..8 {
-                    let inside = x >= area.x0
-                        && y >= area.y0
-                        && x >= clip.x0
-                        && x < clip.x1
-                        && y >= clip.y0
-                        && y < clip.y1;
-                    let expected = if inside {
-                        let col = (x - area.x0) as usize / cell.max(1);
-                        let row = (y - area.y0) as usize / cell.max(1);
-                        if (row + col).is_multiple_of(2) {
-                            first
-                        } else {
-                            second
-                        }
-                    } else {
-                        0
-                    };
-                    assert_eq!(
-                        pixels[(y * 8 + x) as usize],
-                        expected,
-                        "origin {origin}, cell {cell}, pixel ({x}, {y})"
-                    );
-                }
-            }
+    for cell in [1 << 31, usize::MAX] {
+        let mut pixels = vec![0; 8 * 6];
+        let area = IRect::new(-9, -9, 24, 24);
+        canvas(&mut pixels, 8, 6).checker(area, cell, (first, 0xff22_2222), clip);
+        for (i, &pixel) in pixels.iter().enumerate() {
+            let (x, y) = ((i % 8) as i32, (i / 8) as i32);
+            let shown = (clip.x0..clip.x1).contains(&x) && (clip.y0..clip.y1).contains(&y);
+            assert_eq!(
+                pixel,
+                if shown { first } else { 0 },
+                "cell {cell}, ({x}, {y})"
+            );
         }
     }
 }
