@@ -1,7 +1,7 @@
 //! Clicks, focus, editing, scroll limits and list virtualization.
 
-use crate::common::rect_center;
-use cpui::{App, Context, Edges, Key, Offscreen, Place, Rect, Style, Theme, Ui};
+use crate::common::{Driver, rect_center};
+use cpui::{App, Context, Edges, Key, Offscreen, Place, Rect, Style, TableColumn, Theme, Ui};
 
 fn renderer() -> Offscreen {
     Offscreen::new(600.0, 400.0, 1.0).unwrap()
@@ -241,6 +241,47 @@ fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
     assert!((bottom - 400.0).abs() < 0.5, "{bottom}");
 }
 
+#[test]
+fn a_row_taller_than_the_view_shows_its_top_when_revealed() {
+    /// Rows 32 high in a view less than that, as a table with a row selected or a list scrolled
+    /// to a row.
+    struct Tall {
+        table: bool,
+        row: Option<usize>,
+    }
+    impl App for Tall {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if self.table {
+                let columns = [TableColumn::new("Name")];
+                let table = ui.table(&columns, 5).row_height(32).h(56);
+                table.selected(&mut self.row).show(|row, i| {
+                    row.text(format_args!("Row {i}"));
+                });
+            } else {
+                let list = ui.list(5).row_height(32).h(24).show(|ui, i| {
+                    ui.text(format_args!("Row {i}"));
+                });
+                if let Some(row) = self.row.take() {
+                    ui.scroll_to_row(&list, row);
+                }
+            }
+        }
+    }
+    for table in [true, false] {
+        let mut d = Driver::new(Tall { table, row: None });
+        let top = |d: &Driver<Tall>, label: &str| {
+            (d.nodes().into_iter())
+                .find(|(_, n)| n.label() == Some(label) || n.value() == Some(label))
+                .and_then(|(_, n)| n.bounds())
+                .map(|b| b.y0)
+        };
+        let start = top(&d, "Row 0").unwrap();
+        d.app.row = Some(2);
+        d.frame();
+        d.frame();
+        assert_eq!(top(&d, "Row 2"), Some(start), "table: {table}");
+    }
+}
 #[test]
 fn scroll_into_view_shows_a_widget_without_focusing_it() {
     struct Items {

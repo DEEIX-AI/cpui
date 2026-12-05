@@ -161,13 +161,11 @@ impl<'a> Ui<'a> {
             } else {
                 fallback
             };
-            // The least scroll that shows the whole row; the layout clamps it to the end.
+            // The least scroll that shows the whole row, or its top if it is taller than the
+            // view; the layout clamps it to the end.
             let top = index.min(count.saturating_sub(1)) as f32 * row_height;
-            if top < state.offset {
-                state.offset = top;
-            } else if top + row_height > state.offset + viewport {
-                state.offset = top + row_height - viewport;
-            }
+            let lowest = top + row_height - viewport;
+            state.offset = state.offset.max(lowest).min(top);
         }
         let state = self.scroll_state(id);
         let (offset, viewport) = (state.offset, state.viewport);

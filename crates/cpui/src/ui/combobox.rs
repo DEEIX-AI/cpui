@@ -630,7 +630,8 @@ fn panel<V, T: Display>(
         {
             let top = state.active as f32 * height;
             let lowest = top + height + 2.0 * PAD - scroll.viewport;
-            scroll.offset = scroll.offset.min(top).max(lowest).max(0.0);
+            // Its top if it is taller than the view.
+            scroll.offset = scroll.offset.max(lowest).min(top).max(0.0);
             state.reveal = false;
         }
         let tallest = ui.ctx.theme.taller_rows(LIST_MAX);
