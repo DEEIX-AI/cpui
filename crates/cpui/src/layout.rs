@@ -135,6 +135,10 @@ impl Node {
     }
 }
 
+/// Physical pixels a scroll area's content scrolls by before it is laid out again where it draws;
+/// see [`Tree::drawn`].
+const SCROLL_BLOCK: i32 = 1 << 16;
+
 #[derive(Default)]
 pub(crate) struct Tree {
     pub(crate) nodes: Vec<Node>,
@@ -857,11 +861,15 @@ impl Tree {
             used += style.main_gap() * count.saturating_sub(1) as f32;
             let free = (main_len - used).max(0.0);
             let extra = spread(style.main, free, count);
-            let mut cursor = main_start + offset(style.main, free, count);
-            // Children draw where they would unscrolled, moved by whole physical pixels.
+            // Children draw where they would scrolled by whole blocks, moved by the rest in whole
+            // physical pixels: their coordinates stay as small and precise as unscrolled ones,
+            // and only crossing a block changes where they draw.
+            let scroll = self.nodes[i].scroll;
+            let blocks = scroll - scroll.rem_euclid(SCROLL_BLOCK);
+            let mut cursor = main_start + offset(style.main, free, count) - blocks as f32 / scale;
             let scrolled = match main {
-                Axis::X => (shift.0 - self.nodes[i].scroll, shift.1),
-                Axis::Y => (shift.0, shift.1 - self.nodes[i].scroll),
+                Axis::X => (shift.0 - (scroll - blocks), shift.1),
+                Axis::Y => (shift.0, shift.1 - (scroll - blocks)),
             };
             self.nodes[i].extent = used;
             // Baseline row: align to the lowest baseline.

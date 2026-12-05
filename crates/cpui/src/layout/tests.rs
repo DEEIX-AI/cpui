@@ -128,6 +128,20 @@ fn scroll_offsets_children_and_records_extent() {
 }
 
 #[test]
+fn content_far_down_a_scroll_area_keeps_its_fractions() {
+    let mut t = Tree::default();
+    let list = t.open(fixed(100.0, 50.0).gap(0.3));
+    t.leaf(fixed(100.0, 3_000_000.0), (0.0, 0.0));
+    let a = t.leaf(fixed(100.0, 1.1), (0.0, 0.0));
+    let b = t.leaf(fixed(100.0, 1.0), (0.0, 0.0));
+    t.close();
+    t.nodes[list as usize].scroll = 3_000_000;
+    t.layout();
+    let gap = t.nodes[b as usize].rect.y - t.nodes[a as usize].rect.y;
+    assert!((gap - 1.4).abs() < 0.01, "{gap}");
+}
+
+#[test]
 fn clipped_container_does_not_grow_with_content() {
     let mut t = Tree::default();
     t.open(fixed(100.0, 300.0));
