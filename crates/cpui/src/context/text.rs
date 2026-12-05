@@ -555,7 +555,7 @@ impl TextRows<'_> {
 }
 
 /// The smallest rect holding `a` and `b`.
-fn union(a: Rect, b: Rect) -> Rect {
+pub(super) fn union(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect::new(
         x,

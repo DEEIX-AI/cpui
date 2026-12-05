@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use cpui_render::{Color, Font, Rect, Renderer};
 
+use super::text::union;
 use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
@@ -97,9 +98,11 @@ impl Context {
             // Only the visible part in scroll areas.
             let rect = node.rect.intersect(self.clips[i]).intersect(window);
             let visible_rect = visible(rect);
+            // A base rect is drawn before everything: over what is drawn before it, it would end up
+            // under it instead.
+            let over = |r: Rect| visible(r.intersect(rect));
             let blocked = visible_rect
-                && (non_base_overflow.is_some_and(|u| intersects(u, rect))
-                    || self.non_base.iter().any(|&r| intersects(r, rect)));
+                && (non_base_overflow.is_some_and(over) || self.non_base.iter().any(|&r| over(r)));
             let take = parent_ok && plain && i != 0 && !blocked;
             self.chain.push(parent_ok && !has_content && (empty || take));
             self.based.push(take);
@@ -573,25 +576,12 @@ fn visible(rect: Rect) -> bool {
     rect.w > 0.0 && rect.h > 0.0
 }
 
-fn intersects(a: Rect, b: Rect) -> bool {
-    a.x < b.right() && b.x < a.right() && a.y < b.bottom() && b.y < a.bottom()
-}
-
+/// Whether `inner` lies within `outer`.
 fn contains(outer: Rect, inner: Rect) -> bool {
     inner.x >= outer.x
         && inner.y >= outer.y
         && inner.right() <= outer.right()
         && inner.bottom() <= outer.bottom()
-}
-
-fn union(a: Rect, b: Rect) -> Rect {
-    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    Rect::new(
-        x,
-        y,
-        a.right().max(b.right()) - x,
-        a.bottom().max(b.bottom()) - y,
-    )
 }
 
 fn hash_color(color: Option<Color>, h: &mut FxHasher) {
