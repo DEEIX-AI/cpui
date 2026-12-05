@@ -249,8 +249,10 @@ impl Canvas<'_> {
             let row = self.span(y, v.x0, v.x1);
             let mut x = v.x0;
             while x < v.x1 {
-                let col = (x - area.x0) as usize / cell;
-                let end = (area.x0 + ((col + 1) * cell) as i32).min(v.x1);
+                let offset = (x - area.x0) as usize;
+                let col = offset / cell;
+                let run = (cell - offset % cell).min((v.x1 - x) as usize);
+                let end = x + run as i32;
                 let color = if (col + parity).is_multiple_of(2) {
                     first
                 } else {

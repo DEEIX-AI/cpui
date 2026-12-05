@@ -173,3 +173,42 @@ fn checkers_alternate_cell_by_cell() {
     assert_eq!(row(2), [b, a, a, b, b, 0]);
     assert_eq!(row(3), [b, a, a, b, b, 0]);
 }
+
+#[test]
+fn clipped_checkers_keep_the_cell_phase_at_all_sizes() {
+    let (first, second) = (0xff11_1111, 0xff22_2222);
+    let clip = IRect::new(2, 1, 5, 4);
+    for origin in [-9, -1, 0, 3] {
+        let area = IRect::new(origin, origin, 24, 24);
+        for cell in [0, 1, 2, 3, 8, i32::MAX as usize, usize::MAX] {
+            let mut pixels = vec![0; 8 * 6];
+            canvas(&mut pixels, 8, 6).checker(area, cell, (first, second), clip);
+            for y in 0..6 {
+                for x in 0..8 {
+                    let inside = x >= area.x0
+                        && y >= area.y0
+                        && x >= clip.x0
+                        && x < clip.x1
+                        && y >= clip.y0
+                        && y < clip.y1;
+                    let expected = if inside {
+                        let col = (x - area.x0) as usize / cell.max(1);
+                        let row = (y - area.y0) as usize / cell.max(1);
+                        if (row + col).is_multiple_of(2) {
+                            first
+                        } else {
+                            second
+                        }
+                    } else {
+                        0
+                    };
+                    assert_eq!(
+                        pixels[(y * 8 + x) as usize],
+                        expected,
+                        "origin {origin}, cell {cell}, pixel ({x}, {y})"
+                    );
+                }
+            }
+        }
+    }
+}

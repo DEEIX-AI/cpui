@@ -6,6 +6,31 @@ fn renderer(width: f32, height: f32) -> Renderer {
     Renderer::offscreen(width, height, 1.0, Color::hex(0x000000)).expect("a font is installed")
 }
 
+#[test]
+fn opaque_checkers_with_large_cells_fill_the_visible_first_square() {
+    let first = Color::hex(0xff0000);
+    let second = Color::hex(0x0000ff);
+    for scale in [1.0, 1.25, 2.0] {
+        for cell in [2_147_483_648.0, 4_294_967_296.0, f32::MAX, f32::INFINITY] {
+            let draw = |checker| {
+                let mut renderer =
+                    Renderer::offscreen(8.0, 8.0, scale, Color::hex(0x000000)).unwrap();
+                renderer.draw(|frame| {
+                    let rect = Rect::new(-2.0, -2.0, 12.0, 12.0);
+                    let clip = Rect::new(2.0, 2.0, 4.0, 4.0);
+                    if checker {
+                        frame.checker(rect, cell, (first, second), clip);
+                    } else {
+                        frame.rect_clipped(rect, 0.0, first, clip);
+                    }
+                });
+                renderer.snapshot().unwrap().pixels.clone()
+            };
+            assert_eq!(draw(true), draw(false), "cell {cell}, scale {scale}");
+        }
+    }
+}
+
 /// A translucent checkerboard draws only the squares inside the clip, colored by their place in
 /// the whole rectangle.
 #[test]
