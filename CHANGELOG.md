@@ -41,7 +41,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Slowly scrolling away from the end of a `stick_to_end` scroll area or list no longer snaps back to the end when a frame's step is within one logical pixel. (#173)
+- A table row, list row or combobox option taller than the visible area shows its start, not its end, when it is selected or scrolled to. (#200)
+- Slowly scrolling away from the end of a `stick_to_end` scroll area or list no longer snaps back to the end when a frame's step is within one logical pixel. (#200)
 - On Linux, large text copied in another app, which it sends in parts, is pasted instead of nothing. (#156)
 - On Windows, Hangul shows in Malgun Gothic instead of as empty boxes when the fonts in use lack it. (#155)
 - Text drawn as outlines with `OutlineFonts`, such as in SVG images, shows scripts no requested or fallback font has, such as Thai or Devanagari, in the font the system picks for them, as other text does. (#155)
@@ -62,7 +63,6 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Starting input method composition or moving to the end of a line after trailing spaces in a multiline text input no longer panics or places the caret before the spaces. (#94)
 - Starting to scroll with a finger on a text input or another control no longer presses or focuses it, and a control now looks pressed while a finger rests on it and briefly after a tap. (#98)
 - Shift selection in a table starts at the new target after the previous anchor row is removed. (#118)
-- A table row, list row or combobox option taller than the visible area shows its start, not its end, when it is selected or scrolled to. (#170)
 - A space after an emoji is as wide as other spaces, and text drawn or measured in parts with `Frame::text_in`, `Frame::measure_in` or `Frame::advances_in` adds up to the whole, keeping kerning and squeezed punctuation across the parts. (#96)
 - After `Renderer::set_fonts`, text in a variable font with an optical-size axis uses the optical sizes of the new font, not those cached for the old one. (#96)
 - A drawer stays open while its grip is held outside the window and returns to rest if the drag is cancelled. (#119)
