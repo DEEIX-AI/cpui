@@ -507,7 +507,7 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-- 按键写作修饰键加按键，以 `-` 连接。`mod` 在 macOS 和 iOS 上表示 Command，在其他平台上表示 Ctrl。`cmd` 只存在于 Apple 平台，因此同一张键位表可以包含各平台各自的键。`ctrl`、`alt`、`shift` 在所有平台上含义相同。键名见 `Shortcut::parse`。
+- 按键写作修饰键加按键，以 `-` 连接。`mod` 在 macOS 和 iOS 上表示 Command，在其他平台上表示 Ctrl。`cmd` 只存在于 Apple 平台，因此同一张键位表可以包含各平台各自的键。`ctrl`、`alt`、`shift` 在所有平台上含义相同。键名见 `Shortcut::parse`。`shortcut.to_text()` 将快捷键写成这种形式，供注册系统级快捷键或菜单快捷键的库使用。
 - 由有焦点的组件处理的键不会触发动作，例如输入框中的 ⌘A 和字符键、焦点在按钮上时的回车。模态对话框打开时，按键只触发在对话框内部查询的动作。
 - `ui.trigger(a)` 触发动作，例如从命令面板触发。`ui.key_for(a)` 返回动作的第一个快捷键，用于显示提示。`Command::all()` 列出全部动作。
 - 用户可以重新配置快捷键。`defaults.with_overrides::<Command>(&text)` 解析形如 `rescan = f5, mod-r` 的文本（每行一个动作，`#` 表示注释），并报告无法使用的行。`keymap.to_text::<Command>()` 将键位表写成相同格式的文本。文件的存放位置由应用决定。`ui.set_keymap(keymap)` 使修改后的键位表立即生效。

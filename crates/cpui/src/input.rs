@@ -542,8 +542,43 @@ impl Shortcut {
         Some(shortcut)
     }
 
-    /// Inverse of [`Shortcut::parse`].
-    pub(crate) fn write_spec(self, out: &mut String) {
+    /// The text [`Shortcut::parse`] reads back as this shortcut, such as `mod-shift-s`, as a keymap
+    /// writes it: for a library that registers system-wide shortcuts or menu accelerators, which
+    /// then needs names for these keys only. Command on macOS and iOS, and Control elsewhere, is
+    /// `mod`.
+    ///
+    /// Returns `None` for a key without a name, such as [`Key::SelectAll`] or a space character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Key, Shortcut};
+    ///
+    /// let save_as = Shortcut::command('s').shift();
+    /// assert_eq!(save_as.to_text().as_deref(), Some("mod-shift-s"));
+    /// assert_eq!(Shortcut::parse("mod-shift-s"), Some(save_as));
+    /// assert_eq!(Shortcut::new(Key::SelectAll).to_text(), None);
+    /// ```
+    pub fn to_text(self) -> Option<String> {
+        let mut text = String::new();
+        self.write_text(&mut text).then_some(text)
+    }
+
+    /// Writes [`Self::to_text`] to `out` and returns true, or returns false for a key without a
+    /// name and writes nothing.
+    pub(crate) fn write_text(self, out: &mut String) -> bool {
+        let mut char = [0; 4];
+        let key = match self.key {
+            // Lowercase, as parsing makes it.
+            KeyCode::Char(key) if !key.is_whitespace() => {
+                &*key.to_ascii_lowercase().encode_utf8(&mut char)
+            }
+            KeyCode::Char(_) => return false,
+            KeyCode::Named(key) => match KEY_NAMES.iter().find(|(_, k)| *k == key) {
+                Some(&(name, _)) => name,
+                None => return false,
+            },
+        };
         let Mods {
             cmd,
             ctrl,
@@ -564,13 +599,8 @@ impl Shortcut {
                 out.push('-');
             }
         }
-        match self.key {
-            KeyCode::Char(key) => out.push(key),
-            KeyCode::Named(key) => {
-                let name = KEY_NAMES.iter().find(|(_, k)| *k == key).map(|(name, _)| *name);
-                out.push_str(name.unwrap_or("?"));
-            }
-        }
+        out.push_str(key);
+        true
     }
 
     /// Shortcuts with Command exist only on Apple platforms.

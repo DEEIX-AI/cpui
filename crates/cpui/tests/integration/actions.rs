@@ -315,6 +315,34 @@ fn shortcuts_parse_and_show() {
     for bad in ["", "mod-", "f13", "super-s", "mod-shift-enterr", " "] {
         assert_eq!(Shortcut::parse(bad), None, "{bad:?}");
     }
+    // Written as they are parsed, for libraries that register shortcuts with the system.
+    for text in [
+        "mod-shift-s",
+        "mod--",
+        "ctrl-alt-f2",
+        "cmd-pagedown",
+        "shift-escape",
+        "é",
+    ] {
+        let shortcut = Shortcut::parse(text).unwrap();
+        let written = shortcut.to_text().unwrap();
+        assert_eq!(
+            Shortcut::parse(&written),
+            Some(shortcut),
+            "{text} as {written}"
+        );
+    }
+    assert_eq!(
+        Shortcut::parse("Alt-Up").unwrap().to_text().as_deref(),
+        Some("alt-up")
+    );
+    let upper = Shortcut {
+        key: KeyCode::Char('S'),
+        ..Shortcut::command('s')
+    };
+    assert_eq!(upper.to_text().as_deref(), Some("mod-s"));
+    assert_eq!(Shortcut::new(Key::SelectAll).to_text(), None);
+    assert_eq!(Shortcut::new(' ').to_text(), None);
     let shown = Shortcut::parse("mod-shift-pageup").unwrap().to_string();
     if cfg!(target_vendor = "apple") {
         assert_eq!(shown, "⇧⌘⇞");

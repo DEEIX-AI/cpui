@@ -627,7 +627,8 @@ fn main() -> Result<(), cpui::Error> {
 - A key is written as modifiers and a key joined by `-`. `mod` is Command on macOS and iOS and
   Ctrl elsewhere. `cmd` exists only on Apple platforms, so one keymap can hold keys for each
   platform. `ctrl`, `alt` and `shift` have the same meaning on all platforms. See
-  `Shortcut::parse` for key names.
+  `Shortcut::parse` for key names. `shortcut.to_text()` writes a shortcut this way, for a library
+  that registers system-wide shortcuts or menu accelerators.
 - Keys handled by the focused widget do not trigger actions, such as Command + A and character
   keys in a text input, or Enter on a focused button. While a modal dialog is open, keys trigger
   only actions queried inside it.
