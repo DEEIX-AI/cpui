@@ -33,6 +33,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- A mouse wheel scrolls smoothly: each notch eases over 125 ms instead of jumping, notches in a row add up, and a press stops the scrolling where it is. Trackpads scroll as before, and with the theme's `motion` at 0 a notch jumps. (#200)
 - On Android, a frame paints and copies into the window only what changed, instead of the whole window through softbuffer, so on a 1080 × 2424 screen a frame takes about 8 ms instead of 16, enough for 120 Hz. (#153)
 - Wrapping text with few spaces, such as Chinese, measures most of it once instead of twice, so a frame of 2,000 Chinese labels takes about a third less time. (#125)
 - A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)
@@ -42,6 +43,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - A click on an image, icon, avatar, badge or key in a card or row clicked as a whole clicks the card, as one on its text does, instead of nothing; they still show their tooltips. (#196)
+- Calling `Ui::scroll_to_row` or `Ui::scroll_to_end` every frame, such as to keep a selected row in view, lets the window idle instead of drawing frame after frame. (#200)
+- A table row, list row or combobox option taller than the visible area shows its start, not its end, when it is selected or scrolled to. (#200)
+- Slowly scrolling away from the end of a `stick_to_end` scroll area or list no longer snaps back to the end when a frame's step is within one logical pixel. (#200)
 - On Linux, large text copied in another app, which it sends in parts, is pasted instead of nothing. (#156)
 - On Windows, Hangul shows in Malgun Gothic instead of as empty boxes when the fonts in use lack it. (#155)
 - Text drawn as outlines with `OutlineFonts`, such as in SVG images, shows scripts no requested or fallback font has, such as Thai or Devanagari, in the font the system picks for them, as other text does. (#155)

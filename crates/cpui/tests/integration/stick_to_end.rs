@@ -13,6 +13,7 @@ struct Log {
     list: bool,
     horizontal: bool,
     jump: bool,
+    keep_jumping: bool,
     at_end: bool,
     /// An offset to set every pass, and the one read.
     set: Option<f32>,
@@ -42,7 +43,7 @@ impl App for Log {
                 });
             area
         };
-        if std::mem::take(&mut self.jump) {
+        if std::mem::take(&mut self.jump) || self.keep_jumping {
             ui.scroll_to_end(&area);
         }
         if let Some(offset) = self.set {
@@ -130,6 +131,10 @@ fn scroll_to_end_reaches_lines_added_in_the_same_frame() {
     d.app.jump = true;
     d.frame();
     assert!(in_view(&d, 39));
+    // Asked every pass at the end already, the window idles.
+    d.app.keep_jumping = true;
+    d.frame();
+    assert!(!d.frame().repaint);
     // A sticky area brought back to its end follows again.
     let mut d = log(20, true);
     wheel(&mut d, -60.0);
@@ -185,6 +190,43 @@ fn a_horizontal_area_sticks_to_its_right_end() {
     d.app.lines = 13;
     d.frame();
     assert!(in_view(&d, 12));
+}
+
+#[test]
+fn scrolling_away_by_less_than_a_pixel_a_frame_stops_following() {
+    for (list, horizontal) in [(false, false), (true, false), (false, true)] {
+        let mut d = Driver::new(Log {
+            lines: 200,
+            sticky: true,
+            list,
+            horizontal,
+            ..Log::default()
+        });
+        d.frame();
+        // Half a pixel a frame, as a slow trackpad scrolls, while lines are added.
+        for step in 0..80 {
+            d.app.lines += usize::from(step % 10 == 0);
+            wheel(&mut d, -0.5);
+        }
+        let case = format!("list: {list}, horizontal: {horizontal}");
+        assert!(!d.app.at_end && !in_view(&d, d.app.lines - 1), "{case}");
+        d.app.lines += 1;
+        d.frame();
+        assert!(!in_view(&d, d.app.lines - 1), "no longer follows: {case}");
+        wheel(&mut d, 1000.0);
+        d.app.lines += 1;
+        d.frame();
+        assert!(
+            d.app.at_end && in_view(&d, d.app.lines - 1),
+            "follows again: {case}"
+        );
+    }
+    // Content that fits is at its end, whichever way it is scrolled.
+    let mut d = log(3, true);
+    wheel(&mut d, -0.5);
+    d.app.lines = 20;
+    d.frame();
+    assert!(d.app.at_end && in_view(&d, 19));
 }
 
 #[test]

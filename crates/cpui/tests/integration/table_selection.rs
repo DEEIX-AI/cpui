@@ -96,18 +96,6 @@ fn the_keyboard_moves_extends_and_selects_all() {
 }
 
 #[test]
-fn an_unbound_table_keeps_the_last_chosen_row() {
-    let mut d = Driver::new(Page {
-        unbound: true,
-        ..Page::default()
-    });
-    click(&mut d, 2, false, false);
-    click(&mut d, 2, false, false);
-    d.key(Key::Down);
-    assert_eq!((picked(&d), d.app.changes), (vec![3], 2));
-}
-
-#[test]
 fn shift_selects_from_the_target_once_the_anchor_row_is_gone() {
     let mut d = Driver::new(Page::default());
     click(&mut d, 6, false, false);

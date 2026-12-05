@@ -113,14 +113,24 @@ pub(crate) struct ScrollState {
     /// While dragging the scrollbar: press position relative to the thumb start.
     pub(crate) grab: f32,
     pub(crate) horizontal: bool,
+    /// The row height of a virtual list, 0 for another area.
+    pub(crate) row: f32,
+    /// Offset after the previous layout, to tell input moving away from the end from growth.
+    laid: f32,
+    /// Whether input moved away from the end, even while still within `END_SLACK`.
+    detached: bool,
     /// The last pass that declared it.
     seen: u64,
 }
 
 impl ScrollState {
-    /// Whether the end of the content is in view, or all of it; an area not laid out yet is.
+    /// Whether the end of the content is in view, or all of it; an area not laid out yet is. One
+    /// scrolled away from the end is not, even while it is still within `END_SLACK` of it.
     pub(crate) fn at_end(&self) -> bool {
-        self.offset >= self.extent - self.viewport - END_SLACK
+        let max = (self.extent - self.viewport).max(0.0);
+        let offset = self.offset.clamp(0.0, max);
+        let backed_up = self.seen != 0 && self.offset < self.laid && offset < max;
+        !self.detached && !backed_up && offset >= max - END_SLACK
     }
 }
 
@@ -978,6 +988,10 @@ impl Context {
         if release_first {
             self.release();
         }
+        // A press lands on what is shown: a wheel glide stops where it is.
+        if self.input.pressed || self.input.secondary || self.input.middle_pressed {
+            self.inertia.settle();
+        }
         if self.input.pressed {
             self.count_click(now);
             // A press that stops a fling is not a click.
@@ -1007,7 +1021,8 @@ impl Context {
         if self.input.released {
             self.inertia.release(now);
         }
-        if let Some((id, delta)) = self.inertia.step(self.dt) {
+        let steps = [self.inertia.step(self.dt), self.inertia.glide(self.dt)];
+        for (id, delta) in steps.into_iter().flatten() {
             match self.scroll.get_mut(&id) {
                 Some(state) => state.offset += delta,
                 None => self.inertia.stop(id),
@@ -1210,16 +1225,35 @@ impl Context {
             let visible = self.clips[node as usize].intersect(n.rect);
             let scale = self.scale;
             let state = self.scroll.entry(id).or_default();
-            // At the end before this layout: a sticky area stays there as its content grows.
+            let asked = (self.offset_requests.iter())
+                .find(|&&(area, _)| area == id)
+                .map(|&(_, offset)| offset);
+            // Where input, or code setting the offset, took it since the last layout.
+            let wanted = asked.unwrap_or(state.offset);
+            let first = state.seen == 0;
+            let moved_away = !first && wanted < state.laid;
+            let moved_toward = !first && wanted > state.laid;
+            let end_requested = self.end_requests.contains(&id);
+            // At the end before this layout: a sticky area stays there as its content grows,
+            // unless it was moved away from the end.
             let to_end =
-                self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
-            let asked = self.offset_requests.iter().find(|&&(area, _)| area == id);
+                end_requested || (self.sticky.contains(&id) && !moved_away && state.at_end());
             // The offset itself, not the one drawn, so that steps below a pixel add up.
             let offset = match asked {
-                Some(&(_, offset)) => offset.min(max),
+                Some(offset) => offset.min(max),
                 None if to_end => max,
                 None => state.offset.clamp(0.0, max),
             };
+            let detached = if to_end || offset >= max {
+                false
+            } else if moved_away {
+                true
+            } else if moved_toward && offset >= max - END_SLACK {
+                false
+            } else {
+                state.detached
+            };
+            let detached_changed = detached != state.detached;
             // Clamped or set, it stops a fling.
             let stops = offset != state.offset || asked.is_some();
             // The thumb depends on the area's size. Where an outer scroll moved the area matters
@@ -1234,13 +1268,16 @@ impl Context {
                 frame: n.rect,
                 grab: state.grab,
                 horizontal,
+                row: state.row,
+                laid: offset,
+                detached,
                 seen: self.frames,
             };
             if stops {
                 self.inertia.stop(id);
             }
             let drawn = snap_scroll(offset, scale) != n.scroll;
-            self.relayout |= drawn || (resized && max > 0.0);
+            self.relayout |= drawn || (resized && max > 0.0) || detached_changed;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {
@@ -1348,6 +1385,12 @@ impl Context {
 
     pub(crate) fn now(&self) -> Instant {
         self.last_time.unwrap_or_else(Instant::now)
+    }
+
+    /// Stops a fling or wheel glide of the scroll area `id`, which a scrollbar or code scrolls
+    /// instead.
+    pub(crate) fn stop_scrolling(&mut self, id: Id) {
+        self.inertia.stop(id);
     }
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
