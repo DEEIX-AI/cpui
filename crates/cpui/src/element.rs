@@ -1,14 +1,9 @@
 //! What a layout node draws, and recorded canvas commands.
 
-use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use cpui_render::{
-    Color, FillRule, Font, Frame, LineCap, LineJoin, PathBuilder, PathSpan, PathStorage, Rect,
-    StrokeStyle,
-};
+use cpui_render::{Color, Font, Frame, PathList, Rect};
 
-use crate::id::FxHasher;
 use crate::style::Align;
 use crate::ui::Bitmap;
 use crate::ui::IconName;
@@ -149,121 +144,13 @@ pub(crate) enum Cmd {
         rect: Rect,
         color: Color,
     },
-    /// Path fill or stroke recorded in `Context::paths`. Split the 64-bit content hash into two
-    /// `u32`s so `Cmd` keeps 4-byte alignment and stays 44 bytes.
+    /// A path in `Context::paths`, with the hash of what it draws in halves: a `u64` would align
+    /// `Cmd` to 8 bytes and grow it.
     Path { index: u32, hash: [u32; 2] },
 }
 
 const _: () = assert!(std::mem::size_of::<Cmd>() == 44);
 
-/// Function pointer installed when a path command is recorded, so unused path code is eliminated
-/// by LTO.
-pub(crate) type ReplayPath = fn(&mut Frame<'_>, &PathArena, u32, (f32, f32), Rect);
-
-/// Fill or stroke parameters stored in [`PathArena`].
-#[derive(Debug, Clone, Copy)]
-pub(crate) enum PathOpKind {
-    Fill(FillRule),
-    Stroke {
-        width: f32,
-        cap: LineCap,
-        join: LineJoin,
-        miter_limit: f32,
-        dashes: (u32, u32),
-        dash_offset: f32,
-    },
-}
-
-/// One recorded path operation in [`PathArena`].
-#[derive(Debug, Clone, Copy)]
-pub(crate) struct PathOp {
-    pub(crate) span: PathSpan,
-    pub(crate) color: Color,
-    pub(crate) kind: PathOpKind,
-}
-
-/// Frame-reused arena of canvas path geometry, dash patterns and stroke styles.
-#[derive(Default)]
-pub(crate) struct PathArena {
-    pub(crate) storage: PathStorage,
-    pub(crate) dashes: Vec<f32>,
-    pub(crate) ops: Vec<PathOp>,
-}
-
-impl PathArena {
-    pub(crate) fn clear(&mut self) {
-        self.storage.clear();
-        self.dashes.clear();
-        self.ops.clear();
-    }
-
-    pub(crate) fn push_fill(
-        &mut self,
-        rule: FillRule,
-        color: Color,
-        build: impl FnOnce(&mut PathBuilder<'_>),
-    ) -> (u32, [u32; 2]) {
-        let (span, path_hash) = self.storage.record(build);
-        let mut h = FxHasher::default();
-        0u8.hash(&mut h);
-        path_hash.hash(&mut h);
-        rule.hash(&mut h);
-        hash_color_bits(color, &mut h);
-        let index = self.ops.len() as u32;
-        self.ops.push(PathOp {
-            span,
-            color,
-            kind: PathOpKind::Fill(rule),
-        });
-        (index, split_u64(h.finish()))
-    }
-
-    pub(crate) fn push_stroke(
-        &mut self,
-        style: StrokeStyle<'_>,
-        color: Color,
-        build: impl FnOnce(&mut PathBuilder<'_>),
-    ) -> (u32, [u32; 2]) {
-        let (span, path_hash) = self.storage.record(build);
-        let (width, cap, join, miter_limit, dashes, dash_offset) = style.parts();
-        let d0 = self.dashes.len() as u32;
-        self.dashes.extend_from_slice(dashes);
-        let d1 = self.dashes.len() as u32;
-
-        let mut h = FxHasher::default();
-        1u8.hash(&mut h);
-        path_hash.hash(&mut h);
-        width.to_bits().hash(&mut h);
-        cap.hash(&mut h);
-        join.hash(&mut h);
-        miter_limit.to_bits().hash(&mut h);
-        dash_offset.to_bits().hash(&mut h);
-        for &d in dashes {
-            d.to_bits().hash(&mut h);
-        }
-        hash_color_bits(color, &mut h);
-
-        let index = self.ops.len() as u32;
-        self.ops.push(PathOp {
-            span,
-            color,
-            kind: PathOpKind::Stroke {
-                width,
-                cap,
-                join,
-                miter_limit,
-                dashes: (d0, d1),
-                dash_offset,
-            },
-        });
-        (index, split_u64(h.finish()))
-    }
-}
-
-fn hash_color_bits(c: Color, h: &mut FxHasher) {
-    [c.r, c.g, c.b, c.a].map(f32::to_bits).hash(h);
-}
-
-fn split_u64(v: u64) -> [u32; 2] {
-    [v as u32, (v >> 32) as u32]
-}
+/// Draws a recorded path. Set only once a canvas paints one, so apps that never do link no path
+/// rasterizer.
+pub(crate) type ReplayPath = fn(&PathList, u32, &mut Frame<'_>, (f32, f32), Rect);

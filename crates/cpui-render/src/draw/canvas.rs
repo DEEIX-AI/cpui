@@ -483,6 +483,7 @@ pub(crate) struct Scratch {
     pub(crate) points: Vec<(f32, f32)>,
     /// Coverage of one polygon row.
     pub(crate) cover: Vec<f32>,
+    /// Paths and masks of strokes and vector paths.
     pub(crate) vector: VectorScratch,
     /// Samples and rows of a capture blended scaled.
     pub(crate) layer: layer::LayerBuffers,
@@ -863,8 +864,8 @@ impl Canvas<'_> {
         }
     }
 
-    /// Strokes `shapes` through the unified `swash::zeno` stroker, moved by `shift` whole
-    /// physical pixels; coordinates and `width` are logical pixels.
+    /// Strokes `shapes` with round caps and joins, moved by `shift` whole physical pixels;
+    /// coordinates and `width` are logical pixels.
     ///
     /// Each pixel blends once, so translucent crossings do not darken.
     #[allow(clippy::too_many_arguments)]

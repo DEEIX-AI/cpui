@@ -12,6 +12,7 @@ use swash::zeno::{self, Origin, Point, Transform, Vector, Verb};
 use crate::cache::FxHasher;
 use crate::draw::canvas::{Canvas, IRect, Stroke};
 use crate::geometry::pixel;
+use crate::{Color, Frame, Rect};
 
 /// How overlapping subpaths determine what is inside a filled [`Path`].
 ///
@@ -251,20 +252,7 @@ impl<'a> StrokeStyle<'a> {
         self.width
     }
 
-    /// Exposes fields for `cpui`'s frame arena without widening the public API.
-    #[doc(hidden)]
-    pub const fn parts(&self) -> (f32, LineCap, LineJoin, f32, &'a [f32], f32) {
-        (
-            self.width,
-            self.cap,
-            self.join,
-            self.miter_limit,
-            self.dashes,
-            self.dash_offset,
-        )
-    }
-
-    /// Builds a `zeno::Stroke` in physical pixels, scaling dashes into `scaled_dashes`.
+    /// The stroke in physical pixels, dashes scaled into `scaled_dashes`.
     pub(crate) fn to_zeno<'b>(
         self,
         scale: f32,
@@ -284,9 +272,9 @@ impl<'a> StrokeStyle<'a> {
     }
 }
 
-/// A recorded 2D vector path in logical pixels.
+/// A 2D vector path in logical pixels: subpaths of lines, Bézier curves and circular arcs.
 ///
-/// Reuse a `Path` across frames with [`Path::clear`] to avoid reallocating its buffers.
+/// [`Path::clear`] keeps its buffers, so a path kept across frames is rebuilt without allocating.
 ///
 /// # Examples
 ///
@@ -305,7 +293,8 @@ impl<'a> StrokeStyle<'a> {
 pub struct Path {
     verbs: Vec<Verb>,
     points: Vec<Point>,
-    has_point: bool,
+    /// A subpath is open: segments continue it instead of starting one.
+    open: bool,
 }
 
 impl Path {
@@ -315,19 +304,18 @@ impl Path {
     ///
     /// ```
     /// # use cpui_render::Path;
-    /// let path = Path::new();
-    /// assert!(path.is_empty());
+    /// assert!(Path::new().is_empty());
     /// ```
     #[must_use]
     pub const fn new() -> Path {
         Path {
             verbs: Vec::new(),
             points: Vec::new(),
-            has_point: false,
+            open: false,
         }
     }
 
-    /// Empties the path, keeping its allocated capacity for reuse.
+    /// Empties the path, keeping its buffers.
     ///
     /// # Examples
     ///
@@ -341,17 +329,16 @@ impl Path {
     pub fn clear(&mut self) {
         self.verbs.clear();
         self.points.clear();
-        self.has_point = false;
+        self.open = false;
     }
 
-    /// Whether no commands have been added.
+    /// Whether nothing was added since it was made or cleared.
     ///
     /// # Examples
     ///
     /// ```
     /// # use cpui_render::Path;
     /// let mut path = Path::new();
-    /// assert!(path.is_empty());
     /// path.move_to(1.0, 2.0);
     /// assert!(!path.is_empty());
     /// ```
@@ -359,7 +346,7 @@ impl Path {
         self.verbs.is_empty()
     }
 
-    /// Starts a new subpath at `(x, y)`.
+    /// Starts a subpath at `(x, y)`.
     ///
     /// # Examples
     ///
@@ -367,14 +354,15 @@ impl Path {
     /// # use cpui_render::Path;
     /// let mut path = Path::new();
     /// path.move_to(10.0, 20.0).line_to(40.0, 20.0);
-    /// assert!(!path.is_empty());
     /// ```
     pub fn move_to(&mut self, x: f32, y: f32) -> &mut Self {
-        self.builder().move_to(x, y);
+        self.verbs.push(Verb::MoveTo);
+        self.points.push(Point::new(x, y));
+        self.open = true;
         self
     }
 
-    /// Adds a line segment to `(x, y)`. Starts a subpath there if none is open.
+    /// Adds a line to `(x, y)`, or starts a subpath there when none is open.
     ///
     /// # Examples
     ///
@@ -382,14 +370,18 @@ impl Path {
     /// # use cpui_render::Path;
     /// let mut path = Path::new();
     /// path.move_to(0.0, 0.0).line_to(20.0, 10.0);
-    /// assert!(!path.is_empty());
     /// ```
     pub fn line_to(&mut self, x: f32, y: f32) -> &mut Self {
-        self.builder().line_to(x, y);
+        if !self.open {
+            return self.move_to(x, y);
+        }
+        self.verbs.push(Verb::LineTo);
+        self.points.push(Point::new(x, y));
         self
     }
 
-    /// Adds a quadratic Bézier curve with control point `(cx, cy)` to `(x, y)`.
+    /// Adds a quadratic Bézier curve through control point `(cx, cy)` to `(x, y)`. With no
+    /// subpath open, one starts at the control point.
     ///
     /// # Examples
     ///
@@ -397,14 +389,18 @@ impl Path {
     /// # use cpui_render::Path;
     /// let mut path = Path::new();
     /// path.move_to(0.0, 20.0).quad_to(20.0, 0.0, 40.0, 20.0);
-    /// assert!(!path.is_empty());
     /// ```
     pub fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) -> &mut Self {
-        self.builder().quad_to(cx, cy, x, y);
+        if !self.open {
+            self.move_to(cx, cy);
+        }
+        self.verbs.push(Verb::QuadTo);
+        self.points.extend([Point::new(cx, cy), Point::new(x, y)]);
         self
     }
 
-    /// Adds a cubic Bézier curve with control points `(c1x, c1y)` and `(c2x, c2y)` to `(x, y)`.
+    /// Adds a cubic Bézier curve through control points `(c1x, c1y)` and `(c2x, c2y)` to
+    /// `(x, y)`. With no subpath open, one starts at the first control point.
     ///
     /// # Examples
     ///
@@ -413,7 +409,6 @@ impl Path {
     /// let mut path = Path::new();
     /// path.move_to(0.0, 20.0)
     ///     .cubic_to(10.0, 0.0, 30.0, 40.0, 40.0, 20.0);
-    /// assert!(!path.is_empty());
     /// ```
     pub fn cubic_to(
         &mut self,
@@ -424,15 +419,18 @@ impl Path {
         x: f32,
         y: f32,
     ) -> &mut Self {
-        self.builder().cubic_to(c1x, c1y, c2x, c2y, x, y);
+        if !self.open {
+            self.move_to(c1x, c1y);
+        }
+        self.verbs.push(Verb::CurveTo);
+        let (c1, c2) = (Point::new(c1x, c1y), Point::new(c2x, c2y));
+        self.points.extend([c1, c2, Point::new(x, y)]);
         self
     }
 
-    /// Adds a circular arc centered at `center` with `radius`, sweeping from `from` to `to`
-    /// (radians; 0 points right, screen y points down, so positive spans sweep clockwise).
-    ///
-    /// Connects with a line from the current point if a subpath is already open; otherwise moves
-    /// to the arc's start.
+    /// Adds a circular arc around `center` from angle `from` to `to`, in radians: 0 points right
+    /// and, as y points down, a growing angle turns clockwise. A line joins it to an open
+    /// subpath; otherwise a subpath starts where it does.
     ///
     /// # Examples
     ///
@@ -441,14 +439,24 @@ impl Path {
     /// # use cpui_render::Path;
     /// let mut path = Path::new();
     /// path.arc((30.0, 30.0), 16.0, -PI, 0.0);
-    /// assert!(!path.is_empty());
     /// ```
     pub fn arc(&mut self, center: (f32, f32), radius: f32, from: f32, to: f32) -> &mut Self {
-        self.builder().arc(center, radius, from, to);
+        let len = self.verbs.len();
+        push_arc(
+            &mut self.verbs,
+            &mut self.points,
+            center,
+            radius,
+            from,
+            to,
+            self.open,
+            false,
+        );
+        self.open |= self.verbs.len() > len;
         self
     }
 
-    /// Closes the current subpath back to its starting point.
+    /// Closes the open subpath with a line back to its start.
     ///
     /// # Examples
     ///
@@ -456,19 +464,13 @@ impl Path {
     /// # use cpui_render::Path;
     /// let mut path = Path::new();
     /// path.move_to(0.0, 0.0).line_to(20.0, 0.0).line_to(10.0, 20.0).close();
-    /// assert!(!path.is_empty());
     /// ```
     pub fn close(&mut self) -> &mut Self {
-        self.builder().close();
-        self
-    }
-
-    fn builder(&mut self) -> PathBuilder<'_> {
-        PathBuilder {
-            verbs: &mut self.verbs,
-            points: &mut self.points,
-            has_point: &mut self.has_point,
+        if self.open {
+            self.verbs.push(Verb::Close);
+            self.open = false;
         }
+        self
     }
 
     pub(crate) fn data(&self) -> (&[Point], &[Verb]) {
@@ -476,205 +478,110 @@ impl Path {
     }
 }
 
-/// Records path verbs into a reusable buffer, passed to canvas path closures.
-///
-/// # Examples
-///
-/// ```
-/// # use cpui_render::Path;
-/// let mut path = Path::new();
-/// path.move_to(0.0, 0.0).line_to(40.0, 0.0).line_to(20.0, 30.0).close();
-/// assert!(!path.is_empty());
-/// ```
-pub struct PathBuilder<'a> {
-    verbs: &'a mut Vec<Verb>,
-    points: &'a mut Vec<Point>,
-    has_point: &'a mut bool,
+/// How a path is painted.
+#[derive(Clone, Copy)]
+pub(crate) enum Paint<'a> {
+    Fill(FillRule),
+    Stroke(StrokeStyle<'a>),
 }
 
-impl PathBuilder<'_> {
-    /// Starts a new subpath at `(x, y)`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::Path;
-    /// let mut path = Path::new();
-    /// path.move_to(4.0, 8.0).line_to(24.0, 8.0);
-    /// assert!(!path.is_empty());
-    /// ```
-    pub fn move_to(&mut self, x: f32, y: f32) -> &mut Self {
-        self.verbs.push(Verb::MoveTo);
-        self.points.push(Point::new(x, y));
-        *self.has_point = true;
-        self
-    }
-
-    /// Adds a line segment to `(x, y)`. Starts a subpath there if none is open.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::Path;
-    /// let mut path = Path::new();
-    /// path.move_to(0.0, 0.0).line_to(16.0, 12.0);
-    /// assert!(!path.is_empty());
-    /// ```
-    pub fn line_to(&mut self, x: f32, y: f32) -> &mut Self {
-        if !*self.has_point {
-            return self.move_to(x, y);
+impl Paint<'_> {
+    /// The style in physical pixels, dashes scaled into `dashes`.
+    pub(crate) fn to_zeno<'b>(self, scale: f32, dashes: &'b mut Vec<f32>) -> zeno::Style<'b> {
+        match self {
+            Paint::Fill(rule) => zeno::Style::Fill(rule.to_zeno()),
+            Paint::Stroke(style) => zeno::Style::Stroke(style.to_zeno(scale, dashes)),
         }
-        self.verbs.push(Verb::LineTo);
-        self.points.push(Point::new(x, y));
-        self
-    }
-
-    /// Adds a quadratic Bézier curve with control point `(cx, cy)` to `(x, y)`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::Path;
-    /// let mut path = Path::new();
-    /// path.move_to(0.0, 16.0).quad_to(16.0, 0.0, 32.0, 16.0);
-    /// assert!(!path.is_empty());
-    /// ```
-    pub fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) -> &mut Self {
-        if !*self.has_point {
-            self.move_to(cx, cy);
-        }
-        self.verbs.push(Verb::QuadTo);
-        self.points.push(Point::new(cx, cy));
-        self.points.push(Point::new(x, y));
-        self
-    }
-
-    /// Adds a cubic Bézier curve with control points `(c1x, c1y)` and `(c2x, c2y)` to `(x, y)`.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::Path;
-    /// let mut path = Path::new();
-    /// path.move_to(0.0, 16.0)
-    ///     .cubic_to(8.0, 0.0, 24.0, 32.0, 32.0, 16.0);
-    /// assert!(!path.is_empty());
-    /// ```
-    pub fn cubic_to(
-        &mut self,
-        c1x: f32,
-        c1y: f32,
-        c2x: f32,
-        c2y: f32,
-        x: f32,
-        y: f32,
-    ) -> &mut Self {
-        if !*self.has_point {
-            self.move_to(c1x, c1y);
-        }
-        self.verbs.push(Verb::CurveTo);
-        self.points.push(Point::new(c1x, c1y));
-        self.points.push(Point::new(c2x, c2y));
-        self.points.push(Point::new(x, y));
-        self
-    }
-
-    /// Adds a circular arc centered at `center` with `radius`, sweeping from `from` to `to`
-    /// (radians; 0 points right, screen y points down).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use std::f32::consts::PI;
-    /// # use cpui_render::Path;
-    /// let mut path = Path::new();
-    /// path.arc((20.0, 20.0), 10.0, 0.0, PI);
-    /// assert!(!path.is_empty());
-    /// ```
-    pub fn arc(&mut self, center: (f32, f32), radius: f32, from: f32, to: f32) -> &mut Self {
-        push_arc(
-            self.verbs,
-            self.points,
-            center,
-            radius,
-            from,
-            to,
-            *self.has_point,
-            false,
-        );
-        if radius.is_finite() && radius > 0.0 && from.is_finite() && to.is_finite() {
-            *self.has_point = true;
-        }
-        self
-    }
-
-    /// Closes the current subpath back to its starting point.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::Path;
-    /// let mut path = Path::new();
-    /// path.move_to(0.0, 0.0).line_to(10.0, 0.0).line_to(5.0, 10.0).close();
-    /// assert!(!path.is_empty());
-    /// ```
-    pub fn close(&mut self) -> &mut Self {
-        if *self.has_point {
-            self.verbs.push(Verb::Close);
-            *self.has_point = false;
-        }
-        self
     }
 }
 
-/// Reusable arena of recorded path geometry for `cpui`'s per-frame canvas commands.
+/// Paths copied as a canvas paints them, drawn when its frame is. For the canvases of `cpui`.
 #[doc(hidden)]
 #[derive(Default)]
-pub struct PathStorage {
+pub struct PathList {
     verbs: Vec<Verb>,
     points: Vec<Point>,
+    dashes: Vec<f32>,
+    ops: Vec<PathOp>,
 }
 
-/// Slice range inside [`PathStorage`]: `(verb_start, verb_end, point_start, point_end)`.
-#[doc(hidden)]
-pub type PathSpan = (u32, u32, u32, u32);
+struct PathOp {
+    /// Where its verbs, points and dashes end.
+    ends: (u32, u32, u32),
+    /// Without its dashes.
+    paint: Paint<'static>,
+    color: Color,
+}
 
-impl PathStorage {
-    /// Empties recorded paths while keeping capacity.
+impl PathList {
+    /// Forgets the paths, keeping the buffers.
     pub fn clear(&mut self) {
         self.verbs.clear();
         self.points.clear();
+        self.dashes.clear();
+        self.ops.clear();
     }
 
-    /// Records a path via `build` and returns its span plus a content hash.
-    pub fn record(&mut self, build: impl FnOnce(&mut PathBuilder<'_>)) -> (PathSpan, u64) {
-        let v0 = self.verbs.len() as u32;
-        let p0 = self.points.len() as u32;
-        let mut has_point = false;
-        let mut builder = PathBuilder {
-            verbs: &mut self.verbs,
-            points: &mut self.points,
-            has_point: &mut has_point,
+    /// Copies `path` filled with `rule`: returns its index and a hash of what it draws.
+    pub fn fill(&mut self, path: &Path, rule: FillRule, color: Color) -> (u32, u64) {
+        self.push(path, Paint::Fill(rule), &[], color)
+    }
+
+    /// Copies `path` stroked with `style`: returns its index and a hash of what it draws.
+    pub fn stroke(&mut self, path: &Path, style: StrokeStyle<'_>, color: Color) -> (u32, u64) {
+        let paint = Paint::Stroke(StrokeStyle {
+            dashes: &[],
+            ..style
+        });
+        self.push(path, paint, style.dashes, color)
+    }
+
+    fn push(
+        &mut self,
+        path: &Path,
+        paint: Paint<'static>,
+        dashes: &[f32],
+        color: Color,
+    ) -> (u32, u64) {
+        let mut h = FxHasher::default();
+        path.verbs.iter().for_each(|&v| (v as u8).hash(&mut h));
+        let floats = path.points.iter().flat_map(|p| [p.x, p.y]).chain(dashes.iter().copied());
+        floats
+            .chain([color.r, color.g, color.b, color.a])
+            .for_each(|f| f.to_bits().hash(&mut h));
+        match paint {
+            Paint::Fill(rule) => rule.hash(&mut h),
+            Paint::Stroke(s) => {
+                (s.cap, s.join).hash(&mut h);
+                [s.width, s.miter_limit, s.dash_offset].map(f32::to_bits).hash(&mut h);
+            }
+        }
+        self.verbs.extend_from_slice(&path.verbs);
+        self.points.extend_from_slice(&path.points);
+        self.dashes.extend_from_slice(dashes);
+        let ends = (self.verbs.len(), self.points.len(), self.dashes.len());
+        let ends = (ends.0 as u32, ends.1 as u32, ends.2 as u32);
+        self.ops.push(PathOp { ends, paint, color });
+        (self.ops.len() as u32 - 1, h.finish())
+    }
+
+    /// Draws path `index` moved by `offset` logical pixels.
+    pub fn draw(&self, index: u32, frame: &mut Frame<'_>, offset: (f32, f32), clip: Rect) {
+        let index = index as usize;
+        let start = index.checked_sub(1).map_or((0, 0, 0), |i| self.ops[i].ends);
+        let PathOp { ends, paint, color } = self.ops[index];
+        let range = |a: u32, b: u32| a as usize..b as usize;
+        let data = (
+            &self.points[range(start.1, ends.1)],
+            &self.verbs[range(start.0, ends.0)],
+        );
+        let paint = match paint {
+            Paint::Stroke(style) => {
+                Paint::Stroke(style.dash(&self.dashes[range(start.2, ends.2)], style.dash_offset))
+            }
+            fill => fill,
         };
-        build(&mut builder);
-        let v1 = self.verbs.len() as u32;
-        let p1 = self.points.len() as u32;
-        let mut hasher = FxHasher::default();
-        for &v in &self.verbs[v0 as usize..v1 as usize] {
-            (v as u8).hash(&mut hasher);
-        }
-        for p in &self.points[p0 as usize..p1 as usize] {
-            p.x.to_bits().hash(&mut hasher);
-            p.y.to_bits().hash(&mut hasher);
-        }
-        ((v0, v1, p0, p1), hasher.finish())
-    }
-
-    pub(crate) fn data(&self, (v0, v1, p0, p1): PathSpan) -> (&[Point], &[Verb]) {
-        (
-            &self.points[p0 as usize..p1 as usize],
-            &self.verbs[v0 as usize..v1 as usize],
-        )
+        frame.draw_path(data, offset, paint, color, clip);
     }
 }
 

@@ -2,11 +2,11 @@
 
 use std::hash::{Hash, Hasher};
 
-use cpui_render::{Color, Direction, Font, Frame, Rect, Stroke, StrokeStyle};
+use cpui_render::{Color, Direction, Font, Frame, PathList, Rect, Stroke};
 
 use crate::app::App;
 use crate::context::Context;
-use crate::element::{Cmd, Content, PathArena, PathOpKind, ReplayPath};
+use crate::element::{Cmd, Content, ReplayPath};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
@@ -348,17 +348,9 @@ fn paint_node<A: App>(
             switch(frame, theme, rect, clip, (*on, *hover, *press))
         }
         Content::Drawing { cmds, .. } => {
-            let paths = ctx.paths.as_deref();
+            let paths = (&ctx.paths, ctx.replay_path);
             for cmd in &ctx.cmds[cmds.start as usize..cmds.end as usize] {
-                replay(
-                    frame,
-                    cmd,
-                    &ctx.strings,
-                    paths,
-                    ctx.replay_path,
-                    (rect.x, rect.y),
-                    visible,
-                );
+                replay(frame, cmd, &ctx.strings, paths, (rect.x, rect.y), visible);
             }
         }
         Content::Image(bitmap) => {
@@ -542,8 +534,7 @@ fn replay(
     frame: &mut Frame<'_>,
     cmd: &Cmd,
     strings: &str,
-    paths: Option<&PathArena>,
-    replay_path: Option<ReplayPath>,
+    (paths, replay_path): (&PathList, Option<ReplayPath>),
     (ox, oy): (f32, f32),
     clip: Rect,
 ) {
@@ -606,42 +597,9 @@ fn replay(
             frame.stroke(shapes.as_slice(), shapes.width(), color, clip);
         }
         Cmd::Path { index, .. } => {
-            if let (Some(draw), Some(arena)) = (replay_path, paths) {
-                draw(frame, arena, index, (ox, oy), clip);
+            if let Some(draw) = replay_path {
+                draw(paths, index, frame, (ox, oy), clip);
             }
-        }
-    }
-}
-
-/// Replays one recorded path command from `arena`; referenced only by `Painter::{fill,stroke}_path`
-/// so apps that draw no paths link none of the path rasterizer.
-pub(crate) fn replay_path(
-    frame: &mut Frame<'_>,
-    arena: &PathArena,
-    index: u32,
-    offset: (f32, f32),
-    clip: Rect,
-) {
-    let op = arena.ops[index as usize];
-    match op.kind {
-        PathOpKind::Fill(rule) => {
-            frame.fill_stored_path(&arena.storage, op.span, offset, rule, op.color, clip);
-        }
-        PathOpKind::Stroke {
-            width,
-            cap,
-            join,
-            miter_limit,
-            dashes,
-            dash_offset,
-        } => {
-            let dashes = &arena.dashes[dashes.0 as usize..dashes.1 as usize];
-            let style = StrokeStyle::new(width)
-                .cap(cap)
-                .join(join)
-                .miter_limit(miter_limit)
-                .dash(dashes, dash_offset);
-            frame.stroke_stored_path(&arena.storage, op.span, offset, style, op.color, clip);
         }
     }
 }

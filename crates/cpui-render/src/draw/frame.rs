@@ -16,7 +16,7 @@ use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::vector::{PathSpan, PathStorage, raster_bounds, rasterize_to_canvas};
+use crate::vector::{Paint, raster_bounds, rasterize_to_canvas};
 use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
@@ -666,13 +666,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn fill_path(&mut self, path: &Path, rule: FillRule, color: Color, clip: Rect) {
-        self.draw_path(
-            path.data(),
-            (0.0, 0.0),
-            swash::zeno::Style::Fill(rule.to_zeno()),
-            color,
-            clip,
-        );
+        self.draw_path(path.data(), (0.0, 0.0), Paint::Fill(rule), color, clip);
     }
 
     /// Strokes `path` (logical pixels) with `style` and `color` inside `clip`.
@@ -690,69 +684,29 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn stroke_path(&mut self, path: &Path, style: StrokeStyle<'_>, color: Color, clip: Rect) {
-        let width = style.width();
-        if width.is_nan() || width <= 0.0 {
-            return;
-        }
-        self.draw_stroked_path(path.data(), (0.0, 0.0), style, color, clip);
+        self.draw_path(path.data(), (0.0, 0.0), Paint::Stroke(style), color, clip);
     }
 
-    /// Fills a path recorded in [`PathStorage`], translated by `offset` logical pixels.
-    #[doc(hidden)]
-    pub fn fill_stored_path(
-        &mut self,
-        storage: &PathStorage,
-        span: PathSpan,
-        offset: (f32, f32),
-        rule: FillRule,
-        color: Color,
-        clip: Rect,
-    ) {
-        self.draw_path(
-            storage.data(span),
-            offset,
-            swash::zeno::Style::Fill(rule.to_zeno()),
-            color,
-            clip,
-        );
-    }
-
-    /// Strokes a path recorded in [`PathStorage`], translated by `offset` logical pixels.
-    #[doc(hidden)]
-    pub fn stroke_stored_path(
-        &mut self,
-        storage: &PathStorage,
-        span: PathSpan,
-        offset: (f32, f32),
-        style: StrokeStyle<'_>,
-        color: Color,
-        clip: Rect,
-    ) {
-        let width = style.width();
-        if width.is_nan() || width <= 0.0 {
-            return;
-        }
-        self.draw_stroked_path(storage.data(span), offset, style, color, clip);
-    }
-
-    fn draw_stroked_path(
+    /// Paints the path `data` moved by `offset` logical pixels.
+    pub(crate) fn draw_path(
         &mut self,
         data: (&[swash::zeno::Point], &[swash::zeno::Verb]),
         offset: (f32, f32),
-        style: StrokeStyle<'_>,
+        paint: Paint<'_>,
         color: Color,
         clip: Rect,
     ) {
         let color = self.faded(color);
-        if color.a <= 0.0 {
+        let thin = |s: StrokeStyle<'_>| s.width().is_nan() || s.width() <= 0.0;
+        if color.a <= 0.0 || matches!(paint, Paint::Stroke(s) if thin(s)) {
             return;
         }
         let s = self.scale;
         let (clip_px, shift) = (self.clip(clip), self.shift);
         let transform = swash::zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
         let vector = &mut self.scratch.vector;
-        let zeno_style = swash::zeno::Style::Stroke(style.to_zeno(s, &mut vector.dashes));
-        let Some(bounds) = raster_bounds(data, zeno_style, transform, &mut vector.zeno) else {
+        let style = paint.to_zeno(s, &mut vector.dashes);
+        let Some(bounds) = raster_bounds(data, style, transform, &mut vector.zeno) else {
             return;
         };
         let Some(visible) = self.canvas.visible(bounds.translate(shift), clip_px) else {
@@ -760,54 +714,12 @@ impl Frame<'_> {
         };
         self.settle(visible);
         let vector = &mut self.scratch.vector;
-        let zeno_style = swash::zeno::Style::Stroke(style.to_zeno(s, &mut vector.dashes));
+        let style = paint.to_zeno(s, &mut vector.dashes);
+        let (zeno, mask) = (&mut vector.zeno, &mut vector.mask);
+        let color = color.argb();
+        let canvas = &mut self.canvas;
         rasterize_to_canvas(
-            &mut self.canvas,
-            data,
-            zeno_style,
-            transform,
-            shift,
-            color.argb(),
-            visible,
-            &mut vector.zeno,
-            &mut vector.mask,
-        );
-    }
-
-    fn draw_path(
-        &mut self,
-        data: (&[swash::zeno::Point], &[swash::zeno::Verb]),
-        offset: (f32, f32),
-        style: swash::zeno::Style<'_>,
-        color: Color,
-        clip: Rect,
-    ) {
-        let color = self.faded(color);
-        if color.a <= 0.0 {
-            return;
-        }
-        let s = self.scale;
-        let (clip_px, shift) = (self.clip(clip), self.shift);
-        let transform = swash::zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
-        let Some(bounds) = raster_bounds(data, style, transform, &mut self.scratch.vector.zeno)
-        else {
-            return;
-        };
-        let Some(visible) = self.canvas.visible(bounds.translate(shift), clip_px) else {
-            return;
-        };
-        self.settle(visible);
-        let vector = &mut self.scratch.vector;
-        rasterize_to_canvas(
-            &mut self.canvas,
-            data,
-            style,
-            transform,
-            shift,
-            color.argb(),
-            visible,
-            &mut vector.zeno,
-            &mut vector.mask,
+            canvas, data, style, transform, shift, color, visible, zeno, mask,
         );
     }
 

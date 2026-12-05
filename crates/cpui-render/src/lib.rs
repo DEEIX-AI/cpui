@@ -39,9 +39,9 @@ pub use text::generic::GenericFamily;
 pub use text::line::{Direction, TextCluster};
 pub use text::outline::{OutlineFont, OutlineFonts, OutlineGlyph, OutlineMetrics};
 pub use text::{Font, FontWeight, Metrics};
-pub use vector::{FillRule, LineCap, LineJoin, Path, PathBuilder, StrokeStyle};
 #[doc(hidden)]
-pub use vector::{PathSpan, PathStorage};
+pub use vector::PathList;
+pub use vector::{FillRule, LineCap, LineJoin, Path, StrokeStyle};
 pub use wallpaper::{Wallpaper, WallpaperFit};
 
 /// Compiles the code in the README as a doc test.
