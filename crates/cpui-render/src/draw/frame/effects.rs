@@ -193,7 +193,8 @@ impl Frame<'_> {
         if capture.scale == self.scale {
             let radius = radius * self.scale;
             self.settle(capture.area);
-            (self.canvas).blend_layer(capture.area, &capture.px, opacity, scale, radius);
+            let buffers = &mut self.scratch.layer;
+            (self.canvas).blend_layer(capture.area, &capture.px, opacity, scale, radius, buffers);
         }
     }
 

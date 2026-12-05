@@ -13,13 +13,13 @@ fn a_card_layer_fades_and_scales_as_a_whole() {
     let mut px = vec![0xff00_0000; 8 * 8];
     let area = IRect::new(0, 0, 8, 8);
     let layer = vec![0xffff_ffff; 64];
-    canvas(&mut px, 8, 8).blend_layer(area, &layer, 0.5, 1.0, 0.0);
+    canvas(&mut px, 8, 8).blend_layer(area, &layer, 0.5, 1.0, 0.0, &mut Default::default());
     assert!(px.iter().all(|&p| p == px[0]), "{px:x?}");
     assert!(((px[0] >> 16) & 0xff).abs_diff(128) <= 1, "{:x}", px[0]);
 
     // Halved about the center: white in the middle, the edges keep the black.
     let mut px = vec![0xff00_0000; 8 * 8];
-    canvas(&mut px, 8, 8).blend_layer(area, &layer, 1.0, 0.5, 0.0);
+    canvas(&mut px, 8, 8).blend_layer(area, &layer, 1.0, 0.5, 0.0, &mut Default::default());
     assert_eq!(px[0], 0xff00_0000);
     assert_eq!(px[3 * 8 + 3], 0xffff_ffff);
     assert_eq!(px[7 * 8 + 7], 0xff00_0000);
@@ -85,7 +85,14 @@ fn card_layers_match_the_pixel_by_pixel_result() {
         for scale in [0.5, 0.9, 0.97, 1.0] {
             for radius in [0.0, 3.0, 8.0, 14.0] {
                 let mut px = vec![under; w * h];
-                canvas(&mut px, w, h).blend_layer(area, &layer, opacity, scale, radius);
+                canvas(&mut px, w, h).blend_layer(
+                    area,
+                    &layer,
+                    opacity,
+                    scale,
+                    radius,
+                    &mut Default::default(),
+                );
                 let expected = reference_layer((w, h), under, &layer, (opacity, scale, radius));
                 // Scaling rounds twice, vertically then horizontally.
                 let tolerance = if scale == 1.0 { 0 } else { 2 };
@@ -109,11 +116,18 @@ fn card_layers_write_only_the_damaged_region() {
     let area = IRect::new(0, 0, w as i32, h as i32);
     let layer = vec![0xffff_ffff; w * h];
     let mut whole = vec![0xff00_0000; w * h];
-    canvas(&mut whole, w, h).blend_layer(area, &layer, 0.8, 0.9, 3.0);
+    canvas(&mut whole, w, h).blend_layer(area, &layer, 0.8, 0.9, 3.0, &mut Default::default());
 
     let region = IRect::new(3, 2, 5, 4);
     let mut part = vec![0xff00_0000; w * h];
-    canvas(&mut part, w, h).limited(region).blend_layer(area, &layer, 0.8, 0.9, 3.0);
+    canvas(&mut part, w, h).limited(region).blend_layer(
+        area,
+        &layer,
+        0.8,
+        0.9,
+        3.0,
+        &mut Default::default(),
+    );
     for y in 0..h as i32 {
         for x in 0..w as i32 {
             let i = y as usize * w + x as usize;

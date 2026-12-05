@@ -618,6 +618,8 @@ pub(crate) struct Scratch {
     /// Coverage of one polygon row.
     pub(crate) cover: Vec<f32>,
     pub(crate) raster: RasterBuffers,
+    /// Samples and rows of a capture blended scaled.
+    pub(crate) layer: layer::LayerBuffers,
 }
 
 impl<'b> StrokeRaster<'b> {

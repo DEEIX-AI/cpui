@@ -4,6 +4,20 @@ use std::ops::Range;
 
 use super::{Canvas, IRect, lerp, lerp_alpha, wide};
 
+/// What blending a scaled layer works in, kept so that it allocates nothing once grown.
+#[derive(Default)]
+pub(crate) struct LayerBuffers {
+    /// Per column and row: the sampled pixel, its neighbor and the neighbor's weight (1/256).
+    xs: Vec<(usize, usize, u32)>,
+    ys: Vec<(usize, usize, u32)>,
+    /// The columns' weights alone.
+    weights: Vec<u32>,
+    /// A row mixed vertically, and each column's pixel and neighbor from it.
+    blended: Vec<u32>,
+    before: Vec<u32>,
+    after: Vec<u32>,
+}
+
 impl Canvas<'_> {
     /// Copies the pixels of `area` within the writable region into `out`, row by row, reusing its
     /// capacity; returns the area copied.
@@ -85,10 +99,12 @@ impl Canvas<'_> {
         opacity: f32,
         scale: f32,
         radius: f32,
+        buffers: &mut LayerBuffers,
     ) {
+        let look = (opacity, scale, radius);
         match self.alpha {
-            true => self.blend_layer_as::<true>(area, layer, opacity, scale, radius),
-            false => self.blend_layer_as::<false>(area, layer, opacity, scale, radius),
+            true => self.blend_layer_as::<true>(area, layer, look, buffers),
+            false => self.blend_layer_as::<false>(area, layer, look, buffers),
         }
     }
 
@@ -97,9 +113,8 @@ impl Canvas<'_> {
         &mut self,
         area: IRect,
         layer: &[u32],
-        opacity: f32,
-        scale: f32,
-        radius: f32,
+        (opacity, scale, radius): (f32, f32, f32),
+        buffers: &mut LayerBuffers,
     ) {
         let all = IRect::new(0, 0, self.width as i32, self.height as i32);
         let (w, h) = (area.width(), area.height());
@@ -115,17 +130,34 @@ impl Canvas<'_> {
         // The scaled rectangle keeps its center.
         let (hw, hh, r) = (cx * scale, cy * scale, radius * scale);
         // Per column or row: the sampled pixel, its neighbor and the neighbor's weight (1/256).
-        let samples = |n: usize, c: f32| -> Vec<(usize, usize, u32)> {
-            (0..n)
-                .map(|i| {
-                    let s = (c + (i as f32 + 0.5 - c) / scale - 0.5).clamp(0.0, (n - 1) as f32);
-                    let i0 = s.floor() as usize;
-                    (i0, (i0 + 1).min(n - 1), ((s - i0 as f32) * 256.0) as u32)
-                })
-                .collect()
+        let samples = |out: &mut Vec<(usize, usize, u32)>, n: usize, c: f32| {
+            out.clear();
+            out.extend((0..n).map(|i| {
+                let s = (c + (i as f32 + 0.5 - c) / scale - 0.5).clamp(0.0, (n - 1) as f32);
+                let i0 = s.floor() as usize;
+                (i0, (i0 + 1).min(n - 1), ((s - i0 as f32) * 256.0) as u32)
+            }));
         };
-        let (xs, ys) = (samples(w, cx), samples(h, cy));
         let scaled = (scale - 1.0).abs() >= 1e-4;
+        let LayerBuffers {
+            xs,
+            ys,
+            weights,
+            blended,
+            before,
+            after,
+        } = buffers;
+        // An unscaled layer reads its own rows and needs none of them.
+        if scaled {
+            samples(xs, w, cx);
+            samples(ys, h, cy);
+            weights.clear();
+            weights.extend(xs.iter().map(|&(_, _, fx)| fx));
+            for row in [&mut *blended, &mut *before, &mut *after] {
+                row.clear();
+                row.resize(w, 0);
+            }
+        }
         let full = (opacity * 256.0).round() as u32;
         let alpha = ALPHA;
         // Coverage (1/256) at the edge and corners, from the distance of the pixel center.
@@ -135,19 +167,7 @@ impl Canvas<'_> {
             let d = qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - r;
             (opacity * (0.5 - d).clamp(0.0, 1.0) * 256.0).round() as u32
         };
-        let columns = if scaled { w } else { 0 };
-        let (mut blended, mut before, mut after) = (
-            vec![0u32; columns],
-            vec![0u32; columns],
-            vec![0u32; columns],
-        );
-        let weights: Vec<u32> = if scaled {
-            xs.iter().map(|&(_, _, fx)| fx).collect()
-        } else {
-            Vec::new()
-        };
-
-        for (y, &(y0, y1, fy)) in ys.iter().enumerate() {
+        for y in 0..h {
             let line = area.y0 + y as i32;
             let py = (y as f32 + 0.5 - cy).abs();
             if line < self.region.y0 || line >= self.region.y1 || py > hh + 1.0 {
@@ -170,13 +190,14 @@ impl Canvas<'_> {
             };
             let (m0, m1) = (inner.0.clamp(lo, hi), inner.1.clamp(lo, hi));
             let source: &[u32] = if scaled {
+                let (y0, y1, fy) = ys[y];
                 let (top, bottom) = (&layer[y0 * w..][..w], &layer[y1 * w..][..w]);
                 if alpha {
-                    wide::lerp_rows_alpha(&mut blended, top, bottom, fy);
+                    wide::lerp_rows_alpha(blended, top, bottom, fy);
                 } else {
-                    wide::lerp_rows(&mut blended, top, bottom, fy);
+                    wide::lerp_rows(blended, top, bottom, fy);
                 }
-                &blended
+                blended
             } else {
                 &layer[y * w..][..w]
             };
