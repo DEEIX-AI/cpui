@@ -29,7 +29,7 @@ fn header(ui: &mut Ui<'_>) {
 | `ui.column()` | 从上到下 | 靠起点（左侧） |
 | `ui.flow()` | 从左到右，一行放满时换行 | 居中 |
 | `ui.grid(最小列宽)` | 等宽的列 | 靠起点 |
-| `ui.scroll()` | 从上到下，可滚动；加 `.flex_row()` 后横向滚动 | 靠起点 |
+| `ui.scroll()` | 从上到下，可滚动；加 `.flex_row()` 后横向滚动，加 `.both_axes()` 后纵横都能滚动 | 靠起点 |
 | `ui.card()` | 从上到下，带主题的内边距、间距、底色、边框和阴影 | 靠起点 |
 | `ui.container(样式)` | 由样式决定 | 由样式决定 |
 
@@ -244,6 +244,8 @@ fn settings(ui: &mut Ui<'_>, name: &mut String, note: &mut String) {
 
 三项都未设置时，它在滚动方向上缩到只剩内边距。设置了 `.overflow_hidden()` 的容器沿排列方向也按同样的规则确定尺寸：纵向容器是高度，横向容器是宽度。
 
+`.both_axes()` 让它同时纵向和横向滚动，适合两个方向都比它大的表格或图表。此时内容在两个方向上都不决定它的尺寸，需要同时设置宽和高。
+
 ```rust
 use cpui::Ui;
 
@@ -269,9 +271,9 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 }
 ```
 
-行数多且行高相同时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。
+行数多且行高相同时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。滚动区或列表嵌套时，内层先滚动：一次手势滚到内层边界就停在那里，下一次手势才滚动外层。弹出框和对话框内的滚动不会带动下面的页面。
 
-需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。`ui.scroll_offset(&area)` 返回滚动区或列表已经滚动的距离，`ui.set_scroll_offset(&area, 距离)` 滚动到指定距离，例如下次打开时回到用户上次看到的位置。
+需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。`ui.scroll_offset(&area)` 返回滚动区或列表已经滚动的距离，`ui.set_scroll_offset(&area, 距离)` 滚动到指定距离，例如下次打开时回到用户上次看到的位置。对同时纵横滚动的区域，这两个方法作用于纵向，横向用 `ui.scroll_offset_x` 和 `ui.set_scroll_offset_x`。
 
 聊天记录或日志的最新内容在末尾。在滚动区或列表上加 `.stick_to_end()`，它在末尾时就保持在末尾：末尾新增的内容始终可见；用户往回翻阅时停止跟随，翻回末尾后继续跟随。`ui.is_scrolled_to_end(&area)` 返回末尾是否可见，`ui.scroll_to_end(&area)` 滚动到末尾，例如做一个跳到最新内容的按钮。
 

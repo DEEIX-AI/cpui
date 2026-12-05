@@ -188,7 +188,7 @@ impl<'a> Ui<'a> {
             }
         }
         self.ctx.scroll.entry(id).or_default().row = row_height;
-        let state = self.scroll_state(id);
+        let state = self.scroll_state(id, false);
         let (offset, viewport) = (state.offset, state.viewport);
         let viewport = if viewport > 0.0 { viewport } else { fallback };
         // Negative values and NaN become 0.
@@ -203,8 +203,8 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        self.ctx.tree.nodes[node as usize].scroll = scroll_px(offset, self.ctx.scale);
-        self.ctx.scrollers.push((id, node));
+        self.ctx.tree.nodes[node as usize].scroll = (0, scroll_px(offset, self.ctx.scale));
+        self.ctx.scrollers.push((id, node, false));
         if hit {
             self.ctx.widgets.push((id, node));
         }
@@ -226,7 +226,7 @@ impl<'a> Ui<'a> {
             (0.0, 0.0),
             Content::Box,
         );
-        self.scrollbar(id, state);
+        self.scrollbar(id, state, false);
         self.ctx.tree.close();
         (id, widgets)
     }

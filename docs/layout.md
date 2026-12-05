@@ -32,7 +32,7 @@ fn header(ui: &mut Ui<'_>) {
 | `ui.column()` | Top to bottom | Start (left) |
 | `ui.flow()` | Left to right, wrapping when a row is full | Centered |
 | `ui.grid(min_column_width)` | Equal-width columns | Start |
-| `ui.scroll()` | Top to bottom, scrolling; horizontal after `.flex_row()` | Start |
+| `ui.scroll()` | Top to bottom, scrolling; horizontal after `.flex_row()`, both ways after `.both_axes()` | Start |
 | `ui.card()` | Top to bottom, with the theme's padding, spacing, surface, border and shadow | Start |
 | `ui.container(style)` | Set by `style` | Set by `style` |
 
@@ -297,6 +297,9 @@ determine its size along the scrolling direction, so set one of the following:
 Without any of these, it shrinks to its padding along the scrolling direction. A container with
 `.overflow_hidden()` is sized the same way along its direction: a column in height, a row in width.
 
+`.both_axes()` makes it scroll down and across at once, for a sheet or a diagram larger than it
+both ways: its content then sizes it in neither direction, so set its width and height.
+
 ```rust
 use cpui::Ui;
 
@@ -324,13 +327,16 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 
 For many rows of equal height, use `ui.list(rows).row_height(h).show(|ui, row| …)`, which
 builds only the visible rows. For data with a header, use `ui.table`; its body also builds only
-the visible rows.
+the visible rows. A scroll area or list inside another scrolls first: a gesture that reaches its
+edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
+moves the page under it.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not
 built yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offset(&area)`
 tells how far a scroll area or list is scrolled, and `ui.set_scroll_offset(&area, offset)`
-scrolls it there, for example to open it where the user left off.
+scrolls it there, for example to open it where the user left off. For an area scrolling both
+ways they work down, and `ui.scroll_offset_x` and `ui.set_scroll_offset_x` across.
 
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user

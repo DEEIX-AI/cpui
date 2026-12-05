@@ -194,10 +194,11 @@ impl Context {
         let mut parent = self.tree.nodes[node as usize].parent;
         while parent != NONE {
             let n = &self.tree.nodes[parent as usize];
-            let scroller = self.scrollers.iter().find(|&&(_, s)| s == parent);
-            if let Some(&(id, _)) = scroller
-                && let Some(state) = self.scroll.get_mut(&id)
-            {
+            // Down and across, for an area that scrolls both ways.
+            for &(id, _, _) in self.scrollers.iter().filter(|s| s.1 == parent) {
+                let Some(state) = self.scroll.get_mut(&id) else {
+                    continue;
+                };
                 let p = n.style.padding;
                 let len = state.viewport;
                 let (start, item) = if state.horizontal {
@@ -220,7 +221,7 @@ impl Context {
                 let moved = offset - state.offset;
                 if moved != 0.0 {
                     state.offset = offset;
-                    self.inertia.stop(id);
+                    self.inertia.iter_mut().for_each(|i| i.stop(id));
                     self.relayout = true;
                     if state.horizontal {
                         rect.x -= moved;

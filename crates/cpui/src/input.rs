@@ -674,6 +674,41 @@ impl Key {
 /// moves a dragged value, in logical pixels.
 pub(crate) const TOUCH_SLOP: f32 = 8.0;
 
+/// A pinch zooming by `factor` about `center`: two fingers moving apart or together, or Command
+/// (Control outside Apple platforms) with the wheel.
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::Sizing;
+/// # let mut zoom = 1.0f32;
+/// # cpui::doctest::show(move |ui| {
+/// let map = ui.canvas(Sizing::FILL, 240).paint(|_| {});
+/// if let Some(pinch) = ui.pinch_on(&map) {
+///     zoom = (zoom * pinch.factor).clamp(0.25, 8.0);
+/// }
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pinch {
+    /// How much it zooms: above 1 in, below 1 out.
+    pub factor: f32,
+    /// The point that stays in place, in logical pixels: from the window's top left in
+    /// [`Input::pinch`], from the widget's top left from [`Ui::pinch_on`](crate::Ui::pinch_on).
+    pub center: (f32, f32),
+}
+
+impl Input {
+    /// Adds a pinch by `factor` about `center` to this frame's.
+    pub(crate) fn pinch_by(&mut self, factor: f32, center: (f32, f32)) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        let factor = self.pinch.map_or(1.0, |p| p.factor) * factor;
+        self.pinch = Some(Pinch { factor, center });
+    }
+}
+
 /// The input of one frame. Cleared at the end of the frame.
 ///
 /// # Examples
@@ -719,6 +754,15 @@ pub struct Input {
     /// The scroll comes from the notches of a mouse wheel, whole lines at a time, and eases over
     /// a moment instead of jumping. Scrolls from a trackpad or another precise device do not.
     pub scroll_notches: bool,
+    /// A trackpad gesture began this frame: a finger touched it, where the platform tells. The
+    /// scroll that follows starts in the innermost area that can move, and keeps to it. Without
+    /// it, a pause between scrolls starts a gesture.
+    pub scroll_began: bool,
+    /// A pinch of two fingers on a touch screen or a macOS trackpad this frame, about a point in
+    /// logical pixels from the window's top left. Widgets read it with
+    /// [`Ui::pinch_on`](crate::Ui::pinch_on), which also takes Command (Control outside Apple
+    /// platforms) with the wheel as a pinch.
+    pub pinch: Option<Pinch>,
     /// The scroll is a finger drag. Content keeps scrolling after release.
     pub touch_scroll: bool,
     /// The pointer is a touch, which does not hover: a long press sets
@@ -749,6 +793,8 @@ pub struct Input {
     /// Frame time, `None` for now. Fix it in tests for reproducible transitions.
     pub time: Option<crate::platform::Instant>,
     /// The keys added with [`push_key`](Input::push_key), each with the length `text` had then.
+    /// The wheel came with Control held by its own account, as a Windows touchpad pinch does.
+    pub(crate) wheel_control: bool,
     key_text: Vec<(Key, usize)>,
     /// Text and keys held back for a later pass, as in `text` and `key_text`.
     held_text: String,
@@ -831,7 +877,8 @@ impl Input {
         (self.middle_pressed, self.middle_released) = (false, false);
         (self.back, self.forward) = (false, false);
         (self.scroll, self.scroll_x, self.touch_scroll) = (0.0, 0.0, false);
-        self.scroll_notches = false;
+        (self.scroll_notches, self.scroll_began) = (false, false);
+        (self.pinch, self.wheel_control) = (None, false);
         self.keys.clear();
         self.key_text.clear();
         self.dropped.clear();

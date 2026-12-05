@@ -37,6 +37,28 @@ use windows::{set_text as set_system_text, text as system_text};
 #[cfg(windows)]
 pub(crate) use windows::raise_file_dialog;
 
+/// Prepares the event loop: on Windows, to read the flags of wheel messages.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn prepare_event_loop<T>(builder: &mut winit::event_loop::EventLoopBuilder<T>) {
+    #[cfg(windows)]
+    winit::platform::windows::EventLoopBuilderExtWindows::with_msg_hook(
+        builder,
+        windows::watch_wheel,
+    );
+    #[cfg(not(windows))]
+    let _ = builder;
+}
+
+/// Whether the wheel event being handled came with Control held by its own account, as a
+/// precision touchpad's pinch does on Windows though the key may not be reported down. Elsewhere
+/// the key state tells.
+pub(crate) fn wheel_control() -> bool {
+    #[cfg(windows)]
+    return windows::wheel_control();
+    #[cfg(not(windows))]
+    false
+}
+
 use std::path::PathBuf;
 use std::sync::Arc;
 

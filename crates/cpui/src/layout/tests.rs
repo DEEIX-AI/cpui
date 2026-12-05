@@ -120,9 +120,9 @@ fn scroll_offsets_children_and_records_extent() {
         t.leaf(fixed(100.0, 20.0), (0.0, 0.0));
     }
     t.close();
-    t.nodes[list as usize].scroll = 30;
+    t.nodes[list as usize].scroll = (0, 30);
     t.layout();
-    assert_eq!(t.nodes[list as usize].extent, 218.0);
+    assert_eq!(t.nodes[list as usize].extent, (100.0, 218.0));
     assert_eq!(t.nodes[1].rect.y, -30.0);
     assert_eq!(t.nodes[2].rect.y, -8.0);
 }
@@ -135,7 +135,7 @@ fn content_far_down_a_scroll_area_keeps_its_fractions() {
     let a = t.leaf(fixed(100.0, 1.1), (0.0, 0.0));
     let b = t.leaf(fixed(100.0, 1.0), (0.0, 0.0));
     t.close();
-    t.nodes[list as usize].scroll = 3_000_000;
+    t.nodes[list as usize].scroll = (0, 3_000_000);
     t.layout();
     let gap = t.nodes[b as usize].rect.y - t.nodes[a as usize].rect.y;
     assert!((gap - 1.4).abs() < 0.01, "{gap}");
@@ -153,7 +153,7 @@ fn clipped_container_does_not_grow_with_content() {
     t.layout();
     assert_eq!(t.nodes[list as usize].rect.h, 260.0);
     assert_eq!(t.nodes[list as usize].rect.w, 100.0);
-    assert_eq!(t.nodes[list as usize].extent, 20_000.0);
+    assert_eq!(t.nodes[list as usize].extent.1, 20_000.0);
 }
 
 #[test]

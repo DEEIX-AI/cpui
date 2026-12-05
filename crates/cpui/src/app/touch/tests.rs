@@ -68,15 +68,22 @@ fn holding_still_becomes_a_secondary_press() {
 }
 
 #[test]
-fn other_fingers_are_ignored() {
+fn two_fingers_pinch_and_neither_taps_or_scrolls() {
     let (mut touch, mut ctx, now) = setup();
-    touch.start(1, (10.0, 10.0), now, &mut ctx);
+    touch.start(1, (100.0, 100.0), now, &mut ctx);
     ctx.input.end_frame();
-    touch.start(2, (200.0, 200.0), now, &mut ctx);
-    assert!(!ctx.input.pressed);
-    touch.moved(2, (200.0, 300.0), &mut ctx.input);
-    assert_eq!(ctx.input.pointer, Some((10.0, 10.0)));
-    assert!(!touch.end(2, (200.0, 300.0), false, now, &mut ctx));
+    touch.start(2, (140.0, 100.0), now, &mut ctx);
+    assert!(ctx.input.cancel && !ctx.input.pressed);
+    // Twice as far apart, about their middle; a third finger is ignored.
+    touch.moved(2, (180.0, 100.0), &mut ctx.input);
+    touch.moved(3, (0.0, 0.0), &mut ctx.input);
+    let pinch = ctx.input.pinch.unwrap();
+    assert_eq!((pinch.factor, pinch.center), (2.0, (140.0, 100.0)));
+    assert_eq!((ctx.input.scroll, ctx.input.touch_scroll), (0.0, false));
+    ctx.input.end_frame();
+    assert!(!touch.end(2, (180.0, 100.0), false, now, &mut ctx));
+    assert!(touch.end(1, (100.0, 100.0), false, now, &mut ctx));
+    assert!(!ctx.input.pressed && ctx.input.cancel);
 }
 
 #[derive(Default)]

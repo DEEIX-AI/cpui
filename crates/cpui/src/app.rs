@@ -1025,9 +1025,9 @@ impl std::error::Error for Error {}
 /// ```
 #[cfg(not(target_os = "android"))]
 pub fn run(options: Options, app: impl App) -> Result<(), Error> {
-    let event_loop = EventLoop::<runner::Event>::with_user_event()
-        .build()
-        .map_err(|e| Error(e.to_string()))?;
+    let mut builder = EventLoop::<runner::Event>::with_user_event();
+    crate::platform::prepare_event_loop(&mut builder);
+    let event_loop = builder.build().map_err(|e| Error(e.to_string()))?;
     drive(event_loop, options, app)
 }
 
@@ -1073,9 +1073,9 @@ pub fn run(options: Options, app: impl App) -> Result<(), Error> {
 /// ```
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 pub fn run_in_background(options: Options, app: impl App) -> Result<(), Error> {
-    let event_loop = EventLoop::<runner::Event>::with_user_event()
-        .build()
-        .map_err(|e| Error(e.to_string()))?;
+    let mut builder = EventLoop::<runner::Event>::with_user_event();
+    crate::platform::prepare_event_loop(&mut builder);
+    let event_loop = builder.build().map_err(|e| Error(e.to_string()))?;
     let runner = Runner::new(options, app, event_loop.create_proxy(), false);
     run_loop(event_loop, runner)
 }

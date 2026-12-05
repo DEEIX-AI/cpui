@@ -1036,7 +1036,7 @@ impl<'a> Ui<'a> {
             padding: Default::default(),
             ..style
         };
-        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, f))
+        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, false, f))
     }
 
     /// Returns the content width of the current container, to choose a layout by available space.
@@ -1431,6 +1431,39 @@ impl<'a> Ui<'a> {
         {
             target.caret = rect;
         }
+    }
+
+    /// The pinch zooming the widget of `response` this frame: two fingers moving apart or
+    /// together over it on a touch screen or a macOS or Windows trackpad, or Command
+    /// (Control outside Apple platforms) with the wheel, which then does not scroll. Linux
+    /// reports no trackpad pinches to applications. Its center is from the widget's top left.
+    ///
+    /// Asking makes the widget take pinches from the next frame on, while it keeps asking; the
+    /// topmost one under a pinch takes it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Sizing;
+    /// # let (mut zoom, mut origin) = (1.0f32, (0.0f32, 0.0f32));
+    /// # cpui::doctest::show(move |ui| {
+    /// let canvas = ui.canvas(Sizing::FILL, 240).paint(|_| {});
+    /// if let Some(pinch) = ui.pinch_on(&canvas) {
+    ///     let next = (zoom * pinch.factor).clamp(0.25, 8.0);
+    ///     // Keep the content under the center where it is.
+    ///     let (x, y) = pinch.center;
+    ///     origin.0 = x - (x - origin.0) * next / zoom;
+    ///     origin.1 = y - (y - origin.1) * next / zoom;
+    ///     zoom = next;
+    /// }
+    /// # });
+    /// ```
+    pub fn pinch_on(&mut self, response: &Response) -> Option<crate::Pinch> {
+        self.ctx.pinchers.push(response.id);
+        let pinch = self.ctx.input.pinch.filter(|_| self.ctx.pinched == Some(response.id))?;
+        let at = response.rect();
+        let center = (pinch.center.0 - at.x, pinch.center.1 - at.y);
+        Some(crate::Pinch { center, ..pinch })
     }
 
     /// This frame's input: the pointer, the keys pressed, whether Shift is held.

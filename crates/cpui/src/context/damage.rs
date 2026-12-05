@@ -11,7 +11,6 @@ use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
 use crate::layout::NONE;
 use crate::paint::{pixels, round_half_up};
-use crate::style::Direction;
 
 /// Maximum number of base rects.
 const BASE_LIMIT: usize = 256;
@@ -47,9 +46,8 @@ pub(super) struct Scrolled {
     nodes: (u32, u32),
     rect: Rect,
     clip: Rect,
-    /// In whole physical pixels.
-    offset: i32,
-    horizontal: bool,
+    /// Across and down, in whole physical pixels.
+    offset: (i32, i32),
     /// The look of its own node.
     look: u64,
 }
@@ -174,7 +172,11 @@ impl Context {
             self.paints.push(paint);
         }
         self.scrolled.clear();
-        for &(id, node) in &self.scrollers {
+        for &(id, node, _) in &self.scrollers {
+            // An area scrolling both ways once, with both offsets.
+            if self.scrolled.last().is_some_and(|s| s.nodes.0 == node) {
+                continue;
+            }
             let n = &self.tree.nodes[node as usize];
             self.scrolled.push(Scrolled {
                 id,
@@ -182,7 +184,6 @@ impl Context {
                 rect: n.rect,
                 clip: self.clips[node as usize],
                 offset: n.scroll,
-                horizontal: n.style.direction == Direction::Row,
                 look: self.paints[node as usize].look,
             });
         }
@@ -234,7 +235,7 @@ impl Context {
             (now.offset != before.offset).then_some((now, before))
         });
         let (now, before) = scrolled.next()?;
-        let same = |s: &Scrolled| (s.rect, s.clip, s.horizontal, s.look);
+        let same = |s: &Scrolled| (s.rect, s.clip, s.look);
         if scrolled.next().is_some() || same(now) != same(before) {
             return None;
         }
@@ -248,8 +249,11 @@ impl Context {
             && self.opacities[start] >= 1.0;
         let (w, h) = renderer.logical_size();
         let clip = now.clip.intersect(Rect::new(0.0, 0.0, w, h));
-        let delta_px = before.offset - now.offset;
-        if !plain || !visible(clip) || delta_px == 0 {
+        let by_px = (
+            before.offset.0 - now.offset.0,
+            before.offset.1 - now.offset.1,
+        );
+        if !plain || !visible(clip) || by_px == (0, 0) {
             return None;
         }
         // A custom area is not moved by whole pixels, so it moves exactly only at exact scales.
@@ -287,12 +291,7 @@ impl Context {
         if shadowed * SHADOW_COST < area(clip) {
             return None;
         }
-        let delta = delta_px as f32 / self.scale;
-        let (by, by_px) = if now.horizontal {
-            ((delta, 0.0), (delta_px, 0))
-        } else {
-            ((0.0, delta), (0, delta_px))
-        };
+        let by = (by_px.0 as f32 / self.scale, by_px.1 as f32 / self.scale);
         let before = before.nodes.0 as usize..before.nodes.1 as usize;
         Some(Moved {
             now: start..end,
