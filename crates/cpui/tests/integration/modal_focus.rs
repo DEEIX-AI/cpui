@@ -5,6 +5,116 @@ use cpui::accesskit::Role;
 use cpui::{App, Key, Style, TableColumn, Ui};
 
 #[derive(Default)]
+struct AlertFocus {
+    danger: bool,
+    confirmed: usize,
+}
+
+impl App for AlertFocus {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if ui.button("Open alert").clicked() {
+            ui.open_dialog("alert");
+        }
+        let alert = ui.alert_dialog("alert", "Question").cancel("Cancel").confirm("Confirm");
+        let confirmed = if self.danger {
+            alert.danger().confirmed()
+        } else {
+            alert.confirmed()
+        };
+        self.confirmed += usize::from(confirmed);
+    }
+}
+
+#[test]
+fn alert_dialog_blank_presses_keep_the_chosen_button_focused() {
+    for danger in [false, true] {
+        for tab in [false, true] {
+            for activate in [Key::Enter, Key::Space] {
+                let mut d = Driver::new(AlertFocus {
+                    danger,
+                    ..AlertFocus::default()
+                });
+                d.click(Role::Button, "Open alert");
+                d.frame();
+                if tab {
+                    d.key(Key::Tab);
+                }
+                let confirms = danger == tab;
+                let chosen = d.id(Role::Button, if confirms { "Confirm" } else { "Cancel" });
+                assert_eq!(d.ctx.accessibility().focus, chosen);
+                let panel = d.first(Role::Dialog).bounds().unwrap();
+                for at in [(2.0, 2.0), (panel.x0 as f32 + 2.0, panel.y0 as f32 + 2.0)] {
+                    d.click_at(at);
+                    assert_eq!(d.ctx.accessibility().focus, chosen, "press at {at:?}");
+                    assert_eq!(d.app.confirmed, 0);
+                }
+                d.key(activate);
+                d.frame();
+                assert_eq!(d.app.confirmed, usize::from(confirms));
+                assert!(d.nodes().iter().all(|(_, n)| n.role() != Role::Dialog));
+                assert_eq!(
+                    d.ctx.accessibility().focus,
+                    d.id(Role::Button, "Open alert")
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn alert_dialog_escape_after_a_backdrop_press_returns_focus() {
+    let mut d = Driver::new(AlertFocus::default());
+    d.click(Role::Button, "Open alert");
+    d.frame();
+    d.click_at((2.0, 2.0));
+    d.key(Key::Escape);
+    d.frame();
+    assert_eq!(d.app.confirmed, 0);
+    assert!(d.nodes().iter().all(|(_, n)| n.role() != Role::Dialog));
+    assert_eq!(
+        d.ctx.accessibility().focus,
+        d.id(Role::Button, "Open alert")
+    );
+}
+
+#[test]
+fn nested_alert_dialog_keeps_and_returns_its_focus_after_a_backdrop_press() {
+    struct NestedAlert;
+    impl App for NestedAlert {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if ui.button("Open parent").clicked() {
+                ui.open_dialog("parent");
+            }
+            ui.dialog("parent").title("Parent").children(|ui| {
+                if ui.button("Open child").clicked() {
+                    ui.open_dialog("child");
+                }
+                ui.alert_dialog("child", "Child").confirm("Accept").confirmed();
+            });
+        }
+    }
+    let mut d = Driver::new(NestedAlert);
+    d.click(Role::Button, "Open parent");
+    d.frame();
+    d.click(Role::Button, "Open child");
+    d.frame();
+    d.click_at((2.0, 2.0));
+    assert_eq!(d.ctx.accessibility().focus, d.id(Role::Button, "Accept"));
+    d.key(Key::Enter);
+    d.frame();
+    assert_eq!(
+        d.ctx.accessibility().focus,
+        d.id(Role::Button, "Open child")
+    );
+    d.key(Key::Escape);
+    d.frame();
+    assert_eq!(
+        d.ctx.accessibility().focus,
+        d.id(Role::Button, "Open parent")
+    );
+}
+
+#[derive(Default)]
 struct InAccordion;
 
 impl App for InAccordion {

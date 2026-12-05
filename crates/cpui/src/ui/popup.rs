@@ -1638,6 +1638,10 @@ impl AlertDialog<'_, '_> {
             // The ring shows only if the dialog was opened from the keyboard.
             ui.ctx.focus = Some(default);
         }
+        if ui.ctx.focus == Some(cancel.id) || ui.ctx.focus == Some(confirm.id) {
+            // Presses on the backdrop or panel padding keep the chosen button focused.
+            ui.ctx.focus_claimed = true;
+        }
         if cancel.clicked || confirm.clicked {
             ui.end_dialog(id);
         }
