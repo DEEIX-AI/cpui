@@ -86,6 +86,21 @@ impl Canvas<'_> {
         scale: f32,
         radius: f32,
     ) {
+        match self.alpha {
+            true => self.blend_layer_as::<true>(area, layer, opacity, scale, radius),
+            false => self.blend_layer_as::<false>(area, layer, opacity, scale, radius),
+        }
+    }
+
+    /// [`Self::blend_layer`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn blend_layer_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        layer: &[u32],
+        opacity: f32,
+        scale: f32,
+        radius: f32,
+    ) {
         let all = IRect::new(0, 0, self.width as i32, self.height as i32);
         let (w, h) = (area.width(), area.height());
         if area.intersect(all) != area || area.is_empty() || layer.len() != w * h {
@@ -112,7 +127,7 @@ impl Canvas<'_> {
         let (xs, ys) = (samples(w, cx), samples(h, cy));
         let scaled = (scale - 1.0).abs() >= 1e-4;
         let full = (opacity * 256.0).round() as u32;
-        let alpha = self.alpha;
+        let alpha = ALPHA;
         // Coverage (1/256) at the edge and corners, from the distance of the pixel center.
         let edge = |px: f32, py: f32| {
             let qx = px - (hw - r);

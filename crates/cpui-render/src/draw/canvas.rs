@@ -821,6 +821,22 @@ impl Canvas<'_> {
         covered: Option<Covered>,
         tint: Option<Tinted<'_>>,
     ) {
+        match self.alpha {
+            true => self.rounded_rect_as::<true>(area, radii, color, clip, covered, tint),
+            false => self.rounded_rect_as::<false>(area, radii, color, clip, covered, tint),
+        }
+    }
+
+    /// [`Self::rounded_rect`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn rounded_rect_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        radii: [f32; 4],
+        color: u32,
+        clip: IRect,
+        covered: Option<Covered>,
+        tint: Option<Tinted<'_>>,
+    ) {
         let limit = area.max_radius();
         let radii = radii.map(|r| r.clamp(0.0, limit));
 
@@ -837,7 +853,7 @@ impl Canvas<'_> {
             (area.y0 + area.y1) as f32 / 2.0,
         );
         let opaque = color >> 24 == 0xff;
-        let alpha = self.alpha;
+        let alpha = ALPHA;
         // Only the corners need distances to an arc.
         let r_max = radii.iter().copied().fold(0.0, f32::max).ceil() as i32;
 
@@ -900,6 +916,21 @@ impl Canvas<'_> {
         clip: IRect,
         tint: Option<Tinted<'_>>,
     ) {
+        match self.alpha {
+            true => self.round_corners_as::<true>(area, radius, color, clip, tint),
+            false => self.round_corners_as::<false>(area, radius, color, clip, tint),
+        }
+    }
+
+    /// [`Self::round_corners`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn round_corners_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        radius: f32,
+        color: u32,
+        clip: IRect,
+        tint: Option<Tinted<'_>>,
+    ) {
         let limit = area.max_radius();
         let r = radius.clamp(0.0, limit);
         if r <= 0.5 {
@@ -914,7 +945,7 @@ impl Canvas<'_> {
             IRect::new(area.x0, area.y1 - n, n, n),
         ];
 
-        let alpha = self.alpha;
+        let alpha = ALPHA;
         for corner in corners {
             let Some(v) = self.visible(corner, clip) else {
                 continue;
@@ -952,6 +983,22 @@ impl Canvas<'_> {
         clip: IRect,
         covered: Option<Covered>,
     ) {
+        match self.alpha {
+            true => self.shadow_as::<true>(area, radius, blur, color, clip, covered),
+            false => self.shadow_as::<false>(area, radius, blur, color, clip, covered),
+        }
+    }
+
+    /// [`Self::shadow`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn shadow_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        radius: f32,
+        blur: f32,
+        color: u32,
+        clip: IRect,
+        covered: Option<Covered>,
+    ) {
         let spread = pixel(blur.ceil());
         let outer = IRect {
             x0: area.x0 - spread,
@@ -964,7 +1011,7 @@ impl Canvas<'_> {
         };
         let r = radius.min(area.max_radius()).max(0.0);
         let strength = ((color >> 24) & 0xff) as f32;
-        let alpha = self.alpha;
+        let alpha = ALPHA;
 
         // No per-pixel branch on the coverage, to allow vectorizing; [`mix`] with alpha 0 changes
         // nothing. The canvas mode is loop-invariant.
@@ -1000,6 +1047,22 @@ impl Canvas<'_> {
         clip: IRect,
         buffers: &mut RasterBuffers,
     ) {
+        match self.alpha {
+            true => self.stroke_as::<true>(shapes, width, scale, color, clip, buffers),
+            false => self.stroke_as::<false>(shapes, width, scale, color, clip, buffers),
+        }
+    }
+
+    /// [`Self::stroke`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn stroke_as<const ALPHA: bool>(
+        &mut self,
+        shapes: &[Stroke],
+        width: f32,
+        scale: f32,
+        color: u32,
+        clip: IRect,
+        buffers: &mut RasterBuffers,
+    ) {
         let Some(mut raster) = StrokeRaster::new(shapes, width, scale, buffers) else {
             return;
         };
@@ -1007,7 +1070,7 @@ impl Canvas<'_> {
             return;
         };
 
-        let alpha = self.alpha;
+        let alpha = ALPHA;
         for y in v.y0..v.y1 {
             let row = self.row(y, v);
             raster.row(y, (v.x0, v.x1), |x, cov| {
@@ -1027,12 +1090,26 @@ impl Canvas<'_> {
     ///
     /// Panics if `data` is shorter than the area of `area` and the visible part reaches past it.
     pub(crate) fn coverage(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
+        match self.alpha {
+            true => self.coverage_as::<true>(area, data, color, clip),
+            false => self.coverage_as::<false>(area, data, color, clip),
+        }
+    }
+
+    /// [`Self::coverage`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn coverage_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        data: &[u8],
+        color: u32,
+        clip: IRect,
+    ) {
         let opacity = (color >> 24) & 0xff;
         let Some(v) = self.visible(area, clip).filter(|_| opacity > 0) else {
             return;
         };
         let (w, cols) = (area.width(), v.width());
-        let alpha = self.alpha;
+        let alpha = ALPHA;
 
         for y in v.y0..v.y1 {
             let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
@@ -1114,11 +1191,19 @@ impl Canvas<'_> {
     /// Panics if `data` is shorter than 4 bytes per pixel of `area` and the visible part reaches
     /// past it.
     pub(crate) fn rgba(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
+        match self.alpha {
+            true => self.rgba_as::<true>(area, data, opacity, clip),
+            false => self.rgba_as::<false>(area, data, opacity, clip),
+        }
+    }
+
+    /// [`Self::rgba`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn rgba_as<const ALPHA: bool>(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
         let Some(v) = self.visible(area, clip) else {
             return;
         };
         let (w, cols) = (area.width(), v.width());
-        let alpha = self.alpha;
+        let alpha = ALPHA;
 
         for y in v.y0..v.y1 {
             let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 4;
@@ -1150,6 +1235,21 @@ impl Canvas<'_> {
         opacity: u32,
         clip: IRect,
     ) {
+        match self.alpha {
+            true => self.rgba_scaled_as::<true>(area, (width, height), data, opacity, clip),
+            false => self.rgba_scaled_as::<false>(area, (width, height), data, opacity, clip),
+        }
+    }
+
+    /// [`Self::rgba_scaled`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn rgba_scaled_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        (width, height): (usize, usize),
+        data: &[u8],
+        opacity: u32,
+        clip: IRect,
+    ) {
         let Some(v) = self.visible(area, clip) else {
             return;
         };
@@ -1161,7 +1261,7 @@ impl Canvas<'_> {
         // take the previous pixel, unlike the vertical integer division.
         let step = ((width as u64) << 32).div_ceil(w as u64);
         let first = (v.x0 - area.x0) as u64 * step;
-        let alpha = self.alpha;
+        let alpha = ALPHA;
         for y in v.y0..v.y1 {
             let row = ((y - area.y0) as usize * height / h).min(height - 1);
             let line = &data[row * width * 4..(row + 1) * width * 4];
@@ -1188,6 +1288,20 @@ impl Canvas<'_> {
         clip: IRect,
         cover: &mut Vec<f32>,
     ) {
+        match self.alpha {
+            true => self.polygon_as::<true>(points, color, clip, cover),
+            false => self.polygon_as::<false>(points, color, clip, cover),
+        }
+    }
+
+    /// [`Self::polygon`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn polygon_as<const ALPHA: bool>(
+        &mut self,
+        points: &[(f32, f32)],
+        color: u32,
+        clip: IRect,
+        cover: &mut Vec<f32>,
+    ) {
         if points.len() < 3 {
             return;
         }
@@ -1206,7 +1320,7 @@ impl Canvas<'_> {
         };
         cover.clear();
         cover.resize(v.width(), 0.0);
-        let alpha = self.alpha;
+        let alpha = ALPHA;
         for y in v.y0..v.y1 {
             cover.fill(0.0);
             for k in 0..4 {
