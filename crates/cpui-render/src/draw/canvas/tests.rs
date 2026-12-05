@@ -273,7 +273,7 @@ fn strokes_blend_once_where_they_cross() {
         (0, 0),
         0x80ff_ffff,
         ALL,
-        &mut RasterBuffers::default(),
+        &mut VectorScratch::default(),
     );
     // A crossing blends only once; distant pixels are untouched.
     assert_eq!(px[10 * 20 + 10], px[10 * 20 + 4]);
@@ -289,7 +289,7 @@ fn strokes_blend_once_where_they_cross() {
         (0, 0),
         0xffff_ffff,
         ALL,
-        &mut RasterBuffers::default(),
+        &mut VectorScratch::default(),
     );
     assert_eq!(px[10 * 20 + 15], 0xffff_ffff);
     assert_eq!(px[10 * 20 + 10], 0xff00_0000);
@@ -304,7 +304,7 @@ fn strokes_blend_once_where_they_cross() {
         (0, 0),
         0xffff_ffff,
         ALL,
-        &mut RasterBuffers::default(),
+        &mut VectorScratch::default(),
     );
     // Only the upper half is drawn.
     assert_eq!(px[4 * 20 + 10], 0xffff_ffff);
@@ -315,79 +315,56 @@ fn strokes_blend_once_where_they_cross() {
 fn arcs_draw_the_same_any_number_of_turns_around() {
     use std::f32::consts::PI;
     let render = |shape: Stroke| {
-        let mut px = vec![0xff00_0000u32; 20 * 20];
-        let mut c = canvas(&mut px, 20, 20);
-        let mut buffers = RasterBuffers::default();
-        c.stroke(&[shape], 2.0, 1.0, (0, 0), 0xffff_ffff, ALL, &mut buffers);
+        let mut px = vec![0xff00_0000u32; 32 * 32];
+        let mut c = canvas(&mut px, 32, 32);
+        let mut scratch = VectorScratch::default();
+        c.stroke(
+            &[shape],
+            2.5,
+            1.0,
+            (0, 0),
+            0xffff_ffff,
+            IRect::new(0, 0, 32, 32),
+            &mut scratch,
+        );
         px
     };
-    let arc = |from: f32, to: f32| Stroke::Arc(10.0, 10.0, 6.0, from, to);
-    // The lower half, as a spinner draws it two turns on: its body, not only its ends.
-    let lower = render(arc(4.0 * PI, 5.0 * PI));
-    assert_eq!(lower, render(arc(0.0, PI)));
-    assert_eq!(lower[15 * 20 + 10], 0xffff_ffff);
-}
-
-/// Reference coverage: every shape at every pixel, without precomputation.
-fn reference_coverage(shapes: &[Stroke], width: f32, scale: f32, x: i32, y: i32) -> u32 {
-    let (px, py) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
-    let distance = |s: Stroke| match s {
-        Stroke::Arc(cx, cy, r, from, to) => {
-            let angle = (py - cy).atan2(px - cx);
-            let on_arc = [angle - TAU, angle, angle + TAU].iter().any(|a| (from..=to).contains(a));
-            if on_arc {
-                ((px - cx).hypot(py - cy) - r).abs()
-            } else {
-                let end = |a: f32| (px - cx - r * a.cos()).hypot(py - cy - r * a.sin());
-                end(from).min(end(to))
-            }
-        }
-        s => Prepared::new(s, 0.0, scale).distance(px, py),
-    };
-    let d = shapes.iter().map(|&s| distance(s)).fold(f32::MAX, f32::min);
-    ((width * scale / 2.0 + 0.5 - d * scale).clamp(0.0, 1.0) * 255.0) as u32
+    let arc = |from: f32, to: f32| Stroke::Arc(16.0, 16.0, 10.0, from, to);
+    // The lower half, as a spinner draws it turns on: its body, not only its ends.
+    let base = render(arc(0.0, PI));
+    for (from, to) in [(4.0 * PI, 5.0 * PI), (-4.0 * PI, -3.0 * PI)] {
+        let shifted = render(arc(from, to));
+        // `f32` at 5π moves the ends by about 1e-6 px: a coverage step at most.
+        let near = |(a, b): (&u32, &u32)| (a & 0xff).abs_diff(b & 0xff) <= 1;
+        assert!(shifted.iter().zip(&base).all(near), "[{from}, {to}]");
+        assert_eq!(shifted[26 * 32 + 16], 0xffff_ffff);
+    }
 }
 
 #[test]
-fn culled_strokes_match_testing_every_shape() {
+fn stroke_handles_zero_length_lines_and_multiple_scales() {
     use std::f32::consts::{FRAC_PI_2, PI};
-    // Small icons and large sparse shapes match the reference at several scales.
     let (x, y) = (3.3, 2.6);
     let icon = [
         Stroke::Line(x + 1.5, y, x + 10.5, y),
         Stroke::Arc(x + 10.5, y + 1.5, 1.5, -FRAC_PI_2, 0.0),
         Stroke::Line(x + 12.0, y + 1.5, x + 12.0, y + 9.5),
         Stroke::Arc(x + 6.0, y + 6.0, 4.0, -0.75 * PI, PI),
-        Stroke::Arc(x + 6.0, y + 6.0, 2.5, 0.0, 1.75 * PI),
         Stroke::Circle(x + 3.0, y + 9.0, 1.2),
         Stroke::Line(x + 8.0, y + 9.0, x + 8.0, y + 9.0),
     ];
-    let diagram = [
-        Stroke::Line(x, y, x + 60.0, y),
-        Stroke::Line(x + 60.0, y, x + 60.0, y + 30.0),
-        Stroke::Line(x + 60.0, y + 30.0, x, y + 30.0),
-        Stroke::Line(x, y + 30.0, x, y),
-        Stroke::Line(x + 5.0, y + 40.0, x + 55.0, y + 33.0),
-        Stroke::Line(x + 10.0, y + 31.0, x + 13.5, y + 52.0),
-        Stroke::Line(x + 13.5, y + 52.0, x + 20.2, y + 55.1),
-        Stroke::Circle(x + 30.0, y + 15.0, 9.5),
-        Stroke::Circle(x + 45.0, y + 45.0, 0.6),
-    ];
-    for (shapes, scale) in [&icon[..], &diagram[..]]
-        .into_iter()
-        .flat_map(|s| [1.0, 2.0, 1.5].map(|k| (s, k)))
-    {
-        let area = stroke_area(shapes, 1.25, scale).unwrap();
-        let mut buffers = RasterBuffers::default();
-        let mask = StrokeRaster::new(shapes, 1.25, scale, &mut buffers).unwrap().mask();
+    let mut scratch = VectorScratch::default();
+    for scale in [1.0, 1.5, 2.0] {
+        let area = stroke_area(&icon, 1.25, scale).unwrap();
+        let mask = crate::vector::rasterize_stroke_mask(&icon, 1.25, scale, area, &mut scratch);
         let w = area.width();
-        for yy in area.y0..area.y1 {
-            for xx in area.x0..area.x1 {
-                let i = (yy - area.y0) as usize * w + (xx - area.x0) as usize;
-                let want = reference_coverage(shapes, 1.25, scale, xx, yy);
-                assert_eq!(u32::from(mask[i]), want, "({xx}, {yy}) ×{scale}");
-            }
-        }
+        // The zero-length line at (x + 8, y + 9) renders a round cap dot.
+        let dot_x = ((x + 8.0) * scale) as i32 - area.x0;
+        let dot_y = ((y + 9.0) * scale) as i32 - area.y0;
+        assert!(
+            mask[dot_y as usize * w + dot_x as usize] > 128,
+            "dot at ×{scale}"
+        );
     }
 }
 

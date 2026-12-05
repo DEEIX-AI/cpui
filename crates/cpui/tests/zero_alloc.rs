@@ -6,7 +6,8 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 use cpui::{
-    App, Color, Context, Frame, Keymap, Offscreen, Rect, Shortcut, Sizing, Style, Theme, Ui,
+    App, Color, Context, FillRule, Frame, Keymap, Offscreen, Path, Rect, Shortcut, Sizing,
+    StrokeStyle, Style, Theme, Ui,
 };
 
 cpui::actions! {
@@ -93,6 +94,7 @@ struct Everything {
     sort: Option<cpui::Sort>,
     city: usize,
     card: cpui_render::Capture,
+    path: Path,
 }
 
 const CITIES: [(usize, &str); 4] = [(0, "北京"), (1, "Berlin"), (2, "Lisbon"), (3, "Oslo")];
@@ -151,6 +153,17 @@ impl App for Everything {
                 }
                 ui.checkbox(&mut self.agree, "同意");
                 ui.icon(cpui::IconName::Folder);
+                // Dashes that move each frame: the paths are copied and drawn again.
+                let (path, offset) = (&mut self.path, self.frames as f32);
+                ui.canvas(40, 16).paint(|p| {
+                    path.clear();
+                    path.move_to(2.0, 2.0).line_to(14.0, 14.0).line_to(2.0, 14.0).close();
+                    p.fill_path(path, FillRule::EvenOdd, muted);
+                    path.clear();
+                    path.move_to(18.0, 8.0).line_to(38.0, 8.0);
+                    let dashes = [4.0, 2.0];
+                    p.stroke_path(path, StrokeStyle::new(2.0).dash(&dashes, offset), muted);
+                });
                 let refresh = ui.button("刷新").icon(cpui::IconName::Refresh);
                 refresh.icon_only().tooltip("刷新");
                 ui.button("保存").action(Command::Save);

@@ -7,6 +7,7 @@ use std::f32::consts::{FRAC_PI_2, PI, TAU};
 use crate::geometry::pixel;
 use crate::parallel;
 use crate::text::glyphs::GlyphFormat;
+use crate::vector::{VectorScratch, draw_strokes_direct};
 
 mod layer;
 mod wall;
@@ -475,141 +476,6 @@ const SHADOW_SPAN: i32 = if cfg!(target_arch = "aarch64") {
     32
 };
 
-/// A shape with precomputed data, avoiding per-pixel trigonometry.
-struct Prepared {
-    shape: Stroke,
-    /// Arc ends relative to the center, in logical pixels; unused otherwise.
-    ends: [(f32, f32); 2],
-    /// Coverage is 0 outside it.
-    area: IRect,
-}
-
-impl Prepared {
-    fn new(shape: Stroke, half: f32, scale: f32) -> Self {
-        let shape = shape.wrapped();
-        let ends = match shape {
-            Stroke::Arc(_, _, r, from, to) => [from, to].map(|a| (r * a.cos(), r * a.sin())),
-            _ => [(0.0, 0.0); 2],
-        };
-        Prepared {
-            shape,
-            ends,
-            area: shape.pixel_area(half, scale),
-        }
-    }
-
-    /// Pushes the half-open spans of row `y` that may be covered.
-    ///
-    /// Lines and circles yield only pixels near the centerline (a circle up to two spans).
-    fn row_spans(&self, y: i32, half: f32, scale: f32, out: &mut Vec<(i32, i32)>) {
-        let area = self.area;
-        let reach = half + 1.0;
-        let yc = y as f32 + 0.5;
-        let mut push = |left: f32, right: f32| {
-            let (a, b) = ((left - 0.5).floor() as i32, (right + 0.5).ceil() as i32);
-            let (a, b) = (a.max(area.x0), b.min(area.x1));
-            if a < b {
-                out.push((a, b));
-            }
-        };
-        match self.shape {
-            Stroke::Line(x0, y0, x1, y1) => {
-                let (ax, ay, bx, by) = (x0 * scale, y0 * scale, x1 * scale, y1 * scale);
-                let dy = by - ay;
-                let (lo, hi) = if dy.abs() < 1e-3 {
-                    (0.0, 1.0)
-                } else {
-                    let (t0, t1) = ((yc - reach - ay) / dy, (yc + reach - ay) / dy);
-                    (t0.min(t1).max(0.0), t0.max(t1).min(1.0))
-                };
-                if lo <= hi {
-                    let (xa, xb) = (ax + (bx - ax) * lo, ax + (bx - ax) * hi);
-                    push(xa.min(xb) - reach, xa.max(xb) + reach);
-                }
-            }
-            Stroke::Circle(cx, cy, r) => {
-                let (cx, r) = (cx * scale, r * scale);
-                let dy = (yc - cy * scale).abs();
-                let outer = r + reach;
-                if dy > outer {
-                    return;
-                }
-                let wide = (outer * outer - dy * dy).sqrt();
-                let inner = r - reach;
-                if inner > 0.0 && dy < inner {
-                    let narrow = (inner * inner - dy * dy).sqrt();
-                    push(cx - wide, cx - narrow);
-                    push(cx + narrow, cx + wide);
-                } else {
-                    push(cx - wide, cx + wide);
-                }
-            }
-            Stroke::Arc(..) => out.push((area.x0, area.x1)),
-        }
-    }
-
-    /// Distance to the centerline in logical pixels.
-    fn distance(&self, px: f32, py: f32) -> f32 {
-        match self.shape {
-            Stroke::Line(x0, y0, x1, y1) => {
-                let (dx, dy) = (x1 - x0, y1 - y0);
-                let len2 = dx * dx + dy * dy;
-                let t = if len2 > 0.0 {
-                    (((px - x0) * dx + (py - y0) * dy) / len2).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                (px - x0 - t * dx).hypot(py - y0 - t * dy)
-            }
-            Stroke::Circle(cx, cy, r) => ((px - cx).hypot(py - cy) - r).abs(),
-            Stroke::Arc(cx, cy, r, from, to) => {
-                let span = to - from;
-                if span >= TAU {
-                    return ((px - cx).hypot(py - cy) - r).abs();
-                }
-                let mut angle = (py - cy).atan2(px - cx);
-                if angle < 0.0 {
-                    angle += TAU;
-                }
-                let mut delta = angle - from;
-                if delta < 0.0 {
-                    delta += TAU;
-                }
-                if delta <= span {
-                    ((px - cx).hypot(py - cy) - r).abs()
-                } else {
-                    let end = |(ex, ey): (f32, f32)| (px - cx - ex).hypot(py - cy - ey);
-                    end(self.ends[0]).min(end(self.ends[1]))
-                }
-            }
-        }
-    }
-}
-
-/// Row-by-row coverage of a set of stroked shapes.
-///
-/// A pixel measures only shapes whose area contains it, with the same result as measuring all.
-pub(crate) struct StrokeRaster<'b> {
-    shapes: &'b [Prepared],
-    /// Indices of the shapes on the current row.
-    active: &'b mut Vec<usize>,
-    /// Half-open pixel spans of the current row.
-    spans: &'b mut Vec<(i32, i32)>,
-    /// Half the pen width in physical pixels.
-    half: f32,
-    scale: f32,
-    /// Where any shape may have coverage, in physical pixels: [`stroke_area`].
-    pub area: IRect,
-}
-
-/// Stroke buffers reused across calls.
-#[derive(Default)]
-pub(crate) struct RasterBuffers {
-    shapes: Vec<Prepared>,
-    active: Vec<usize>,
-    spans: Vec<(i32, i32)>,
-}
-
 /// Buffers owned by the renderer, so drawing stops allocating once they have grown.
 #[derive(Default)]
 pub(crate) struct Scratch {
@@ -617,107 +483,10 @@ pub(crate) struct Scratch {
     pub(crate) points: Vec<(f32, f32)>,
     /// Coverage of one polygon row.
     pub(crate) cover: Vec<f32>,
-    pub(crate) raster: RasterBuffers,
+    /// Paths and masks of strokes and vector paths.
+    pub(crate) vector: VectorScratch,
     /// Samples and rows of a capture blended scaled.
     pub(crate) layer: layer::LayerBuffers,
-}
-
-impl<'b> StrokeRaster<'b> {
-    /// Returns `None` when `shapes` is empty.
-    pub(crate) fn new(
-        shapes: &[Stroke],
-        width: f32,
-        scale: f32,
-        buffers: &'b mut RasterBuffers,
-    ) -> Option<Self> {
-        let area = stroke_area(shapes, width, scale)?;
-        let half = width * scale / 2.0;
-        let RasterBuffers {
-            shapes: prepared,
-            active,
-            spans,
-        } = buffers;
-        prepared.clear();
-        prepared.extend(shapes.iter().map(|&s| Prepared::new(s, half, scale)));
-        Some(StrokeRaster {
-            shapes: prepared,
-            active,
-            spans,
-            half,
-            scale,
-            area,
-        })
-    }
-
-    /// Calls `put` for each pixel of `x0..x1` in row `y` with coverage (0–255) above 0.
-    fn row(&mut self, y: i32, (x0, x1): (i32, i32), mut put: impl FnMut(i32, u32)) {
-        let StrokeRaster {
-            shapes,
-            active,
-            spans,
-            half,
-            scale,
-            ..
-        } = self;
-        let (half, scale) = (*half, *scale);
-        active.clear();
-        active.extend((0..shapes.len()).filter(|&i| {
-            let a = shapes[i].area;
-            a.y0 <= y && y < a.y1 && a.x0 < x1 && x0 < a.x1
-        }));
-        // Merge touching spans so each pixel is computed once.
-        spans.clear();
-        for &i in active.iter() {
-            shapes[i].row_spans(y, half, scale, spans);
-        }
-        spans.retain_mut(|s| {
-            *s = (s.0.max(x0), s.1.min(x1));
-            s.0 < s.1
-        });
-        spans.sort_unstable();
-        let mut merged = 0;
-        for k in 0..spans.len() {
-            if merged > 0 && spans[k].0 <= spans[merged - 1].1 {
-                spans[merged - 1].1 = spans[merged - 1].1.max(spans[k].1);
-            } else {
-                spans[merged] = spans[k];
-                merged += 1;
-            }
-        }
-        spans.truncate(merged);
-        let py = (y as f32 + 0.5) / scale;
-
-        for &(lo, hi) in spans.iter() {
-            for x in lo..hi {
-                let px = (x as f32 + 0.5) / scale;
-                let d = active
-                    .iter()
-                    .map(|&i| &shapes[i])
-                    .filter(|s| s.area.x0 <= x && x < s.area.x1)
-                    .map(|s| s.distance(px, py))
-                    .fold(f32::MAX, f32::min);
-                let cov = ((half + 0.5 - d * scale).clamp(0.0, 1.0) * 255.0) as u32;
-
-                if cov > 0 {
-                    put(x, cov);
-                }
-            }
-        }
-    }
-
-    /// Coverage mask of [`Self::area`], one byte per pixel in rows.
-    pub(crate) fn mask(mut self) -> Box<[u8]> {
-        let area = self.area;
-        let w = area.width();
-        let mut data = vec![0u8; w * area.height()];
-        for (r, y) in (area.y0..area.y1).enumerate() {
-            let row = &mut data[r * w..(r + 1) * w];
-            self.row(y, (area.x0, area.x1), |x, cov| {
-                row[(x - area.x0) as usize] = cov as u8;
-            });
-        }
-        data.into_boxed_slice()
-    }
 }
 
 impl Canvas<'_> {
@@ -1095,10 +864,10 @@ impl Canvas<'_> {
         }
     }
 
-    /// Strokes `shapes`, moved by `shift` whole physical pixels; coordinates and `width` are
-    /// logical pixels.
+    /// Strokes `shapes` with round caps and joins, moved by `shift` whole physical pixels;
+    /// coordinates and `width` are logical pixels.
     ///
-    /// Each pixel blends once, by its nearest shape, so translucent crossings do not darken.
+    /// Each pixel blends once, so translucent crossings do not darken.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn stroke(
         &mut self,
@@ -1108,46 +877,9 @@ impl Canvas<'_> {
         shift: (i32, i32),
         color: u32,
         clip: IRect,
-        buffers: &mut RasterBuffers,
+        scratch: &mut VectorScratch,
     ) {
-        match self.alpha {
-            true => self.stroke_as::<true>(shapes, width, scale, shift, color, clip, buffers),
-            false => self.stroke_as::<false>(shapes, width, scale, shift, color, clip, buffers),
-        }
-    }
-
-    /// [`Self::stroke`] with the canvas mode fixed, so that its loops do not branch on it.
-    #[allow(clippy::too_many_arguments)]
-    fn stroke_as<const ALPHA: bool>(
-        &mut self,
-        shapes: &[Stroke],
-        width: f32,
-        scale: f32,
-        shift: (i32, i32),
-        color: u32,
-        clip: IRect,
-        buffers: &mut RasterBuffers,
-    ) {
-        let Some(mut raster) = StrokeRaster::new(shapes, width, scale, buffers) else {
-            return;
-        };
-        let Some(v) = self.visible(raster.area.translate(shift), clip) else {
-            return;
-        };
-        let (dx, dy) = shift;
-
-        let alpha = ALPHA;
-        for y in v.y0..v.y1 {
-            let row = self.row(y, v);
-            raster.row(y - dy, (v.x0 - dx, v.x1 - dx), |x, cov| {
-                let p = &mut row[(x + dx - v.x0) as usize];
-                *p = if alpha {
-                    blend_alpha(*p, color, cov)
-                } else {
-                    blend(*p, color, cov)
-                };
-            });
-        }
+        draw_strokes_direct(self, shapes, width, scale, shift, color, clip, scratch);
     }
 
     /// Draws an 8-bit coverage mask the size of `area` in `color`, without remapping coverage.
@@ -1429,7 +1161,7 @@ impl Canvas<'_> {
         }
     }
 
-    fn visible(&self, area: IRect, clip: IRect) -> Option<IRect> {
+    pub(crate) fn visible(&self, area: IRect, clip: IRect) -> Option<IRect> {
         let canvas = IRect::new(0, 0, self.width as i32, self.height as i32);
         let v = area.intersect(clip).intersect(canvas).intersect(self.region);
         (!v.is_empty()).then_some(v)

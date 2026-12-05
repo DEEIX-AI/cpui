@@ -21,7 +21,7 @@ use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
 use crate::app::{App, Appearance, Options, TextScale, Waker};
 use crate::edit::Cursor;
-use crate::element::{Cmd, Content};
+use crate::element::{Cmd, Content, ReplayPath};
 use crate::file_dialog::FileDialog;
 use crate::id::{Id, IdMap, IdSet};
 use crate::inertia::Inertia;
@@ -401,6 +401,10 @@ pub struct Context {
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
+    /// The paths of `Cmd::Path`.
+    pub(crate) paths: cpui_render::PathList,
+    /// Set once a canvas paints a path.
+    pub(crate) replay_path: Option<ReplayPath>,
     /// Byte ranges in `strings` of wrapped text lines.
     pub(crate) lines: Vec<(u32, u32)>,
     /// Runs of paragraphs of styled text, in declaration order.
@@ -648,6 +652,8 @@ impl Context {
             offset_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
+            paths: cpui_render::PathList::default(),
+            replay_path: None,
             lines: Vec::new(),
             runs: Vec::new(),
             links: Vec::new(),
@@ -1069,6 +1075,7 @@ impl Context {
         self.sticky.clear();
         self.opaque.clear();
         self.cmds.clear();
+        self.paths.clear();
         self.runs.clear();
         self.links.clear();
         self.input_lines.clear();

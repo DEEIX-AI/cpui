@@ -560,11 +560,19 @@ impl Canvas<'_, '_> {
         let size = ui.ctx.full_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
         let start = ui.ctx.cmds.len() as u32;
         let ctx = &mut *ui.ctx;
-        let (cmds, strings, theme) = (&mut ctx.cmds, &mut ctx.strings, &ctx.theme);
+        let (cmds, strings, paths, replay_path, theme) = (
+            &mut ctx.cmds,
+            &mut ctx.strings,
+            &mut ctx.paths,
+            &mut ctx.replay_path,
+            &ctx.theme,
+        );
         let ime = self.ime && response.focused;
         let mut painter = Painter {
             cmds,
             strings,
+            paths,
+            replay_path,
             renderer: ui.renderer,
             theme,
             size,

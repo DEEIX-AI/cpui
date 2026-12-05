@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Painter::fill_path` and `Painter::stroke_path`, and the same methods on `Frame`, draw a `Path` of lines, Bézier curves and arcs, filled by a `FillRule` or stroked with a `StrokeStyle` of width, caps, joins and dashes. (#146)
 - `Shortcut::to_text` writes a shortcut as `Shortcut::parse` and keymaps read it, such as `mod-shift-s`, for a library that registers system-wide shortcuts or menu accelerators; a key without a name gives `None`. (#214)
 - `Ui::request_repaint_after` draws a frame once a delay has passed and none before it, for a clock or a time such as "5 min ago", instead of drawing every frame. (#204)
 - `Ui::hover_card` shows rich content, such as a person's details, while the pointer rests on a trigger or the keyboard focuses it, and stays open while the pointer moves into it. (#204)

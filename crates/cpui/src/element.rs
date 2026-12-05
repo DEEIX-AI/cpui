@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Rect};
+use cpui_render::{Color, Font, Frame, PathList, Rect};
 
 use crate::style::Align;
 use crate::ui::Bitmap;
@@ -144,4 +144,13 @@ pub(crate) enum Cmd {
         rect: Rect,
         color: Color,
     },
+    /// A path in `Context::paths`, with the hash of what it draws in halves: a `u64` would align
+    /// `Cmd` to 8 bytes and grow it.
+    Path { index: u32, hash: [u32; 2] },
 }
+
+const _: () = assert!(std::mem::size_of::<Cmd>() == 44);
+
+/// Draws a recorded path. Set only once a canvas paints one, so apps that never do link no path
+/// rasterizer.
+pub(crate) type ReplayPath = fn(&PathList, u32, &mut Frame<'_>, (f32, f32), Rect);

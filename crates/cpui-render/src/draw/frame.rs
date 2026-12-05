@@ -16,7 +16,8 @@ use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::{Color, Font, FontKind, Rect, TextAntialias};
+use crate::vector::{Paint, raster_bounds, rasterize_to_canvas};
+use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
 mod effects;
@@ -639,17 +640,87 @@ impl Frame<'_> {
         let bounds = stroke_area(shapes, width, self.scale)
             .map_or(clip, |area| area.translate(shift).intersect(clip));
         self.settle(bounds);
-        match self.strokes.get(shapes, width, self.scale) {
+        match self.strokes.get(shapes, width, self.scale, &mut self.scratch.vector) {
             // Stroke coverage is linear: no text gamma.
             Some((area, mask)) => {
                 (self.canvas).coverage(area.translate(shift), mask, color.argb(), clip);
             }
             None => {
-                let buffers = &mut self.scratch.raster;
-                let (scale, color) = (self.scale, color.argb());
-                (self.canvas).stroke(shapes, width, scale, shift, color, clip, buffers);
+                let vector = &mut self.scratch.vector;
+                (self.canvas).stroke(shapes, width, self.scale, shift, color.argb(), clip, vector);
             }
         }
+    }
+
+    /// Fills `path` (logical pixels) with `color` inside `clip`, using `rule`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, FillRule, Path};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let mut path = Path::new();
+    /// path.move_to(10.0, 50.0).quad_to(50.0, 10.0, 90.0, 50.0).close();
+    /// let clip = frame.bounds();
+    /// frame.fill_path(&path, FillRule::NonZero, Color::hex(0x2563eb), clip);
+    /// # });
+    /// ```
+    pub fn fill_path(&mut self, path: &Path, rule: FillRule, color: Color, clip: Rect) {
+        self.draw_path(path.data(), (0.0, 0.0), Paint::Fill(rule), color, clip);
+    }
+
+    /// Strokes `path` (logical pixels) with `style` and `color` inside `clip`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, LineCap, LineJoin, Path, StrokeStyle};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let mut path = Path::new();
+    /// path.move_to(10.0, 30.0).cubic_to(30.0, 10.0, 70.0, 50.0, 90.0, 30.0);
+    /// let style = StrokeStyle::new(2.0).cap(LineCap::Round).join(LineJoin::Round);
+    /// let clip = frame.bounds();
+    /// frame.stroke_path(&path, style, Color::hex(0x18181b), clip);
+    /// # });
+    /// ```
+    pub fn stroke_path(&mut self, path: &Path, style: StrokeStyle<'_>, color: Color, clip: Rect) {
+        self.draw_path(path.data(), (0.0, 0.0), Paint::Stroke(style), color, clip);
+    }
+
+    /// Paints the path `data` moved by `offset` logical pixels.
+    pub(crate) fn draw_path(
+        &mut self,
+        data: (&[swash::zeno::Point], &[swash::zeno::Verb]),
+        offset: (f32, f32),
+        paint: Paint<'_>,
+        color: Color,
+        clip: Rect,
+    ) {
+        let color = self.faded(color);
+        let thin = |s: StrokeStyle<'_>| s.width().is_nan() || s.width() <= 0.0;
+        if color.a <= 0.0 || matches!(paint, Paint::Stroke(s) if thin(s)) {
+            return;
+        }
+        let s = self.scale;
+        let (clip_px, shift) = (self.clip(clip), self.shift);
+        let transform = swash::zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
+        let vector = &mut self.scratch.vector;
+        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
+        let Some(bounds) = raster_bounds(data, style, transform, &mut vector.zeno) else {
+            return;
+        };
+        let Some(visible) = self.canvas.visible(bounds.translate(shift), clip_px) else {
+            return;
+        };
+        self.settle(visible);
+        let vector = &mut self.scratch.vector;
+        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
+        let (zeno, mask) = (&mut vector.zeno, &mut vector.mask);
+        let color = color.argb();
+        let canvas = &mut self.canvas;
+        rasterize_to_canvas(
+            canvas, data, style, transform, shift, color, visible, zeno, mask,
+        );
     }
 
     /// Fills the convex polygon `points` (logical pixels) with antialiased edges.

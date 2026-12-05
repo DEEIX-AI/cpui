@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::text::{self, FontStyle};
-use crate::{Capture, FontSpec, FontWeight, FontWeights, Stroke, SubpixelOrder};
+use crate::{Capture, FontSpec, FontWeight, FontWeights, Path, Stroke, StrokeStyle, SubpixelOrder};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
 
@@ -255,11 +255,30 @@ fn cached_strokes_look_the_same_as_direct_ones() {
     let mut canvas = Canvas::new(&mut px, w, h, w);
     canvas.fill(background.argb());
     let all = IRect::new(0, 0, w as i32, h as i32);
-    let mut buffers = crate::draw::canvas::RasterBuffers::default();
+    let mut scratch = crate::vector::VectorScratch::default();
     for x in [2.25, 22.25] {
-        canvas.stroke(&icon(x), 1.25, 2.0, (0, 0), color.argb(), all, &mut buffers);
+        canvas.stroke(&icon(x), 1.25, 2.0, (0, 0), color.argb(), all, &mut scratch);
     }
     assert!(image.pixels == px);
+}
+
+#[test]
+fn paths_too_long_to_dash_stroke_solid() {
+    let mut renderer = Renderer::offscreen(20.0, 20.0, 1.0, Color::hex(0x000000)).unwrap();
+    renderer.draw(|frame| {
+        let clip = frame.bounds();
+        let dashes = [4.0, 4.0];
+        for (y, end) in [(5.0, 20.0), (15.0, 1e6)] {
+            let mut path = Path::new();
+            path.move_to(0.0, y).line_to(end, y);
+            let style = StrokeStyle::new(2.0).dash(&dashes, 0.0);
+            frame.stroke_path(&path, style, Color::hex(0xffffff), clip);
+        }
+    });
+    let image = renderer.snapshot().unwrap();
+    // The first gap, x 4–8.
+    assert_eq!(image.pixels[5 * 20 + 6], 0xff00_0000);
+    assert_eq!(image.pixels[15 * 20 + 6], 0xffff_ffff);
 }
 
 #[test]

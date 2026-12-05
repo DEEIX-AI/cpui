@@ -2,11 +2,11 @@
 
 use std::hash::{Hash, Hasher};
 
-use cpui_render::{Color, Direction, Font, Frame, Rect, Stroke};
+use cpui_render::{Color, Direction, Font, Frame, PathList, Rect, Stroke};
 
 use crate::app::App;
 use crate::context::Context;
-use crate::element::{Cmd, Content};
+use crate::element::{Cmd, Content, ReplayPath};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
@@ -348,8 +348,9 @@ fn paint_node<A: App>(
             switch(frame, theme, rect, clip, (*on, *hover, *press))
         }
         Content::Drawing { cmds, .. } => {
+            let paths = (&ctx.paths, ctx.replay_path);
             for cmd in &ctx.cmds[cmds.start as usize..cmds.end as usize] {
-                replay(frame, cmd, &ctx.strings, (rect.x, rect.y), visible);
+                replay(frame, cmd, &ctx.strings, paths, (rect.x, rect.y), visible);
             }
         }
         Content::Image(bitmap) => {
@@ -529,7 +530,14 @@ fn switch(
 }
 
 /// Replays `cmd` offset by the canvas origin.
-fn replay(frame: &mut Frame<'_>, cmd: &Cmd, strings: &str, (ox, oy): (f32, f32), clip: Rect) {
+fn replay(
+    frame: &mut Frame<'_>,
+    cmd: &Cmd,
+    strings: &str,
+    (paths, replay_path): (&PathList, Option<ReplayPath>),
+    (ox, oy): (f32, f32),
+    clip: Rect,
+) {
     match *cmd {
         Cmd::Rect {
             rect,
@@ -587,6 +595,11 @@ fn replay(frame: &mut Frame<'_>, cmd: &Cmd, strings: &str, (ox, oy): (f32, f32),
             let rect = Rect::new(snap(rect.x + ox), snap(rect.y + oy), rect.w, rect.h);
             let shapes = Shapes::of(name, rect);
             frame.stroke(shapes.as_slice(), shapes.width(), color, clip);
+        }
+        Cmd::Path { index, .. } => {
+            if let Some(draw) = replay_path {
+                draw(paths, index, frame, (ox, oy), clip);
+            }
         }
     }
 }
