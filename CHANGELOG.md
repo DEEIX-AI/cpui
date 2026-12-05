@@ -51,6 +51,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Alert dialogs keep the chosen button focused after a click on the backdrop or empty padding, so Enter and Space continue to activate it. (#209)
 - Checkerboards with very large squares draw their visible area without panicking. (#207)
 - Toasts at the top of the window no longer cover an integrated title bar. (#204)
 - A table whose rows shrink past its selected row deselects it, instead of selecting the record that later takes that place. (#204)
