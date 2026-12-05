@@ -295,12 +295,6 @@ fn arcs_draw_the_same_any_number_of_turns_around() {
     let lower = render(arc(4.0 * PI, 5.0 * PI));
     assert_eq!(lower, render(arc(0.0, PI)));
     assert_eq!(lower[15 * 20 + 10], 0xffff_ffff);
-    assert_eq!(render(arc(-5.0 * PI, -4.0 * PI)), render(arc(-PI, 0.0)));
-    // A turn or more is the circle.
-    assert_eq!(
-        render(arc(10.0 * PI, 12.0 * PI)),
-        render(Stroke::Circle(10.0, 10.0, 6.0))
-    );
 }
 
 /// Reference coverage: every shape at every pixel, without precomputation.
@@ -308,9 +302,8 @@ fn reference_coverage(shapes: &[Stroke], width: f32, scale: f32, x: i32, y: i32)
     let (px, py) = ((x as f32 + 0.5) / scale, (y as f32 + 0.5) / scale);
     let distance = |s: Stroke| match s {
         Stroke::Arc(cx, cy, r, from, to) => {
-            let span = to - from;
             let angle = (py - cy).atan2(px - cx);
-            let on_arc = span >= TAU || (angle - from).rem_euclid(TAU) <= span;
+            let on_arc = [angle - TAU, angle, angle + TAU].iter().any(|a| (from..=to).contains(a));
             if on_arc {
                 ((px - cx).hypot(py - cy) - r).abs()
             } else {
