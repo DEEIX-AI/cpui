@@ -14,6 +14,7 @@ use crate::input::KeySet;
 use crate::style::{Sizing, Style};
 
 mod editor;
+mod state;
 
 use editor::{Editor, Layout};
 
@@ -406,6 +407,9 @@ impl Widget for TextInput<'_> {
 
         // The text and its caret, as the pointer, touch and keys change them this frame.
         let ctx = &mut *ui.ctx;
+        // Keep the undo history alive across this frame's build passes.
+        let history = id.with("history");
+        state::keep(ctx, history);
         let kept = ctx.carets.get(&id).map(|&(cursor, scroll, _)| (cursor, scroll));
         let mut scroll = kept.map_or((0.0, 0.0), |(_, scroll)| scroll);
         let (wrapped, lines) = match multiline {
@@ -438,22 +442,34 @@ impl Widget for TextInput<'_> {
             multiline,
             read_only,
             max_length,
+            // Undo and redo, kept per input in the context.
+            history,
         };
-        let set_by_access = ctx.access_value.take_if(|(target, _)| *target == id);
-        if let Some((_, text)) = set_by_access.filter(|_| !read_only) {
-            response.changed |= editor.set(text);
-        }
-        if cleared && !editor.value.is_empty() {
-            editor.value.clear();
-            response.changed = true;
-        }
-        if focus_group && !disabled {
-            (ctx.focus, ctx.focus_claimed) = (Some(id), true);
-        }
+        // Restored before the edits below, so the undo history keeps where the caret was.
         editor.cursor = match kept {
             Some((cursor, _)) => cursor.clamp(editor.value),
             None => Cursor::at(editor.value.len()),
         };
+        let set_by_access = ctx.access_value.take_if(|(target, _)| *target == id);
+        if let Some((_, text)) = set_by_access.filter(|_| !read_only) {
+            let before = (editor.value.clone(), editor.cursor);
+            if editor.set(text) {
+                response.changed = true;
+                editor.cursor = editor.cursor.clamp(editor.value);
+                state::record(ctx, history, state::EditKind::Other, before, editor.cursor);
+            }
+        }
+        if cleared && !editor.value.is_empty() {
+            // Clearing is undoable like a cut.
+            let before = (editor.value.clone(), editor.cursor);
+            editor.value.clear();
+            editor.cursor = editor.cursor.clamp(editor.value);
+            response.changed = true;
+            state::record(ctx, history, state::EditKind::Other, before, editor.cursor);
+        }
+        if focus_group && !disabled {
+            (ctx.focus, ctx.focus_claimed) = (Some(id), true);
+        }
         editor.relayout();
         let to_text =
             |(x, y): (f32, f32)| (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1);

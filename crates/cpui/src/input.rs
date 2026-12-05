@@ -43,6 +43,10 @@ pub enum Key {
     Copy,
     /// Cut (Command / Ctrl + X).
     Cut,
+    /// Undo (Command / Ctrl + Z).
+    Undo,
+    /// Redo (Command / Ctrl + Shift + Z, or Control + Y outside Apple platforms).
+    Redo,
     /// Home, or Command + Left on macOS.
     Home,
     /// End, or Command + Right on macOS.
@@ -139,6 +143,8 @@ impl KeySet {
             Key::SelectAll,
             Key::Copy,
             Key::Cut,
+            Key::Undo,
+            Key::Redo,
             Key::Home,
             Key::End,
             Key::Enter,
@@ -301,8 +307,8 @@ pub enum KeyCode {
     Char(char),
     /// A named key.
     ///
-    /// The editing actions (`WordLeft`, `WordRight`, `SelectAll`, `Copy`, `Cut`) never appear here.
-    /// Bind the keys that produce them, such as `mod-a`.
+    /// The editing actions (`WordLeft`, `WordRight`, `SelectAll`, `Copy`, `Cut`, `Undo`, `Redo`)
+    /// never appear here. Bind the keys that produce them, such as `mod-a`.
     Named(Key),
 }
 
@@ -400,6 +406,8 @@ fn key_label(key: Key) -> &'static str {
         Key::SelectAll => ("A", "A"),
         Key::Copy => ("C", "C"),
         Key::Cut => ("X", "X"),
+        Key::Undo => ("Undo", "Undo"),
+        Key::Redo => ("Redo", "Redo"),
         Key::F1 => ("F1", "F1"),
         Key::F2 => ("F2", "F2"),
         Key::F3 => ("F3", "F3"),
@@ -630,6 +638,9 @@ impl Shortcut {
             KeyCode::Char('a') if command => Some(Key::SelectAll),
             KeyCode::Char('c') if command => Some(Key::Copy),
             KeyCode::Char('x') if command => Some(Key::Cut),
+            KeyCode::Char('z') if command && shift => Some(Key::Redo),
+            KeyCode::Char('z') if command => Some(Key::Undo),
+            KeyCode::Char('y') if command && !apple() => Some(Key::Redo),
             KeyCode::Char(_) => None,
         }
     }
