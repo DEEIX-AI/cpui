@@ -1,6 +1,6 @@
 [package]
 name = "cpui-render"
-description = "The rendering layer of CPUI: text shaping and glyph rasterization with swash, and CPU compositing into the window surface."
+description = "The rendering layer of CPUI: text shaping, glyph rasterization and CPU compositing into the window surface."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,11 @@ categories = ["gui", "rendering"]
 
 [dependencies]
 winit.workspace = true
-swash.workspace = true
+harfrust.workspace = true
+skrifa.workspace = true
+zeno.workspace = true
+unicode-properties.workspace = true
+miniz_oxide.workspace = true
 # Unicode bidirectional algorithm.
 unicode-bidi.workspace = true
 # Grapheme caret positions in simple text.

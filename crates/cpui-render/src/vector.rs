@@ -1,13 +1,13 @@
-//! 2D vector paths and stroke styles rasterized through `swash::zeno`.
+//! 2D vector paths and stroke styles rasterized through `zeno`.
 //!
 //! [`Path`] records subpaths of lines, Bézier curves and circular arcs. [`Frame::fill_path`] and
 //! [`Frame::stroke_path`] rasterize them into the frame with antialiasing, using the same
-//! `swash::zeno` stroker that draws icons and [`Stroke`](crate::Stroke) shapes.
+//! `zeno` stroker that draws icons and [`Stroke`](crate::Stroke) shapes.
 
 use std::f32::consts::{FRAC_PI_2, TAU};
 use std::hash::{Hash, Hasher};
 
-use swash::zeno::{self, Origin, Point, Transform, Vector, Verb};
+use zeno::{self, Origin, Point, Transform, Vector, Verb};
 
 use crate::cache::FxHasher;
 use crate::draw::canvas::{Canvas, IRect, Stroke};

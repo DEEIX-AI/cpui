@@ -1,6 +1,6 @@
 //! Text antialiasing: grayscale, subpixel and monochrome glyph masks.
 
-use swash::zeno::Placement;
+use zeno::Placement;
 
 /// How text is antialiased.
 ///

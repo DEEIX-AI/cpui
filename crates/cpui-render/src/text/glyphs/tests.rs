@@ -77,23 +77,6 @@ fn the_sequence_cache_keeps_entries_in_use_across_generations() {
     assert!(cache.sequences[1].len() <= SEQUENCE_ENTRIES);
 }
 
-#[test]
-fn colr_pixels_become_straight_alpha() {
-    // swash edge pixel: true color about (255, 204, 75) at 37% coverage.
-    let mut data = [95, 76, 28, 95, 0, 0, 0, 0, 254, 0, 0, 254];
-    unpremultiply(&mut data);
-    let [edge, empty, full] = [&data[0..4], &data[4..8], &data[8..12]];
-    assert_eq!(edge[0], 255);
-    assert!((200..=206).contains(&edge[1]), "{edge:?}");
-    assert!((73..=77).contains(&edge[2]), "{edge:?}");
-    assert_eq!(
-        empty,
-        [0, 0, 0, 0],
-        "a fully transparent pixel is unchanged"
-    );
-    assert_eq!(full, [255, 0, 0, 255], "a fully covered pixel is opaque");
-}
-
 /// Per-character advances of shaped text come from the drawn line: they add up to the measured
 /// width, and each running sum is where the next glyph is drawn.
 #[test]
@@ -676,7 +659,7 @@ fn optical_size_changes_advances_and_cached_word_shapes() {
 fn glyph_masks_at_the_same_pixel_size_keep_their_optical_sizes() {
     let mut cache = optical_cache();
     let slot = cache.fonts.primary(FontKind::Ui);
-    let glyph = cache.fonts.face(slot).unwrap().font().charmap().map('A');
+    let glyph = cache.fonts.face(slot).unwrap().glyph('A');
     let key = GlyphKey {
         slot,
         glyph,

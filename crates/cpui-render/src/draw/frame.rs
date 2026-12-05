@@ -690,7 +690,7 @@ impl Frame<'_> {
     /// Paints the path `data` moved by `offset` logical pixels.
     pub(crate) fn draw_path(
         &mut self,
-        data: (&[swash::zeno::Point], &[swash::zeno::Verb]),
+        data: (&[zeno::Point], &[zeno::Verb]),
         offset: (f32, f32),
         paint: Paint<'_>,
         color: Color,
@@ -703,7 +703,7 @@ impl Frame<'_> {
         }
         let s = self.scale;
         let (clip_px, shift) = (self.clip(clip), self.shift);
-        let transform = swash::zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
+        let transform = zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
         let vector = &mut self.scratch.vector;
         let style = paint.to_zeno(s, &mut vector.dashes, data.0);
         let Some(bounds) = raster_bounds(data, style, transform, &mut vector.zeno) else {

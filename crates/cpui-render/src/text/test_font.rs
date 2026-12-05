@@ -52,6 +52,44 @@ pub(crate) fn font_with_kerning(family: &str, chars: &str, pairs: &[(char, char,
     build(&names, 400, false, &glyphs, pairs)
 }
 
+/// Returns a font whose `A` is drawn in color from two layers, as `COLR` version 0 lists them: the
+/// rectangle of `B` in opaque red, then that of `C` over it in half transparent blue.
+pub(crate) fn color_font() -> Vec<u8> {
+    let names = Names {
+        family: "CpuiColor",
+        subfamily: "Regular",
+        typographic_family: None,
+        typographic_subfamily: None,
+    };
+    let glyphs = [
+        ('A', 1000, None),
+        ('B', 1000, Some([0, 0, 600, 600])),
+        ('C', 1000, Some([300, 300, 900, 900])),
+    ];
+    let mut tables = font_tables(&names, 400, false, &glyphs, &[]);
+    // Glyphs follow `.notdef` in character order: A is 1, B 2 and C 3.
+    let mut colr = Vec::new();
+    for value in [0, 1] {
+        be16(&mut colr, value);
+    }
+    be32(&mut colr, 14);
+    be32(&mut colr, 20);
+    be16(&mut colr, 2);
+    for value in [1, 0, 2, 2, 0, 3, 1] {
+        be16(&mut colr, value);
+    }
+    let mut cpal = Vec::new();
+    for value in [0, 2, 1, 2] {
+        be16(&mut cpal, value);
+    }
+    be32(&mut cpal, 14);
+    be16(&mut cpal, 0);
+    // Blue, green, red and alpha.
+    cpal.extend([0, 0, 255, 255, 255, 0, 0, 128]);
+    tables.extend([(b"COLR", colr), (b"CPAL", cpal)]);
+    pack(tables)
+}
+
 /// Returns a font whose advances and the outline of A change with optical size.
 pub(crate) fn optical_font() -> Vec<u8> {
     let names = Names {

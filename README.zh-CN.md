@@ -146,7 +146,7 @@ CPUI 的诞生离不开以下项目：
 - [shadcn/ui](https://ui.shadcn.com)
 - [SwiftUI](https://developer.apple.com/swiftui/)
 - [Tailwind CSS](https://tailwindcss.com)
-- [swash](https://github.com/dfrg/swash)、[winit](https://github.com/rust-windowing/winit)、[softbuffer](https://github.com/rust-windowing/softbuffer) 和 [AccessKit](https://accesskit.dev)。
+- [HarfRust](https://github.com/harfbuzz/harfrust)、[Skrifa](https://github.com/googlefonts/fontations)、[zeno](https://github.com/dfrg/zeno)、[winit](https://github.com/rust-windowing/winit)、[softbuffer](https://github.com/rust-windowing/softbuffer) 和 [AccessKit](https://accesskit.dev)。
 
 ## 友链
 

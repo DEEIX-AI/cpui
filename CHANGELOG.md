@@ -45,6 +45,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Text is shaped by the full OpenType and Apple layout rules: Indic, Sinhala, Khmer, Myanmar, Thai and other scripts join and place their marks as the system does, Thai on macOS uses the system's own font, and the `hello` executable grows from 2.4 MB to 2.8 MB.
 - In a scroll area or list inside another, a wheel, trackpad or touch gesture that reaches its edge stops there, and the next one moves the area around it; scrolling inside a popup or dialog still never moves the page under it. (#225)
 - Blending a capture, as a dialog does while it fades and zooms, no longer allocates each frame. (#212)
 - Wrapped labels keep their measured widths and lines from one frame to the next until their text, font or width changes, so a frame of 2,000 unchanged ones takes 0.4 ms instead of 6.4, and scrolling a feed of cards takes a third of the time. (#210)
@@ -60,6 +61,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Devanagari text with a reph, such as `र्क`, no longer drops the reph or panics, and emoji joined into one, such as families, show as one picture on Windows.
+- Variable fonts with an optical-size axis are drawn at the size the font maps each text size to, instead of past the end of the axis for text smaller than the font's smallest optical size.
 - On Windows and Linux, text keeps an even weight from size to size at scales such as 125% and 175%, and in large Chinese, Japanese and Korean text: glyphs are hinted only at whole pixel sizes where the font asks for it. (#228)
 - Alert dialogs keep the chosen button focused after a click on the backdrop or empty padding, so Enter and Space continue to activate it. (#213)
 - Checkerboards draw squares at least a pixel and at most the whole area wide, opaque or translucent, instead of panicking on very large squares or stalling on very small ones. (#213)

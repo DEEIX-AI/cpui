@@ -1,4 +1,4 @@
-//! The rendering layer: rasterizes glyphs with swash and composes frames on the CPU.
+//! The rendering layer: shapes text, rasterizes glyphs and composes frames on the CPU.
 //!
 //! [`Renderer`] loads fonts and presents frames, drawn through [`Frame`]. Coordinates are logical
 //! pixels, scaled by [`Renderer::scale`]. Colors are non-premultiplied sRGB, packed as

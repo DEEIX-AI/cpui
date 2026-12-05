@@ -146,7 +146,7 @@ CPUI would not have been possible without these projects:
 - [shadcn/ui](https://ui.shadcn.com)
 - [SwiftUI](https://developer.apple.com/swiftui/)
 - [Tailwind CSS](https://tailwindcss.com)
-- [swash](https://github.com/dfrg/swash), [winit](https://github.com/rust-windowing/winit), [softbuffer](https://github.com/rust-windowing/softbuffer) and [AccessKit](https://accesskit.dev).
+- [HarfRust](https://github.com/harfbuzz/harfrust), [Skrifa](https://github.com/googlefonts/fontations), [zeno](https://github.com/dfrg/zeno), [winit](https://github.com/rust-windowing/winit), [softbuffer](https://github.com/rust-windowing/softbuffer) and [AccessKit](https://accesskit.dev).
 
 ## Friends
 

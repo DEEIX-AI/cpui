@@ -42,7 +42,7 @@ const BUDGET_STARTUP_MB: f64 = 30.0;
 /// Budget (ms) from `run` to the window showing.
 const BUDGET_SHOWN_MS: f64 = 100.0;
 /// Size budget (MB) of the hello executable.
-const BUDGET_BINARY_MB: f64 = 2.5;
+const BUDGET_BINARY_MB: f64 = 3.0;
 /// Events the window system sends at startup; others come from input and cause extra draws.
 const STARTUP_EVENTS: [&str; 5] = [
     "Resized",

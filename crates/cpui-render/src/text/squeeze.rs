@@ -121,22 +121,16 @@ impl GlyphCache {
         if self.blanks.len() >= ADVANCE_CACHE_ENTRIES {
             self.blanks.clear();
         }
-        let font = face.font();
-        let coords = face.coords_at(optical);
-        let metrics = font.glyph_metrics(&coords);
-        let units = f32::from(metrics.units_per_em().max(1));
-        let advance = metrics.advance_width(glyph) / units;
+        let font = face.at(optical);
+        let metrics = font.glyph_metrics();
+        let units = face.units_per_em();
+        let advance = metrics.h_advance(glyph.into()) / units;
         let ink = match &face.system {
             Some(system) => system.ink_x(glyph),
-            None => {
-                let mut scaler =
-                    self.scaler.builder(font).size(1.0).normalized_coords(coords.iter()).build();
-                scaler
-                    .scale_outline(glyph)
-                    .map(|outline| outline.bounds())
-                    .filter(|bounds| bounds.max.x > bounds.min.x)
-                    .map(|bounds| (bounds.min.x, bounds.max.x))
-            }
+            None => metrics
+                .extents(glyph.into())
+                .filter(|ink| ink.width > 0.0)
+                .map(|ink| (ink.x_bearing / units, (ink.x_bearing + ink.width) / units)),
         };
         let found = ink.map_or(Blank::Neither, |ink| blank_of(ink, advance));
         self.blanks.insert(key, found);
