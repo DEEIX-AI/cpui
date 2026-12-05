@@ -17,6 +17,7 @@ pub mod png;
 mod present;
 mod region;
 mod renderer;
+mod scale;
 mod text;
 mod vector;
 mod wallpaper;
@@ -33,6 +34,8 @@ pub use draw::frame::{Capture, Frame};
 pub use error::Error;
 pub use geometry::Rect;
 pub use renderer::{FontSystem, Renderer, Snapshot};
+#[doc(hidden)]
+pub use scale::scale_rgba;
 pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};
 pub use text::font::{FontKind, FontSet, FontStack, FontWeights};
 pub use text::font_list::{FontFamily, installed_fonts};

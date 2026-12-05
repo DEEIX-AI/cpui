@@ -300,7 +300,7 @@ fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
     let scale = size / f32::from(bitmap.ppem().max(1));
     let target = |pixels: u32| ((pixels as f32 * scale).round() as u32).max(1);
     let (w, h) = (target(width), target(height));
-    let data = resample(&rgba, (width, height), (w, h));
+    let data = crate::scale_rgba(&rgba, width, (0, 0, width, height), (w, h));
     Some(Glyph {
         width: w as u16,
         height: h as u16,
@@ -309,88 +309,6 @@ fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
         format: GlyphFormat::Color,
         data: data.into(),
     })
-}
-
-/// Scales straight RGBA from `from` to `to` pixels: each pixel averages the area it covers when
-/// shrinking, and interpolates between the nearest two when growing. Colors weigh by alpha, so
-/// that clear pixels do not darken edges.
-fn resample(rgba: &[u8], from: (u32, u32), to: (u32, u32)) -> Vec<u8> {
-    if from == to {
-        return rgba.to_vec();
-    }
-    let columns = weights(from.0, to.0);
-    let rows = weights(from.1, to.1);
-    let source: Vec<[f32; 4]> = rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|&[r, g, b, a]| {
-            let a = f32::from(a);
-            [f32::from(r) * a, f32::from(g) * a, f32::from(b) * a, a]
-        })
-        .collect();
-    let mut across = vec![[0.0_f32; 4]; to.0 as usize * from.1 as usize];
-    for (y, row) in source.chunks_exact(from.0 as usize).enumerate() {
-        for (x, taps) in columns.iter().enumerate() {
-            across[y * to.0 as usize + x] = sum(taps.iter().map(|&(at, w)| (row[at], w)));
-        }
-    }
-    let mut out = Vec::with_capacity(to.0 as usize * to.1 as usize * 4);
-    for taps in &rows {
-        for x in 0..to.0 as usize {
-            let [r, g, b, a] = sum(taps.iter().map(|&(at, w)| (across[at * to.0 as usize + x], w)));
-            let color = |c: f32| {
-                if a > 0.0 {
-                    (c / a).round().clamp(0.0, 255.0) as u8
-                } else {
-                    0
-                }
-            };
-            out.extend([
-                color(r),
-                color(g),
-                color(b),
-                a.round().clamp(0.0, 255.0) as u8,
-            ]);
-        }
-    }
-    out
-}
-
-fn sum(taps: impl Iterator<Item = ([f32; 4], f32)>) -> [f32; 4] {
-    let mut total = [0.0; 4];
-    for (pixel, weight) in taps {
-        for (total, channel) in total.iter_mut().zip(pixel) {
-            *total += channel * weight;
-        }
-    }
-    total
-}
-
-/// The source pixels along one axis that make up each of `target` pixels, with their weights.
-fn weights(source: u32, target: u32) -> Vec<Vec<(usize, f32)>> {
-    let step = f64::from(source) / f64::from(target);
-    (0..target)
-        .map(|at| {
-            if step > 1.0 {
-                let (left, right) = (f64::from(at) * step, f64::from(at + 1) * step);
-                let last = (right.ceil() as u32).min(source);
-                (left.floor() as u32..last)
-                    .map(|pixel| {
-                        let covered = right.min(f64::from(pixel + 1)) - left.max(f64::from(pixel));
-                        (pixel as usize, (covered / step) as f32)
-                    })
-                    .collect()
-            } else {
-                // Between the centers of the two nearest source pixels.
-                let center = ((f64::from(at) + 0.5) * step - 0.5).clamp(0.0, f64::from(source - 1));
-                let first = center.floor() as u32;
-                let next = (first + 1).min(source - 1);
-                let share = (center - f64::from(first)) as f32;
-                vec![(first as usize, 1.0 - share), (next as usize, share)]
-            }
-        })
-        .collect()
 }
 
 #[cfg(test)]
