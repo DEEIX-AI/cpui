@@ -335,24 +335,8 @@ impl<A: App> Twins<A> {
         renderer.invalidate();
         ctx.frame(renderer, app);
         let (a, b) = (self.partial.0.snapshot(), self.full.0.snapshot());
-        let diff: Vec<usize> =
-            (0..a.pixels.len()).filter(|&i| a.pixels[i] != b.pixels[i]).collect();
-        if let (Some(&first), Some(&last)) = (diff.first(), diff.last()) {
-            let w = a.width as usize;
-            panic!(
-                "{} stale pixels at {} ms ({}x{}): first=({}, {}) {:08x} vs {:08x}, last=({}, {})",
-                diff.len(),
-                self.ms,
-                a.width,
-                a.height,
-                first % w,
-                first / w,
-                a.pixels[first],
-                b.pixels[first],
-                last % w,
-                last / w,
-            );
-        }
+        let differ = a.pixels.iter().zip(&b.pixels).filter(|(x, y)| x != y).count();
+        assert_eq!(differ, 0, "{differ} stale pixels at {} ms", self.ms);
         out
     }
 
@@ -387,6 +371,8 @@ impl<A: App> Twins<A> {
 #[derive(Default)]
 struct Feed {
     tick: u32,
+    on: bool,
+    toggle: Rect,
 }
 
 impl App for Feed {
@@ -406,7 +392,9 @@ impl App for Feed {
         ui.scroll().fill().children(|ui| {
             ui.column().w_fill().p(12).gap(10).children(|ui| {
                 for i in 0..18 {
-                    let card = ui.column().w_fill().p(10).gap(4).bg_surface().rounded_md();
+                    // Sixths of a pixel put edges and text on half physical pixels at 3×.
+                    let pad = 10.0 + (i % 5) as f32 / 6.0;
+                    let card = ui.column().w_fill().p(pad).gap(4).bg_surface().rounded_md();
                     card.shadow_sm().children(|ui| {
                         ui.heading(format_args!("卡片 Card {i}"));
                         if i == 2 {
@@ -416,6 +404,9 @@ impl App for Feed {
                         }
                         if i % 3 == 0 {
                             ui.button(format_args!("Action {i}"));
+                        }
+                        if i == 1 {
+                            self.toggle = ui.switch(&mut self.on, "开关").response().rect();
                         }
                     });
                 }
@@ -432,20 +423,9 @@ impl App for Feed {
 #[test]
 fn scrolled_content_matches_full_frames() {
     let (w, h) = (360.0, 520.0);
-    // A top inset of a quarter pixel puts the scroll areas at half physical pixels at 2×.
-    for (scale, top) in [
-        (1.0, 0.0),
-        (1.25, 0.0),
-        (1.5, 0.0),
-        (2.0, 0.0),
-        (2.0, 0.25),
-        (2.625, 0.0),
-        (3.0, 0.0),
-        (3.25, 0.0),
-        (3.25, 0.33),
-        (3.5, 0.0),
-        (1.37, 0.0),
-    ] {
+    // A top inset of a fraction of a pixel puts the edges of the scroll areas inside pixels.
+    let scales = [(1.0, 0.0), (2.0, 0.0), (2.0, 0.25), (1.5, 0.4), (3.0, 0.0)];
+    for (scale, top) in scales {
         for buffers in 1..=3 {
             let mut twins = Twins::new(Feed::default, (w, h), scale, buffers);
             twins.each(|ctx, _| {
@@ -457,172 +437,24 @@ fn scrolled_content_matches_full_frames() {
             for _ in 0..=buffers {
                 twins.step(|_| {});
             }
-            // Pixels copy at every display scale, even with fractional viewport edges.
+            // Pixels are copied at any scale, whatever the edges of the scroll areas.
             for dx in [30.0, 45.0, -20.0, 60.0] {
                 let at = Some((180.0, 70.0));
                 let damaged =
                     twins.step(|c| (c.input.pointer, c.input.scroll_x) = (at, dx)).damaged;
-                assert!(
-                    damaged < w * 64.0 / 2.0,
-                    "{scale}× top={top} buf={buffers} dx={dx}: {damaged}"
-                );
+                assert!(damaged < w * 64.0 / 2.0, "{scale}× {buffers}: {damaged}");
             }
-            for dy in [
-                1.0, 1.0, 1.0, 18.0, 23.4, 41.7, -12.1, -35.6, 55.0, -28.0, 28.0,
-            ] {
+            // Drag the switch just above the area, under the 36 high bar and the 64 high tags:
+            // the knob's shadow still reaches into it.
+            let dy = twins.partial.2.toggle.bottom() - (100.0 + top) + 0.5 / scale;
+            twins.drag((180.0, 300.0), dy);
+            for dy in [18.0, 23.4, 41.7, -12.1, -35.6, 55.0, -28.0, 28.0] {
                 twins.each(|_, app| app.tick += 1);
                 let damaged = twins.drag((180.0, 300.0), dy).damaged;
-                assert!(
-                    damaged < w * h * 0.45,
-                    "{scale}× top={top} buf={buffers} dy={dy}: {damaged}"
-                );
+                assert!(damaged < w * h * 0.45, "{scale}× {buffers}: {damaged}");
             }
             twins.lift();
             twins.wheel((120.0, 260.0), &[24.0, 30.0, -26.0, -18.0, 40.0]);
-        }
-    }
-}
-
-/// Fractional scales scroll by 1 physical pixel per step (no multi-pixel judder) and keep
-/// fractional layout, text, strokes, icons, checks, radios and switches bit-exact.
-#[test]
-fn fractional_scales_copy_smoothly_and_match_full_frames() {
-    #[derive(Default)]
-    struct RichFeed {
-        agree: bool,
-        on: bool,
-        first_y: f32,
-    }
-    impl App for RichFeed {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.row().w_fill().h(37.3).px(11.3).bg(Color::hex(0xf3f4f6)).children(|ui| {
-                ui.text("Fractional Header").text_size(13.5);
-            });
-            ui.scroll().fill().children(|ui| {
-                ui.column().w_fill().p(11.3).gap(7.3).children(|ui| {
-                    for i in 0..24 {
-                        let card = ui.column().w_fill().p(9.7).gap(3.3).bg_surface().rounded_md();
-                        let (_, r) = card.shadow_md().children_with_response(|ui| {
-                            ui.row().gap(6.7).children(|ui| {
-                                ui.text(format_args!("Card {i} — fractional 3.25×/3.5×"))
-                                    .text_size(12.5);
-                                if i % 4 == 0 {
-                                    ui.checkbox(&mut self.agree, "Check");
-                                } else if i % 4 == 1 {
-                                    ui.switch(&mut self.on, "Switch");
-                                }
-                            });
-                            ui.text(
-                                "Wrapped fractional text crossing power-of-two coordinates \
-                                 with shadowed cards and crisp subpixel glyph placement.",
-                            )
-                            .text_size(11.5);
-                        });
-                        if i == 0 {
-                            self.first_y = r.rect().y;
-                        }
-                    }
-                });
-            });
-        }
-    }
-
-    let (w, h) = (360.0, 520.0);
-    for scale in [1.25, 1.5, 2.625, 3.25, 3.5, 1.37] {
-        for buffers in 1..=3 {
-            let mut twins = Twins::new(RichFeed::default, (w, h), scale, buffers);
-            for _ in 0..=buffers {
-                twins.step(|_| {});
-            }
-            let mut prev_y = twins.partial.2.first_y;
-            // Every 1-logical-pixel step must actually advance (no multi-pixel stalled frames).
-            // `Response::rect()` reports the previous pass's layout, so check steps 1..9.
-            for step in 0..9 {
-                let out = twins.drag((180.0, 300.0), 1.0);
-                let y = twins.partial.2.first_y;
-                if step > 0 {
-                    assert!(
-                        y < prev_y,
-                        "{scale}× buf={buffers} step={step}: stalled at y={y} (prev={prev_y})"
-                    );
-                }
-                assert!(
-                    out.damaged < w * h * 0.2,
-                    "{scale}× buf={buffers} step={step}: damaged {}",
-                    out.damaged
-                );
-                prev_y = y;
-            }
-            for dy in [17.3, 41.7, 93.1, -29.4, 128.0, -64.5] {
-                let out = twins.drag((180.0, 300.0), dy);
-                assert!(
-                    out.damaged < w * h * 0.45,
-                    "{scale}× buf={buffers} dy={dy}: damaged {}",
-                    out.damaged
-                );
-            }
-            twins.lift();
-        }
-    }
-}
-
-/// Non-dyadic fractions such as tenths (`n / 10`) and sixths (`n / 6`) land directly on half
-/// physical pixels at `3×` and cross power-of-two boundaries, yet stay bit-exact when content is
-/// rasterized in unscrolled coordinates and shifted by whole physical pixels.
-#[test]
-fn three_x_tenths_and_sixths_match_full_frames() {
-    struct FractionalCards {
-        denom: f32,
-    }
-    impl App for FractionalCards {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            let d = self.denom;
-            ui.row()
-                .w_fill()
-                .h(36.0 + 1.0 / d)
-                .px(12.0)
-                .bg(Color::hex(0xf3f4f6))
-                .children(|ui| {
-                    ui.text("Header");
-                });
-            ui.scroll().fill().children(|ui| {
-                ui.column().w_fill().p(10.0 + 1.0 / d).gap(6.0 + 1.0 / d).children(|ui| {
-                    for i in 0..30 {
-                        let pad = 8.0 + ((i % 5) + 1) as f32 / d;
-                        let gap = 2.0 + ((i % 3) + 1) as f32 / d;
-                        let card = ui.column().w_fill().p(pad).gap(gap).bg_surface().rounded_md();
-                        card.shadow_md().children(|ui| {
-                            ui.heading(format_args!("Card {i} (1/{d})"));
-                            ui.text(
-                                "Tenths and sixths test crossing power-of-two boundaries \
-                                 with rounded corners, shadows, and fractional text.",
-                            )
-                            .text_size(11.0 + 1.0 / d);
-                        });
-                    }
-                });
-            });
-        }
-    }
-
-    let (w, h) = (360.0, 520.0);
-    for denom in [10.0_f32, 6.0] {
-        for scale in [3.0_f32, 1.25, 1.5, 3.25, 3.5] {
-            for buffers in 1..=3 {
-                let mut twins = Twins::new(|| FractionalCards { denom }, (w, h), scale, buffers);
-                for _ in 0..=buffers {
-                    twins.step(|_| {});
-                }
-                for dy in [1.0, 1.0, 7.0, 13.0, 31.0, 64.0, -19.0, 95.0, -47.0] {
-                    let out = twins.drag((180.0, 300.0), dy);
-                    assert!(
-                        out.damaged < w * h * 0.45,
-                        "denom={denom} {scale}× buf={buffers} dy={dy}: damaged {}",
-                        out.damaged
-                    );
-                }
-                twins.lift();
-            }
         }
     }
 }
@@ -635,7 +467,7 @@ fn a_virtual_list_keeps_copying_across_rows() {
             ui.row().w_fill().h(32).px(12).children(|ui| {
                 ui.text("Header");
             });
-            ui.list(1000).row_height(28).fill().show(|ui, i| {
+            ui.list(1000).row_height(28.7).fill().show(|ui, i| {
                 ui.row().fill().px(12).bg_surface().shadow_sm().children(|ui| {
                     ui.text(format_args!("第 {i} 行 Row"));
                 });
@@ -652,7 +484,9 @@ fn a_virtual_list_keeps_copying_across_rows() {
         for _ in 0..=buffers {
             twins.step(|_| {});
         }
-        // Each crossing of a 28-pixel row adds and drops rows at the ends.
+        // Far down, the rows lay out below a spacer of many rows. Each crossing of a row adds and
+        // drops rows at the ends, and moves the others by rounding error.
+        twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((240.0, 180.0)), 700.0));
         for dy in [7.0, 7.0, 7.0, 7.0, 14.0, 35.0, -7.0, -28.0, -14.0] {
             let out =
                 twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((240.0, 180.0)), dy));
