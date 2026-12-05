@@ -32,6 +32,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- A mouse wheel scrolls smoothly: each notch eases over 125 ms instead of jumping, notches in a row add up, and a press stops the scrolling where it is. Trackpads scroll as before, and with the theme's `motion` at 0 a notch jumps. (#200)
 - On Android, a frame paints and copies into the window only what changed, instead of the whole window through softbuffer, so on a 1080 × 2424 screen a frame takes about 8 ms instead of 16, enough for 120 Hz. (#153)
 - Wrapping text with few spaces, such as Chinese, measures most of it once instead of twice, so a frame of 2,000 Chinese labels takes about a third less time. (#125)
 - A finger no longer hovers: controls under it show no hover look and their `hovered()` stays false, and a scrollbar shows only while its area scrolls; a mouse hovers again as soon as it moves. (#102)

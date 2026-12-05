@@ -122,6 +122,9 @@ impl<'a> Ui<'a> {
         } else if ctx.active == Some(thumb) && track > len {
             let t = ((at - state.grab) / (track - len)).clamp(0.0, 1.0);
             state.offset = t * (state.extent - state.viewport);
+            let dragged = *state;
+            ctx.stop_scrolling(id);
+            return dragged;
         }
         *state
     }

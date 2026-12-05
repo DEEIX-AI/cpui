@@ -165,7 +165,12 @@ impl<'a> Ui<'a> {
             // view; the layout clamps it to the end.
             let top = index.min(count.saturating_sub(1)) as f32 * row_height;
             let lowest = top + row_height - viewport;
-            state.offset = state.offset.max(lowest).min(top);
+            let offset = state.offset.max(lowest).min(top);
+            // A fling or wheel glide would carry it off.
+            if offset != state.offset {
+                state.offset = offset;
+                self.ctx.stop_scrolling(id);
+            }
         }
         let state = self.scroll_state(id);
         let (offset, viewport) = (state.offset, state.viewport);

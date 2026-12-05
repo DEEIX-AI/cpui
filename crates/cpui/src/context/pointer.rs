@@ -134,11 +134,18 @@ impl Context {
             // Only a horizontal area: the vertical wheel scrolls it.
             (dx, dy) = (dy, 0.0);
         }
+        // A wheel's notches glide, unless motion is off.
+        let glides =
+            self.input.scroll_notches && !self.input.touch_scroll && self.theme.motion > 0.0;
         for (id, delta) in [(vertical, dy), (horizontal, dx)] {
             if let Some(id) = id
                 && delta != 0.0
                 && let Some(state) = self.scroll.get_mut(&id)
             {
+                if glides {
+                    self.inertia.notch(id, delta);
+                    continue;
+                }
                 state.offset += delta;
                 if self.input.touch_scroll {
                     self.inertia.drag(id, delta, now);

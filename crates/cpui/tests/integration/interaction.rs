@@ -395,6 +395,51 @@ fn touching_again_catches_the_fling() {
 }
 
 #[test]
+fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
+    let mut f = Flick::new();
+    let notches = |f: &mut Flick, count: f32| {
+        (f.ctx.input.scroll, f.ctx.input.scroll_notches) = (count * 40.0, true);
+        f.frame()
+    };
+    let settle = |f: &mut Flick| {
+        let mut frames = 0;
+        while f.frame() {
+            frames += 1;
+            assert!(frames < 120, "the glide never stopped");
+        }
+    };
+    // Five notches of 40 px over 20 px rows: part of the way at once, then all of it.
+    assert!(notches(&mut f, 5.0), "frames follow");
+    assert!((1..10).contains(&f.first_row()), "{}", f.first_row());
+    settle(&mut f);
+    assert_eq!(f.first_row(), 10);
+    // Notches the same way while gliding add up.
+    notches(&mut f, 5.0);
+    notches(&mut f, 5.0);
+    settle(&mut f);
+    assert_eq!(f.first_row(), 30);
+    // A press stops the glide where it is.
+    notches(&mut f, 5.0);
+    f.ctx.input.pressed = true;
+    f.frame();
+    let pressed_at = f.first_row();
+    f.ctx.input.released = true;
+    settle(&mut f);
+    assert!(
+        pressed_at < 40 && f.first_row() == pressed_at,
+        "{pressed_at}"
+    );
+    // With motion off, a notch scrolls at once.
+    f.ctx.set_theme(Theme {
+        motion: 0.0,
+        ..Theme::light()
+    });
+    let before = f.first_row();
+    notches(&mut f, 5.0);
+    assert_eq!(f.first_row(), before + 10);
+}
+
+#[test]
 fn fling_stops_at_the_edge() {
     let mut f = Flick::new();
     f.flick(-16.0, 10);

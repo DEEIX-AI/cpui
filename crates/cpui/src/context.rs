@@ -967,6 +967,10 @@ impl Context {
         if release_first {
             self.release();
         }
+        // A press lands on what is shown: a wheel glide stops where it is.
+        if self.input.pressed || self.input.secondary || self.input.middle_pressed {
+            self.inertia.settle();
+        }
         if self.input.pressed {
             self.count_click(now);
             // A press that stops a fling is not a click.
@@ -996,7 +1000,8 @@ impl Context {
         if self.input.released {
             self.inertia.release(now);
         }
-        if let Some((id, delta)) = self.inertia.step(self.dt) {
+        let steps = [self.inertia.step(self.dt), self.inertia.glide(self.dt)];
+        for (id, delta) in steps.into_iter().flatten() {
             match self.scroll.get_mut(&id) {
                 Some(state) => state.offset += delta,
                 None => self.inertia.stop(id),
@@ -1350,6 +1355,12 @@ impl Context {
 
     pub(crate) fn now(&self) -> Instant {
         self.last_time.unwrap_or_else(Instant::now)
+    }
+
+    /// Stops a fling or wheel glide of the scroll area `id`, which a scrollbar or code scrolls
+    /// instead.
+    pub(crate) fn stop_scrolling(&mut self, id: Id) {
+        self.inertia.stop(id);
     }
 
     pub(crate) fn wake_at(&mut self, at: Instant) {

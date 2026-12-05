@@ -928,6 +928,7 @@ impl View {
                 };
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
+                self.ctx.input.scroll_notches |= matches!(delta, MouseScrollDelta::LineDelta(..));
                 self.redraw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {
