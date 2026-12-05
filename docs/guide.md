@@ -159,6 +159,12 @@ fn message(ui: &mut Ui<'_>) -> Option<Target> {
 }
 ```
 
+`middle_clicked_key()` returns the key of the one clicked with the middle button, such as to open
+it in a new tab. `key_with_response()` returns the key of either with the paragraph's `Response`,
+whose `clicked()` tells a click from a middle click. A trackpad has no middle button, so also open
+in a new tab on a click while `ui.input().command` is held (⌘ on macOS, Ctrl elsewhere), as
+browsers do.
+
 A paragraph without links or tags names any key type, such as `ui.rich_text::<()>(…)`. All runs
 of a paragraph share its size, set with `text_size` or `text_sm`.
 

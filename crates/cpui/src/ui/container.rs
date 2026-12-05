@@ -588,7 +588,8 @@ impl<'u, 'a> Container<'u, 'a> {
 
     /// Like [`children`](Container::children), also returning the container's interaction result.
     /// It is hovered and pressed while the pointer is over it or a widget inside. A click on a
-    /// widget inside belongs to that widget.
+    /// control inside, such as a button, belongs to that control; one on an image, icon, avatar,
+    /// badge or key inside belongs to the container.
     ///
     /// # Examples
     ///

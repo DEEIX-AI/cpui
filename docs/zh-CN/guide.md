@@ -135,6 +135,8 @@ fn message(ui: &mut Ui<'_>) -> Option<Target> {
 }
 ```
 
+`middle_clicked_key()` 返回用中键点击的那一个的键，例如用来在新标签页中打开。`key_with_response()` 返回这两种点击之一的键和段落的 `Response`，由 `clicked()` 区分普通点击和中键点击。触控板没有中键，因此按住 `ui.input().command`（macOS 上是 ⌘，其他平台是 Ctrl）点击时也应在新标签页中打开，和浏览器一致。
+
 没有链接和标签的段落也要写明键的类型，例如 `ui.rich_text::<()>(…)`。同一段里的片段字号相同，用 `text_size` 或 `text_sm` 设置。
 
 ## 5. 值和组件

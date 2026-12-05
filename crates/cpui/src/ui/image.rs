@@ -351,7 +351,7 @@ impl Widget for Image {
         let style = Style::default().w(self.width).h(self.height);
         let content = (self.bitmap.width as f32, self.bitmap.height as f32);
         let node = ui.leaf(style, content, Content::Image(self.bitmap));
-        ui.ctx.widgets.push((id, node));
+        ui.decoration(id, node);
         if !self.alt.is_empty() {
             ui.describe(id, node, accesskit::Role::Image).label = self.alt;
         }

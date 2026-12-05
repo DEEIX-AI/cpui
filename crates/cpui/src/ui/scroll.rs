@@ -5,7 +5,7 @@ use crate::context::{ScrollState, snap_scroll};
 use crate::element::Content;
 use crate::id::Id;
 use crate::layout::Pin;
-use crate::style::Style;
+use crate::style::{Length, Style};
 
 /// Logical pixels, as are the two below.
 const BAR: f32 = 6.0;
@@ -78,10 +78,69 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn scroll_to_end(&mut self, area: &Response) {
+        self.ctx.offset_requests.retain(|&(id, _)| id != area.id);
+        // The layout of this pass takes it, and lays out again only if it moves.
         if !self.ctx.end_requests.contains(&area.id) {
             self.ctx.end_requests.push(area.id);
         }
-        self.ctx.relayout = true;
+    }
+
+    /// Returns how far the scroll area or list of `area` is scrolled from its start, in logical
+    /// pixels along its axis, as of the last layout; 0 for an area not laid out yet. Keep it to
+    /// open the area at the same place the next time with [`Self::set_scroll_offset`].
+    ///
+    /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
+    /// [`Container::children_with_response`](crate::Container::children_with_response).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let feed = ui.list(500).h(240).show(|ui, row| {
+    ///     ui.text(format_args!("Post {}", row + 1));
+    /// });
+    /// if ui.scroll_offset(&feed) > 0.0 && ui.button("Back to top").clicked() {
+    ///     ui.set_scroll_offset(&feed, 0);
+    /// }
+    /// # });
+    /// ```
+    pub fn scroll_offset(&self, area: &Response) -> f32 {
+        let state = self.ctx.scroll.get(&area.id);
+        state.map_or(0.0, |s| {
+            s.offset.clamp(0.0, (s.extent - s.viewport).max(0.0))
+        })
+    }
+
+    /// Scrolls the scroll area or list of `area` to `offset` logical pixels from its start along
+    /// its axis, as far as its content allows. Takes effect this frame, and stops a fling. An
+    /// area that sticks to its end follows again once scrolled back there. Asked every frame, as
+    /// to keep two areas in step, it lets the window idle while nothing moves.
+    ///
+    /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
+    /// [`Container::children_with_response`](crate::Container::children_with_response), this or
+    /// the previous frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut saved = Some(480.0);
+    /// # cpui::doctest::show(move |ui| {
+    /// let (_, notes) = ui.scroll().w_fill().h(160).children_with_response(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Note {n}"));
+    ///     }
+    /// });
+    /// // Where the user left off last time.
+    /// if let Some(offset) = saved.take() {
+    ///     ui.set_scroll_offset(&notes, offset);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_scroll_offset(&mut self, area: &Response, offset: impl Length) {
+        let requests = &mut self.ctx.offset_requests;
+        requests.retain(|&(id, _)| id != area.id);
+        requests.push((area.id, offset.px().max(0.0)));
+        self.ctx.end_requests.retain(|&id| id != area.id);
     }
 
     pub(crate) fn scroll_area<R>(&mut self, style: Style, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
@@ -122,6 +181,9 @@ impl<'a> Ui<'a> {
         } else if ctx.active == Some(thumb) && track > len {
             let t = ((at - state.grab) / (track - len)).clamp(0.0, 1.0);
             state.offset = t * (state.extent - state.viewport);
+            let dragged = *state;
+            ctx.stop_scrolling(id);
+            return dragged;
         }
         *state
     }

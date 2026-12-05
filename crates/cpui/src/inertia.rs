@@ -1,4 +1,4 @@
-//! Inertial scrolling after a touch drag.
+//! Inertial scrolling after a touch drag, and the glide of a mouse wheel's notches.
 
 use crate::platform::Instant;
 
@@ -15,6 +15,8 @@ const MIN_SPEED: f32 = 50.0;
 /// Logical pixels per second.
 const MAX_SPEED: f32 = 8000.0;
 const SAMPLES: usize = 8;
+/// Seconds a wheel notch takes to scroll, easing out.
+const GLIDE: f32 = 0.125;
 
 /// Samples are (time, total distance).
 struct Drag {
@@ -24,10 +26,26 @@ struct Drag {
     total: f32,
 }
 
+/// Wheel notches scrolling an area: the distance of the glide, and how far into it in seconds.
+#[derive(Clone, Copy)]
+struct Glide {
+    id: Id,
+    distance: f32,
+    elapsed: f32,
+}
+
+impl Glide {
+    /// The distance not scrolled yet.
+    fn left(&self) -> f32 {
+        self.distance * (1.0 - ease_out(self.elapsed / GLIDE))
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Inertia {
     drag: Option<Drag>,
     fling: Option<(Id, f32)>,
+    glide: Option<Glide>,
 }
 
 impl Inertia {
@@ -63,15 +81,37 @@ impl Inertia {
         self.fling.take().is_some()
     }
 
-    /// Stops the fling of `id`, which hit its edge or is gone.
+    /// Glides `id` by `delta`, a wheel notch. Notches the same way add to what is left of the
+    /// glide and start over from its speed; one the other way starts over from where it is.
+    pub(crate) fn notch(&mut self, id: Id, delta: f32) {
+        let left = match self.glide {
+            Some(glide) if glide.id == id && glide.distance * delta > 0.0 => glide.left(),
+            _ => 0.0,
+        };
+        self.glide = Some(Glide {
+            id,
+            distance: left + delta,
+            elapsed: 0.0,
+        });
+    }
+
+    /// Stops a wheel glide where it is, as when a press must hit what is shown.
+    pub(crate) fn settle(&mut self) {
+        self.glide = None;
+    }
+
+    /// Stops the fling or glide of `id`, which hit its edge, was scrolled otherwise or is gone.
     pub(crate) fn stop(&mut self, id: Id) {
         if self.fling.is_some_and(|(f, _)| f == id) {
             self.fling = None;
         }
+        if self.glide.is_some_and(|g| g.id == id) {
+            self.glide = None;
+        }
     }
 
     pub(crate) fn active(&self) -> bool {
-        self.fling.is_some()
+        self.fling.is_some() || self.glide.is_some()
     }
 
     pub(crate) fn dragging(&self) -> Option<Id> {
@@ -98,6 +138,23 @@ impl Inertia {
         }
         Some((id, delta))
     }
+
+    /// Advances the wheel glide `dt` seconds and returns its area and scroll distance.
+    pub(crate) fn glide(&mut self, dt: f32) -> Option<(Id, f32)> {
+        let glide = self.glide.as_mut()?;
+        let before = glide.left();
+        glide.elapsed = (glide.elapsed + dt).min(GLIDE);
+        let (id, delta) = (glide.id, before - glide.left());
+        if glide.elapsed >= GLIDE {
+            self.glide = None;
+        }
+        Some((id, delta))
+    }
+}
+
+/// Fast at first, slowing to a stop: `t` from 0 to 1, clamped.
+fn ease_out(t: f32) -> f32 {
+    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
 }
 
 /// Distance over time within [`HORIZON`]; 0 if the finger had stopped.
