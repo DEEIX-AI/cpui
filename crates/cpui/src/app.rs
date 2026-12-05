@@ -151,6 +151,7 @@ pub struct AppControl<'a> {
 pub(crate) struct Requests {
     pub(crate) open: Vec<(Window, Options)>,
     pub(crate) close: Vec<Window>,
+    pub(crate) focus: Vec<Window>,
     pub(crate) quit: bool,
 }
 
@@ -231,6 +232,26 @@ impl<'a> AppControl<'a> {
     /// ```
     pub fn close_window(&mut self, window: Window) {
         self.requests.close.push(window);
+    }
+
+    /// Brings `window` to the front with the keyboard after `update` returns, restoring it if
+    /// minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for the current window. A
+    /// window that is not open is ignored. On Wayland it asks for attention instead, and on the
+    /// web and mobile it is ignored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// let settings = Window::named("settings");
+    /// if app.windows().contains(&settings) {
+    ///     app.focus_window(settings);
+    /// }
+    /// # });
+    /// ```
+    pub fn focus_window(&mut self, window: Window) {
+        self.requests.focus.push(window);
     }
 
     /// Closes all windows and returns from [`run`] or [`run_in_background`] after `update`
@@ -1152,5 +1173,40 @@ mod tests {
         };
         assert!(!quits(&[Window::MAIN]));
         assert!(quits(&[]));
+    }
+
+    #[test]
+    fn app_control_queues_focus_window_requests() {
+        struct FocusSettings;
+        impl App for FocusSettings {
+            fn ui(&mut self, _: &mut Ui<'_>) {}
+            fn update(&mut self, app: &mut AppControl<'_>) {
+                let settings = Window::named("settings");
+                if app.windows().contains(&settings) {
+                    app.focus_window(settings);
+                }
+            }
+        }
+
+        let waker = Waker::new(|| {});
+        let settings = Window::named("settings");
+        let mut requests = Requests::default();
+        FocusSettings.update(&mut AppControl::new(
+            &[Window::MAIN],
+            &waker,
+            false,
+            &mut requests,
+        ));
+        assert!(requests.focus.is_empty());
+
+        FocusSettings.update(&mut AppControl::new(
+            &[Window::MAIN, settings],
+            &waker,
+            false,
+            &mut requests,
+        ));
+        assert_eq!(requests.focus, vec![settings]);
+        assert!(requests.open.is_empty());
+        assert!(requests.close.is_empty());
     }
 }

@@ -759,7 +759,8 @@ fn main() -> Result<(), cpui::Error> {
 - By default, `update` quits when no window is open, which is why closing the last window ends
   an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
 - `app.open_window(window, options)` opens a window or brings it to the front, and can open
-  `Window::MAIN` again. `app.close_window(window)` closes one.
+  `Window::MAIN` again. `app.close_window(window)` closes one, and `app.focus_window(window)`
+  brings an open window to the front, restoring it if minimized.
 - Closing a window frees its window, renderer and buffers, and closing the last one also frees
   the glyph cache. What the first window learned about the system's fonts stays for later
   windows.

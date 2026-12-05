@@ -170,6 +170,13 @@ impl<A: App> Runner<A> {
                 closed = true;
             }
         }
+        for window in requests.focus {
+            if let Some(view) = self.views.iter().find(|v| v.key == window)
+                && let Some(window) = view.window()
+            {
+                platform::focus_window(window);
+            }
+        }
         closed
     }
 
@@ -301,6 +308,7 @@ impl<A: App> Runner<A> {
         let requests = Requests {
             open: output.open_windows,
             close: output.close_window.then_some(key).into_iter().collect(),
+            focus: Vec::new(),
             quit: output.quit,
         };
         if self.apply(event_loop, requests) {
@@ -312,7 +320,7 @@ impl<A: App> Runner<A> {
     fn open(&mut self, event_loop: &ActiveEventLoop, key: Window, options: Options) {
         if let Some(view) = self.views.iter().find(|v| v.key == key) {
             if let Some(window) = view.window() {
-                window.focus_window();
+                platform::focus_window(window);
             }
             return;
         }
