@@ -341,6 +341,16 @@ pub(crate) fn handle_app_events(
     apple::handle_app_events(quit, reopen);
 }
 
+/// Shows `window`, created hidden. One opened without taking the keyboard leaves it where it is.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn show_window(window: &Window, focused: bool) {
+    #[cfg(target_os = "macos")]
+    if !focused {
+        return apple::order_front(window);
+    }
+    window.set_visible(true);
+}
+
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {

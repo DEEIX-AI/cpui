@@ -236,11 +236,16 @@ impl LineCache {
     }
 }
 
-/// Returns the x of byte `index` in cluster `c`, dividing it evenly among its characters.
+/// Returns the x of byte `index` in cluster `c`, dividing it evenly among its grapheme clusters.
 fn edge(text: &str, c: &LineCluster, index: usize) -> f32 {
     let range = c.range.start as usize..c.range.end as usize;
-    let total = text[range.clone()].chars().count().max(1);
-    let before = text[range.start..index.clamp(range.start, range.end)].chars().count();
+    let cluster = &text[range.clone()];
+    let total = cluster.graphemes(true).count().max(1);
+    let clamped = index.clamp(range.start, range.end);
+    let before = cluster
+        .grapheme_indices(true)
+        .take_while(|&(i, _)| range.start + i < clamped)
+        .count();
     let f = before as f32 / total as f32;
     if c.rtl {
         c.x + c.w * (1.0 - f)
@@ -296,9 +301,12 @@ impl ShapedLine {
         if c.rtl {
             f = 1.0 - f;
         }
-        let chars = &text[range.clone()];
-        let k = (f * chars.chars().count() as f32).round() as usize;
-        chars.char_indices().nth(k).map_or(range.end, |(i, _)| range.start + i)
+        let cluster = &text[range.clone()];
+        let k = (f * cluster.graphemes(true).count() as f32).round() as usize;
+        cluster
+            .grapheme_indices(true)
+            .nth(k)
+            .map_or(range.end, |(i, _)| range.start + i)
     }
 
     /// Passes the horizontal spans of byte `range` to `span`, left to right, merged if adjacent.

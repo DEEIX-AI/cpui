@@ -1489,7 +1489,7 @@ impl<'a> Ui<'a> {
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
-            hovered: live && ctx.hovered() == Some(id),
+            hovered: live && (ctx.hovered() == Some(id) || ctx.hovered_decoration() == Some(id)),
             pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
@@ -1501,6 +1501,13 @@ impl<'a> Ui<'a> {
             submitted: false,
             pasted: false,
         }
+    }
+
+    /// Registers a widget that only shows something, such as an image or an icon. In a widget
+    /// that takes presses, such as a card clicked as a whole, its presses go to that widget.
+    fn decoration(&mut self, id: Id, node: u32) {
+        self.ctx.widgets.push((id, node));
+        self.ctx.decorations.push((id, node));
     }
 
     fn open(&mut self, style: Style, element: Content) -> u32 {

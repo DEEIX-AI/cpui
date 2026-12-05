@@ -686,6 +686,9 @@ pub struct Input {
     pub scroll: f32,
     /// Horizontal scroll in logical pixels, positive rightwards.
     pub scroll_x: f32,
+    /// The scroll comes from the notches of a mouse wheel, whole lines at a time, and eases over
+    /// a moment instead of jumping. Scrolls from a trackpad or another precise device do not.
+    pub scroll_notches: bool,
     /// The scroll is a finger drag. Content keeps scrolling after release.
     pub touch_scroll: bool,
     /// The pointer is a touch, which does not hover: a long press sets
@@ -798,6 +801,7 @@ impl Input {
         (self.middle_pressed, self.middle_released) = (false, false);
         (self.back, self.forward) = (false, false);
         (self.scroll, self.scroll_x, self.touch_scroll) = (0.0, 0.0, false);
+        self.scroll_notches = false;
         self.keys.clear();
         self.key_text.clear();
         self.dropped.clear();

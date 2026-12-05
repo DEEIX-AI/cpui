@@ -80,6 +80,23 @@ fn ns_view(window: &Window) -> Option<&AnyObject> {
     Some(unsafe { handle.ns_view.cast().as_ref() })
 }
 
+/// Shows `window` in front of the others without making it the key window, for one opened without
+/// taking the keyboard: winit shows a window by making it key.
+#[cfg(target_os = "macos")]
+pub(crate) fn order_front(window: &Window) {
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    // SAFETY: a public AppKit method on a live view's window, on the main thread; the window is
+    // null-checked before it is messaged.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if let Some(ns_window) = ns_window.as_ref() {
+            let _: () = msg_send![ns_window, orderFront: std::ptr::null::<AnyObject>()];
+        }
+    }
+}
+
 /// Copies an `NSString`; null is empty.
 ///
 /// # Safety

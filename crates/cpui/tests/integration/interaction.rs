@@ -1,7 +1,7 @@
 //! Clicks, focus, editing, scroll limits and list virtualization.
 
-use crate::common::rect_center;
-use cpui::{App, Context, Edges, Key, Offscreen, Place, Rect, Style, Theme, Ui};
+use crate::common::{Driver, rect_center};
+use cpui::{App, Context, Edges, Key, Offscreen, Place, Rect, Style, TableColumn, Theme, Ui};
 
 fn renderer() -> Offscreen {
     Offscreen::new(600.0, 400.0, 1.0).unwrap()
@@ -173,10 +173,11 @@ fn virtual_list_builds_only_visible_rows_and_clamps_scroll() {
     assert_eq!(app.built.first(), Some(&0));
 }
 
-/// A list of buttons that scrolls to `jump` when set.
+/// A list of buttons that scrolls to `jump` when set, every pass while `keep` is.
 struct Jump {
     built: Vec<usize>,
     jump: Option<usize>,
+    keep: bool,
 }
 
 impl App for Jump {
@@ -187,8 +188,9 @@ impl App for Jump {
             built.push(i);
             ui.button(format_args!("Row {i}"));
         });
-        if let Some(row) = self.jump.take() {
+        if let Some(row) = self.jump {
             ui.scroll_to_row(&list, row);
+            self.jump = self.jump.filter(|_| self.keep);
         }
     }
 }
@@ -206,6 +208,7 @@ fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
     let mut app = Jump {
         built: Vec::new(),
         jump: None,
+        keep: false,
     };
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
@@ -221,11 +224,13 @@ fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
         "{top}..{bottom}"
     );
 
-    // Already in view: nothing moves.
+    // Already in view: nothing moves. Kept in view every pass, the window idles.
     let first = app.built[0];
-    app.jump = Some(89_995);
+    (app.jump, app.keep) = (Some(89_995), true);
     ctx.frame(&mut r, &mut app);
+    assert!(!ctx.frame(&mut r, &mut app).repaint);
     assert_eq!(app.built[0], first);
+    (app.jump, app.keep) = (None, false);
 
     // Above the view: the row starts at the top.
     app.jump = Some(10);
@@ -241,6 +246,47 @@ fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
     assert!((bottom - 400.0).abs() < 0.5, "{bottom}");
 }
 
+#[test]
+fn a_row_taller_than_the_view_shows_its_top_when_revealed() {
+    /// Rows 32 high in a view less than that, as a table with a row selected or a list scrolled
+    /// to a row.
+    struct Tall {
+        table: bool,
+        row: Option<usize>,
+    }
+    impl App for Tall {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if self.table {
+                let columns = [TableColumn::new("Name")];
+                let table = ui.table(&columns, 5).row_height(32).h(56);
+                table.selected(&mut self.row).show(|row, i| {
+                    row.text(format_args!("Row {i}"));
+                });
+            } else {
+                let list = ui.list(5).row_height(32).h(24).show(|ui, i| {
+                    ui.text(format_args!("Row {i}"));
+                });
+                if let Some(row) = self.row.take() {
+                    ui.scroll_to_row(&list, row);
+                }
+            }
+        }
+    }
+    for table in [true, false] {
+        let mut d = Driver::new(Tall { table, row: None });
+        let top = |d: &Driver<Tall>, label: &str| {
+            (d.nodes().into_iter())
+                .find(|(_, n)| n.label() == Some(label) || n.value() == Some(label))
+                .and_then(|(_, n)| n.bounds())
+                .map(|b| b.y0)
+        };
+        let start = top(&d, "Row 0").unwrap();
+        d.app.row = Some(2);
+        d.frame();
+        d.frame();
+        assert_eq!(top(&d, "Row 2"), Some(start), "table: {table}");
+    }
+}
 #[test]
 fn scroll_into_view_shows_a_widget_without_focusing_it() {
     struct Items {
@@ -351,6 +397,51 @@ fn touching_again_catches_the_fling() {
     let caught_at = f.first_row();
     f.frame();
     assert_eq!(f.first_row(), caught_at);
+}
+
+#[test]
+fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
+    let mut f = Flick::new();
+    let notches = |f: &mut Flick, count: f32| {
+        (f.ctx.input.scroll, f.ctx.input.scroll_notches) = (count * 40.0, true);
+        f.frame()
+    };
+    let settle = |f: &mut Flick| {
+        let mut frames = 0;
+        while f.frame() {
+            frames += 1;
+            assert!(frames < 120, "the glide never stopped");
+        }
+    };
+    // Five notches of 40 px over 20 px rows: part of the way at once, then all of it.
+    assert!(notches(&mut f, 5.0), "frames follow");
+    assert!((1..10).contains(&f.first_row()), "{}", f.first_row());
+    settle(&mut f);
+    assert_eq!(f.first_row(), 10);
+    // Notches the same way while gliding add up.
+    notches(&mut f, 5.0);
+    notches(&mut f, 5.0);
+    settle(&mut f);
+    assert_eq!(f.first_row(), 30);
+    // A press stops the glide where it is.
+    notches(&mut f, 5.0);
+    f.ctx.input.pressed = true;
+    f.frame();
+    let pressed_at = f.first_row();
+    f.ctx.input.released = true;
+    settle(&mut f);
+    assert!(
+        pressed_at < 40 && f.first_row() == pressed_at,
+        "{pressed_at}"
+    );
+    // With motion off, a notch scrolls at once.
+    f.ctx.set_theme(Theme {
+        motion: 0.0,
+        ..Theme::light()
+    });
+    let before = f.first_row();
+    notches(&mut f, 5.0);
+    assert_eq!(f.first_row(), before + 10);
 }
 
 #[test]

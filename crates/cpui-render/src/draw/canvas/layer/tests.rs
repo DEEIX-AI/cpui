@@ -141,6 +141,26 @@ fn pasting_clips_to_the_canvas() {
 }
 
 #[test]
+fn tinting_a_capture_keeps_the_alpha() {
+    // Half-transparent pixels tinted by an opaque color move toward opaque, as over a backdrop.
+    let alpha_of = |px: &[u32]| px.iter().map(|p| p >> 24).collect::<Vec<_>>();
+    let mut px = vec![0x4020_4060; 2];
+    {
+        let mut c = canvas(&mut px, 2, 1);
+        c.alpha = true;
+        c.paste_tinted(IRect::new(0, 0, 2, 1), &[0x4020_4060; 2], 0x80ff_ffff);
+    }
+    assert_eq!(alpha_of(&px), [0x9f, 0x9f]);
+    // Opaque pixels stay opaque whatever the tint.
+    {
+        let mut c = canvas(&mut px, 2, 1);
+        c.alpha = true;
+        c.paste_tinted(IRect::new(0, 0, 2, 1), &[0xff20_4060; 2], 0x80ff_ffff);
+    }
+    assert_eq!(alpha_of(&px), [0xff, 0xff]);
+}
+
+#[test]
 fn checkers_alternate_cell_by_cell() {
     let (a, b) = (0xff11_1111, 0xff22_2222);
     let mut px = vec![0; 6 * 4];

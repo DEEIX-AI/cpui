@@ -195,7 +195,9 @@ impl Context {
         while parent != NONE {
             let n = &self.tree.nodes[parent as usize];
             let scroller = self.scrollers.iter().find(|&&(_, s)| s == parent);
-            if let Some(state) = scroller.and_then(|&(id, _)| self.scroll.get_mut(&id)) {
+            if let Some(&(id, _)) = scroller
+                && let Some(state) = self.scroll.get_mut(&id)
+            {
                 let p = n.style.padding;
                 let len = state.viewport;
                 let (start, item) = if state.horizontal {
@@ -218,6 +220,7 @@ impl Context {
                 let moved = offset - state.offset;
                 if moved != 0.0 {
                     state.offset = offset;
+                    self.inertia.stop(id);
                     self.relayout = true;
                     if state.horizontal {
                         rect.x -= moved;

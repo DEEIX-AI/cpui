@@ -453,7 +453,7 @@ impl View {
             if startup {
                 shared.mark("first frame drawn");
             }
-            window.set_visible(true);
+            platform::show_window(&window, self.options.focused);
             self.shown = true;
             if startup {
                 shared.mark("window shown");
@@ -928,6 +928,7 @@ impl View {
                 };
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
+                self.ctx.input.scroll_notches |= matches!(delta, MouseScrollDelta::LineDelta(..));
                 self.redraw();
             }
             WindowEvent::ModifiersChanged(modifiers) => {

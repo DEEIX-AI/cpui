@@ -325,10 +325,16 @@ impl Frame<'_> {
         }
         self.flush();
         if !self.based.is_empty() {
-            let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
-            let background = self.background | 0xff00_0000;
-            let tint = self.wall.map(|wall| wall.tinted(Color::hex(background & 0x00ff_ffff)));
-            self.canvas.rect(all, background, all, None, tint);
+            if self.canvas.alpha {
+                // No background to fill: the canvas clears, and the opaque rects follow.
+                let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
+                self.canvas.clear(all);
+            } else {
+                let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
+                let background = self.background | 0xff00_0000;
+                let tint = self.wall.map(|wall| wall.tinted(Color::hex(background & 0x00ff_ffff)));
+                self.canvas.rect(all, background, all, None, tint);
+            }
         }
         for &(rect, color) in rects {
             self.surface(rect, color);

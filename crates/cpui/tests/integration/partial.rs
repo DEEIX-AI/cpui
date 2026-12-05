@@ -101,20 +101,22 @@ struct Pair {
     frame: usize,
     /// Shared 16.7 ms clock, so motion matches.
     start: std::time::Instant,
+    /// Whether the targets keep alpha, which the frame compared must show.
+    transparent: bool,
 }
 
 impl Pair {
-    fn new() -> Pair {
-        let renderer = || Offscreen::new(480.0, 360.0, 2.0).unwrap();
+    fn new(target: fn() -> Offscreen, transparent: bool) -> Pair {
         Pair {
             partial: (
-                renderer().with_buffers(3),
+                target().with_buffers(3),
                 Context::new(Theme::light()),
                 Scene::default(),
             ),
-            full: (renderer(), Context::new(Theme::light()), Scene::default()),
+            full: (target(), Context::new(Theme::light()), Scene::default()),
             frame: 0,
             start: std::time::Instant::now(),
+            transparent,
         }
     }
 
@@ -133,6 +135,18 @@ impl Pair {
         fctx.frame(fr, fapp);
 
         let (a, b) = (r.snapshot(), fr.snapshot());
+        if self.transparent && self.frame == 1 {
+            // Otherwise both sides could be opaque and still match: the run would prove nothing
+            // about the path that keeps alpha.
+            assert!(
+                a.pixels.iter().any(|pixel| pixel >> 24 == 0),
+                "a target that keeps alpha leaves pixels clear"
+            );
+            assert!(
+                b.pixels.iter().any(|pixel| pixel >> 24 == 0),
+                "a target that keeps alpha leaves pixels clear"
+            );
+        }
         let diff: Vec<usize> =
             (0..a.pixels.len()).filter(|&i| a.pixels[i] != b.pixels[i]).collect();
         if let (Some(&first), Some(&last)) = (diff.first(), diff.last()) {
@@ -157,7 +171,22 @@ impl Pair {
 
 #[test]
 fn partial_frames_match_full_frames() {
-    let mut p = Pair::new();
+    exercise(&mut Pair::new(
+        || Offscreen::new(480.0, 360.0, 2.0).unwrap(),
+        false,
+    ));
+}
+
+/// A frame that keeps alpha redraws only what changed too, and its alpha stays recovered.
+#[test]
+fn transparent_partial_frames_match_full_frames() {
+    exercise(&mut Pair::new(
+        || Offscreen::new_transparent(480.0, 360.0, 2.0).unwrap(),
+        true,
+    ));
+}
+
+fn exercise(p: &mut Pair) {
     let window = 480.0 * 360.0;
     for _ in 0..3 {
         p.step(|_| {});
