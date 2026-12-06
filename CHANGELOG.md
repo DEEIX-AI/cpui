@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::input_mut` gives mutable access to the frame's input: a completion menu can take Enter, Tab and the arrow keys for itself before the input below is declared, and an overlay can keep Escape to itself, instead of the keys reaching both. (#256)
+
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
 
 ## [0.1.4] - 2026-12-06

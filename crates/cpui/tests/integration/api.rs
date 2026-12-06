@@ -1,7 +1,7 @@
 //! API ergonomics: stable ids, keys, canvas recording and widget sizes.
 
 use crate::common::{Driver, rect_center};
-use cpui::{Align, App, Color, Context, Font, Offscreen, Rect, Sizing, Style, Theme, Ui};
+use cpui::{Align, App, Color, Context, Font, Key, Offscreen, Rect, Sizing, Style, Theme, Ui};
 
 fn renderer() -> Offscreen {
     Offscreen::new(600.0, 400.0, 1.0).unwrap()
@@ -370,4 +370,53 @@ fn wrapped_lines_follow_the_text_alignment() {
         last_line_start(Align::End),
     );
     assert!(start < center && center < end, "{start} {center} {end}");
+}
+
+/// A completion menu open over a text input: Enter picks the completion instead of
+/// submitting the input, because the menu eats it before the input is declared.
+#[derive(Default)]
+struct Completion {
+    text: String,
+    sent: Vec<String>,
+    menu_open: bool,
+}
+
+impl App for Completion {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if self.menu_open {
+            ui.input_mut().keys.retain(|key| *key != Key::Enter);
+        }
+        if ui.text_input(&mut self.text).autofocus().response().submitted() {
+            self.sent.push(std::mem::take(&mut self.text));
+        }
+    }
+}
+
+#[test]
+fn keys_removed_through_input_mut_never_reach_the_widget() {
+    let (mut r, mut ctx, mut app) = (
+        renderer(),
+        Context::new(Theme::light()),
+        Completion::default(),
+    );
+    ctx.frame(&mut r, &mut app);
+    ctx.frame(&mut r, &mut app);
+
+    ctx.input.text.push_str("hi");
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(app.text, "hi");
+
+    // Menu open: Enter never reaches the input, nothing is submitted or edited away.
+    app.menu_open = true;
+    ctx.input.push_key(Key::Enter);
+    ctx.frame(&mut r, &mut app);
+    assert!(app.sent.is_empty());
+    assert_eq!(app.text, "hi");
+
+    // Menu closed: the same key submits as it always did.
+    app.menu_open = false;
+    ctx.input.push_key(Key::Enter);
+    ctx.frame(&mut r, &mut app);
+    assert_eq!(app.sent, ["hi".to_owned()]);
+    assert!(app.text.is_empty());
 }

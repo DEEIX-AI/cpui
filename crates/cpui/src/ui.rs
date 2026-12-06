@@ -1519,6 +1519,26 @@ impl<'a> Ui<'a> {
         &self.ctx.input
     }
 
+    /// Mutable access to this frame's input, so a completion-style feature can intercept
+    /// keys (removing them from `keys`) before the widget that would otherwise handle them
+    /// is declared, or an overlay can keep Escape to itself. Use sparingly: widgets declared
+    /// earlier this pass already ran.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Key;
+    /// # cpui::doctest::show(move |ui| {
+    /// // Take Tab before the text input declared below can insert it.
+    /// ui.input_mut().keys.retain(|key| *key != Key::Tab);
+    /// let mut text = String::new();
+    /// ui.text_input(&mut text);
+    /// # });
+    /// ```
+    pub fn input_mut(&mut self) -> &mut crate::input::Input {
+        &mut self.ctx.input
+    }
+
     /// Shows the tooltip `text` once the pointer rests on the widget of `response`, as
     /// [`Element::tooltip`] does. Use it when the text depends on where the pointer is, such as
     /// the value under it in a chart.
