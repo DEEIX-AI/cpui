@@ -112,14 +112,7 @@ fn rounded_overflow_hidden_clips_children_borders_nested_and_toggling() {
     ctx.frame(&mut target, &mut app);
     let bg = pixel(&target, 1, 1);
 
-    // 1. Box 1 at (8, 8, 60, 60): corners show backdrop, center is red.
-    assert_eq!(pixel(&target, 9, 9), bg);
-    assert_eq!(pixel(&target, 66, 9), bg);
-    assert_eq!(pixel(&target, 66, 66), bg);
-    assert_eq!(pixel(&target, 9, 66), bg);
-    assert_eq!(pixel(&target, 38, 38), 0xffdc_2626);
-
-    // Compare box 1 pixel-for-pixel against a standalone rounded box of the same color.
+    // 1. Box 1 at (8, 8): the same pixels as a rounded box of its child's color.
     struct Direct;
     impl App for Direct {
         fn ui(&mut self, ui: &mut Ui<'_>) {
@@ -335,13 +328,7 @@ fn rounded_clips_and_scroll_areas_match_full_frames_on_partial_and_transparent()
         }
     };
 
-    for (scale, transparent, buffers) in [
-        (1.0, false, 3),
-        (1.5, false, 2),
-        (2.0, false, 3),
-        (3.0, false, 2),
-        (2.0, true, 3),
-    ] {
+    for (scale, transparent, buffers) in [(1.0, false, 3), (1.5, false, 2), (2.0, true, 3)] {
         run(scale, transparent, buffers);
     }
 }

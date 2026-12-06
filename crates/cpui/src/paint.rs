@@ -111,67 +111,32 @@ fn paint_range<A: App>(
             i = node.end as usize;
             continue;
         }
-        paint_moved(ctx, frame, app, i, true);
+        in_place(ctx, frame, i, |frame, rect, clip| {
+            paint_node(ctx, frame, app, i, rect, clip, true);
+        });
         i += 1;
     }
 }
 
-/// Runs `f` with node `i`'s opacity and scroll shift applied, passing the draw rect and clip.
-fn with_node_frame(
+/// Runs `paint` for node `i` at its opacity, where it would be unscrolled, moved by the whole
+/// physical pixels its scroll areas move it by, so that it covers the same pixels, moved, and they
+/// can be copied. `paint` gets the rect to draw and the clip.
+fn in_place(
     ctx: &Context,
     frame: &mut Frame<'_>,
     i: usize,
-    f: &mut dyn FnMut(&mut Frame<'_>, Rect, Rect),
+    paint: impl FnOnce(&mut Frame<'_>, Rect, Rect),
 ) {
-    let opacity = ctx.opacities[i];
-    let mut run = |frame: &mut Frame<'_>| {
+    let run = |frame: &mut Frame<'_>| {
         let rect = ctx.tree.nodes[i].rect;
         let ((x, y), shift) = ctx.tree.drawn[i];
         if shift == (0, 0) {
-            return f(frame, rect, ctx.clips[i]);
-        }
-        let clip = ctx.clips_px[i];
-        let s = frame.scale();
-        let (x0, y0, x1, y1) = clip;
-        let (dx, dy) = shift;
-        let unscrolled = Rect::new(x, y, rect.w, rect.h);
-        let within = Rect::new(
-            (x0 - dx) as f32 / s,
-            (y0 - dy) as f32 / s,
-            (x1 - x0) as f32 / s,
-            (y1 - y0) as f32 / s,
-        );
-        frame.shifted(shift, clip, |frame| f(frame, unscrolled, within));
-    };
-    if opacity < 1.0 {
-        frame.with_opacity(opacity, run);
-    } else {
-        run(frame);
-    }
-}
-
-/// Paints node `i` where it would be unscrolled, moved by the whole physical pixels its scroll
-/// areas move it by, so that it covers the same pixels, moved, and they can be copied.
-fn paint_moved<A: App>(
-    ctx: &Context,
-    frame: &mut Frame<'_>,
-    app: &mut A,
-    i: usize,
-    full_decorate: bool,
-) {
-    let opacity = ctx.opacities[i];
-    let mut paint = |frame: &mut Frame<'_>| {
-        let rect = ctx.tree.nodes[i].rect;
-        let ((x, y), shift) = ctx.tree.drawn[i];
-        if shift == (0, 0) {
-            return paint_node(ctx, frame, app, i, rect, ctx.clips[i], full_decorate);
+            return paint(frame, rect, ctx.clips[i]);
         }
         let clip = ctx.clips_px[i];
         // A custom area draws where the app knows it is, so its pixels are not copied.
         if matches!(ctx.elements[i], Content::Custom { .. }) {
-            return frame.shifted((0, 0), clip, |f| {
-                paint_node(ctx, f, app, i, rect, ctx.clips[i], full_decorate)
-            });
+            return frame.shifted((0, 0), clip, |f| paint(f, rect, ctx.clips[i]));
         }
         let s = frame.scale();
         let (x0, y0, x1, y1) = clip;
@@ -183,18 +148,17 @@ fn paint_moved<A: App>(
             (x1 - x0) as f32 / s,
             (y1 - y0) as f32 / s,
         );
-        frame.shifted(shift, clip, |f| {
-            paint_node(ctx, f, app, i, unscrolled, within, full_decorate)
-        });
+        frame.shifted(shift, clip, |f| paint(f, unscrolled, within));
     };
-    if opacity < 1.0 {
-        frame.with_opacity(opacity, paint);
-    } else {
-        paint(frame);
+    match ctx.opacities[i] {
+        opacity if opacity < 1.0 => frame.with_opacity(opacity, run),
+        _ => run(frame),
     }
 }
 
-/// Paints a clipping container with rounded corners and its subtree on `layer`.
+/// Paints a clipping container with rounded corners and its subtree on `layer`: its shadow and
+/// ring around it, then its background square and its children clipped to the corners, then its
+/// border over them.
 fn paint_rounded_clip<A: App>(
     ctx: &Context,
     frame: &mut Frame<'_>,
@@ -205,31 +169,33 @@ fn paint_rounded_clip<A: App>(
     let node = &ctx.tree.nodes[i];
     let style = &node.style;
     if style.shadow.is_some() || style.ring.is_some() {
-        with_node_frame(ctx, frame, i, &mut |frame, rect, clip| {
-            decorate_outer(frame, style, rect, clip);
+        in_place(ctx, frame, i, |frame, rect, clip| {
+            decorate_outer(frame, style, rect, clip)
         });
     }
-    let rect = node.rect;
     let ((x, y), shift) = ctx.tree.drawn[i];
-    let unscrolled = if shift == (0, 0) {
-        rect
-    } else {
-        Rect::new(x, y, rect.w, rect.h)
-    };
+    let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
     frame.within_rounded(unscrolled, style.radius, shift, ctx.clips_px[i], |frame| {
         if style.background.is_some() || !matches!(ctx.elements[i], Content::Box) {
-            paint_moved(ctx, frame, app, i, false);
+            in_place(ctx, frame, i, |frame, rect, clip| {
+                if let Some(bg) = style.background {
+                    frame.rect_clipped(rect, 0.0, bg, clip);
+                }
+                paint_node(ctx, frame, app, i, rect, clip, false);
+            });
         }
         paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
         if let Some((w, color)) = border {
-            with_node_frame(ctx, frame, i, &mut |frame, rect, clip| {
+            in_place(ctx, frame, i, |frame, rect, clip| {
                 paint_clipped_border(frame, rect, style.radius, w, color, clip);
             });
         }
     });
 }
 
+/// Paints node `i` in `rect` within `clip`, with its background, border and shadow when
+/// `decorated`.
 fn paint_node<A: App>(
     ctx: &Context,
     frame: &mut Frame<'_>,
@@ -237,17 +203,12 @@ fn paint_node<A: App>(
     i: usize,
     rect: Rect,
     clip: Rect,
-    full_decorate: bool,
+    decorated: bool,
 ) {
     let theme = ctx.ink(i);
     let style = &ctx.tree.nodes[i].style;
     let visible = clip.intersect(rect);
-    if !full_decorate {
-        // Draw square inside the rounded clip so the corner arc is antialiased once.
-        if let Some(bg) = style.background {
-            frame.rect_clipped(rect, 0.0, bg, clip);
-        }
-    } else if !ctx.based[i] {
+    if decorated && !ctx.based[i] {
         decorate(frame, style, rect, clip);
     }
 

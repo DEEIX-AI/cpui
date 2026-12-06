@@ -502,7 +502,8 @@ pub(crate) struct Scratch {
     pub(crate) corners: Vec<u32>,
 }
 
-/// Clamped corner radius and four pairwise-disjoint corner tiles of `area`, or `None` if square.
+/// The radius `area` is rounded with, at most half its shorter side, and the four squares of its
+/// corners, which do not overlap; `None` if it is square.
 pub(crate) fn corner_tiles(area: IRect, radius: f32) -> Option<(f32, [IRect; 4])> {
     if area.is_empty() {
         return None;
@@ -511,40 +512,22 @@ pub(crate) fn corner_tiles(area: IRect, radius: f32) -> Option<(f32, [IRect; 4])
     if r.is_nan() || r <= 0.5 {
         return None;
     }
+    let IRect { x0, y0, x1, y1 } = area;
     let n = r.ceil() as i32;
-    let (w, h) = (area.x1 - area.x0, area.y1 - area.y0);
-    // Split at the midpoint so odd-sized circles never overlap across corners.
-    let lx1 = (area.x0 + n).min(area.x0 + (w + 1) / 2);
-    let rx0 = (area.x1 - n).max(lx1);
-    let ty1 = (area.y0 + n).min(area.y0 + (h + 1) / 2);
-    let by0 = (area.y1 - n).max(ty1);
+    // Split at the middle, so that the corners of a circle of odd size do not overlap.
+    let (left, top) = (
+        (x0 + n).min(x0 + (x1 - x0 + 1) / 2),
+        (y0 + n).min(y0 + (y1 - y0 + 1) / 2),
+    );
+    let (right, bottom) = ((x1 - n).max(left), (y1 - n).max(top));
+    let tile = |x0, y0, x1, y1| IRect { x0, y0, x1, y1 };
     Some((
         r,
         [
-            IRect {
-                x0: area.x0,
-                y0: area.y0,
-                x1: lx1,
-                y1: ty1,
-            },
-            IRect {
-                x0: rx0,
-                y0: area.y0,
-                x1: area.x1,
-                y1: ty1,
-            },
-            IRect {
-                x0: rx0,
-                y0: by0,
-                x1: area.x1,
-                y1: area.y1,
-            },
-            IRect {
-                x0: area.x0,
-                y0: by0,
-                x1: lx1,
-                y1: area.y1,
-            },
+            tile(x0, y0, left, top),
+            tile(right, y0, x1, top),
+            tile(right, bottom, x1, y1),
+            tile(x0, bottom, left, y1),
         ],
     ))
 }
@@ -788,11 +771,25 @@ impl Canvas<'_> {
         clip: IRect,
         tint: Option<Tinted<'_>>,
     ) {
+        match self.alpha {
+            true => self.round_corners_as::<true>(area, radius, color, clip, tint),
+            false => self.round_corners_as::<false>(area, radius, color, clip, tint),
+        }
+    }
+
+    /// [`Self::round_corners`] with the canvas mode fixed, so that its loops do not branch on it.
+    fn round_corners_as<const ALPHA: bool>(
+        &mut self,
+        area: IRect,
+        radius: f32,
+        color: u32,
+        clip: IRect,
+        tint: Option<Tinted<'_>>,
+    ) {
         let Some((r, corners)) = corner_tiles(area, radius) else {
             return;
         };
 
-        let alpha = self.alpha;
         for corner in corners {
             let Some(v) = self.visible(corner, clip) else {
                 continue;
@@ -808,7 +805,7 @@ impl Canvas<'_> {
 
                     if cov > 0 {
                         let color = tint.map_or(color, |t| t.at(v.x0 + i as i32, y));
-                        *p = if alpha {
+                        *p = if ALPHA {
                             blend_alpha(*p, color, cov)
                         } else {
                             blend(*p, color, cov)
@@ -819,8 +816,8 @@ impl Canvas<'_> {
         }
     }
 
-    /// Blends `saved` backdrop pixels back outside the corner arcs of `area` (radius `r`),
-    /// clipping what was drawn inside the four disjoint `tiles` to the rounded rectangle.
+    /// Puts the pixels `saved` from `tiles` back outside the corners of `area` rounded by `r`,
+    /// blended with what is drawn there along the arcs.
     pub(crate) fn restore_rounded_corners(
         &mut self,
         area: IRect,
@@ -829,30 +826,18 @@ impl Canvas<'_> {
         saved: &[u32],
     ) {
         let alpha = self.alpha;
-        let mut offset = 0;
+        let mut saved = saved.iter();
         for tile in tiles {
-            if tile.is_empty() {
-                continue;
-            }
-            let w = tile.width();
             for y in tile.y0..tile.y1 {
                 let py = y as f32 + 0.5;
-                let backdrop = &saved[offset..offset + w];
-                offset += w;
-                for (i, (p, &bg)) in
-                    self.span(y, tile.x0, tile.x1).iter_mut().zip(backdrop).enumerate()
-                {
-                    let px = (tile.x0 + i as i32) as f32 + 0.5;
-                    let d = rounded_distance(area, r, px, py);
-                    let cov = ((0.5 - d).clamp(0.0, 1.0) * 255.0) as u32;
-                    if cov == 0 {
-                        *p = bg;
-                    } else if cov < 255 {
-                        *p = if alpha {
-                            mix_premul(bg, *p, cov)
-                        } else {
-                            mix(bg, *p, cov)
-                        };
+                let row = self.span(y, tile.x0, tile.x1).iter_mut().zip(saved.by_ref());
+                for (x, (p, &backdrop)) in (tile.x0..).zip(row) {
+                    let d = rounded_distance(area, r, x as f32 + 0.5, py);
+                    match ((0.5 - d).clamp(0.0, 1.0) * 255.0) as u32 {
+                        0 => *p = backdrop,
+                        255 => {}
+                        cov if alpha => *p = mix_premul(backdrop, *p, cov),
+                        cov => *p = mix(backdrop, *p, cov),
                     }
                 }
             }
