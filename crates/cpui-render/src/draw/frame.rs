@@ -19,7 +19,7 @@ use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::vector::{Paint, raster_bounds, rasterize_to_canvas, write_rounded_rect};
+use crate::vector::{Paint, push_rounded_rect, raster_bounds, rasterize_to_canvas};
 use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
@@ -798,11 +798,11 @@ impl Frame<'_> {
         if color.a <= 0.0 || rect.w < 0.0 || rect.h < 0.0 {
             return;
         }
-        let limit = rect.w.min(rect.h) / 2.0;
-        let radii = radius.into().to_array().map(|r| r.clamp(0.0, limit));
         let vector = &mut self.scratch.vector;
         let (mut verbs, mut points) = (take(&mut vector.verbs), take(&mut vector.points));
-        write_rounded_rect(rect, radii, &mut verbs, &mut points);
+        verbs.clear();
+        points.clear();
+        push_rounded_rect(rect, radius.into(), &mut verbs, &mut points);
         let data = (points.as_slice(), verbs.as_slice());
         let ink = Ink::Color(color.argb());
         self.raster_path(data, (0.0, 0.0), Paint::Stroke(style), ink, clip);

@@ -13,7 +13,7 @@ use crate::cache::FxHasher;
 use crate::draw::canvas::{Canvas, IRect, Ink, Stroke};
 use crate::geometry::pixel;
 use crate::gradient::{ColorStop, GradientShape};
-use crate::{Color, Frame, Rect};
+use crate::{Color, Corners, Frame, Rect};
 
 /// The most dashes a path is stroked with: about as many as a frame's worth of time allows.
 const MAX_DASHES: f32 = 100_000.0;
@@ -486,6 +486,23 @@ impl Path {
         self
     }
 
+    /// Adds the outline of `rect` rounded by `radius`, one or per corner, as a closed subpath.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::Path;
+    /// # use cpui_render::Rect;
+    /// // A tab: only the top corners rounded.
+    /// let mut tab = Path::new();
+    /// tab.rounded_rect(Rect::new(0.0, 0.0, 80.0, 30.0), [6.0, 6.0, 0.0, 0.0]);
+    /// ```
+    pub fn rounded_rect(&mut self, rect: Rect, radius: impl Into<Corners>) -> &mut Self {
+        push_rounded_rect(rect, radius.into(), &mut self.verbs, &mut self.points);
+        self.open = false;
+        self
+    }
+
     pub(crate) fn data(&self) -> (&[Point], &[Verb]) {
         (&self.points, &self.verbs)
     }
@@ -510,6 +527,14 @@ impl Paint<'_> {
             Paint::Fill(rule) => zeno::Style::Fill(rule.to_zeno()),
             Paint::Stroke(style) => zeno::Style::Stroke(style.to_zeno(scale, dashes, points)),
         }
+    }
+}
+
+/// Appends the geometry of `path`.
+fn copy(path: &Path) -> impl FnOnce(&mut Vec<Verb>, &mut Vec<Point>) + '_ {
+    |verbs, points| {
+        verbs.extend_from_slice(&path.verbs);
+        points.extend_from_slice(&path.points);
     }
 }
 
@@ -552,7 +577,19 @@ impl PathList {
 
     /// Copies `path` filled with `rule`: returns its index and a hash of what it draws.
     pub fn fill(&mut self, path: &Path, rule: FillRule, color: Color) -> (u32, u64) {
-        self.push(path, Paint::Fill(rule), &[], Tone::Solid(color))
+        self.push(copy(path), Paint::Fill(rule), &[], Tone::Solid(color))
+    }
+
+    /// Adds `rect` rounded by `radius`, filled with `color`: returns its index and a hash of what
+    /// it draws.
+    pub fn fill_rounded(&mut self, rect: Rect, radius: Corners, color: Color) -> (u32, u64) {
+        let outline = |v: &mut Vec<Verb>, p: &mut Vec<Point>| push_rounded_rect(rect, radius, v, p);
+        self.push(
+            outline,
+            Paint::Fill(FillRule::NonZero),
+            &[],
+            Tone::Solid(color),
+        )
     }
 
     /// Copies `path` filled with `rule` and a gradient of `stops` over `area` as `shape`: returns
@@ -561,18 +598,24 @@ impl PathList {
         &mut self,
         path: &Path,
         rule: FillRule,
-        (shape, stops): (GradientShape, &[ColorStop]),
+        gradient: (GradientShape, &[ColorStop]),
         area: Rect,
     ) -> (u32, u64) {
-        let start = self.stops.len() as u32;
-        self.stops.extend_from_slice(stops);
-        let range = (start, self.stops.len() as u32);
-        self.push(
-            path,
-            Paint::Fill(rule),
-            &[],
-            Tone::Gradient(shape, area, range),
-        )
+        let tone = self.gradient(gradient, area);
+        self.push(copy(path), Paint::Fill(rule), &[], tone)
+    }
+
+    /// Adds `rect` rounded by `radius`, filled with a gradient of `stops` over it as `shape`:
+    /// returns its index and a hash of what it draws.
+    pub fn fill_rounded_gradient(
+        &mut self,
+        rect: Rect,
+        radius: Corners,
+        gradient: (GradientShape, &[ColorStop]),
+    ) -> (u32, u64) {
+        let tone = self.gradient(gradient, rect);
+        let outline = |v: &mut Vec<Verb>, p: &mut Vec<Point>| push_rounded_rect(rect, radius, v, p);
+        self.push(outline, Paint::Fill(FillRule::NonZero), &[], tone)
     }
 
     /// Copies `path` stroked with `style`: returns its index and a hash of what it draws.
@@ -581,19 +624,30 @@ impl PathList {
             dashes: &[],
             ..style
         });
-        self.push(path, paint, style.dashes, Tone::Solid(color))
+        self.push(copy(path), paint, style.dashes, Tone::Solid(color))
     }
 
+    /// Keeps `stops` for a gradient over `area`.
+    fn gradient(&mut self, (shape, stops): (GradientShape, &[ColorStop]), area: Rect) -> Tone {
+        let start = self.stops.len() as u32;
+        self.stops.extend_from_slice(stops);
+        Tone::Gradient(shape, area, (start, self.stops.len() as u32))
+    }
+
+    /// Appends the geometry `outline` writes, painted with `paint`, `dashes` and `tone`.
     fn push(
         &mut self,
-        path: &Path,
+        outline: impl FnOnce(&mut Vec<Verb>, &mut Vec<Point>),
         paint: Paint<'static>,
         dashes: &[f32],
         tone: Tone,
     ) -> (u32, u64) {
+        let (verbs, points) = (self.verbs.len(), self.points.len());
+        outline(&mut self.verbs, &mut self.points);
         let mut h = FxHasher::default();
-        path.verbs.iter().for_each(|&v| (v as u8).hash(&mut h));
-        let floats = path.points.iter().flat_map(|p| [p.x, p.y]).chain(dashes.iter().copied());
+        self.verbs[verbs..].iter().for_each(|&v| (v as u8).hash(&mut h));
+        let floats = self.points[points..].iter().flat_map(|p| [p.x, p.y]);
+        let floats = floats.chain(dashes.iter().copied());
         let rgba = |c: Color| [c.r, c.g, c.b, c.a];
         let (color, gradient) = match tone {
             Tone::Solid(color) => (rgba(color), None),
@@ -619,8 +673,6 @@ impl PathList {
                 [s.width, s.miter_limit, s.dash_offset].map(f32::to_bits).hash(&mut h);
             }
         }
-        self.verbs.extend_from_slice(&path.verbs);
-        self.points.extend_from_slice(&path.points);
         self.dashes.extend_from_slice(dashes);
         let ends = (self.verbs.len(), self.points.len(), self.dashes.len());
         let ends = (ends.0 as u32, ends.1 as u32, ends.2 as u32);
@@ -771,16 +823,16 @@ pub(crate) fn write_strokes(shapes: &[Stroke], verbs: &mut Vec<Verb>, points: &m
     }
 }
 
-/// Writes the outline of `rect` rounded by `radii` (from the top left, clockwise) as one closed
-/// subpath, starting where the top left corner ends.
-pub(crate) fn write_rounded_rect(
+/// Appends the outline of `rect` rounded by `radius`, each capped at half the short side, as one
+/// closed subpath, starting where the top left corner ends.
+pub(crate) fn push_rounded_rect(
     rect: Rect,
-    [tl, tr, br, bl]: [f32; 4],
+    radius: Corners,
     verbs: &mut Vec<Verb>,
     points: &mut Vec<Point>,
 ) {
-    verbs.clear();
-    points.clear();
+    let limit = (rect.w.min(rect.h) / 2.0).max(0.0);
+    let [tl, tr, br, bl] = radius.to_array().map(|r| r.clamp(0.0, limit));
     let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
     let quarter = std::f32::consts::FRAC_PI_2;
     verbs.push(Verb::MoveTo);

@@ -4,8 +4,8 @@
 mod picture;
 
 use cpui::{
-    Align, App, Bitmap, Color, Date, Font, Frame, IconName, Place, Rect, Shortcut, Side, Sort,
-    SortDirection, Style, TableColumn, ToastPosition, Ui,
+    Align, App, Bitmap, Color, Date, Font, Frame, Gradient, IconName, Place, Rect, Shortcut, Side,
+    Sort, SortDirection, Style, TableColumn, ToastPosition, Ui,
 };
 
 cpui::actions! {
@@ -2077,6 +2077,33 @@ impl Catalog {
                 ui.text("p(14) · rounded(12) · border · shadow").text_sm().muted();
             });
         });
+        row(
+            ui,
+            "ui.container",
+            "Gradients, some corners and dashed borders",
+            |ui| {
+                let t = ui.theme();
+                let padded = Style::row().p(12);
+                ui.row().gap(16).children(|ui| {
+                    let fade = Gradient::linear(90.0, t.accent, t.accent.alpha(0.0));
+                    ui.container(padded).rounded_md().bg_gradient(fade).children(|ui| {
+                        ui.text("Gradient").text_color(t.accent_foreground);
+                    });
+                    ui.container(padded).bg_muted().rounded(t.radius_lg).rounded_b(0).children(
+                        |ui| {
+                            ui.text("Top corners");
+                        },
+                    );
+                    ui.container(padded)
+                        .rounded_md()
+                        .border(1, t.border_strong)
+                        .border_dashed()
+                        .children(|ui| {
+                            ui.text("Dashed");
+                        });
+                });
+            },
+        );
         row(ui, "ui.container", "Theme shorthands", |ui| {
             let padded = Style::row().p(12);
             ui.row().p(16).gap(16).children(|ui| {

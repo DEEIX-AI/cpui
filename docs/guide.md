@@ -467,7 +467,8 @@ impl App for Loader {
 ## 9. Custom drawing
 
 `ui.canvas` provides a `Painter` for drawing rectangles, lines, circles, icons, text and paths
-(`Path`, filled or stroked). The closure runs immediately and records the drawing commands. If they match the previous frame's
+(`Path`, filled or stroked). Rectangles take one radius or one per corner, and rectangles and paths
+fill with gradients of any number of `ColorStop`s. The closure runs immediately and records the drawing commands. If they match the previous frame's
 commands, the canvas is not redrawn.
 
 ```rust
