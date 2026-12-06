@@ -367,6 +367,10 @@ let article = move |ui: &mut Ui<'_>| {
 A text widget selects its kind with `.font(kind)`. A canvas draws and measures text with a `Font`,
 which combines the kind, size and style: `p.text(Font::new(body, 16.0).bold(), at, text, color)`.
 
+A window takes its fonts from `Options`. An offscreen target has no window: it starts with the
+system's fonts and takes a `FontSet` through `Offscreen::set_fonts`, transparent or not, so a
+host that carries its own font sets it before the first frame.
+
 ### 6.2 Antialiasing
 
 On Linux, text follows the system's font settings, as the desktop's own applications do: whether

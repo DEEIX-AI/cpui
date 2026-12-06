@@ -671,6 +671,8 @@ fn main() -> Result<(), cpui::Error> {
 
 `Offscreen::new_transparent` 创建不画窗口背景、保留逐像素透明度的目标，供自行合成界面的宿主使用，例如叠加在游戏画面上的纹理。它的快照是预乘透明度的像素；与上一帧画出内容相同的帧不会重画，其 `FrameOutput::damaged` 为 0，宿主无需重新上传。
 
+离屏目标一开始使用系统字体。`Offscreen::set_fonts` 为它换上一套自己的 `FontSet`，透明目标同样适用，且目标本身不重建：自带字体的宿主在第一帧之前设置一次即可。
+
 ## 12. 接下来
 
 - [`layout.md`](layout.md)：尺寸规则、对齐、换行、滚动和浮层。

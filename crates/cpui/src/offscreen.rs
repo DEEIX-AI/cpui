@@ -1,6 +1,6 @@
 //! Drawing into memory without a window.
 
-use cpui_render::{Color, Renderer, Snapshot};
+use cpui_render::{Color, FontSet, Renderer, Snapshot};
 
 use crate::app::Error;
 
@@ -166,6 +166,33 @@ impl Offscreen {
         self.renderer.invalidate();
     }
 
+    /// Replaces the fonts with `fonts`, dropping cached glyphs, advances, metrics and lines, and
+    /// redraws the whole next frame.
+    ///
+    /// Works on transparent and opaque targets alike, and the target is kept: its size, scale and
+    /// whether it keeps alpha stay as they are, so nothing is rebuilt.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font is found; the fonts are then kept.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{FontSet, FontSpec, Offscreen};
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// let mut target = Offscreen::new_transparent(200.0, 100.0, 1.0)?;
+    /// let mut fonts = FontSet::default();
+    /// fonts.mono = vec![FontSpec::Name("Menlo".into())];
+    /// target.set_fonts(&fonts)?;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_fonts(&mut self, fonts: &FontSet) -> Result<(), Error> {
+        self.renderer.set_fonts(fonts).map_err(|e| Error(e.to_string()))
+    }
+
     /// Limits drawing threads: 1 disables parallel drawing, 0 (default) decides by redrawn area.
     /// Like [`Self::new`] with the given fonts, so that what is drawn does not depend on the
     /// machine's fonts.
@@ -216,7 +243,17 @@ impl Offscreen {
 #[cfg(test)]
 mod tests {
     use super::Offscreen;
-    use crate::{App, Context, TextAntialias, Theme, Ui};
+    use crate::{App, Context, Font, FontSet, FontSpec, FontSystem, TextAntialias, Theme, Ui};
+
+    const INTER: &[u8] = include_bytes!("../../../assets/fonts/Inter-Regular.ttf");
+    const MONO: &[u8] = include_bytes!("../../../assets/fonts/GeistMono-Regular.ttf");
+
+    /// A set whose interface font is `bytes`, with the platform's fonts after it.
+    fn fonts(bytes: &'static [u8]) -> FontSet {
+        let mut set = FontSet::default();
+        set.ui = vec![FontSpec::Bytes(bytes)];
+        set
+    }
 
     struct Card;
 
@@ -229,6 +266,57 @@ mod tests {
                 });
             });
         }
+    }
+
+    struct Label;
+
+    impl App for Label {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.text("Hello, world");
+        }
+    }
+
+    #[test]
+    fn set_fonts_keeps_transparency() {
+        let mut target = Offscreen::new_transparent(160.0, 100.0, 2.0).unwrap();
+        target.set_fonts(&fonts(INTER)).unwrap();
+        Context::new(Theme::dark()).frame(&mut target, &mut Card);
+
+        let snapshot = target.snapshot();
+        assert_eq!(snapshot.pixels[0] >> 24, 0, "empty pixels are clear");
+        assert!(
+            snapshot.pixels.iter().any(|pixel| pixel >> 24 > 0),
+            "the card is drawn"
+        );
+    }
+
+    #[test]
+    fn set_fonts_replaces_the_fonts() {
+        let mut target = Offscreen::new_transparent(160.0, 100.0, 1.0).unwrap();
+        Context::new(Theme::light()).frame(&mut target, &mut Label);
+        let before = target.renderer.font_system().revision();
+
+        let (inter, mono) = (fonts(INTER), fonts(MONO));
+        target.set_fonts(&inter).unwrap();
+        assert_ne!(target.renderer.font_system().revision(), before);
+        assert!(
+            target.renderer.is_invalidated(),
+            "the next frame is redrawn"
+        );
+        assert!(target.renderer.is_transparent(), "alpha is kept");
+
+        // The bundled fonts have different advances, so the measurement shows which one is used,
+        // whatever the machine's fonts.
+        let (text, font) = ("Hello, world", Font::ui(16.0));
+        let measured = target.renderer.font_system().measure(font, text);
+        assert_eq!(
+            measured,
+            FontSystem::new(&inter).unwrap().measure(font, text)
+        );
+        assert_ne!(
+            measured,
+            FontSystem::new(&mono).unwrap().measure(font, text)
+        );
     }
 
     #[test]

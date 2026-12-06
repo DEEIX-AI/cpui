@@ -845,6 +845,10 @@ per-pixel alpha, for a host that composites the interface itself, such as a text
 scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
 drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
 
+An offscreen target starts with the system's fonts. `Offscreen::set_fonts` gives it a `FontSet`
+of its own, transparent or not, without rebuilding the target, so a host that carries its own
+fonts sets them once before the first frame.
+
 ## 12. Next steps
 
 - [`layout.md`](layout.md): sizing rules, alignment, wrapping, scrolling and overlays.

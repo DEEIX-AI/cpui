@@ -23,6 +23,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::monitors` and `Ui::window_monitor` give the screens and the one the window is on, with their bounds, work areas and scales, in the window position's logical pixels. (#271)
 - `Ui` gives the native window and display handles through `raw-window-handle`, re-exported as `cpui::raw_window_handle`, for platform APIs and libraries that take a window. (#271)
 - `Options::parent` opens a window over another, such as its settings or a tool palette: it stays above that window, minimizes with it rather than on its own, and closes with it. (#273)
+- `Offscreen::set_fonts` replaces the fonts of an offscreen target, transparent or not, with a `FontSet` of the app's own, such as files embedded in the program, without rebuilding the target.
 
 ### Changed
 
