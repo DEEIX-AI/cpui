@@ -352,7 +352,7 @@ impl<'a> Ui<'a> {
     pub(super) fn spinner_leaf(&mut self, size: f32, color: Color) {
         let elapsed = (self.ctx.now()).saturating_duration_since(self.ctx.epoch).as_secs_f32();
         let head = (elapsed * TURNS_PER_SECOND * SPOKES as f32).floor() as usize % SPOKES;
-        self.canvas(size, size).paint(|p| {
+        self.canvas(size, size).decoration().paint(|p| {
             let c = size / 2.0;
             for i in 0..SPOKES {
                 let angle = i as f32 / SPOKES as f32 * std::f32::consts::TAU;

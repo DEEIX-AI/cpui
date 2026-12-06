@@ -17,9 +17,9 @@ struct Card {
     button: Rect,
     button_clicks: u32,
     input: Rect,
-    /// An icon in the card, and one on its own.
-    icon: Rect,
-    icon_hovered: bool,
+    /// An icon, a progress bar and a spinner in the card, with whether each is hovered; and an
+    /// icon on its own.
+    shows: [(Rect, bool); 3],
     alone: Rect,
     alone_clicks: u32,
 }
@@ -41,8 +41,14 @@ impl App for Card {
             self.button = button.rect();
             self.button_clicks += u32::from(button.clicked());
             self.input = ui.text_input(&mut self.text).response().rect();
-            let icon = ui.icon(IconName::Folder).response();
-            (self.icon, self.icon_hovered) = (icon.rect(), icon.hovered());
+            ui.row().gap(10).children(|ui| {
+                self.shows = [
+                    ui.icon(IconName::Folder).response(),
+                    ui.progress(0.5).w(40).response(),
+                    ui.spinner().response(),
+                ]
+                .map(|shown| (shown.rect(), shown.hovered()));
+            });
         });
         self.card_clicks += u32::from(card.clicked());
         self.card = Some(card);
@@ -147,13 +153,15 @@ fn clicks_on_a_control_inside_belong_to_it_and_on_a_decoration_to_the_card() {
         d.app.card_clicks, 1,
         "a click on the button goes to the button"
     );
-    // An icon only shows something: the card takes its click, and it is hovered for a tooltip.
-    d.pointer(rect_center(d.app.icon));
-    assert!(d.app.icon_hovered && d.app.card.unwrap().hovered());
-    d.press();
-    assert_eq!(d.color(), ACTIVE);
-    d.release();
-    assert_eq!(d.app.card_clicks, 2);
+    // What only shows something: the card takes its click, and it is hovered for a tooltip.
+    for (i, clicks) in (2..5).enumerate() {
+        d.pointer(rect_center(d.app.shows[i].0));
+        assert!(d.app.shows[i].1 && d.app.card.unwrap().hovered(), "{i}");
+        d.press();
+        assert_eq!(d.color(), ACTIVE);
+        d.release();
+        assert_eq!(d.app.card_clicks, clicks, "{i}");
+    }
     d.pointer(rect_center(d.app.alone));
     d.press();
     d.release();

@@ -44,6 +44,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)
 - A hover card opens after the pointer rests on its trigger for 500 ms instead of 700 ms. (#276)
 - Tooltips show while their widget has the keyboard focus, not only under the pointer, and Escape closes them, before the dialog they are in. (#310)
+- Holding the − or + button of a number input steps as it is pressed, then again and again until let go, as the system's steppers do; a finger still steps once, as it lifts. (#277)
+- A progress bar eases to a new value, and a slider's thumb eases as the pointer comes and goes. (#277)
 
 ### Deprecated
 
@@ -54,6 +56,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A window moved in its first frame opens there instead of showing first where the system put it. (#303)
 - A focus ring the window's edge would cut, as around a window button in its corner, shows inside the widget instead. (#310)
 - In a window without decorations, buttons in a title bar of the app's own take presses on the window's edges, so that the close button is pressed in its corner instead of resizing the window; `Context::title_bar_widget_at` tells a host of its own where. (#303)
+- A progress bar or a spinner in a clickable row or card no longer takes the clicks on it. (#277)
 - On Windows and X11, `Ui::window_position`, `Ui::set_window_position` and `Options::position` count screens of different scales side by side, so a window goes where it was or where asked on any of them. (#271)
 - Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)
 - On Windows, a wheel notch scrolls as many lines, or a page, as the system's mouse settings say. (#268)

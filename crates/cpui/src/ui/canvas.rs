@@ -44,6 +44,7 @@ impl<'a> Ui<'a> {
             ime: false,
             radius: 0.0,
             passive: false,
+            decoration: false,
             role: None,
             label: None,
             value: None,
@@ -371,6 +372,8 @@ pub struct Canvas<'u, 'a> {
     ime: bool,
     radius: f32,
     passive: bool,
+    /// Only shows something; see [`Canvas::decoration`].
+    decoration: bool,
     /// How it is described to assistive technology; not at all unless one of these is set.
     role: Option<accesskit::Role>,
     label: Option<Range<u32>>,
@@ -568,6 +571,13 @@ impl Canvas<'_, '_> {
         self
     }
 
+    /// Only shows something, as an icon does: in a widget that takes presses, such as a card
+    /// clicked as a whole, they go to that widget, while it is still hovered for a tooltip.
+    pub(super) fn decoration(mut self) -> Self {
+        self.decoration = true;
+        self
+    }
+
     /// Places the canvas and returns its interaction result. `draw` runs immediately and records
     /// drawing commands with a [`Painter`], which are drawn at the canvas's position after
     /// layout.
@@ -630,7 +640,10 @@ impl Canvas<'_, '_> {
         let style = Style::default().w(self.width).h(self.height).rounded(self.radius);
         let style = style.focus_ring(&theme, response.ring);
         let node = ui.leaf(style, (0.0, 0.0), Content::Drawing { cmds, size });
-        ui.widget(id, node, self.passive);
+        match self.decoration {
+            true => ui.decoration(id, node),
+            false => ui.widget(id, node, self.passive),
+        }
         if self.focusable && !ui.disabled {
             ui.focus_order(id, node);
         }
