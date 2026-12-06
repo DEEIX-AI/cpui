@@ -45,6 +45,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Clipping containers (`overflow_hidden`, scroll areas and lists) with a corner radius now clip their children to the rounded corners, inside any border. (#238)
 - Lines break where the Unicode line breaking rules allow, also after hyphens and at zero-width spaces, and never inside numbers such as `1,000.5` or at no-break spaces; Chinese and Japanese keep their strict rules for punctuation and small kana. (#230)
 - Emoji follow Unicode 18: newer emoji show in color, and a skin tone joins only an emoji that takes one. (#230)
 - `Bitmap::from_png` and `ClipboardImage::from_bitmap` no longer need the `png` feature, which now does nothing: PNG images are decoded and encoded without another dependency. (#230)

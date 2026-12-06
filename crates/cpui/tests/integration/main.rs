@@ -46,6 +46,7 @@ mod radio_group;
 mod requests;
 mod resizable;
 mod rich_text;
+mod rounded_clip;
 mod select;
 mod selection;
 mod sheet;

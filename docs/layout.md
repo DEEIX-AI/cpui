@@ -400,7 +400,7 @@ Containers also set their own appearance:
 | `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Shadow; the named sizes use the theme's shadow color |
 | `.ring(width, color)` | A ring outside the border, used as a focus ring |
 | `.opacity(0–1)` | Opacity of the container and everything inside it |
-| `.overflow_hidden()` | Clips children that extend beyond the container's bounds. Along its direction, it is then sized like a [scroll container](#6-scrolling) |
+| `.overflow_hidden()` | Clips children that extend beyond the container's bounds, following its corner radius when rounded. Along its direction, it is then sized like a [scroll container](#6-scrolling) |
 | `.disabled(true)` | Disables every widget inside |
 | `.when(condition, \|c\| …)`, `.when_some(option, \|c, v\| …)` | Applies settings only when a condition holds |
 | `.hover(\|s\| …)`, `.active(\|s\| …)`, `.focus_within(\|s\| …)` | The appearance while hovered, while pressed, or while a control inside has focus; see below |

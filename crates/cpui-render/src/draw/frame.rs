@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{
-    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, stroke_area,
+    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, corner_tiles, stroke_area,
 };
 use crate::geometry::{pixel, pixel_round, round_half_up};
 use crate::parallel;
@@ -220,6 +220,81 @@ impl Frame<'_> {
         let result = paint(self);
         (self.limit, self.shift) = outer;
         result
+    }
+
+    /// Runs `paint` clipped to the rounded rectangle `rect` (moved by `shift` whole physical
+    /// pixels) with corner `radius` (logical pixels), within `clip` (physical pixels), and returns
+    /// its result.
+    ///
+    /// Saves only the four corner squares before `paint` and blends them back outside the corner
+    /// arcs afterward, so nesting allocates nothing once its buffer has grown. For clipping
+    /// containers of `cpui`.
+    #[doc(hidden)]
+    pub fn within_rounded<R>(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        shift: (i32, i32),
+        (x0, y0, x1, y1): (i32, i32, i32, i32),
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = self.limit;
+        let area = rect
+            .to_pixels(self.scale)
+            .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
+        let clip = outer.intersect(IRect { x0, y0, x1, y1 }).intersect(area);
+        let saved = self.save_rounded_corners(area, radius * self.scale, clip);
+        self.limit = clip;
+        let result = paint(self);
+        self.limit = outer;
+        if let Some((r, tiles, base)) = saved {
+            self.restore_rounded_corners(area, r, tiles, base);
+        }
+        result
+    }
+
+    fn save_rounded_corners(
+        &mut self,
+        area: IRect,
+        radius: f32,
+        clip: IRect,
+    ) -> Option<(f32, [IRect; 4], usize)> {
+        if clip.is_empty() {
+            return None;
+        }
+        let (r, corners) = corner_tiles(area, radius)?;
+        let mut tiles = [IRect::new(0, 0, 0, 0); 4];
+        let mut bounds = IRect::new(0, 0, 0, 0);
+        for (slot, corner) in tiles.iter_mut().zip(corners) {
+            if let Some(v) = self.canvas.visible(corner, clip) {
+                *slot = v;
+                bounds = bounds.union(v);
+            }
+        }
+        if bounds.is_empty() {
+            return None;
+        }
+        // Blend pending glyphs over the corners before reading the backdrop.
+        self.settle(bounds);
+        let base = self.scratch.corners.len();
+        for tile in tiles {
+            if !tile.is_empty() {
+                self.canvas.copy_append(tile, &mut self.scratch.corners);
+            }
+        }
+        Some((r, tiles, base))
+    }
+
+    fn restore_rounded_corners(&mut self, area: IRect, r: f32, tiles: [IRect; 4], base: usize) {
+        let mut bounds = IRect::new(0, 0, 0, 0);
+        for tile in tiles {
+            bounds = bounds.union(tile);
+        }
+        // Blend glyphs drawn inside the container before restoring the corners.
+        self.settle(bounds);
+        let saved = &self.scratch.corners[base..];
+        self.canvas.restore_rounded_corners(area, r, tiles, saved);
+        self.scratch.corners.truncate(base);
     }
 
     /// Runs `paint` at `opacity` (0–1, multiplied with the outer one).

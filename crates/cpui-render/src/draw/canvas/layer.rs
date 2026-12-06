@@ -25,16 +25,21 @@ impl Canvas<'_> {
         out.clear();
         let all = IRect::new(0, 0, self.width as i32, self.height as i32);
         let area = area.intersect(all).intersect(self.region);
-        if area.is_empty() {
-            return area;
+        if !area.is_empty() {
+            self.copy_append(area, out);
         }
+        area
+    }
+
+    /// Appends the pixels of `area` (already clipped to the writable region) into `out`, row by
+    /// row.
+    pub(crate) fn copy_append(&self, area: IRect, out: &mut Vec<u32>) {
         let w = area.width();
         out.reserve(w * area.height());
         for y in area.y0..area.y1 {
             let start = (y as usize - self.top) * self.stride + area.x0 as usize;
             out.extend_from_slice(&self.px[start..start + w]);
         }
-        area
     }
 
     /// Writes pixels copied by [`Self::copy_into`] back to `area`, within the writable region.

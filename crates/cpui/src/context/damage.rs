@@ -116,7 +116,8 @@ impl Context {
             let blocked = visible_rect
                 && (non_base_overflow.is_some_and(over) || self.non_base.iter().any(|&r| over(r)));
             let take = parent_ok && plain && i != 0 && !blocked;
-            self.chain.push(parent_ok && !has_content && (empty || take));
+            let rounded_clip = style.clip && style.radius > 0.0;
+            self.chain.push(parent_ok && !has_content && !rounded_clip && (empty || take));
             self.based.push(take);
             if take
                 && visible_rect
@@ -148,9 +149,9 @@ impl Context {
             base_area = 0.0;
         }
 
-        // Faded content blends with what is under it, so it covers nothing.
+        // Faded or rounded-clipped content shows what is under it, so it covers nothing.
         let cover = (self.opaque.iter().map(|&i| i as usize))
-            .filter(|&i| self.opacities[i] >= 1.0)
+            .filter(|&i| self.opacities[i] >= 1.0 && !self.under_rounded_clip(i))
             .map(|i| self.tree.nodes[i].rect.intersect(self.clips[i]).intersect(window))
             .max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)));
         match cover {
@@ -253,7 +254,7 @@ impl Context {
             before.offset.0 - now.offset.0,
             before.offset.1 - now.offset.1,
         );
-        if !plain || !visible(clip) || by_px == (0, 0) {
+        if !plain || !visible(clip) || by_px == (0, 0) || self.under_rounded_clip(start) {
             return None;
         }
         // A custom area is not moved by whole pixels, so it moves exactly only at exact scales.
@@ -444,6 +445,7 @@ impl Context {
         for v in [node.rect.w, node.rect.h, style.radius] {
             v.to_bits().hash(&mut h);
         }
+        style.clip.hash(&mut h);
         for e in [
             style.padding.left,
             style.padding.top,
@@ -590,6 +592,20 @@ impl Context {
             hash: h.finish(),
             parent: node.parent,
             pinned: node.pin.is_some(),
+        }
+    }
+
+    /// Whether node `i` or any ancestor on the same layer clips to rounded corners.
+    fn under_rounded_clip(&self, mut i: usize) -> bool {
+        loop {
+            let node = &self.tree.nodes[i];
+            if node.style.clip && node.style.radius > 0.0 {
+                return true;
+            }
+            if node.parent == NONE || node.float.is_some() {
+                return false;
+            }
+            i = node.parent as usize;
         }
     }
 }

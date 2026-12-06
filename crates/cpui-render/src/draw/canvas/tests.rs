@@ -520,3 +520,57 @@ fn shadows_blend_their_flat_parts_as_each_pixel_would() {
         assert!(got == want, "{case}");
     }
 }
+
+#[test]
+fn mix_premul_matches_per_channel() {
+    let values = [0x00u32, 0x01, 0x7f, 0x80, 0xfe, 0xff];
+    for &d in &values {
+        for &s in &values {
+            let dst = d << 24 | (255 - d) << 16 | d << 8 | (255 - d);
+            let src = s << 24 | s << 16 | (255 - s) << 8 | s;
+            for sa in 0..=255 {
+                let ch = |shift: u32| {
+                    div255(((src >> shift) & 0xff) * sa + ((dst >> shift) & 0xff) * (255 - sa))
+                        << shift
+                };
+                let want = ch(24) | ch(16) | ch(8) | ch(0);
+                assert_eq!(
+                    mix_premul(dst, src, sa),
+                    want,
+                    "src={src:08x} dst={dst:08x} sa={sa}"
+                );
+            }
+        }
+    }
+    assert_eq!(mix_premul(0x8012_3456, 0x8012_3456, 127), 0x8012_3456);
+}
+
+#[test]
+fn corner_tiles_are_disjoint_and_skip_square() {
+    for radius in [0.0, 0.5, -4.0, f32::NAN] {
+        assert!(corner_tiles(IRect::new(0, 0, 20, 20), radius).is_none());
+    }
+    assert!(corner_tiles(IRect::new(0, 0, 0, 20), 8.0).is_none());
+    assert!(corner_tiles(IRect::new(0, 0, 1, 1), 8.0).is_none());
+
+    for (w, h, radius) in [
+        (2, 2, 1.0),
+        (3, 3, 99.0),
+        (21, 21, 9999.0),
+        (20, 20, 10.0),
+        (50, 21, 99.0),
+        (40, 40, 8.3),
+    ] {
+        let area = IRect::new(5, 7, w, h);
+        let (_, tiles) = corner_tiles(area, radius).expect("rounded");
+        for i in 0..4 {
+            assert_eq!(tiles[i].intersect(area), tiles[i]);
+            for j in i + 1..4 {
+                assert!(
+                    tiles[i].intersect(tiles[j]).is_empty(),
+                    "{w}×{h} r={radius}: tiles {i} and {j} overlap"
+                );
+            }
+        }
+    }
+}

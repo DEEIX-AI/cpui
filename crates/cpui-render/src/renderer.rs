@@ -1093,6 +1093,7 @@ impl Renderer {
         let (strokes, gamma, dark) = (&mut self.strokes, &self.gamma, self.dark);
         let antialias = self.text_antialias;
         let scratch = &mut self.scratch;
+        scratch.corners.clear();
         let (scale, transparent) = (self.scale, self.transparent);
         // A frame that keeps alpha has no background: what is not painted stays clear.
         let background = if transparent { 0 } else { self.background };
