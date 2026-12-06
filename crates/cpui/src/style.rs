@@ -287,31 +287,28 @@ pub struct Shadow {
 /// over the box; see [`Style::bg_gradient`].
 ///
 /// Colors blend with premultiplied alpha, so a transparent end fades its neighbor without turning
-/// gray. For more stops, draw with [`Painter::fill_path_gradient`](crate::Painter::fill_path_gradient).
+/// gray. It is kept small, as every node's style holds one: colors at 8 bits per channel, as they
+/// are drawn, and positions from 0 to 1. For more stops, draw with
+/// [`Painter::fill_gradient`](crate::Painter::fill_gradient).
 ///
 /// # Examples
 ///
 /// ```
-/// use cpui::{Color, ColorStop, Gradient};
+/// use cpui::{Color, Gradient};
 ///
-/// // Left to right, through white in the middle.
+/// // Left to right, reaching white early.
 /// let blue = Color::hex(0x2563eb);
-/// let mut fade = Gradient::linear(90.0, blue, blue.alpha(0.0)).via(Color::hex(0xffffff));
-/// assert_eq!(fade.via.map(|stop| stop.at), Some(0.5));
-/// // Reach white sooner.
-/// fade.via = Some(ColorStop::new(Color::hex(0xffffff), 0.3));
+/// let fade = Gradient::linear(90.0, blue, blue.alpha(0.0)).via(Color::hex(0xffffff)).via_at(0.3);
 /// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
 pub struct Gradient {
-    /// Along a line or out from the center.
-    pub shape: GradientShape,
-    /// The first color.
-    pub from: ColorStop,
-    /// The middle color, if any.
-    pub via: Option<ColorStop>,
-    /// The last color.
-    pub to: ColorStop,
+    pub(crate) shape: GradientShape,
+    /// The first, middle and last colors, as `0xAARRGGBB`.
+    pub(crate) colors: [u32; 3],
+    /// Where they are, in 1/65535 of the way.
+    pub(crate) at: [u16; 3],
+    /// Whether it has a middle color.
+    pub(crate) via: bool,
 }
 
 impl Gradient {
@@ -325,7 +322,7 @@ impl Gradient {
     ///
     /// let shade = Gradient::linear(180.0, Color::hex(0xffffff), Color::hex(0xf4f4f5));
     /// ```
-    pub const fn linear(angle: f32, from: Color, to: Color) -> Gradient {
+    pub fn linear(angle: f32, from: Color, to: Color) -> Gradient {
         Gradient::new(GradientShape::Linear(angle), from, to)
     }
 
@@ -339,20 +336,20 @@ impl Gradient {
     /// let blue = Color::hex(0x2563eb);
     /// let glow = Gradient::radial(blue.alpha(0.3), blue.alpha(0.0));
     /// ```
-    pub const fn radial(from: Color, to: Color) -> Gradient {
+    pub fn radial(from: Color, to: Color) -> Gradient {
         Gradient::new(GradientShape::Radial, from, to)
     }
 
-    const fn new(shape: GradientShape, from: Color, to: Color) -> Gradient {
+    fn new(shape: GradientShape, from: Color, to: Color) -> Gradient {
         Gradient {
             shape,
-            from: ColorStop::new(from, 0.0),
-            via: None,
-            to: ColorStop::new(to, 1.0),
+            colors: [pack(from), pack(from.mix(to, 0.5)), pack(to)],
+            at: [0, u16::MAX / 2, u16::MAX],
+            via: false,
         }
     }
 
-    /// Passes through `color` halfway.
+    /// Passes through `color`, halfway unless [`via_at`](Self::via_at) says where.
     ///
     /// # Examples
     ///
@@ -362,18 +359,86 @@ impl Gradient {
     /// let black = Color::hex(0x000000);
     /// let band = Gradient::linear(90.0, black, black).via(Color::hex(0xffffff));
     /// ```
-    pub const fn via(mut self, color: Color) -> Gradient {
-        self.via = Some(ColorStop::new(color, 0.5));
+    pub fn via(mut self, color: Color) -> Gradient {
+        (self.colors[1], self.via) = (pack(color), true);
         self
+    }
+
+    /// Starts the first color at `at`, from 0 to 1, keeping it before.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Gradient};
+    ///
+    /// // Solid for the first fifth.
+    /// let fade = Gradient::linear(90.0, Color::hex(0x2563eb), Color::hex(0xffffff)).from_at(0.2);
+    /// ```
+    pub fn from_at(mut self, at: f32) -> Gradient {
+        self.at[0] = position(at);
+        self
+    }
+
+    /// Puts the middle color at `at`, from 0 to 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Gradient};
+    ///
+    /// let white = Color::hex(0xffffff);
+    /// let early = Gradient::linear(90.0, white, white).via(Color::hex(0x2563eb)).via_at(0.25);
+    /// ```
+    pub fn via_at(mut self, at: f32) -> Gradient {
+        self.at[1] = position(at);
+        self
+    }
+
+    /// Ends the last color at `at`, from 0 to 1, keeping it after.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Gradient};
+    ///
+    /// // Faded out by four fifths of the way.
+    /// let blue = Color::hex(0x2563eb);
+    /// let fade = Gradient::linear(90.0, blue, blue.alpha(0.0)).to_at(0.8);
+    /// ```
+    pub fn to_at(mut self, at: f32) -> Gradient {
+        self.at[2] = position(at);
+        self
+    }
+
+    /// Along a line or out from the center.
+    pub fn shape(&self) -> GradientShape {
+        self.shape
     }
 
     /// Its stops in order, in the first `.1` of `.0`.
     pub(crate) fn stops(&self) -> ([ColorStop; 3], usize) {
+        let stop = |i: usize| ColorStop::new(unpack(self.colors[i]), self.at[i] as f32 / 65535.0);
         match self.via {
-            Some(via) => ([self.from, via, self.to], 3),
-            None => ([self.from, self.to, self.to], 2),
+            true => ([stop(0), stop(1), stop(2)], 3),
+            false => ([stop(0), stop(2), stop(2)], 2),
         }
     }
+}
+
+/// `color` as `0xAARRGGBB`.
+fn pack(color: Color) -> u32 {
+    let level = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+    level(color.a) << 24 | level(color.r) << 16 | level(color.g) << 8 | level(color.b)
+}
+
+/// The color `0xAARRGGBB`.
+fn unpack(argb: u32) -> Color {
+    Color::hex(argb & 0xff_ffff).alpha((argb >> 24) as f32 / 255.0)
+}
+
+/// `at`, from 0 to 1, in 1/65535 of the way.
+fn position(at: f32) -> u16 {
+    (at.clamp(0.0, 1.0) * 65535.0).round() as u16
 }
 
 /// How a border is drawn; see [`Style::border_dashed`].
@@ -2097,8 +2162,7 @@ fn blend_line(
 /// switch halfway.
 fn blend_gradient(from: Option<Gradient>, to: Option<Gradient>, t: f32) -> Option<Gradient> {
     let clear = |mut g: Gradient| {
-        let clear = |s: ColorStop| ColorStop::new(s.color.alpha(0.0), s.at);
-        (g.from, g.via, g.to) = (clear(g.from), g.via.map(clear), clear(g.to));
+        g.colors = g.colors.map(|c| c & 0xff_ffff);
         g
     };
     let (a, b) = match (from, to) {
@@ -2113,16 +2177,14 @@ fn blend_gradient(from: Option<Gradient>, to: Option<Gradient>, t: f32) -> Optio
         (GradientShape::Radial, GradientShape::Radial) => GradientShape::Radial,
         _ => return Some(if t < 0.5 { a } else { b }),
     };
-    // Without a middle stop, the middle is halfway between the ends.
-    let middle =
-        |g: Gradient| g.via.unwrap_or(ColorStop::new(g.from.color.mix(g.to.color, 0.5), 0.5));
-    let stop =
-        |x: ColorStop, y: ColorStop| ColorStop::new(x.color.mix(y.color, t), lerp(x.at, y.at));
+    // Without a middle color, the middle one is halfway between the ends, as `Gradient::new` keeps.
     let mut blended = a;
     blended.shape = shape;
-    blended.from = stop(a.from, b.from);
-    blended.via = (a.via.is_some() || b.via.is_some()).then(|| stop(middle(a), middle(b)));
-    blended.to = stop(a.to, b.to);
+    for i in 0..3 {
+        blended.colors[i] = pack(unpack(a.colors[i]).mix(unpack(b.colors[i]), t));
+        blended.at[i] = lerp(a.at[i] as f32, b.at[i] as f32).round() as u16;
+    }
+    blended.via = a.via || b.via;
     Some(blended)
 }
 

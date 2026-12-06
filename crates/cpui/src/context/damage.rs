@@ -464,10 +464,7 @@ impl Context {
                 GradientShape::Linear(angle) => angle.to_bits().hash(&mut h),
                 _ => u32::MAX.hash(&mut h),
             }
-            for stop in [Some(g.from), g.via, Some(g.to)] {
-                stop.map(|s| s.at.to_bits()).hash(&mut h);
-                hash_color(stop.map(|s| s.color), &mut h);
-            }
+            (g.colors, g.at, g.via).hash(&mut h);
         }
         style.border_style.hash(&mut h);
         for (width, color) in [style.border, style.ring].into_iter().flatten() {

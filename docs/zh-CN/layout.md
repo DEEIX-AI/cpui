@@ -343,9 +343,9 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | 方法 | 作用 |
 |---|---|
 | `.bg(颜色)`、`.bg_muted()`、`.bg_surface()` | 底色；具名方法使用主题的 `muted` 和 `surface` 色 |
-| `.bg_gradient(Gradient::linear(角度, 起始色, 结束色))`、`Gradient::radial(起始色, 结束色)`、`.via(颜色)` | 叠在底色之上、实线边框以内的渐变：沿某个角度的直线（单位为度，90 为从左到右），或从中心向外 |
+| `.bg_gradient(Gradient::linear(角度, 起始色, 结束色))`、`Gradient::radial(起始色, 结束色)`、`.via(颜色)`、`.from_at(0.2)`、`.via_at(…)`、`.to_at(…)` | 叠在底色之上、实线边框以内的渐变：沿某个角度的直线（单位为度，90 为从左到右），或从中心向外 |
 | `.rounded(半径)`、`.rounded_sm()`、`.rounded_md()`、`.rounded_lg()`、`.rounded_full()` | 圆角；具名方法使用主题的圆角半径 |
-| `.rounded_t(半径)`、`.rounded_r`、`.rounded_b`、`.rounded_l`、`.rounded_tl`、`.rounded_tr`、`.rounded_br`、`.rounded_bl` | 一侧两个角或单个角的半径：标签页用 `.rounded(6).rounded_b(0)` |
+| `.rounded_t(半径)`、`.rounded_r`、`.rounded_b`、`.rounded_l`、`.rounded_tl`、`.rounded_tr`、`.rounded_br`、`.rounded_bl` | 一侧两个角或单个角的半径。先统一设圆角，再改其中几个：标签页用 `.rounded_md().rounded_b(0)` |
 | `.border(宽度, 颜色)`、`.bordered()` | 边框；`.bordered()` 为 1 像素宽、主题边框色 |
 | `.border_dashed()`、`.border_dotted()` | 用虚线或圆点绘制边框，沿四边均匀分布，例如拖放区域的边框 |
 | `.shadow(模糊, 偏移, 颜色)`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 阴影；具名方法使用主题的阴影色 |
