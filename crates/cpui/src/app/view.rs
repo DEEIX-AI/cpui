@@ -167,6 +167,9 @@ pub(super) struct View {
     pub(super) key: Window,
     pub(super) options: Options,
     pub(super) ctx: Context,
+    /// Keeps the window the parent of its open file dialog; dropped before the window, declared
+    /// before it.
+    dialog_parent: platform::DialogParent,
     pub(super) surface: Option<Surface>,
     /// Cursor the interface last asked for, sent to the window unless an [`Self::edge`] shows
     /// its own.
@@ -268,6 +271,7 @@ impl View {
             click_through: false,
             edge: None,
             dialog_open: None,
+            dialog_parent: Default::default(),
             appearance,
             modifiers: ModifiersState::empty(),
             shown: false,
@@ -397,7 +401,8 @@ impl View {
         attributes
     }
 
-    /// Chosen paths are read next frame by `Ui::file_dialog_result`.
+    /// The result, chosen paths, empty if cancelled, or `None` if the dialog could not be shown, is
+    /// read next frame by `Ui::file_dialog_outcome`.
     pub(super) fn file_dialog_closed(
         &mut self,
         request: &Arc<Id>,
@@ -407,15 +412,19 @@ impl View {
         let Some(id) = finish_file_dialog(&mut self.dialog_open, request) else {
             return;
         };
+        self.dialog_parent = Default::default();
         if trace {
-            let count = paths.as_ref().map_or(0, Vec::len);
-            eprintln!("cpui: file dialog closed, {count} paths");
+            match &paths {
+                Some(paths) => eprintln!("cpui: file dialog closed, {} paths", paths.len()),
+                None => eprintln!("cpui: file dialog unavailable"),
+            }
         }
-        if let Some(paths) = paths {
-            self.ctx.input.file_dialog = Some((id, paths));
-            self.touched = true;
-            self.redraw();
+        match paths {
+            Some(paths) => self.ctx.input.file_dialog = Some((id, paths)),
+            None => self.ctx.input.file_dialog_unavailable = Some(id),
         }
+        self.touched = true;
+        self.redraw();
     }
 
     /// Draws and presents a frame and syncs the window. `None` without a window.
@@ -527,7 +536,7 @@ impl View {
             let done = move |paths| {
                 let _ = proxy.send_event(Event::FileDialog(key, request, paths));
             };
-            platform::show_file_dialog(&window, dialog, Box::new(done));
+            self.dialog_parent = platform::show_file_dialog(&window, dialog, Box::new(done));
         }
         let appearance = self.ctx.appearance();
         if appearance != self.appearance {

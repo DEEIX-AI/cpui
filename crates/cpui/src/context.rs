@@ -230,8 +230,10 @@ pub struct FrameOutput {
     pub title_bar_double_click: bool,
     /// Quit the application.
     pub quit: bool,
-    /// File dialog to open. Return the result with the same id in
-    /// [`Input::file_dialog`](crate::Input::file_dialog).
+    /// File dialog to open. Return the chosen paths with the same id in
+    /// [`Input::file_dialog`](crate::Input::file_dialog), none if cancelled, or the id in
+    /// [`Input::file_dialog_unavailable`](crate::Input::file_dialog_unavailable) if it cannot be
+    /// shown.
     pub file_dialog: Option<(Id, FileDialog)>,
     /// Windows to open. Bring already open ones to the front.
     pub open_windows: Vec<(Window, Options)>,
@@ -1054,6 +1056,7 @@ impl Context {
             || !input.shortcuts.is_empty()
             || !input.dropped.is_empty()
             || input.file_dialog.is_some()
+            || input.file_dialog_unavailable.is_some()
             || input.pinch.is_some();
         self.last_pointer = input.pointer;
         // Press and release in one frame: release first if still held, else it is a full click.

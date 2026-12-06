@@ -57,7 +57,8 @@ libc.workspace = true
 objc2.workspace = true
 
 # Clipboard, file dialogs and the taskbar badge: Win32 on Windows. Other Unix desktops use X11 for
-# the clipboard (x11rb, already a softbuffer dependency) and zenity or kdialog for dialogs.
+# the clipboard (x11rb, already a softbuffer dependency), and the desktop portal, zenity or kdialog
+# for dialogs, over a Wayland window exported through the protocols winit already links.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = [
     "Win32_Foundation",
@@ -83,6 +84,9 @@ jni.workspace = true
 
 [target.'cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))'.dependencies]
 x11rb.workspace = true
+wayland-backend.workspace = true
+wayland-client.workspace = true
+wayland-protocols.workspace = true
 
 # The browser: the page's canvas, clock, clipboard and console.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

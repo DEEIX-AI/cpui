@@ -126,20 +126,36 @@ pub(crate) fn set_clipboard_image(image: &ClipboardImage) {
     linux::set_image(image.png());
 }
 
-/// Receives the chosen paths of a file dialog, `None` if cancelled.
+/// Receives the chosen paths of a file dialog, empty if cancelled, or `None` if it could not be
+/// shown.
 pub(crate) type Done = Box<dyn FnOnce(Option<Vec<PathBuf>>) + Send>;
 
+/// What keeps a window the parent of the file dialog it shows, until dropped before the window: the
+/// export of a Wayland window.
+#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+pub(crate) type DialogParent = Option<linux::Exported>;
+#[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+pub(crate) type DialogParent = ();
+
 /// Shows a file dialog without blocking. Unsupported platforms report `None` at once.
-#[cfg_attr(not(windows), allow(unused_variables))]
-pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) {
+#[cfg_attr(
+    not(any(
+        windows,
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )),
+    allow(unused_variables)
+)]
+pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) -> DialogParent {
     #[cfg(target_os = "macos")]
     apple::show_file_dialog(dialog, done);
     #[cfg(windows)]
     windows::show_file_dialog(window, dialog, done);
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    linux::show_file_dialog(dialog, done);
     #[cfg(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))]
     done(None);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        linux::show_file_dialog(window, dialog, done)
+    }
 }
 
 pub(crate) fn system_dark(window: &Window) -> bool {

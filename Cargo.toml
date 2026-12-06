@@ -61,6 +61,9 @@ accesskit = "0.25"
 accesskit_winit = "0.34"
 accesskit_consumer = "0.39"
 x11rb = { version = "0.13", default-features = false }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", default-features = false, features = ["client", "unstable"] }
 jni = "0.22"
 objc2 = "0.6"
 # Objective-C blocks, for completion handlers.

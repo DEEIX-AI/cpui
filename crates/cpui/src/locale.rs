@@ -71,6 +71,12 @@ pub struct Locale {
     pub hue: &'static str,
     /// Color picker: the opacity bar.
     pub opacity: &'static str,
+    /// File dialog title for opening files, where the system gives none (Linux).
+    pub open_file: &'static str,
+    /// File dialog title for choosing a folder, where the system gives none (Linux).
+    pub open_folder: &'static str,
+    /// File dialog title for saving, where the system gives none (Linux).
+    pub save_file: &'static str,
 }
 
 impl Locale {
@@ -124,6 +130,9 @@ impl Locale {
             saturation_brightness: "Saturation and brightness",
             hue: "Hue",
             opacity: "Opacity",
+            open_file: "Open File",
+            open_folder: "Open Folder",
+            save_file: "Save File",
         }
     }
 
@@ -166,6 +175,9 @@ impl Locale {
             saturation_brightness: "饱和度和亮度",
             hue: "色相",
             opacity: "不透明度",
+            open_file: "打开文件",
+            open_folder: "打开文件夹",
+            save_file: "保存文件",
         }
     }
 }
@@ -210,6 +222,9 @@ impl Locale {
             saturation_brightness: "飽和度與亮度",
             hue: "色相",
             opacity: "不透明度",
+            open_file: "開啟檔案",
+            open_folder: "開啟資料夾",
+            save_file: "儲存檔案",
         }
     }
 
@@ -252,6 +267,9 @@ impl Locale {
             saturation_brightness: "彩度と明度",
             hue: "色相",
             opacity: "不透明度",
+            open_file: "ファイルを開く",
+            open_folder: "フォルダを開く",
+            save_file: "ファイルを保存",
         }
     }
 
@@ -294,6 +312,9 @@ impl Locale {
             saturation_brightness: "채도 및 밝기",
             hue: "색상",
             opacity: "불투명도",
+            open_file: "파일 열기",
+            open_folder: "폴더 열기",
+            save_file: "파일 저장",
         }
     }
 

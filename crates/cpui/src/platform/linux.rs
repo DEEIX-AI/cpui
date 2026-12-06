@@ -1,16 +1,19 @@
 //! Clipboard text and images on Linux and other Unix desktops via the X11 `CLIPBOARD` selection
 //! (through `XWayland` on Wayland). File dialogs are in [`file_dialog`], and the desktop's settings
-//! come from the [`portal`] and, on X11, from [`xsettings`].
+//! come from the [`portal`] and, on X11, from [`xsettings`]; both portals talk over [`dbus`].
 //!
 //! A background thread owns the connection, serving our text and receiving others' text and PNG
 //! images, large ones in parts. Our text is sent whole, so text over the X11 request limit is not
 //! served.
 
+mod dbus;
 mod file_dialog;
 pub(crate) mod portal;
+mod wayland;
 pub(crate) mod xsettings;
 
 pub(crate) use file_dialog::show as show_file_dialog;
+pub(crate) use wayland::Exported;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};

@@ -800,6 +800,9 @@ pub struct Input {
     /// The [`FrameOutput::file_dialog`](crate::FrameOutput::file_dialog) id and chosen paths of a
     /// closed file dialog. The paths are empty if it was cancelled.
     pub file_dialog: Option<(crate::Id, Vec<std::path::PathBuf>)>,
+    /// The [`FrameOutput::file_dialog`](crate::FrameOutput::file_dialog) id of a file dialog the
+    /// system could not show, or that failed.
+    pub file_dialog_unavailable: Option<crate::Id>,
     /// Frame time, `None` for now. Fix it in tests for reproducible transitions.
     pub time: Option<crate::platform::Instant>,
     /// The keys added with [`push_key`](Input::push_key), each with the length `text` had then.
@@ -892,7 +895,7 @@ impl Input {
         self.keys.clear();
         self.key_text.clear();
         self.dropped.clear();
-        self.file_dialog = None;
+        (self.file_dialog, self.file_dialog_unavailable) = (None, None);
         self.shortcuts.clear();
         self.text.clear();
     }

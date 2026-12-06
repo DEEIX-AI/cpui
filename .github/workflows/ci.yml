@@ -100,11 +100,14 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Install fonts
+      - name: Install fonts and a session bus
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji
+        run: sudo apt-get update && sudo apt-get install -y fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji dbus python3-dbus python3-gi
       - run: cargo clippy --workspace --all-targets --all-features
       - run: cargo test --workspace --all-features
+      - name: Test the desktop portal
+        if: runner.os == 'Linux'
+        run: scripts/portal-test.sh --all-features
 
   # Targets that are checked, not run: iOS, Android and the browser.
   targets:

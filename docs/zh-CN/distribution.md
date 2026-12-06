@@ -213,7 +213,7 @@ sign-command = "provider-sign-tool sign --file %1"
 
 另有两项可选依赖：
 
-- 文件对话框使用 `zenity`（GNOME 等）或 `kdialog`（KDE）。两者均未安装时，`ui.show_file_dialog` 没有结果。
+- 文件对话框优先使用桌面门户（`xdg-desktop-portal`，桌面环境和 Flatpak 都会提供），其次是 `zenity`（GNOME 等）或 `kdialog`（KDE）。三者都没有时，`ui.file_dialog_outcome` 报告对话框无法显示。
 - 显示中日韩文字需要 CJK 字体，例如 `fonts-noto-cjk`。
 
 大多数桌面系统已安装这两项。建议在下载页上注明，而不是将其声明为包依赖。

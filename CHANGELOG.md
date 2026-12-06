@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::file_dialog_outcome` tells how a file dialog closed: with the chosen paths, cancelled, or unavailable where the system cannot show one. (#243)
 - Text inputs undo and redo with Command / Ctrl + Z and Command / Ctrl + Shift + Z, or Control + Y outside Apple platforms, which `Key::Undo` and `Key::Redo` name. (#231)
 - `Ui::copy_image` writes an image to the clipboard on Windows, macOS, iOS and Linux, made with `ClipboardImage::from_png` or, with the `png` feature, `ClipboardImage::from_bitmap`. (#226)
 - `Tree::selection` selects several items of a tree into a `BTreeSet`, with the clicks and keys of `Table::selection`. (#226)
@@ -46,6 +47,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- On Linux, file dialogs open through the desktop portal, which also works in Flatpak, over their window on X11 and Wayland and titled in the app's language (`Locale::open_file`, `open_folder` and `save_file`), and fall back to `zenity` or `kdialog`; their filters match extensions in any case, as elsewhere. (#243)
 - Clipping containers (`overflow_hidden`, scroll areas and lists) with a corner radius now clip their children to the rounded corners, inside any border. (#238)
 - Lines break where the Unicode line breaking rules allow, also after hyphens and at zero-width spaces, and never inside numbers such as `1,000.5` or at no-break spaces; Chinese and Japanese keep their strict rules for punctuation and small kana. (#230)
 - Emoji follow Unicode 18: newer emoji show in color, and a skin tone joins only an emoji that takes one. (#230)

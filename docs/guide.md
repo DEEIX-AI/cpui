@@ -543,7 +543,8 @@ are drawn.
   drop hint.
 - File dialogs do not block the interface. `ui.show_file_dialog(key, dialog)` opens a dialog after
   this frame. After the user chooses, `ui.file_dialog_result(key)` returns the paths in a later
-  frame. A cancelled dialog produces no result.
+  frame. A cancelled dialog produces no result; `ui.file_dialog_outcome(key)` also tells a cancel
+  from a dialog the system could not show.
 
 ```rust
 use std::path::PathBuf;

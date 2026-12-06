@@ -1,8 +1,13 @@
-"""A stand-in for the XDG desktop portal's Settings interface, for scripts/portal-test.sh.
+"""A stand-in for the XDG desktop portal's Settings and FileChooser interfaces, for
+scripts/portal-test.sh.
 
-It reports a dark color scheme and subpixel text in BGR order with slight hinting, and switches
-to light and grayscale 1.5 seconds after the first read.
+Settings reports a dark color scheme and subpixel text in BGR order with slight hinting, and
+switches to light and grayscale 1.5 seconds after the first read. FileChooser chooses, in the
+current folder asked for, a file named after the title, two with "multiple", and fails for the
+title "fail"; saving is cancelled.
 """
+import urllib.parse
+
 import dbus
 import dbus.mainloop.glib
 import dbus.service
@@ -47,8 +52,52 @@ class Settings(dbus.service.Object):
         return False
 
 
+class FileChooser(dbus.service.Object):
+    @dbus.service.method(
+        "org.freedesktop.portal.FileChooser",
+        in_signature="ssa{sv}",
+        out_signature="o",
+        sender_keyword="sender",
+    )
+    def OpenFile(self, parent, title, options, sender):
+        folder = bytes(options["current_folder"]).rstrip(b"\0")
+        names = [title, title + "2"] if options.get("multiple") else [title]
+        uris = ["file://" + urllib.parse.quote(folder + b"/" + n.encode()) for n in names]
+        if title == "fail":
+            return self.answer(sender, options, 2, {})
+        return self.answer(sender, options, 0, {"uris": dbus.Array(uris, signature="s")})
+
+    @dbus.service.method(
+        "org.freedesktop.portal.FileChooser",
+        in_signature="ssa{sv}",
+        out_signature="o",
+        sender_keyword="sender",
+    )
+    def SaveFile(self, parent, title, options, sender):
+        return self.answer(sender, options, 1, {})
+
+    def answer(self, sender, options, code, results):
+        token = options["handle_token"]
+        path = f"/org/freedesktop/portal/desktop/request/{sender[1:].replace('.', '_')}/{token}"
+        request = Request(bus, path)
+        GLib.timeout_add(100, lambda: request.Response(code, results) and False)
+        return dbus.ObjectPath(path)
+
+
+class Request(dbus.service.Object):
+    @dbus.service.signal("org.freedesktop.portal.Request", signature="ua{sv}")
+    def Response(self, code, results):
+        pass
+
+
 dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
 bus = dbus.SessionBus()
 name = dbus.service.BusName("org.freedesktop.portal.Desktop", bus)
-settings = Settings(bus, "/org/freedesktop/portal/desktop")
+
+
+class Portal(Settings, FileChooser):
+    """Both interfaces on the one object."""
+
+
+portal = Portal(bus, "/org/freedesktop/portal/desktop")
 GLib.MainLoop().run()

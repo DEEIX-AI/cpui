@@ -153,7 +153,7 @@ pub use cpui_render::{
     TextCluster,
 };
 pub use date::Date;
-pub use file_dialog::{FileDialog, FileDialogKind, FileFilter};
+pub use file_dialog::{FileDialog, FileDialogKind, FileDialogOutcome, FileFilter};
 pub use id::Id;
 pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Pinch, Shortcut};
 pub use layout::{Place, Side};

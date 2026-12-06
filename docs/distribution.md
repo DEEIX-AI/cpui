@@ -254,8 +254,9 @@ section 2 installs them:
 
 Two further dependencies are optional:
 
-- File dialogs use `zenity` (GNOME and others) or `kdialog` (KDE). With neither installed,
-  `ui.show_file_dialog` has no result.
+- File dialogs use the desktop portal (`xdg-desktop-portal`, which desktops and Flatpak
+  provide), else `zenity` (GNOME and others) or `kdialog` (KDE). With none of them,
+  `ui.file_dialog_outcome` reports the dialog as unavailable.
 - Chinese, Japanese and Korean text requires a CJK font such as `fonts-noto-cjk`.
 
 Most desktops install both. Mention them on your download page rather than declaring them as
