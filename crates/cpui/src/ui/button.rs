@@ -3,7 +3,7 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use super::{Bitmap, Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::action::{Action, ActionKey};
 use crate::element::Content;
 use crate::input::{KeySet, Shortcut};
@@ -61,7 +61,9 @@ pub struct Button {
     variant: ButtonVariant,
     size: Size,
     icon: Option<IconName>,
+    icon_bitmap: Option<Bitmap>,
     icon_end: Option<IconName>,
+    icon_end_bitmap: Option<Bitmap>,
     icon_only: bool,
     loading: bool,
     /// The action triggered on click and its first key.
@@ -95,7 +97,9 @@ impl<'a> Ui<'a> {
             variant: ButtonVariant::default(),
             size: Size::Medium,
             icon: None,
+            icon_bitmap: None,
             icon_end: None,
+            icon_end_bitmap: None,
             icon_only: false,
             loading: false,
             action: None,
@@ -259,7 +263,33 @@ impl Element<'_, '_, Button> {
     /// # });
     /// ```
     pub fn icon(self, icon: IconName) -> Self {
-        self.with(|b| b.icon = Some(icon))
+        self.with(|b| {
+            b.icon = Some(icon);
+            b.icon_bitmap = None;
+        })
+    }
+
+    /// Shows the bitmap `bitmap` before the text, in the icon's place.
+    ///
+    /// The pixels are drawn as they are, scaled to the icon's size: tinting for
+    /// the variant and the theme is the caller's responsibility, while dimming
+    /// when disabled is automatic. For icons loaded or made at runtime, where
+    /// the built-in set has no entry.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Bitmap;
+    /// # let logo = Bitmap::from_rgba(16, 16, vec![0x80_u8; 16 * 16 * 4]).unwrap();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.button("Open").icon_bitmap(&logo);
+    /// # });
+    /// ```
+    pub fn icon_bitmap(self, bitmap: &Bitmap) -> Self {
+        self.with(|b| {
+            b.icon_bitmap = Some(bitmap.clone());
+            b.icon = None;
+        })
     }
 
     /// Shows the icon `icon` after the text.
@@ -273,7 +303,30 @@ impl Element<'_, '_, Button> {
     /// # });
     /// ```
     pub fn icon_end(self, icon: IconName) -> Self {
-        self.with(|b| b.icon_end = Some(icon))
+        self.with(|b| {
+            b.icon_end = Some(icon);
+            b.icon_end_bitmap = None;
+        })
+    }
+
+    /// Shows the bitmap `bitmap` after the text, in the end icon's place.
+    ///
+    /// See [`icon_bitmap`](Self::icon_bitmap).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Bitmap;
+    /// # let logo = Bitmap::from_rgba(16, 16, vec![0x80_u8; 16 * 16 * 4]).unwrap();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.button("Next").icon_end_bitmap(&logo);
+    /// # });
+    /// ```
+    pub fn icon_end_bitmap(self, bitmap: &Bitmap) -> Self {
+        self.with(|b| {
+            b.icon_end_bitmap = Some(bitmap.clone());
+            b.icon_end = None;
+        })
     }
 
     /// Shows only the icon; the text stays the accessible name. Without an icon the text shows.
@@ -432,7 +485,12 @@ impl Widget for Button {
         style = style.focus_ring(&t, ring);
         let icon_size = size + 2.0;
         let icon = if self.loading { None } else { self.icon };
-        let has_icon = self.loading || icon.is_some();
+        let icon_bitmap = if self.loading {
+            None
+        } else {
+            self.icon_bitmap.clone()
+        };
+        let has_icon = self.loading || icon.is_some() || icon_bitmap.is_some();
         let icon_only = self.icon_only && has_icon;
         debug_assert!(
             !icon_only || ui.tooltip_pending,
@@ -447,12 +505,16 @@ impl Widget for Button {
         ui.interactive(id, node);
         if self.loading {
             ui.spinner_leaf(icon_size, text);
+        } else if let Some(bitmap) = &icon_bitmap {
+            ui.image_leaf(bitmap, icon_size);
         } else if let Some(icon) = icon {
             ui.icon_leaf(icon, icon_size, text);
         }
         if !icon_only {
             ui.text_leaf_range(self.text.clone(), size, text, false);
-            if let Some(icon) = self.icon_end {
+            if let Some(bitmap) = &self.icon_end_bitmap {
+                ui.image_leaf(bitmap, icon_size);
+            } else if let Some(icon) = self.icon_end {
                 ui.icon_leaf(icon, icon_size, text);
             }
         }

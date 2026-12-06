@@ -299,6 +299,15 @@ impl<'a> Ui<'a> {
         };
         Element::new(self, image)
     }
+
+    /// A bitmap in a fixed square that ignores the pointer, for the icon slots of
+    /// buttons and menu rows. Scaled to fit like any image; the pixels are drawn
+    /// as they are, so tinting is the caller's responsibility, while dimming
+    /// with a disabled container is automatic.
+    pub(super) fn image_leaf(&mut self, bitmap: &Bitmap, size: f32) -> u32 {
+        let style = Style::default().w(size).h(size);
+        self.leaf(style, (size, size), Content::Image(bitmap.clone()))
+    }
 }
 
 impl Element<'_, '_, Image> {

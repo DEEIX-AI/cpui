@@ -5,7 +5,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use super::collapsible::ARROW;
-use super::{Element, IconName, Kind, Response, Ui, Widget};
+use super::{Bitmap, Element, IconName, Kind, Response, Ui, Widget};
 use crate::action::{Action, ActionKey};
 use crate::element::Content;
 use crate::id::Id;
@@ -93,6 +93,7 @@ pub(super) struct MenuRow {
     /// A second, quieter line under the text.
     pub(super) description: Option<Range<u32>>,
     pub(super) icon: Option<IconName>,
+    pub(super) icon_bitmap: Option<Bitmap>,
     pub(super) shortcut: Option<Shortcut>,
     pub(super) danger: bool,
     pub(super) action: Option<ActionKey>,
@@ -369,7 +370,10 @@ impl<'a> Ui<'a> {
         }
         ui.nested(id, |ui| {
             let icon_size = t.font_size + 2.0;
-            if let Some(icon) = row.icon {
+            if let Some(bitmap) = &row.icon_bitmap {
+                ui.menu_icons.1 = true;
+                ui.image_leaf(bitmap, icon_size);
+            } else if let Some(icon) = row.icon {
                 ui.menu_icons.1 = true;
                 ui.icon_leaf(icon, icon_size, color);
             } else if ui.menu_icons.0 {
@@ -456,6 +460,31 @@ impl<'a> Submenu<'_, 'a> {
     /// ```
     pub fn icon(mut self, icon: IconName) -> Self {
         self.row.icon = Some(icon);
+        self.row.icon_bitmap = None;
+        self
+    }
+
+    /// Shows the bitmap `bitmap` before the text, in the icon's place.
+    ///
+    /// See [`MenuItem::icon_bitmap`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Bitmap;
+    /// # let logo = Bitmap::from_rgba(16, 16, vec![0x80_u8; 16 * 16 * 4]).unwrap();
+    /// # cpui::doctest::show(move |ui| {
+    /// let item = ui.button("notes").ghost().response();
+    /// ui.context_menu(&item).children(|ui| {
+    ///     ui.submenu("Share").icon_bitmap(&logo).children(|ui| {
+    ///         ui.menu_item("Copy Link");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn icon_bitmap(mut self, bitmap: &Bitmap) -> Self {
+        self.row.icon_bitmap = Some(bitmap.clone());
+        self.row.icon = None;
         self
     }
 
@@ -648,7 +677,36 @@ impl Element<'_, '_, MenuItem> {
     /// # });
     /// ```
     pub fn icon(self, icon: IconName) -> Self {
-        self.with(|m| m.row.icon = Some(icon))
+        self.with(|m| {
+            m.row.icon = Some(icon);
+            m.row.icon_bitmap = None;
+        })
+    }
+
+    /// Shows the bitmap `bitmap` before the text, in the icon's place.
+    ///
+    /// The pixels are drawn as they are, scaled to the icon's size: tinting,
+    /// for a [`danger`](Self::danger) item too, is the caller's responsibility,
+    /// while dimming when disabled is automatic. For icons loaded or made at
+    /// runtime, where the built-in set has no entry.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Bitmap;
+    /// # let logo = Bitmap::from_rgba(16, 16, vec![0x80_u8; 16 * 16 * 4]).unwrap();
+    /// # cpui::doctest::show(move |ui| {
+    /// let item = ui.button("notes").ghost().response();
+    /// ui.context_menu(&item).children(|ui| {
+    ///     ui.menu_item("Rename").icon_bitmap(&logo);
+    /// });
+    /// # });
+    /// ```
+    pub fn icon_bitmap(self, bitmap: &Bitmap) -> Self {
+        self.with(|m| {
+            m.row.icon_bitmap = Some(bitmap.clone());
+            m.row.icon = None;
+        })
     }
 
     /// Shows the keyboard shortcut of the same command at the end of the item. It does not
