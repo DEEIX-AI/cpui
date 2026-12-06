@@ -222,7 +222,8 @@ impl<'a> MenuBar<'_, 'a> {
 
 impl<'a> Menu<'_, 'a> {
     /// Places the title; `f` declares the items while open. Returns the result of `f`, or `None`
-    /// while closed.
+    /// while closed. Closing the bar, it fades out: `f` still runs for those frames to draw it,
+    /// but nothing in it takes input.
     ///
     /// # Examples
     ///
@@ -305,15 +306,27 @@ impl<'a> Menu<'_, 'a> {
                     }
                 }
             }
+            // Another menu taking its place replaces it at once; closing the bar fades it out.
+            let shown = match open || scope.open.is_none() {
+                true => ui.float_shown(id, open),
+                false => 0.0,
+            };
+            if shown <= 0.0 {
+                return;
+            }
+            if open {
+                ui.ctx.claim_keys(KeySet::of(&[Key::Up, Key::Down]));
+            }
+            let place = Place::Below(response.last_rect);
+            let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
+            let outer = ui.menu_bar.take();
+            let (value, outcome) = ui.inert_unless(open, |ui| {
+                ui.menu_panel(place, style, accesskit::Role::Menu, f)
+            });
+            ui.menu_bar = outer;
             if !open {
                 return;
             }
-            ui.ctx.claim_keys(KeySet::of(&[Key::Up, Key::Down]));
-            let place = Place::Below(response.last_rect);
-            let style = |s: Style| s.min_w(MENU_MIN_WIDTH);
-            let outer = ui.menu_bar.take();
-            let (value, outcome) = ui.menu_panel(place, style, accesskit::Role::Menu, f);
-            ui.menu_bar = outer;
             scope.left_consumed |= outcome.left_consumed;
             scope.right_consumed |= outcome.right_consumed;
             if outcome.chosen {

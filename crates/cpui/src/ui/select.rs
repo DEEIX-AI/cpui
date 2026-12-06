@@ -180,46 +180,52 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
         }
         // The arrows move focus into the list, so Escape brings it back.
         ui.popup_dismiss(&mut button, true);
-        if button.open {
+        let list = button.response.id.with("options");
+        let open = button.open;
+        let shown_by = ui.float_shown(list, open);
+        if shown_by > 0.0 {
             let anchor = button.response.last_rect;
             let mut chosen = None;
             let place = Place::Below(anchor);
-            let style = |s: Style| s.w(anchor.w);
-            let list = button.response.id.with("options");
+            let style = |s: Style| s.w(anchor.w).opacity(shown_by);
             // The arrows move focus among the options built, wrapping from the first to the
             // last: those, the chosen one, and the focused one with its neighbours are kept.
             let near = ui.local((list, "focused"), || None::<usize>);
             let mut focused = None;
             // An option is a row tall, or its text's line if taller.
             let height = t.row_height.max(ui.glyph_height(t.font_size));
-            ui.menu_panel(place, style, accesskit::Role::ListBox, |ui| {
-                let mut rows = ui.begin_culled(list, height);
-                for (i, (_, label)) in options.iter().enumerate() {
-                    let ends = i == 0 || i + 1 == options.len();
-                    let by_focus = near.is_some_and(|f| f.abs_diff(i) <= 1);
-                    if !ui.culled_row(&mut rows, ends || by_focus || Some(i) == current) {
-                        continue;
+            ui.inert_unless(open, |ui| {
+                ui.menu_panel(place, style, accesskit::Role::ListBox, |ui| {
+                    let mut rows = ui.begin_culled(list, height);
+                    for (i, (_, label)) in options.iter().enumerate() {
+                        let ends = i == 0 || i + 1 == options.len();
+                        let by_focus = near.is_some_and(|f| f.abs_diff(i) <= 1);
+                        if !ui.culled_row(&mut rows, ends || by_focus || Some(i) == current) {
+                            continue;
+                        }
+                        let text = ui.push_text(label);
+                        let row = MenuRow {
+                            text,
+                            checked: Some(Some(i) == current),
+                            ..MenuRow::default()
+                        };
+                        let row = ui.key(i, |ui| ui.menu_row(row));
+                        ui.set_position(i);
+                        if row.clicked {
+                            chosen = Some(i);
+                        }
+                        if row.focused {
+                            focused = Some(i);
+                        }
                     }
-                    let text = ui.push_text(label);
-                    let row = MenuRow {
-                        text,
-                        checked: Some(Some(i) == current),
-                        ..MenuRow::default()
-                    };
-                    let row = ui.key(i, |ui| ui.menu_row(row));
-                    ui.set_position(i);
-                    if row.clicked {
-                        chosen = Some(i);
-                    }
-                    if row.focused {
-                        focused = Some(i);
-                    }
-                }
-                ui.end_culled(rows);
+                    ui.end_culled(rows);
+                })
             });
-            ui.set_size(options.len());
-            ui.local_mut((list, "focused"), || None, |kept| *kept = focused);
-            if let Some(i) = chosen {
+            if open {
+                ui.set_size(options.len());
+                ui.local_mut((list, "focused"), || None, |kept| *kept = focused);
+            }
+            if let Some(i) = chosen.filter(|_| open) {
                 button.response.changed = Some(i) != current;
                 *value = options[i].0.clone();
                 ui.popup_close(&button);

@@ -188,6 +188,7 @@ struct Pop {
     open: bool,
     toggle: Rect,
     inside: Rect,
+    inside_clicks: u32,
 }
 
 impl App for Pop {
@@ -196,7 +197,11 @@ impl App for Pop {
             let r: Response = ui.button("更多").response();
             self.toggle = r.rect();
             let shown = ui.popover(&r).children(|ui| {
-                self.inside = ui.button("面板里的按钮").response().rect();
+                let inside = ui.button("面板里的按钮").response();
+                (self.inside, self.inside_clicks) = (
+                    inside.rect(),
+                    self.inside_clicks + u32::from(inside.clicked()),
+                );
             });
             self.open = shown.is_some();
         });
@@ -204,7 +209,7 @@ impl App for Pop {
 }
 
 #[test]
-fn popovers_close_on_escape_or_outside_press() {
+fn popovers_close_on_escape_or_outside_press_and_fade_out() {
     let mut d = Driver::new(Pop::default());
     d.click(rect_center(d.app.toggle));
     assert!(d.app.open);
@@ -214,8 +219,28 @@ fn popovers_close_on_escape_or_outside_press() {
     assert!(!d.app.open);
     d.click(rect_center(d.app.toggle));
     assert!(d.app.open);
+    // The button in it, drawn as it fades out, then gone.
+    let at = rect_center(d.app.inside);
+    let inside = |d: &Driver<Pop>| {
+        let image = d.r.snapshot();
+        image.pixels[at.1 as usize * image.width as usize + at.0 as usize]
+    };
+    let shown = inside(&d);
     d.key(Key::Escape);
     assert!(!d.app.open);
+    let fading = inside(&d);
+    // A click there while it fades reaches nothing in it.
+    let clicks = d.app.inside_clicks;
+    d.click(at);
+    assert_eq!(d.app.inside_clicks, clicks);
+    for _ in 0..20 {
+        d.frame();
+    }
+    let gone = inside(&d);
+    assert!(
+        shown != fading && fading != gone,
+        "{shown:x} {fading:x} {gone:x}"
+    );
     // A press on the toggle is not outside; its click closes.
     d.click(rect_center(d.app.toggle));
     d.click(rect_center(d.app.toggle));

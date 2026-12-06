@@ -67,7 +67,7 @@ Other values:
 | `control_height_sm`, `control_height`, `control_height_lg` | Heights of small, regular and large buttons, inputs and selects (24, 32 and 40 by default). Tab bars use `control_height` |
 | `row_height` | Height of a row in a menu, dropdown, list, table, tree, sidebar or accordion (28 by default). Rows grow with larger text |
 | `spacing` | The base spacing. Other spacings are multiples of it |
-| `motion` | Duration of hover, toggle and other transitions, in seconds (0.12 by default). Expanding or collapsing a section and opening or closing a dialog take 5/3 of it, and a mouse wheel scrolls each notch over a moment instead of jumping. 0 disables transitions and makes the wheel jump |
+| `motion` | Duration of hover, toggle and other transitions, in seconds (0.12 by default). Menus, popovers, tooltips and other floating panels fade in and out over it, expanding or collapsing a section and opening or closing a dialog over 5/3 of it, and a mouse wheel scrolls each notch over a moment instead of jumping. 0 disables transitions and makes the wheel jump |
 | `disabled_opacity` | Opacity of disabled widgets, 0.5 by default |
 
 The horizontal padding inside a control is derived from `spacing`. Controls of the same size

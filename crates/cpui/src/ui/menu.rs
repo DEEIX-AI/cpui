@@ -499,7 +499,8 @@ impl<'a> Submenu<'_, 'a> {
     }
 
     /// Places the submenu row; `f` declares its items while open. Returns the result of `f`, or
-    /// `None` while closed.
+    /// `None` while closed. Closing with its menu, it fades out: `f` still runs for those frames
+    /// to draw it, but nothing in it takes input.
     ///
     /// # Examples
     ///
@@ -590,7 +591,13 @@ impl<'a> Submenu<'_, 'a> {
         let enabled = std::mem::replace(&mut ui.disabled, disabled);
         let response = ui.menu_row(self.row);
         ui.disabled = enabled;
-        if !open {
+        // Another submenu taking its place replaces it at once; closing the menu fades it out.
+        let replaced = ui.menu.as_ref().is_some_and(|scope| scope.state.open.is_some());
+        let shown = match open || !replaced {
+            true => ui.float_shown(id, open),
+            false => 0.0,
+        };
+        if shown <= 0.0 {
             return;
         }
         ui.nested(id, |ui| {
@@ -602,7 +609,13 @@ impl<'a> Submenu<'_, 'a> {
             };
             let radius = ui.ctx.theme.radius;
             let style = ui.panel_style(4.0).gap(0).rounded(radius).min_w(MENU_MIN_WIDTH);
-            let outcome = ui.menu_panel_inner(place, style, accesskit::Role::Menu, f);
+            let style = style.opacity(shown);
+            let outcome = ui.inert_unless(open, |ui| {
+                ui.menu_panel_inner(place, style, accesskit::Role::Menu, f)
+            });
+            if !open {
+                return;
+            }
             // Opened from the keyboard, the submenu takes focus on its first item.
             if key_open && let Some(&(first, _)) = ui.ctx.menu_items[items_before..].first() {
                 (ui.ctx.focus, ui.ctx.focus_visible) = (Some(first), true);

@@ -512,7 +512,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             open = true;
         }
 
-        if open {
+        let shown = ui.float_shown(input, open);
+        if shown > 0.0 {
             // The text field can open the popup while it is being built.
             if !matches_built && state.filters() {
                 state.collect_matches(ui, options, &mut matches);
@@ -531,7 +532,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                 filtered.then_some(matches.as_slice()),
                 options,
                 &mut state,
-                moved,
+                (moved, open, shown),
                 is_chosen,
             );
             chosen = chosen.or(clicked);
@@ -606,68 +607,75 @@ fn chip_of(ui: &mut Ui<'_>, id: Id, label: Range<u32>, (height, font): (f32, f32
 }
 
 /// The options under the field: `matches` when the typed text filters them, else all of
-/// `options`. Returns the option clicked this frame.
+/// `options`, shown by `shown` and taking no input once closed. Returns the option clicked this
+/// frame.
 fn panel<V, T: Display>(
     ui: &mut Ui<'_>,
     anchor: crate::Rect,
     matches: Option<&[(usize, Range<u32>)]>,
     options: &[(V, T)],
     state: &mut State,
-    moved: bool,
+    (moved, open, shown): (bool, bool, f32),
     is_chosen: impl Fn(usize) -> bool,
 ) -> Option<usize> {
     let t = ui.ctx.theme;
     let locale = ui.ctx.locale;
     let mut chosen = None;
     let count = matches.map_or(options.len(), <[_]>::len);
-    let style = ui.panel_style(0.0).gap(0).w(anchor.w).rounded(t.radius);
+    let style = ui.panel_style(0.0).gap(0).w(anchor.w).rounded(t.radius).opacity(shown);
     // An option is a row tall, or its text's line if taller.
     let height = t.row_height.max(ui.glyph_height(t.font_size));
-    let (_, overlay, node) = ui.float_layer(Place::Below(anchor), style, true, |ui| {
-        let list = ui.peek_id(Kind::Scroll);
-        if state.reveal
-            && let Some(scroll) = ui.ctx.scroll.get_mut(&list)
-            && scroll.viewport > 0.0
-        {
-            let top = state.active as f32 * height;
-            let lowest = top + height + 2.0 * PAD - scroll.viewport;
-            // Its top if it is taller than the view. A fling or wheel glide would carry it off.
-            let offset = scroll.offset.max(lowest).min(top).max(0.0);
-            if offset != scroll.offset {
-                scroll.offset = offset;
-                ui.ctx.stop_scrolling(list);
-            }
-            state.reveal = false;
-        }
-        let tallest = ui.ctx.theme.taller_rows(LIST_MAX);
-        let area = Style::column().w_fill().max_h(tallest).p(PAD).gap(0);
-        ui.scroll_area(area, false, ScrollSetup::default(), |ui| {
-            if count == 0 {
-                ui.open(Style::row().w_fill().py(12).center(), Content::Box);
-                ui.widget_text(locale.no_results).text_sm().muted();
-                ui.ctx.tree.close();
-            }
-            let mut rows = ui.begin_culled(list.with("rows"), height);
-            for n in 0..count {
-                if !ui.culled_row(&mut rows, n == state.active) {
-                    continue;
+    let layer = |ui: &mut Ui<'_>| {
+        ui.float_layer(Place::Below(anchor), style, true, |ui| {
+            let list = ui.peek_id(Kind::Scroll);
+            if state.reveal
+                && let Some(scroll) = ui.ctx.scroll.get_mut(&list)
+                && scroll.viewport > 0.0
+            {
+                let top = state.active as f32 * height;
+                let lowest = top + height + 2.0 * PAD - scroll.viewport;
+                // Its top if it is taller than the view. A fling or wheel glide would carry it off.
+                let offset = scroll.offset.max(lowest).min(top).max(0.0);
+                if offset != scroll.offset {
+                    scroll.offset = offset;
+                    ui.ctx.stop_scrolling(list);
                 }
-                let (i, text) = match matches {
-                    Some(matches) => matches[n].clone(),
-                    None => (n, ui.push_text(&options[n].1)),
-                };
-                let row = ui.key(i, |ui| option(ui, text, is_chosen(i), n == state.active));
-                ui.set_position(n);
-                if row.clicked {
-                    chosen = Some(i);
-                }
-                if row.hovered && moved {
-                    state.active = n;
-                }
+                state.reveal = false;
             }
-            ui.end_culled(rows);
-        });
-    });
+            let tallest = ui.ctx.theme.taller_rows(LIST_MAX);
+            let area = Style::column().w_fill().max_h(tallest).p(PAD).gap(0);
+            ui.scroll_area(area, false, ScrollSetup::default(), |ui| {
+                if count == 0 {
+                    ui.open(Style::row().w_fill().py(12).center(), Content::Box);
+                    ui.widget_text(locale.no_results).text_sm().muted();
+                    ui.ctx.tree.close();
+                }
+                let mut rows = ui.begin_culled(list.with("rows"), height);
+                for n in 0..count {
+                    if !ui.culled_row(&mut rows, n == state.active) {
+                        continue;
+                    }
+                    let (i, text) = match matches {
+                        Some(matches) => matches[n].clone(),
+                        None => (n, ui.push_text(&options[n].1)),
+                    };
+                    let row = ui.key(i, |ui| option(ui, text, is_chosen(i), n == state.active));
+                    ui.set_position(n);
+                    if row.clicked {
+                        chosen = Some(i);
+                    }
+                    if row.hovered && moved {
+                        state.active = n;
+                    }
+                }
+                ui.end_culled(rows);
+            });
+        })
+    };
+    let (_, overlay, node) = ui.inert_unless(open, layer);
+    if !open {
+        return None;
+    }
     ui.describe(overlay, node, accesskit::Role::ListBox);
     ui.set_size(count);
     chosen

@@ -939,13 +939,18 @@ fn picker(
     let shown = shown.map_or(0..0, |node| ui.text_of(node));
 
     ui.popup_dismiss(&mut button, true);
-    if button.open {
+    let open = button.open;
+    let fade = ui.float_shown(button.id, open);
+    let calendar = (fade > 0.0).then(|| {
         let anchor = button.response.last_rect;
-        let style = ui.panel_style(t.spacing * 1.5);
-        let ((grid, done), overlay, panel) =
+        let style = ui.panel_style(t.spacing * 1.5).opacity(fade);
+        ui.inert_unless(open, |ui| {
             ui.float_layer(Place::Below(anchor), style, true, |ui| {
                 month(ui, pick, limits, true)
-            });
+            })
+        })
+    });
+    if let Some(((grid, done), overlay, panel)) = calendar.filter(|_| open) {
         ui.describe(overlay, panel, accesskit::Role::Group);
         button.response.changed = grid.changed;
         // Enter or Space on a calendar of one day confirms and closes, except the press that
