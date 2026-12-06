@@ -43,6 +43,7 @@ impl<'a> Ui<'a> {
             keys: KeySet::of(&[]),
             ime: false,
             radius: 0.0,
+            decorative: false,
             role: None,
             label: None,
             value: None,
@@ -351,6 +352,8 @@ pub struct Canvas<'u, 'a> {
     /// Takes text through the keyboard and the input method while it has focus.
     ime: bool,
     radius: f32,
+    /// Only shows something: in a widget that takes presses, its presses go to that widget.
+    decorative: bool,
     /// How it is described to assistive technology; not at all unless one of these is set.
     role: Option<accesskit::Role>,
     label: Option<Range<u32>>,
@@ -526,6 +529,28 @@ impl Canvas<'_, '_> {
         self
     }
 
+    /// Only shows something: in a widget that takes presses, such as a row clicked as a whole,
+    /// the canvas's presses go to that widget, as they do for an image or an icon; on its own
+    /// it takes none, and it reports neither hover nor clicks.
+    ///
+    /// For glyphs, meters and art drawn inside or behind clickable content. A canvas that
+    /// answers the pointer, such as a paint surface, takes presses as before.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Rect;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(12, 12).decorative().paint(|p| {
+    ///     p.rounded(Rect::new(0.0, 0.0, 12.0, 12.0), 6.0, p.theme().accent);
+    /// });
+    /// # });
+    /// ```
+    pub fn decorative(mut self) -> Self {
+        self.decorative = true;
+        self
+    }
+
     /// Places the canvas and returns its interaction result. `draw` runs immediately and records
     /// drawing commands with a [`Painter`], which are drawn at the canvas's position after
     /// layout.
@@ -588,7 +613,11 @@ impl Canvas<'_, '_> {
         let style = Style::default().w(self.width).h(self.height).rounded(self.radius);
         let style = style.focus_ring(&theme, response.ring);
         let node = ui.leaf(style, (0.0, 0.0), Content::Drawing { cmds, size });
-        ui.ctx.widgets.push((id, node));
+        if self.decorative {
+            ui.decoration(id, node);
+        } else {
+            ui.ctx.widgets.push((id, node));
+        }
         if self.focusable && !ui.disabled {
             ui.focus_order(id, node);
         }

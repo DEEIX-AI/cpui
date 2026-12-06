@@ -163,6 +163,60 @@ fn clicks_on_a_control_inside_belong_to_it_and_on_a_decoration_to_the_card() {
     );
 }
 
+/// A decorative canvas passes its presses to the card it is in; a plain one keeps them.
+#[test]
+fn a_decorative_canvas_passes_clicks_to_the_card() {
+    #[derive(Default)]
+    struct Page {
+        card_clicks: u32,
+        dec: Rect,
+        plain: Rect,
+        plain_clicks: u32,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let card = ui
+                .column()
+                .w(200)
+                .h(120)
+                .p(10)
+                .gap(10)
+                .bg(Color::hex(BASE))
+                .hover(|s| s.bg(Color::hex(HOVER)))
+                .active(|s| s.bg(Color::hex(ACTIVE)));
+            let (_, card) = card.children_with_response(|ui| {
+                self.dec = ui.canvas(20, 20).decorative().paint(|_| {}).rect();
+                let plain = ui.canvas(20, 20).paint(|_| {});
+                (self.plain, self.plain_clicks) =
+                    (plain.rect(), self.plain_clicks + u32::from(plain.clicked()));
+            });
+            self.card_clicks += u32::from(card.clicked());
+        }
+    }
+
+    let (mut target, mut ctx, mut app) = (
+        Offscreen::new(300.0, 200.0, 1.0).unwrap(),
+        Context::new(Theme::light()),
+        Page::default(),
+    );
+    for _ in 0..2 {
+        ctx.frame(&mut target, &mut app);
+    }
+    let mut click = |at: (f32, f32), ctx: &mut Context, app: &mut Page| {
+        ctx.input.pointer = Some(at);
+        ctx.input.pressed = true;
+        ctx.frame(&mut target, app);
+        ctx.input.released = true;
+        ctx.frame(&mut target, app);
+    };
+    click(rect_center(app.dec), &mut ctx, &mut app);
+    assert_eq!(app.card_clicks, 1, "the card takes the decorative click");
+    click(rect_center(app.plain), &mut ctx, &mut app);
+    assert_eq!(app.card_clicks, 1, "the plain canvas keeps its press");
+    assert_eq!(app.plain_clicks, 1);
+}
+
 #[test]
 fn focus_inside_changes_the_look() {
     let mut d = Driver::new(0.0);
