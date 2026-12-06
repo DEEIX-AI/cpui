@@ -2089,7 +2089,7 @@ impl Catalog {
                     ui.container(padded).rounded_md().bg_gradient(fade).children(|ui| {
                         ui.text("Gradient").text_color(t.accent_foreground);
                     });
-                    ui.container(padded).bg_muted().rounded_lg().rounded_b(0).children(|ui| {
+                    ui.container(padded).bg_muted().rounded_t_lg().children(|ui| {
                         ui.text("Top corners");
                     });
                     ui.container(padded)
