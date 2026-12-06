@@ -425,6 +425,8 @@ pub struct Context {
     /// Those of them that only show something, such as images and icons, whose presses go to a
     /// widget they are in.
     pub(crate) decorations: Vec<(Id, u32)>,
+    /// Those of them the pointer passes through: laid out, but never hit.
+    pub(crate) passive: IdSet<Id>,
     /// By the last layout: the widget each decoration's presses go to.
     pressed_through: IdMap<Id, Id>,
     /// Scratch: the widget of each node.
@@ -706,6 +708,7 @@ impl Context {
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
             decorations: Vec::new(),
+            passive: IdSet::default(),
             pressed_through: IdMap::default(),
             node_widgets: Vec::new(),
             selectables: Vec::new(),
@@ -1151,6 +1154,7 @@ impl Context {
         self.strings.clear();
         self.widgets.clear();
         self.decorations.clear();
+        self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
         self.menu_items.clear();
@@ -1318,7 +1322,9 @@ impl Context {
             }
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
-            self.hits.push((id, visible, self.layers[node as usize]));
+            if !self.passive.contains(&id) {
+                self.hits.push((id, visible, self.layers[node as usize]));
+            }
             self.rects.insert(id, (visible, full));
             // Canvas commands depend on the size known at build time.
             if let Content::Drawing { size, .. } = self.elements[node as usize]

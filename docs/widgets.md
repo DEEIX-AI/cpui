@@ -93,6 +93,8 @@ When the required look cannot be composed from built-in widgets, draw it with `u
 
 - **Input.** The canvas returns a `Response` with clicks, hover and presses. During drawing,
   `Painter::response` provides the same state.
+  A canvas that only shows something, such as a status dot in a clickable row, takes
+  `pointer_events_none`: presses and hover go to what is under it. `custom_area` takes it too.
 - **Colors.** Take colors and radii from `Painter::theme`, so that light and dark mode and custom
   themes work without extra code.
 - **Value.** Pass the value the widget edits as `&mut`. When the value changes, call

@@ -43,6 +43,7 @@ impl<'a> Ui<'a> {
             keys: KeySet::of(&[]),
             ime: false,
             radius: 0.0,
+            passive: false,
             role: None,
             label: None,
             value: None,
@@ -160,6 +161,7 @@ pub struct CustomArea {
     /// Takes text through the keyboard and the input method while it has focus.
     ime: bool,
     radius: f32,
+    passive: bool,
 }
 
 impl CustomArea {
@@ -174,6 +176,7 @@ impl CustomArea {
             keys: KeySet::of(&[]),
             ime: false,
             radius: 0.0,
+            passive: false,
         }
     }
 }
@@ -293,6 +296,22 @@ impl Element<'_, '_, CustomArea> {
         self.spec().radius = radius.px().max(0.0);
         self
     }
+
+    /// Lets the pointer pass through to what is under the area, such as the row or title bar
+    /// it is drawn in: presses and hover go there, and the area reports neither. For art drawn
+    /// behind or inside clickable content. Keyboard focus is unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, cpui::Sizing::FILL, 40).pointer_events_none();
+    /// # });
+    /// ```
+    pub fn pointer_events_none(mut self) -> Self {
+        self.spec().passive = true;
+        self
+    }
 }
 
 impl Widget for CustomArea {
@@ -310,7 +329,7 @@ impl Widget for CustomArea {
             revision: self.revision,
         };
         let node = ui.leaf(style, (0.0, 0.0), content);
-        ui.ctx.widgets.push((id, node));
+        ui.widget(id, node, self.passive);
         if self.focusable && !ui.disabled {
             ui.focus_order(id, node);
         }
@@ -351,6 +370,7 @@ pub struct Canvas<'u, 'a> {
     /// Takes text through the keyboard and the input method while it has focus.
     ime: bool,
     radius: f32,
+    passive: bool,
     /// How it is described to assistive technology; not at all unless one of these is set.
     role: Option<accesskit::Role>,
     label: Option<Range<u32>>,
@@ -526,6 +546,28 @@ impl Canvas<'_, '_> {
         self
     }
 
+    /// Lets the pointer pass through to what is under the canvas, such as the row it is drawn
+    /// in: presses and hover go there, and the canvas reports neither. For glyphs, meters and
+    /// art drawn inside or behind clickable content. Keyboard focus is unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Rect;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().gap(8).children(|ui| {
+    ///     ui.canvas(8, 8).pointer_events_none().paint(|p| {
+    ///         p.rounded(Rect::new(0.0, 0.0, 8.0, 8.0), 4.0, p.theme().accent);
+    ///     });
+    ///     ui.text("Online");
+    /// });
+    /// # });
+    /// ```
+    pub fn pointer_events_none(mut self) -> Self {
+        self.passive = true;
+        self
+    }
+
     /// Places the canvas and returns its interaction result. `draw` runs immediately and records
     /// drawing commands with a [`Painter`], which are drawn at the canvas's position after
     /// layout.
@@ -588,7 +630,7 @@ impl Canvas<'_, '_> {
         let style = Style::default().w(self.width).h(self.height).rounded(self.radius);
         let style = style.focus_ring(&theme, response.ring);
         let node = ui.leaf(style, (0.0, 0.0), Content::Drawing { cmds, size });
-        ui.ctx.widgets.push((id, node));
+        ui.widget(id, node, self.passive);
         if self.focusable && !ui.disabled {
             ui.focus_order(id, node);
         }

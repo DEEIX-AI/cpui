@@ -19,6 +19,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::take_key` takes a key before the widgets declared after it, the focused one among them, so that a menu of completions keeps Enter and the arrows while the text input under it keeps the typing. (#269)
 - `Ui::text_selection` reads a text input's caret, selection and caret rectangle, and `Ui::replace_text` and `Ui::select_text` edit it from the app, each replacement an undo step of its own. (#269)
 - `Ui::scroll_metrics` and `Ui::scroll_metrics_x` read how far a scroll area, list, table or text input is scrolled, how much of its content shows and how long it is. (#269)
+- `pointer_events_none` on a canvas or custom area lets presses and hover pass through to what is under it, so a status dot or art drawn in a clickable row or title bar no longer takes its clicks. (#270)
 
 ### Changed
 

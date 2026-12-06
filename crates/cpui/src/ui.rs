@@ -1637,6 +1637,14 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Registers a widget, which the pointer passes through when `passive`.
+    fn widget(&mut self, id: Id, node: u32, passive: bool) {
+        self.ctx.widgets.push((id, node));
+        if passive {
+            self.ctx.passive.insert(id);
+        }
+    }
+
     /// Registers a widget that only shows something, such as an image or an icon. In a widget
     /// that takes presses, such as a card clicked as a whole, its presses go to that widget.
     fn decoration(&mut self, id: Id, node: u32) {

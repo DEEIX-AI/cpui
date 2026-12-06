@@ -3,7 +3,7 @@
 use crate::common::rect_center;
 use std::time::{Duration, Instant};
 
-use cpui::{App, Color, Context, IconName, Offscreen, Rect, Response, Theme, Ui};
+use cpui::{App, Color, Context, IconName, Offscreen, Rect, Response, Sizing, Theme, Ui};
 
 const BASE: u32 = 0xffffff;
 const HOVER: u32 = 0x102030;
@@ -161,6 +161,58 @@ fn clicks_on_a_control_inside_belong_to_it_and_on_a_decoration_to_the_card() {
         d.app.alone_clicks, 1,
         "an icon in no card takes its own click"
     );
+}
+
+/// A canvas in a card and art drawn over a button, both letting the pointer through.
+#[derive(Default)]
+struct Drawn {
+    card: Option<Response>,
+    card_clicks: u32,
+    canvas: Rect,
+    button: Rect,
+    button_clicks: u32,
+}
+
+impl App for Drawn {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let (_, card) = ui.row().p(10).children_with_response(|ui| {
+            self.canvas = ui.canvas(20, 20).pointer_events_none().paint(|_| {}).rect();
+        });
+        self.card_clicks += u32::from(card.clicked());
+        self.card = Some(card);
+        ui.row().children(|ui| {
+            let button = ui.button("Open").response();
+            self.button = button.rect();
+            self.button_clicks += u32::from(button.clicked());
+            ui.custom_area(0, Sizing::FILL, Sizing::FILL)
+                .absolute()
+                .inset(0)
+                .pointer_events_none();
+        });
+    }
+}
+
+#[test]
+fn drawings_the_pointer_passes_through_leave_their_clicks_to_what_is_under_them() {
+    let (mut target, mut ctx, mut app) = (
+        Offscreen::new(300.0, 200.0, 1.0).unwrap(),
+        Context::new(Theme::light()),
+        Drawn::default(),
+    );
+    ctx.frame(&mut target, &mut app);
+    let mut click = |at: Rect, ctx: &mut Context, app: &mut Drawn| {
+        ctx.input.pointer = Some(rect_center(at));
+        ctx.frame(&mut target, app);
+        ctx.input.pressed = true;
+        ctx.frame(&mut target, app);
+        ctx.input.released = true;
+        ctx.frame(&mut target, app);
+    };
+    click(app.canvas, &mut ctx, &mut app);
+    assert!(app.card.unwrap().hovered());
+    assert_eq!(app.card_clicks, 1);
+    click(app.button, &mut ctx, &mut app);
+    assert_eq!(app.button_clicks, 1);
 }
 
 #[test]
