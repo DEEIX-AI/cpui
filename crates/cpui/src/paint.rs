@@ -177,10 +177,15 @@ fn paint_rounded_clip<A: App>(
     let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
     frame.within_rounded(unscrolled, style.radius, shift, ctx.clips_px[i], |frame| {
-        if style.background.is_some() || !matches!(ctx.elements[i], Content::Box) {
+        let filled = style.background.is_some() || style.gradient.is_some();
+        if filled || !matches!(ctx.elements[i], Content::Box) {
             in_place(ctx, frame, i, |frame, rect, clip| {
                 if let Some(bg) = style.background {
                     frame.rect_clipped(rect, 0.0, bg, clip);
+                }
+                if let Some(gradient) = style.gradient {
+                    let w = border.map_or(0.0, |(w, _)| w);
+                    frame.fill_gradient(rect.inset(w, w), 0.0, gradient, clip);
                 }
                 paint_node(ctx, frame, app, i, rect, clip, false);
             });
@@ -498,6 +503,12 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
         }
         (None, Some(bg)) => frame.rect_clipped(rect, radius, bg, clip),
         (None, None) => {}
+    }
+    if let Some(gradient) = style.gradient {
+        // Inside the border, as the background is.
+        let w = style.border.map_or(0.0, |(w, _)| w);
+        let inner = radius.map(|r| (r - w).max(0.0));
+        frame.fill_gradient(rect.inset(w, w), inner, gradient, clip);
     }
 }
 

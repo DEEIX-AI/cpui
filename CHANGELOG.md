@@ -7,6 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
+- `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, blending transparent colors without gray fringes; `Painter::fill_path_gradient` and `Frame::fill_path_gradient` fill paths with one, and `Frame::fill_gradient` rectangles. (#PR)
 - `rounded_t`, `rounded_r`, `rounded_b`, `rounded_l`, `rounded_tl`, `rounded_tr`, `rounded_br` and `rounded_bl` round some corners only, on `Style` and containers; backgrounds, borders, shadows, focus rings and clipping follow each corner. (#PR)
 
 ### Changed

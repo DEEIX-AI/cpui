@@ -3,7 +3,7 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Rect, Renderer};
+use cpui_render::{Color, Font, GradientShape, Rect, Renderer};
 
 use super::text::union;
 use super::{Context, exact_scale};
@@ -87,10 +87,12 @@ impl Context {
             let style = &node.style;
             let has_content = !matches!(self.elements[i], Content::Box);
             let empty = style.background.is_none_or(|c| c.a <= 0.0)
+                && style.gradient.is_none()
                 && style.border.is_none()
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
             let plain = style.background.is_some_and(|c| c.a >= 1.0)
+                && style.gradient.is_none()
                 && style.radius.max() == 0.0
                 && style.border.is_none()
                 && style.outset() == 0.0
@@ -244,6 +246,7 @@ impl Context {
         let style = &self.tree.nodes[start].style;
         // Its own background and edges stay in place.
         let plain = matches!(self.elements[start], Content::Box)
+            && style.gradient.is_none()
             && style.radius.max() == 0.0
             && style.border.is_none()
             && style.outset() == 0.0
@@ -276,6 +279,7 @@ impl Context {
                     && r.bottom() >= clip.bottom();
                 around
                     && matches!(self.elements[k], Content::Box)
+                    && node.style.gradient.is_none()
                     && node.style.radius.max() == 0.0
                     && node.style.border.is_none()
                     && node.style.outset() == 0.0
@@ -455,6 +459,16 @@ impl Context {
             e.to_bits().hash(&mut h);
         }
         hash_color(style.background, &mut h);
+        if let Some(g) = style.gradient {
+            match g.shape {
+                GradientShape::Linear(angle) => angle.to_bits().hash(&mut h),
+                _ => u32::MAX.hash(&mut h),
+            }
+            for stop in [Some(g.from), g.via, Some(g.to)] {
+                stop.map(|s| s.at.to_bits()).hash(&mut h);
+                hash_color(stop.map(|s| s.color), &mut h);
+            }
+        }
         for (width, color) in [style.border, style.ring].into_iter().flatten() {
             width.to_bits().hash(&mut h);
             hash_color(Some(color), &mut h);

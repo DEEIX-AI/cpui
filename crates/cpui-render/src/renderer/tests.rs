@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::text::{self, FontStyle};
-use crate::{Capture, FontSpec, FontWeight, FontWeights, Path, Stroke, StrokeStyle, SubpixelOrder};
+use crate::{Capture, FillRule, FontSpec, FontWeight, FontWeights, Gradient, Path, Stroke};
 use crate::{DesktopAntialias, DesktopTextSettings};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
+use crate::{StrokeStyle, SubpixelOrder};
 
 /// Returns the default fonts with `ui` and `mono` set.
 fn fonts(ui: &[FontSpec], mono: &[FontSpec]) -> FontSet {
@@ -73,6 +74,39 @@ fn opacity_fades_everything_drawn_inside_it() {
     let red = |x: usize| image.pixels[5 * 20 + x] & 0xff;
     assert!((126..=129).contains(&red(5)), "{}", red(5));
     assert!((62..=66).contains(&red(15)), "{}", red(15));
+}
+
+#[test]
+fn gradients_follow_their_shape_and_blend_premultiplied() {
+    let draw = |path: bool| {
+        let mut renderer = Renderer::offscreen(100.0, 40.0, 1.0, Color::hex(0x000000)).unwrap();
+        renderer.draw(|frame| {
+            let all = frame.bounds();
+            // Toward a transparent blue: the middle is half red, with no blue.
+            let fade =
+                Gradient::linear(90.0, Color::hex(0xff0000), Color::hex(0x0000ff).alpha(0.0));
+            let top = Rect::new(0.0, 0.0, 100.0, 20.0);
+            if path {
+                let mut square = Path::new();
+                square.move_to(0.0, 0.0).line_to(100.0, 0.0).line_to(100.0, 20.0);
+                square.line_to(0.0, 20.0).close();
+                frame.fill_path_gradient(&square, FillRule::NonZero, fade, top, all);
+            } else {
+                frame.fill_gradient(top, 0.0, fade, all);
+            }
+            let glow = Gradient::radial(Color::hex(0xffffff), Color::hex(0x000000));
+            frame.fill_gradient(Rect::new(0.0, 20.0, 100.0, 20.0), 0.0, glow, all);
+        });
+        renderer.snapshot().unwrap().pixels.clone()
+    };
+    let px = draw(false);
+    let (red, blue) = (|p: u32| (p >> 16) & 0xff, |p: u32| p & 0xff);
+    assert!(red(px[10 * 100]) > 250 && red(px[10 * 100 + 99]) < 5);
+    assert!((120..=135).contains(&red(px[10 * 100 + 50])) && blue(px[10 * 100 + 50]) == 0);
+    // Brightest at the center, darkest toward the corners.
+    assert!(blue(px[30 * 100 + 50]) > 240 && blue(px[20 * 100]) < 20);
+    // A path filled with a gradient matches the rectangle.
+    assert_eq!(draw(true), px);
 }
 
 #[test]

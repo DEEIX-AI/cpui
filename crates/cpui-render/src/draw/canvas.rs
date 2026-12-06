@@ -10,9 +10,11 @@ use crate::text::glyphs::GlyphFormat;
 use crate::vector::{VectorScratch, draw_strokes_direct};
 
 mod layer;
+mod shade;
 mod wall;
 mod wide;
 
+pub(crate) use shade::{Ink, Shade};
 pub(crate) use wall::{Tinted, Wall};
 
 /// A rectangle in physical pixels, half-open.
@@ -506,6 +508,8 @@ pub(crate) struct Scratch {
     pub(crate) layer: layer::LayerBuffers,
     /// Backdrop corner pixels saved around active rounded clips, stacked for nesting.
     pub(crate) corners: Vec<u32>,
+    /// The colors of the gradient being drawn.
+    pub(crate) ramp: Vec<u32>,
 }
 
 /// The radii `area` is rounded with, from the top left, clockwise, each at most half its shorter

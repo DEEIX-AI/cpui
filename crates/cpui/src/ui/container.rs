@@ -1,6 +1,6 @@
 //! Containers and their style methods.
 
-use cpui_render::Color;
+use cpui_render::{Color, Gradient};
 
 use super::{Kind, Response, Ui};
 use crate::element::Content;
@@ -152,6 +152,7 @@ impl<'u, 'a> Container<'u, 'a> {
         flex_col() => ".flex_col()";
         flex_wrap() => ".flex_wrap().gap(4)";
         bg(color: Color) => ".bg(cpui::Color::hex(0xf4f4f5))";
+        bg_gradient(gradient: Gradient) => ".bg_gradient(cpui::Gradient::linear(90.0, cpui::Color::hex(0xf4f4f5), cpui::Color::hex(0xe4e4e7)))";
         rounded(radius: impl Length) => ".rounded(6)";
         rounded_t(radius: impl Length) => ".rounded(6).rounded_t(0)";
         rounded_r(radius: impl Length) => ".rounded(6).rounded_r(0)";

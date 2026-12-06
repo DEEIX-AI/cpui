@@ -1,6 +1,6 @@
 //! Layout and appearance styles. Lengths are logical pixels.
 
-use cpui_render::{Color, Corners};
+use cpui_render::{Color, ColorStop, Corners, Gradient, GradientShape};
 
 use crate::theme::Theme;
 
@@ -337,6 +337,8 @@ pub struct Style {
     pub cross: Align,
     /// Background color.
     pub background: Option<Color>,
+    /// Gradient over the background color, inside a solid border.
+    pub gradient: Option<Gradient>,
     /// Corner radii.
     pub radius: Corners,
     /// Border width and color.
@@ -399,6 +401,7 @@ impl Default for Style {
             main: Align::Start,
             cross: Align::Start,
             background: None,
+            gradient: None,
             radius: Corners::all(0.0),
             border: None,
             clip: false,
@@ -1473,6 +1476,23 @@ impl Style {
         self
     }
 
+    /// Paints `gradient` over the background color, inside a solid border and under a dashed or
+    /// dotted one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Gradient, Style};
+    ///
+    /// let blue = Color::hex(0x2563eb);
+    /// let header = Style::row().bg_gradient(Gradient::linear(90.0, blue, blue.alpha(0.0)));
+    /// assert!(header.gradient.is_some());
+    /// ```
+    pub fn bg_gradient(mut self, gradient: Gradient) -> Style {
+        self.gradient = Some(gradient);
+        self
+    }
+
     /// Sets the radius of every corner. Above half the height, the ends are fully round.
     ///
     /// # Examples
@@ -1743,6 +1763,7 @@ impl Style {
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub(crate) struct Look {
     background: Option<Option<Color>>,
+    gradient: Option<Option<Gradient>>,
     border: Option<Option<(f32, Color)>>,
     radius: Option<Corners>,
     shadow: Option<Option<Shadow>>,
@@ -1754,6 +1775,7 @@ impl Look {
     pub(crate) fn diff(base: &Style, changed: &Style) -> Look {
         Look {
             background: (changed.background != base.background).then_some(changed.background),
+            gradient: (changed.gradient != base.gradient).then_some(changed.gradient),
             border: (changed.border != base.border).then_some(changed.border),
             radius: (changed.radius != base.radius).then_some(changed.radius),
             shadow: (changed.shadow != base.shadow).then_some(changed.shadow),
@@ -1774,6 +1796,9 @@ impl Look {
         let mut style = base;
         if let Some(to) = self.background {
             style.background = blend_color(base.background, to, t);
+        }
+        if let Some(to) = self.gradient {
+            style.gradient = blend_gradient(base.gradient, to, t);
         }
         if let Some(to) = self.border {
             style.border = blend_line(base.border, to, t);
@@ -1905,6 +1930,39 @@ fn blend_line(
     let from = from.map(|(w, c)| (w, 0.0, c));
     let to = to.map(|(w, c)| (w, 0.0, c));
     blend_pair(from, to, t).map(|(w, _, c)| (w, c))
+}
+
+/// A missing end takes the other's layout with transparent colors. Ends of different shapes
+/// switch halfway.
+fn blend_gradient(from: Option<Gradient>, to: Option<Gradient>, t: f32) -> Option<Gradient> {
+    let clear = |mut g: Gradient| {
+        let clear = |s: ColorStop| ColorStop::new(s.color.alpha(0.0), s.at);
+        (g.from, g.via, g.to) = (clear(g.from), g.via.map(clear), clear(g.to));
+        g
+    };
+    let (a, b) = match (from, to) {
+        (None, None) => return None,
+        (Some(a), Some(b)) => (a, b),
+        (None, Some(b)) => (clear(b), b),
+        (Some(a), None) => (a, clear(a)),
+    };
+    let lerp = |x: f32, y: f32| x + (y - x) * t;
+    let shape = match (a.shape, b.shape) {
+        (GradientShape::Linear(x), GradientShape::Linear(y)) => GradientShape::Linear(lerp(x, y)),
+        (GradientShape::Radial, GradientShape::Radial) => GradientShape::Radial,
+        _ => return Some(if t < 0.5 { a } else { b }),
+    };
+    // Without a middle stop, the middle is halfway between the ends.
+    let middle =
+        |g: Gradient| g.via.unwrap_or(ColorStop::new(g.from.color.mix(g.to.color, 0.5), 0.5));
+    let stop =
+        |x: ColorStop, y: ColorStop| ColorStop::new(x.color.mix(y.color, t), lerp(x.at, y.at));
+    let mut blended = a;
+    blended.shape = shape;
+    blended.from = stop(a.from, b.from);
+    blended.via = (a.via.is_some() || b.via.is_some()).then(|| stop(middle(a), middle(b)));
+    blended.to = stop(a.to, b.to);
+    Some(blended)
 }
 
 /// A missing end takes the other's values with a transparent color.

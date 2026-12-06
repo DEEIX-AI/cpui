@@ -3,7 +3,7 @@
 
 use std::fmt::{Display, Write as _};
 
-use cpui_render::{Color, FillRule, Font, Path, PathList, Rect, Renderer, StrokeStyle};
+use cpui_render::{Color, FillRule, Font, Gradient, Path, PathList, Rect, Renderer, StrokeStyle};
 
 use super::{IconName, Ime, Response};
 use crate::element::{Cmd, ReplayPath};
@@ -282,6 +282,35 @@ impl<'p> Painter<'p> {
     /// ```
     pub fn fill_path(&mut self, path: &Path, rule: FillRule, color: Color) {
         let drawn = self.paths.fill(path, rule, color);
+        self.push_path(drawn);
+    }
+
+    /// Fills `path` using `rule` with `gradient` laid out over `area`. Coordinates are from the
+    /// canvas's top left.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{FillRule, Gradient, Path, Rect};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(120, 60).paint(|p| {
+    ///     // The area under a curve, fading downward.
+    ///     let mut area = Path::new();
+    ///     area.move_to(0.0, 60.0).quad_to(60.0, 0.0, 120.0, 40.0).line_to(120.0, 60.0).close();
+    ///     let accent = p.theme().accent;
+    ///     let fade = Gradient::linear(180.0, accent.alpha(0.4), accent.alpha(0.0));
+    ///     p.fill_path_gradient(&area, FillRule::NonZero, fade, Rect::new(0.0, 0.0, 120.0, 60.0));
+    /// });
+    /// # });
+    /// ```
+    pub fn fill_path_gradient(
+        &mut self,
+        path: &Path,
+        rule: FillRule,
+        gradient: Gradient,
+        area: Rect,
+    ) {
+        let drawn = self.paths.fill_gradient(path, rule, gradient, area);
         self.push_path(drawn);
     }
 
