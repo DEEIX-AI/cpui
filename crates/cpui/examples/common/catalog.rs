@@ -104,6 +104,8 @@ pub struct Catalog {
     pub marks: Vec<u8>,
     pub scale: Option<u8>,
     pub group_span: Option<u8>,
+    pub appearance: u8,
+    pub browse: u8,
     pub stops: Vec<&'static str>,
     pub width: String,
     pub height: String,
@@ -211,6 +213,8 @@ impl Catalog {
             marks: vec![0],
             scale: Some(1),
             group_span: Some(1),
+            appearance: 2,
+            browse: 0,
             stops: vec!["sh", "hz"],
             width: "320".to_owned(),
             height: "200".to_owned(),
@@ -822,6 +826,21 @@ impl Catalog {
                 group.item(0, "Day");
                 group.item(1, "Week");
                 group.item(2, "Month");
+            });
+        });
+        row(ui, "ui.segmented", "Exactly one", |ui| {
+            ui.segmented(&mut self.appearance).aria_label("Appearance").children(|group| {
+                group.item(0, "Light");
+                group.item(1, "Dark");
+                group.item(2, "System");
+            });
+        });
+        row(ui, "ui.segmented", "Icons, small", |ui| {
+            ui.segmented(&mut self.browse).small().aria_label("View").children(|group| {
+                group.item(0, "List").icon(IconName::List).icon_only().tooltip("List");
+                group.item(1, "Images").icon(IconName::Image).icon_only().tooltip("Images");
+                let files = group.item(2, "Files").icon(IconName::File).icon_only();
+                files.tooltip("Files").badge(3);
             });
         });
         row(ui, "ui.multi_toggle_group", "Several at once", |ui| {

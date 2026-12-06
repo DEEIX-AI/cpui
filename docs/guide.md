@@ -197,7 +197,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 |---|---|
 | Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
-| Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)` |
+| Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus` |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64` |
 | Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])` |

@@ -30,6 +30,7 @@ mod radio;
 mod resizable;
 mod rich_text;
 mod scroll;
+mod segmented;
 mod select;
 mod sidebar;
 mod slider;
@@ -77,6 +78,7 @@ pub use popup::{
 pub use radio::Radio;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
+pub use segmented::{Segmented, SegmentedItem, SegmentedUi};
 pub use select::Select;
 pub use sidebar::SidebarItem;
 pub use slider::{Progress, RangeSlider, Slider};

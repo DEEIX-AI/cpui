@@ -86,6 +86,7 @@ static ALLOCATOR: Counting = Counting;
 struct Everything {
     count: u32,
     agree: bool,
+    mode: u8,
     name: String,
     input: Rect,
     frames: u64,
@@ -154,6 +155,10 @@ impl App for Everything {
                     self.count += 1;
                 }
                 ui.checkbox(&mut self.agree, "同意");
+                ui.segmented(&mut self.mode).small().children(|group| {
+                    group.item(0, "关闭");
+                    group.item(1, "原生");
+                });
                 ui.icon(cpui::IconName::Folder);
                 // Dashes that move each frame: the paths are copied and drawn again.
                 let (path, offset) = (&mut self.path, self.frames as f32);

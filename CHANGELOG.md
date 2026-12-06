@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::segmented` chooses exactly one of a few options side by side, with a card that slides to the chosen one; segments take icons and badges, and narrow away or widen back when hidden or shown; it comes in three sizes, equally wide with `w_fill`, and screen readers read it as a radio group. (#PR241)
 - `Options::app_id` identifies the application to the desktop: the Wayland `app_id` and X11 `WM_CLASS` that match its `.desktop` file on Linux, and the `AppUserModelID` of the taskbar on Windows. Without it, Wayland now also takes the executable's name, as X11 did, so the desktop shows the application's icon and keeps it pinned. (#245)
 - `Ui::file_dialog_outcome` tells how a file dialog closed: with the chosen paths, cancelled, or unavailable where the system cannot show one. (#243)
 - Text inputs undo and redo with Command / Ctrl + Z and Command / Ctrl + Shift + Z, or Control + Y outside Apple platforms, which `Key::Undo` and `Key::Redo` name. (#231)
