@@ -136,8 +136,9 @@ impl Node {
         Rect::new(rect.x + pad.left, rect.y + pad.top, w, h)
     }
 
+    /// Takes no space in its parent: floating, pinned or absolute.
     fn detached(&self) -> bool {
-        self.float.is_some() || self.pin.is_some()
+        self.float.is_some() || self.pin.is_some() || self.style.absolute
     }
 
     fn wraps(&self) -> bool {
@@ -280,16 +281,16 @@ impl Tree {
                 while k != NONE {
                     let kid = &self.nodes[k as usize];
                     if !kid.detached() {
-                        (used, count) = (used + kid.rect.h, count + 1);
+                        (used, count) = (used + outer(kid, Axis::Y), count + 1);
                     }
                     k = kid.next;
                 }
                 used += node.style.main_gap() * count.saturating_sub(1) as f32;
-                offset(node.style.main, (inner - used).max(0.0), count)
+                offset(node.style.main, (inner - used).max(0.0), count) + c.style.margin.top
             }
             Direction::Row | Direction::Stack => {
                 let align = c.style.align_self.unwrap_or(node.style.cross);
-                offset(align, (inner - c.rect.h).max(0.0), 1)
+                offset(align, (inner - outer(c, Axis::Y)).max(0.0), 1) + c.style.margin.top
             }
         };
         top + down + self.baseline_of(child)
@@ -348,7 +349,7 @@ impl Tree {
                     child = c.next;
                     continue;
                 }
-                let size = get(c.rect, axis);
+                let size = outer(c, axis);
                 if c.line != line {
                     lines += line_max + node.style.gaps().1;
                     (line, line_max) = (c.line, 0.0);
@@ -356,12 +357,13 @@ impl Tree {
                 line_max = line_max.max(size);
                 if by_baseline && c.style.align_self.unwrap_or(node.style.cross) == Align::Baseline
                 {
-                    let baseline = self.baseline_of(child);
+                    let baseline = self.baseline_of(child) + c.style.margin.top;
                     (above, below) = (above.max(baseline), below.max(size - baseline));
                 }
                 (sum, max, count) = (sum + size, max.max(size), count + 1);
+                let min_w = c.min_w + c.style.margin.left + c.style.margin.right;
                 (min_sum, min_max, shrink) =
-                    (min_sum + c.min_w, min_max.max(c.min_w), shrink || c.shrink);
+                    (min_sum + min_w, min_max.max(min_w), shrink || c.shrink);
                 child = c.next;
             }
             let gaps = node.style.main_gap() * count.saturating_sub(1) as f32;
@@ -448,10 +450,17 @@ impl Tree {
             // Size the unweighted children and total their lengths and weights.
             let (mut fixed, mut weight, mut count) = (0.0f32, 0.0f32, 0u32);
             let window = get(self.nodes[0].rect, axis);
+            let length = get(node.rect, axis);
             let mut child = node.first;
             while child != NONE {
                 let c = &mut self.nodes[child as usize];
                 if c.pin.is_some() {
+                    child = c.next;
+                    continue;
+                }
+                if c.style.absolute {
+                    let size = absolute_size(c, axis, length);
+                    set(&mut c.rect, axis, clamp(&c.style, axis, size));
                     child = c.next;
                     continue;
                 }
@@ -474,22 +483,26 @@ impl Tree {
                 };
                 c.frozen = false;
                 let shrinks = axis == Axis::X && c.shrink;
+                // Margins take from the room across, and from the space shared along.
+                let (before, after) = margins(&c.style, axis);
+                let room = inner - before - after;
                 match sizing {
                     Sizing::Percent(p) => set(&mut c.rect, axis, clamp(&c.style, axis, inner * p)),
                     Sizing::Grow(_) if !along && !wraps => {
-                        set(&mut c.rect, axis, clamp(&c.style, axis, inner));
+                        set(&mut c.rect, axis, clamp(&c.style, axis, room));
                     }
                     Sizing::Fit if !along && !wraps && aligned(&c.style) == Align::Stretch => {
-                        set(&mut c.rect, axis, clamp(&c.style, axis, inner));
+                        set(&mut c.rect, axis, clamp(&c.style, axis, room));
                     }
                     Sizing::Grow(w) if along && w > 0.0 => weight += w,
                     // Shrinkable content stays within the parent, so text wraps.
                     Sizing::Fit if !along && shrinks => {
-                        let w = get(c.rect, axis).min(inner).max(c.min_w);
+                        let w = get(c.rect, axis).min(room).max(c.min_w);
                         set(&mut c.rect, axis, w);
                     }
                     _ => {}
                 }
+                fixed += before + after;
                 if !matches!(sizing, Sizing::Grow(w) if along && w > 0.0) {
                     fixed += get(c.rect, axis);
                 }
@@ -584,7 +597,7 @@ impl Tree {
         while child != NONE {
             let c = &self.nodes[child as usize];
             if !c.detached() {
-                used += c.rect.w;
+                used += outer(c, Axis::X);
             }
             child = c.next;
         }
@@ -649,7 +662,8 @@ impl Tree {
                         (column, line) = (0, line + 1);
                     }
                     let spanned = width * span as f32 + gap * (span - 1) as f32;
-                    (c.rect.w, c.line) = (clamp(&c.style, Axis::X, spanned), line);
+                    let (left, right) = margins(&c.style, Axis::X);
+                    (c.rect.w, c.line) = (clamp(&c.style, Axis::X, spanned - left - right), line);
                     column += span;
                 }
                 child = c.next;
@@ -665,10 +679,11 @@ impl Tree {
                 child = next;
                 continue;
             }
+            let (left, right) = margins(&c.style, Axis::X);
             if c.shrink {
-                c.rect.w = c.rect.w.min(inner).max(c.min_w);
+                c.rect.w = c.rect.w.min(inner - left - right).max(c.min_w);
             }
-            let w = c.rect.w;
+            let w = c.rect.w + left + right;
             if start != NONE && used + gap + w > inner + 0.5 {
                 self.share_line(start, child, inner - used, weight);
                 (start, used, weight, line) = (NONE, 0.0, 0.0, line + 1);
@@ -720,7 +735,8 @@ impl Tree {
                     _ => false,
                 };
                 if stretched && !c.detached() {
-                    c.rect.h = clamp(&c.style, Axis::Y, height);
+                    let (top, bottom) = margins(&c.style, Axis::Y);
+                    c.rect.h = clamp(&c.style, Axis::Y, height - top - bottom);
                 }
                 child = c.next;
             }
@@ -743,7 +759,7 @@ impl Tree {
                     Some(l) if l != c.line => break,
                     Some(_) => width += gap,
                 }
-                (width, height) = (width + c.rect.w, height.max(c.rect.h));
+                (width, height) = (width + outer(c, Axis::X), height.max(outer(c, Axis::Y)));
                 count += 1;
             }
             child = c.next;
@@ -788,12 +804,16 @@ impl Tree {
                     (float_origin(place, c.rect, c.style.offset, window), (0, 0))
                 } else if let Some(pin) = c.pin {
                     (pin.origin(rect, c.rect), shift)
+                } else if c.style.absolute {
+                    (absolute_origin(c, rect), shift)
                 } else {
                     let align = c.style.align_self.unwrap_or(style.cross);
-                    let down = offset(align, (height - c.rect.h).max(0.0), 1);
+                    let (top, _) = margins(&c.style, Axis::Y);
+                    let down = offset(align, (height - outer(c, Axis::Y)).max(0.0), 1) + top;
+                    let (left, _) = margins(&c.style, Axis::X);
                     let (dx, dy) = c.style.offset;
-                    let at = (x + dx, y + down + dy);
-                    x += c.rect.w + gap_x + extra;
+                    let at = (x + left + dx, y + down + dy);
+                    x += outer(c, Axis::X) + gap_x + extra;
                     (at, shift)
                 };
                 self.put(child, at, moved, scale);
@@ -837,13 +857,19 @@ impl Tree {
                         (float_origin(place, c.rect, c.style.offset, window), (0, 0))
                     } else if let Some(pin) = c.pin {
                         (pin.origin(rect, c.rect), shift)
+                    } else if c.style.absolute {
+                        (absolute_origin(c, rect), shift)
                     } else {
+                        // Margins keep a stacked child from the edges it is aligned to.
                         let across = c.style.justify_self.unwrap_or(style.main);
                         let down = c.style.align_self.unwrap_or(style.cross);
+                        let (left, top) = (c.style.margin.left, c.style.margin.top);
+                        let free_x = (inner_w - outer(c, Axis::X)).max(0.0);
+                        let free_y = (inner_h - outer(c, Axis::Y)).max(0.0);
                         let (dx, dy) = c.style.offset;
                         let at = (
-                            inner_x + offset(across, (inner_w - c.rect.w).max(0.0), 1) + dx,
-                            inner_y + offset(down, (inner_h - c.rect.h).max(0.0), 1) + dy,
+                            inner_x + left + offset(across, free_x, 1) + dx,
+                            inner_y + top + offset(down, free_y, 1) + dy,
                         );
                         (at, shift)
                     };
@@ -869,8 +895,8 @@ impl Tree {
             while child != NONE {
                 let c = &self.nodes[child as usize];
                 if !c.detached() {
-                    (used, count) = (used + get(c.rect, main), count + 1);
-                    widest = widest.max(get(c.rect, cross));
+                    (used, count) = (used + outer(c, main), count + 1);
+                    widest = widest.max(outer(c, cross));
                 }
                 child = c.next;
             }
@@ -900,7 +926,7 @@ impl Tree {
                     let c = &self.nodes[child as usize];
                     let aligned = c.style.align_self.unwrap_or(style.cross) == Align::Baseline;
                     if aligned && !c.detached() {
-                        lowest = lowest.max(self.baseline_of(child));
+                        lowest = lowest.max(self.baseline_of(child) + c.style.margin.top);
                     }
                     child = c.next;
                 }
@@ -922,22 +948,32 @@ impl Tree {
                     child = next;
                     continue;
                 }
+                if c.style.absolute {
+                    // Placed in the box as unscrolled, and scrolled with the content.
+                    let (x, y) = absolute_origin(c, rect);
+                    let at = (x - bx as f32 / scale, y - by as f32 / scale);
+                    self.put(child, at, scrolled, scale);
+                    child = next;
+                    continue;
+                }
+                let (before, after) = margins(&c.style, main);
+                let (above, _) = margins(&c.style, cross);
                 let size = get(c.rect, main);
-                let cross_size = get(c.rect, cross);
                 let align = c.style.align_self.unwrap_or(style.cross);
                 let at = if align == Align::Baseline && main == Axis::X {
                     cross_start + lowest - self.baseline_of(child)
                 } else {
-                    cross_start + offset(align, (cross_len - cross_size).max(0.0), 1)
+                    let free = (cross_len - outer(c, cross)).max(0.0);
+                    cross_start + above + offset(align, free, 1)
                 };
                 // Offset moves only the drawing, not the space taken.
                 let (dx, dy) = self.nodes[child as usize].style.offset;
                 let at = match main {
-                    Axis::X => (cursor + dx, at + dy),
-                    Axis::Y => (at + dx, cursor + dy),
+                    Axis::X => (cursor + before + dx, at + dy),
+                    Axis::Y => (at + dx, cursor + before + dy),
                 };
                 self.put(child, at, scrolled, scale);
-                cursor += size + style.main_gap() + extra;
+                cursor += before + size + after + style.main_gap() + extra;
                 child = next;
             }
         }
@@ -1082,6 +1118,74 @@ fn set(rect: &mut Rect, axis: Axis, value: f32) {
     match axis {
         Axis::X => rect.w = value,
         Axis::Y => rect.h = value,
+    }
+}
+
+/// The margins of `style` before and after along `axis`.
+fn margins(style: &Style, axis: Axis) -> (f32, f32) {
+    let m = style.margin;
+    match axis {
+        Axis::X => (m.left, m.right),
+        Axis::Y => (m.top, m.bottom),
+    }
+}
+
+/// The space a node takes in its parent along `axis`: its size and its margins.
+fn outer(node: &Node, axis: Axis) -> f32 {
+    let (before, after) = margins(&node.style, axis);
+    get(node.rect, axis) + before + after
+}
+
+/// The size of an absolute node along `axis` in its parent's box of length `len`.
+fn absolute_size(node: &Node, axis: Axis, len: f32) -> f32 {
+    let (before, after) = margins(&node.style, axis);
+    let (near, far) = insets(&node.style, axis);
+    let between = len - before - after - near.unwrap_or(0.0) - far.unwrap_or(0.0);
+    let size = get(node.rect, axis);
+    match sizing_of(node, axis) {
+        Sizing::Percent(p) => len * p,
+        Sizing::Grow(_) => between,
+        Sizing::Fit if near.is_some() && far.is_some() => between,
+        Sizing::Fit if axis == Axis::X && node.shrink => size.min(between).max(node.min_w),
+        Sizing::Fit | Sizing::Fixed(_) => size,
+    }
+}
+
+/// Where an absolute node starts along `axis` in its parent's box from `start` of length `len`:
+/// from the side it is set against, else aligned, then moved by its offset.
+fn absolute_start(node: &Node, axis: Axis, start: f32, len: f32) -> f32 {
+    let (before, after) = margins(&node.style, axis);
+    let (near, far) = insets(&node.style, axis);
+    let (align, shift) = match axis {
+        Axis::X => (node.style.justify_self, node.style.offset.0),
+        Axis::Y => (node.style.align_self, node.style.offset.1),
+    };
+    let size = get(node.rect, axis);
+    let at = match (near, far) {
+        (Some(near), _) => start + near + before,
+        (None, Some(far)) => start + len - far - after - size,
+        (None, None) => {
+            let free = (len - size - before - after).max(0.0);
+            start + before + offset(align.unwrap_or(Align::Start), free, 1)
+        }
+    };
+    at + shift
+}
+
+/// Where an absolute node goes in its parent's box `parent`.
+fn absolute_origin(node: &Node, parent: Rect) -> (f32, f32) {
+    (
+        absolute_start(node, Axis::X, parent.x, parent.w),
+        absolute_start(node, Axis::Y, parent.y, parent.h),
+    )
+}
+
+/// The distances of an absolute `style` from its parent's edges before and after along `axis`.
+fn insets(style: &Style, axis: Axis) -> (Option<f32>, Option<f32>) {
+    let i = style.inset;
+    match axis {
+        Axis::X => (i.left, i.right),
+        Axis::Y => (i.top, i.bottom),
     }
 }
 

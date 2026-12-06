@@ -113,6 +113,9 @@ Buttons, selects and text fit their content. Set `.w(…)` or `.w_fill()` for a 
 - `.p(16)` pads all four sides, `.px(16)` the left and right, `.py(8)` the top and bottom, and
   `.pt`, `.pr`, `.pb` and `.pl` one side each. When every side differs, use
   `.padding(Edges { … })`. For one horizontal and one vertical value, use `Edges::xy(16, 8)`.
+- `.m(8)`, `.mx`, `.my`, `.mt`, `.mr`, `.mb` and `.ml` set margins: space outside one element,
+  kept from its neighbors and from its container's edges, which a filling element also leaves.
+  Negative margins pull them closer. Prefer `gap` for even space between all children.
 - `.gap(8)` sets the space between neighboring children, and between lines when a row wraps.
   `.gap_x(…)` and `.gap_y(…)` set the horizontal and vertical space separately.
 - `.justify_start()`, `.justify_center()`, `.justify_end()` and `.justify_between()` position
@@ -183,6 +186,30 @@ fn avatar(ui: &mut Ui<'_>, unread: u32) {
 
 A stack occupies space in the layout like any other container. For a layer that floats above
 the window's content and takes no space, such as a menu, use an [overlay](#7-overlays).
+
+### Absolute position
+
+`.absolute()` takes an element out of its container's layout: the other children are placed as
+if it were not there, and the container fits only them. `.top(…)`, `.right(…)`, `.bottom(…)` and
+`.left(…)` place it at a distance from the container's edges, negative ones outside. Set against
+two opposite edges, or with `.inset(0)`, `.inset_x(…)` and `.inset_y(…)`, it stretches between
+them; against neither, it is aligned by `.justify_self_*()` and `.self_*()`. Later children draw
+over earlier ones, and in a scroll area it scrolls with the content without extending how far
+it scrolls.
+
+```rust
+use cpui::Ui;
+
+/// A card with a count over its top right corner and a strip along its bottom.
+fn card(ui: &mut Ui<'_>, unread: u32) {
+    ui.column().w(240).p(16).rounded(8).bg_muted().children(|ui| {
+        ui.text("Inbox");
+        ui.badge(unread).absolute().top(-6).right(-6);
+        let border = ui.theme().border;
+        ui.row().absolute().inset_x(0).bottom(0).h(2).bg(border).children(|_| {});
+    });
+}
+```
 
 ## 4. Text
 

@@ -99,6 +99,7 @@ fn search(ui: &mut Ui<'_>, query: &mut String) {
 ## 3. 内边距、间距和对齐
 
 - `.p(16)` 设置四边的内边距，`.px(16)` 设置左右，`.py(8)` 设置上下，`.pt`、`.pr`、`.pb`、`.pl` 各设置一边。四边各不相同时用 `.padding(Edges { … })`，横向、纵向各一个值时用 `Edges::xy(16, 8)`。
+- `.m(8)`、`.mx`、`.my`、`.mt`、`.mr`、`.mb`、`.ml` 设置外边距：元素外侧与相邻元素、容器边缘保持的距离，填满的元素也会留出。负外边距使它们更靠近。所有子组件之间等距时优先用 `gap`。
 - `.gap(8)` 设置相邻子组件之间的距离，换行时也是行与行之间的距离。`.gap_x(…)` 和 `.gap_y(…)` 分别设置横向和纵向的距离。
 - `.justify_start()`、`.justify_center()`、`.justify_end()`、`.justify_between()` 决定子组件沿方向的位置。`.justify_around()`、`.justify_evenly()` 把空余空间分布在子组件周围。
 - `.items_start()`、`.items_center()`、`.items_end()`、`.items_stretch()` 决定子组件在垂直于方向上的位置。`.center()` 使子组件在两个方向上都居中。
@@ -153,6 +154,24 @@ fn avatar(ui: &mut Ui<'_>, unread: u32) {
 ```
 
 叠放容器与其他容器一样在布局中占用空间。浮于窗口内容之上、不占空间的层（例如菜单）应使用[浮层](#7-浮层)。
+
+### 绝对定位
+
+`.absolute()` 使元素脱离所在容器的布局：其他子组件按它不存在时的位置排列，容器的尺寸也只按它们计算。`.top(…)`、`.right(…)`、`.bottom(…)`、`.left(…)` 设置它与容器各边的距离，负值伸出容器。同时设置相对的两边，或使用 `.inset(0)`、`.inset_x(…)`、`.inset_y(…)` 时，它在两边之间伸展；两边都不设置时，按 `.justify_self_*()` 和 `.self_*()` 对齐。后声明的子组件绘制在先声明的之上；在滚动区中，它随内容滚动，但不增加可滚动的距离。
+
+```rust
+use cpui::Ui;
+
+/// 右上角伸出计数、底部贴一条线的卡片。
+fn card(ui: &mut Ui<'_>, unread: u32) {
+    ui.column().w(240).p(16).rounded(8).bg_muted().children(|ui| {
+        ui.text("收件箱");
+        ui.badge(unread).absolute().top(-6).right(-6);
+        let border = ui.theme().border;
+        ui.row().absolute().inset_x(0).bottom(0).h(2).bg(border).children(|_| {});
+    });
+}
+```
 
 ## 4. 文字
 

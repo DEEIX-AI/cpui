@@ -8,7 +8,7 @@ use cpui_render::Rect;
 use super::{Kind, Ui};
 use crate::id::Id;
 use crate::input::Shortcut;
-use crate::style::Align;
+use crate::style::{Align, Edges, Inset, Length, Style};
 
 /// A widget's interaction result.
 ///
@@ -381,6 +381,35 @@ pub struct Element<'u, 'a, W: Widget> {
     layout_priority: Option<f32>,
     col_span: Option<u32>,
     offset: Option<(f32, f32)>,
+    margin: Edges,
+    absolute: bool,
+    inset: Inset,
+}
+
+/// Forwards margin and absolute position methods to [`Style`], kept for the widget's box.
+macro_rules! placed {
+    ($($name:ident($($arg:ident: $ty:ty),*) => $example:literal;)*) => {
+        $(
+            #[doc = concat!("Same as [`Style::", stringify!($name), "`], for this widget.")]
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = concat!("# cpui::doctest::show(move |ui| {\nui.row().size(120, 40).children(|ui| {\n    ui.badge(3)", $example, ";\n});\n# });")]
+            /// ```
+            pub fn $name(mut self, $($arg: $ty),*) -> Self {
+                let style = Style {
+                    margin: self.margin,
+                    absolute: self.absolute,
+                    inset: self.inset,
+                    ..Style::default()
+                }
+                .$name($($arg),*);
+                (self.margin, self.absolute, self.inset) = (style.margin, style.absolute, style.inset);
+                self
+            }
+        )*
+    };
 }
 
 impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
@@ -401,6 +430,9 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             layout_priority: None,
             col_span: None,
             offset: None,
+            margin: Edges::default(),
+            absolute: false,
+            inset: Inset::default(),
         }
     }
 
@@ -685,9 +717,27 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
     /// });
     /// # });
     /// ```
-    pub fn offset(mut self, x: impl crate::style::Length, y: impl crate::style::Length) -> Self {
+    pub fn offset(mut self, x: impl Length, y: impl Length) -> Self {
         self.offset = Some((x.px(), y.px()));
         self
+    }
+
+    placed! {
+        m(margin: impl Length) => ".m(8)";
+        mx(margin: impl Length) => ".mx(8)";
+        my(margin: impl Length) => ".my(8)";
+        mt(margin: impl Length) => ".mt(8)";
+        mr(margin: impl Length) => ".mr(8)";
+        mb(margin: impl Length) => ".mb(8)";
+        ml(margin: impl Length) => ".ml(8)";
+        absolute() => ".absolute().top(0).right(0)";
+        top(distance: impl Length) => ".absolute().top(-4)";
+        right(distance: impl Length) => ".absolute().right(-4)";
+        bottom(distance: impl Length) => ".absolute().bottom(0)";
+        left(distance: impl Length) => ".absolute().left(0)";
+        inset(distance: impl Length) => ".absolute().inset(4)";
+        inset_x(distance: impl Length) => ".absolute().inset_x(0).bottom(0)";
+        inset_y(distance: impl Length) => ".absolute().inset_y(0).left(0)";
     }
 
     /// In a [stack](Ui::stack), aligns to the left.
@@ -947,6 +997,15 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             }
             if let Some(offset) = self.offset {
                 node.style.offset = offset;
+            }
+            if self.margin != Edges::default() {
+                node.style.margin = self.margin;
+            }
+            if self.absolute {
+                node.style.absolute = true;
+            }
+            if self.inset != Inset::default() {
+                node.style.inset = self.inset;
             }
         }
         self.describe(response.id, described, first);

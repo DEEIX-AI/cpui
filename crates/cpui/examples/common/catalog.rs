@@ -1987,6 +1987,25 @@ impl Catalog {
         );
         row(
             ui,
+            "absolute (any widget)",
+            "Absolute: out of the flow, placed by its distances from the edges",
+            |ui| {
+                let t = ui.theme();
+                ui.row().size(40, 40).center().bg_muted().rounded_full().children(|ui| {
+                    ui.icon(IconName::User).size(18);
+                    ui.row()
+                        .size(12, 12)
+                        .bg(t.foreground)
+                        .border(2, t.background)
+                        .rounded_full()
+                        .absolute()
+                        .right(-2)
+                        .bottom(-2);
+                });
+            },
+        );
+        row(
+            ui,
             "ui.row",
             "Text of different sizes on one baseline",
             |ui| {

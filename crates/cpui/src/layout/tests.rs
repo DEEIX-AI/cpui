@@ -782,3 +782,48 @@ fn stretch_fills_the_height_of_each_line_in_wrapping_rows_and_grids() {
     assert_eq!(rect(&t, stretched).3, 40.0);
     assert_eq!(rect(&t, fixed_height).3, 15.0);
 }
+
+#[test]
+fn margins_add_space_around_a_child() {
+    let mut t = Tree::default();
+    t.open(Style::column().w(100.0).items_start());
+    let row = t.open(Style::row().items_start());
+    let a = t.leaf(fixed(20.0, 10.0).m(5.0), (0.0, 0.0));
+    let b = t.leaf(fixed(10.0, 10.0).mx(3.0), (0.0, 0.0));
+    t.close();
+    let fill = t.leaf(
+        Style::default().w_fill().h(Sizing::Fixed(5.0)).mx(10.0),
+        (0.0, 0.0),
+    );
+    t.layout();
+    assert_eq!(rect(&t, row), (0.0, 0.0, 46.0, 20.0));
+    assert_eq!(rect(&t, a), (5.0, 5.0, 20.0, 10.0));
+    assert_eq!(rect(&t, b), (33.0, 0.0, 10.0, 10.0));
+    // A filling child fills what its margins leave.
+    assert_eq!(rect(&t, fill), (10.0, 20.0, 80.0, 5.0));
+}
+
+#[test]
+fn absolute_children_take_no_space_and_sit_by_their_insets() {
+    let mut t = Tree::default();
+    let root = t.open(Style::row().p(10.0).items_start());
+    let a = t.leaf(fixed(20.0, 20.0), (0.0, 0.0));
+    let badge = t.leaf(
+        fixed(10.0, 10.0).absolute().top(-4.0).right(-4.0),
+        (0.0, 0.0),
+    );
+    let cover = t.leaf(Style::default().absolute().inset(0.0), (0.0, 0.0));
+    let centered = t.leaf(
+        fixed(10.0, 10.0).absolute().justify_self_center().self_center(),
+        (0.0, 0.0),
+    );
+    let b = t.leaf(fixed(20.0, 20.0), (0.0, 0.0));
+    t.layout();
+    assert_eq!(rect(&t, root), (0.0, 0.0, 60.0, 40.0));
+    assert_eq!(rect(&t, a), (10.0, 10.0, 20.0, 20.0));
+    assert_eq!(rect(&t, b), (30.0, 10.0, 20.0, 20.0));
+    assert_eq!(rect(&t, badge), (54.0, -4.0, 10.0, 10.0));
+    // Set against both edges, it stretches between them; set against none, it aligns.
+    assert_eq!(rect(&t, cover), (0.0, 0.0, 60.0, 40.0));
+    assert_eq!(rect(&t, centered), (25.0, 15.0, 10.0, 10.0));
+}

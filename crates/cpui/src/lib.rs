@@ -190,7 +190,7 @@ macro_rules! t {
     };
 }
 pub use offscreen::Offscreen;
-pub use style::{Align, Direction, Edges, Length, Shadow, Sizing, Style};
+pub use style::{Align, Direction, Edges, Inset, Length, Shadow, Sizing, Style};
 pub use theme::{BaseColor, Theme};
 #[allow(deprecated)]
 pub use ui::CustomOptions;
