@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Key, Offscreen, Rect, Shortcut, Style, Theme, Ui};
+use cpui::{App, Context, EditAnchor, Key, Offscreen, Rect, Shortcut, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Form {
@@ -13,6 +13,7 @@ struct Form {
     max_length: Option<usize>,
     search: bool,
     input: Rect,
+    anchor: EditAnchor,
     changed: u32,
     submitted: u32,
     pasted: u32,
@@ -22,7 +23,7 @@ impl App for Form {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20).w(320)).children(|ui| {
             let multiline = self.multiline;
-            let input = ui.text_input(&mut self.value);
+            let input = ui.text_input(&mut self.value).report_edit_anchor(&mut self.anchor);
             let input = input.when(self.password, |i| i.password());
             let input = input.when(self.read_only, |i| i.read_only());
             let input = input.when_some(self.max_length, |i, n| i.max_length(n));
@@ -755,4 +756,63 @@ fn undo_takes_back_typing_and_pastes() {
     assert_eq!(d.app.value, "hello");
     d.keys(&[Key::Undo]);
     assert_eq!(d.app.value, "");
+}
+
+/// The reported anchor tracks typing, movement and selection in bytes.
+#[test]
+fn the_edit_anchor_reports_caret_and_selection() {
+    let mut d = Driver::new("AB", false);
+    d.focus();
+    d.keys(&[Key::End]);
+    assert_eq!(d.app.anchor.caret, 2);
+    assert_eq!(d.app.anchor.selection, (2, 2));
+
+    d.keys(&[Key::Left]);
+    assert_eq!(d.app.anchor.caret, 1);
+    d.shift_keys(&[Key::Left]);
+    assert_eq!(d.app.anchor.caret, 0);
+    assert_eq!(d.app.anchor.selection, (0, 1));
+
+    // Byte positions count the value's bytes, not characters.
+    let mut d = Driver::new("字节", false);
+    d.focus();
+    d.keys(&[Key::End]);
+    assert_eq!(d.app.anchor.caret, 6);
+    d.keys(&[Key::Left]);
+    assert_eq!(d.app.anchor.caret, 3);
+}
+
+/// The reported rectangle is the one the input methods are pointed at.
+#[test]
+fn the_edit_anchor_rectangle_tracks_the_caret() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    let before = d.app.anchor.rect;
+    d.type_text("wwww");
+    let after = d.app.anchor.rect;
+    assert!(after.x > before.x, "{before:?} then {after:?}");
+    assert_eq!(after.y, before.y);
+    assert!(after.h > 0.0);
+    let input = d.app.input;
+    assert!(
+        after.x >= input.x && after.x <= input.right(),
+        "{after:?} in {input:?}"
+    );
+
+    // The framework points input methods at the same rectangle.
+    let ime = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
+    assert_eq!(ime, d.app.anchor.rect);
+}
+
+/// A newline moves the reported rectangle down a line and back to the left.
+#[test]
+fn the_edit_anchor_rectangle_follows_lines_in_multiline_inputs() {
+    let mut d = Driver::new("AB", true);
+    d.focus();
+    d.keys(&[Key::End]);
+    let first = d.app.anchor.rect;
+    d.type_text("\n");
+    let second = d.app.anchor.rect;
+    assert!(second.y > first.y, "{first:?} then {second:?}");
+    assert!(second.x < first.x, "{first:?} then {second:?}");
 }

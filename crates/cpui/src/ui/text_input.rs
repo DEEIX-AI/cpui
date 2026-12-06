@@ -3,7 +3,7 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use cpui_render::Font;
+use cpui_render::{Font, Rect};
 
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::context::ImeTarget;
@@ -16,6 +16,25 @@ use crate::style::{Sizing, Style};
 mod editor;
 
 use editor::{Editor, Layout};
+
+/// What a text input reports about its caret every pass, written into the slot of
+/// [`report_edit_anchor`](Element::report_edit_anchor): its byte position, the selection's
+/// byte range and its rectangle on screen.
+///
+/// Completion popovers place themselves below [`rect`](Self::rect); editing rules read the
+/// text around [`caret`](Self::caret) and offer actions for the selection.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct EditAnchor {
+    /// The caret's byte position in the value.
+    pub caret: usize,
+    /// The selection's byte range as `(start, end)`; both are the caret when it is collapsed.
+    pub selection: (usize, usize),
+    /// The caret's rectangle in window logical pixels, one line high.
+    ///
+    /// Geometry follows layout with a pass of latency: positions are meaningful from the
+    /// second pass on.
+    pub rect: Rect,
+}
 
 /// A text input, declared with [`Ui::text_input`].
 ///
@@ -46,6 +65,8 @@ pub struct TextInput<'v> {
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
     min_text: f32,
+    /// The caret, selection and caret rectangle are written here every pass.
+    anchor: Option<&'v mut EditAnchor>,
 }
 
 impl<'a> Ui<'a> {
@@ -99,6 +120,7 @@ impl<'a> Ui<'a> {
             clearable: false,
             size: Size::Medium,
             min_text: 0.0,
+            anchor: None,
         };
         Element::new(self, input)
     }
@@ -340,6 +362,27 @@ impl Element<'_, '_, TextInput<'_>> {
     }
 }
 
+impl<'u, 'a> Element<'u, 'a, TextInput<'u>> {
+    /// Writes the caret's byte position, the selection's byte range and the caret's rectangle
+    /// in window logical pixels into `slot` every pass, focused or not.
+    ///
+    /// Completion popovers place themselves at the rectangle; editing rules read the text
+    /// around the caret and offer actions for the selection.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::new();
+    /// # let mut anchor = cpui::EditAnchor::default();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut notes).multiline(3).report_edit_anchor(&mut anchor);
+    /// # });
+    /// ```
+    pub fn report_edit_anchor(self, slot: &'u mut EditAnchor) -> Self {
+        self.with(|i| i.anchor = Some(slot))
+    }
+}
+
 impl Widget for TextInput<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let TextInput {
@@ -358,6 +401,7 @@ impl Widget for TextInput<'_> {
             clearable,
             size: control,
             min_text,
+            anchor,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -489,6 +533,19 @@ impl Widget for TextInput<'_> {
         let caret_point = editor.caret_point();
         scroll = editor.scroll_to(caret_point, scroll, view, line);
         let cursor = editor.cursor;
+        if let Some(slot) = anchor {
+            let range = cursor.selection();
+            *slot = EditAnchor {
+                caret: cursor.caret,
+                selection: (range.start, range.end),
+                rect: Rect::new(
+                    last.x + inset - scroll.0 + caret_point.0,
+                    last.y + pad.1 - scroll.1 + caret_point.1,
+                    1.0,
+                    editor.layout.advance,
+                ),
+            };
+        }
         ctx.carets.insert(id, (cursor, scroll, ctx.frames));
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
         // long press on no text leaves only a caret, until typing or a key press.

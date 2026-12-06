@@ -88,7 +88,7 @@ pub use switch::Switch;
 pub use table::{Sort, SortDirection, Table, TableColumn, TableResponse, TableRow};
 pub use tabs::Tabs;
 pub use text::Text;
-pub use text_input::TextInput;
+pub use text_input::{EditAnchor, TextInput};
 pub use toast::{Toast, ToastPosition};
 pub use toggle::Toggle;
 pub use toggle_group::{ToggleGroup, ToggleGroupUi, ToggleItem};

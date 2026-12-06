@@ -12,6 +12,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `border_dashed` and `border_dotted` draw a container's border in dashes or round dots, spaced evenly around its edges and corners. (#257)
 - `rounded_t`, `rounded_tl` and the methods for the other sides and corners, also with the theme's sizes as `rounded_t_md` and the like, round some corners of a container, and its background, border, shadow, focus ring and clipping follow them. (#257)
 - `Painter::rounded` takes a radius per corner, `Path::rounded_rect` adds a rounded rectangle to a path, and `Frame::stroke_rounded` strokes one with dashes that run on around its corners. (#257)
+- `report_edit_anchor` on a text input writes the caret's byte position, the selection's byte range and the caret's rectangle in window logical pixels into a slot every pass, so a completion popover can place itself at the caret and editing rules can read the text around it. (#259)
 
 ### Changed
 
