@@ -2,7 +2,9 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.1.4] - 2026-12-06
+
+Text shaped by the full OpenType rules, segmented controls, reorderable lists, undo in text inputs, 2D vector paths, pinch to zoom, rounded clipping, desktop portal file dialogs on Linux, system font smoothing on Windows, and frameless, transparent and background-running apps.
 
 ### Added
 
@@ -309,7 +311,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...HEAD
+[0.1.4]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/DEEIX-AI/cpui/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/DEEIX-AI/cpui/compare/v0.1.0...v0.1.1

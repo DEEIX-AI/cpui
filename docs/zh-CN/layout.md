@@ -161,7 +161,7 @@ fn avatar(ui: &mut Ui<'_>, unread: u32) {
 泰文、老挝文、高棉文和缅甸文的词与词之间没有空格。`word-break` 功能使这些文字在词的边界处折行。该功能默认关闭，因为所需的词典会使程序增大约 1.1 MB。关闭时，这些文字在任意两个字符之间断开。
 
 ```toml
-cpui = { version = "0.1.3", features = ["word-break"] }
+cpui = { version = "0.1.4", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` 使文字保持单行，放不下时以“…”截短。`ui.list` 和表格行中的文字默认截短。
