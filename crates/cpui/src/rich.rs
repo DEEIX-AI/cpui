@@ -376,7 +376,7 @@ pub(crate) fn paint(
             // A run broken across lines is square where it breaks.
             let (left, right) = (piece.pads.0 > 0.0, piece.pads.1 > 0.0);
             let (l, rr) = (if left { r } else { 0.0 }, if right { r } else { 0.0 });
-            frame.rect_corners(rect, [l, rr, rr, l], bg, clip);
+            frame.rect_clipped(rect, [l, rr, rr, l], bg, clip);
         }
         let lo = selected.0.max(piece.text.0);
         let hi = selected.1.min(piece.text.1);

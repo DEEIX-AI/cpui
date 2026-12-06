@@ -153,6 +153,14 @@ impl<'u, 'a> Container<'u, 'a> {
         flex_wrap() => ".flex_wrap().gap(4)";
         bg(color: Color) => ".bg(cpui::Color::hex(0xf4f4f5))";
         rounded(radius: impl Length) => ".rounded(6)";
+        rounded_t(radius: impl Length) => ".rounded(6).rounded_t(0)";
+        rounded_r(radius: impl Length) => ".rounded(6).rounded_r(0)";
+        rounded_b(radius: impl Length) => ".rounded(6).rounded_b(0)";
+        rounded_l(radius: impl Length) => ".rounded(6).rounded_l(0)";
+        rounded_tl(radius: impl Length) => ".rounded(6).rounded_tl(0)";
+        rounded_tr(radius: impl Length) => ".rounded(6).rounded_tr(0)";
+        rounded_br(radius: impl Length) => ".rounded(6).rounded_br(0)";
+        rounded_bl(radius: impl Length) => ".rounded(6).rounded_bl(0)";
         border(width: impl Length, color: Color) => ".border(1, cpui::Color::hex(0xe4e4e7))";
         overflow_hidden() => ".w(80).overflow_hidden()";
         shadow(blur: impl Length, offset: impl Length, color: Color) => ".shadow(12, 2, cpui::Color::hex(0x000000).alpha(0.1))";

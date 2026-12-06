@@ -423,6 +423,7 @@ Containers also set their own appearance:
 |---|---|
 | `.bg(color)`, `.bg_muted()`, `.bg_surface()` | Background color; the named ones use the theme's muted and surface colors |
 | `.rounded(radius)`, `.rounded_sm()`, `.rounded_md()`, `.rounded_lg()`, `.rounded_full()` | Rounded corners; the named sizes are the theme's radii |
+| `.rounded_t(radius)`, `.rounded_r`, `.rounded_b`, `.rounded_l`, `.rounded_tl`, `.rounded_tr`, `.rounded_br`, `.rounded_bl` | The radius of two corners on one side, or of one corner: `.rounded(6).rounded_b(0)` for a tab |
 | `.border(width, color)`, `.bordered()` | Border; `.bordered()` is 1 pixel wide in the theme's border color |
 | `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Shadow; the named sizes use the theme's shadow color |
 | `.ring(width, color)` | A ring outside the border, used as a focus ring |

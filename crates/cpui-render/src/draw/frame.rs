@@ -9,7 +9,7 @@ use crate::cache::StrokeCache;
 use crate::draw::canvas::{
     BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, corner_tiles, stroke_area,
 };
-use crate::geometry::{pixel, pixel_round, round_half_up};
+use crate::geometry::{Corners, pixel, pixel_round, round_half_up};
 use crate::parallel;
 use crate::text::antialias::Raster;
 use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
@@ -233,18 +233,19 @@ impl Frame<'_> {
     pub fn within_rounded<R>(
         &mut self,
         rect: Rect,
-        radius: f32,
+        radius: impl Into<Corners>,
         shift: (i32, i32),
         (x0, y0, x1, y1): (i32, i32, i32, i32),
         paint: impl FnOnce(&mut Self) -> R,
     ) -> R {
+        let radii = self.physical(radius.into());
         let outer = self.limit;
         let area = rect
             .to_pixels(self.scale)
             .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
         let clip = outer.intersect(IRect { x0, y0, x1, y1 }).intersect(area);
         // The corners as they are before `paint`, to be put back outside the arcs after it.
-        let corners = corner_tiles(area, radius * self.scale).map(|(r, tiles)| {
+        let corners = corner_tiles(area, radii).map(|(r, tiles)| {
             let none = IRect::new(0, 0, 0, 0);
             let tiles = tiles.map(|tile| self.canvas.visible(tile, clip).unwrap_or(none));
             let bounds = tiles.into_iter().fold(none, IRect::union);
@@ -449,7 +450,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn rect(&mut self, rect: Rect, color: Color) {
-        self.fill(rect, [0.0; 4], color, None, false);
+        self.fill(rect, Corners::default(), color, None, false);
     }
 
     /// Draws a rounded rectangle with corner radius `radius` (logical pixels).
@@ -462,11 +463,12 @@ impl Frame<'_> {
     /// frame.rounded(Rect::new(10.0, 10.0, 80.0, 32.0), 6.0, Color::hex(0x2563eb));
     /// # });
     /// ```
-    pub fn rounded(&mut self, rect: Rect, radius: f32, color: Color) {
-        self.fill(rect, [radius; 4], color, None, false);
+    pub fn rounded(&mut self, rect: Rect, radius: impl Into<Corners>, color: Color) {
+        self.fill(rect, radius.into(), color, None, false);
     }
 
-    /// Draws a rectangle inside `clip`, rounded when `radius` is above 0.
+    /// Draws a rectangle inside `clip`, rounded where `radius`, one or per corner ([`Corners`]),
+    /// is above 0.
     ///
     /// # Examples
     ///
@@ -475,28 +477,31 @@ impl Frame<'_> {
     /// # cpui_render::doctest::frame(|frame| {
     /// let visible = Rect::new(0.0, 0.0, 300.0, 50.0);
     /// frame.rect_clipped(Rect::new(10.0, 30.0, 80.0, 40.0), 6.0, Color::hex(0x2563eb), visible);
+    /// // A tab with only its top corners rounded.
+    /// let tab = Rect::new(100.0, 10.0, 80.0, 30.0);
+    /// frame.rect_clipped(tab, [6.0, 6.0, 0.0, 0.0], Color::hex(0xffffff), visible);
     /// # });
     /// ```
-    pub fn rect_clipped(&mut self, rect: Rect, radius: f32, color: Color, clip: Rect) {
-        self.rect_corners(rect, [radius; 4], color, clip);
+    pub fn rect_clipped(
+        &mut self,
+        rect: Rect,
+        radius: impl Into<Corners>,
+        color: Color,
+        clip: Rect,
+    ) {
+        self.fill(rect, radius.into(), color, Some(clip), false);
     }
 
+    /// Use [`Self::rect_clipped`], which takes per-corner `radii` too.
+    ///
     /// Draws a rectangle inside `clip` with per-corner `radii`: top left, top right, bottom right,
     /// bottom left.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::{Color, Rect};
-    /// # cpui_render::doctest::frame(|frame| {
-    /// // A tab with only its top corners rounded.
-    /// let clip = frame.bounds();
-    /// let tab = Rect::new(10.0, 10.0, 80.0, 30.0);
-    /// frame.rect_corners(tab, [6.0, 6.0, 0.0, 0.0], Color::hex(0xffffff), clip);
-    /// # });
-    /// ```
+    #[deprecated(
+        since = "0.2.0",
+        note = "use `rect_clipped` with `Corners` or `[f32; 4]`"
+    )]
     pub fn rect_corners(&mut self, rect: Rect, radii: [f32; 4], color: Color, clip: Rect) {
-        self.fill(rect, radii, color, Some(clip), false);
+        self.rect_clipped(rect, radii, color, clip);
     }
 
     /// Fills `rect` with `color` as a surface of the window: the background image
@@ -519,7 +524,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn surface(&mut self, rect: Rect, color: Color) {
-        self.fill(rect, [0.0; 4], color, None, true);
+        self.fill(rect, Corners::default(), color, None, true);
     }
 
     /// Like [`Self::surface`], inside `clip` and rounded when `radius` is above 0.
@@ -534,15 +539,21 @@ impl Frame<'_> {
     /// frame.surface_clipped(pane, 6.0, Color::hex(0xffffff), visible);
     /// # });
     /// ```
-    pub fn surface_clipped(&mut self, rect: Rect, radius: f32, color: Color, clip: Rect) {
-        self.fill(rect, [radius; 4], color, Some(clip), true);
+    pub fn surface_clipped(
+        &mut self,
+        rect: Rect,
+        radius: impl Into<Corners>,
+        color: Color,
+        clip: Rect,
+    ) {
+        self.fill(rect, radius.into(), color, Some(clip), true);
     }
 
     /// Fills a rectangle; as a surface, with the background image showing through.
     fn fill(
         &mut self,
         rect: Rect,
-        radii: [f32; 4],
+        radius: Corners,
         color: Color,
         clip: Option<Rect>,
         surface: bool,
@@ -557,8 +568,8 @@ impl Frame<'_> {
         self.settle(area.intersect(clip));
 
         let tint = surface.then(|| self.tinted(color)).flatten();
-        if radii.iter().any(|&r| r > 0.0) {
-            let radii = radii.map(|r| r * self.scale);
+        if radius.max() > 0.0 {
+            let radii = self.physical(radius);
             self.canvas.rounded_rect(area, radii, color.argb(), clip, None, tint);
         } else {
             self.canvas.rect(area, color.argb(), clip, None, tint);
@@ -579,8 +590,13 @@ impl Frame<'_> {
     /// frame.rounded(card, 8.0, Color::hex(0xffffff));
     /// # });
     /// ```
-    pub fn covered(&self, rect: Rect, radius: f32) -> Covered {
-        Covered::new(self.area(rect), radius * self.scale)
+    pub fn covered(&self, rect: Rect, radius: impl Into<Corners>) -> Covered {
+        Covered::new(self.area(rect), self.physical(radius.into()))
+    }
+
+    /// `radius` in physical pixels, from the top left, clockwise.
+    fn physical(&self, radius: Corners) -> [f32; 4] {
+        radius.to_array().map(|r| r * self.scale)
     }
 
     /// Draws a rounded rectangle, skipping the pixels in `covered`.
@@ -597,14 +613,20 @@ impl Frame<'_> {
     /// frame.rounded(card, 8.0, Color::hex(0xffffff));
     /// # });
     /// ```
-    pub fn rect_except(&mut self, rect: Rect, radius: f32, color: Color, covered: Covered) {
+    pub fn rect_except(
+        &mut self,
+        rect: Rect,
+        radius: impl Into<Corners>,
+        color: Color,
+        covered: Covered,
+    ) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
         }
         let area = self.area(rect);
         let clip = self.limit;
-        let radii = [radius * self.scale; 4];
+        let radii = self.physical(radius.into());
         self.settle(area.intersect(clip));
         (self.canvas).rounded_rect(area, radii, color.argb(), clip, Some(covered), None);
     }
@@ -622,8 +644,8 @@ impl Frame<'_> {
     /// frame.round_corners(photo, 8.0, Color::hex(0xffffff));
     /// # });
     /// ```
-    pub fn round_corners(&mut self, rect: Rect, radius: f32, color: Color) {
-        self.trim_corners(rect, radius, color, false);
+    pub fn round_corners(&mut self, rect: Rect, radius: impl Into<Corners>, color: Color) {
+        self.trim_corners(rect, radius.into(), color, false);
     }
 
     /// Like [`Self::round_corners`], filling with `color` as a surface ([`Self::surface`]): the
@@ -641,11 +663,11 @@ impl Frame<'_> {
     /// frame.round_surface_corners(photo, 8.0, page);
     /// # });
     /// ```
-    pub fn round_surface_corners(&mut self, rect: Rect, radius: f32, color: Color) {
-        self.trim_corners(rect, radius, color, true);
+    pub fn round_surface_corners(&mut self, rect: Rect, radius: impl Into<Corners>, color: Color) {
+        self.trim_corners(rect, radius.into(), color, true);
     }
 
-    fn trim_corners(&mut self, rect: Rect, radius: f32, color: Color, surface: bool) {
+    fn trim_corners(&mut self, rect: Rect, radius: Corners, color: Color, surface: bool) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
@@ -654,7 +676,8 @@ impl Frame<'_> {
         let clip = self.limit;
         self.settle(area.intersect(clip));
         let tint = surface.then(|| self.tinted(color)).flatten();
-        (self.canvas).round_corners(area, radius * self.scale, color.argb(), clip, tint);
+        let radii = self.physical(radius);
+        (self.canvas).round_corners(area, radii, color.argb(), clip, tint);
     }
 
     /// Draws lines, circles and arcs with a pen `width` logical pixels wide.
@@ -819,7 +842,7 @@ impl Frame<'_> {
     pub fn shadow(
         &mut self,
         rect: Rect,
-        radius: f32,
+        radius: impl Into<Corners>,
         blur: f32,
         offset: f32,
         color: Color,
@@ -839,14 +862,8 @@ impl Frame<'_> {
             y1: area.y1 + reach,
         };
         self.settle(spread.intersect(clip));
-        self.canvas.shadow(
-            area,
-            radius * self.scale,
-            blur * self.scale,
-            color.argb(),
-            clip,
-            covered,
-        );
+        let radii = self.physical(radius.into());
+        self.canvas.shadow(area, radii, blur * self.scale, color.argb(), clip, covered);
     }
 
     /// Draws text from `x` on the `baseline` and returns the x coordinate of its end.

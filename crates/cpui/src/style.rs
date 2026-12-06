@@ -1,6 +1,6 @@
 //! Layout and appearance styles. Lengths are logical pixels.
 
-use cpui_render::Color;
+use cpui_render::{Color, Corners};
 
 use crate::theme::Theme;
 
@@ -337,8 +337,8 @@ pub struct Style {
     pub cross: Align,
     /// Background color.
     pub background: Option<Color>,
-    /// Corner radius.
-    pub radius: f32,
+    /// Corner radii.
+    pub radius: Corners,
     /// Border width and color.
     pub border: Option<(f32, Color)>,
     /// Whether children are clipped to the node.
@@ -399,7 +399,7 @@ impl Default for Style {
             main: Align::Start,
             cross: Align::Start,
             background: None,
-            radius: 0.0,
+            radius: Corners::all(0.0),
             border: None,
             clip: false,
             shadow: None,
@@ -1473,17 +1473,141 @@ impl Style {
         self
     }
 
-    /// Sets the corner radius. Above half the height, the ends are fully round.
+    /// Sets the radius of every corner. Above half the height, the ends are fully round.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Corners, Style};
+    ///
+    /// assert_eq!(Style::row().rounded(6).radius, Corners::all(6.0));
+    /// ```
+    pub fn rounded(mut self, radius: impl Length) -> Style {
+        self.radius = Corners::all(radius.px());
+        self
+    }
+
+    /// Sets the radius of the top corners.
     ///
     /// # Examples
     ///
     /// ```
     /// use cpui::Style;
     ///
-    /// assert_eq!(Style::row().rounded(6).radius, 6.0);
+    /// assert_eq!(Style::row().rounded(6).rounded_t(0).radius.top_left, 0.0);
     /// ```
-    pub fn rounded(mut self, radius: impl Length) -> Style {
-        self.radius = radius.px();
+    pub fn rounded_t(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.top_left = r;
+        self.radius.top_right = r;
+        self
+    }
+
+    /// Sets the radius of the right corners.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Style;
+    ///
+    /// assert_eq!(Style::row().rounded(6).rounded_r(0).radius.top_right, 0.0);
+    /// ```
+    pub fn rounded_r(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.top_right = r;
+        self.radius.bottom_right = r;
+        self
+    }
+
+    /// Sets the radius of the bottom corners.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Style;
+    ///
+    /// assert_eq!(Style::row().rounded(6).rounded_b(0).radius.bottom_right, 0.0);
+    /// ```
+    pub fn rounded_b(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.bottom_right = r;
+        self.radius.bottom_left = r;
+        self
+    }
+
+    /// Sets the radius of the left corners.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Style;
+    ///
+    /// assert_eq!(Style::row().rounded(6).rounded_l(0).radius.top_left, 0.0);
+    /// ```
+    pub fn rounded_l(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.top_left = r;
+        self.radius.bottom_left = r;
+        self
+    }
+
+    /// Sets the radius of the top left corner.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Style;
+    ///
+    /// assert_eq!(Style::row().rounded(6).rounded_tl(0).radius.top_left, 0.0);
+    /// ```
+    pub fn rounded_tl(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.top_left = r;
+        self
+    }
+
+    /// Sets the radius of the top right corner.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Style;
+    ///
+    /// assert_eq!(Style::row().rounded(6).rounded_tr(0).radius.top_right, 0.0);
+    /// ```
+    pub fn rounded_tr(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.top_right = r;
+        self
+    }
+
+    /// Sets the radius of the bottom right corner.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Style;
+    ///
+    /// assert_eq!(Style::row().rounded(6).rounded_br(0).radius.bottom_right, 0.0);
+    /// ```
+    pub fn rounded_br(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.bottom_right = r;
+        self
+    }
+
+    /// Sets the radius of the bottom left corner.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Style;
+    ///
+    /// assert_eq!(Style::row().rounded(6).rounded_bl(0).radius.bottom_left, 0.0);
+    /// ```
+    pub fn rounded_bl(mut self, radius: impl Length) -> Style {
+        let r = radius.px();
+        self.radius.bottom_left = r;
         self
     }
 
@@ -1620,7 +1744,7 @@ impl Style {
 pub(crate) struct Look {
     background: Option<Option<Color>>,
     border: Option<Option<(f32, Color)>>,
-    radius: Option<f32>,
+    radius: Option<Corners>,
     shadow: Option<Option<Shadow>>,
     ring: Option<Option<(f32, Color)>>,
     opacity: Option<f32>,
@@ -1655,7 +1779,9 @@ impl Look {
             style.border = blend_line(base.border, to, t);
         }
         if let Some(to) = self.radius {
-            style.radius = base.radius + (to - base.radius) * t;
+            let from = base.radius.to_array();
+            let to = to.to_array();
+            style.radius = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t).into();
         }
         if let Some(to) = self.shadow {
             let from = base.shadow.map(|s| (s.blur, s.offset, s.color));

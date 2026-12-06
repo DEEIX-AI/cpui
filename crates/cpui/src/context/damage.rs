@@ -91,7 +91,7 @@ impl Context {
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
             let plain = style.background.is_some_and(|c| c.a >= 1.0)
-                && style.radius == 0.0
+                && style.radius.max() == 0.0
                 && style.border.is_none()
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
@@ -116,7 +116,7 @@ impl Context {
             let blocked = visible_rect
                 && (non_base_overflow.is_some_and(over) || self.non_base.iter().any(|&r| over(r)));
             let take = parent_ok && plain && i != 0 && !blocked;
-            let rounded_clip = style.clip && style.radius > 0.0;
+            let rounded_clip = style.clip && style.radius.max() > 0.0;
             self.chain.push(parent_ok && !has_content && !rounded_clip && (empty || take));
             self.based.push(take);
             if take
@@ -244,7 +244,7 @@ impl Context {
         let style = &self.tree.nodes[start].style;
         // Its own background and edges stay in place.
         let plain = matches!(self.elements[start], Content::Box)
-            && style.radius == 0.0
+            && style.radius.max() == 0.0
             && style.border.is_none()
             && style.outset() == 0.0
             && self.opacities[start] >= 1.0;
@@ -276,7 +276,7 @@ impl Context {
                     && r.bottom() >= clip.bottom();
                 around
                     && matches!(self.elements[k], Content::Box)
-                    && node.style.radius == 0.0
+                    && node.style.radius.max() == 0.0
                     && node.style.border.is_none()
                     && node.style.outset() == 0.0
             };
@@ -442,7 +442,7 @@ impl Context {
         // Shadows and focus rings draw outside; 2 more pixels cover text antialiasing.
         let ink = self.reach(i, 2.0);
         let mut h = FxHasher(0);
-        for v in [node.rect.w, node.rect.h, style.radius] {
+        for v in [node.rect.w, node.rect.h].into_iter().chain(style.radius.to_array()) {
             v.to_bits().hash(&mut h);
         }
         style.clip.hash(&mut h);
@@ -599,7 +599,7 @@ impl Context {
     fn under_rounded_clip(&self, mut i: usize) -> bool {
         loop {
             let node = &self.tree.nodes[i];
-            if node.style.clip && node.style.radius > 0.0 {
+            if node.style.clip && node.style.radius.max() > 0.0 {
                 return true;
             }
             if node.parent == NONE || node.float.is_some() {

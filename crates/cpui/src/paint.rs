@@ -2,7 +2,7 @@
 
 use std::hash::{Hash, Hasher};
 
-use cpui_render::{Color, Direction, Font, Frame, PathList, Rect, Stroke};
+use cpui_render::{Color, Corners, Direction, Font, Frame, PathList, Rect, Stroke};
 
 use crate::app::App;
 use crate::context::Context;
@@ -106,7 +106,7 @@ fn paint_range<A: App>(
             continue;
         }
         let has_inner = i + 1 < node.end as usize || !matches!(ctx.elements[i], Content::Box);
-        if node.style.clip && node.style.radius > 0.0 && has_inner {
+        if node.style.clip && node.style.radius.max() > 0.0 && has_inner {
             paint_rounded_clip(ctx, frame, app, layer, i);
             i = node.end as usize;
             continue;
@@ -439,14 +439,15 @@ fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) 
     }
     if let Some((w, color)) = style.ring {
         let outer = Rect::new(rect.x - w, rect.y - w, rect.w + 2.0 * w, rect.h + 2.0 * w);
-        if opaque || radius <= 0.0 {
+        if opaque || radius.max() <= 0.0 {
             // Skipping the box is enough: an opaque fill covers its corners next.
             let covered = frame.covered(rect, radius);
-            frame.within(clip, |f| f.rect_except(outer, radius + w, color, covered));
+            let around = radius.map(|r| r + w);
+            frame.within(clip, |f| f.rect_except(outer, around, color, covered));
         } else {
             // One path, so a translucent ring has no darker seams where its parts meet.
             let middle = rect.inset(-w / 2.0, -w / 2.0);
-            let path = Stroke::rounded_rect(middle, radius + w / 2.0);
+            let path = Stroke::rounded_rect(middle, radius.map(|r| r + w / 2.0));
             frame.stroke(&path, w, color, clip);
         }
     }
@@ -457,7 +458,7 @@ fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) 
 fn paint_clipped_border(
     frame: &mut Frame<'_>,
     rect: Rect,
-    radius: f32,
+    radius: Corners,
     width: f32,
     color: Color,
     clip: Rect,
@@ -470,7 +471,7 @@ fn paint_clipped_border(
     let covered = frame.covered(inner, 0.0);
     frame.within(clip, |f| {
         f.rect_except(rect, 0.0, color, covered);
-        f.round_corners(inner, (radius - width).max(0.0), color);
+        f.round_corners(inner, radius.map(|r| (r - width).max(0.0)), color);
     });
 }
 
@@ -482,13 +483,13 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
         (Some((w, border)), Some(bg)) if opaque => {
             frame.rect_clipped(rect, radius, border, clip);
-            frame.rect_clipped(rect.inset(w, w), (radius - w).max(0.0), bg, clip);
+            frame.rect_clipped(rect.inset(w, w), radius.map(|r| (r - w).max(0.0)), bg, clip);
         }
         (Some((w, border)), bg) => {
             if let Some(bg) = bg {
                 frame.rect_clipped(rect, radius, bg, clip);
             }
-            if radius > 0.0 {
+            if radius.max() > 0.0 {
                 outline(frame, rect, radius, w, border, clip);
             } else {
                 let covered = frame.covered(rect.inset(w, w), 0.0);
@@ -500,34 +501,46 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     }
 }
 
-/// Strokes `width` inside a rounded rect, leaving the inside clear.
-fn outline(frame: &mut Frame<'_>, rect: Rect, radius: f32, width: f32, color: Color, clip: Rect) {
-    let r = radius.min(rect.w / 2.0).min(rect.h / 2.0);
+/// Strokes `width` inside a rounded rect, leaving the inside clear. A corner rounded less than
+/// `width` is drawn square.
+fn outline(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    radius: Corners,
+    width: f32,
+    color: Color,
+    clip: Rect,
+) {
+    let limit = (rect.w / 2.0).min(rect.h / 2.0);
+    let [tl, tr, br, bl] = radius.map(|r| if r < width { 0.0 } else { r.min(limit) }).to_array();
     let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
-    let (across, down) = (rect.w - 2.0 * r, rect.h - 2.0 * r);
+    // Square corners belong to the top and bottom edges, so no pixel is drawn twice.
+    let down = |r: f32| if r > 0.0 { r } else { width };
     for edge in [
-        Rect::new(x0 + r, y0, across, width),
-        Rect::new(x0 + r, y1 - width, across, width),
-        Rect::new(x0, y0 + r, width, down),
-        Rect::new(x1 - width, y0 + r, width, down),
+        Rect::new(x0 + tl, y0, rect.w - tl - tr, width),
+        Rect::new(x0 + bl, y1 - width, rect.w - bl - br, width),
+        Rect::new(x0, y0 + down(tl), width, rect.h - down(tl) - down(bl)),
+        Rect::new(
+            x1 - width,
+            y0 + down(tr),
+            width,
+            rect.h - down(tr) - down(br),
+        ),
     ] {
         frame.rect_clipped(edge, 0.0, color, clip);
     }
     // Arcs are stroked separately to touch only the corners.
-    let arc = r - width / 2.0;
     let quarter = std::f32::consts::FRAC_PI_2;
-    for (cx, cy, from) in [
-        (x0 + r, y0 + r, -2.0 * quarter),
-        (x1 - r, y0 + r, -quarter),
-        (x1 - r, y1 - r, 0.0),
-        (x0 + r, y1 - r, quarter),
+    for (r, cx, cy, from) in [
+        (tl, x0 + tl, y0 + tl, -2.0 * quarter),
+        (tr, x1 - tr, y0 + tr, -quarter),
+        (br, x1 - br, y1 - br, 0.0),
+        (bl, x0 + bl, y1 - bl, quarter),
     ] {
-        frame.stroke(
-            &[Stroke::Arc(cx, cy, arc, from, from + quarter)],
-            width,
-            color,
-            clip,
-        );
+        if r > 0.0 {
+            let arc = Stroke::Arc(cx, cy, r - width / 2.0, from, from + quarter);
+            frame.stroke(&[arc], width, color, clip);
+        }
     }
 }
 

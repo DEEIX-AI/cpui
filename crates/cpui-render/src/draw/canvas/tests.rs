@@ -224,14 +224,34 @@ fn per_corner_radii_and_shadow() {
     assert_eq!(px[0], 0xff00_0000);
     assert_eq!(px[19], 0xffff_ffff);
     assert_eq!(px[19 * 20], 0xffff_ffff);
+    // Trimming rounds only the top right corner.
+    let mut c = canvas(&mut px, 20, 20);
+    c.round_corners(
+        IRect::new(0, 0, 20, 20),
+        [0.0, 8.0, 0.0, 0.0],
+        0xff00_0000,
+        ALL,
+        None,
+    );
+    assert_eq!(px[19], 0xff00_0000);
+    assert_eq!(px[19 * 20 + 19], 0xffff_ffff);
 
     let mut px = vec![0xffff_ffffu32; 20 * 20];
     let mut c = canvas(&mut px, 20, 20);
-    c.shadow(IRect::new(5, 5, 10, 10), 2.0, 4.0, 0x8000_0000, ALL, None);
+    c.shadow(
+        IRect::new(5, 5, 10, 10),
+        [2.0, 2.0, 5.0, 0.0],
+        4.0,
+        0x8000_0000,
+        ALL,
+        None,
+    );
     // Darkest at the center, fading outward, nothing beyond `blur`.
     let at = |x: usize| px[10 * 20 + x] & 0xff;
     assert!(at(10) < at(15) && at(15) < at(16) && at(16) < 0xff);
     assert_eq!(at(19), 0xff);
+    // A square corner casts more shadow than a round one.
+    assert!(px[15 * 20 + 4] & 0xff < px[15 * 20 + 15] & 0xff);
 }
 
 #[test]
@@ -241,9 +261,16 @@ fn skipping_what_an_opaque_card_covers_changes_nothing_you_can_see() {
         let mut px = vec![0xff20_4060u32; 40 * 40];
         let mut c = canvas(&mut px, 40, 40);
         let card = IRect::new(8, 6, 24, 26);
-        let skip = covered.then(|| Covered::new(card, 5.0));
+        let skip = covered.then(|| Covered::new(card, [5.0, 0.0, 8.0, 2.0]));
         c.rect(IRect::new(0, 0, 40, 40), 0x5900_0000, ALL, skip, None);
-        c.shadow(IRect::new(8, 9, 24, 26), 5.0, 6.0, 0x8000_0000, ALL, skip);
+        c.shadow(
+            IRect::new(8, 9, 24, 26),
+            [5.0; 4],
+            6.0,
+            0x8000_0000,
+            ALL,
+            skip,
+        );
         c.rounded_rect(
             IRect::new(7, 5, 26, 28),
             [6.0; 4],
@@ -252,7 +279,7 @@ fn skipping_what_an_opaque_card_covers_changes_nothing_you_can_see() {
             skip,
             None,
         );
-        c.rounded_rect(card, [5.0; 4], 0xffee_eeee, ALL, None, None);
+        c.rounded_rect(card, [5.0, 0.0, 8.0, 2.0], 0xffee_eeee, ALL, None, None);
         px
     };
     assert_eq!(draw(true), draw(false));
@@ -414,7 +441,7 @@ fn rounded_rect_spans_match_pixel_by_pixel() {
     ];
     for (area, radii) in cases {
         for color in [0xffee_eeee, 0x80ff_ffff] {
-            for covered in [None, Some(Covered::new(IRect::new(6, 6, 12, 14), 3.0))] {
+            for covered in [None, Some(Covered::new(IRect::new(6, 6, 12, 14), [3.0; 4]))] {
                 let mut px = vec![0xff20_4060u32; 30 * 30];
                 canvas(&mut px, 30, 30).rounded_rect(area, radii, color, ALL, covered, None);
                 let want = reference(area, radii, color, covered);
@@ -443,7 +470,7 @@ fn fill_except_leaves_the_covered_block_alone() {
         x1: 6,
         y1: 4,
     };
-    canvas(&mut px, w, h).fill_except(0x123456, Some(Covered::new(area, 0.0)));
+    canvas(&mut px, w, h).fill_except(0x123456, Some(Covered::new(area, [0.0; 4])));
     for y in 0..h {
         for x in 0..w {
             let inside = (2..6).contains(&x) && (1..4).contains(&y);
@@ -497,7 +524,7 @@ fn shadows_blend_their_flat_parts_as_each_pixel_would() {
         IRect::new(-5, -4, 290, 25),
         IRect::new(0, 0, 320, 48),
     ];
-    let holes = [None, Some(Covered::new(IRect::new(6, 8, 22, 26), 4.0))];
+    let holes = [None, Some(Covered::new(IRect::new(6, 8, 22, 26), [4.0; 4]))];
     for (alpha, area, radius, blur, covered) in (areas.into_iter())
         .flat_map(|a| [0.0, 8.0].map(|r| (a, r)))
         .flat_map(|(a, r)| [1.0, 6.0].map(|b| (a, r, b)))
@@ -507,7 +534,7 @@ fn shadows_blend_their_flat_parts_as_each_pixel_would() {
         let shadow = |px: &mut [u32], clip: IRect| {
             let mut c = canvas(px, w, h);
             c.alpha = alpha;
-            c.shadow(area, radius, blur, 0x8012_3456, clip, covered);
+            c.shadow(area, [radius; 4], blur, 0x8012_3456, clip, covered);
         };
         // In columns narrower than a span worth batching, each pixel blends on its own.
         let mut want = vec![0xff20_4060u32; w * h];

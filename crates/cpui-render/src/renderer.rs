@@ -1101,7 +1101,7 @@ impl Renderer {
             let mut area = rect.to_pixels(scale);
             (area.x0, area.y0, area.x1, area.y1) =
                 (area.x0 + 1, area.y0 + 1, area.x1 - 1, area.y1 - 1);
-            Covered::new(area, 0.0)
+            Covered::new(area, [0.0; 4])
         });
         let declared = self.damage.take();
         let moved = self.moved.take().filter(|_| !self.stale);

@@ -10,6 +10,7 @@ use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, KeySet};
 use crate::layout::Place;
 use crate::style::{Length, Style};
+use cpui_render::Corners;
 
 /// The payload of a drag that moves an item within the list `0`.
 struct Lifted(Id);
@@ -451,11 +452,14 @@ impl<'a, T, H: Hash, K: Fn(&T) -> H> Reorderable<'_, 'a, T, K> {
             };
             let surface = (first..end).find(drawn).or((first < end).then_some(first));
             let surface = surface.map(|k| nodes[k].style);
-            let radius = surface.map_or(0.0, |style| style.radius);
+            let radius = surface.map_or(Corners::default(), |style| style.radius);
             let opaque = surface.and_then(|style| style.background).is_some_and(|c| c.a >= 1.0);
             let shadow = t.shadow.alpha(t.shadow.a * raised);
             let style = &mut nodes[node as usize].style;
-            *style = style.rounded(radius).shadow(12, 2, shadow);
+            *style = Style {
+                radius,
+                ..style.shadow(12, 2, shadow)
+            };
             if !opaque {
                 *style = style.bg(t.surface.alpha(raised));
             }
