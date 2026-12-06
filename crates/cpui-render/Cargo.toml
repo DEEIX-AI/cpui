@@ -1,6 +1,6 @@
 [package]
 name = "cpui-render"
-description = "The rendering layer of CPUI: text shaping and glyph rasterization with swash, and CPU compositing into the window surface."
+description = "The rendering layer of CPUI: text shaping, glyph rasterization and CPU compositing into the window surface."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,7 +15,11 @@ categories = ["gui", "rendering"]
 
 [dependencies]
 winit.workspace = true
-swash.workspace = true
+harfrust.workspace = true
+skrifa.workspace = true
+zeno.workspace = true
+unicode-properties.workspace = true
+miniz_oxide.workspace = true
 # Unicode bidirectional algorithm.
 unicode-bidi.workspace = true
 # Grapheme caret positions in simple text.
@@ -26,8 +30,12 @@ memmap2.workspace = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
-[target.'cfg(not(any(target_vendor = "apple", target_arch = "wasm32")))'.dependencies]
+[target.'cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))'.dependencies]
 softbuffer.workspace = true
+
+# Copies what changed into the window's `ANativeWindow`; already built for winit.
+[target.'cfg(target_os = "android")'.dependencies]
+ndk.workspace = true
 
 # Queries fonts through libfontconfig, loaded with `dlopen`: systems without it still start
 # (scanning font directories), and building needs no headers. `yeslogic-fontconfig-sys` covers
@@ -38,7 +46,7 @@ yeslogic-fontconfig-sys.workspace = true
 
 # `GdiFlush` after presenting.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi"] }
+windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
 # Draws into an IOSurface shown by a CALayer: less resident memory than a GPU path.
 [target.'cfg(target_vendor = "apple")'.dependencies]

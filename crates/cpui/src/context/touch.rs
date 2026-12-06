@@ -3,6 +3,7 @@
 use super::Context;
 use crate::edit::Cursor;
 use crate::id::Id;
+use crate::theme::Theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum EditCommand {
@@ -25,6 +26,8 @@ pub(crate) struct TouchSelection {
     pub(crate) ends: [Option<End>; 2],
     /// Only a caret: no handles; the menu has paste and select all.
     pub(crate) collapsed: bool,
+    /// The theme `owner` was built under, for the handles and the menu.
+    pub(crate) theme: Option<Theme>,
     /// `owner` wrote the ends this pass.
     pub(crate) written: bool,
     /// Text long-pressed this frame.
@@ -46,9 +49,16 @@ impl TouchSelection {
         self.handles.contains(&Some(id)) || self.menu.contains(&id)
     }
 
-    /// Called by `owner`; both ends are the caret if `collapsed`.
-    pub(crate) fn write(&mut self, editable: bool, ends: [Option<End>; 2], collapsed: bool) {
+    /// Called by `owner`, built under `theme`; both ends are the caret if `collapsed`.
+    pub(crate) fn write(
+        &mut self,
+        theme: Theme,
+        editable: bool,
+        ends: [Option<End>; 2],
+        collapsed: bool,
+    ) {
         (self.editable, self.ends, self.collapsed) = (editable, ends, collapsed);
+        self.theme = Some(theme);
         self.written = true;
     }
 }

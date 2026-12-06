@@ -9,9 +9,11 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::{Key, KeySet};
 use crate::rich::{Laid, Line, RunWidths};
+use crate::wrap::LineBox;
 
 impl Context {
-    /// Wraps text to its laid-out width, or ellipsizes unwrapped overflow, and writes back heights.
+    /// Wraps text to its laid-out width, up to its line clamp, or ellipsizes unwrapped overflow, and
+    /// writes back heights.
     pub(super) fn wrap_texts(&mut self, renderer: &Renderer) {
         self.lines.clear();
         self.pieces.clear();
@@ -21,46 +23,68 @@ impl Context {
                 continue;
             }
             let Content::Text {
-                text, font, wrap, ..
+                text,
+                font,
+                wrap,
+                line_clamp,
+                metrics,
+                ..
             } = &self.elements[i]
             else {
                 continue;
             };
-            let (range, face, wrap) = (text.clone(), *font, *wrap);
+            let (range, face, wrap, clamp) = (text.clone(), *font, *wrap, *line_clamp);
+            let metrics = *metrics;
             let node = &self.tree.nodes[i];
             let width = node.rect.w - node.style.padding.left - node.style.padding.right;
             let s = &self.strings[range.start as usize..range.end as usize];
-            let width_of = |t: &str| renderer.font_system().measure(face, t);
-            if !wrap {
+            let mut width_of = |t: &str| renderer.font_system().measure(face, t);
+            let room = || renderer.font_system().measure(face, crate::wrap::ELLIPSIS);
+            let start = self.lines.len() as u32;
+            let lines = &mut self.lines;
+            let mut push = |r: std::ops::Range<usize>| {
+                lines.push((range.start + r.start as u32, range.start + r.end as u32));
+            };
+            let cut = if !wrap {
                 if node.content.0 <= width + 0.5 {
                     continue;
                 }
-                let cut = crate::wrap::truncate(
-                    s,
-                    width + 0.5 - width_of(crate::wrap::ELLIPSIS),
-                    width_of,
-                );
-                let start = self.lines.len() as u32;
-                self.lines.push((range.start, range.start + cut as u32));
-                if let Content::Text {
-                    lines, ellipsis, ..
-                } = &mut self.elements[i]
-                {
-                    (*lines, *ellipsis) = (start..start + 1, true);
-                }
-                continue;
+                let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut width_of);
+                push(0..end);
+                true
+            } else {
+                let (lines, cut) = self.labels.lines(face, s, (width, clamp), |lines| {
+                    let line = |r| lines.push(r);
+                    match clamp {
+                        Some(max) => {
+                            let room = room();
+                            crate::wrap::clamp_lines(
+                                s,
+                                width + 0.5,
+                                max as usize,
+                                room,
+                                width_of,
+                                line,
+                            )
+                        }
+                        None => {
+                            crate::wrap::break_lines(s, width + 0.5, width_of, line);
+                            false
+                        }
+                    }
+                });
+                lines.iter().cloned().for_each(push);
+                cut
+            };
+            let count = self.lines.len() - start as usize;
+            if wrap {
+                self.tree.nodes[i].content.1 = metrics.height(count);
             }
-            let start = self.lines.len() as u32;
-            let lines = &mut self.lines;
-            let count = crate::wrap::break_lines(s, width + 0.5, width_of, |r| {
-                lines.push((range.start + r.start as u32, range.start + r.end as u32))
-            });
-            let m = renderer.font_system().metrics(face);
-            let line = (m.ascent + m.descent).ceil();
-            self.tree.nodes[i].content.1 =
-                line + crate::wrap::line_advance(line, face.size) * (count - 1) as f32;
-            if let Content::Text { lines, .. } = &mut self.elements[i] {
-                *lines = start..self.lines.len() as u32;
+            if let Content::Text {
+                lines, ellipsis, ..
+            } = &mut self.elements[i]
+            {
+                (*lines, *ellipsis) = (start..self.lines.len() as u32, cut);
             }
         }
     }
@@ -72,7 +96,9 @@ impl Context {
             text,
             font,
             wrap,
+            line_clamp,
             runs,
+            metrics,
             align,
             ..
         } = &self.elements[i]
@@ -80,6 +106,7 @@ impl Context {
             return;
         };
         let (range, face, wrap, runs, align) = (text.clone(), *font, *wrap, runs.clone(), *align);
+        let (clamp, metrics) = (*line_clamp, *metrics);
         let node = &self.tree.nodes[i];
         let width = node.rect.w - node.style.padding.left - node.style.padding.right;
         let fonts = renderer.font_system();
@@ -91,23 +118,27 @@ impl Context {
             base: range.start,
         };
         let first_line = self.lines.len();
-        let mut ellipsis = None;
-        if wrap {
-            let lines = &mut self.lines;
-            crate::wrap::break_lines(s, width + 0.5, widths(), |r| {
-                lines.push((range.start + r.start as u32, range.start + r.end as u32));
-            });
-        } else if node.content.0 <= width + 0.5 {
-            self.lines.push((range.start, range.end));
+        let room = || fonts.measure(face, crate::wrap::ELLIPSIS);
+        let lines = &mut self.lines;
+        let mut push = |r: std::ops::Range<usize>| {
+            lines.push((range.start + r.start as u32, range.start + r.end as u32));
+        };
+        // Room for the ellipsis that ends the last line, if it has one.
+        let ellipsis = if !wrap && node.content.0 <= width + 0.5 {
+            push(0..s.len());
+            None
+        } else if !wrap {
+            let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut widths());
+            push(0..end);
+            Some(room())
+        } else if let Some(max) = clamp {
+            let room = room();
+            let cut = crate::wrap::clamp_lines(s, width + 0.5, max as usize, room, widths(), push);
+            cut.then_some(room)
         } else {
-            let room = fonts.measure(face, crate::wrap::ELLIPSIS);
-            let cut = crate::wrap::truncate(s, width + 0.5 - room, widths());
-            self.lines.push((range.start, range.start + cut as u32));
-            ellipsis = Some(room);
-        }
-        let m = fonts.metrics(face);
-        let line = (m.ascent + m.descent).ceil();
-        let advance = crate::wrap::line_advance(line, face.size);
+            crate::wrap::break_lines(s, width + 0.5, widths(), push);
+            None
+        };
         let layout = Line {
             fonts,
             strings: &self.strings,
@@ -126,7 +157,7 @@ impl Context {
             let row_index = (row - first_line) as u32;
             let mut w = layout.lay_out((a, b), dir, row_index, order, &mut self.pieces);
             let mut end = None;
-            if let Some(room) = ellipsis {
+            if let Some(room) = ellipsis.filter(|_| row + 1 == self.lines.len()) {
                 // The ellipsis ends the text: on the left of a right-to-left line.
                 if dir.is_rtl() {
                     self.pieces[from..].iter_mut().for_each(|p| p.x += room);
@@ -142,20 +173,18 @@ impl Context {
         }
         let count = self.lines.len() - first_line;
         if wrap {
-            self.tree.nodes[i].content.1 = line + advance * (count - 1) as f32;
+            self.tree.nodes[i].content.1 = metrics.height(count);
         }
         let (all_lines, all_pieces) = (self.lines.len() as u32, self.pieces.len() as u32);
         if let Content::Rich {
             lines,
             pieces,
-            metrics,
             ellipsis,
             ..
         } = &mut self.elements[i]
         {
             *lines = first_line as u32..all_lines;
             *pieces = first_piece as u32..all_pieces;
-            *metrics = (line, advance);
             *ellipsis = ellipsis_at;
         }
     }
@@ -231,7 +260,7 @@ impl Context {
             links,
             pieces,
             lines,
-            metrics: (line, advance),
+            metrics,
             ..
         } = &self.elements[node as usize]
         else {
@@ -245,9 +274,8 @@ impl Context {
             links: links.start as usize..links.end as usize,
             pieces: pieces.start as usize..pieces.end as usize,
             left: inner.x,
-            top: crate::rich::first_top(inner, lines.len(), *line),
-            line: *line,
-            advance: *advance,
+            top: crate::rich::first_top(inner, lines.len(), metrics.line),
+            metrics: *metrics,
         })
     }
 
@@ -257,10 +285,11 @@ impl Context {
         let links = &self.links[laid.links.clone()];
         let found = links.binary_search_by_key(&piece.run, |&(_, run)| run).ok()?;
         let (x0, x1) = piece.span();
-        let y = laid.top + piece.row as f32 * laid.advance;
+        let m = laid.metrics;
+        let y = laid.top + piece.row as f32 * m.advance + m.glyph_top();
         Some((
             links[found].0,
-            Rect::new(laid.left + x0, y, x1 - x0, laid.line),
+            Rect::new(laid.left + x0, y, x1 - x0, m.glyphs),
         ))
     }
 
@@ -294,7 +323,7 @@ impl Context {
             runs,
             lines,
             pieces,
-            metrics: (line, advance),
+            metrics,
             ..
         } = &self.elements[node as usize]
         else {
@@ -309,9 +338,9 @@ impl Context {
             lines: &self.lines[lines.start as usize..lines.end as usize],
             start: text.start as usize,
             left: inner.x,
-            top: crate::rich::first_top(inner, lines.len(), *line),
-            line: *line,
-            advance: *advance,
+            top: crate::rich::first_top(inner, lines.len(), metrics.line),
+            line: metrics.line,
+            advance: metrics.advance,
         })
     }
 
@@ -397,7 +426,8 @@ impl Context {
         if self.touch.owner == Some(id) && !range.is_empty() {
             let ends = [(range.start, false), (range.end, true)]
                 .map(|(pos, end)| Some(self.text_point(renderer, node, pos, end)));
-            self.touch.write(false, ends, false);
+            let theme = self.theme_of(node as usize);
+            self.touch.write(theme, false, ends, false);
         }
         self.text_selection = Some((id, cursor));
         if let Content::Text { selection, .. } | Content::Rich { selection, .. } =
@@ -422,7 +452,7 @@ impl Context {
         if let Some(laid) = self.laid(node) {
             return laid.point(renderer.font_system(), pos, end);
         }
-        let Some(rows) = self.text_rows(renderer, node) else {
+        let Some(rows) = self.text_rows(node) else {
             return (0.0, 0.0, 0.0);
         };
         let lines = rows.lines();
@@ -453,7 +483,7 @@ impl Context {
         if let Some(laid) = self.laid(node) {
             return laid.offset(renderer.font_system(), (x, y));
         }
-        let Some(rows) = self.text_rows(renderer, node) else {
+        let Some(rows) = self.text_rows(node) else {
             return 0;
         };
         // Negative becomes 0: above the top is the first line.
@@ -465,11 +495,12 @@ impl Context {
     }
 
     /// `None` if not a text node.
-    fn text_rows<'c>(&'c self, renderer: &Renderer, node: u32) -> Option<TextRows<'c>> {
+    fn text_rows(&self, node: u32) -> Option<TextRows<'_>> {
         let Content::Text {
             text,
             font,
             lines,
+            metrics,
             align,
             ..
         } = &self.elements[node as usize]
@@ -478,8 +509,6 @@ impl Context {
         };
         let face = *font;
         let n = &self.tree.nodes[node as usize];
-        let m = renderer.font_system().metrics(face);
-        let line = (m.ascent + m.descent).ceil();
         Some(TextRows {
             strings: &self.strings,
             start: text.start as usize,
@@ -490,8 +519,8 @@ impl Context {
             left: n.rect.x + n.style.padding.left,
             top: n.rect.y + n.style.padding.top,
             inner: n.rect.w - n.style.padding.left - n.style.padding.right,
-            line,
-            advance: crate::wrap::line_advance(line, face.size),
+            line: metrics.line,
+            advance: metrics.advance,
         })
     }
 }
@@ -543,7 +572,7 @@ impl TextRows<'_> {
 }
 
 /// The smallest rect holding `a` and `b`.
-fn union(a: Rect, b: Rect) -> Rect {
+pub(super) fn union(a: Rect, b: Rect) -> Rect {
     let (x, y) = (a.x.min(b.x), a.y.min(b.y));
     Rect::new(
         x,
@@ -561,6 +590,5 @@ struct LinkLayout {
     /// Content left and first line top, in window coordinates.
     left: f32,
     top: f32,
-    line: f32,
-    advance: f32,
+    metrics: LineBox,
 }

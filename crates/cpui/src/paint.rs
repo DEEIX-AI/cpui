@@ -1,13 +1,67 @@
 //! Draws the layout tree in preorder.
 
-use cpui_render::{Color, Direction, Font, Frame, Rect, Stroke};
+use std::hash::{Hash, Hasher};
+
+use cpui_render::{Color, Direction, Font, Frame, PathList, Rect, Stroke};
 
 use crate::app::App;
 use crate::context::Context;
-use crate::element::{Cmd, Content};
+use crate::element::{Cmd, Content, ReplayPath};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
+
+/// What painting reads from a theme. Everything else is resolved into styles while building, so
+/// damage compares these for a node built under a scoped theme.
+pub(crate) struct Ink {
+    foreground: Color,
+    muted_foreground: Color,
+    surface: Color,
+    border_strong: Color,
+    accent: Color,
+    accent_hover: Color,
+    accent_foreground: Color,
+    pub(crate) ring: Color,
+    pub(crate) selection: Color,
+    radius_sm: f32,
+}
+
+impl Ink {
+    pub(crate) fn of(theme: &Theme) -> Ink {
+        Ink {
+            foreground: theme.foreground,
+            muted_foreground: theme.muted_foreground,
+            surface: theme.surface,
+            border_strong: theme.border_strong,
+            accent: theme.accent,
+            accent_hover: theme.accent_hover,
+            accent_foreground: theme.accent_foreground,
+            ring: theme.ring,
+            selection: theme.selection,
+            radius_sm: theme.radius_sm,
+        }
+    }
+}
+
+impl Hash for Ink {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        let colors = [
+            self.foreground,
+            self.muted_foreground,
+            self.surface,
+            self.border_strong,
+            self.accent,
+            self.accent_hover,
+            self.accent_foreground,
+            self.ring,
+            self.selection,
+        ];
+        for c in colors {
+            [c.r, c.g, c.b, c.a].map(f32::to_bits).hash(h);
+        }
+        self.radius_sm.to_bits().hash(h);
+    }
+}
 
 pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
     // Base rects go first; the renderer skips them when filling the background.
@@ -21,15 +75,24 @@ pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
 }
 
 fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer: u16) {
-    let n = ctx.tree.nodes.len();
-    let mut i = 0;
-    while i < n {
+    paint_range(ctx, frame, app, layer, 0, ctx.tree.nodes.len());
+}
+
+fn paint_range<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    layer: u16,
+    mut i: usize,
+    end: usize,
+) {
+    while i < end {
         if ctx.layers[i] != layer {
             i += 1;
             continue;
         }
         let node = &ctx.tree.nodes[i];
-        let out = node.style.outset();
+        let out = node.style.outset() + ctx.elements[i].overflow();
         let r = node.rect;
         let reach = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out);
         let seen = ctx.clips[i].intersect(reach);
@@ -42,32 +105,114 @@ fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer:
             };
             continue;
         }
-        let opacity = ctx.opacities[i];
-        if opacity < 1.0 {
-            frame.with_opacity(opacity, |frame| paint_node(ctx, frame, app, i));
-        } else {
-            paint_node(ctx, frame, app, i);
+        let has_inner = i + 1 < node.end as usize || !matches!(ctx.elements[i], Content::Box);
+        if node.style.clip && node.style.radius > 0.0 && has_inner {
+            paint_rounded_clip(ctx, frame, app, layer, i);
+            i = node.end as usize;
+            continue;
         }
+        in_place(ctx, frame, i, |frame, rect, clip| {
+            paint_node(ctx, frame, app, i, rect, clip, true);
+        });
         i += 1;
     }
 }
 
-fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usize) {
-    let theme = &ctx.theme;
+/// Runs `paint` for node `i` at its opacity, where it would be unscrolled, moved by the whole
+/// physical pixels its scroll areas move it by, so that it covers the same pixels, moved, and they
+/// can be copied. `paint` gets the rect to draw and the clip.
+fn in_place(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    i: usize,
+    paint: impl FnOnce(&mut Frame<'_>, Rect, Rect),
+) {
+    let run = |frame: &mut Frame<'_>| {
+        let rect = ctx.tree.nodes[i].rect;
+        let ((x, y), shift) = ctx.tree.drawn[i];
+        if shift == (0, 0) {
+            return paint(frame, rect, ctx.clips[i]);
+        }
+        let clip = ctx.clips_px[i];
+        // A custom area draws where the app knows it is, so its pixels are not copied.
+        if matches!(ctx.elements[i], Content::Custom { .. }) {
+            return frame.shifted((0, 0), clip, |f| paint(f, rect, ctx.clips[i]));
+        }
+        let s = frame.scale();
+        let (x0, y0, x1, y1) = clip;
+        let (dx, dy) = shift;
+        let unscrolled = Rect::new(x, y, rect.w, rect.h);
+        let within = Rect::new(
+            (x0 - dx) as f32 / s,
+            (y0 - dy) as f32 / s,
+            (x1 - x0) as f32 / s,
+            (y1 - y0) as f32 / s,
+        );
+        frame.shifted(shift, clip, |f| paint(f, unscrolled, within));
+    };
+    match ctx.opacities[i] {
+        opacity if opacity < 1.0 => frame.with_opacity(opacity, run),
+        _ => run(frame),
+    }
+}
+
+/// Paints a clipping container with rounded corners and its subtree on `layer`: its shadow and
+/// ring around it, then its background square and its children clipped to the corners, then its
+/// border over them.
+fn paint_rounded_clip<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    layer: u16,
+    i: usize,
+) {
     let node = &ctx.tree.nodes[i];
-    let (style, rect, clip) = (&node.style, node.rect, ctx.clips[i]);
+    let style = &node.style;
+    if style.shadow.is_some() || style.ring.is_some() {
+        in_place(ctx, frame, i, |frame, rect, clip| {
+            decorate_outer(frame, style, rect, clip)
+        });
+    }
+    let ((x, y), shift) = ctx.tree.drawn[i];
+    let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
+    let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
+    frame.within_rounded(unscrolled, style.radius, shift, ctx.clips_px[i], |frame| {
+        if style.background.is_some() || !matches!(ctx.elements[i], Content::Box) {
+            in_place(ctx, frame, i, |frame, rect, clip| {
+                if let Some(bg) = style.background {
+                    frame.rect_clipped(rect, 0.0, bg, clip);
+                }
+                paint_node(ctx, frame, app, i, rect, clip, false);
+            });
+        }
+        paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
+        if let Some((w, color)) = border {
+            in_place(ctx, frame, i, |frame, rect, clip| {
+                paint_clipped_border(frame, rect, style.radius, w, color, clip);
+            });
+        }
+    });
+}
+
+/// Paints node `i` in `rect` within `clip`, with its background, border and shadow when
+/// `decorated`.
+fn paint_node<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    i: usize,
+    rect: Rect,
+    clip: Rect,
+    decorated: bool,
+) {
+    let theme = ctx.ink(i);
+    let style = &ctx.tree.nodes[i].style;
     let visible = clip.intersect(rect);
-    if !ctx.based[i] {
+    if decorated && !ctx.based[i] {
         decorate(frame, style, rect, clip);
     }
 
-    let pad = style.padding;
-    let inner = Rect::new(
-        rect.x + pad.left,
-        rect.y + pad.top,
-        rect.w - pad.left - pad.right,
-        rect.h - pad.top - pad.bottom,
-    );
+    let inner = ctx.tree.nodes[i].content_in(rect);
     match &ctx.elements[i] {
         Content::Box => {}
         content @ Content::Rich { pieces, .. } => {
@@ -85,6 +230,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
             color,
             lines,
             ellipsis,
+            metrics,
             align,
             selection,
             ..
@@ -107,7 +253,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
             // Selection background of the line `s` at byte `a` of `strings`, top left `(x, top)`.
             let selected = (text.start + selection.start, text.start + selection.end);
             let m = frame.metrics(face);
-            let line = (m.ascent + m.descent).ceil();
+            let line = metrics.line;
             let highlight = |frame: &mut Frame<'_>, (a, s): (u32, &str), dir, x: f32, top: f32| {
                 let lo = selected.0.max(a) as usize - a as usize;
                 let hi = (selected.1.min(a + s.len() as u32)).saturating_sub(a) as usize;
@@ -119,35 +265,42 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
                     }
                 }
             };
-            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
-            if lines.len() <= 1 {
-                let top = inner.y + (inner.h - line) / 2.0;
-                let baseline = baseline_of(frame, top, &m, line);
-                let (a, b) = lines.first().copied().unwrap_or((text.start, text.end));
+            // Draws the line `(a, b)` of `strings` at `top` and `baseline`, ending with an
+            // ellipsis if `ends`: at the text's end, so on the left for right-to-left.
+            let mut draw = |frame: &mut Frame<'_>, (a, b): (u32, u32), top, baseline, ends| {
                 let s = &ctx.strings[a as usize..b as usize];
                 let dir = dir_of(a);
-                let x = start(frame, s, dir, *ellipsis);
-                // The ellipsis goes at the text's end: on the left for right-to-left.
+                let x = start(frame, s, dir, ends);
                 let ell = crate::wrap::ELLIPSIS;
-                let lead = if *ellipsis && dir.is_rtl() {
+                let lead = if ends && dir.is_rtl() {
                     frame.text(face, (x, baseline), ell, *color, clip) - x
                 } else {
                     0.0
                 };
                 highlight(frame, (a, s), dir, x + lead, top);
                 let end = frame.text_line(face, (x + lead, baseline), s, dir, *color, clip);
-                if *ellipsis && !dir.is_rtl() {
+                if ends && !dir.is_rtl() {
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
+            };
+            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
+            if lines.len() <= 1 {
+                let top = inner.y + (inner.h - line) / 2.0;
+                let baseline = baseline_of(frame, top, &m, line);
+                let first = lines.first().copied().unwrap_or((text.start, text.end));
+                draw(frame, first, top, baseline, *ellipsis);
             } else {
-                let advance = crate::wrap::line_advance(line, face.size);
+                let advance = metrics.advance;
                 let mut baseline = baseline_of(frame, inner.y, &m, line);
-                for (i, &(a, b)) in lines.iter().enumerate() {
-                    let s = &ctx.strings[a as usize..b as usize];
-                    let dir = dir_of(a);
-                    let x = start(frame, s, dir, false);
-                    highlight(frame, (a, s), dir, x, inner.y + i as f32 * advance);
-                    frame.text_line(face, (x, baseline), s, dir, *color, clip);
+                for (i, &bytes) in lines.iter().enumerate() {
+                    let top = inner.y + i as f32 * advance;
+                    draw(
+                        frame,
+                        bytes,
+                        top,
+                        baseline,
+                        *ellipsis && i + 1 == lines.len(),
+                    );
                     baseline += advance;
                 }
             }
@@ -256,11 +409,14 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
             switch(frame, theme, rect, clip, (*on, *hover, *press))
         }
         Content::Drawing { cmds, .. } => {
+            let paths = (&ctx.paths, ctx.replay_path);
             for cmd in &ctx.cmds[cmds.start as usize..cmds.end as usize] {
-                replay(frame, cmd, &ctx.strings, (rect.x, rect.y), visible);
+                replay(frame, cmd, &ctx.strings, paths, (rect.x, rect.y), visible);
             }
         }
         Content::Image(bitmap) => {
+            // Drawn smaller, the copy averaged to the size.
+            let bitmap = ctx.images.get(bitmap, inner, ctx.scale).unwrap_or(bitmap);
             let (w, h) = bitmap.size();
             frame.pixels_scaled(inner, w, h, bitmap.rgba(), visible);
         }
@@ -271,7 +427,7 @@ fn paint_node<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, i: usiz
     }
 }
 
-fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
     if let Some(s) = style.shadow {
@@ -294,6 +450,34 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
             frame.stroke(&path, w, color, clip);
         }
     }
+}
+
+/// Paints a border inside `rect` within an active outer rounded clip, leaving the inner rounded
+/// area untouched so its inner edge antialiases directly onto the clipped children.
+fn paint_clipped_border(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    radius: f32,
+    width: f32,
+    color: Color,
+    clip: Rect,
+) {
+    let inner = rect.inset(width, width);
+    if inner.w <= 0.0 || inner.h <= 0.0 {
+        frame.rect_clipped(rect, 0.0, color, clip);
+        return;
+    }
+    let covered = frame.covered(inner, 0.0);
+    frame.within(clip, |f| {
+        f.rect_except(rect, 0.0, color, covered);
+        f.round_corners(inner, (radius - width).max(0.0), color);
+    });
+}
+
+fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+    let radius = style.radius;
+    let opaque = style.background.is_some_and(|c| c.a >= 1.0);
+    decorate_outer(frame, style, rect, clip);
     match (style.border, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
         (Some((w, border)), Some(bg)) if opaque => {
@@ -348,7 +532,7 @@ fn outline(frame: &mut Frame<'_>, rect: Rect, radius: f32, width: f32, color: Co
 }
 
 /// The edge of a checkbox or radio: stronger under the pointer, then the accent as it fills.
-fn choice_edge(theme: &Theme, on: f32, hover: f32) -> Color {
+fn choice_edge(theme: &Ink, on: f32, hover: f32) -> Color {
     let off = theme.border_strong.mix(theme.muted_foreground, 0.5 * hover);
     off.mix(theme.accent.mix(theme.accent_hover, hover), on)
 }
@@ -356,7 +540,7 @@ fn choice_edge(theme: &Theme, on: f32, hover: f32) -> Color {
 /// `checked` (0–1) fades in the fill and mark.
 fn check(
     frame: &mut Frame<'_>,
-    theme: &Theme,
+    theme: &Ink,
     rect: Rect,
     clip: Rect,
     (checked, mixed, hover): (f32, f32, f32),
@@ -393,7 +577,7 @@ fn check(
 }
 
 /// `on` (0–1) fades in the fill and dot.
-fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32, hover: f32) {
+fn radio(frame: &mut Frame<'_>, theme: &Ink, rect: Rect, clip: Rect, on: f32, hover: f32) {
     let r = rect.h / 2.0;
     frame.rect_clipped(rect, r, choice_edge(theme, on, hover), clip);
     let fill = theme.surface.mix(theme.accent.mix(theme.accent_hover, hover), on);
@@ -413,7 +597,7 @@ fn radio(frame: &mut Frame<'_>, theme: &Theme, rect: Rect, clip: Rect, on: f32, 
 /// `on` (0–1) moves the knob and blends the track.
 fn switch(
     frame: &mut Frame<'_>,
-    theme: &Theme,
+    theme: &Ink,
     rect: Rect,
     clip: Rect,
     (on, hover, press): (f32, f32, f32),
@@ -435,7 +619,14 @@ fn switch(
 }
 
 /// Replays `cmd` offset by the canvas origin.
-fn replay(frame: &mut Frame<'_>, cmd: &Cmd, strings: &str, (ox, oy): (f32, f32), clip: Rect) {
+fn replay(
+    frame: &mut Frame<'_>,
+    cmd: &Cmd,
+    strings: &str,
+    (paths, replay_path): (&PathList, Option<ReplayPath>),
+    (ox, oy): (f32, f32),
+    clip: Rect,
+) {
     match *cmd {
         Cmd::Rect {
             rect,
@@ -489,10 +680,15 @@ fn replay(frame: &mut Frame<'_>, cmd: &Cmd, strings: &str, (ox, oy): (f32, f32),
         Cmd::Icon { name, rect, color } => {
             // Snap to physical pixels: sharper lines and one shared mask per icon.
             let scale = frame.scale();
-            let snap = |v: f32| (v * scale).round() / scale;
+            let snap = |v: f32| round_half_up(v * scale) / scale;
             let rect = Rect::new(snap(rect.x + ox), snap(rect.y + oy), rect.w, rect.h);
             let shapes = Shapes::of(name, rect);
             frame.stroke(shapes.as_slice(), shapes.width(), color, clip);
+        }
+        Cmd::Path { index, .. } => {
+            if let Some(draw) = replay_path {
+                draw(paths, index, frame, (ox, oy), clip);
+            }
         }
     }
 }
@@ -526,7 +722,41 @@ const SPANS: usize = 16;
 /// by half a pixel depending on where the box happens to start, and off the icon beside it.
 pub(crate) fn baseline_of(frame: &Frame<'_>, top: f32, m: &cpui_render::Metrics, line: f32) -> f32 {
     let scale = frame.scale();
-    ((top + baseline_in(m, line)) * scale).round() / scale
+    round_half_up((top + baseline_in(m, line)) * scale) / scale
+}
+
+/// Rounds a position in physical pixels half up, as the renderer does: halves rounded away from
+/// zero would put content one pixel off after it scrolls across the window's top or left edge.
+pub(crate) fn round_half_up(v: f32) -> f32 {
+    let floor = v.floor();
+    if v - floor >= 0.5 { floor + 1.0 } else { floor }
+}
+
+/// Physical pixel edges `(x0, y0, x1, y1)`.
+pub(crate) type Pixels = (i32, i32, i32, i32);
+
+/// The physical pixels `rect` fills, each edge rounded as the renderer rounds them.
+pub(crate) fn pixels(rect: Rect, scale: f32) -> Pixels {
+    let edge = |v: f32| round_half_up(v * scale) as i32;
+    (
+        edge(rect.x),
+        edge(rect.y),
+        edge(rect.right()),
+        edge(rect.bottom()),
+    )
+}
+
+/// The physical pixels a clip `rect` keeps: those it covers even in part, as the renderer clips.
+pub(crate) fn clip_pixels(rect: Rect, scale: f32) -> Pixels {
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return (0, 0, 0, 0);
+    }
+    let (x0, y0) = ((rect.x * scale).floor(), (rect.y * scale).floor());
+    let (x1, y1) = (
+        (rect.right() * scale).ceil(),
+        (rect.bottom() * scale).ceil(),
+    );
+    (x0 as i32, y0 as i32, x1 as i32, y1 as i32)
 }
 
 /// Returns where the baseline lies in a line box `line` tall, from its top: where the capital

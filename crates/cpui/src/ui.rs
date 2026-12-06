@@ -14,6 +14,7 @@ mod collapsible;
 mod color_picker;
 mod combobox;
 mod container;
+pub(crate) mod drag;
 mod feedback;
 mod form;
 mod icon;
@@ -26,9 +27,11 @@ mod painter;
 mod popup;
 mod popup_button;
 mod radio;
+mod reorderable;
 mod resizable;
 mod rich_text;
 mod scroll;
+mod segmented;
 mod select;
 mod sidebar;
 mod slider;
@@ -54,24 +57,30 @@ pub use collapsible::Collapsible;
 pub use color_picker::ColorPicker;
 pub use combobox::Combobox;
 pub use container::Container;
+pub use drag::DropTarget;
 pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
 pub use icon::{Icon, IconCategory, IconName};
-#[cfg(any(feature = "png", feature = "jpeg"))]
 pub use image::ImageError;
+#[cfg(windows)]
+pub(crate) use image::png_rgba;
 pub use image::{Bitmap, Image};
 pub use list::List;
-pub use menu::MenuItem;
+pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
 #[allow(deprecated)]
 pub use painter::CustomOptions;
 pub use painter::Painter;
-pub use popup::{AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, Popover, Sheet};
+pub use popup::{
+    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet,
+};
 pub use radio::Radio;
+pub use reorderable::Reorderable;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
+pub use segmented::{Segmented, SegmentedItem, SegmentedUi};
 pub use select::Select;
 pub use sidebar::SidebarItem;
 pub use slider::{Progress, RangeSlider, Slider};
@@ -89,21 +98,25 @@ pub use widget::{Element, Response, Widget};
 use std::fmt::{Display, Write as _};
 use std::hash::Hash;
 use std::ops::Range;
+use std::time::Duration;
 
-use cpui_render::{Color, Font, FontSystem, Rect, Renderer};
+use cpui_render::{Color, Font, FontSystem, Rect, Renderer, TextAntialias};
 
 use accesskit::Role;
 
 use crate::access::Access;
-use crate::app::{Appearance, Waker};
-use crate::context::Context;
+use crate::app::{Appearance, TextScale, Waker};
+use crate::clipboard::ClipboardImage;
+use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
 use crate::motion::Motion;
+use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
+use crate::wrap::LineBox;
 
 /// Widget kinds, part of derived ids.
 #[derive(Debug, Clone, Copy)]
@@ -184,8 +197,12 @@ pub(crate) struct TextSpec {
     font: Font,
     color: Color,
     wrap: bool,
+    /// Wraps to at most this many lines.
+    line_clamp: Option<u32>,
     /// Unwrapped text may shrink and be truncated.
     shrink: bool,
+    /// Height of each line; `None` for the font's own.
+    line_height: Option<f32>,
     align: Align,
     width: Sizing,
 }
@@ -222,6 +239,7 @@ pub struct Ui<'a> {
     invalid: bool,
     text_color: Option<Color>,
     text_size: Option<f32>,
+    line_height: Option<f32>,
     /// Form label column: last frame's width and this frame's widest so far.
     form: Option<(f32, f32)>,
     /// The popover being built, by trigger id.
@@ -236,6 +254,7 @@ pub struct Ui<'a> {
     menu_icons: (bool, bool),
     pub(crate) in_modal: bool,
     menu_bar: Option<menu_bar::BarScope>,
+    menu: Option<menu::MenuScope>,
 }
 
 impl<'a> Ui<'a> {
@@ -250,6 +269,7 @@ impl<'a> Ui<'a> {
             invalid: false,
             text_color: None,
             text_size: None,
+            line_height: None,
             form: None,
             popover: None,
             tooltip_pending: false,
@@ -258,10 +278,14 @@ impl<'a> Ui<'a> {
             menu_icons: (false, false),
             in_modal: false,
             menu_bar: None,
+            menu: None,
         }
     }
 
-    /// Returns the current theme. Read it before a setting chain, which borrows `ui`.
+    /// Returns the current theme, scoped within [`Ui::with_theme`]. Read it before a setting chain,
+    /// which borrows `ui`. Its sizes include the window's text size
+    /// ([`TextScale`](crate::TextScale)), so a custom control sized from them matches the built-in
+    /// ones.
     ///
     /// # Examples
     ///
@@ -275,6 +299,52 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn theme(&self) -> Theme {
         self.ctx.theme
+    }
+
+    /// Builds and paints what `f` adds with `theme`, while the rest of the window keeps the app's
+    /// theme, which does not change. Derived from [`Ui::theme`], it follows appearance changes
+    /// and theme transitions.
+    ///
+    /// `theme` is shown at the window's text size, as [`Theme::with_text_scale`] scales it. Sizes
+    /// set with its methods, such as [`Theme::with_font_size`], follow the text size; sizes set as
+    /// fields are taken as they are at the theme's [`text_scale`](Theme::text_scale).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut query = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// // Lower controls and smaller text, at the window's text size.
+    /// let compact = ui.theme().compact().with_font_size(12);
+    /// ui.with_theme(compact, |ui| {
+    ///     ui.text_input(&mut query).placeholder("Search");
+    /// });
+    /// # });
+    /// ```
+    pub fn with_theme<R>(&mut self, theme: Theme, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
+        let ctx = &mut *self.ctx;
+        let theme = theme.with_text_scale(ctx.text_scale_now());
+        let start = ctx.tree.nodes.len() as u32;
+        let scope = ctx.theme_scopes.len();
+        ctx.theme_scopes.push(ThemeScope {
+            nodes: start..start,
+            theme,
+            ink: Ink::of(&theme),
+        });
+        let outer = std::mem::replace(&mut ctx.theme, theme);
+        let outermost = ctx.app_theme.is_none();
+        if outermost {
+            ctx.app_theme = Some(outer);
+        }
+        let result = f(self);
+        let ctx = &mut *self.ctx;
+        ctx.theme_scopes[scope].nodes.end = ctx.tree.nodes.len() as u32;
+        // The app's theme may have been set within.
+        ctx.theme = match outermost {
+            true => ctx.app_theme.take().unwrap_or(outer),
+            false => outer,
+        };
+        result
     }
 
     /// Sets both light and dark themes to `theme`, effective immediately.
@@ -336,6 +406,52 @@ impl<'a> Ui<'a> {
         self.ctx.set_appearance(appearance);
     }
 
+    /// Sets the text size of every window, effective immediately: the system's, as by default, or
+    /// a fixed scale.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TextScale;
+    /// # let mut scale = TextScale::System;
+    /// # cpui::doctest::show(move |ui| {
+    /// let options = [
+    ///     (TextScale::System, "System"),
+    ///     (TextScale::Fixed(1.0), "Default"),
+    ///     (TextScale::Fixed(1.25), "Large"),
+    /// ];
+    /// if ui.select(&mut scale, &options).changed() {
+    ///     ui.set_text_scale(scale);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_text_scale(&mut self, scale: TextScale) {
+        self.ctx.set_text_scale(scale);
+    }
+
+    /// Sets how this window's text is antialiased, effective immediately. It follows the system
+    /// until this is called.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{SubpixelOrder, TextAntialias};
+    /// # let mut antialias = TextAntialias::System;
+    /// # cpui::doctest::show(move |ui| {
+    /// let options = [
+    ///     (TextAntialias::System, "System"),
+    ///     (TextAntialias::Grayscale, "Grayscale"),
+    ///     (TextAntialias::Subpixel(SubpixelOrder::Rgb), "Subpixel"),
+    /// ];
+    /// if ui.select(&mut antialias, &options).changed() {
+    ///     ui.set_text_antialias(antialias);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_text_antialias(&mut self, antialias: TextAntialias) {
+        self.ctx.set_text_antialias(antialias);
+    }
+
     /// Returns the framework's own text ([`Locale`](crate::Locale)).
     ///
     /// # Examples
@@ -365,6 +481,38 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn set_locale(&mut self, locale: crate::Locale) {
         self.ctx.set_locale(locale);
+    }
+
+    /// Returns the interface zoom factor (1.0 for none).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text(format_args!("Zoom: {:.0}%", ui.zoom() * 100.0));
+    /// # });
+    /// ```
+    pub fn zoom(&self) -> f32 {
+        self.ctx.zoom
+    }
+
+    /// Sets the interface zoom factor (1.0 for none) in every window, effective immediately.
+    ///
+    /// Scales everything drawn while keeping physical window size unchanged, so logical layout
+    /// size shrinks or grows and glyphs re-rasterize sharply. From 0.5 to 3, as the text size is,
+    /// and 1 when not finite.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Zoom In").clicked() {
+    ///     ui.set_zoom((ui.zoom() + 0.1).min(2.0));
+    /// }
+    /// # });
+    /// ```
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.ctx.set_zoom(zoom);
     }
 
     /// Switches the installed [translations](crate::i18n::Translations) to the language that
@@ -412,6 +560,9 @@ impl<'a> Ui<'a> {
     }
 
     /// Makes the widget behind `response` handle touch drags instead of scrolling.
+    ///
+    /// Its press arrives as a finger touches down. Other widgets are pressed when the finger
+    /// lifts as a tap, so that a finger scrolling from them never presses them.
     ///
     /// # Examples
     ///
@@ -494,11 +645,33 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn copy_text(&mut self, text: impl Display) {
-        self.ctx.clipboard = Some(text.to_string());
+        (self.ctx.clipboard, self.ctx.clipboard_image) = (Some(text.to_string()), None);
+    }
+
+    /// Writes `image` to the clipboard after this frame, as PNG and in the form the system keeps
+    /// images in, for pasting into other programs. Images are written on Windows, macOS, iOS and
+    /// Linux (the X11 clipboard); Android and the web keep the clipboard as it is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let chart: Vec<u8> = Vec::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Copy chart").clicked()
+    ///     && let Some(image) = cpui::ClipboardImage::from_png(chart.clone())
+    /// {
+    ///     ui.copy_image(image);
+    /// }
+    /// # });
+    /// ```
+    pub fn copy_image(&mut self, image: ClipboardImage) {
+        (self.ctx.clipboard, self.ctx.clipboard_image) = (None, Some(image));
+        self.ctx.write_image = Some(crate::platform::set_clipboard_image);
     }
 
     /// Reads the clipboard's text (the X11 clipboard on Linux), `None` if it holds none. Text
-    /// copied earlier in this frame is returned, though it is written only after the frame.
+    /// copied earlier in this frame is returned, though it is written only after the frame, and
+    /// an image copied then leaves none.
     ///
     /// Read it when the user asks, such as from a Paste button, not every frame: the system can
     /// take a moment to answer, up to half a second on Linux, and iOS asks the user for permission
@@ -518,7 +691,42 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn clipboard_text(&self) -> Option<String> {
-        (self.ctx.clipboard.clone()).or_else(crate::platform::clipboard_text)
+        match (&self.ctx.clipboard, &self.ctx.clipboard_image) {
+            (Some(text), _) => Some(text.clone()),
+            (None, Some(_)) => None,
+            (None, None) => crate::platform::clipboard_text(),
+        }
+    }
+
+    /// Reads the clipboard's image as PNG, such as a screenshot or an image copied in a browser;
+    /// `None` if it holds none. An image [copied](Self::copy_image) earlier in this frame is
+    /// returned, and text copied then leaves none.
+    ///
+    /// Read it when the user pastes, as [`Response::pasted`] reports for a text input, or asks,
+    /// not every frame: the image may be converted to PNG first. Images are read on Windows,
+    /// macOS, iOS and Linux (the X11 clipboard); Android and the web give `None`. iOS asks the
+    /// user for permission when the image comes from another app.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut message).response();
+    /// if input.pasted()
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Upload `image.png()`, then link it in the message.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn clipboard_image(&self) -> Option<ClipboardImage> {
+        match (&self.ctx.clipboard_image, &self.ctx.clipboard) {
+            (Some(image), _) => Some(image.clone()),
+            (None, Some(_)) => None,
+            (None, None) => crate::platform::clipboard_image(),
+        }
     }
 
     /// Sets the pointer shape. Call it every frame that needs it.
@@ -556,7 +764,8 @@ impl<'a> Ui<'a> {
         self.ctx.waker.clone()
     }
 
-    /// Closes all windows and returns from [`run`](crate::run).
+    /// Closes all windows and returns from [`run`](crate::run) or
+    /// [`run_in_background`](crate::run_in_background).
     ///
     /// # Examples
     ///
@@ -739,6 +948,30 @@ impl<'a> Ui<'a> {
         self.ctx.repaint = true;
     }
 
+    /// Draws a frame once `delay` has passed, and none before it unless something else changes:
+    /// for a clock, a countdown, or a time such as "5 min ago". The earliest of a frame's
+    /// requests wins.
+    ///
+    /// The delay counts from this frame, and a later frame that asks again counts from itself: code
+    /// in `ui` that asks every frame draws one frame each `delay` while nothing else changes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::time::Duration;
+    /// # let start = std::time::Instant::now();
+    /// # cpui::doctest::show(move |ui| {
+    /// let seconds = start.elapsed().as_secs();
+    /// ui.text(format_args!("Running for {seconds} s"));
+    /// ui.request_repaint_after(Duration::from_secs(1));
+    /// # });
+    /// ```
+    pub fn request_repaint_after(&mut self, delay: Duration) {
+        if let Some(at) = self.ctx.now().checked_add(delay) {
+            self.ctx.wake_at(at);
+        }
+    }
+
     /// Identifies the widgets in `f` by `key`.
     ///
     /// Keeps focus, caret and scroll with list items. Keys are unique per parent (debug-checked).
@@ -804,10 +1037,16 @@ impl<'a> Ui<'a> {
         let inherited = (
             self.text_color.take(),
             self.text_size.take(),
+            self.line_height.take(),
             std::mem::take(&mut self.single_line),
         );
         let result = self.nested(id, f);
-        (self.text_color, self.text_size, self.single_line) = inherited;
+        (
+            self.text_color,
+            self.text_size,
+            self.line_height,
+            self.single_line,
+        ) = inherited;
         self.ctx.tree.close();
         (result, id, node)
     }
@@ -833,7 +1072,7 @@ impl<'a> Ui<'a> {
             padding: Default::default(),
             ..style
         };
-        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, f))
+        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, false, f))
     }
 
     /// Returns the content width of the current container, to choose a layout by available space.
@@ -1151,6 +1390,37 @@ impl<'a> Ui<'a> {
             && self.ctx.input.keys.contains(&key)
     }
 
+    /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.back_pressed() {
+    ///     // Navigate back.
+    /// }
+    /// # });
+    /// ```
+    pub fn back_pressed(&self) -> bool {
+        self.ctx.input.back
+    }
+
+    /// Whether the Forward button of a mouse or a keyboard was pressed, for going forward in a
+    /// history.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.forward_pressed() {
+    ///     // Navigate forward.
+    /// }
+    /// # });
+    /// ```
+    pub fn forward_pressed(&self) -> bool {
+        self.ctx.input.forward
+    }
+
     /// The text the canvas or custom area of `response` receives: typed, pasted and composed
     /// with an input method. `None` unless it takes text, with [`Canvas::ime`] or
     /// [`custom_area`](Self::custom_area), and has focus.
@@ -1197,6 +1467,39 @@ impl<'a> Ui<'a> {
         {
             target.caret = rect;
         }
+    }
+
+    /// The pinch zooming the widget of `response` this frame: two fingers moving apart or
+    /// together over it on a touch screen or a macOS or Windows trackpad, or Command
+    /// (Control outside Apple platforms) with the wheel, which then does not scroll. Linux
+    /// reports no trackpad pinches to applications. Its center is from the widget's top left.
+    ///
+    /// Asking makes the widget take pinches from the next frame on, while it keeps asking; the
+    /// topmost one under a pinch takes it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Sizing;
+    /// # let (mut zoom, mut origin) = (1.0f32, (0.0f32, 0.0f32));
+    /// # cpui::doctest::show(move |ui| {
+    /// let canvas = ui.canvas(Sizing::FILL, 240).paint(|_| {});
+    /// if let Some(pinch) = ui.pinch_on(&canvas) {
+    ///     let next = (zoom * pinch.factor).clamp(0.25, 8.0);
+    ///     // Keep the content under the center where it is.
+    ///     let (x, y) = pinch.center;
+    ///     origin.0 = x - (x - origin.0) * next / zoom;
+    ///     origin.1 = y - (y - origin.1) * next / zoom;
+    ///     zoom = next;
+    /// }
+    /// # });
+    /// ```
+    pub fn pinch_on(&mut self, response: &Response) -> Option<crate::Pinch> {
+        self.ctx.pinchers.push(response.id);
+        let pinch = self.ctx.input.pinch.filter(|_| self.ctx.pinched == Some(response.id))?;
+        let at = response.rect();
+        let center = (pinch.center.0 - at.x, pinch.center.1 - at.y);
+        Some(crate::Pinch { center, ..pinch })
     }
 
     /// This frame's input: the pointer, the keys pressed, whether Shift is held.
@@ -1282,16 +1585,25 @@ impl<'a> Ui<'a> {
         Response {
             id,
             last_rect: ctx.full_rect_of(id).unwrap_or_default(),
-            hovered: live && ctx.hot == Some(id),
-            pressed: live && ctx.active == Some(id),
+            hovered: live && (ctx.hovered() == Some(id) || ctx.hovered_decoration() == Some(id)),
+            pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             clicked,
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
+            middle_clicked: live && ctx.middle_clicked == Some(id),
             focused: live && ctx.focus == Some(id),
             ring: 0.0,
             changed: false,
             submitted: false,
+            pasted: false,
         }
+    }
+
+    /// Registers a widget that only shows something, such as an image or an icon. In a widget
+    /// that takes presses, such as a card clicked as a whole, its presses go to that widget.
+    fn decoration(&mut self, id: Id, node: u32) {
+        self.ctx.widgets.push((id, node));
+        self.ctx.decorations.push((id, node));
     }
 
     fn open(&mut self, style: Style, element: Content) -> u32 {
@@ -1323,7 +1635,9 @@ impl<'a> Ui<'a> {
             },
             color,
             wrap: false,
+            line_clamp: None,
             shrink: false,
+            line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
         })
@@ -1337,13 +1651,14 @@ impl<'a> Ui<'a> {
             shrink,
             ..
         } = spec;
-        let s = &self.ctx.strings[text.start as usize..text.end as usize];
+        let ctx = &mut *self.ctx;
+        let s = &ctx.strings[text.start as usize..text.end as usize];
         let width = |s: &str| self.renderer.font_system().measure(face, s);
         let m = self.renderer.font_system().metrics(face);
-        let line = (m.ascent + m.descent).ceil();
+        let metrics = LineBox::new(&m, face.size, spec.line_height);
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
         let (content, min) = if wrap {
-            let (w, min) = crate::wrap::measure(s, width);
+            let (w, min) = ctx.labels.widths(face, s, || crate::wrap::measure(s, width));
             (w.ceil(), Some(min.ceil()))
         } else {
             (
@@ -1353,18 +1668,20 @@ impl<'a> Ui<'a> {
         };
         let style = Style::default().w(spec.width);
         let node = match min {
-            Some(min) => (self.ctx.tree).wrap_leaf(style, (content, line), min),
-            None => self.ctx.tree.leaf(style, (content, line)),
+            Some(min) => (self.ctx.tree).wrap_leaf(style, (content, metrics.line), min),
+            None => self.ctx.tree.leaf(style, (content, metrics.line)),
         };
         // First baseline, for baseline alignment.
-        self.ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, line));
+        self.ctx.tree.set_baseline(node, crate::paint::baseline_in(&m, metrics.line));
         self.ctx.elements.push(Content::Text {
             text: spec.text,
             font: face,
             color: spec.color,
             wrap,
+            line_clamp: spec.line_clamp,
             lines: 0..0,
             ellipsis: false,
+            metrics,
             align: spec.align,
             selection: 0..0,
         });
@@ -1382,7 +1699,7 @@ impl<'a> Ui<'a> {
         self.renderer.font_system().measure(Font::ui(size), text).ceil()
     }
 
-    pub(super) fn line_height(&self, size: f32) -> f32 {
+    pub(super) fn glyph_height(&self, size: f32) -> f32 {
         let m = self.renderer.font_system().metrics(Font::ui(size));
         (m.ascent + m.descent).ceil()
     }

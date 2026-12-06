@@ -4,8 +4,10 @@ use std::ops::Range;
 use super::collapsible::REVEAL;
 use super::{Element, Kind, Response, Ui, Widget};
 use crate::element::Content;
+use crate::id::Id;
 use crate::input::{Key, KeySet};
 use crate::style::Style;
+use crate::theme::Theme;
 
 /// A tab bar, declared with [`Ui::tabs`].
 ///
@@ -110,24 +112,18 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
         ui.interactive(id, node);
         let mut chosen = None;
         ui.nested(id, |ui| {
-            // Where the selected tab was laid out, from the inside of the list.
-            let at = current.and_then(|i| {
-                let tab = ui.nested(id.with(("key", i)), |ui| ui.peek_id(Kind::Button));
-                let (list, tab) = (ui.ctx.full_rect_of(id)?, ui.ctx.full_rect_of(tab)?);
-                (tab.w > 0.0).then_some((tab.x - list.x - pad, tab.w, tab.h))
-            });
+            let inset = if line { t.spacing * 1.5 } else { 0.0 };
+            let selected =
+                current.map(|i| ui.nested(id.with(("key", i)), |ui| ui.peek_id(Kind::Button)));
+            let at = selected.and_then(|item| slide(ui, id, item, pad, inset));
             let slides = at.is_some();
             if let Some((x, w, h)) = at {
-                let inset = if line { t.spacing * 1.5 } else { 0.0 };
-                let x = ui.ctx.animate_length(id, 2, x + inset, REVEAL);
-                let w = ui.ctx.animate_length(id, 3, w - 2.0 * inset, REVEAL);
                 let mark = Style::default().w(w);
                 let mark = if line {
                     let mark = mark.h(LINE).offset(x, h - LINE);
                     mark.bg(t.foreground).rounded(LINE / 2.0)
                 } else {
-                    let mark = mark.h(h).offset(x, 0);
-                    mark.bg(t.surface).rounded(t.radius_sm).shadow(4, 1, t.shadow)
+                    card(&t).w(w).h(h).offset(x, 0)
                 };
                 ui.leaf(mark, (0.0, 0.0), Content::Box);
             }
@@ -157,6 +153,30 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
 }
 
 const LINE: f32 = 2.0;
+
+/// Where the mark under `item`, the selected item of `list`, goes: its offset from the inside of
+/// the list's `pad`, narrowed by `inset` on each side, its width and its height, as laid out last
+/// pass, sliding there. `None` before both were laid out.
+pub(super) fn slide(
+    ui: &mut Ui<'_>,
+    list: Id,
+    item: Id,
+    pad: f32,
+    inset: f32,
+) -> Option<(f32, f32, f32)> {
+    let (outer, rect) = (ui.ctx.full_rect_of(list)?, ui.ctx.full_rect_of(item)?);
+    if rect.w <= 0.0 {
+        return None;
+    }
+    let x = ui.ctx.animate_length(list, 2, rect.x - outer.x - pad + inset, REVEAL);
+    let w = ui.ctx.animate_length(list, 3, rect.w - 2.0 * inset, REVEAL);
+    Some((x, w, rect.h))
+}
+
+/// The raised card that marks the selected item on a muted track.
+pub(super) fn card(t: &Theme) -> Style {
+    Style::default().bg(t.surface).rounded(t.radius_sm).shadow(4, 1, t.shadow)
+}
 
 /// One tab. Its own fill or line shows only until the list's mark `slides`: in the first frame,
 /// before the tabs are laid out.

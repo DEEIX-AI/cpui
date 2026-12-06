@@ -31,8 +31,8 @@ Depending on what you change, also run the following:
 |---|---|
 | Platform code | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
 | Notifications (`cpui-notify`) | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
-| Light and dark appearance on Linux | `scripts/portal-test.sh`, which needs `dbus`, `python3-dbus` and `python3-gi` |
-| Windows, input or clipboard on Linux | `scripts/x11-test.sh`, which needs Xvfb, openbox, xdotool, xclip and ImageMagick |
+| Appearance, font settings and file dialogs on Linux | `scripts/portal-test.sh`, which needs `dbus`, `python3-dbus` and `python3-gi` |
+| Windows, input or clipboard on Linux | `scripts/x11-test.sh`, which needs Xvfb, openbox, xdotool, xclip, xrdb and ImageMagick |
 | iOS or Android | `scripts/ios-sim.sh` or `scripts/android.sh`; the comment at the top of each script lists its requirements |
 | Drawing or layout | `cargo run -p cpui-snapshots`, then inspect the images in `target/snapshots/` |
 | Code that runs every frame | `cargo build --release -p cpui --example hello` and `cargo run --release -p cpui-bench` |
@@ -43,9 +43,12 @@ The benchmark compares its results with the [performance budgets](../docs/perfor
 
 - Open pull requests against `dev`, the default branch. `main` holds released versions only.
 - Keep each pull request to one change, with tests for new behavior and fixed bugs.
+- Link the issue it resolves: write `Fixes #123` in the description, or link the issue under Development. If there is no issue yet, open one first.
 - Record user-visible changes under `[Unreleased]` in `CHANGELOG.md`: one sentence on what users notice, ending with the pull request number, such as `(#18)`. Causes and details belong in the pull request.
 - Update the guides when behavior they describe changes.
 - Sign the [Contributor License Agreement](CLA.md) once. On your first pull request, a bot asks you to sign it by commenting on the pull request; the "CLA" check passes when every commit author has signed.
+- A pull request without a linked issue becomes a draft at once, as does one whose commit authors have not all signed the CLA 30 minutes after it is opened. Drafts are not reviewed. Once both are done, it is marked ready for review again.
+- The builds of a pull request from outside the project run once a maintainer approves them.
 
 ## Conventions
 

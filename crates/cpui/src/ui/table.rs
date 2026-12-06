@@ -370,7 +370,7 @@ impl TableResponse {
         self.response.changed
     }
 
-    /// Returns the row under the pointer.
+    /// Returns the row under the mouse pointer. A touch does not hover.
     ///
     /// # Examples
     ///
@@ -449,7 +449,7 @@ pub struct Table<'u, 'a> {
     column_widths: Option<&'u mut Vec<f32>>,
 }
 
-/// Tallest table that fits its rows, in logical pixels; a longer one scrolls.
+/// Tallest table that fits its rows, in logical pixels at a text scale of 1; a longer one scrolls.
 const MAX_HEIGHT: f32 = 240.0;
 
 impl<'a> Ui<'a> {
@@ -486,7 +486,8 @@ impl<'a> Ui<'a> {
 }
 
 impl<'u, 'a> Table<'u, 'a> {
-    /// The row height in logical pixels.
+    /// The row height in logical pixels. Rows hold text, so the height grows with the window's
+    /// text size as the theme's heights do.
     ///
     /// # Examples
     ///
@@ -501,7 +502,7 @@ impl<'u, 'a> Table<'u, 'a> {
     /// # });
     /// ```
     pub fn row_height(mut self, row_height: impl Length) -> Self {
-        self.row_height = row_height.px().max(1.0);
+        self.row_height = self.ui.ctx.theme.taller(row_height.px().max(1.0));
         self
     }
 
@@ -545,9 +546,11 @@ impl<'u, 'a> Table<'u, 'a> {
         self.h(Sizing::FILL)
     }
 
-    /// Binds the selected row, which is highlighted.
+    /// Binds the selected row, which is highlighted. Without it the table keeps the row itself.
     ///
-    /// A click or secondary click on a row, or the arrow keys while focused, change it.
+    /// A click or secondary click on a row, or the arrow keys while focused, change it. It is an
+    /// index: when rows past it are removed, it is cleared, and the table reports a change. When
+    /// rows before it are removed or the rows are reordered, update it to follow the record.
     ///
     /// # Examples
     ///
@@ -572,6 +575,7 @@ impl<'u, 'a> Table<'u, 'a> {
     /// Click selects a row, Command-click (Control outside macOS) toggles it and Shift-click
     /// selects from the last non-Shift one. Focused arrows move, or with Shift extend, the
     /// selection; Command + A selects all. [`selected`](Table::selected) is the last chosen.
+    /// Rows past the end are taken out of it, as for `selected`.
     ///
     /// # Examples
     ///
@@ -685,10 +689,17 @@ impl<'u, 'a> Table<'u, 'a> {
             sort,
             mut column_widths,
         } = self;
-        let mut local = None;
-        let selected = bound.unwrap_or(&mut local);
         let theme = ui.ctx.theme;
         let table = ui.next_id(Kind::Table);
+        let mut selected = match bound.as_deref() {
+            Some(&row) => row,
+            None => ui.local((table, "selected"), || None::<usize>),
+        };
+        // A row past the end is gone; should rows come back, that index is another record.
+        let dropped = selected.is_some_and(|row| row >= rows);
+        if dropped {
+            selected = None;
+        }
         let keys = [
             Key::Up,
             Key::Down,
@@ -705,7 +716,7 @@ impl<'u, 'a> Table<'u, 'a> {
         };
         let (focused, ring) = ui.take_focus(table, keys);
         let mut response = ui.respond(table);
-        let before = *selected;
+        let before = selected;
         let list = ui.nested(table, |ui| ui.peek_id(Kind::List));
         let viewport = ui.ctx.scroll.get(&list).map(|state| state.viewport);
         let page = viewport.map_or(1, |h| ((h / row_height).floor() as usize).max(1));
@@ -715,9 +726,12 @@ impl<'u, 'a> Table<'u, 'a> {
         };
         // Shift selects from the anchor, the row last selected without Shift, to the target.
         let (shift, command) = (ui.ctx.input.shift, ui.ctx.input.command);
-        let mut anchor = ui.local((table, "anchor"), || None::<usize>);
+        let mut anchor = ui.local((table, "anchor"), || None::<usize>).filter(|&row| row < rows);
         let mut selection_changed = false;
         if let Some(set) = selection.as_deref_mut() {
+            let count = set.len();
+            set.retain(|&row| row < rows);
+            selection_changed |= set.len() != count;
             if let Some(row) = moved {
                 let from = if shift { anchor.unwrap_or(row) } else { row };
                 selection_changed |= select_range(set, from.min(row)..=from.max(row));
@@ -734,7 +748,8 @@ impl<'u, 'a> Table<'u, 'a> {
         let reveal = moved.or(highlighted.filter(|_| highlighted != seen));
         // Header, separator, rows and the frame's own edges.
         let fitted = (rows + 1) as f32 * row_height + 3.0;
-        let height = height.unwrap_or(Sizing::Fixed(fitted.min(MAX_HEIGHT)));
+        let tallest = ui.ctx.theme.taller_rows(MAX_HEIGHT);
+        let height = height.unwrap_or(Sizing::Fixed(fitted.min(tallest)));
         let disabled = ui.disabled;
         let frame = Style::column()
             .w_fill()
@@ -763,7 +778,13 @@ impl<'u, 'a> Table<'u, 'a> {
             {
                 let top = row as f32 * row_height;
                 let lowest = top + row_height - state.viewport;
-                state.offset = state.offset.min(top).max(lowest);
+                // Align the top when the row is taller than the viewport. A fling or wheel glide
+                // would carry it off.
+                let offset = state.offset.max(lowest).min(top);
+                if offset != state.offset {
+                    state.offset = offset;
+                    ui.ctx.stop_scrolling(list);
+                }
             }
             let current = sort.as_deref().copied();
             sorted = ui.table_header(
@@ -797,6 +818,7 @@ impl<'u, 'a> Table<'u, 'a> {
                 response.pressed |= hit.pressed;
                 response.merge_clicks(&hit);
                 response.secondary_clicked |= hit.secondary_clicked;
+                response.middle_clicked |= hit.middle_clicked;
                 if !disabled && ui.ctx.input.pressed && ui.ctx.hot == Some(id) {
                     (ui.ctx.focus, ui.ctx.focus_claimed) = (Some(table), true);
                     ui.ctx.focus_visible = false;
@@ -838,7 +860,11 @@ impl<'u, 'a> Table<'u, 'a> {
         ui.describe(table, node, accesskit::Role::Table);
         let chosen = clicked.or(secondary).or(moved);
         if let Some(row) = chosen {
-            *selected = Some(row);
+            selected = Some(row);
+        }
+        match bound {
+            Some(bound) => *bound = selected,
+            None => ui.local_mut((table, "selected"), || None::<usize>, |s| *s = selected),
         }
         if let Some(set) = selection {
             let clicks = (clicked, secondary, command, shift);
@@ -847,10 +873,9 @@ impl<'u, 'a> Table<'u, 'a> {
         ui.local_mut((table, "anchor"), || None::<usize>, |a| *a = anchor);
         // Recorded once the scroll area exists, so a first-frame selection scrolls in next frame.
         if viewport.is_some() {
-            let shown = *selected;
-            ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = shown);
+            ui.local_mut((table, "seen"), || None::<usize>, |seen| *seen = selected);
         }
-        response.changed = (chosen.is_some() && chosen != before) || selection_changed;
+        response.changed = (chosen.is_some() && chosen != before) || dropped || selection_changed;
         let mut sort_changed = false;
         if let (Some(column), Some(sort)) = (sorted, sort) {
             *sort = Sort::toggled(*sort, column);
@@ -876,8 +901,7 @@ fn navigate(
 ) -> (Option<usize>, Option<usize>, bool) {
     let (mut moved, mut activated, mut select_all) = (None, None, false);
     for &key in keys {
-        // The bound row may lie past a shrunken row count.
-        let current = moved.or(before).map(|row| row.min(rows - 1));
+        let current = moved.or(before);
         moved = Some(match key {
             Key::Down => current.map_or(0, |row| (row + 1).min(rows - 1)),
             Key::Up => current.map_or(rows - 1, |row| row.saturating_sub(1)),
@@ -885,9 +909,8 @@ fn navigate(
             Key::PageUp => current.map_or(rows - 1, |row| row.saturating_sub(page)),
             Key::Home => 0,
             Key::End => rows - 1,
-            // Enter does not activate the row clamped above.
             Key::Enter => {
-                activated = moved.or(before).filter(|&row| row < rows);
+                activated = current;
                 continue;
             }
             Key::SelectAll => {
@@ -980,7 +1003,7 @@ impl Ui<'_> {
                 }
             } else {
                 self.container(inner).children(|ui| {
-                    let text = ui.text(column.title).text_sm().font_bold();
+                    let text = ui.widget_text(column.title).text_sm().font_bold();
                     text.text_color(muted).truncate();
                 });
             }
@@ -1061,7 +1084,7 @@ impl Ui<'_> {
         }
         let (x, _) = self.ctx.input.pointer?;
         // How far past the pointer the column ended when grabbed, so that its edge does not jump.
-        if self.ctx.input.pressed && response.hovered {
+        if self.ctx.input.pressed && self.ctx.hot == Some(id) {
             let at = response.last_rect;
             let grab = at.x + at.w - x;
             self.local_mut((id, "grab"), || grab, |kept| *kept = grab);
@@ -1107,7 +1130,7 @@ impl Ui<'_> {
             if arrow_first {
                 ui.icon_leaf(icon, size, arrow);
             }
-            ui.text(column.title).text_sm().font_bold().text_color(color).truncate();
+            ui.widget_text(column.title).text_sm().font_bold().text_color(color).truncate();
             if !arrow_first {
                 ui.icon_leaf(icon, size, arrow);
             }

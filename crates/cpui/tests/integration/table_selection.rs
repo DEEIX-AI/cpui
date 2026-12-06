@@ -13,13 +13,22 @@ struct Page {
     picked: BTreeSet<usize>,
     last: Option<usize>,
     changes: u32,
+    /// Shows 3 rows instead of 8.
+    shrunk: bool,
+    /// Leaves the last chosen row to the table.
+    unbound: bool,
 }
 
 impl App for Page {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         let columns = [TableColumn::new("名称")];
-        let table = ui.table(&columns, 8).row_height(20.0).h(240);
-        let table = table.selected(&mut self.last).selection(&mut self.picked);
+        let rows = if self.shrunk { 3 } else { 8 };
+        let table = ui.table(&columns, rows).row_height(20.0).h(240).selection(&mut self.picked);
+        let table = if self.unbound {
+            table
+        } else {
+            table.selected(&mut self.last)
+        };
         let result = table.show(|row, i| {
             row.text(format_args!("第 {i} 行"));
         });
@@ -84,6 +93,24 @@ fn the_keyboard_moves_extends_and_selects_all() {
     d.key(Key::SelectAll);
     d.frame();
     assert_eq!(d.app.changes, changes);
+}
+
+#[test]
+fn rows_that_are_gone_leave_the_selection() {
+    let mut d = Driver::new(Page::default());
+    click(&mut d, 6, false, false);
+    let changes = d.app.changes;
+    d.app.shrunk = true;
+    d.frame();
+    assert_eq!((picked(&d), d.app.last), (vec![], None));
+    assert!(d.app.changes > changes, "reported as a change");
+    // Back, row 6 is another record: it stays deselected, so Enter activates nothing.
+    d.app.shrunk = false;
+    d.frame();
+    assert_eq!((picked(&d), d.app.last), (vec![], None));
+    // Shift selects from the target, as the anchor is gone too.
+    click(&mut d, 1, false, true);
+    assert_eq!(picked(&d), [1]);
 }
 
 #[test]

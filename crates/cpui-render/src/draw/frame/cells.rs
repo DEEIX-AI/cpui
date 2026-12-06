@@ -2,7 +2,8 @@
 //! ligature runs, each kept on its cells so that columns stay aligned.
 
 use super::Frame;
-use crate::geometry::pixel;
+use crate::geometry::{pixel, pixel_round};
+use crate::text::antialias::Raster;
 use crate::text::glyphs::GlyphKey;
 use crate::{Color, Direction, Font, Rect, TextCluster};
 
@@ -95,8 +96,8 @@ impl Frame<'_> {
             return;
         }
         let s = self.scale;
-        let cell_x0 = pixel((x * s).round());
-        let room = pixel(((x + width) * s).round()) - cell_x0;
+        let cell_x0 = pixel_round(x * s);
+        let room = pixel_round((x + width) * s) - cell_x0;
         if room <= 0 {
             return;
         }
@@ -110,6 +111,9 @@ impl Frame<'_> {
             oblique,
             widen,
             dark: self.dark,
+            // Ink is measured the same however text is antialiased.
+            raster: Raster::Grayscale,
+            hinted: self.hinted(slot, quarters),
         };
         let Some(measured) = self.glyphs.get(key, size_px, size, self.gamma) else {
             return;
@@ -130,7 +134,7 @@ impl Frame<'_> {
                 for step in 0..3 {
                     draw_size = q as f32 / 4.0;
                     let (quarters, size_px) = crate::text::quantize(draw_size * s);
-                    key.size = quarters;
+                    (key.size, key.hinted) = (quarters, self.hinted(slot, quarters));
                     let Some(scaled) = self.glyphs.get(key, size_px, size, self.gamma) else {
                         return;
                     };
@@ -144,13 +148,13 @@ impl Frame<'_> {
                 if !c.is_alphanumeric() {
                     // Keep scaled symbols vertically centered on their original ink, while letters
                     // and digits stay on the baseline.
-                    let shift = pixel((scaled_center - orig_center).round());
-                    draw_baseline = (pixel((baseline * s).round()) + shift) as f32 / s;
+                    let shift = pixel_round(scaled_center - orig_center);
+                    draw_baseline = (pixel_round(baseline * s) + shift) as f32 / s;
                 }
             }
             let target = cell_x0 + (room - width_px) / 2;
-            // Whole physical pixel pen position snaps to subpixel 0 in `draw_glyph`, reusing the
-            // measured cache entry.
+            // Whole physical pixel pen position snaps to subpixel 0 in `draw_glyph`, which reuses
+            // the measured cache entry for grayscale text.
             ((target - left) as f32 / s, draw_baseline)
         };
         self.draw_glyph_at_size(

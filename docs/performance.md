@@ -26,6 +26,9 @@ The budget is twice the worst value, rounded up.
 | Typing in a 10,000-line text input, 800×600 | 0.932 ms | 1.051 ms | 2.25 ms |
 | Scrolling the list, 6K full screen | 0.516 ms | 0.617 ms | 1.25 ms |
 | Full frame of the list, 6K full screen | 0.545 ms | 0.652 ms | 1.35 ms |
+| Full frame of the list with subpixel text, 6K full screen | 0.735 ms | 0.994 ms | 2.00 ms |
+| Scrolling cards with shadows, 800×600 | 1.284 ms | 1.401 ms | 2.85 ms |
+| Scrolling cards with shadows, 6K full screen | 1.983 ms | 2.256 ms | 4.55 ms |
 
 Items that need a real window are measured on macOS:
 
@@ -36,7 +39,7 @@ Items that need a real window are measured on macOS:
 | CPU time in 5 idle seconds | 0–20 ms | ≤ 30 ms |
 | Peak memory in the first 2 seconds | 27.4–29.6 MB | ≤ 30 MB |
 | Time from `run` to the window appearing | 56–90 ms | ≤ 100 ms |
-| Size of the `hello` executable | 2.0 MB | ≤ 2.5 MB |
+| Size of the `hello` executable | 2.8 MB | ≤ 3.0 MB |
 
 Window measurements are valid only when the window stays in front and receives no pointer or
 keyboard input during startup. The benchmark flags runs that were disturbed or covered.

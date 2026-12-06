@@ -560,11 +560,19 @@ impl Canvas<'_, '_> {
         let size = ui.ctx.full_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
         let start = ui.ctx.cmds.len() as u32;
         let ctx = &mut *ui.ctx;
-        let (cmds, strings, theme) = (&mut ctx.cmds, &mut ctx.strings, &ctx.theme);
+        let (cmds, strings, paths, replay_path, theme) = (
+            &mut ctx.cmds,
+            &mut ctx.strings,
+            &mut ctx.paths,
+            &mut ctx.replay_path,
+            &ctx.theme,
+        );
         let ime = self.ime && response.focused;
         let mut painter = Painter {
             cmds,
             strings,
+            paths,
+            replay_path,
             renderer: ui.renderer,
             theme,
             size,
@@ -647,6 +655,28 @@ impl<'a> Ime<'a> {
     /// ```
     pub fn text(&self) -> &'a str {
         &self.input.text
+    }
+
+    /// The user pasted with the keyboard this frame, whether or not the clipboard held text,
+    /// which arrives in [`text`](Self::text). Read an image it held with
+    /// [`Ui::clipboard_image`](crate::Ui::clipboard_image).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Sizing;
+    /// # cpui::doctest::show(move |ui| {
+    /// let editor = ui.canvas(Sizing::FILL, 20).ime().paint(|_| {});
+    /// if ui.ime_on(&editor).is_some_and(|ime| ime.pasted())
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Insert the image at the caret.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn pasted(&self) -> bool {
+        self.input.shortcuts.iter().any(|shortcut| shortcut.pastes())
     }
 
     /// Text the input method is composing, not committed yet: draw it at the caret, usually

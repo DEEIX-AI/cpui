@@ -10,21 +10,21 @@ CPUI 需要 Rust 1.89 或更高版本。在项目的依赖中加入 CPUI：
 
 ```toml
 [dependencies]
-cpui = "0.1.3"
+cpui = "0.1.4"
 ```
 
 可选功能提供并非每个应用都需要的能力：
 
 | 功能 | 提供 | 体积 |
 |---|---|---|
-| `png` | `Bitmap::from_png`，解码 PNG 图片 | 较小 |
 | `jpeg` | `Bitmap::from_jpeg`，解码 JPEG 图片 | 较小 |
+| `webp` | `Bitmap::from_webp`，解码 WebP 图片 | 较小 |
 | `i18n` | 用 `t!` 使用 Fluent 译文，见[国际化](i18n.md) | 约 0.1 MB |
 | `word-break` | 泰文、老挝文、高棉文和缅甸文按词断行 | 约 1.1 MB |
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.3", features = ["png", "i18n"] }
+cpui = { version = "0.1.4", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. 第一个窗口
@@ -64,7 +64,7 @@ CPUI 没有需要创建、保存和销毁的组件对象。每次调用 `ui` 都
 界面更新遵循以下三条规则：
 
 1. **状态归应用所有。** 输入框的文字、开关的状态都是应用结构体的字段，以 `&mut` 传给组件。字段改变后，下一帧即显示新值。
-2. **只在需要时绘制。** 仅在以下情况调用 `ui`：收到输入、窗口大小改变、过渡动画进行中、延时显示的提示文字到期。应用空闲时不绘制。如需从后台线程请求新的一帧，使用 `Waker`（见第 8 节）；如需持续动画，调用 `ui.request_repaint()`。
+2. **只在需要时绘制。** 仅在以下情况调用 `ui`：收到输入、窗口大小改变、过渡动画进行中、延时显示的提示文字到期。应用空闲时不绘制。如需从后台线程请求新的一帧，使用 `Waker`（见第 8 节）；如需持续动画，调用 `ui.request_repaint()`；如需在一段时间后再绘制一帧，例如时钟，调用 `ui.request_repaint_after(时长)`。
 3. **一帧内 `ui` 可能运行两次。** 如果一帧处理了输入或布局发生变化，框架会在呈现之前再运行一次 `ui`，使画面与最新状态一致。交互结果只在第一次运行时返回，因此 `if ui.button(…).clicked() { … }` 中的代码只执行一次。`ui` 中的其他代码可能执行两次，因此不要在其中进行与交互无关的计数或累加。
 
 ## 4. 声明组件
@@ -93,7 +93,8 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `double_clicked()` | 本帧完成的点击是双击 |
 | `clicks()` | 本帧完成的点击是连续的第几次点击，例如三击为 3；没有点击时为 0 |
 | `secondary_clicked()` | 本帧在组件上按下了次键（右键）；触屏上是长按 |
-| `hovered()`、`pressed()` | 指针位于组件上方；主键在组件上保持按下（`pressed` 只在 `Response` 上） |
+| `middle_clicked()` | 本帧在组件上完成了一次中键点击：在组件上按下并松开 |
+| `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
 | `submitted()` | 在单行输入框中按下了回车 |
 | `response()` | 放入组件并返回其 `Response`，用于读取多项结果或 `rect()`（组件在上一帧布局后的位置） |
@@ -134,6 +135,8 @@ fn message(ui: &mut Ui<'_>) -> Option<Target> {
 }
 ```
 
+`middle_clicked_key()` 返回用中键点击的那一个的键，例如用来在新标签页中打开。`key_with_response()` 返回这两种点击之一的键和段落的 `Response`，由 `clicked()` 区分普通点击和中键点击。触控板没有中键，因此按住 `ui.input().command`（macOS 上是 ⌘，其他平台是 Ctrl）点击时也应在新标签页中打开，和浏览器一致。
+
 没有链接和标签的段落也要写明键的类型，例如 `ui.rich_text::<()>(…)`。同一段里的片段字号相同，用 `text_size` 或 `text_sm` 设置。
 
 ## 5. 值和组件
@@ -163,17 +166,18 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 |---|---|
 | 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
 | 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
-| 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)` |
+| 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus` |
 | 数字框、滑块 | `number_input(&mut N, 范围)`、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`，`N` 可以是任意整数类型、`f32` 或 `f64` |
 | 选择框、标签页 | `select(&mut V, &[(值, 文字)])`、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`tabs(&mut V, &[(值, 文字)])` |
 | 日期 | `calendar(&mut Option<Date>)`、`date_picker(&mut Option<Date>)`；选择日期范围用 `calendar_range(&mut Option<(Date, Date)>)`、`date_range_picker(&mut Option<(Date, Date)>)` |
 | 导航 | `sidebar_item(&mut V, 值, …)`、`sidebar_label` |
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明 |
+| 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
 | 状态 | `progress`、`badge`、`alert`、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
-| 弹出层 | `popover`、`dropdown_menu`、`context_menu`、`menu_item`、`dialog`、`drawer`、`alert_dialog` |
-| 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`menu_separator`、`menu_label` |
+| 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
+| 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`submenu`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
 | 自定义绘制 | `canvas`、`custom_area` |
@@ -274,6 +278,29 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+要让用户调整条目顺序，把每个条目同时设为拖动源和放置目标。按住鼠标键移动几个像素，或在触屏上长按，就开始拖动。按 Esc 取消，`ui.drag_preview` 在指针旁显示内容，拖到滚动区域边缘时会自动滚动。放置只会落到拖动开始时所在窗口的目标上；拖到窗口外放下的，用 `ui.take_dropped_outside` 取得，可用于把拖出的标签页放进一个新窗口。
+
+```rust
+use cpui::Ui;
+
+fn tabs(ui: &mut Ui<'_>, tabs: &mut Vec<String>) {
+    let mut moved = None;
+    ui.row().gap(4).children(|ui| {
+        for (i, title) in tabs.iter().enumerate() {
+            let tab = ui.key(title, |ui| ui.button(title).ghost().response());
+            ui.drag_source(&tab, || i);
+            if let Some(from) = ui.drop_target::<usize>(&tab).drop() {
+                moved = Some((from, i));
+            }
+        }
+    });
+    if let Some((from, to)) = moved {
+        let tab = tabs.remove(from);
+        tabs.insert(to, tab);
+    }
+}
+```
+
 ## 7. 弹出层
 
 弹出层是否打开由框架而非应用记录，因此声明弹出层内容的闭包可以自由使用 `self`。弹出框和右键菜单从其所属的组件打开。对话框通过应用指定的键打开：
@@ -300,10 +327,13 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | 弹出层 | 打开 | 关闭 |
 |---|---|---|
 | `popover(&trigger)`，用 `.side(Side::Top)` 和 `.align(Align::Center)` 设置位置 | 点击触发组件 | 在外部按下、Esc、选中菜单项、`close_popover()` |
+| `hover_card(&trigger)`，位置设置同弹出框 | 指针停留在触发组件上，或键盘焦点移到触发组件 | 指针离开触发组件和卡片、Esc、在外部按下 |
 | `dropdown_menu(&trigger)` | 点击触发组件 | 选中一项、再次点击触发组件、在外部按下、Esc |
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
+
+在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
 弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开。提示文字是每个组件都有的设置：`.tooltip("…")`。
 
@@ -331,7 +361,7 @@ fn delete(ui: &mut Ui<'_>, items: &mut Vec<String>, trash: &mut Vec<String>) {
 
 如需提示消息持续显示到某项工作结束，添加 `.persistent()` 并指定 `.key(…)`，工作结束时调用 `ui.close_toast(key)` 关闭。
 
-提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。
+提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。
 
 ## 8. 后台任务
 
@@ -376,7 +406,7 @@ impl App for Loader {
 
 ## 9. 自定义绘制
 
-`ui.canvas` 提供一个 `Painter`，用于绘制矩形、线、圆、图标和文字。闭包立即执行并记录绘制命令。如果命令与上一帧相同，画布不会重绘。
+`ui.canvas` 提供一个 `Painter`，用于绘制矩形、线、圆、图标、文字和路径（`Path`，可填充或描边）。闭包立即执行并记录绘制命令。如果命令与上一帧相同，画布不会重绘。
 
 ```rust
 use cpui::{Sizing, Ui};
@@ -406,9 +436,12 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 - `ui.focus_window()` 把窗口带到最前面，例如用户点了关于它的通知时。`ui.request_attention(Attention::Critical)` 在不抢焦点的情况下提醒用户：macOS 上 Dock 图标跳动，Windows 上任务栏按钮闪烁，直到窗口获得焦点或调用 `ui.cancel_attention()`。`ui.set_badge(3)` 在应用图标上显示一个数字：macOS 在 Dock 图标上，Windows 在任务栏按钮上；`ui.clear_badge()` 去掉它。提醒和角标都可以每帧调用，例如写成 `if waiting { … }`：没有变化的提醒或角标不产生任何开销。网页和移动端都不支持这三项，Linux 不支持角标。
 - 系统通知由可选的 `cpui-notify` crate 提供，见[系统通知](notifications.md)。
 - `Options::integrated_title_bar(true)` 在 macOS 上让内容延伸到标题栏，标题栏只保留窗口按钮。用 `ui.title_bar_insets()` 让自己的顶栏避开这些按钮，并给顶栏加上 `.drag_window()`：拖动其中的空白处会移动窗口，双击空白处的效果与双击标题栏相同。其他平台保留系统标题栏。
-- `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。
+- `Options::decorations(false)` 打开没有系统标题栏和边框的窗口，用于自绘顶栏或浮层。给界面的某一部分加上 `.drag_window()` 来移动窗口；可缩放的窗口仍然可以拖动边缘来缩放。顶栏上的按钮调用 `ui.minimize_window()`、`ui.set_window_maximized(…)` 和 `ui.close_window()`；`ui.window_maximized()` 告诉最大化按钮是否该显示为还原，`ui.window_focused()` 告诉窗口是否处于激活状态，顶栏可以像系统标题栏一样在窗口未激活时变淡。
+- `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。和不透明窗口一样，它只重绘有变化的部分，开销也基本相同。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时以及在 Wayland 上，窗口保持不透明。
+- `Options::click_through(true)` 让指针穿过窗口，落到后面的内容上，之后可以用 `ui.set_click_through(…)` 切换。这样的窗口收不到点击，所以要在别的窗口里通过共用的状态把它关掉。`Options::focused(false)` 打开窗口时不抢键盘焦点（Windows、macOS），`Options::skip_taskbar(true)` 让窗口不出现在任务栏上（Windows）。`overlay` 示例把这些组合在一起。
+- `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。`ui.window_position()` 返回窗口在屏幕上的位置，`ui.set_window_position(x, y)` 和 `ui.set_window_size(宽, 高)` 移动窗口和改变窗口大小，例如让窗口在上次的位置打开。Wayland 不提供窗口位置，也不允许窗口自己定位。
 - `ui.dropped_files()` 返回本帧拖放到窗口上的文件。`ui.files_hovering()` 返回是否有文件正被拖过窗口上方，可用于显示拖放提示。
-- 文件对话框不阻塞界面。`ui.show_file_dialog(键, 对话框)` 在本帧结束后打开对话框。用户选择后，`ui.file_dialog_result(键)` 在之后的某一帧返回路径。用户取消时不返回结果。
+- 文件对话框不阻塞界面。`ui.show_file_dialog(键, 对话框)` 在本帧结束后打开对话框。用户选择后，`ui.file_dialog_result(键)` 在之后的某一帧返回路径。用户取消时不返回结果；`ui.file_dialog_outcome(键)` 还能区分用户取消和系统无法显示对话框。
 
 ```rust
 use std::path::PathBuf;
@@ -427,7 +460,8 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 ```
 
 - `ui.key_pressed(Key::Escape)` 和 `ui.shortcut_pressed(Shortcut::command('s'))` 用于检测按键。已由有焦点的组件或打开的弹出层处理的键不会再报告。例如，在输入框中按退格键只删除一个字符，不会同时触发应用自身的退格处理。实现命令时优先使用动作（见下文）。
-- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。
+- `ui.back_pressed()` 和 `ui.forward_pressed()` 报告鼠标或键盘上的后退键和前进键，用于在浏览历史中后退和前进。
+- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。`ui.clipboard_image()` 以 PNG 格式读取剪贴板中的图片（例如截图）及其尺寸，`ui.copy_image(图片)` 写入图片，图片可用 `ClipboardImage::from_png` 或 `ClipboardImage::from_bitmap` 创建；`response.pasted()` 报告用户在输入框中粘贴了内容，即使剪贴板中只有图片、没有文字。
 - 如需在用户关闭窗口时保持窗口打开（例如先询问是否保存），在 `App::close_requested(窗口)` 中返回 false。示例见 `App`。在 macOS 上，通过“退出”菜单项、⌘Q 或程序坞退出时，也会这样逐个询问每个窗口，全部同意才退出。
 
 ### 动作和键位
@@ -474,7 +508,7 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-- 按键写作修饰键加按键，以 `-` 连接。`mod` 在 macOS 和 iOS 上表示 Command，在其他平台上表示 Ctrl。`cmd` 只存在于 Apple 平台，因此同一张键位表可以包含各平台各自的键。`ctrl`、`alt`、`shift` 在所有平台上含义相同。键名见 `Shortcut::parse`。
+- 按键写作修饰键加按键，以 `-` 连接。`mod` 在 macOS 和 iOS 上表示 Command，在其他平台上表示 Ctrl。`cmd` 只存在于 Apple 平台，因此同一张键位表可以包含各平台各自的键。`ctrl`、`alt`、`shift` 在所有平台上含义相同。键名见 `Shortcut::parse`。`shortcut.to_text()` 将快捷键写成这种形式，供注册系统级快捷键或菜单快捷键的库使用。
 - 由有焦点的组件处理的键不会触发动作，例如输入框中的 ⌘A 和字符键、焦点在按钮上时的回车。模态对话框打开时，按键只触发在对话框内部查询的动作。
 - `ui.trigger(a)` 触发动作，例如从命令面板触发。`ui.key_for(a)` 返回动作的第一个快捷键，用于显示提示。`Command::all()` 列出全部动作。
 - 用户可以重新配置快捷键。`defaults.with_overrides::<Command>(&text)` 解析形如 `rescan = f5, mod-r` 的文本（每行一个动作，`#` 表示注释），并报告无法使用的行。`keymap.to_text::<Command>()` 将键位表写成相同格式的文本。文件的存放位置由应用决定。`ui.set_keymap(keymap)` 使修改后的键位表立即生效。
@@ -534,10 +568,67 @@ impl App for Viewer {
 }
 ```
 
-- `ui.open_window(窗口, 选项)` 在本帧结束后打开窗口；窗口已打开时将其移到最前。`Window::named(键)` 按名字区分窗口。同一种窗口打开多个时，使用 `Window::named(("文档", 编号))`。
-- `ui.close_window()` 关闭正在构建的窗口。最后一个窗口关闭后程序退出。主窗口可以先于其他窗口关闭。
+- `ui.open_window(窗口, 选项)` 在本帧结束后打开窗口；窗口已打开时将其移到最前，最小化时先恢复；用 `Options::focused(false)` 打开的窗口只恢复，不抢键盘焦点。`Window::named(键)` 按名字区分窗口。同一种窗口打开多个时，使用 `Window::named(("文档", 编号))`。
+- `ui.close_window()` 关闭正在构建的窗口。最后一个窗口关闭后程序退出，除非 `App::update` 让它继续运行（见下文）。主窗口可以先于其他窗口关闭。
 - 字体和字形缓存由所有窗口共用，因此每个新增窗口的开销主要是其自身的呈现缓冲区。
 - iOS 和 Android 只支持一个窗口，打开更多窗口的请求会被忽略。完整程序见 `windows` 示例。
+
+### 不开窗口运行
+
+托盘或菜单栏应用用 `cpui::run_in_background` 代替 `run` 启动，不打开窗口。`App::update` 在应用启动时、被 `Waker` 唤醒时和有窗口关闭后运行，没有窗口打开时也会运行。应用在这里读取其他线程发来的消息，例如托盘图标的点击，并打开或关闭窗口。其他线程只发送消息并唤醒应用：
+
+```rust,no_run
+use std::sync::mpsc::{Receiver, channel};
+
+use cpui::{App, AppControl, Options, Ui, Window};
+
+enum Message {
+    ShowHistory,
+    Quit,
+}
+
+#[derive(Default)]
+struct Messages {
+    inbox: Option<Receiver<Message>>,
+}
+
+impl App for Messages {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("最近的消息");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        let inbox = self.inbox.get_or_insert_with(|| {
+            let (sender, inbox) = channel();
+            let waker = app.waker();
+            // 把发送端和唤醒器交给托盘图标的点击处理，或监听套接字的线程。
+            std::thread::spawn(move || {
+                let _ = sender.send(Message::ShowHistory);
+                waker.wake();
+            });
+            inbox
+        });
+        for message in inbox.try_iter() {
+            match message {
+                Message::ShowHistory => {
+                    let options = Options::new("历史").size(360, 480);
+                    app.open_window(Window::named("history"), options);
+                }
+                Message::Quit => app.quit(),
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("消息"), Messages::default())
+}
+```
+
+- `update` 默认在没有窗口打开时退出，所以最后一个窗口关闭后应用结束。改写了它的应用会一直运行，直到调用 `app.quit()` 或 `ui.quit()`。
+- `app.open_window(窗口, 选项)` 打开窗口，或将已打开的窗口移到最前，也可以重新打开 `Window::MAIN`。`app.close_window(窗口)` 关闭指定窗口，`app.focus_window(窗口)` 将已打开的窗口带到最前，最小化时也会先恢复。
+- 窗口关闭后，其窗口、渲染器和缓冲区随之释放；最后一个窗口关闭时，字形缓存也会释放。第一个窗口查到的系统字体信息会保留给之后的窗口。
+- 在 macOS 上，用户点击正在运行的应用的程序坞图标时，`app.reopened()` 为真，这时通常在没有窗口时打开一个。在应用包的 `Info.plist` 中设置 `LSUIElement` 可以隐藏程序坞图标。iOS、Android 和网页不提供 `run_in_background`。
 
 ## 11. 测试
 
@@ -573,6 +664,8 @@ fn main() -> Result<(), cpui::Error> {
 ```
 
 `target.snapshot()` 返回最近一帧的像素，用于截图对比。`ctx.accessibility()` 返回无障碍树，可在其中按角色和名称查找组件。
+
+`Offscreen::new_transparent` 创建不画窗口背景、保留逐像素透明度的目标，供自行合成界面的宿主使用，例如叠加在游戏画面上的纹理。它的快照是预乘透明度的像素；与上一帧画出内容相同的帧不会重画，其 `FrameOutput::damaged` 为 0，宿主无需重新上传。
 
 ## 12. 接下来
 

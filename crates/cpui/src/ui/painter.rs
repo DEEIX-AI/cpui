@@ -3,10 +3,10 @@
 
 use std::fmt::{Display, Write as _};
 
-use cpui_render::{Color, Font, Rect, Renderer};
+use cpui_render::{Color, FillRule, Font, Path, PathList, Rect, Renderer, StrokeStyle};
 
 use super::{IconName, Ime, Response};
-use crate::element::Cmd;
+use crate::element::{Cmd, ReplayPath};
 use crate::input::Input;
 use crate::theme::Theme;
 
@@ -110,6 +110,8 @@ impl CustomOptions {
 pub struct Painter<'p> {
     pub(super) cmds: &'p mut Vec<Cmd>,
     pub(super) strings: &'p mut String,
+    pub(super) paths: &'p mut PathList,
+    pub(super) replay_path: &'p mut Option<ReplayPath>,
     pub(super) renderer: &'p Renderer,
     pub(super) theme: &'p Theme,
     pub(super) size: (f32, f32),
@@ -260,6 +262,55 @@ impl<'p> Painter<'p> {
             width,
             color,
         });
+    }
+
+    /// Fills `path` with `color`, inside by `rule`. Its coordinates are from the canvas's top
+    /// left.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{FillRule, Path};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(120, 60).paint(|p| {
+    ///     let mut path = Path::new();
+    ///     path.move_to(10.0, 50.0).quad_to(60.0, 5.0, 110.0, 50.0).close();
+    ///     let accent = p.theme().accent;
+    ///     p.fill_path(&path, FillRule::NonZero, accent);
+    /// });
+    /// # });
+    /// ```
+    pub fn fill_path(&mut self, path: &Path, rule: FillRule, color: Color) {
+        let drawn = self.paths.fill(path, rule, color);
+        self.push_path(drawn);
+    }
+
+    /// Strokes `path` with `style` and `color`. Its coordinates are from the canvas's top left.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{LineCap, Path, StrokeStyle};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(120, 60).paint(|p| {
+    ///     let mut path = Path::new();
+    ///     path.move_to(10.0, 30.0).cubic_to(40.0, 5.0, 80.0, 55.0, 110.0, 30.0);
+    ///     let dashes = [8.0, 4.0];
+    ///     let style = StrokeStyle::new(2.0).cap(LineCap::Round).dash(&dashes, 0.0);
+    ///     let accent = p.theme().accent;
+    ///     p.stroke_path(&path, style, accent);
+    /// });
+    /// # });
+    /// ```
+    pub fn stroke_path(&mut self, path: &Path, style: StrokeStyle<'_>, color: Color) {
+        let drawn = self.paths.stroke(path, style, color);
+        self.push_path(drawn);
+    }
+
+    fn push_path(&mut self, (index, hash): (u32, u64)) {
+        *self.replay_path = Some(PathList::draw);
+        let hash = [hash as u32, (hash >> 32) as u32];
+        self.cmds.push(Cmd::Path { index, hash });
     }
 
     /// Draws the icon `name` in a square at `rect` with the side `rect.w`.

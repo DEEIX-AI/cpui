@@ -35,11 +35,13 @@ pub struct Response {
     pub(crate) clicked: bool,
     pub(crate) clicks: u32,
     pub(crate) secondary_clicked: bool,
+    pub(crate) middle_clicked: bool,
     pub(crate) focused: bool,
     /// Strength of the focus ring, 0 to 1: it fades in while focus is visible.
     pub(crate) ring: f32,
     pub(crate) changed: bool,
     pub(crate) submitted: bool,
+    pub(crate) pasted: bool,
 }
 
 impl Response {
@@ -109,7 +111,8 @@ impl Response {
         self.ring
     }
 
-    /// The pointer is over the widget.
+    /// The mouse pointer is over the widget. A touch does not hover; see
+    /// [`pressed`](Response::pressed).
     ///
     /// # Examples
     ///
@@ -125,7 +128,8 @@ impl Response {
         self.hovered
     }
 
-    /// The primary button is held after a press on the widget.
+    /// The primary button is held after a press on the widget, or a finger rests on it without
+    /// scrolling or tapped it a moment ago.
     ///
     /// # Examples
     ///
@@ -222,6 +226,21 @@ impl Response {
         self.secondary_clicked
     }
 
+    /// A middle-button click completed on the widget this frame, such as one that closes a tab.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("main.rs").ghost().response().middle_clicked() {
+    ///     // Close the tab.
+    /// }
+    /// # });
+    /// ```
+    pub fn middle_clicked(&self) -> bool {
+        self.middle_clicked
+    }
+
     /// The widget's value changed this frame.
     ///
     /// # Examples
@@ -254,6 +273,28 @@ impl Response {
     /// ```
     pub fn submitted(&self) -> bool {
         self.submitted
+    }
+
+    /// The user pasted into the text input this frame, with the keyboard or the touch menu,
+    /// whether or not the clipboard held text. Read an image it held with
+    /// [`Ui::clipboard_image`](crate::Ui::clipboard_image).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut message).response();
+    /// if input.pasted()
+    ///     && let Some(image) = ui.clipboard_image()
+    /// {
+    ///     // Upload `image.png()`, then link it in the message.
+    /// #   let _ = image;
+    /// }
+    /// # });
+    /// ```
+    pub fn pasted(&self) -> bool {
+        self.pasted
     }
 
     /// Marks the value as changed. For custom widgets.
@@ -811,7 +852,22 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self.response().secondary_clicked
     }
 
-    /// Places the widget and returns whether the pointer is over it.
+    /// Places the widget and returns whether a middle-button click completed on it this frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("main.rs").ghost().middle_clicked() {
+    ///     // Close the tab.
+    /// }
+    /// # });
+    /// ```
+    pub fn middle_clicked(self) -> bool {
+        self.response().middle_clicked
+    }
+
+    /// Places the widget and returns whether the mouse pointer is over it. A touch does not hover.
     ///
     /// # Examples
     ///

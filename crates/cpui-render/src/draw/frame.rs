@@ -7,15 +7,17 @@ use std::sync::Arc;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{
-    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, stroke_area,
+    BLEND_COST, Canvas, Covered, IRect, Scratch, Stroke, Tinted, Wall, corner_tiles, stroke_area,
 };
-use crate::geometry::pixel;
+use crate::geometry::{pixel, pixel_round, round_half_up};
 use crate::parallel;
-use crate::text::glyphs::{GlyphCache, GlyphKey, Shaped};
-use crate::text::line::{Direction, ShapedLine, is_complex, needs_line};
+use crate::text::antialias::Raster;
+use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
+use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::{Color, Font, FontKind, Rect};
+use crate::vector::{Paint, raster_bounds, rasterize_to_canvas};
+use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
 mod effects;
@@ -30,9 +32,9 @@ pub(crate) struct GlyphOp {
     /// Bitmap area in physical pixels.
     area: IRect,
     clip: IRect,
-    /// `0xAARRGGBB` for monochrome glyphs, opacity (0–255) for color glyphs.
+    /// `0xAARRGGBB`, or opacity (0–255) for color glyphs.
     color: u32,
-    rgba: bool,
+    format: GlyphFormat,
 }
 
 /// Glyphs queued for parallel blending; blend them before drawing anything that overlaps.
@@ -68,12 +70,17 @@ pub struct Frame<'a> {
     pub(crate) gamma: &'a [u8; 256],
     /// Whether `gamma` is the dark table; part of the glyph key.
     pub(crate) dark: bool,
+    pub(crate) antialias: TextAntialias,
+    /// Whether the canvas is opaque, as subpixel text needs.
+    pub(crate) opaque: bool,
     /// Scale factor.
     pub(crate) scale: f32,
     /// In logical pixels.
     pub(crate) bounds: Rect,
-    /// Nothing draws outside it; see [`Frame::within`].
-    pub(crate) limit: Rect,
+    /// Nothing draws outside it, in physical pixels; see [`Frame::within`].
+    pub(crate) limit: IRect,
+    /// Whole physical pixels everything drawn moves by; see [`Frame::shifted`].
+    pub(crate) shift: (i32, i32),
     /// 0–1; see [`Frame::with_opacity`].
     pub(crate) opacity: f32,
     /// `0xAARRGGBB`.
@@ -112,11 +119,7 @@ impl Frame<'_> {
         parallel::bands(lines, stride, threads, work, |first, band| {
             let mut band = Canvas::band(band, bounds.y0 as usize + first, shape);
             for op in ops {
-                if op.rgba {
-                    band.rgba(op.area, &op.data, op.color, op.clip);
-                } else {
-                    band.coverage(op.area, &op.data, op.color, op.clip);
-                }
+                band.glyph(op.format, op.area, &op.data, op.color, op.clip);
             }
         });
         pending.ops.clear();
@@ -148,6 +151,33 @@ impl Frame<'_> {
         self.bounds
     }
 
+    /// The physical pixels `rect` fills.
+    pub(crate) fn area(&self, rect: Rect) -> IRect {
+        rect.to_pixels(self.scale).translate(self.shift)
+    }
+
+    /// The physical pixels drawing is limited to with `clip`.
+    pub(crate) fn clip(&self, clip: Rect) -> IRect {
+        if clip.w <= 0.0 || clip.h <= 0.0 {
+            return IRect::new(0, 0, 0, 0);
+        }
+        clip.to_pixels_outer(self.scale).translate(self.shift).intersect(self.limit)
+    }
+
+    /// [`Self::limit`] in logical pixels, where it is before the shift.
+    pub(crate) fn limit_rect(&self) -> Rect {
+        let (s, l) = (
+            self.scale,
+            self.limit.translate((-self.shift.0, -self.shift.1)),
+        );
+        Rect::new(
+            l.x0 as f32 / s,
+            l.y0 as f32 / s,
+            (l.x1 - l.x0) as f32 / s,
+            (l.y1 - l.y0) as f32 / s,
+        )
+    }
+
     /// Runs `paint` with drawing limited to `clip`, whatever clip each call passes, and returns its
     /// result.
     ///
@@ -166,9 +196,76 @@ impl Frame<'_> {
     /// ```
     pub fn within<R>(&mut self, clip: Rect, paint: impl FnOnce(&mut Self) -> R) -> R {
         let outer = self.limit;
-        self.limit = outer.intersect(clip);
+        self.limit = self.clip(clip);
         let result = paint(self);
         self.limit = outer;
+        result
+    }
+
+    /// Runs `paint` with what it draws moved by `shift` whole physical pixels and limited to
+    /// `clip`, physical pixels `(x0, y0, x1, y1)` of the frame, and returns its result.
+    ///
+    /// What is drawn at the same place then covers the same pixels, moved, at any scale: content
+    /// scrolled so can be copied instead of drawn again. For the scroll areas of `cpui`.
+    #[doc(hidden)]
+    pub fn shifted<R>(
+        &mut self,
+        shift: (i32, i32),
+        (x0, y0, x1, y1): (i32, i32, i32, i32),
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = (self.limit, self.shift);
+        self.limit = self.limit.intersect(IRect { x0, y0, x1, y1 });
+        self.shift = (outer.1.0 + shift.0, outer.1.1 + shift.1);
+        let result = paint(self);
+        (self.limit, self.shift) = outer;
+        result
+    }
+
+    /// Runs `paint` clipped to the rounded rectangle `rect` (moved by `shift` whole physical
+    /// pixels) with corner `radius` (logical pixels), within `clip` (physical pixels), and returns
+    /// its result.
+    ///
+    /// Saves only the four corner squares before `paint` and blends them back outside the corner
+    /// arcs afterward, so nesting allocates nothing once its buffer has grown. For clipping
+    /// containers of `cpui`.
+    #[doc(hidden)]
+    pub fn within_rounded<R>(
+        &mut self,
+        rect: Rect,
+        radius: f32,
+        shift: (i32, i32),
+        (x0, y0, x1, y1): (i32, i32, i32, i32),
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = self.limit;
+        let area = rect
+            .to_pixels(self.scale)
+            .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
+        let clip = outer.intersect(IRect { x0, y0, x1, y1 }).intersect(area);
+        // The corners as they are before `paint`, to be put back outside the arcs after it.
+        let corners = corner_tiles(area, radius * self.scale).map(|(r, tiles)| {
+            let none = IRect::new(0, 0, 0, 0);
+            let tiles = tiles.map(|tile| self.canvas.visible(tile, clip).unwrap_or(none));
+            let bounds = tiles.into_iter().fold(none, IRect::union);
+            // Glyphs not yet drawn there go under the corners.
+            self.settle(bounds);
+            let base = self.scratch.corners.len();
+            for tile in tiles.into_iter().filter(|tile| !tile.is_empty()) {
+                self.canvas.copy_append(tile, &mut self.scratch.corners);
+            }
+            (r, tiles, bounds, base)
+        });
+        self.limit = clip;
+        let result = paint(self);
+        self.limit = outer;
+        if let Some((r, tiles, bounds, base)) = corners {
+            // As do the glyphs drawn inside.
+            self.settle(bounds);
+            let saved = &self.scratch.corners[base..];
+            self.canvas.restore_rounded_corners(area, r, tiles, saved);
+            self.scratch.corners.truncate(base);
+        }
         result
     }
 
@@ -252,12 +349,12 @@ impl Frame<'_> {
             return;
         }
         let area = IRect::new(
-            pixel((x * self.scale).round()),
-            pixel((y * self.scale).round()),
+            pixel_round(x * self.scale) + self.shift.0,
+            pixel_round(y * self.scale) + self.shift.1,
             width as i32,
             height as i32,
         );
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
+        let clip = self.clip(clip);
         self.settle(area.intersect(clip));
         self.canvas.rgba(area, rgba, opacity, clip);
     }
@@ -284,8 +381,8 @@ impl Frame<'_> {
         if opacity == 0 || rgba.len() < size.0 * size.1 * 4 {
             return;
         }
-        let area = rect.to_pixels(self.scale);
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
+        let area = self.area(rect);
+        let clip = self.clip(clip);
         self.settle(area.intersect(clip));
         self.canvas.rgba_scaled(area, size, rgba, opacity, clip);
     }
@@ -325,10 +422,16 @@ impl Frame<'_> {
         }
         self.flush();
         if !self.based.is_empty() {
-            let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
-            let background = self.background | 0xff00_0000;
-            let tint = self.wall.map(|wall| wall.tinted(Color::hex(background & 0x00ff_ffff)));
-            self.canvas.rect(all, background, all, None, tint);
+            if self.canvas.alpha {
+                // No background to fill: the canvas clears, and the opaque rects follow.
+                let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
+                self.canvas.clear(all);
+            } else {
+                let all = IRect::new(0, 0, self.canvas.width as i32, self.canvas.height as i32);
+                let background = self.background | 0xff00_0000;
+                let tint = self.wall.map(|wall| wall.tinted(Color::hex(background & 0x00ff_ffff)));
+                self.canvas.rect(all, background, all, None, tint);
+            }
         }
         for &(rect, color) in rects {
             self.surface(rect, color);
@@ -346,7 +449,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn rect(&mut self, rect: Rect, color: Color) {
-        self.rect_clipped(rect, 0.0, color, self.bounds);
+        self.fill(rect, [0.0; 4], color, None, false);
     }
 
     /// Draws a rounded rectangle with corner radius `radius` (logical pixels).
@@ -360,7 +463,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn rounded(&mut self, rect: Rect, radius: f32, color: Color) {
-        self.rect_clipped(rect, radius, color, self.bounds);
+        self.fill(rect, [radius; 4], color, None, false);
     }
 
     /// Draws a rectangle inside `clip`, rounded when `radius` is above 0.
@@ -393,7 +496,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn rect_corners(&mut self, rect: Rect, radii: [f32; 4], color: Color, clip: Rect) {
-        self.fill(rect, radii, color, clip, false);
+        self.fill(rect, radii, color, Some(clip), false);
     }
 
     /// Fills `rect` with `color` as a surface of the window: the background image
@@ -416,7 +519,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn surface(&mut self, rect: Rect, color: Color) {
-        self.fill(rect, [0.0; 4], color, self.bounds, true);
+        self.fill(rect, [0.0; 4], color, None, true);
     }
 
     /// Like [`Self::surface`], inside `clip` and rounded when `radius` is above 0.
@@ -432,18 +535,25 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn surface_clipped(&mut self, rect: Rect, radius: f32, color: Color, clip: Rect) {
-        self.fill(rect, [radius; 4], color, clip, true);
+        self.fill(rect, [radius; 4], color, Some(clip), true);
     }
 
     /// Fills a rectangle; as a surface, with the background image showing through.
-    fn fill(&mut self, rect: Rect, radii: [f32; 4], color: Color, clip: Rect, surface: bool) {
+    fn fill(
+        &mut self,
+        rect: Rect,
+        radii: [f32; 4],
+        color: Color,
+        clip: Option<Rect>,
+        surface: bool,
+    ) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
         }
 
-        let area = rect.to_pixels(self.scale);
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
+        let area = self.area(rect);
+        let clip = clip.map_or(self.limit, |c| self.clip(c));
         self.settle(area.intersect(clip));
 
         let tint = surface.then(|| self.tinted(color)).flatten();
@@ -470,7 +580,7 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn covered(&self, rect: Rect, radius: f32) -> Covered {
-        Covered::new(rect.to_pixels(self.scale), radius * self.scale)
+        Covered::new(self.area(rect), radius * self.scale)
     }
 
     /// Draws a rounded rectangle, skipping the pixels in `covered`.
@@ -492,8 +602,8 @@ impl Frame<'_> {
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
         }
-        let area = rect.to_pixels(self.scale);
-        let clip = self.limit.to_pixels_outer(self.scale);
+        let area = self.area(rect);
+        let clip = self.limit;
         let radii = [radius * self.scale; 4];
         self.settle(area.intersect(clip));
         (self.canvas).rounded_rect(area, radii, color.argb(), clip, Some(covered), None);
@@ -540,8 +650,8 @@ impl Frame<'_> {
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {
             return;
         }
-        let area = rect.to_pixels(self.scale);
-        let clip = self.limit.to_pixels_outer(self.scale);
+        let area = self.area(rect);
+        let clip = self.limit;
         self.settle(area.intersect(clip));
         let tint = surface.then(|| self.tinted(color)).flatten();
         (self.canvas).round_corners(area, radius * self.scale, color.argb(), clip, tint);
@@ -573,17 +683,91 @@ impl Frame<'_> {
             return;
         }
 
-        let clip = clip.intersect(self.limit).to_pixels_outer(self.scale);
-        let bounds = stroke_area(shapes, width, self.scale).map_or(clip, |a| a.intersect(clip));
+        let (clip, shift) = (self.clip(clip), self.shift);
+        let bounds = stroke_area(shapes, width, self.scale)
+            .map_or(clip, |area| area.translate(shift).intersect(clip));
         self.settle(bounds);
-        match self.strokes.get(shapes, width, self.scale) {
+        match self.strokes.get(shapes, width, self.scale, &mut self.scratch.vector) {
             // Stroke coverage is linear: no text gamma.
-            Some((area, mask)) => self.canvas.coverage(area, mask, color.argb(), clip),
+            Some((area, mask)) => {
+                (self.canvas).coverage(area.translate(shift), mask, color.argb(), clip);
+            }
             None => {
-                let buffers = &mut self.scratch.raster;
-                (self.canvas).stroke(shapes, width, self.scale, color.argb(), clip, buffers);
+                let vector = &mut self.scratch.vector;
+                (self.canvas).stroke(shapes, width, self.scale, shift, color.argb(), clip, vector);
             }
         }
+    }
+
+    /// Fills `path` (logical pixels) with `color` inside `clip`, using `rule`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, FillRule, Path};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let mut path = Path::new();
+    /// path.move_to(10.0, 50.0).quad_to(50.0, 10.0, 90.0, 50.0).close();
+    /// let clip = frame.bounds();
+    /// frame.fill_path(&path, FillRule::NonZero, Color::hex(0x2563eb), clip);
+    /// # });
+    /// ```
+    pub fn fill_path(&mut self, path: &Path, rule: FillRule, color: Color, clip: Rect) {
+        self.draw_path(path.data(), (0.0, 0.0), Paint::Fill(rule), color, clip);
+    }
+
+    /// Strokes `path` (logical pixels) with `style` and `color` inside `clip`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, LineCap, LineJoin, Path, StrokeStyle};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let mut path = Path::new();
+    /// path.move_to(10.0, 30.0).cubic_to(30.0, 10.0, 70.0, 50.0, 90.0, 30.0);
+    /// let style = StrokeStyle::new(2.0).cap(LineCap::Round).join(LineJoin::Round);
+    /// let clip = frame.bounds();
+    /// frame.stroke_path(&path, style, Color::hex(0x18181b), clip);
+    /// # });
+    /// ```
+    pub fn stroke_path(&mut self, path: &Path, style: StrokeStyle<'_>, color: Color, clip: Rect) {
+        self.draw_path(path.data(), (0.0, 0.0), Paint::Stroke(style), color, clip);
+    }
+
+    /// Paints the path `data` moved by `offset` logical pixels.
+    pub(crate) fn draw_path(
+        &mut self,
+        data: (&[zeno::Point], &[zeno::Verb]),
+        offset: (f32, f32),
+        paint: Paint<'_>,
+        color: Color,
+        clip: Rect,
+    ) {
+        let color = self.faded(color);
+        let thin = |s: StrokeStyle<'_>| s.width().is_nan() || s.width() <= 0.0;
+        if color.a <= 0.0 || matches!(paint, Paint::Stroke(s) if thin(s)) {
+            return;
+        }
+        let s = self.scale;
+        let (clip_px, shift) = (self.clip(clip), self.shift);
+        let transform = zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);
+        let vector = &mut self.scratch.vector;
+        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
+        let Some(bounds) = raster_bounds(data, style, transform, &mut vector.zeno) else {
+            return;
+        };
+        let Some(visible) = self.canvas.visible(bounds.translate(shift), clip_px) else {
+            return;
+        };
+        self.settle(visible);
+        let vector = &mut self.scratch.vector;
+        let style = paint.to_zeno(s, &mut vector.dashes, data.0);
+        let (zeno, mask) = (&mut vector.zeno, &mut vector.mask);
+        let color = color.argb();
+        let canvas = &mut self.canvas;
+        rasterize_to_canvas(
+            canvas, data, style, transform, shift, color, visible, zeno, mask,
+        );
     }
 
     /// Fills the convex polygon `points` (logical pixels) with antialiased edges.
@@ -604,8 +788,9 @@ impl Frame<'_> {
             return;
         }
         let s = self.scale;
-        let clip = clip.intersect(self.limit).to_pixels_outer(s);
+        let clip = self.clip(clip);
         self.settle(clip);
+        let shift = self.shift;
         let Scratch {
             points: scaled,
             cover,
@@ -613,7 +798,7 @@ impl Frame<'_> {
         } = &mut *self.scratch;
         scaled.clear();
         scaled.extend(points.iter().map(|&(x, y)| (x * s, y * s)));
-        self.canvas.polygon(scaled, color.argb(), clip, cover);
+        self.canvas.polygon(scaled, shift, color.argb(), clip, cover);
     }
 
     /// Draws a soft shadow of a rounded rectangle, moved down by `offset` and spread by `blur`
@@ -644,8 +829,8 @@ impl Frame<'_> {
         if color.a <= 0.0 {
             return;
         }
-        let area = Rect::new(rect.x, rect.y + offset, rect.w, rect.h).to_pixels(self.scale);
-        let clip = self.limit.to_pixels_outer(self.scale);
+        let area = self.area(Rect::new(rect.x, rect.y + offset, rect.w, rect.h));
+        let clip = self.limit;
         let reach = pixel((blur * self.scale).ceil()) + 1;
         let spread = IRect {
             x0: area.x0 - reach,
@@ -690,10 +875,14 @@ impl Frame<'_> {
         self.text_in(font, at, text, 0..text.len(), color, clip)
     }
 
-    /// Draws the byte range as [`Self::text`] does, using all of `text` for punctuation context.
+    /// Draws the byte range as part of all of `text`, as [`Self::text`] would draw it.
     ///
-    /// A mark ending the range is squeezed against the character after it, measured in `font`,
-    /// so ranges drawn one after another end where all of `text` would.
+    /// Shaped text is cut from all of `text` shaped in `font`, so kerning, ligatures and squeezed
+    /// punctuation across the range ends stay as in the whole, and ranges drawn one after another
+    /// end where all of `text` would. A cluster, such as a ligature, belongs to the range holding
+    /// its first character. Text with a right-to-left run is shaped range by range instead, with
+    /// punctuation chosen from all of `text`. The parts of one text drawn one after another share
+    /// its layout.
     ///
     /// # Panics
     ///
@@ -723,16 +912,24 @@ impl Frame<'_> {
     ) -> f32 {
         let face @ (_, style, size) = font.parts();
         let (start, end) = (range.start, range.end);
-        let slice = &text[range];
+        let slice = &text[range.clone()];
         let mut context = PunctuationContext::new(text);
-        if is_complex(slice) {
-            let line = self.glyphs.line_in(face, slice, (text, start), None);
-            let pen = self.draw_line(style, size, (x, baseline), &line, color, clip);
-            return pen - self.glyphs.trim_after(face, &mut context, text, end, line.last);
+        match self.glyphs.range_line(face, text, range.clone()) {
+            Some(RangeLine::Cut(line)) => {
+                let cut = line.cut(range);
+                let at = (x - cut.start, baseline);
+                self.draw_glyphs(style, size, at, &line.glyphs[cut.glyphs], color, clip);
+                return x + cut.end - cut.start;
+            }
+            Some(RangeLine::Alone(line)) => {
+                let pen = self.draw_line(style, size, (x, baseline), &line, color, clip);
+                return pen - self.glyphs.trim_after(face, &mut context, text, end, line.last);
+            }
+            None => {}
         }
         let mut pen = x;
         let mut prev = None;
-        let right = clip.right().min(self.limit.right());
+        let right = clip.right().min(self.limit_rect().right());
         for (at, unit) in sequence::indexed_units(slice) {
             let at = start + at;
             match unit {
@@ -880,8 +1077,22 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) -> f32 {
-        let right = clip.right().min(self.limit.right());
-        for g in &line.glyphs {
+        self.draw_glyphs(style, size, (x, baseline), &line.glyphs, color, clip);
+        x + line.width
+    }
+
+    /// Draws glyphs of a shaped line whose start is at `x`.
+    fn draw_glyphs(
+        &mut self,
+        style: FontStyle,
+        size: f32,
+        (x, baseline): (f32, f32),
+        glyphs: &[LineGlyph],
+        color: Color,
+        clip: Rect,
+    ) {
+        let right = clip.right().min(self.limit_rect().right());
+        for g in glyphs {
             let gx = x + g.x;
             if gx > right {
                 break;
@@ -904,7 +1115,6 @@ impl Frame<'_> {
                 clip,
             );
         }
-        x + line.width
     }
 
     /// Draws an emoji sequence and returns its advance, falling back to its visible characters.
@@ -975,8 +1185,7 @@ impl Frame<'_> {
         self.glyphs.measure(kind, style, size, text)
     }
 
-    /// Measures the byte range as [`Self::measure`] does, using all of `text` for punctuation
-    /// context. The end is squeezed as in [`Self::text_in`].
+    /// Measures the byte range as [`Self::text_in`] draws it.
     ///
     /// # Panics
     ///
@@ -1042,9 +1251,8 @@ impl Frame<'_> {
         out
     }
 
-    /// Returns one advance per character in the byte range, as [`Self::advances`] does,
-    /// using all of `text` for punctuation context. The end is squeezed as in
-    /// [`Self::text_in`].
+    /// Returns one advance per character in the byte range as [`Self::text_in`] draws it, the
+    /// entries of [`Self::advances`] for all of `text` that the range covers.
     ///
     /// # Panics
     ///
@@ -1064,6 +1272,12 @@ impl Frame<'_> {
         let mut out = vec![0.0; text[range.clone()].chars().count()];
         self.glyphs.fill_advances(font.parts(), text, range, &mut out);
         out
+    }
+
+    /// Whether glyphs of `slot` at `quarters` (physical pixels × 4) are drawn hinted, for measuring
+    /// them as they are drawn.
+    fn hinted(&mut self, slot: u8, quarters: u32) -> bool {
+        (self.glyphs).raster(slot, quarters, self.antialias, self.opaque).1
     }
 
     /// Returns how far the ink of `c` drawn with `style` reaches above and below the baseline, in
@@ -1097,6 +1311,8 @@ impl Frame<'_> {
             oblique: self.slanted(style, resolved.slot),
             widen: resolved.widen,
             dark: self.dark,
+            raster: Raster::Grayscale,
+            hinted: self.hinted(resolved.slot, quarters),
         };
         let glyph = self.glyphs.get(key, size_px, size, self.gamma)?;
         (glyph.height > 0).then(|| {
@@ -1172,18 +1388,19 @@ impl Frame<'_> {
         let s = self.scale;
         // Quarter-pixel positions; full-width characters and emoji snap to whole pixels.
         let quarters = if full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
-            (x * s).round() * 4.0
+            round_half_up(x * s) * 4.0
         } else {
-            (x * s * 4.0).round()
+            round_half_up(x * s * 4.0)
         };
         let snapped = (quarters / 4.0).floor();
         let subpixel = (quarters - snapped * 4.0) as u8;
-        let baseline_px = pixel((baseline * s).round());
-        let clip = clip.intersect(self.limit).to_pixels_outer(s);
+        let baseline_px = pixel_round(baseline * s);
+        let clip = self.clip(clip);
 
         // Quantize the size as measuring does, so glyphs match their advances.
         let (_, logical) = crate::text::quantize(size);
         let (quarters, size_px) = crate::text::quantize(logical * s);
+        let (raster, hinted) = (self.glyphs).raster(slot, quarters, self.antialias, self.opaque);
         let key = GlyphKey {
             slot,
             glyph,
@@ -1192,29 +1409,27 @@ impl Frame<'_> {
             oblique,
             widen,
             dark: self.dark,
+            raster,
+            hinted,
         };
         let Some(glyph) = self.glyphs.get(key, size_px, optical_size, self.gamma) else {
             return;
         };
 
         let area = IRect::new(
-            pixel(snapped) + glyph.left as i32,
-            baseline_px - glyph.top as i32,
+            pixel(snapped) + glyph.left as i32 + self.shift.0,
+            baseline_px - glyph.top as i32 + self.shift.1,
             glyph.width as i32,
             glyph.height as i32,
         );
 
-        let (rgba, color) = if glyph.color {
-            (true, (color.a.clamp(0.0, 1.0) * 255.0) as u32)
-        } else {
-            (false, color.argb())
+        let format = glyph.format;
+        let color = match format {
+            GlyphFormat::Color => (color.a.clamp(0.0, 1.0) * 255.0) as u32,
+            _ => color.argb(),
         };
         let Some(pending) = self.pending.as_deref_mut() else {
-            if rgba {
-                self.canvas.rgba(area, &glyph.data, color, clip);
-            } else {
-                self.canvas.coverage(area, &glyph.data, color, clip);
-            }
+            self.canvas.glyph(format, area, &glyph.data, color, clip);
             return;
         };
         let seen = area.intersect(clip).intersect(self.canvas.region);
@@ -1228,7 +1443,7 @@ impl Frame<'_> {
             area,
             clip,
             color,
-            rgba,
+            format,
         });
         if pending.ops.len() >= PENDING_LIMIT {
             self.flush();

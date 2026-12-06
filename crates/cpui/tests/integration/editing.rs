@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Key, Offscreen, Rect, Style, Theme, Ui};
+use cpui::{App, Context, Key, Offscreen, Rect, Shortcut, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Form {
@@ -15,6 +15,7 @@ struct Form {
     input: Rect,
     changed: u32,
     submitted: u32,
+    pasted: u32,
 }
 
 impl App for Form {
@@ -30,6 +31,7 @@ impl App for Form {
             self.input = r.rect();
             self.changed += u32::from(r.changed());
             self.submitted += u32::from(r.submitted());
+            self.pasted += u32::from(r.pasted());
         });
     }
 }
@@ -102,6 +104,14 @@ impl Driver {
     fn type_text(&mut self, text: &str) {
         self.ctx.input.text.push_str(text);
         self.frame();
+    }
+
+    /// Composes `preedit` with an input method, which draws it at the caret, then commits `text`.
+    fn compose(&mut self, preedit: &str, text: &str) {
+        self.ctx.input.preedit = preedit.into();
+        self.frame();
+        self.ctx.input.preedit.clear();
+        self.type_text(text);
     }
 }
 
@@ -420,6 +430,24 @@ fn passwords_are_masked_and_cannot_be_copied() {
     assert!(d.app.value.ends_with("ab") && d.app.value.len() == 201);
 }
 
+/// A paste is reported once, with the text the clipboard held or without, as when it held an
+/// image; a read-only input takes none.
+#[test]
+fn pastes_are_reported_with_or_without_text() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.frame();
+    assert_eq!((d.app.pasted, d.app.changed), (1, 0));
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.type_text("粘贴");
+    assert_eq!((d.app.pasted, d.app.value.as_str()), (2, "粘贴"));
+    d.app.read_only = true;
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.frame();
+    assert_eq!(d.app.pasted, 2);
+}
+
 /// Focus, selection and copy work; nothing changes the text.
 #[test]
 fn read_only_inputs_can_be_copied_but_not_changed() {
@@ -653,4 +681,78 @@ fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
     let mut d = Driver::new("", true);
     set_by_assistive_technology(&mut d, "a\r\nb");
     assert_eq!(d.app.value, "a\nb");
+}
+
+#[test]
+fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
+    // At the end of a paragraph, the caret moves past a typed space.
+    let mut d = Driver::new("", true);
+    d.focus();
+    d.type_text("hello");
+    let ime_x = |d: &mut Driver| d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap().x;
+    let before = ime_x(&mut d);
+    d.type_text(" ");
+    assert!(ime_x(&mut d) > before, "the caret passes the space");
+    d.compose("ni", "你");
+    assert_eq!(d.app.value, "hello 你");
+
+    // On a line of spaces, before a newline, and among spaces where a line wraps.
+    let prefix = "a".repeat(28);
+    let inside = [vec![Key::Up, Key::Home], vec![Key::Right; prefix.len() + 1]].concat();
+    for (value, keys, composed) in [
+        ("   ".to_owned(), vec![], "   你".to_owned()),
+        (
+            "hello \nworld".to_owned(),
+            vec![Key::Up, Key::End],
+            "hello 你\nworld".to_owned(),
+        ),
+        (
+            format!("{prefix}   next"),
+            inside,
+            format!("{prefix} 你  next"),
+        ),
+    ] {
+        let mut d = Driver::new(&value, true);
+        d.focus();
+        d.keys(&keys);
+        d.compose("ni", "你");
+        assert_eq!(d.app.value, composed);
+    }
+}
+
+#[test]
+fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
+    let mut d = Driver::new("hello ", true);
+    d.focus();
+    d.keys(&[Key::Home, Key::End]);
+    d.type_text("world");
+    assert_eq!(d.app.value, "hello world");
+
+    let mut d = Driver::new("hello ", true);
+    let r = d.app.input;
+    d.click((r.right() - 6.0, r.y + 12.0));
+    d.type_text("world");
+    assert_eq!(d.app.value, "hello world");
+
+    // Spaces hanging past the edge where the line wraps keep the caret inside.
+    let mut d = Driver::new(&format!("{}{}", "a".repeat(28), " ".repeat(30)), true);
+    d.focus();
+    d.keys(&[Key::End]);
+    let caret = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
+    assert!(caret.right() <= d.app.input.right(), "{caret:?}");
+}
+
+/// Typing undoes as one step and a paste as another.
+#[test]
+fn undo_takes_back_typing_and_pastes() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.type_text("he");
+    d.type_text("llo");
+    d.ctx.input.shortcuts.push(Shortcut::command('v'));
+    d.type_text(" world");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "hello");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "");
 }

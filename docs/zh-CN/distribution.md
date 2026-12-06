@@ -61,13 +61,12 @@ fn main() -> Result<(), cpui::Error> {
 2. 为 macOS 生成 `.icns`，为 Windows 生成 `.ico`。任意图标生成工具都能从 PNG 生成这两种文件。在 Mac 上使用系统自带工具即可：用 `sips` 将 PNG 缩放到 `icon.iconset` 文件夹中，再运行 `iconutil -c icns icon.iconset`。
 3. Linux 还需列出 128、256 和 512 像素的 PNG。Linux 包按尺寸分别安装每张 PNG，而启动器回退使用的图标主题中没有 1024 像素的目录。
 
-窗口图标：在其他图标旁放一张小尺寸 PNG，启用 `png` 特性后解码：
+窗口图标：在其他图标旁放一张小尺寸 PNG，再解码：
 
 ```rust
 use cpui::{Bitmap, Options};
 
 // 在 `main` 中：`with_window_icon(options, include_bytes!("../icons/window.png"))`。
-# #[cfg(feature = "png")]
 fn with_window_icon(options: Options, png: &[u8]) -> Options {
     match Bitmap::from_png(png) {
         Ok(icon) => options.icon(icon),
@@ -214,7 +213,7 @@ sign-command = "provider-sign-tool sign --file %1"
 
 另有两项可选依赖：
 
-- 文件对话框使用 `zenity`（GNOME 等）或 `kdialog`（KDE）。两者均未安装时，`ui.show_file_dialog` 没有结果。
+- 文件对话框优先使用桌面门户（`xdg-desktop-portal`，桌面环境和 Flatpak 都会提供），其次是 `zenity`（GNOME 等）或 `kdialog`（KDE）。三者都没有时，`ui.file_dialog_outcome` 报告对话框无法显示。
 - 显示中日韩文字需要 CJK 字体，例如 `fonts-noto-cjk`。
 
 大多数桌面系统已安装这两项。建议在下载页上注明，而不是将其声明为包依赖。
@@ -251,7 +250,7 @@ CPUI 仓库中的 `tools/mobile-gallery/ios` 就是这样的工程，用于构�
 - 窗口始终占满屏幕。`Options::size`、`position`、`min_size`、`max_size`、`always_on_top` 和 `icon` 不生效，内容限制在安全区内。
 - 文字输入通过系统键盘，包括其输入法。
 - 字母键盘的联想和自动更正已关闭。
-- 用户通过 CPUI 的触摸编辑菜单粘贴从其他应用复制的文字，或应用用 `ui.clipboard_text()` 读取这类文字时，iOS 会请求授权。只有系统自身的编辑菜单和粘贴按钮不会触发该提示。
+- 用户通过 CPUI 的触摸编辑菜单粘贴从其他应用复制的文字，或应用用 `ui.clipboard_text()` 读取这类文字、用 `ui.clipboard_image()` 读取图片时，iOS 会请求授权。只有系统自身的编辑菜单和粘贴按钮不会触发该提示。
 
 ### 工具
 

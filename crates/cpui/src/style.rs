@@ -1221,7 +1221,7 @@ impl Style {
         self
     }
 
-    /// Clips children beyond the node's bounds.
+    /// Clips children beyond the node's bounds, following its corner radius when rounded.
     ///
     /// Along its layout direction the node then no longer grows with its content. Give it a size,
     /// let it grow, or set a maximum size, up to which it fits its content. With none of these it

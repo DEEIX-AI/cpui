@@ -13,21 +13,21 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.1.3"
+cpui = "0.1.4"
 ```
 
 Optional features add capabilities that not every application needs:
 
 | Feature | Adds | Size |
 |---|---|---|
-| `png` | `Bitmap::from_png` for PNG images | small |
 | `jpeg` | `Bitmap::from_jpeg` for JPEG images | small |
+| `webp` | `Bitmap::from_webp` for WebP images | small |
 | `i18n` | Fluent translations with `t!`; see [Internationalization](i18n.md) | about 0.1 MB |
 | `word-break` | Line breaking between words in Thai, Lao, Khmer and Myanmar | about 1.1 MB |
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.3", features = ["png", "i18n"] }
+cpui = { version = "0.1.4", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. A first window
@@ -75,7 +75,8 @@ The following three rules apply:
 2. **Frames are drawn only when needed.** `ui` runs on input, on window resize, while a
    transition is running, and when a delayed tooltip is due. An idle app draws nothing. To request
    a frame from a background thread, use a `Waker` (section 8). For continuous animation, call
-   `ui.request_repaint()`.
+   `ui.request_repaint()`; to draw again once a delay has passed, as a clock does,
+   `ui.request_repaint_after(delay)`.
 3. **`ui` may run twice per frame.** If a frame handles input or its layout changes, the
    framework runs `ui` again before presenting the frame, so the frame reflects the latest state.
    Interaction results are reported only on the first run, so the code in
@@ -109,7 +110,8 @@ The following results are available on the widget and on its `Response`:
 | `double_clicked()` | The click that completed this frame is a double click |
 | `clicks()` | How many clicks in a row the click that completed this frame makes, such as 3 for a triple click; 0 without a click |
 | `secondary_clicked()` | The secondary (right) button was pressed this frame; on touch screens, a long press |
-| `hovered()`, `pressed()` | The pointer is over the widget; the primary button is held on it (`pressed` only on `Response`) |
+| `middle_clicked()` | A middle-button click completed this frame: pressed and released on the widget |
+| `hovered()`, `pressed()` | The mouse pointer is over the widget, which a touch never makes true; the primary button is held on it, or a finger rests on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
 | `submitted()` | Enter was pressed in a single-line text input |
 | `response()` | Places the widget and returns its `Response`, for reading several results or `rect()`, the widget's position after the previous frame's layout |
@@ -158,6 +160,12 @@ fn message(ui: &mut Ui<'_>) -> Option<Target> {
 }
 ```
 
+`middle_clicked_key()` returns the key of the one clicked with the middle button, such as to open
+it in a new tab. `key_with_response()` returns the key of either with the paragraph's `Response`,
+whose `clicked()` tells a click from a middle click. A trackpad has no middle button, so also open
+in a new tab on a click while `ui.input().command` is held (⌘ on macOS, Ctrl elsewhere), as
+browsers do.
+
 A paragraph without links or tags names any key type, such as `ui.rich_text::<()>(…)`. All runs
 of a paragraph share its size, set with `text_size` or `text_sm`.
 
@@ -189,17 +197,18 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 |---|---|
 | Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
-| Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)` |
+| Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus` |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64` |
 | Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])` |
 | Dates | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)` |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
+| Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
 | Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
-| Popups | `popover`, `dropdown_menu`, `context_menu`, `menu_item`, `dialog`, `drawer`, `alert_dialog` |
-| Menu bar | `menu_bar`, `menu`, with `menu_item`, `menu_separator`, `menu_label` |
+| Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
 | Custom drawing | `canvas`, `custom_area` |
@@ -309,6 +318,33 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+To let the user reorder items, make each one a drag source and a drop target. A drag starts when
+the mouse moves a few pixels with its button held, or from a long press on a touch screen. Escape
+cancels it, `ui.drag_preview` shows content beside the pointer, and a drag near the edge of a
+scroll area scrolls it. Drops reach targets in the window the drag started in; one outside the
+window is taken with `ui.take_dropped_outside`, for opening a dragged tab in a window of its own.
+
+```rust
+use cpui::Ui;
+
+fn tabs(ui: &mut Ui<'_>, tabs: &mut Vec<String>) {
+    let mut moved = None;
+    ui.row().gap(4).children(|ui| {
+        for (i, title) in tabs.iter().enumerate() {
+            let tab = ui.key(title, |ui| ui.button(title).ghost().response());
+            ui.drag_source(&tab, || i);
+            if let Some(from) = ui.drop_target::<usize>(&tab).drop() {
+                moved = Some((from, i));
+            }
+        }
+    });
+    if let Some((from, to)) = moved {
+        let tab = tabs.remove(from);
+        tabs.insert(to, tab);
+    }
+}
+```
+
 ## 7. Popups
 
 The framework, not the app, tracks whether a popup is open, so the closure that declares a
@@ -337,10 +373,16 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | Popup | Opens | Closes |
 |---|---|---|
 | `popover(&trigger)`, placed with `.side(Side::Top)` and `.align(Align::Center)` | A click on the trigger | A press outside, Escape, a chosen menu item, `close_popover()` |
+| `hover_card(&trigger)`, placed as a popover is | The pointer resting on the trigger, or keyboard focus on it | The pointer leaving the trigger and the card, Escape, a press outside |
 | `dropdown_menu(&trigger)` | A click on the trigger | A chosen item, a click on the trigger, a press outside, Escape |
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
+
+In a menu or a popover, `ui.submenu("Export").children(|ui| …)` declares a row that opens a menu
+beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape closes it, and
+choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
+keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
@@ -376,6 +418,9 @@ close it with `ui.close_toast(key)` when the work is done.
 Toasts appear at the bottom right, the newest in front, with the two previous toasts visible
 behind it. When the pointer is over the stack, the stack expands to show each toast in full.
 `ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
+Toasts keep clear of the safe area and of an integrated title bar. For a bar the app draws itself,
+such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
+of it too, `edges` saying how far it reaches in from its edge.
 
 ## 8. Background work
 
@@ -421,8 +466,8 @@ impl App for Loader {
 
 ## 9. Custom drawing
 
-`ui.canvas` provides a `Painter` for drawing rectangles, lines, circles, icons and text. The
-closure runs immediately and records the drawing commands. If they match the previous frame's
+`ui.canvas` provides a `Painter` for drawing rectangles, lines, circles, icons, text and paths
+(`Path`, filled or stroked). The closure runs immediately and records the drawing commands. If they match the previous frame's
 commands, the canvas is not redrawn.
 
 ```rust
@@ -473,14 +518,34 @@ are drawn.
   `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
   window, and a double click there does what it does on the title bar. Other platforms keep the
   system title bar.
+- `Options::decorations(false)` opens a window without the system's title bar and border, for
+  a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
+  window; a resizable one is still resized by its edges. The bar's buttons call
+  `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.close_window()`;
+  `ui.window_maximized()` tells the maximize button to show itself as restore, and
+  `ui.window_focused()` whether the window is active, for a bar that dims as the system's does.
+- `Options::transparent(true)` makes the window show what is behind it wherever the interface
+  draws nothing, as around a rounded overlay. The window has no background of its own, so give
+  the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws
+  only what changes, at about the same cost. On Windows such a window has no decorations. X11
+  needs a compositing manager; without one, and on Wayland, the window stays opaque.
+- `Options::click_through(true)` lets the pointer through the window to what is behind it, and
+  `ui.set_click_through(…)` changes that later. Such a window gets no clicks, so turn it off
+  from another window, through the state the windows share. `Options::focused(false)` opens a
+  window without giving it the keyboard (Windows, macOS), and `Options::skip_taskbar(true)`
+  leaves it out of the taskbar (Windows). The `overlay` example combines these.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
-  in a narrow window.
+  in a narrow window. `ui.window_position()` returns where the window is on the screen, and
+  `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
+  example to open a window where it was last. Wayland tells no position and lets no window
+  place itself.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.
 - File dialogs do not block the interface. `ui.show_file_dialog(key, dialog)` opens a dialog after
   this frame. After the user chooses, `ui.file_dialog_result(key)` returns the paths in a later
-  frame. A cancelled dialog produces no result.
+  frame. A cancelled dialog produces no result; `ui.file_dialog_outcome(key)` also tells a cancel
+  from a dialog the system could not show.
 
 ```rust
 use std::path::PathBuf;
@@ -502,9 +567,15 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   Keys handled by the focused widget or by an open popup are not reported. For example,
   Backspace in a text input deletes a character and does not also trigger the app's own
   Backspace handling. For commands, prefer actions (below).
+- `ui.back_pressed()` and `ui.forward_pressed()` report the Back and Forward buttons of a mouse or
+  a keyboard, for moving through a history.
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
-  Read it when the user asks, such as from a Paste button, not every frame.
+  Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
+  reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes
+  one, made with `ClipboardImage::from_png` or `ClipboardImage::from_bitmap`;
+  `response.pasted()` tells when the user pastes into a text input, even when the clipboard holds
+  an image and no text.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only
@@ -560,7 +631,8 @@ fn main() -> Result<(), cpui::Error> {
 - A key is written as modifiers and a key joined by `-`. `mod` is Command on macOS and iOS and
   Ctrl elsewhere. `cmd` exists only on Apple platforms, so one keymap can hold keys for each
   platform. `ctrl`, `alt` and `shift` have the same meaning on all platforms. See
-  `Shortcut::parse` for key names.
+  `Shortcut::parse` for key names. `shortcut.to_text()` writes a shortcut this way, for a library
+  that registers system-wide shortcuts or menu accelerators.
 - Keys handled by the focused widget do not trigger actions, such as Command + A and character
   keys in a text input, or Enter on a focused button. While a modal dialog is open, keys trigger
   only actions queried inside it.
@@ -633,14 +705,85 @@ impl App for Viewer {
 ```
 
 - `ui.open_window(window, options)` opens a window after this frame, or brings it to the front if
-  it is already open. `Window::named(key)` identifies a window by name. For several windows of
+  it is already open, restoring it if minimized; one opened with `Options::focused(false)` is
+  restored without taking the keyboard. `Window::named(key)` identifies a window by name. For several windows of
   the same kind, use `Window::named(("document", number))`.
 - `ui.close_window()` closes the window being built. The program exits when the last window
-  closes. The main window may close before the others.
+  closes, unless `App::update` keeps it running (see below). The main window may close before the
+  others.
 - Fonts and the glyph cache are shared by all windows, so the cost of an additional window is
   mainly its own presentation buffers.
 - iOS and Android support a single window; requests to open more are ignored. The `windows`
   example shows a complete program.
+
+### Without a window
+
+An app in the tray or menu bar starts with `cpui::run_in_background` instead of `run`, and opens
+no window. `App::update` runs when the app starts, when a `Waker` wakes it and after a window
+closes, also while no window is open. There the app reads what other threads sent it, such as the
+clicks on a tray icon, and opens or closes windows. The other threads only send a message and wake
+the app:
+
+```rust,no_run
+use std::sync::mpsc::{Receiver, channel};
+
+use cpui::{App, AppControl, Options, Ui, Window};
+
+enum Message {
+    ShowHistory,
+    Quit,
+}
+
+#[derive(Default)]
+struct Messages {
+    inbox: Option<Receiver<Message>>,
+}
+
+impl App for Messages {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Recent messages");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        let inbox = self.inbox.get_or_insert_with(|| {
+            let (sender, inbox) = channel();
+            let waker = app.waker();
+            // Hand the sender and the waker to the tray icon's click handler, or to a thread
+            // that listens on a socket.
+            std::thread::spawn(move || {
+                let _ = sender.send(Message::ShowHistory);
+                waker.wake();
+            });
+            inbox
+        });
+        for message in inbox.try_iter() {
+            match message {
+                Message::ShowHistory => {
+                    let options = Options::new("History").size(360, 480);
+                    app.open_window(Window::named("history"), options);
+                }
+                Message::Quit => app.quit(),
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("Messages"), Messages::default())
+}
+```
+
+- By default, `update` quits when no window is open, which is why closing the last window ends
+  an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
+- `app.open_window(window, options)` opens a window or brings it to the front, and can open
+  `Window::MAIN` again. `app.close_window(window)` closes one, and `app.focus_window(window)`
+  brings an open window to the front, restoring it if minimized.
+- Closing a window frees its window, renderer and buffers, and closing the last one also frees
+  the glyph cache. What the first window learned about the system's fonts stays for later
+  windows.
+- On macOS, `app.reopened()` is true when the user clicks the Dock icon of the running app, which
+  usually opens a window if none is open. Setting `LSUIElement` in the bundle's `Info.plist`
+  hides the Dock icon. `run_in_background` is not available on iOS, Android and the web.
 
 ## 11. Testing
 
@@ -679,6 +822,11 @@ fn main() -> Result<(), cpui::Error> {
 `target.snapshot()` returns the pixels of the latest frame, for screenshot comparison.
 `ctx.accessibility()` returns the accessibility tree, in which widgets can be found by role and
 name.
+
+`Offscreen::new_transparent` creates a target that draws no window background and keeps
+per-pixel alpha, for a host that composites the interface itself, such as a texture over a game
+scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
+drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
 
 ## 12. Next steps
 

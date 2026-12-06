@@ -36,12 +36,14 @@ pub struct Container<'u, 'a> {
     disabled: bool,
     text_color: Option<Color>,
     text_size: Option<f32>,
+    line_height: Option<f32>,
     /// Looks for hover, press and focus within.
     hover: Look,
     active: Look,
     focus: Look,
     /// A scroll area keeps to its end while there.
     stick_to_end: bool,
+    both_axes: bool,
     drag_window: bool,
     placed: bool,
 }
@@ -74,10 +76,12 @@ impl<'u, 'a> Container<'u, 'a> {
             disabled: false,
             text_color: None,
             text_size: None,
+            line_height: None,
             hover: Look::default(),
             active: Look::default(),
             focus: Look::default(),
             stick_to_end: false,
+            both_axes: false,
             drag_window: false,
             placed: false,
         }
@@ -366,9 +370,9 @@ impl<'u, 'a> Container<'u, 'a> {
     /// });
     /// # });
     /// ```
-    pub fn text_sm(self) -> Self {
-        let size = self.ui.ctx.theme.font_size_sm;
-        self.text_size(size)
+    pub fn text_sm(mut self) -> Self {
+        self.text_size = Some(self.ui.ctx.theme.font_size_sm);
+        self
     }
 
     /// The font size of text inside, in logical pixels.
@@ -383,7 +387,27 @@ impl<'u, 'a> Container<'u, 'a> {
     /// # });
     /// ```
     pub fn text_size(mut self, size: impl Length) -> Self {
-        self.text_size = Some(size.px());
+        self.text_size = Some(self.ui.ctx.theme.text_size(size));
+        self
+    }
+
+    /// The height of each line of the text and rich text inside, in logical pixels. Headings,
+    /// titles and the text of built-in widgets keep their own.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().line_height(22).children(|ui| {
+    ///     ui.heading("Release notes");
+    ///     ui.text("Each line of this paragraph and the next is 22 pixels tall.");
+    ///     ui.text("The heading keeps its own.");
+    /// });
+    /// # });
+    /// ```
+    pub fn line_height(mut self, height: impl Length) -> Self {
+        // Grows with the text, so that lines do not overlap.
+        self.line_height = Some(height.px() * self.ui.ctx.theme.text_scale);
         self
     }
 
@@ -426,6 +450,31 @@ impl<'u, 'a> Container<'u, 'a> {
     /// ```
     pub fn stick_to_end(mut self) -> Self {
         self.stick_to_end = true;
+        self
+    }
+
+    /// Makes a scroll area scroll down and across at once, for content larger than it both ways,
+    /// such as a sheet or a diagram. Its content sizes it neither way, and a trackpad or finger
+    /// moves it diagonally. [`Ui::scroll_offset_x`](crate::Ui::scroll_offset_x) reads how far it
+    /// is scrolled across. Other containers ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().both_axes().w_fill().h(200).children(|ui| {
+    ///     for row in 1..=40 {
+    ///         ui.row().gap(8).children(|ui| {
+    ///             for column in 1..=12 {
+    ///                 ui.text(format_args!("R{row}C{column}")).w(64);
+    ///             }
+    ///         });
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn both_axes(mut self) -> Self {
+        self.both_axes = true;
         self
     }
 
@@ -484,9 +533,10 @@ impl<'u, 'a> Container<'u, 'a> {
         }
     }
 
-    /// The look while the pointer is over the container or a widget inside. `f` may change the
-    /// background, border, radius, shadow, ring or opacity, eased over the theme's motion duration.
-    /// Call it after the other style methods. Scroll areas and overlays ignore it.
+    /// The look while the mouse pointer is over the container or a widget inside; a touch does
+    /// not hover. `f` may change the background, border, radius, shadow, ring or opacity, eased
+    /// over the theme's motion duration. Call it after the other style methods. Scroll areas and
+    /// overlays ignore it.
     ///
     /// # Examples
     ///
@@ -565,7 +615,8 @@ impl<'u, 'a> Container<'u, 'a> {
 
     /// Like [`children`](Container::children), also returning the container's interaction result.
     /// It is hovered and pressed while the pointer is over it or a widget inside. A click on a
-    /// widget inside belongs to that widget.
+    /// control inside, such as a button, belongs to that control; one on an image, icon, avatar,
+    /// badge or key inside belongs to the container.
     ///
     /// # Examples
     ///
@@ -595,10 +646,11 @@ impl<'u, 'a> Container<'u, 'a> {
     fn place<R>(&mut self, f: impl FnOnce(&mut Ui<'a>) -> R, respond: bool) -> (R, Response) {
         self.placed = true;
         let ui = &mut *self.ui;
-        let outer = (ui.disabled, ui.text_color, ui.text_size);
+        let outer = (ui.disabled, ui.text_color, ui.text_size, ui.line_height);
         ui.disabled |= self.disabled;
         ui.text_color = self.text_color.or(ui.text_color);
         ui.text_size = self.text_size.or(ui.text_size);
+        ui.line_height = self.line_height.or(ui.line_height);
         let states = !(self.hover.is_empty() && self.active.is_empty() && self.focus.is_empty());
         let (result, response) = match self.mode {
             Mode::Plain => {
@@ -623,8 +675,9 @@ impl<'u, 'a> Container<'u, 'a> {
                 }
                 if respond || states {
                     let live = !disabled;
-                    response.hovered = live && ui.within(id, widgets, ui.ctx.hot);
-                    response.pressed = live && ui.within(id, widgets, ui.ctx.active);
+                    response.hovered = live && ui.within(id, widgets, ui.ctx.hovered());
+                    let pressed = ui.ctx.active.or(ui.ctx.touched);
+                    response.pressed = live && ui.within(id, widgets, pressed);
                 }
                 if states {
                     let ctx = &mut *ui.ctx;
@@ -648,14 +701,14 @@ impl<'u, 'a> Container<'u, 'a> {
                     ui.ctx.sticky.push(id);
                 }
                 let response = ui.respond(id);
-                (ui.scroll_area(self.style, f), response)
+                (ui.scroll_area(self.style, self.both_axes, f), response)
             }
             Mode::Overlay(place) => {
                 let (result, id, _) = ui.float_layer(place, self.style, true, f);
                 (result, ui.respond(id))
             }
         };
-        (ui.disabled, ui.text_color, ui.text_size) = outer;
+        (ui.disabled, ui.text_color, ui.text_size, ui.line_height) = outer;
         (result, response)
     }
 }
@@ -873,7 +926,7 @@ impl<'a> Ui<'a> {
             1.0
         };
         let color = t.secondary.alpha(t.secondary.a * strength);
-        let line = self.line_height(t.font_size);
+        let line = self.glyph_height(t.font_size);
         let style = Style::default().w_fill().h(line).rounded(t.radius).bg(color);
         Container::new(self, style, Mode::Plain)
     }

@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use super::collapsible::REVEAL;
-use super::{IconName, Kind, Tone, Ui};
+use super::{IconName, Tone, Ui};
 use crate::action::{Action, ActionKey};
 use crate::id::Id;
 use crate::input::{Key, KeySet};
@@ -18,6 +18,7 @@ const DURATION: Duration = Duration::from_secs(4);
 const DURATION_WITH_ACTION: Duration = Duration::from_secs(8);
 /// Older toasts wait, with their timers running.
 const VISIBLE: usize = 3;
+/// Width of a toast in logical pixels at a text scale of 1, unless the window is narrow.
 const WIDTH: f32 = 360.0;
 /// Below this window width (logical pixels), toasts fill it.
 const NARROW: f32 = 480.0;
@@ -179,6 +180,27 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn set_toast_position(&mut self, position: ToastPosition) {
         self.ctx.toast_position = position;
+    }
+
+    /// Keeps toasts clear of bars the app draws along the edges of the window: each of `insets`
+    /// is how far one reaches in from its edge, such as the height of a title bar drawn with
+    /// [`Options::decorations`](crate::Options::decorations) off. Toasts keep clear of the safe
+    /// area and of an [integrated title bar](crate::Options::integrated_title_bar) on their own.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Edges, ToastPosition};
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().w_fill().h(40).drag_window().children(|ui| {
+    ///     ui.text("Notes");
+    /// });
+    /// ui.set_toast_position(ToastPosition::TopCenter);
+    /// ui.set_toast_insets(Edges { top: 40.0, ..Edges::default() });
+    /// # });
+    /// ```
+    pub fn set_toast_insets(&mut self, insets: Edges) {
+        self.ctx.toast_insets = insets;
     }
 
     /// Closes the toast with the key `key`, which without [`Toast::key`] is its text.
@@ -505,21 +527,27 @@ impl Ui<'_> {
     /// where it belongs, whatever changed: a new toast, one closing, or the stack opening.
     fn build_toasts(&mut self, open: bool) {
         let t = self.ctx.theme;
-        let insets = self.ctx.insets;
+        let (safe, own) = (self.ctx.insets, self.ctx.toast_insets);
+        let bar = self.ctx.title_bar_insets.height;
         let (window, height) = self.renderer.logical_size();
         let narrow = window < NARROW;
         let position = self.ctx.toast_position;
+        // The safe area, a title bar and the app's own bars overlap at an edge: the deepest counts.
         let padding = Edges {
-            left: insets.left + MARGIN,
-            top: insets.top + MARGIN,
-            right: insets.right + MARGIN,
-            bottom: insets.bottom + MARGIN,
+            left: safe.left.max(own.left) + MARGIN,
+            top: safe.top.max(bar).max(own.top) + MARGIN,
+            right: safe.right.max(own.right) + MARGIN,
+            bottom: safe.bottom.max(own.bottom) + MARGIN,
         };
         let inner = (
             (window - padding.left - padding.right).max(0.0),
             (height - padding.top - padding.bottom).max(0.0),
         );
-        let width = if narrow { inner.0 } else { WIDTH.min(inner.0) };
+        let width = if narrow {
+            inner.0
+        } else {
+            t.wider(WIDTH).min(inner.0)
+        };
         use ToastPosition::*;
         let left = match position {
             TopLeft | BottomLeft => 0.0,
@@ -659,31 +687,30 @@ impl Ui<'_> {
         let reveal = self.ctx.animate(entry.id, 5, f32::from(leads && (over || focused)));
         let corner = Style::default().offset(w - CLOSE + CLOSE_OUT, -CLOSE_OUT).opacity(reveal);
         self.open(corner, crate::element::Content::Box);
-        self.nested(entry.id, |ui| {
-            // A small round button of its own: a regular one would be too heavy on a corner.
-            let id = ui.next_id(Kind::Button);
-            let response = ui.respond(id);
-            let (focused, ring) = ui.take_focus(id, KeySet::ACTIVATE);
-            let hover = ui.ctx.animate(id, 0, f32::from(response.hovered));
-            let style = Style::row()
-                .size(CLOSE, CLOSE)
-                .center()
-                .rounded(CLOSE / 2.0)
-                .bg(t.surface)
-                .border(1, t.border.mix(t.border_strong, hover))
-                .focus_ring(&t, ring);
-            let button = ui.open(style, crate::element::Content::Box);
-            ui.interactive(id, button);
-            let color = t.muted_foreground.mix(t.foreground, hover);
-            ui.icon_leaf(IconName::Close, 10.0, color);
-            ui.ctx.tree.close();
-            let label = ui.push_text(ui.ctx.locale.close);
-            ui.describe(id, button, accesskit::Role::Button).label = label;
-            entry.buttons[1] = Some(id);
-            if response.clicked || ui.activated(focused) {
-                entry.closing = true;
-            }
-        });
+        // A small round button of its own: a regular one would be too heavy on a corner. An id of
+        // its own keeps it apart from the action button, with or without an action.
+        let id = entry.id.with("close");
+        let response = self.respond(id);
+        let (focused, ring) = self.take_focus(id, KeySet::ACTIVATE);
+        let hover = self.ctx.animate(id, 0, f32::from(response.hovered));
+        let style = Style::row()
+            .size(CLOSE, CLOSE)
+            .center()
+            .rounded(CLOSE / 2.0)
+            .bg(t.surface)
+            .border(1, t.border.mix(t.border_strong, hover))
+            .focus_ring(&t, ring);
+        let button = self.open(style, crate::element::Content::Box);
+        self.interactive(id, button);
+        let color = t.muted_foreground.mix(t.foreground, hover);
+        self.icon_leaf(IconName::Close, 10.0, color);
+        self.ctx.tree.close();
+        let label = self.push_text(self.ctx.locale.close);
+        self.describe(id, button, accesskit::Role::Button).label = label;
+        entry.buttons[1] = Some(id);
+        if response.clicked || self.activated(focused) {
+            entry.closing = true;
+        }
         self.ctx.tree.close();
         self.ctx.tree.close();
         if !leads {

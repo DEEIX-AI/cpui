@@ -37,15 +37,38 @@ use windows::{set_text as set_system_text, text as system_text};
 #[cfg(windows)]
 pub(crate) use windows::raise_file_dialog;
 
+/// Prepares the event loop: on Windows, to read the flags of wheel messages.
+#[cfg(not(target_os = "android"))]
+pub(crate) fn prepare_event_loop<T>(builder: &mut winit::event_loop::EventLoopBuilder<T>) {
+    #[cfg(windows)]
+    winit::platform::windows::EventLoopBuilderExtWindows::with_msg_hook(
+        builder,
+        windows::watch_wheel,
+    );
+    #[cfg(not(windows))]
+    let _ = builder;
+}
+
+/// Whether the wheel event being handled came with Control held by its own account, as a
+/// precision touchpad's pinch does on Windows though the key may not be reported down. Elsewhere
+/// the key state tells.
+pub(crate) fn wheel_control() -> bool {
+    #[cfg(windows)]
+    return windows::wheel_control();
+    #[cfg(not(windows))]
+    false
+}
+
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use cpui_render::{Color, Rect};
+use cpui_render::{Color, DesktopTextSettings, Rect};
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::window::Window;
 
+use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
 use crate::window::Attention;
@@ -76,20 +99,63 @@ fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
 }
 
-/// Receives the chosen paths of a file dialog, `None` if cancelled.
+/// The clipboard's image as PNG, on Windows, Apple platforms and the X11 clipboard.
+pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
+    #[cfg(windows)]
+    let image = windows::image();
+    #[cfg(target_vendor = "apple")]
+    let image = apple::clipboard_image().and_then(ClipboardImage::from_png);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let image = linux::image().and_then(ClipboardImage::from_png);
+    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    let image = None;
+    image
+}
+
+/// Writes `image` to the clipboard, on Windows, Apple platforms and the X11 clipboard.
+#[cfg_attr(
+    any(target_os = "android", target_arch = "wasm32"),
+    allow(unused_variables)
+)]
+pub(crate) fn set_clipboard_image(image: &ClipboardImage) {
+    #[cfg(windows)]
+    windows::set_image(image);
+    #[cfg(target_vendor = "apple")]
+    apple::set_clipboard_image(image.png());
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::set_image(image.png());
+}
+
+/// Receives the chosen paths of a file dialog, empty if cancelled, or `None` if it could not be
+/// shown.
 pub(crate) type Done = Box<dyn FnOnce(Option<Vec<PathBuf>>) + Send>;
 
+/// What keeps a window the parent of the file dialog it shows, until dropped before the window: the
+/// export of a Wayland window.
+#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+pub(crate) type DialogParent = Option<linux::Exported>;
+#[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+pub(crate) type DialogParent = ();
+
 /// Shows a file dialog without blocking. Unsupported platforms report `None` at once.
-#[cfg_attr(not(windows), allow(unused_variables))]
-pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) {
+#[cfg_attr(
+    not(any(
+        windows,
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )),
+    allow(unused_variables)
+)]
+pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) -> DialogParent {
     #[cfg(target_os = "macos")]
     apple::show_file_dialog(dialog, done);
     #[cfg(windows)]
     windows::show_file_dialog(window, dialog, done);
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    linux::show_file_dialog(dialog, done);
     #[cfg(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))]
     done(None);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        linux::show_file_dialog(window, dialog, done)
+    }
 }
 
 pub(crate) fn system_dark(window: &Window) -> bool {
@@ -101,7 +167,7 @@ pub(crate) fn system_dark(window: &Window) -> bool {
     // winit does not know it on X11, and on Wayland only what the app set: ask the portal.
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        let asked = linux::appearance::dark();
+        let asked = linux::portal::dark();
         asked.unwrap_or_else(|| window.theme() == Some(winit::window::Theme::Dark))
     }
     // winit's value goes stale once a theme is set: read the registry.
@@ -117,12 +183,45 @@ pub(crate) fn system_dark(window: &Window) -> bool {
     }
 }
 
+/// The system's text size as a scale of the platform's sizes: Windows' text size, GNOME's text
+/// scaling factor on Wayland, Android's font size and the text size of iOS. 1 elsewhere: macOS has
+/// none, and on X11 and the web it is already in the display scale that winit reports.
+pub(crate) fn text_scale(window: &Window) -> f32 {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        match linux::is_wayland(window) {
+            true => linux::portal::text_scale().unwrap_or(1.0),
+            false => 1.0,
+        }
+    }
+    #[cfg(windows)]
+    {
+        let _ = window;
+        windows::appearance::text_scale()
+    }
+    #[cfg(target_os = "android")]
+    {
+        let _ = window;
+        android::font_scale()
+    }
+    #[cfg(target_os = "ios")]
+    {
+        let _ = window;
+        apple::text_scale()
+    }
+    #[cfg(any(target_os = "macos", target_arch = "wasm32"))]
+    {
+        let _ = window;
+        1.0
+    }
+}
+
 /// Appearance known without a window: the desktop portal on Linux and other Unix desktops, and
 /// the registry on Windows.
 pub(crate) fn system_dark_hint() -> Option<bool> {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        linux::appearance::dark()
+        linux::portal::dark()
     }
     #[cfg(windows)]
     {
@@ -148,9 +247,51 @@ pub(crate) fn system_dark_hint() -> Option<bool> {
 )]
 pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    linux::appearance::watch(changed);
+    linux::portal::watch(changed);
     #[cfg(windows)]
     windows::appearance::watch(changed);
+}
+
+/// The desktop's text settings for `window`, as the desktop's own applications read them: on
+/// Linux and other Unix desktops, GNOME's from the portal on Wayland, and XSETTINGS or the X
+/// resources on X11; on Windows, font smoothing. None elsewhere.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        let settings = match linux::is_wayland(window) {
+            true => linux::portal::fonts(),
+            false => linux::xsettings::fonts(),
+        };
+        settings.unwrap_or_default()
+    }
+    #[cfg(windows)]
+    {
+        windows::appearance::text()
+    }
+    #[cfg(not(any(
+        windows,
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )))]
+    {
+        DesktopTextSettings::default()
+    }
+}
+
+/// Follows the X11 text settings once an X11 `window` exists; the portal's come with the
+/// appearance. Connecting to X from Wayland could start `XWayland` for nothing.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn watch_desktop_text(window: &Window, changed: impl Fn() + Send + 'static) {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    if !linux::is_wayland(window) {
+        linux::xsettings::watch(changed);
+    }
 }
 
 /// Brings `window` to the front with the keyboard, restoring it if minimized. Wayland lets a
@@ -174,6 +315,36 @@ pub(crate) fn focus_window(window: &Window) {
     }
 }
 
+/// Whether a window created transparent shows what is behind it: not on Wayland, whose window
+/// buffers have no alpha here, nor on X11 without a compositing manager, nor on the web or mobile.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn shows_alpha(event_loop: &winit::event_loop::ActiveEventLoop) -> bool {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    {
+        use winit::platform::wayland::ActiveEventLoopExtWayland;
+        !event_loop.is_wayland() && linux::composited()
+    }
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    {
+        cfg!(any(windows, target_os = "macos"))
+    }
+}
+
+/// Lets the pointer through `window` to what is behind it, or stops doing so. `transparent`
+/// tells whether the window keeps alpha.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_click_through(window: &Window, click_through: bool, transparent: bool) {
+    // Unsupported on the web and mobile, where the error is the answer.
+    let _ = window.set_cursor_hittest(!click_through);
+    #[cfg(windows)]
+    if click_through && !transparent {
+        windows::show_layered(window);
+    }
+}
+
 /// Asks for attention for `window`, or stops asking (except on Wayland, where only focus ends a
 /// request).
 #[cfg_attr(
@@ -189,6 +360,13 @@ pub(crate) fn request_attention(window: &Window, attention: Option<Attention>) {
         Attention::Informational => winit::window::UserAttentionType::Informational,
         Attention::Critical => winit::window::UserAttentionType::Critical,
     }));
+}
+
+/// Gives the process the application's identity where windows do not carry it (Windows).
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_app_id(id: &str) {
+    #[cfg(windows)]
+    windows::set_app_id(id);
 }
 
 /// Shows `text` as the application badge, on its icon or on the taskbar buttons of `targets`,
@@ -220,12 +398,26 @@ pub(crate) fn attach_badge(window: &Window) {
     windows::badge::attach(window);
 }
 
-/// Calls `request` when the user quits the application rather than closing a window: the Quit
-/// menu item, Command + Q or the Dock (macOS). Elsewhere quitting closes the windows.
+/// Calls `quit` when the user quits the application rather than closing a window: the Quit menu
+/// item, Command + Q or the Dock; and `reopen` when the user opens the running application again,
+/// such as from the Dock (macOS). Elsewhere quitting closes the windows.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub(crate) fn ask_before_quit(request: impl Fn() + Send + Sync + 'static) {
+pub(crate) fn handle_app_events(
+    quit: impl Fn() + Send + Sync + 'static,
+    reopen: impl Fn() + Send + Sync + 'static,
+) {
     #[cfg(target_os = "macos")]
-    apple::ask_before_quit(request);
+    apple::handle_app_events(quit, reopen);
+}
+
+/// Shows `window`, created hidden. One opened without taking the keyboard leaves it where it is.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn show_window(window: &Window, focused: bool) {
+    #[cfg(target_os = "macos")]
+    if !focused {
+        return apple::order_front(window);
+    }
+    window.set_visible(true);
 }
 
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
@@ -246,7 +438,15 @@ pub(crate) fn title_bar_double_click(window: &Window) {
         apple::DoubleClick::Minimize => return window.set_minimized(true),
         apple::DoubleClick::Nothing => return,
     }
-    window.set_maximized(!window.is_maximized());
+    window.set_maximized(!is_maximized(window));
+}
+
+/// Whether `window` is maximized, or on macOS zoomed.
+pub(crate) fn is_maximized(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return apple::is_zoomed(window);
+    #[cfg(not(target_os = "macos"))]
+    window.is_maximized()
 }
 
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
@@ -350,14 +550,22 @@ pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android
 
 /// Platform features of one window.
 pub(crate) struct Native {
-    /// `None` if creation failed.
-    #[cfg(target_vendor = "apple")]
-    link: Option<apple::DisplayLink>,
+    /// Requests a redraw on each display refresh while running. `None` if creation failed.
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    clock: Option<FrameClock>,
 }
 
+#[cfg(target_os = "android")]
+use android::FrameClock;
+#[cfg(target_vendor = "apple")]
+use apple::DisplayLink as FrameClock;
+
 impl Native {
-    /// The display link requests a redraw on each refresh.
-    #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
+    /// The frame clock requests a redraw on each refresh (Apple platforms and Android).
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android")),
+        allow(unused_variables)
+    )]
     pub(crate) fn attach(window: &Arc<Window>) -> Native {
         #[cfg(target_os = "macos")]
         {
@@ -366,26 +574,31 @@ impl Native {
         }
         Native {
             #[cfg(target_vendor = "apple")]
-            link: {
+            clock: {
                 let tick = Arc::clone(window);
-                apple::DisplayLink::new(window, move || tick.request_redraw())
+                FrameClock::new(window, move || tick.request_redraw())
             },
+            #[cfg(target_os = "android")]
+            clock: FrameClock::new(window),
         }
     }
 
     /// Without it the caller animates on a timer.
     pub(crate) fn has_frame_clock(&self) -> bool {
-        #[cfg(target_vendor = "apple")]
-        return self.link.is_some();
-        #[cfg(not(target_vendor = "apple"))]
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        return self.clock.is_some();
+        #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
         false
     }
 
-    #[cfg_attr(not(target_vendor = "apple"), allow(unused_variables))]
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android")),
+        allow(unused_variables)
+    )]
     pub(crate) fn set_animating(&mut self, animating: bool) {
-        #[cfg(target_vendor = "apple")]
-        if let Some(link) = &mut self.link {
-            link.set_running(animating);
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        if let Some(clock) = &mut self.clock {
+            clock.set_running(animating);
         }
     }
 }
@@ -407,9 +620,9 @@ pub(crate) enum TextEvent {
     Commit(String),
     /// Composing text; empty ends composition.
     Preedit(String),
-    /// Backspace in an empty control.
-    Backspace,
-    Enter,
+    /// A key the control leaves to the text input, such as Enter, an arrow, or Backspace with
+    /// nothing left in the control.
+    Key(crate::input::Key),
 }
 
 /// Syncs the system text control and returns true, where one handles input (iOS, and `CpuiActivity`
@@ -440,7 +653,6 @@ pub(crate) fn sync_text_field(
 /// Merges system control input into `input` (iOS, Android); `trace` logs to stderr.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn take_text(input: &mut Input, trace: bool) {
-    use crate::input::Key;
     #[cfg(target_os = "ios")]
     let events = apple::take_text_events();
     #[cfg(target_os = "android")]
@@ -452,8 +664,7 @@ pub(crate) fn take_text(input: &mut Input, trace: bool) {
         match event {
             TextEvent::Commit(text) => input.text.push_str(&text),
             TextEvent::Preedit(text) => (input.preedit, input.preedit_cursor) = (text, None),
-            TextEvent::Backspace => input.push_key(Key::Backspace),
-            TextEvent::Enter => input.push_key(Key::Enter),
+            TextEvent::Key(key) => input.push_key(key),
         }
     }
 }

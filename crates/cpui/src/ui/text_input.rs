@@ -7,7 +7,7 @@ use cpui_render::Font;
 
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::context::ImeTarget;
-use crate::edit::Cursor;
+use crate::edit::{Cursor, Join};
 use crate::element::Content;
 use crate::input::CursorIcon;
 use crate::input::KeySet;
@@ -44,6 +44,8 @@ pub struct TextInput<'v> {
     icon_end: Option<IconName>,
     clearable: bool,
     size: Size,
+    /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
+    min_text: f32,
 }
 
 impl<'a> Ui<'a> {
@@ -67,7 +69,8 @@ impl<'a> Ui<'a> {
     /// A text input editing `value`.
     ///
     /// It fills the width by default and takes focus on click, then typing, IME input and editing
-    /// keys. Enter in a single line sets [`submitted`](Element::submitted).
+    /// keys. Enter in a single line sets [`submitted`](Element::submitted). Its edits can be undone
+    /// while it is shown, until the application changes `value` itself.
     ///
     /// # Examples
     ///
@@ -95,6 +98,7 @@ impl<'a> Ui<'a> {
             icon_end: None,
             clearable: false,
             size: Size::Medium,
+            min_text: 0.0,
         };
         Element::new(self, input)
     }
@@ -179,6 +183,11 @@ impl Element<'_, '_, TextInput<'_>> {
     /// The size of the widget this input belongs to.
     pub(crate) fn control_size(self, size: Size) -> Self {
         self.with(|i| i.size = size)
+    }
+
+    /// Room for text `width` wide, whatever room the input is given.
+    pub(crate) fn min_text_width(self, width: f32) -> Self {
+        self.with(|i| i.min_text = width)
     }
 
     /// Shows `rows` rows of wrapping text; Enter inserts a line break.
@@ -348,6 +357,7 @@ impl Widget for TextInput<'_> {
             icon_end,
             clearable,
             size: control,
+            min_text,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -358,7 +368,7 @@ impl Widget for TextInput<'_> {
         let mut response = ui.respond(id);
         let theme = ui.ctx.theme;
         let size = control.font(&theme);
-        let line = ui.line_height(size);
+        let line = ui.glyph_height(size);
         let pad = (
             control.padding(&theme) * 10.0 / 14.0,
             ((control.height(&theme) - line) / 2.0).max(2.0),
@@ -403,11 +413,14 @@ impl Widget for TextInput<'_> {
             true => ctx.wraps.remove(&id).map(|(w, l, _)| (w, l)).unwrap_or_default(),
             false => (Default::default(), std::mem::take(&mut ctx.scratch_lines)),
         };
+        let cursor = match kept {
+            Some((cursor, _)) => cursor.clamp(value),
+            None => Cursor::at(value.len()),
+        };
         let mut editor = Editor {
             id,
             value,
-            // Placed below, once the text is this frame's.
-            cursor: Cursor::at(0),
+            cursor,
             lines,
             wrapped,
             layout: Layout {
@@ -430,21 +443,20 @@ impl Widget for TextInput<'_> {
             read_only,
             max_length,
         };
+        if let Some(history) = ctx.histories.get_mut(&id) {
+            history.1 = ctx.frames;
+        }
         let set_by_access = ctx.access_value.take_if(|(target, _)| *target == id);
         if let Some((_, text)) = set_by_access.filter(|_| !read_only) {
-            response.changed |= editor.set(text);
+            response.changed |= editor.set(ctx, text);
         }
         if cleared && !editor.value.is_empty() {
-            editor.value.clear();
+            editor.replace(ctx, 0..editor.value.len(), "", Join::Never);
             response.changed = true;
         }
         if focus_group && !disabled {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);
         }
-        editor.cursor = match kept {
-            Some((cursor, _)) => cursor.clamp(editor.value),
-            None => Cursor::at(editor.value.len()),
-        };
         editor.relayout();
         let to_text =
             |(x, y): (f32, f32)| (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1);
@@ -461,7 +473,7 @@ impl Widget for TextInput<'_> {
         }
         let focused = ctx.focus == Some(id) && !disabled;
         if focused && ctx.touch.owner == Some(id) {
-            response.changed |= editor.touch(ctx, to_text);
+            editor.touch(ctx, to_text, &mut response);
         }
         if focused {
             ctx.claim_keys(KeySet::EDITING);
@@ -500,7 +512,7 @@ impl Widget for TextInput<'_> {
                     && y + line <= last.bottom() + 1.0;
                 inside.then_some((x, y, y + line))
             });
-            ctx.touch.write(true, ends, collapsed);
+            ctx.touch.write(ctx.theme, true, ends, collapsed);
         }
 
         // The frame: its border follows hover and focus, and icons sit in an outer row.
@@ -512,8 +524,14 @@ impl Widget for TextInput<'_> {
         let invalid = ui.invalid;
         let advance = editor.layout.advance;
         let height = line + advance * (rows.unwrap_or(1) - 1) as f32;
+        // With the caret after the text.
+        let min_width = match min_text > 0.0 {
+            true => min_text + 2.0 * pad.0 + 2.0,
+            false => 0.0,
+        };
         let framed = |base: Style| {
             base.w(width)
+                .min_w(min_width)
                 .h(height + 2.0 * pad.1)
                 .px(pad.0)
                 .rounded(theme.radius)

@@ -32,7 +32,7 @@ fn header(ui: &mut Ui<'_>) {
 | `ui.column()` | Top to bottom | Start (left) |
 | `ui.flow()` | Left to right, wrapping when a row is full | Centered |
 | `ui.grid(min_column_width)` | Equal-width columns | Start |
-| `ui.scroll()` | Top to bottom, scrolling; horizontal after `.flex_row()` | Start |
+| `ui.scroll()` | Top to bottom, scrolling; horizontal after `.flex_row()`, both ways after `.both_axes()` | Start |
 | `ui.card()` | Top to bottom, with the theme's padding, spacing, surface, border and shadow | Start |
 | `ui.container(style)` | Set by `style` | Set by `style` |
 
@@ -186,8 +186,8 @@ the window's content and takes no space, such as a menu, use an [overlay](#7-ove
 
 ## 4. Text
 
-Text wraps to the width of its container according to standard line-breaking rules: CJK text
-breaks between characters, and other text breaks at spaces. `\n` forces a line break. A
+Text wraps to the width of its container according to the Unicode line-breaking rules: CJK text
+breaks between characters, and other text at spaces and after hyphens. `\n` forces a line break. A
 container without a fixed width narrows with its text, but not below the longest word.
 
 Thai, Lao, Khmer and Myanmar are written without spaces between words. The `word-break` feature
@@ -195,15 +195,22 @@ breaks their lines at word boundaries. It is off by default because its dictiona
 1.1 MB to the program. Without it, such text breaks between any two characters.
 
 ```toml
-cpui = { version = "0.1.3", features = ["word-break"] }
+cpui = { version = "0.1.4", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
   fit. Text in `ui.list` and table rows truncates by default.
+- `ui.text(…).line_clamp(3)` wraps the text to at most 3 lines, the last ending with "…" when the
+  text goes on, as in a message preview. `rich_text` takes it too. Unlike `truncate`, the text
+  still narrows only to its longest word.
 - `ui.text(…).text_align(Align::Center)` centers or right-aligns each line within the text
   widget. This is visible only when the widget is wider than its text.
+- `ui.text(…).line_height(24)` makes each line 24 logical pixels tall, with the glyphs centered
+  in it: one line is 24 tall, and three wrapped lines 72. Without it, a line is as tall as the
+  font, and wrapped lines leave room between them. `rich_text` takes it too.
 - `.text_sm()`, `.muted()`, `.text_color(…)` and `.text_size(…)` on a container apply to the
-  text and icons declared inside it, unless they set their own:
+  text and icons declared inside it, unless they set their own. `.line_height(…)` applies to the
+  text and rich text; headings, titles and the text of built-in widgets keep their own:
 
 ```rust
 use cpui::Ui;
@@ -290,6 +297,9 @@ determine its size along the scrolling direction, so set one of the following:
 Without any of these, it shrinks to its padding along the scrolling direction. A container with
 `.overflow_hidden()` is sized the same way along its direction: a column in height, a row in width.
 
+`.both_axes()` makes it scroll down and across at once, for a sheet or a diagram larger than it
+both ways: its content then sizes it in neither direction, so set its width and height.
+
 ```rust
 use cpui::Ui;
 
@@ -317,11 +327,16 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 
 For many rows of equal height, use `ui.list(rows).row_height(h).show(|ui, row| …)`, which
 builds only the visible rows. For data with a header, use `ui.table`; its body also builds only
-the visible rows.
+the visible rows. A scroll area or list inside another scrolls first: a gesture that reaches its
+edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
+moves the page under it.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not
-built yet. Both scroll just enough and take effect in the same frame.
+built yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offset(&area)`
+tells how far a scroll area or list is scrolled, and `ui.set_scroll_offset(&area, offset)`
+scrolls it there, for example to open it where the user left off. For an area scrolling both
+ways they work down, and `ui.scroll_offset_x` and `ui.set_scroll_offset_x` across.
 
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user
@@ -385,7 +400,7 @@ Containers also set their own appearance:
 | `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Shadow; the named sizes use the theme's shadow color |
 | `.ring(width, color)` | A ring outside the border, used as a focus ring |
 | `.opacity(0–1)` | Opacity of the container and everything inside it |
-| `.overflow_hidden()` | Clips children that extend beyond the container's bounds. Along its direction, it is then sized like a [scroll container](#6-scrolling) |
+| `.overflow_hidden()` | Clips children that extend beyond the container's bounds, following its corner radius when rounded. Along its direction, it is then sized like a [scroll container](#6-scrolling) |
 | `.disabled(true)` | Disables every widget inside |
 | `.when(condition, \|c\| …)`, `.when_some(option, \|c, v\| …)` | Applies settings only when a condition holds |
 | `.hover(\|s\| …)`, `.active(\|s\| …)`, `.focus_within(\|s\| …)` | The appearance while hovered, while pressed, or while a control inside has focus; see below |
@@ -396,10 +411,13 @@ A container can change its appearance while the pointer is over it, while it is 
 while a control inside it has keyboard focus. The closure can change the background, border,
 radius, shadow, ring and opacity. The change transitions over the theme's motion duration. Call
 these methods after all other style methods. The pointer over a widget inside the container
-counts as over the container.
+counts as over the container. A touch does not hover: a finger resting on the container, or a
+tap, shows its pressed look.
 
 For a card or row that is clicked as a whole, use `children_with_response`, which also returns
-the container's `Response`. A click on a widget inside goes to that widget.
+the container's `Response`. A click on a control inside, such as a button, goes to that control.
+A click on an image, icon, avatar, badge or key inside goes to the container, and they still
+report hover, for a tooltip.
 
 ```rust
 use cpui::Ui;

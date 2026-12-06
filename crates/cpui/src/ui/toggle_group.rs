@@ -1,6 +1,7 @@
 //! Toggle group: toggles for one choice, or several, among a few.
 
 use std::fmt::Display;
+use std::ops::Range;
 
 use super::toggle::{Face, INSET};
 use super::{Element, IconName, Response, Size, Ui, Widget};
@@ -48,6 +49,7 @@ pub struct ToggleGroup<'u, 'a, V> {
     chosen: Chosen<'u, V>,
     outline: bool,
     size: Size,
+    label: Option<Range<u32>>,
 }
 
 /// Declares the toggles of a [`ToggleGroup`], passed to the closure of
@@ -122,6 +124,7 @@ impl<'a> Ui<'a> {
             chosen: Chosen::One(value),
             outline: false,
             size: Size::Medium,
+            label: None,
         }
     }
 
@@ -151,6 +154,7 @@ impl<'a> Ui<'a> {
             chosen: Chosen::Many(values),
             outline: false,
             size: Size::Medium,
+            label: None,
         }
     }
 }
@@ -207,6 +211,24 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
     /// ```
     pub fn large(mut self) -> Self {
         self.size = Size::Large;
+        self
+    }
+
+    /// Names the group for screen readers, as a form label would.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut align = Some(0);
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.toggle_group(&mut align).aria_label("Alignment").children(|group| {
+    ///     group.item(0, "Left");
+    ///     group.item(1, "Right");
+    /// });
+    /// # });
+    /// ```
+    pub fn aria_label(mut self, text: impl Display) -> Self {
+        self.label = Some(self.ui.push_text(text));
         self
     }
 
@@ -271,7 +293,7 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
         let frame = ui.ctx.frames;
         ui.ctx.locals.insert(key, (roving as Box<dyn std::any::Any>, frame));
         ui.ctx.tree.close();
-        ui.describe(id, node, accesskit::Role::Group);
+        ui.describe(id, node, accesskit::Role::Group).label = self.label.unwrap_or_default();
         changed
     }
 }

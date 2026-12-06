@@ -1,9 +1,10 @@
-//! Windows: open and close requests, the host's report of open windows, and a bar of the app's
-//! own that works as the title bar.
+//! Windows: open and close requests, the host's report of open windows, a window's place on the
+//! screen, and a bar of the app's own that works as the title bar, with its buttons.
 
 use std::time::{Duration, Instant};
 
-use crate::common::{Driver, rect_center};
+use crate::common::{Driver, center, rect_center};
+use cpui::accesskit::Role;
 use cpui::{
     App, Context, FrameOutput, Offscreen, Options, Rect, Theme, TitleBarInsets, Ui, Window,
 };
@@ -82,6 +83,50 @@ fn a_window_builds_its_own_interface_and_can_close_itself() {
     let output = click(&mut ctx, &mut target, &mut app, done);
     assert!(output.close_window);
     assert!(output.open_windows.is_empty());
+}
+
+#[test]
+fn a_window_reads_where_it_is_and_asks_to_move_resize_and_let_the_pointer_through() {
+    #[derive(Default)]
+    struct Overlay {
+        seen: Option<(f32, f32)>,
+        locked: bool,
+    }
+    impl App for Overlay {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.seen = ui.window_position();
+            if self.locked {
+                ui.set_click_through(true);
+                ui.set_window_position(40, 60);
+                ui.set_window_size(320, 120);
+            }
+        }
+    }
+
+    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
+    let (mut ctx, mut app) = (Context::new(Theme::light()), Overlay::default());
+    let output = ctx.frame(&mut target, &mut app);
+    assert_eq!(app.seen, None, "unknown until the host tells");
+    let asked = (
+        output.click_through,
+        output.window_position,
+        output.window_size,
+    );
+    assert_eq!(asked, (None, None, None));
+
+    ctx.set_window_position(Some((120.0, 80.0)));
+    app.locked = true;
+    let output = ctx.frame(&mut target, &mut app);
+    assert_eq!(app.seen, Some((120.0, 80.0)));
+    let asked = (
+        output.click_through,
+        output.window_position,
+        output.window_size,
+    );
+    assert_eq!(
+        asked,
+        (Some(true), Some((40.0, 60.0)), Some((320.0, 120.0)))
+    );
 }
 
 /// A bar at the top of the window, with a button in it.
@@ -180,4 +225,40 @@ fn a_disabled_title_bar_leaves_the_window_alone() {
     let mut d = bar(true);
     assert!(!double_click(&mut d, EMPTY, Instant::now()).title_bar_double_click);
     assert!(!drag(&mut d, EMPTY).drag_window);
+}
+
+#[test]
+fn title_bar_buttons_control_the_window_and_follow_its_state() {
+    #[derive(Default)]
+    struct Buttons {
+        focused: bool,
+    }
+    impl App for Buttons {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.focused = ui.window_focused();
+            if ui.button("Minimize").clicked() {
+                ui.minimize_window();
+            }
+            let maximized = ui.window_maximized();
+            if ui.button(if maximized { "Restore" } else { "Maximize" }).clicked() {
+                ui.set_window_maximized(!maximized);
+            }
+        }
+    }
+
+    let mut d = Driver::new(Buttons::default());
+    assert!(d.app.focused, "focused until the host tells");
+    let click = |d: &mut Driver<Buttons>, label: &str| {
+        let output = d.click_at(center(&d.node(Role::Button, label)));
+        (output.minimize_window, output.window_maximized)
+    };
+    assert_eq!(click(&mut d, "Maximize"), (false, Some(true)));
+    d.ctx.set_window_maximized(true);
+    d.frame();
+    assert_eq!(click(&mut d, "Restore"), (false, Some(false)));
+    assert_eq!(click(&mut d, "Minimize"), (true, None));
+
+    d.ctx.set_window_focused(false);
+    d.frame();
+    assert!(!d.app.focused);
 }

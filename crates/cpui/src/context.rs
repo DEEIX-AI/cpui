@@ -2,22 +2,26 @@
 
 mod damage;
 mod focus;
+mod images;
+mod labels;
 mod pointer;
 mod settings;
 mod text;
 pub(crate) mod touch;
 
+pub(crate) use settings::zoom_within;
+
 use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-use cpui_render::{Color, Rect, Renderer};
+use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
-use crate::app::{App, Appearance, Options, Waker};
-use crate::edit::Cursor;
-use crate::element::{Cmd, Content};
+use crate::app::{App, Appearance, Options, TextScale, Waker};
+use crate::edit::{Cursor, History};
+use crate::element::{Cmd, Content, ReplayPath};
 use crate::file_dialog::FileDialog;
 use crate::id::{Id, IdMap, IdSet};
 use crate::inertia::Inertia;
@@ -26,8 +30,8 @@ use crate::layout::{NONE, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
-use crate::paint::paint;
-use crate::style::{Direction, Style};
+use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
+use crate::style::Style;
 use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
@@ -36,6 +40,13 @@ use crate::wrap::Wrapped;
 
 /// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
 pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
+
+/// Nodes built under a scoped theme.
+pub(crate) struct ThemeScope {
+    pub(crate) nodes: std::ops::Range<u32>,
+    pub(crate) theme: Theme,
+    pub(crate) ink: Ink,
+}
 
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
@@ -104,14 +115,43 @@ pub(crate) struct ScrollState {
     /// While dragging the scrollbar: press position relative to the thumb start.
     pub(crate) grab: f32,
     pub(crate) horizontal: bool,
+    /// The row height of a virtual list, 0 for another area.
+    pub(crate) row: f32,
+    /// Enclosing scroll area on the same layer and axis, if any.
+    pub(crate) parent: Option<Id>,
+    /// Offset after the previous layout, to tell input moving away from the end from growth.
+    laid: f32,
+    /// Whether input moved away from the end, even while still within `END_SLACK`.
+    detached: bool,
     /// The last pass that declared it.
     seen: u64,
 }
 
 impl ScrollState {
-    /// Whether the end of the content is in view, or all of it; an area not laid out yet is.
+    /// Whether the end of the content is in view, or all of it; an area not laid out yet is. One
+    /// scrolled away from the end is not, even while it is still within `END_SLACK` of it.
     pub(crate) fn at_end(&self) -> bool {
-        self.offset >= self.extent - self.viewport - END_SLACK
+        let max = (self.extent - self.viewport).max(0.0);
+        let offset = self.offset.clamp(0.0, max);
+        let backed_up = self.seen != 0 && self.offset < self.laid && offset < max;
+        !self.detached && !backed_up && offset >= max - END_SLACK
+    }
+
+    /// Whether its content is longer than its viewport.
+    pub(crate) fn overflows(&self) -> bool {
+        self.viewport > 0.0 && self.extent > self.viewport
+    }
+
+    /// Distance left to scroll in `delta`'s direction, in logical pixels.
+    pub(crate) fn room(&self, delta: f32) -> f32 {
+        let max = (self.extent - self.viewport).max(0.0);
+        if delta > 0.0 {
+            (max - self.offset).max(0.0)
+        } else if delta < 0.0 {
+            self.offset.max(0.0)
+        } else {
+            0.0
+        }
     }
 }
 
@@ -157,12 +197,25 @@ pub struct FrameOutput {
     pub cursor: CursorIcon,
     /// Copied or cut text for the system clipboard.
     pub clipboard: Option<String>,
+    /// A copied image for the system clipboard, instead of text.
+    pub clipboard_image: Option<crate::ClipboardImage>,
     /// New window title, sent only when it changes.
     pub title: Option<String>,
     /// Requested full screen state.
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
+    /// Whether the pointer goes through the window. It repeats while the app keeps asking:
+    /// apply it when it changes.
+    pub click_through: Option<bool>,
+    /// Move the window so that its top left corner is here on the screen, in logical pixels.
+    pub window_position: Option<(f32, f32)>,
+    /// Resize the window to this content size, in logical pixels.
+    pub window_size: Option<(f32, f32)>,
+    /// Minimize the window.
+    pub minimize_window: bool,
+    /// Maximize the window, or with `false` restore it.
+    pub window_maximized: Option<bool>,
     /// Bring the window to the front.
     pub focus_window: bool,
     /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
@@ -177,8 +230,10 @@ pub struct FrameOutput {
     pub title_bar_double_click: bool,
     /// Quit the application.
     pub quit: bool,
-    /// File dialog to open. Return the result with the same id in
-    /// [`Input::file_dialog`](crate::Input::file_dialog).
+    /// File dialog to open. Return the chosen paths with the same id in
+    /// [`Input::file_dialog`](crate::Input::file_dialog), none if cancelled, or the id in
+    /// [`Input::file_dialog_unavailable`](crate::Input::file_dialog_unavailable) if it cannot be
+    /// shown.
     pub file_dialog: Option<(Id, FileDialog)>,
     /// Windows to open. Bring already open ones to the front.
     pub open_windows: Vec<(Window, Options)>,
@@ -224,12 +279,26 @@ pub struct FrameOutput {
 pub struct Context {
     pub(crate) theme: Theme,
     pub(crate) locale: Locale,
+    pub(crate) zoom: f32,
     /// Light and dark.
     themes: [Theme; 2],
     appearance: Appearance,
     system_dark: bool,
+    text_scale: TextScale,
+    /// The system's text size; see [`Context::set_system_text_scale`].
+    system_text_scale: f32,
+    /// See [`Context::set_text_antialias`]; `None` keeps the renderer's.
+    text_antialias: Option<TextAntialias>,
     /// Colors fading from one theme to another: from, to, and how far, 0–1.
     theme_fade: Option<(Theme, Theme, f32)>,
+    /// The app's theme while a scoped theme is built with.
+    pub(crate) app_theme: Option<Theme>,
+    /// What painting reads from the app's theme.
+    app_ink: Ink,
+    /// Scoped themes of the build, outermost first.
+    pub(crate) theme_scopes: Vec<ThemeScope>,
+    /// One more than the index of each node's innermost scope, 0 for none; empty without scopes.
+    node_scopes: Vec<u32>,
     /// Input for the next frame, written by the window layer.
     pub input: Input,
 
@@ -239,6 +308,8 @@ pub struct Context {
     pub(crate) clips: Vec<Rect>,
     /// Layer of each node: 0 is the base, each overlay subtree adds one in declaration order.
     pub(crate) layers: Vec<u16>,
+    /// `clips` in physical pixels, where scrolled content draws; see [`Tree::drawn`].
+    pub(crate) clips_px: Vec<Pixels>,
     pub(crate) top_layer: u16,
     /// The layer each layer was declared in (the base maps to itself).
     layer_parents: Vec<u16>,
@@ -277,17 +348,43 @@ pub struct Context {
     pub(crate) forms: IdMap<Id, (f32, u64)>,
     /// State of `Ui::local`.
     pub(crate) locals: IdMap<Id, (Box<dyn std::any::Any>, u64)>,
+    /// A press on a drag source that becomes a drag once the pointer moves far enough.
+    pub(crate) pending_drag: Option<crate::ui::drag::PendingDrag>,
+    /// The drag in progress.
+    pub(crate) drag: Option<crate::ui::drag::ActiveDrag>,
     pub(crate) cursor: CursorIcon,
     /// Widget clicked with the secondary button.
     pub(crate) secondary: Option<Id>,
+    /// Widget the middle button was pressed on.
+    middle_active: Option<Id>,
+    /// Widget clicked with the middle button.
+    pub(crate) middle_clicked: Option<Id>,
     /// Consecutive click count (2 for a double click).
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
+    /// Text or an image copied this frame; copying one drops the other.
     pub(crate) clipboard: Option<String>,
+    pub(crate) clipboard_image: Option<crate::ClipboardImage>,
+    /// Writes an image to the system clipboard. Set once an image is copied, so that apps that
+    /// copy none link none of it, nor the PNG decoder Windows needs.
+    pub(crate) write_image: Option<fn(&crate::ClipboardImage)>,
     pub(crate) title: Shown,
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
+    pub(crate) click_through: Option<bool>,
+    /// Requested window position and content size.
+    pub(crate) move_window: Option<(f32, f32)>,
+    pub(crate) resize_window: Option<(f32, f32)>,
+    pub(crate) minimize_window: bool,
+    pub(crate) maximize_window: Option<bool>,
+    /// Where the window is on the screen; see [`Self::set_window_position`].
+    pub(crate) window_position: Option<(f32, f32)>,
+    /// See [`Self::set_window_maximized`] and [`Self::set_window_focused`].
+    pub(crate) window_maximized: bool,
+    pub(crate) window_focused: bool,
+    /// Whether the last frame read the position, so that a move is worth a frame.
+    pub(crate) position_read: std::cell::Cell<bool>,
     pub(crate) focus_window: bool,
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
@@ -301,6 +398,13 @@ pub struct Context {
     pub(crate) waker: Waker,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
+    /// Those of them that only show something, such as images and icons, whose presses go to a
+    /// widget they are in.
+    pub(crate) decorations: Vec<(Id, u32)>,
+    /// By the last layout: the widget each decoration's presses go to.
+    pressed_through: IdMap<Id, Id>,
+    /// Scratch: the widget of each node.
+    node_widgets: Vec<Option<Id>>,
     /// Labels with selectable text.
     pub(crate) selectables: Vec<(Id, u32)>,
     /// Selection in a label, in byte positions.
@@ -315,14 +419,24 @@ pub struct Context {
     pub(crate) last_tree_lines: Vec<TreeLine>,
     /// Widgets that handle drags themselves: dragging on them does not scroll.
     pub(crate) grabbers: Vec<Id>,
-    pub(crate) scrollers: Vec<(Id, u32)>,
+    /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
+    /// scrolls both ways has a state for each.
+    pub(crate) scrollers: Vec<(Id, u32, bool)>,
+    /// The scroll area of each node, down and across, while more than one is declared.
+    scroll_nodes: Vec<[Option<Id>; 2]>,
     /// Scroll areas that keep to their end while there, this pass.
     pub(crate) sticky: Vec<Id>,
     /// Scroll areas to bring to their end this frame.
     pub(crate) end_requests: Vec<Id>,
+    /// Offsets asked for through `Ui::set_scroll_offset` this frame.
+    pub(crate) offset_requests: Vec<(Id, f32)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
+    /// The paths of `Cmd::Path`.
+    pub(crate) paths: cpui_render::PathList,
+    /// Set once a canvas paints a path.
+    pub(crate) replay_path: Option<ReplayPath>,
     /// Byte ranges in `strings` of wrapped text lines.
     pub(crate) lines: Vec<(u32, u32)>,
     /// Runs of paragraphs of styled text, in declaration order.
@@ -346,11 +460,21 @@ pub struct Context {
     /// Previous frame: horizontal scroll areas.
     scroll_hits_x: Vec<(Id, Rect, u16)>,
     pub(crate) scroll: IdMap<Id, ScrollState>,
-    inertia: Inertia,
+    /// Down and across.
+    inertia: [Inertia; 2],
+    /// The area each wheel or trackpad gesture scrolls, down and across, and when it last did.
+    scroll_gesture: [Option<(Id, Instant)>; 2],
+    /// Widgets that asked for pinches, and the one this frame's pinch zooms.
+    pub(crate) pinchers: Vec<Id>,
+    pub(crate) pinched: Option<Id>,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
+    /// Input undo histories, made by the first edit, and frame last used.
+    pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
     pub(crate) wraps: IdMap<Id, KeptLines>,
+    /// Wrapped labels measured and broken into lines in the last pass.
+    pub(crate) labels: labels::Labels,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
@@ -359,9 +483,13 @@ pub struct Context {
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
     pub(crate) hot: Option<Id>,
-    /// Topmost vertical and horizontal scroll areas under the pointer.
+    /// The decoration the pointer hovers in `hot`, which takes its presses.
+    pub(crate) hot_decoration: Option<Id>,
+    /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
+    /// A finger rests on it, or tapped it a moment ago: it looks pressed.
+    pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
     pub(crate) focus: Option<Id>,
     pub(crate) focus_claimed: bool,
@@ -380,8 +508,10 @@ pub struct Context {
     pub(crate) modal: Option<u32>,
     /// See [`Context::accessibility`].
     pub(crate) access: Vec<Access>,
-    /// Physical per logical pixel, for accessibility coordinates.
+    /// Physical per logical pixel, for accessibility coordinates and images.
     pub(crate) scale: f32,
+    /// Bitmaps drawn smaller than they are, averaged once per size.
+    pub(crate) images: images::Images,
     /// Requests from assistive technology, applied in order, one per pass.
     pub(crate) access_requests: VecDeque<(Id, AccessRequest)>,
     /// Input text set by assistive technology for its target to take this pass.
@@ -389,9 +519,11 @@ pub struct Context {
     pub(crate) ime: Option<ImeTarget>,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
-    settle: bool,
+    pub(crate) settle: bool,
     /// This pass relied on unknown or stale layout: build again.
     pub(crate) relayout: bool,
+    /// A finger is scrolling: it hovers nothing, and its moves need no second pass.
+    touch_scrolling: bool,
     /// Window size of the last pass; a change invalidates widget positions.
     built_size: Option<(f32, f32)>,
     last_pointer: Option<(f32, f32)>,
@@ -402,19 +534,26 @@ pub struct Context {
     pub(crate) based: Vec<bool>,
     /// The subtree may still add to `base`.
     chain: Vec<bool>,
+    /// Layer-0 non-base paint rects seen so far in `declare_hints`, to block overlapping bases.
+    non_base: Vec<Rect>,
     background: Option<Color>,
 
-    /// Paint rect and content hash of each node, compared to find damage.
-    paints: Vec<(Rect, u64)>,
-    painted: Vec<(Rect, u64)>,
-    /// A change of theme or window size redraws everything.
-    painted_with: Option<(Theme, (f32, f32))>,
+    /// What each node paints, compared with the last frame to find damage.
+    paints: Vec<damage::Paint>,
+    painted: Vec<damage::Paint>,
+    /// Scroll areas, compared with the last frame to find content that only moved.
+    scrolled: Vec<damage::Scrolled>,
+    scrolled_before: Vec<damage::Scrolled>,
+    /// A change of theme, window size or scale redraws everything.
+    painted_with: Option<(Theme, (f32, f32), f32)>,
     /// Window edge insets (such as the iOS safe area), used as root padding.
     pub(crate) insets: crate::style::Edges,
     /// Integrated title-bar safe-area insets.
     pub(crate) title_bar_insets: crate::window::TitleBarInsets,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
+    /// How far the app's own bars reach in from each edge; see [`Ui::set_toast_insets`].
+    pub(crate) toast_insets: crate::style::Edges,
     /// Pass count. Also varies the hash of always-redrawn custom areas.
     pub(crate) frames: u64,
     /// Effective opacity of each node.
@@ -458,18 +597,29 @@ impl Context {
     /// assert!(ctx.theme().is_dark());
     /// ```
     pub fn new(theme: Theme) -> Context {
+        // The system's text size is 1 until set.
+        let theme = theme.with_text_scale(1.0);
         Context {
             theme,
             locale: Locale::en(),
+            zoom: 1.0,
             themes: [theme; 2],
             appearance: Appearance::System,
             system_dark: false,
+            text_scale: TextScale::System,
+            system_text_scale: 1.0,
+            text_antialias: None,
             theme_fade: None,
+            app_theme: None,
+            app_ink: Ink::of(&theme),
+            theme_scopes: Vec::new(),
+            node_scopes: Vec::new(),
             input: Input::default(),
             tree: Tree::default(),
             elements: Vec::new(),
             strings: String::new(),
             clips: Vec::new(),
+            clips_px: Vec::new(),
             layers: Vec::new(),
             top_layer: 0,
             layer_parents: Vec::new(),
@@ -490,16 +640,31 @@ impl Context {
             toggles: IdMap::default(),
             forms: IdMap::default(),
             locals: IdMap::default(),
+            pending_drag: None,
+            drag: None,
             menus: IdMap::default(),
             cursor: CursorIcon::Default,
             secondary: None,
+            middle_active: None,
+            middle_clicked: None,
             clicks: 0,
             last_press: None,
             clipboard: None,
+            clipboard_image: None,
+            write_image: None,
             title: Shown::default(),
             quit: false,
             fullscreen: None,
             always_on_top: None,
+            click_through: None,
+            move_window: None,
+            resize_window: None,
+            minimize_window: false,
+            maximize_window: None,
+            window_position: None,
+            window_maximized: false,
+            window_focused: true,
+            position_read: std::cell::Cell::new(false),
             focus_window: false,
             attention: None,
             badge: Shown::default(),
@@ -512,6 +677,9 @@ impl Context {
             close_window: false,
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
+            decorations: Vec::new(),
+            pressed_through: IdMap::default(),
+            node_widgets: Vec::new(),
             selectables: Vec::new(),
             text_selection: None,
             editables: Vec::new(),
@@ -521,10 +689,14 @@ impl Context {
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
             scrollers: Vec::new(),
+            scroll_nodes: Vec::new(),
             sticky: Vec::new(),
             end_requests: Vec::new(),
+            offset_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
+            paths: cpui_render::PathList::default(),
+            replay_path: None,
             lines: Vec::new(),
             runs: Vec::new(),
             links: Vec::new(),
@@ -537,15 +709,22 @@ impl Context {
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
             scroll: IdMap::default(),
-            inertia: Inertia::default(),
+            inertia: Default::default(),
+            scroll_gesture: [None; 2],
+            pinchers: Vec::new(),
+            pinched: None,
             carets: IdMap::default(),
+            histories: IdMap::default(),
             wraps: IdMap::default(),
+            labels: labels::Labels::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
             scratch_lines: Vec::new(),
             hot: None,
+            hot_decoration: None,
             hot_scroll: [None; 2],
             active: None,
+            touched: None,
             clicked: None,
             focus: None,
             focus_claimed: false,
@@ -558,25 +737,31 @@ impl Context {
             modal: None,
             access: Vec::new(),
             scale: 1.0,
+            images: images::Images::default(),
             access_requests: VecDeque::new(),
             access_value: None,
             ime: None,
             repaint: false,
             settle: false,
             relayout: false,
+            touch_scrolling: false,
             built_size: None,
             last_pointer: None,
             base: Vec::new(),
             based: Vec::new(),
             chain: Vec::new(),
+            non_base: Vec::with_capacity(damage::NON_BASE_LIMIT),
             background: None,
             paints: Vec::new(),
             painted: Vec::new(),
+            scrolled: Vec::new(),
+            scrolled_before: Vec::new(),
             painted_with: None,
             insets: crate::style::Edges::default(),
             title_bar_insets: crate::window::TitleBarInsets::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
+            toast_insets: crate::style::Edges::default(),
             frames: 0,
             opacities: Vec::new(),
             anims: IdMap::default(),
@@ -639,11 +824,48 @@ impl Context {
     }
 
     pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+        }
         self.scale = renderer.scale();
+        let ime_area = self.run_passes(renderer, app);
+        self.sync_renderer(renderer);
+        self.declare_hints(renderer);
+        let damaged = self.declare_damage(renderer);
+        self.shrink_images();
+        let drawn = renderer.draw(|frame| paint(self, frame, app));
+        if drawn {
+            self.keep_paints(renderer.logical_size());
+        }
+        self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Passes the theme's background, which text is also tuned for, and the text antialiasing to
+    /// `renderer`.
+    fn sync_renderer(&mut self, renderer: &mut Renderer) {
+        if self.background != Some(self.theme.background) {
+            renderer.set_background(self.theme.background);
+            self.background = Some(self.theme.background);
+        }
+        if let Some(antialias) = self.text_antialias {
+            renderer.set_text_antialias(antialias);
+        }
+    }
+
+    /// Keeps what a drawn frame of logical `size` painted, to compare the next frame with.
+    fn keep_paints(&mut self, size: (f32, f32)) {
+        std::mem::swap(&mut self.paints, &mut self.painted);
+        std::mem::swap(&mut self.scrolled, &mut self.scrolled_before);
+        self.painted_with = Some((self.theme, size, self.scale));
+    }
+
+    /// Rebuilds the interface until it is stable.
+    fn run_passes<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
         self.begin();
+        self.drag_begin(renderer.logical_size());
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
@@ -656,29 +878,33 @@ impl Context {
                 self.settle = true;
             }
             self.settle |= self.apply_access_request();
+            if renderer.zoom() != self.zoom {
+                renderer.set_zoom(self.zoom);
+                self.scale = renderer.scale();
+            }
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
-        // A row or end request for an area that was not declared expires with the frame.
+        if renderer.zoom() != self.zoom {
+            renderer.set_zoom(self.zoom);
+            self.scale = renderer.scale();
+            self.repaint = true;
+        }
+        // A row, end or offset request for an area that was not declared expires with the frame.
         self.row_requests.clear();
         self.end_requests.clear();
+        self.offset_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
         self.repaint |= held
             || self.unsettled()
             || !self.access_requests.is_empty()
             || self.theme_fade.is_some();
-        if self.background != Some(self.theme.background) {
-            renderer.set_background(self.theme.background);
-            self.background = Some(self.theme.background);
-        }
-        self.declare_hints(renderer);
-        let damaged = self.declare_damage(renderer);
-        let drawn = renderer.draw(|frame| paint(self, frame, app));
-        if drawn {
-            std::mem::swap(&mut self.paints, &mut self.painted);
-            self.painted_with = Some((self.theme, renderer.logical_size()));
-        }
+        ime_area
+    }
+
+    /// Collects the output of a drawn frame and clears the per-frame input.
+    fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
         let ime = self.ime.is_some();
         let output = FrameOutput {
             drawn,
@@ -687,11 +913,21 @@ impl Context {
             ime_area,
             damaged,
             wake: self.wake,
-            cursor: self.cursor,
+            // Over whatever it passes, a drag shows the closed hand.
+            cursor: match self.drag.as_ref().is_some_and(|d| !d.dropped) {
+                true => CursorIcon::Grabbing,
+                false => self.cursor,
+            },
             clipboard: self.clipboard.take(),
+            clipboard_image: self.clipboard_image.take(),
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
+            click_through: self.click_through.take(),
+            window_position: self.move_window.take(),
+            window_size: self.resize_window.take(),
+            minimize_window: std::mem::take(&mut self.minimize_window),
+            window_maximized: self.maximize_window.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
             badge: self.badge.take_change(),
@@ -702,6 +938,7 @@ impl Context {
             open_windows: std::mem::take(&mut self.open_windows),
             close_window: std::mem::take(&mut self.close_window),
         };
+        self.drag_end_frame();
         self.input.end_frame();
         self.input.release_held();
         output
@@ -710,6 +947,7 @@ impl Context {
     /// Returns the input method candidate area.
     fn pass<A: App>(&mut self, renderer: &Renderer, app: &mut A) -> Option<Rect> {
         self.frames += 1;
+        self.labels.begin(renderer.font_system().revision(), self.frames);
         self.handled = std::mem::take(&mut self.handling);
         std::mem::swap(&mut self.triggered, &mut self.triggering);
         self.triggering.clear();
@@ -725,7 +963,7 @@ impl Context {
         self.build(renderer, app);
         self.tree.layout_widths();
         self.wrap_texts(renderer);
-        self.tree.layout_heights();
+        self.tree.layout_heights(self.scale);
         let ime_area = self.after_layout();
         self.select_text(renderer);
         self.touch_end_pass();
@@ -738,26 +976,29 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let hot = self.topmost(&self.hits).map(|(id, _)| id);
-        if hot != self.hot {
+        let (hot, decoration, hot_scroll) = self.under_pointer();
+        if (hot, decoration) != (self.hot, self.hot_decoration) {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        self.hot = hot;
-        self.hot_scroll = self.scrollers_under_pointer();
+        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
         self.access_value = None;
         self.secondary = None;
+        self.middle_clicked = None;
         self.focus_claimed = false;
         self.ime = None;
-        self.repaint = self.inertia.active();
+        // Scrolling by a drag at an edge goes on, as a fling does.
+        self.repaint = self.inertia.iter().any(Inertia::active)
+            || self.drag.as_ref().is_some_and(|d| d.scrolls);
         (self.settle, self.relayout) = (false, false);
     }
 
     fn begin(&mut self) {
+        self.position_read.set(false);
         // The framework's text follows the installed translations' language.
         #[cfg(feature = "i18n")]
         if let Some(locale) = crate::i18n::locale_since(&mut self.translations_seen) {
@@ -773,22 +1014,26 @@ impl Context {
         });
         self.frame_dt = self.dt;
         self.last_time = Some(now);
+        // Also while a scrolling finger rests.
+        self.touch_scrolling = self.input.touch_scroll
+            || (self.input.down && self.inertia.iter().any(|i| i.dragging().is_some()));
         let top = self.topmost(&self.hits);
-        let hot = top.map(|(id, _)| id);
-        if hot != self.hot || self.hot_since.is_none() {
+        let (hot, decoration, hot_scroll) = self.under_pointer();
+        let moved = (hot, decoration) != (self.hot, self.hot_decoration);
+        if moved || self.hot_since.is_none() {
             self.hot_since = Some(now);
         }
-        if hot != self.hot {
+        if moved {
             self.tooltip_pressed = false;
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        self.hot = hot;
-        self.hot_scroll = self.scrollers_under_pointer();
+        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
+        self.middle_clicked = None;
         self.touch_begin();
         self.focus_claimed = false;
         self.ime = None;
@@ -796,47 +1041,74 @@ impl Context {
         self.relayout = false;
         self.fade_theme();
         let input = &self.input;
-        let dragged = input.down && input.pointer != self.last_pointer;
+        let dragged = input.down && !self.touch_scrolling && input.pointer != self.last_pointer;
         self.settle = input.pressed
             || input.secondary
             || input.released
+            || input.middle_pressed
+            || input.middle_released
+            || input.back
+            || input.forward
             || input.cancel
             || dragged
             || !input.keys.is_empty()
             || !input.text.is_empty()
             || !input.shortcuts.is_empty()
             || !input.dropped.is_empty()
-            || input.file_dialog.is_some();
+            || input.file_dialog.is_some()
+            || input.file_dialog_unavailable.is_some()
+            || input.pinch.is_some();
         self.last_pointer = input.pointer;
         // Press and release in one frame: release first if still held, else it is a full click.
         let release_first = input.pressed && input.released && input.down;
         if release_first {
             self.release();
         }
+        // A press lands on what is shown: a wheel glide stops where it is.
+        if self.input.pressed || self.input.secondary || self.input.middle_pressed {
+            self.inertia.iter_mut().for_each(Inertia::settle);
+        }
         if self.input.pressed {
             self.count_click(now);
             // A press that stops a fling is not a click.
-            let caught = self.inertia.catch();
+            let caught = self.catch_fling();
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
-            self.active = None;
+            (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {
             self.release();
         }
+        // The middle button clicks as the primary one does: released on the widget pressed.
+        let middle_release_first =
+            self.input.middle_pressed && self.input.middle_released && self.input.middle_down;
+        if middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
+        }
+        if self.input.middle_pressed {
+            self.middle_active = self.hot;
+        }
+        if self.input.middle_released && !middle_release_first {
+            self.middle_clicked = self.middle_active.take().filter(|&a| self.hot == Some(a));
+        }
         self.settle |= self.apply_access_request();
+        self.route_pinch(top);
         self.route_scroll(top, now);
-        if self.input.released {
-            self.inertia.release(now);
-        }
-        if let Some((id, delta)) = self.inertia.step(self.dt) {
-            match self.scroll.get_mut(&id) {
-                Some(state) => state.offset += delta,
-                None => self.inertia.stop(id),
+        for inertia in &mut self.inertia {
+            if self.input.released {
+                inertia.release(now);
             }
+            // At an edge, the layout stops it.
+            let steps = [inertia.step(self.dt), inertia.glide(self.dt)];
+            for (id, delta) in steps.into_iter().flatten() {
+                match self.scroll.get_mut(&id) {
+                    Some(state) => state.offset += delta,
+                    None => inertia.stop(id),
+                }
+            }
+            self.repaint |= inertia.active();
         }
-        self.repaint |= self.inertia.active();
     }
 
     fn build<A: App>(&mut self, renderer: &Renderer, app: &mut A) {
@@ -844,6 +1116,7 @@ impl Context {
         self.elements.clear();
         self.strings.clear();
         self.widgets.clear();
+        self.decorations.clear();
         self.selectables.clear();
         self.editables.clear();
         self.menu_items.clear();
@@ -853,10 +1126,12 @@ impl Context {
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
         self.grabbers.clear();
+        self.pinchers.clear();
         self.scrollers.clear();
         self.sticky.clear();
         self.opaque.clear();
         self.cmds.clear();
+        self.paths.clear();
         self.runs.clear();
         self.links.clear();
         self.input_lines.clear();
@@ -865,6 +1140,11 @@ impl Context {
         self.modal = None;
         self.access.clear();
         self.keys.clear();
+        self.theme_scopes.clear();
+        // A build that panicked within a scoped theme left it in place.
+        if let Some(app) = self.app_theme.take() {
+            self.theme = app;
+        }
         let (w, h) = renderer.logical_size();
         self.tree.open(Style::column().w(w).h(h).padding(self.insets));
         self.elements.push(Content::Box);
@@ -874,11 +1154,49 @@ impl Context {
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
         }
+        self.scope_nodes();
+    }
+
+    /// Gives each node the innermost scoped theme it was built under.
+    fn scope_nodes(&mut self) {
+        self.app_ink = Ink::of(&self.theme);
+        self.node_scopes.clear();
+        if self.theme_scopes.is_empty() {
+            return;
+        }
+        self.node_scopes.resize(self.tree.nodes.len(), 0);
+        for (k, scope) in self.theme_scopes.iter().enumerate() {
+            let nodes = scope.nodes.start as usize..scope.nodes.end as usize;
+            self.node_scopes[nodes].fill(k as u32 + 1);
+        }
+    }
+
+    /// The scoped theme node `i` was built under, if any.
+    fn scope_of(&self, i: usize) -> Option<&ThemeScope> {
+        let k = *self.node_scopes.get(i)?;
+        k.checked_sub(1).map(|k| &self.theme_scopes[k as usize])
+    }
+
+    /// The theme node `i` was built under.
+    pub(crate) fn theme_of(&self, i: usize) -> Theme {
+        self.scope_of(i).map_or(self.theme, |s| s.theme)
+    }
+
+    /// What painting reads from the theme node `i` was built under.
+    pub(crate) fn ink(&self, i: usize) -> &Ink {
+        self.scope_of(i).map_or(&self.app_ink, |s| &s.ink)
+    }
+
+    /// What painting reads from the scoped theme node `i` was built under, if any.
+    pub(crate) fn scoped_ink(&self, i: usize) -> Option<&Ink> {
+        self.scope_of(i).map(|s| &s.ink)
     }
 
     fn after_layout(&mut self) -> Option<Rect> {
         let n = self.tree.nodes.len();
+        let scale = self.scale;
         self.clips.clear();
+        self.clips_px.clear();
         self.layers.clear();
         self.layer_parents.clear();
         self.layer_parents.push(0);
@@ -886,23 +1204,36 @@ impl Context {
         for i in 0..n {
             let node = &self.tree.nodes[i];
             // Overlays escape the parent's clip and get their own layer.
-            let (parent, layer) = if node.parent == NONE {
-                (Rect::new(0.0, 0.0, f32::MAX, f32::MAX), 0)
+            let (parent, parent_px, layer) = if node.parent == NONE {
+                let all = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
+                (all, (0, 0, i32::MAX, i32::MAX), 0)
             } else if node.float.is_some() {
                 self.top_layer += 1;
                 self.layer_parents.push(self.layers[node.parent as usize]);
-                (self.tree.nodes[0].rect, self.top_layer)
+                let window = self.tree.nodes[0].rect;
+                (window, clip_pixels(window, scale), self.top_layer)
             } else {
                 let p = node.parent as usize;
-                (self.clips[p], self.layers[p])
+                (self.clips[p], self.clips_px[p], self.layers[p])
             };
             self.layers.push(layer);
-            let clip = if node.style.clip {
-                parent.intersect(node.rect)
+            let (clip, clip_px) = if node.style.clip {
+                // Where the node draws, so that its clip moves with it by whole pixels.
+                let ((x, y), (dx, dy)) = self.tree.drawn[i];
+                let own = clip_pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
+                let own = (own.0 + dx, own.1 + dy, own.2 + dx, own.3 + dy);
+                let px = (
+                    parent_px.0.max(own.0),
+                    parent_px.1.max(own.1),
+                    parent_px.2.min(own.2),
+                    parent_px.3.min(own.3),
+                );
+                (parent.intersect(node.rect), px)
             } else {
-                parent
+                (parent, parent_px)
             };
             self.clips.push(clip);
+            self.clips_px.push(clip_px);
         }
         self.opacities.clear();
         for i in 0..n {
@@ -917,6 +1248,7 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        self.histories.retain(|_, (_, seen)| *seen == frame);
         self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);
         self.popups.retain(|_, seen| *seen == frame);
@@ -960,6 +1292,7 @@ impl Context {
                 self.relayout = true;
             }
         }
+        self.press_through_decorations();
         for &(id, node, top, bottom) in &self.culled {
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
@@ -976,54 +1309,106 @@ impl Context {
             .map(|(_, id)| id);
         self.scroll_hits.clear();
         self.scroll_hits_x.clear();
-        for &(id, node) in &self.scrollers {
+        // The scroll area of each node, down and across, to find the one around another.
+        let areas = &mut self.scroll_nodes;
+        areas.clear();
+        if self.scrollers.len() > 1 {
+            areas.resize(self.tree.nodes.len(), [None; 2]);
+            for &(id, node, horizontal) in &self.scrollers {
+                areas[node as usize][usize::from(horizontal)] = Some(id);
+            }
+        }
+        for &(id, node, horizontal) in &self.scrollers {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;
-            let horizontal = n.style.direction == Direction::Row;
-            let viewport = if horizontal {
-                n.rect.w - p.left - p.right
+            let (viewport, extent, drawn) = if horizontal {
+                (n.rect.w - p.left - p.right, n.extent.0, n.scroll.0)
             } else {
-                n.rect.h - p.top - p.bottom
+                (n.rect.h - p.top - p.bottom, n.extent.1, n.scroll.1)
             };
             let viewport = viewport.max(0.0);
-            let max = (n.extent - viewport).max(0.0);
-            let visible = self.clips[node as usize].intersect(n.rect);
-            let state = self.scroll.entry(id).or_default();
-            // At the end before this layout: a sticky area stays there as its content grows.
-            let to_end =
-                self.end_requests.contains(&id) || (self.sticky.contains(&id) && state.at_end());
-            let offset = if to_end {
-                max
+            let max = (extent - viewport).max(0.0);
+            let layer = self.layers[node as usize];
+            // The nearest area around it on its layer that scrolls the same way.
+            let mut parent = None;
+            let mut at = if self.scroll_nodes.is_empty() {
+                NONE
             } else {
-                n.scroll.clamp(0.0, max)
+                n.parent
             };
-            let resized =
-                (state.viewport, state.extent, state.frame) != (viewport, n.extent, n.rect);
+            while at != NONE && self.layers[at as usize] == layer && parent.is_none() {
+                parent = self.scroll_nodes[at as usize][usize::from(horizontal)];
+                at = self.tree.nodes[at as usize].parent;
+            }
+            let visible = self.clips[node as usize].intersect(n.rect);
+            let scale = self.scale;
+            let state = self.scroll.entry(id).or_default();
+            let asked = (self.offset_requests.iter())
+                .find(|&&(area, _)| area == id)
+                .map(|&(_, offset)| offset);
+            // Where input, or code setting the offset, took it since the last layout.
+            let wanted = asked.unwrap_or(state.offset);
+            let first = state.seen == 0;
+            let moved_away = !first && wanted < state.laid;
+            let moved_toward = !first && wanted > state.laid;
+            let end_requested = self.end_requests.contains(&id);
+            // At the end before this layout: a sticky area stays there as its content grows,
+            // unless it was moved away from the end.
+            let to_end =
+                end_requested || (self.sticky.contains(&id) && !moved_away && state.at_end());
+            // The offset itself, not the one drawn, so that steps below a pixel add up.
+            let offset = match asked {
+                Some(offset) => offset.min(max),
+                None if to_end => max,
+                None => state.offset.clamp(0.0, max),
+            };
+            let detached = if to_end || offset >= max {
+                false
+            } else if moved_away {
+                true
+            } else if moved_toward && offset >= max - END_SLACK {
+                false
+            } else {
+                state.detached
+            };
+            let detached_changed = detached != state.detached;
+            // Clamped or set, it stops a fling.
+            let stops = offset != state.offset || asked.is_some();
+            // The thumb depends on the area's size. Where an outer scroll moved the area matters
+            // only to a thumb being dragged, which follows the pointer from there.
+            let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
+                != (viewport, extent, n.rect.w, n.rect.h)
+                || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
             *state = ScrollState {
                 offset,
                 viewport,
-                extent: n.extent,
+                extent,
                 frame: n.rect,
                 grab: state.grab,
                 horizontal,
+                row: state.row,
+                parent,
+                laid: offset,
+                detached,
                 seen: self.frames,
             };
-            if offset != n.scroll {
-                self.inertia.stop(id);
+            if stops {
+                self.inertia.iter_mut().for_each(|i| i.stop(id));
             }
-            self.relayout |= offset != n.scroll || (resized && max > 0.0);
+            let drawn = scroll_px(offset, scale) != drawn;
+            self.relayout |= drawn || (resized && max > 0.0) || detached_changed;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {
                 &mut self.scroll_hits
             };
-            hits.push((id, visible, self.layers[node as usize]));
+            hits.push((id, visible, layer));
         }
         let inertia = &mut self.inertia;
         self.scroll.retain(|&id, state| {
             let kept = state.seen == frame;
             if !kept {
-                inertia.stop(id);
+                inertia.iter_mut().for_each(|i| i.stop(id));
             }
             kept
         });
@@ -1083,6 +1468,12 @@ impl Context {
         shown
     }
 
+    /// Puts the length of [`Self::animate_length`] at `value` at once, from where it next eases:
+    /// where an item the pointer carried is let go.
+    pub(crate) fn hold_length(&mut self, id: Id, slot: u8, value: f32) {
+        self.anims.insert((id, slot), (Transition::at(value), self.frames));
+    }
+
     /// Eases a length in logical pixels toward `target` over `factor` times the theme's motion,
     /// however far that is; a new widget starts there.
     pub(crate) fn animate_length(&mut self, id: Id, slot: u8, target: f32, factor: f32) -> f32 {
@@ -1119,6 +1510,12 @@ impl Context {
 
     pub(crate) fn now(&self) -> Instant {
         self.last_time.unwrap_or_else(Instant::now)
+    }
+
+    /// Stops a fling or wheel glide of the scroll area `id`, which a scrollbar or code scrolls
+    /// instead.
+    pub(crate) fn stop_scrolling(&mut self, id: Id) {
+        self.inertia.iter_mut().for_each(|i| i.stop(id));
     }
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
@@ -1191,6 +1588,23 @@ impl Transition {
         };
         self.shown
     }
+}
+
+/// Whether logical pixels at `scale` map to physical ones without rounding error, as at powers
+/// of two.
+pub(crate) fn exact_scale(scale: f32) -> bool {
+    scale > 0.0 && scale == 2f32.powi(scale.log2().round() as i32)
+}
+
+/// The horizontal state of a scroll area that scrolls both ways; its own id holds the vertical.
+pub(crate) fn across(id: Id) -> Id {
+    id.with("across")
+}
+
+/// The scroll offset to draw, in whole physical pixels: scrolled content then moves by whole
+/// pixels, and they can be copied rather than drawn again; see [`Tree::drawn`].
+pub(crate) fn scroll_px(offset: f32, scale: f32) -> i32 {
+    round_half_up(offset * scale) as i32
 }
 
 #[cfg(test)]

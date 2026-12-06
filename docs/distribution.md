@@ -73,13 +73,12 @@ To create the application icon:
 3. For Linux, also list 128, 256 and 512 pixel PNG files. Linux packages install each PNG under
    its size, and the fallback icon theme used by launchers has no 1024 pixel folder.
 
-For the window icon, add a small PNG next to the others and decode it with the `png` feature:
+For the window icon, add a small PNG next to the others and decode it:
 
 ```rust
 use cpui::{Bitmap, Options};
 
 // In `main`: `with_window_icon(options, include_bytes!("../icons/window.png"))`.
-# #[cfg(feature = "png")]
 fn with_window_icon(options: Options, png: &[u8]) -> Options {
     match Bitmap::from_png(png) {
         Ok(icon) => options.icon(icon),
@@ -255,8 +254,9 @@ section 2 installs them:
 
 Two further dependencies are optional:
 
-- File dialogs use `zenity` (GNOME and others) or `kdialog` (KDE). With neither installed,
-  `ui.show_file_dialog` has no result.
+- File dialogs use the desktop portal (`xdg-desktop-portal`, which desktops and Flatpak
+  provide), else `zenity` (GNOME and others) or `kdialog` (KDE). With none of them,
+  `ui.file_dialog_outcome` reports the dialog as unavailable.
 - Chinese, Japanese and Korean text requires a CJK font such as `fonts-noto-cjk`.
 
 Most desktops install both. Mention them on your download page rather than declaring them as
@@ -305,8 +305,8 @@ Differences from the desktop:
 - Text input goes through the system keyboard, including its input methods.
 - Suggestions and autocorrect on letter keyboards are disabled.
 - When the user pastes text copied from another app through CPUI's touch edit menu, or the app
-  reads it with `ui.clipboard_text()`, iOS asks for permission. Only the system's own edit menu
-  and paste button avoid the prompt.
+  reads it with `ui.clipboard_text()` or an image with `ui.clipboard_image()`, iOS asks for
+  permission. Only the system's own edit menu and paste button avoid the prompt.
 
 ### Tools
 

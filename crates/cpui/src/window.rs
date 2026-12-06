@@ -6,6 +6,7 @@ use std::hash::Hash;
 
 use crate::app::Options;
 use crate::id::Id;
+use crate::style::Length;
 use crate::ui::Ui;
 
 /// Where the window buttons of an [integrated title bar](Options::integrated_title_bar) are, in
@@ -59,7 +60,8 @@ impl TitleBarInsets {
 /// A window of the application.
 ///
 /// The main window opened by [`run`](crate::run) is [`Window::MAIN`]. Other windows are opened by
-/// name with [`Ui::open_window`].
+/// name with [`Ui::open_window`], or with [`AppControl::open_window`](crate::AppControl::open_window)
+/// when no window is being built.
 ///
 /// All windows share one [`App`](crate::App): every window calls [`App::ui`](crate::App::ui) when
 /// it draws a frame, and [`Ui::window`] tells which window is being built.
@@ -132,10 +134,10 @@ impl Ui<'_> {
 
     /// Opens `window` after this frame, or raises it if open.
     ///
-    /// The title, size, position, minimum size, resizability, full screen and icon in `options`
-    /// apply to the new window. All windows share the theme, appearance, fonts, keymap and
-    /// locale, and these settings in `options` are ignored. iOS and Android have a single window, and the request is
-    /// ignored there.
+    /// The settings of the window itself in `options` apply to the new window, such as its title,
+    /// size, position and decorations. All windows share the theme, appearance, fonts, keymap and
+    /// locale, and these settings in `options` are ignored. iOS and Android have a single window,
+    /// and the request is ignored there.
     ///
     /// # Examples
     ///
@@ -153,7 +155,8 @@ impl Ui<'_> {
     }
 
     /// Closes this window after the frame without asking
-    /// [`App::close_requested`](crate::App::close_requested). The last one exits the program.
+    /// [`App::close_requested`](crate::App::close_requested). After the last one, the app quits
+    /// unless [`App::update`](crate::App::update) keeps it running.
     ///
     /// # Examples
     ///
@@ -203,6 +206,134 @@ impl Ui<'_> {
         self.ctx.title_bar_insets
     }
 
+    /// Returns where the window is on the screen: its top left corner, with the title bar, in
+    /// logical pixels, as [`Options::position`] takes it. Keep it to open the window at the same
+    /// place the next time. `None` where the system does not tell: on Wayland, the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut saved = None;
+    /// # cpui::doctest::show(move |ui| {
+    /// if let Some(position) = ui.window_position() {
+    ///     saved = Some((position, ui.window_size()));
+    /// }
+    /// # });
+    /// ```
+    pub fn window_position(&self) -> Option<(f32, f32)> {
+        self.ctx.position_read.set(true);
+        self.ctx.window_position
+    }
+
+    /// Moves the window after the frame, so that its top left corner is at (`x`, `y`) on the
+    /// screen, in logical pixels. Ignored on Wayland, where a window cannot place itself, and on
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Move to the corner").clicked() {
+    ///     ui.set_window_position(24, 24);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_position(&mut self, x: impl Length, y: impl Length) {
+        self.ctx.move_window = Some((x.px(), y.px()));
+    }
+
+    /// Resizes the window after the frame, so that its content is `width` × `height` logical
+    /// pixels, within its minimum and maximum size. Ignored on mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut compact = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.checkbox(&mut compact, "Compact").changed() {
+    ///     let (width, height) = if compact { (240, 120) } else { (560, 460) };
+    ///     ui.set_window_size(width, height);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_size(&mut self, width: impl Length, height: impl Length) {
+        self.ctx.resize_window = Some((width.px(), height.px()));
+    }
+
+    /// Minimizes the window after the frame, as the minimize button of the system's title bar
+    /// does. [`Self::focus_window`] brings it back. Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Minimize").clicked() {
+    ///     ui.minimize_window();
+    /// }
+    /// # });
+    /// ```
+    pub fn minimize_window(&mut self) {
+        self.ctx.minimize_window = true;
+    }
+
+    /// Returns whether the window is maximized, or on macOS zoomed, so that a title bar of the
+    /// app's own shows its maximize button as a restore button. Always `false` on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let maximized = ui.window_maximized();
+    /// if ui.button(if maximized { "Restore" } else { "Maximize" }).clicked() {
+    ///     ui.set_window_maximized(!maximized);
+    /// }
+    /// # });
+    /// ```
+    pub fn window_maximized(&self) -> bool {
+        self.ctx.window_maximized
+    }
+
+    /// Maximizes the window after the frame, or with `false` restores it, as the maximize button
+    /// of the system's title bar does. On macOS the window zooms to fill the screen apart from
+    /// the menu bar and the Dock; full screen is [`Self::set_fullscreen`]. Ignored on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Maximize").clicked() {
+    ///     ui.set_window_maximized(true);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_maximized(&mut self, maximized: bool) {
+        self.ctx.maximize_window = Some(maximized);
+    }
+
+    /// Lets the pointer through the window to what is behind it, or stops doing so; see
+    /// [`Options::click_through`]. A window the pointer goes through gets no clicks to turn this
+    /// off with: do it from another window, a shortcut or a timer, through the state the windows
+    /// share. Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # let mut locked = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.window() == Window::named("overlay") {
+    ///     ui.set_click_through(locked);
+    /// } else {
+    ///     ui.switch(&mut locked, "Lock the overlay");
+    /// }
+    /// # });
+    /// ```
+    pub fn set_click_through(&mut self, click_through: bool) {
+        self.ctx.click_through = Some(click_through);
+    }
+
     /// Moves the window with the pointer while it is held down, as dragging a title bar does. Call
     /// it when a press on a drawn handle starts; for a container, use
     /// [`Container::drag_window`](crate::Container::drag_window). Mobile and the web ignore it.
@@ -219,6 +350,21 @@ impl Ui<'_> {
     /// ```
     pub fn drag_window(&mut self) {
         self.ctx.drag_window = true;
+    }
+
+    /// Returns whether this window has the keyboard, that is, whether it is the active window. A
+    /// title bar of the app's own can dim when it is not, as the system's does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let focused = ui.window_focused();
+    /// ui.text("Notes").when(!focused, |title| title.muted());
+    /// # });
+    /// ```
+    pub fn window_focused(&self) -> bool {
+        self.ctx.window_focused
     }
 
     /// Brings this window to the front and gives it the keyboard after the frame, restoring it if
