@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Key, Offscreen, Rect, Shortcut, Style, Theme, Ui};
+use cpui::{App, Context, Key, Offscreen, Rect, SelectionEdit, Shortcut, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Form {
@@ -13,6 +13,7 @@ struct Form {
     max_length: Option<usize>,
     search: bool,
     input: Rect,
+    edit_slot: Option<SelectionEdit>,
     changed: u32,
     submitted: u32,
     pasted: u32,
@@ -22,7 +23,7 @@ impl App for Form {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20).w(320)).children(|ui| {
             let multiline = self.multiline;
-            let input = ui.text_input(&mut self.value);
+            let input = ui.text_input(&mut self.value).edit_slot(&mut self.edit_slot);
             let input = input.when(self.password, |i| i.password());
             let input = input.when(self.read_only, |i| i.read_only());
             let input = input.when_some(self.max_length, |i, n| i.max_length(n));
@@ -755,4 +756,124 @@ fn undo_takes_back_typing_and_pastes() {
     assert_eq!(d.app.value, "hello");
     d.keys(&[Key::Undo]);
     assert_eq!(d.app.value, "");
+}
+
+/// A queued edit applies at the caret once, and typing continues after it.
+#[test]
+fn a_queued_edit_applies_once_at_the_caret() {
+    let mut d = Driver::new("hello", false);
+    d.focus();
+    d.keys(&[Key::End]);
+    d.app.edit_slot = Some(SelectionEdit::Insert(" world".into()));
+    d.frame();
+    assert_eq!(d.app.value, "hello world");
+    assert!(d.app.edit_slot.is_none(), "taken once applied");
+    d.type_text("!");
+    assert_eq!(
+        d.app.value, "hello world!",
+        "the caret ends after the insert"
+    );
+    assert!(d.app.changed > 0);
+}
+
+/// Wrap surrounds the selection; the caret ends after the closing marker.
+#[test]
+fn wrap_surrounds_the_selection() {
+    let mut d = Driver::new("say bold", false);
+    d.focus();
+    d.keys(&[Key::End]);
+    for _ in 0..4 {
+        d.shift_keys(&[Key::Left]);
+    }
+    d.app.edit_slot = Some(SelectionEdit::Wrap {
+        before: "**".into(),
+        after: "**".into(),
+        fallback: "bold".into(),
+    });
+    d.frame();
+    assert_eq!(d.app.value, "say **bold**");
+    d.type_text("x");
+    assert_eq!(
+        d.app.value, "say **bold**x",
+        "the caret ends after the wrap"
+    );
+}
+
+/// With nothing selected the fallback is inserted selected, so typing replaces it.
+#[test]
+fn wrap_with_an_empty_selection_selects_the_fallback() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.app.edit_slot = Some(SelectionEdit::Wrap {
+        before: "**".into(),
+        after: "**".into(),
+        fallback: "bold".into(),
+    });
+    d.frame();
+    assert_eq!(d.app.value, "**bold**");
+    d.type_text("x");
+    assert_eq!(d.app.value, "**x**");
+}
+
+/// A completion replaces the partial word before the caret.
+#[test]
+fn replace_before_removes_the_trigger_text() {
+    let mut d = Driver::new("say :smi", false);
+    d.focus();
+    d.keys(&[Key::End]);
+    d.app.edit_slot = Some(SelectionEdit::ReplaceBefore {
+        len: 4,
+        text: "😄".into(),
+    });
+    d.frame();
+    assert_eq!(d.app.value, "say 😄");
+    d.type_text("!");
+    assert_eq!(d.app.value, "say 😄!");
+}
+
+/// A line rewrite replaces a range and places the caret in the new text.
+#[test]
+fn replace_rewrites_a_range_and_places_the_caret() {
+    let mut d = Driver::new("- item", true);
+    d.focus();
+    d.keys(&[Key::End]);
+    d.app.edit_slot = Some(SelectionEdit::Replace {
+        start: 0,
+        end: 6,
+        text: "- item\n- x".into(),
+        caret: 9,
+    });
+    d.frame();
+    assert_eq!(d.app.value, "- item\n- x");
+    d.type_text("y");
+    assert_eq!(
+        d.app.value, "- item\n- yx",
+        "the caret sits at byte 9, before x"
+    );
+}
+
+/// A programmatic edit is one undo step of its own and leaves typed steps theirs.
+#[test]
+fn a_programmatic_edit_undoes_as_one_step_of_its_own() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.type_text("he");
+    d.app.edit_slot = Some(SelectionEdit::Insert("llo".into()));
+    d.frame();
+    assert_eq!(d.app.value, "hello");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "he", "the edit undoes without the typing");
+    d.keys(&[Key::Undo]);
+    assert_eq!(d.app.value, "", "the typing still undoes after it");
+}
+
+/// A read-only input keeps a queued edit from applying.
+#[test]
+fn a_read_only_input_ignores_queued_edits() {
+    let mut d = Driver::new("hello", false);
+    d.app.read_only = true;
+    d.frame();
+    d.app.edit_slot = Some(SelectionEdit::Insert(" world".into()));
+    d.frame();
+    assert_eq!(d.app.value, "hello");
 }

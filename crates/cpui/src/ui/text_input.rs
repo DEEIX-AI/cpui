@@ -17,6 +17,50 @@ mod editor;
 
 use editor::{Editor, Layout};
 
+/// An edit the application queues for a text input with
+/// [`edit_slot`](Element::edit_slot), applied at the caret or the selection as one undo step
+/// of its own.
+///
+/// Toolbars, completions and insertions edit the text where the caret is, which only the
+/// input knows; applied by the input, the edit keeps the caret right and joins the undo
+/// history instead of breaking it as a foreign write.
+#[derive(Debug, Clone)]
+pub enum SelectionEdit {
+    /// Inserts `text` at the caret, replacing the selection; the caret moves after it.
+    Insert(String),
+    /// Wraps the selection in `before`/`after`. An empty selection inserts the fallback
+    /// between them and selects it, so typing replaces it.
+    Wrap {
+        /// In front of the selection.
+        before: String,
+        /// Behind the selection.
+        after: String,
+        /// Inserted and selected when the selection is empty.
+        fallback: String,
+    },
+    /// Removes up to `len` bytes before the caret, then inserts `text`: a completion
+    /// replacing the partial word it was triggered on. The selection is collapsed first.
+    ReplaceBefore {
+        /// How many bytes before the caret to remove; clamped to a char boundary.
+        len: usize,
+        /// What replaces them; the caret moves after it.
+        text: String,
+    },
+    /// Replaces the byte range `start..end` with `text` and puts the caret at byte `caret` of
+    /// the text as it is after the edit: a rule that rewrites the line around the caret,
+    /// such as list continuation or indentation.
+    Replace {
+        /// First byte to replace; clamped to a char boundary and to the value's length.
+        start: usize,
+        /// End of the replaced range; clamped the same way, never before `start`.
+        end: usize,
+        /// What replaces them.
+        text: String,
+        /// Where the caret goes, in bytes of the text after the edit.
+        caret: usize,
+    },
+}
+
 /// A text input, declared with [`Ui::text_input`].
 ///
 /// # Examples
@@ -46,6 +90,8 @@ pub struct TextInput<'v> {
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
     min_text: f32,
+    /// A programmatic edit queued by the application, applied and taken once.
+    edit_slot: Option<&'v mut Option<SelectionEdit>>,
 }
 
 impl<'a> Ui<'a> {
@@ -99,6 +145,7 @@ impl<'a> Ui<'a> {
             clearable: false,
             size: Size::Medium,
             min_text: 0.0,
+            edit_slot: None,
         };
         Element::new(self, input)
     }
@@ -340,6 +387,34 @@ impl Element<'_, '_, TextInput<'_>> {
     }
 }
 
+impl<'u, 'a> Element<'u, 'a, TextInput<'u>> {
+    /// Applies the edit in `slot` at the caret or the selection in the next pass, as one
+    /// undo step of its own, and takes it: one queued edit applies exactly once, even across
+    /// rebuild passes. Ignored while [`read_only`](Self::read_only).
+    ///
+    /// Toolbars, completions and insertions queue edits here rather than rewriting the value
+    /// themselves, which would leave the caret where it was and break the undo history as a
+    /// foreign write. Applied before the frame's typed input.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::new();
+    /// # let mut edit = None;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Bold").clicked() {
+    ///     edit = Some(cpui::SelectionEdit::Wrap {
+    ///         before: "**".into(), after: "**".into(), fallback: "bold".into(),
+    ///     });
+    /// }
+    /// ui.text_input(&mut notes).multiline(3).edit_slot(&mut edit);
+    /// # });
+    /// ```
+    pub fn edit_slot(self, slot: &'u mut Option<SelectionEdit>) -> Self {
+        self.with(|i| i.edit_slot = Some(slot))
+    }
+}
+
 impl Widget for TextInput<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let TextInput {
@@ -358,6 +433,7 @@ impl Widget for TextInput<'_> {
             clearable,
             size: control,
             min_text,
+            edit_slot,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -456,6 +532,15 @@ impl Widget for TextInput<'_> {
         }
         if focus_group && !disabled {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);
+        }
+        // A queued programmatic edit applies once, before typed input.
+        if !read_only
+            && let Some(slot) = edit_slot
+            && let Some(edit) = slot.take()
+        {
+            let before = editor.value.clone();
+            apply_selection_edit(&mut editor, ctx, edit);
+            response.changed |= *editor.value != before;
         }
         editor.relayout();
         let to_text =
@@ -635,5 +720,71 @@ impl Widget for TextInput<'_> {
         }
         (access.disabled, access.read_only) = (disabled, read_only);
         response
+    }
+}
+
+/// Applies one queued [`SelectionEdit`] through the input's own editing, so it is one undo
+/// step of its own and the caret lands where the edit leaves it.
+fn apply_selection_edit(
+    editor: &mut Editor<'_, '_>,
+    ctx: &mut crate::context::Context,
+    edit: SelectionEdit,
+) {
+    match edit {
+        SelectionEdit::Insert(text) => {
+            let range = editor.cursor.selection();
+            if !text.is_empty() || !range.is_empty() {
+                editor.replace(ctx, range, &text, Join::Never);
+            }
+        }
+        SelectionEdit::Wrap {
+            before,
+            after,
+            fallback,
+        } => {
+            let range = editor.cursor.selection();
+            let empty = range.is_empty();
+            let inner = match empty {
+                true => fallback,
+                false => editor.value[range.clone()].to_owned(),
+            };
+            let wrapped = format!("{before}{inner}{after}");
+            editor.replace(ctx, range.clone(), &wrapped, Join::Never);
+            if empty {
+                // Select the fallback so typing replaces it.
+                let start = range.start + before.len();
+                editor.cursor = Cursor::span(start, start + inner.len());
+            }
+        }
+        SelectionEdit::ReplaceBefore { len, text } => {
+            let caret = editor.cursor.caret;
+            let mut start = caret.saturating_sub(len);
+            while start < caret && !editor.value.is_char_boundary(start) {
+                start += 1;
+            }
+            editor.replace(ctx, start..caret, &text, Join::Never);
+        }
+        SelectionEdit::Replace {
+            start,
+            end,
+            text,
+            caret,
+        } => {
+            let len = editor.value.len();
+            let mut start = start.min(len);
+            while start > 0 && !editor.value.is_char_boundary(start) {
+                start -= 1;
+            }
+            let mut end = end.min(len).max(start);
+            while end < len && !editor.value.is_char_boundary(end) {
+                end += 1;
+            }
+            editor.replace(ctx, start..end, &text, Join::Never);
+            let mut caret = caret.min(editor.value.len());
+            while caret > 0 && !editor.value.is_char_boundary(caret) {
+                caret -= 1;
+            }
+            editor.cursor = Cursor::at(caret);
+        }
     }
 }
