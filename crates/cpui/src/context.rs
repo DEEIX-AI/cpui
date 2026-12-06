@@ -409,6 +409,11 @@ pub struct Context {
     pub(crate) window_focused: bool,
     /// Whether the last frame read the position, so that a move is worth a frame.
     pub(crate) position_read: std::cell::Cell<bool>,
+    /// The native window, while a frame of it is drawn.
+    pub(crate) native: Option<Arc<winit::window::Window>>,
+    /// The screens and their bounds in physical pixels, read on first use; forgotten when they
+    /// change.
+    pub(crate) monitors: std::cell::OnceCell<(Vec<crate::window::Monitor>, Vec<Rect>)>,
     pub(crate) focus_window: bool,
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
@@ -695,6 +700,8 @@ impl Context {
             window_maximized: false,
             window_focused: true,
             position_read: std::cell::Cell::new(false),
+            native: None,
+            monitors: std::cell::OnceCell::new(),
             focus_window: false,
             attention: None,
             badge: Shown::default(),

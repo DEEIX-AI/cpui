@@ -20,6 +20,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::text_selection` reads a text input's caret, selection and caret rectangle, and `Ui::replace_text` and `Ui::select_text` edit it from the app, each replacement an undo step of its own. (#269)
 - `Ui::scroll_metrics` and `Ui::scroll_metrics_x` read how far a scroll area, list, table or text input is scrolled, how much of its content shows and how long it is. (#269)
 - `pointer_events_none` on a canvas or custom area lets presses and hover pass through to what is under it, so a status dot or art drawn in a clickable row or title bar no longer takes its clicks. (#270)
+- `Ui::monitors` and `Ui::window_monitor` give the screens and the one the window is on, with their bounds, work areas and scales, in the window position's logical pixels. (#271)
+- `Ui` gives the native window and display handles through `raw-window-handle`, re-exported as `cpui::raw_window_handle`, for platform APIs and libraries that take a window. (#271)
 
 ### Changed
 
@@ -33,6 +35,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Windows and X11, `Ui::window_position`, `Ui::set_window_position` and `Options::position` count screens of different scales side by side, so a window goes where it was or where asked on any of them. (#271)
 - Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)
 - On Windows, a wheel notch scrolls as many lines, or a page, as the system's mouse settings say. (#268)
 - A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on without a jump at each. (#268)

@@ -31,6 +31,8 @@ pub(super) enum Event {
     Quit,
     /// The user opened the application again while it runs (macOS).
     Reopen,
+    /// Screens were connected, removed or rearranged, or their work areas changed.
+    Screens,
 }
 
 impl From<accesskit_winit::Event> for Event {
@@ -58,6 +60,8 @@ pub(super) struct Runner<A: App> {
     keymap: Arc<Keymap>,
     /// The application badge, shown for all windows.
     badge: Option<String>,
+    /// Changes of the screens are followed.
+    screens_watched: bool,
     /// Unread in a browser, where `run` returns before the loop starts.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) error: Option<Error>,
@@ -113,6 +117,7 @@ impl<A: App> Runner<A> {
             style,
             keymap,
             badge: None,
+            screens_watched: false,
             error: None,
         }
     }
@@ -190,7 +195,8 @@ impl<A: App> Runner<A> {
         let main = self.views[index].key == Window::MAIN;
         let options = &self.views[index].options;
         let transparent = options.transparent && platform::shows_alpha(event_loop);
-        let attributes = self.views[index].attributes(transparent, self.shared.app_id.as_deref());
+        let app_id = self.shared.app_id.as_deref();
+        let attributes = self.views[index].attributes(event_loop, transparent, app_id);
         let window = event_loop.create_window(attributes);
         let window = Arc::new(window.map_err(|e| Error(e.to_string()))?);
         if main {
@@ -259,6 +265,14 @@ impl<A: App> Runner<A> {
         let Some(output) = view.frame(&mut self.app, &self.shared) else {
             return;
         };
+        // The screens are watched once the app reads them.
+        if !self.screens_watched && view.ctx.monitors.get().is_some() {
+            self.screens_watched = true;
+            let proxy = self.shared.proxy.clone();
+            platform::watch_screens(move || {
+                let _ = proxy.send_event(Event::Screens);
+            });
+        }
         let style = (
             view.ctx.themes().0,
             view.ctx.themes().1,
@@ -394,6 +408,13 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             Event::Settings => {
                 self.views.iter_mut().for_each(View::system_appearance_changed);
                 self.desktop_text_changed();
+            }
+            Event::Screens => {
+                for view in &mut self.views {
+                    if view.ctx.monitors.take().is_some() {
+                        view.redraw();
+                    }
+                }
             }
             Event::FileDialog(key, request, paths) => {
                 if let Some(view) = self.views.iter_mut().find(|v| v.key == key) {

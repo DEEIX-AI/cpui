@@ -8,6 +8,7 @@ mod apple;
 mod badge_icon;
 #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
 mod linux;
+pub(crate) mod screens;
 mod time;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod web;
@@ -66,12 +67,13 @@ use cpui_render::{Color, DesktopTextSettings, Rect};
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::monitor::MonitorHandle;
 use winit::window::Window;
 
 use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
-use crate::window::Attention;
+use crate::window::{Attention, Monitor};
 
 /// Clipboard text with `\n` newlines; a pasted `\r` would stay invisible in inputs.
 pub(crate) fn clipboard_text() -> Option<String> {
@@ -279,6 +281,25 @@ pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
     {
         DesktopTextSettings::default()
     }
+}
+
+/// Calls `changed` when screens are connected, removed or rearranged, or their work areas change:
+/// on macOS, Windows and X11. Call once, on the main thread.
+#[cfg_attr(
+    not(any(
+        windows,
+        target_os = "macos",
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )),
+    allow(unused_variables)
+)]
+pub(crate) fn watch_screens(changed: impl Fn() + Send + Sync + 'static) {
+    #[cfg(target_os = "macos")]
+    apple::watch_screens(changed);
+    #[cfg(windows)]
+    windows::watch_screens(changed);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::watch_screens(changed);
 }
 
 /// Follows the X11 text settings once an X11 `window` exists; the portal's come with the
@@ -547,6 +568,43 @@ pub(crate) const DRAW_ON_CREATE: bool = cfg!(any(target_os = "macos", target_os 
 
 /// Windows fill the screen and need safe area insets.
 pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+
+/// The screens `window` can be on, and the bounds of each in physical pixels; none on the web and
+/// mobile.
+pub(crate) fn monitors(window: &Window) -> (Vec<Monitor>, Vec<Rect>) {
+    if MOBILE || cfg!(target_arch = "wasm32") {
+        return (Vec::new(), Vec::new());
+    }
+    // Where the system does not tell, the work area is the whole screen.
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let x11 = (!linux::is_wayland(window)).then(linux::work_areas).flatten();
+    let work_area = |_monitor: &MonitorHandle, _bounds: Rect| -> Option<Rect> {
+        #[cfg(windows)]
+        return windows::work_area(_monitor);
+        #[cfg(target_os = "macos")]
+        return apple::work_area(_monitor);
+        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        return x11.as_ref().and_then(|areas| areas.within(_bounds));
+        #[allow(unreachable_code)]
+        None
+    };
+    let (handles, screens) = screens::read(window.available_monitors(), window.primary_monitor());
+    let monitors = handles.iter().zip(&screens).map(|(monitor, screen)| {
+        let bounds = screen.physical;
+        let work = work_area(monitor, bounds).map(|area| area.intersect(bounds));
+        let work = work.filter(|area| area.w > 0.0 && area.h > 0.0);
+        Monitor {
+            bounds: screen.logical,
+            work_area: screen.logical_area(work.unwrap_or(bounds)),
+            scale: screen.scale,
+            primary: screen.primary,
+        }
+    });
+    (
+        monitors.collect(),
+        screens.iter().map(|s| s.physical).collect(),
+    )
+}
 
 /// Logical pixels a wheel notch scrolls across and down. On Windows the user sets characters and
 /// lines, each a theme `row` here, or a `page`; elsewhere the system's own scaling comes with the

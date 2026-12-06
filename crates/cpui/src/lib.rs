@@ -209,4 +209,5 @@ pub use ui::{
     TableRow, Tabs, Text, TextInput, TextRun, TextSelection, Toast, ToastPosition, Toggle,
     ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
-pub use window::{Attention, TitleBarInsets, Window};
+pub use window::{Attention, Monitor, TitleBarInsets, Window};
+pub use winit::raw_window_handle;

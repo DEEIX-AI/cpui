@@ -1,4 +1,4 @@
-//! Clipboard newline conversion and shortcut keys.
+//! Clipboard newline conversion, shortcut keys, screen layout and X11 work areas.
 
 use super::*;
 
@@ -52,4 +52,45 @@ fn a_wheel_message_with_control_reads_as_control_held() {
     };
     assert!(wheel((120 << 16) | 0x0008));
     assert!(!wheel(120 << 16));
+}
+
+#[test]
+fn screens_of_different_scales_sit_side_by_side_in_logical_pixels() {
+    use screens::{Screen, lay_out, to_logical, to_physical};
+    // A main screen at 100%, and to its right, 200 pixels lower, a laptop's at 150%.
+    let mut screens = [
+        Screen::new(Rect::new(0.0, 0.0, 1920.0, 1080.0), 1.0, true),
+        Screen::new(Rect::new(1920.0, 200.0, 2880.0, 1800.0), 1.5, false),
+    ];
+    lay_out(&mut screens);
+    // Each its own size, the laptop's against the main screen's right edge: no overlap.
+    assert_eq!(screens[1].logical, Rect::new(1920.0, 200.0, 1920.0, 1200.0));
+    let point = (2400.0, 500.0);
+    assert_eq!(to_logical(&screens, point), Some((2240.0, 400.0)));
+    assert_eq!(to_physical(&screens, (2240.0, 400.0)), Some(point));
+}
+
+#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+#[test]
+fn an_x11_screen_takes_its_own_work_area_or_else_the_desktops() {
+    let (left, right) = (
+        Rect::new(0.0, 0.0, 1920.0, 1080.0),
+        Rect::new(1920.0, 0.0, 2560.0, 1440.0),
+    );
+    // A top bar on the left screen only.
+    let bar = Rect::new(0.0, 32.0, 1920.0, 1048.0);
+    let desktop = Rect::new(0.0, 32.0, 4480.0, 1048.0);
+    let listed = linux::WorkAreas {
+        each: vec![bar, right],
+        all: Some(desktop),
+    };
+    assert_eq!(
+        (listed.within(left), listed.within(right)),
+        (Some(bar), Some(right))
+    );
+    let unlisted = linux::WorkAreas {
+        each: Vec::new(),
+        all: Some(desktop),
+    };
+    assert_eq!(unlisted.within(right), Some(desktop));
 }

@@ -8,7 +8,7 @@ use std::time::Duration;
 use cpui_render::{Rect, Renderer};
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
-use winit::event_loop::EventLoopProxy;
+use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 use winit::window::{
     Fullscreen, ResizeDirection, Theme as WinitTheme, Window as WinitWindow, WindowLevel,
@@ -21,7 +21,7 @@ use crate::context::{Context, FrameOutput};
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
-use crate::platform::{self, Instant, MOBILE, Native};
+use crate::platform::{self, Instant, MOBILE, Native, screens};
 use crate::theme::Theme;
 use crate::window::{Attention, Window};
 
@@ -116,15 +116,6 @@ fn edge_at(at: (f32, f32), size: (f32, f32)) -> Option<ResizeDirection> {
     })
 }
 
-/// Where `window` is on the screen in logical pixels, where the system tells.
-fn position_of(window: &WinitWindow) -> Option<(f32, f32)> {
-    if MOBILE || cfg!(target_arch = "wasm32") {
-        return None;
-    }
-    let position = window.outer_position().ok()?.to_logical::<f32>(window.scale_factor());
-    Some((position.x, position.y))
-}
-
 fn window_level(always_on_top: bool) -> WindowLevel {
     if always_on_top {
         WindowLevel::AlwaysOnTop
@@ -186,6 +177,8 @@ pub(super) struct View {
     pub(super) modifiers: ModifiersState,
     /// Shown after the first frame.
     pub(super) shown: bool,
+    /// The bounds of the screen the window was last on, in physical pixels.
+    screen: Option<Rect>,
     /// Continuous drawing requested.
     pub(super) animating: bool,
     pub(super) wake: Option<Instant>,
@@ -275,6 +268,7 @@ impl View {
             appearance,
             modifiers: ModifiersState::empty(),
             shown: false,
+            screen: None,
             animating: false,
             wake: None,
             last_frame: Instant::now(),
@@ -351,6 +345,7 @@ impl View {
     )]
     pub(super) fn attributes(
         &self,
+        event_loop: &ActiveEventLoop,
         transparent: bool,
         app_id: Option<&str>,
     ) -> winit::window::WindowAttributes {
@@ -384,7 +379,12 @@ impl View {
             let (w, h) = options.size;
             attributes = attributes.with_inner_size(LogicalSize::new(w, h));
             if let Some((x, y)) = options.position {
-                attributes = attributes.with_position(LogicalPosition::new(x, y));
+                let (monitors, primary) = (
+                    event_loop.available_monitors(),
+                    event_loop.primary_monitor(),
+                );
+                attributes =
+                    attributes.with_position(screens::position_at(monitors, primary, (x, y)));
             }
         }
         #[cfg(target_os = "macos")]
@@ -464,7 +464,9 @@ impl View {
         self.last_frame = Instant::now();
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
+        ctx.native = Some(Arc::clone(&surface.window));
         let mut output = ctx.draw(&mut surface.renderer, app);
+        ctx.native = None;
         let zoom_after = ctx.zoom();
         #[cfg(target_arch = "wasm32")]
         platform::web::frame_drawn(self.last_frame.elapsed(), output.drawn, output.damaged);
@@ -514,7 +516,8 @@ impl View {
         }
         self.set_click_through(output.click_through);
         if let Some((x, y)) = output.window_position.filter(|_| !MOBILE) {
-            window.set_outer_position(LogicalPosition::new(x, y));
+            let (monitors, primary) = (window.available_monitors(), window.primary_monitor());
+            window.set_outer_position(screens::position_at(monitors, primary, (x, y)));
         }
         // Applied at once where no resize event follows.
         if let Some((w, h)) = output.window_size.filter(|_| !MOBILE)
@@ -644,7 +647,7 @@ impl View {
     /// Tells the interface where the window is; returns whether that changed for an interface
     /// that reads it.
     pub(super) fn sync_position(&mut self) -> bool {
-        let position = self.window().and_then(|window| position_of(window));
+        let position = self.window().and_then(|window| screens::position_of(window));
         let changed = position != self.ctx.window_position;
         self.ctx.set_window_position(position);
         changed && self.ctx.position_read.get()
@@ -844,10 +847,20 @@ impl View {
     pub(super) fn input(&mut self, event: WindowEvent, trace: bool) {
         let scale = self.input_scale();
         match event {
-            WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => self.resized(),
+            WindowEvent::Resized(_) => self.resized(),
+            WindowEvent::ScaleFactorChanged { .. } => {
+                // The screens changed, or the window went to another.
+                self.ctx.monitors.take();
+                self.resized();
+            }
             WindowEvent::Moved(_) => {
-                // An app that keeps the position sees the new one; others draw nothing.
-                if self.sync_position() {
+                // An app that keeps the position sees the new one, and one that reads the screens
+                // the window's new screen; others draw nothing.
+                let screen = self.window().and_then(|w| w.current_monitor());
+                let screen = screen.map(|monitor| screens::bounds(&monitor));
+                let crossed = std::mem::replace(&mut self.screen, screen) != screen;
+                let read = crossed && self.ctx.monitors.get().is_some();
+                if self.sync_position() || read {
                     self.redraw();
                 }
             }
@@ -1050,6 +1063,8 @@ impl View {
                 #[cfg(target_os = "macos")]
                 let focused = self.window().map_or(focused, |window| window.has_focus());
                 self.attention.focus(focused);
+                // Screens may have changed unannounced, as on Wayland, while it was in the back.
+                self.ctx.monitors.take();
                 if focused != self.ctx.window_focused {
                     self.ctx.set_window_focused(focused);
                     self.redraw();

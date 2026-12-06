@@ -540,6 +540,13 @@ are drawn.
   `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
   example to open a window where it was last. Wayland tells no position and lets no window
   place itself.
+- `ui.monitors()` lists the screens and `ui.window_monitor()` returns the one the window is on,
+  each with its bounds, its work area without the menu bar, Dock or taskbar, and its scale, in
+  the same logical pixels as the window position: keep a restored window on a connected screen,
+  or place a panel at a screen's edge. On Wayland the work area is the whole screen.
+- `Ui` gives the native window and display handles of the `raw-window-handle` crate, re-exported
+  as `cpui::raw_window_handle`, for platform APIs and libraries that take a window: to parent a
+  system dialog, for example.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.

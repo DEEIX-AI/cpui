@@ -24,7 +24,7 @@ pub(crate) use clipboard::{
     text as clipboard_text,
 };
 #[cfg(target_os = "macos")]
-pub(crate) use delegate::handle_app_events;
+pub(crate) use delegate::{handle_app_events, watch_screens};
 pub(crate) use display_link::DisplayLink;
 #[cfg(target_os = "macos")]
 pub(crate) use file_dialog::show as show_file_dialog;
@@ -68,6 +68,44 @@ unsafe impl Encode for CGRect {
             Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]),
         ],
     );
+}
+
+/// The part of `monitor` windows go in, without the menu bar and the Dock, in physical pixels.
+#[cfg(target_os = "macos")]
+pub(crate) fn work_area(monitor: &winit::monitor::MonitorHandle) -> Option<cpui_render::Rect> {
+    use objc2::class;
+    use winit::platform::macos::MonitorHandleExtMacOS;
+    let key = clipboard::ns_string("NSScreenNumber")?;
+    // SAFETY: AppKit's screens on the main thread, where the event loop calls; the array is held
+    // for the call, every object is null-checked, and `frame` and `visibleFrame` return NSRects.
+    let (frame, visible) = unsafe {
+        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
+        let screens = screens.as_ref()?;
+        let count: usize = msg_send![screens, count];
+        let screen = (0..count).find_map(|i| {
+            let screen: *mut AnyObject = msg_send![screens, objectAtIndex: i];
+            let screen = screen.as_ref()?;
+            let device: *mut AnyObject = msg_send![screen, deviceDescription];
+            let number: *mut AnyObject = msg_send![device.as_ref()?, objectForKey: &*key];
+            let number: u32 = msg_send![number.as_ref()?, unsignedIntValue];
+            (number == monitor.native_id()).then_some(screen)
+        })?;
+        let frame: CGRect = msg_send![screen, frame];
+        let visible: CGRect = msg_send![screen, visibleFrame];
+        (frame, visible)
+    };
+    // The bars' sizes in points; y runs up in AppKit.
+    let left = visible.x - frame.x;
+    let right = frame.x + frame.w - (visible.x + visible.w);
+    let bottom = visible.y - frame.y;
+    let top = frame.y + frame.h - (visible.y + visible.h);
+    let (position, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor());
+    Some(cpui_render::Rect::new(
+        (f64::from(position.x) + left * scale) as f32,
+        (f64::from(position.y) + top * scale) as f32,
+        (f64::from(size.width) - (left + right) * scale) as f32,
+        (f64::from(size.height) - (top + bottom) * scale) as f32,
+    ))
 }
 
 #[cfg(target_os = "macos")]

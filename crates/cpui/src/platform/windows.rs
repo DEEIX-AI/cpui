@@ -9,9 +9,11 @@ pub(crate) mod appearance;
 pub(crate) mod badge;
 mod file_dialog;
 mod frame_clock;
+mod screens;
 
 pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialog};
 pub(crate) use frame_clock::FrameClock;
+pub(crate) use screens::{watch as watch_screens, work_area};
 
 use windows_sys::Win32::Foundation::GlobalFree;
 use windows_sys::Win32::System::DataExchange::{

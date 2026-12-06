@@ -1,11 +1,17 @@
-//! Windows: identity, opening and closing, the title bar, focus, asking for attention, and the
-//! application badge.
+//! Windows: identity, opening and closing, the title bar, focus, asking for attention, the
+//! screens, the native handle, and the application badge.
 
 use std::fmt::Display;
 use std::hash::Hash;
 
+use cpui_render::Rect;
+use winit::raw_window_handle::{
+    DisplayHandle, HandleError, HasDisplayHandle, HasWindowHandle, WindowHandle,
+};
+
 use crate::app::Options;
 use crate::id::Id;
+use crate::platform;
 use crate::style::Length;
 use crate::ui::Ui;
 
@@ -55,6 +61,37 @@ impl TitleBarInsets {
             height,
         }
     }
+}
+
+/// A screen, in logical pixels as [`Ui::window_position`] counts them; returned by
+/// [`Ui::monitors`] and [`Ui::window_monitor`].
+///
+/// Screens of different scales sit side by side in these coordinates, as they are arranged in
+/// the system's settings, each as many logical pixels wide as its scale gives it.
+///
+/// # Examples
+///
+/// ```
+/// # cpui::doctest::show(move |ui| {
+/// // A panel at the top right of the screen the window is on, clear of the menu bar and Dock.
+/// if let Some(monitor) = ui.window_monitor() {
+///     let area = monitor.work_area;
+///     ui.set_window_position(area.right() - 320.0 - 16.0, area.y + 16.0);
+/// }
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Monitor {
+    /// The whole screen.
+    pub bounds: Rect,
+    /// The part of it windows go in: without the menu bar, the Dock or the taskbar. The whole
+    /// screen where the system does not tell, as on Wayland.
+    pub work_area: Rect,
+    /// Physical pixels per logical pixel: 2 on a Retina screen.
+    pub scale: f32,
+    /// Whether it is the main screen. None is on Wayland.
+    pub primary: bool,
 }
 
 /// A window of the application.
@@ -223,6 +260,53 @@ impl Ui<'_> {
     pub fn window_position(&self) -> Option<(f32, f32)> {
         self.ctx.position_read.set(true);
         self.ctx.window_position
+    }
+
+    /// Returns the screens, the main one among them, read when first asked for and again when
+    /// screens are connected, removed or rearranged, or their work areas change. Empty where the
+    /// system does not tell: on the web and mobile, and without a window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let saved = (2400.0, 300.0);
+    /// # cpui::doctest::show(move |ui| {
+    /// // Back from a screen that is no longer connected.
+    /// let monitors = ui.monitors();
+    /// let shown = monitors.iter().any(|m| m.work_area.contains(saved.0, saved.1));
+    /// if !monitors.is_empty() && !shown {
+    ///     ui.set_window_position(64, 64);
+    /// }
+    /// # });
+    /// ```
+    pub fn monitors(&self) -> &[Monitor] {
+        self.screens().map_or(&[], |(monitors, _)| monitors)
+    }
+
+    /// Returns the screen the window is on, the one with most of it. `None` where
+    /// [`monitors`](Self::monitors) is empty.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if let Some(monitor) = ui.window_monitor() {
+    ///     let (w, h) = (monitor.work_area.w * 0.8, monitor.work_area.h * 0.8);
+    ///     ui.set_window_size(w, h);
+    /// }
+    /// # });
+    /// ```
+    pub fn window_monitor(&self) -> Option<Monitor> {
+        let bounds = platform::screens::bounds(&self.ctx.native.as_ref()?.current_monitor()?);
+        let (monitors, physical) = self.screens()?;
+        let at = physical.iter().position(|&b| b == bounds)?;
+        monitors.get(at).copied()
+    }
+
+    /// The screens and their bounds in physical pixels, read once until they change.
+    fn screens(&self) -> Option<&(Vec<Monitor>, Vec<Rect>)> {
+        let window = self.ctx.native.as_ref()?;
+        Some(self.ctx.monitors.get_or_init(|| platform::monitors(window)))
     }
 
     /// Moves the window after the frame, so that its top left corner is at (`x`, `y`) on the
@@ -484,4 +568,35 @@ pub enum Attention {
     /// Until the user responds: the Dock icon bounces until the application is active on macOS,
     /// and the window and its taskbar button flash on Windows. Linux marks the window as urgent.
     Critical,
+}
+
+/// The native window being drawn, for platform APIs and libraries that take one: to parent a
+/// system dialog, or to bring the window forward from code of the app's own. Unavailable without
+/// a window.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+///
+/// # cpui::doctest::show(move |ui| {
+/// if let Ok(handle) = ui.window_handle() {
+///     if let RawWindowHandle::Win32(win32) = handle.as_raw() {
+///         let _hwnd = win32.hwnd;
+///     }
+/// }
+/// # });
+/// ```
+impl HasWindowHandle for Ui<'_> {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        self.ctx.native.as_ref().ok_or(HandleError::Unavailable)?.window_handle()
+    }
+}
+
+/// The display connection of the window being drawn, which a Wayland or X11 handle needs along
+/// with it. Unavailable without a window.
+impl HasDisplayHandle for Ui<'_> {
+    fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
+        self.ctx.native.as_ref().ok_or(HandleError::Unavailable)?.display_handle()
+    }
 }
