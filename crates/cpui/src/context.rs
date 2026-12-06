@@ -6,6 +6,7 @@ mod images;
 mod labels;
 mod pointer;
 mod settings;
+mod snap;
 mod text;
 pub(crate) mod touch;
 
@@ -31,7 +32,7 @@ use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
-use crate::style::Style;
+use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::Ui;
 use crate::ui::tree::TreeLine;
@@ -125,6 +126,13 @@ pub(crate) struct ScrollState {
     detached: bool,
     /// The last pass that declared it.
     seen: u64,
+    /// When input or its momentum last scrolled it, and when its scrollbar was last wanted: it
+    /// shows a moment after both. Code scrolling it does not show it.
+    pub(crate) moved_at: Option<Instant>,
+    pub(crate) wanted_at: Option<Instant>,
+    /// When a snapping area last came to rest on a snap point: it snaps again only once input has
+    /// moved it since, not when code or new content does.
+    pub(crate) settled_at: Option<Instant>,
 }
 
 impl ScrollState {
@@ -422,6 +430,8 @@ pub struct Context {
     /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
     /// scrolls both ways has a state for each.
     pub(crate) scrollers: Vec<(Id, u32, bool)>,
+    /// Scroll areas that come to rest on a child, and the part of it: start, center or end.
+    pub(crate) snaps: Vec<(Id, Align)>,
     /// The scroll area of each node, down and across, while more than one is declared.
     scroll_nodes: Vec<[Option<Id>; 2]>,
     /// Scroll areas that keep to their end while there, this pass.
@@ -689,6 +699,7 @@ impl Context {
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
             scrollers: Vec::new(),
+            snaps: Vec::new(),
             scroll_nodes: Vec::new(),
             sticky: Vec::new(),
             end_requests: Vec::new(),
@@ -1103,7 +1114,10 @@ impl Context {
             let steps = [inertia.step(self.dt), inertia.glide(self.dt)];
             for (id, delta) in steps.into_iter().flatten() {
                 match self.scroll.get_mut(&id) {
-                    Some(state) => state.offset += delta,
+                    Some(state) => {
+                        state.offset += delta;
+                        state.moved_at = Some(now);
+                    }
                     None => inertia.stop(id),
                 }
             }
@@ -1128,6 +1142,7 @@ impl Context {
         self.grabbers.clear();
         self.pinchers.clear();
         self.scrollers.clear();
+        self.snaps.clear();
         self.sticky.clear();
         self.opaque.clear();
         self.cmds.clear();
@@ -1391,6 +1406,9 @@ impl Context {
                 laid: offset,
                 detached,
                 seen: self.frames,
+                moved_at: state.moved_at,
+                settled_at: state.settled_at,
+                wanted_at: state.wanted_at,
             };
             if stops {
                 self.inertia.iter_mut().for_each(|i| i.stop(id));
@@ -1404,6 +1422,7 @@ impl Context {
             };
             hits.push((id, visible, layer));
         }
+        self.settle_snaps();
         let inertia = &mut self.inertia;
         self.scroll.retain(|&id, state| {
             let kept = state.seen == frame;

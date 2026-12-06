@@ -548,10 +548,33 @@ pub(crate) const DRAW_ON_CREATE: bool = cfg!(any(target_os = "macos", target_os 
 /// Windows fill the screen and need safe area insets.
 pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
+/// Logical pixels a wheel notch scrolls across and down. On Windows the user sets characters and
+/// lines, each a theme `row` here, or a `page`; elsewhere the system's own scaling comes with the
+/// lines.
+pub(crate) fn wheel_step(row: f32, page: (f32, f32)) -> (f32, f32) {
+    #[cfg(windows)]
+    {
+        let (across, down) = windows::wheel_scroll();
+        (
+            across.map_or(page.0, |n| n * row),
+            down.map_or(page.1, |n| n * row),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (row, page);
+        (LINE_SCROLL, LINE_SCROLL)
+    }
+}
+
+/// Logical pixels per wheel line where the system scales them.
+#[cfg(not(windows))]
+const LINE_SCROLL: f32 = 40.0;
+
 /// Platform features of one window.
 pub(crate) struct Native {
     /// Requests a redraw on each display refresh while running. `None` if creation failed.
-    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
     clock: Option<FrameClock>,
 }
 
@@ -559,11 +582,13 @@ pub(crate) struct Native {
 use android::FrameClock;
 #[cfg(target_vendor = "apple")]
 use apple::DisplayLink as FrameClock;
+#[cfg(windows)]
+use windows::FrameClock;
 
 impl Native {
-    /// The frame clock requests a redraw on each refresh (Apple platforms and Android).
+    /// The frame clock requests a redraw on each refresh (Apple platforms, Android and Windows).
     #[cfg_attr(
-        not(any(target_vendor = "apple", target_os = "android")),
+        not(any(target_vendor = "apple", target_os = "android", windows)),
         allow(unused_variables)
     )]
     pub(crate) fn attach(window: &Arc<Window>) -> Native {
@@ -578,7 +603,7 @@ impl Native {
                 let tick = Arc::clone(window);
                 FrameClock::new(window, move || tick.request_redraw())
             },
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", windows))]
             clock: FrameClock::new(window),
         }
     }
@@ -587,16 +612,18 @@ impl Native {
     pub(crate) fn has_frame_clock(&self) -> bool {
         #[cfg(any(target_vendor = "apple", target_os = "android"))]
         return self.clock.is_some();
-        #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+        #[cfg(windows)]
+        return self.clock.as_ref().is_some_and(FrameClock::works);
+        #[cfg(not(any(target_vendor = "apple", target_os = "android", windows)))]
         false
     }
 
     #[cfg_attr(
-        not(any(target_vendor = "apple", target_os = "android")),
+        not(any(target_vendor = "apple", target_os = "android", windows)),
         allow(unused_variables)
     )]
     pub(crate) fn set_animating(&mut self, animating: bool) {
-        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
         if let Some(clock) = &mut self.clock {
             clock.set_running(animating);
         }

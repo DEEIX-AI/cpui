@@ -1,5 +1,7 @@
 //! Inertial scrolling after a touch drag, and the glide of a mouse wheel's notches.
 
+use std::time::Duration;
+
 use crate::platform::Instant;
 
 use crate::Id;
@@ -26,18 +28,24 @@ struct Drag {
     total: f32,
 }
 
-/// Wheel notches scrolling an area: the distance of the glide, and how far into it in seconds.
+/// Wheel notches scrolling an area: the distance of the glide, how long it takes and how far into
+/// it in seconds.
 #[derive(Clone, Copy)]
 struct Glide {
     id: Id,
     distance: f32,
+    duration: f32,
     elapsed: f32,
+    /// How long ago its notch arrived, to advance by on its first step instead of the frame's.
+    since: Option<f32>,
+    /// What the glide it replaced scrolled this frame before the notch, still to report.
+    carried: f32,
 }
 
 impl Glide {
     /// The distance not scrolled yet.
     fn left(&self) -> f32 {
-        self.distance * (1.0 - ease_out(self.elapsed / GLIDE))
+        self.distance * (1.0 - ease_out(self.elapsed / self.duration))
     }
 }
 
@@ -45,6 +53,9 @@ impl Glide {
 pub(crate) struct Inertia {
     drag: Option<Drag>,
     fling: Option<(Id, f32)>,
+    /// The fling was aimed at a snap point, and the distance left to it, which it stops at.
+    aimed: bool,
+    left: Option<f32>,
     glide: Option<Glide>,
 }
 
@@ -72,6 +83,7 @@ impl Inertia {
         let speed = speed(&drag, now);
         if speed.abs() >= MIN_SPEED {
             self.fling = Some((drag.id, speed.clamp(-MAX_SPEED, MAX_SPEED)));
+            (self.aimed, self.left) = (false, None);
         }
     }
 
@@ -81,17 +93,30 @@ impl Inertia {
         self.fling.take().is_some()
     }
 
-    /// Glides `id` by `delta`, a wheel notch. Notches the same way add to what is left of the
-    /// glide and start over from its speed; one the other way starts over from where it is.
-    pub(crate) fn notch(&mut self, id: Id, delta: f32) {
-        let left = match self.glide {
-            Some(glide) if glide.id == id && glide.distance * delta > 0.0 => glide.left(),
-            _ => 0.0,
+    /// Glides `id` by `delta`, wheel notches that arrived `since` ago in a frame `dt` after the
+    /// last. Notches the same way add to what is left of the glide, which first runs on until
+    /// they arrived and then lasts as much longer as it had run, so that its speed climbs gently
+    /// over a run of notches instead of jumping at each; one the other way starts over from
+    /// where it is.
+    pub(crate) fn notch(&mut self, id: Id, delta: f32, since: Duration, dt: f32) {
+        let since = since.as_secs_f32().min(dt);
+        let (left, ran, carried) = match &mut self.glide {
+            Some(glide) if glide.id == id && glide.distance * delta > 0.0 => {
+                let before = glide.left();
+                let step = glide.since.take().unwrap_or(dt) - since;
+                glide.elapsed = (glide.elapsed + step.max(0.0)).min(glide.duration);
+                let moved = before - glide.left() + glide.carried;
+                (glide.left(), glide.elapsed, moved)
+            }
+            _ => (0.0, 0.0, 0.0),
         };
         self.glide = Some(Glide {
             id,
             distance: left + delta,
+            duration: GLIDE + ran,
             elapsed: 0.0,
+            since: Some(since),
+            carried,
         });
     }
 
@@ -118,6 +143,32 @@ impl Inertia {
         self.drag.as_ref().map(|d| d.id)
     }
 
+    /// The scroll area a wheel glides, if one is.
+    pub(crate) fn gliding(&self) -> Option<Id> {
+        self.glide.map(|g| g.id)
+    }
+
+    /// The scroll area flinging and how far it will go, if one is and it was not aimed yet.
+    pub(crate) fn unaimed_fling(&self) -> Option<(Id, f32)> {
+        let (id, speed) = self.fling.filter(|_| !self.aimed)?;
+        Some((id, speed.signum() * (speed.abs() - MIN_SPEED) / decay()))
+    }
+
+    /// Sets the fling's speed to go `distance` before it stops. One too short for a fling, or
+    /// back the other way, stops instead, so that a glide takes it there.
+    pub(crate) fn aim(&mut self, distance: f32) {
+        (self.aimed, self.left) = (true, Some(distance));
+        let Some((_, speed)) = &mut self.fling else {
+            return;
+        };
+        if distance.abs() < 1.0 || distance * *speed < 0.0 {
+            (self.fling, self.left) = (None, None);
+            return;
+        }
+        let wanted = distance.abs() * decay() + MIN_SPEED;
+        *speed = distance.signum() * wanted.min(MAX_SPEED);
+    }
+
     /// The scroll area flinging, if one is.
     pub(crate) fn flinging(&self) -> Option<Id> {
         self.fling.map(|(id, _)| id)
@@ -131,10 +182,18 @@ impl Inertia {
     pub(crate) fn step(&mut self, dt: f32) -> Option<(Id, f32)> {
         let (id, speed) = self.fling.as_mut()?;
         let id = *id;
-        let delta = *speed * dt;
+        let mut delta = *speed * dt;
         *speed *= DECELERATION.powf(dt * 1000.0);
-        if speed.abs() < MIN_SPEED {
-            self.fling = None;
+        let mut done = speed.abs() < MIN_SPEED;
+        if let Some(left) = &mut self.left {
+            // Steps of a frame go a little further than the speed's decay says: stop there.
+            if delta.abs() >= left.abs() {
+                (delta, done) = (*left, true);
+            }
+            *left -= delta;
+        }
+        if done {
+            (self.fling, self.left) = (None, None);
         }
         Some((id, delta))
     }
@@ -143,18 +202,28 @@ impl Inertia {
     pub(crate) fn glide(&mut self, dt: f32) -> Option<(Id, f32)> {
         let glide = self.glide.as_mut()?;
         let before = glide.left();
-        glide.elapsed = (glide.elapsed + dt).min(GLIDE);
-        let (id, delta) = (glide.id, before - glide.left());
-        if glide.elapsed >= GLIDE {
+        let step = glide.since.take().unwrap_or(dt);
+        glide.elapsed = (glide.elapsed + step).min(glide.duration);
+        let moved = before - glide.left() + std::mem::take(&mut glide.carried);
+        let (id, delta) = (glide.id, moved);
+        if glide.elapsed >= glide.duration {
             self.glide = None;
         }
         Some((id, delta))
     }
 }
 
-/// Fast at first, slowing to a stop: `t` from 0 to 1, clamped.
+/// How fast a fling's speed decays, per second: it goes on for its speed over this.
+fn decay() -> f32 {
+    -DECELERATION.ln() * 1000.0
+}
+
+/// Fast at first, slowing to a stop: `t` from 0 to 1, clamped. A quintic that starts at 2.5 times
+/// the average speed and slows only gradually at first, then to a stop with no jolt; 2.5 is the
+/// fastest start that never overshoots.
 fn ease_out(t: f32) -> f32 {
-    1.0 - (1.0 - t.clamp(0.0, 1.0)).powi(3)
+    let t = t.clamp(0.0, 1.0);
+    t * (2.5 + t * t * (-5.0 + t * (5.0 - 1.5 * t)))
 }
 
 /// Distance over time within [`HORIZON`]; 0 if the finger had stopped.

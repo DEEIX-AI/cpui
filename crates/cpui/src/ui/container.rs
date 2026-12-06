@@ -2,10 +2,11 @@
 
 use cpui_render::Color;
 
+use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Kind, Response, Ui};
 use crate::element::Content;
 use crate::layout::Place;
-use crate::style::{Edges, Gradient, Length, Look, Sizing, Style};
+use crate::style::{Align, Edges, Gradient, Length, Look, Sizing, Style};
 use crate::theme::Theme;
 
 #[derive(Debug, Clone, Copy)]
@@ -45,6 +46,7 @@ pub struct Container<'u, 'a> {
     /// A scroll area keeps to its end while there.
     stick_to_end: bool,
     both_axes: bool,
+    setup: ScrollSetup,
     drag_window: bool,
     placed: bool,
 }
@@ -103,6 +105,7 @@ impl<'u, 'a> Container<'u, 'a> {
             focus: Look::default(),
             stick_to_end: false,
             both_axes: false,
+            setup: ScrollSetup::default(),
             drag_window: false,
             placed: false,
         }
@@ -562,6 +565,120 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// Sets when the scrollbar of a scroll area shows: by default while the pointer is over the
+    /// area and while it scrolls. Other containers ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Scrollbar;
+    /// # cpui::doctest::show(move |ui| {
+    /// // Shown while scrolling, or when the pointer reaches the edge to grab it.
+    /// ui.scroll().w_fill().h(160).scrollbar(Scrollbar::Scroll).children(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Line {n}"));
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn scrollbar(mut self, show: Scrollbar) -> Self {
+        self.setup.show = show;
+        self
+    }
+
+    /// Keeps a strip of a scroll area for its scrollbar, so that the bar covers no content, and
+    /// showing or hiding it moves nothing: for rows with buttons at their far edge. Other
+    /// containers, and a [never shown](Scrollbar::Never) scrollbar, ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::IconName;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().w_fill().h(160).scrollbar_gutter().children(|ui| {
+    ///     for n in 1..=20 {
+    ///         ui.row().w_fill().justify_between().children(|ui| {
+    ///             ui.text(format_args!("Process {n}"));
+    ///             ui.button("Remove").icon(IconName::Close).icon_only().tooltip("Remove");
+    ///         });
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn scrollbar_gutter(mut self) -> Self {
+        self.setup.gutter = true;
+        self
+    }
+
+    /// Brings a scroll area to rest with a child's start at its start: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it. Other containers, and an area
+    /// scrolling both ways, ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().flex_row().w(320).gap(8).snap_start().children(|ui| {
+    ///     for n in 1..=6 {
+    ///         ui.column().size(240, 120).p(16).bg_muted().rounded_lg().children(|ui| {
+    ///             ui.text(format_args!("Slide {n}"));
+    ///         });
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_start(mut self) -> Self {
+        self.setup.snap = Some(Align::Start);
+        self
+    }
+
+    /// Brings a scroll area to rest with a child's center at its center: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it. Other containers, and an area
+    /// scrolling both ways, ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().flex_row().w(320).gap(8).snap_center().children(|ui| {
+    ///     for n in 1..=6 {
+    ///         ui.column().size(240, 120).p(16).bg_muted().rounded_lg().children(|ui| {
+    ///             ui.text(format_args!("Slide {n}"));
+    ///         });
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_center(mut self) -> Self {
+        self.setup.snap = Some(Align::Center);
+        self
+    }
+
+    /// Brings a scroll area to rest with a child's end at its end: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it. Other containers, and an area
+    /// scrolling both ways, ignore it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.scroll().flex_row().w(320).gap(8).snap_end().children(|ui| {
+    ///     for n in 1..=6 {
+    ///         ui.column().size(240, 120).p(16).bg_muted().rounded_lg().children(|ui| {
+    ///             ui.text(format_args!("Slide {n}"));
+    ///         });
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_end(mut self) -> Self {
+        self.setup.snap = Some(Align::End);
+        self
+    }
+
     /// Makes the container work as a title bar: dragging its empty space moves the window, and a
     /// double click there does what it does on the title bar, such as zoom or maximize. The
     /// widgets inside keep their clicks. Disabled, it does neither; a scroll area or an overlay
@@ -785,7 +902,10 @@ impl<'u, 'a> Container<'u, 'a> {
                     ui.ctx.sticky.push(id);
                 }
                 let response = ui.respond(id);
-                (ui.scroll_area(self.style, self.both_axes, f), response)
+                (
+                    ui.scroll_area(self.style, self.both_axes, self.setup, f),
+                    response,
+                )
             }
             Mode::Overlay(place) => {
                 let (result, id, _) = ui.float_layer(place, self.style, true, f);

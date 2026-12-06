@@ -25,8 +25,6 @@ use crate::platform::{self, Instant, MOBILE, Native};
 use crate::theme::Theme;
 use crate::window::{Attention, Window};
 
-/// Logical pixels per wheel line.
-const LINE_SCROLL: f32 = 40.0;
 /// Momentum that starts this soon after a finger lifts from a trackpad goes on with its gesture.
 const MOMENTUM_HANDOFF: std::time::Duration = std::time::Duration::from_millis(50);
 
@@ -966,7 +964,14 @@ impl View {
             }
             WindowEvent::MouseWheel { delta, phase, .. } => {
                 let (x, y) = match delta {
-                    MouseScrollDelta::LineDelta(x, y) => (-x * LINE_SCROLL, -y * LINE_SCROLL),
+                    MouseScrollDelta::LineDelta(x, y) => {
+                        // A page keeps an eighth of the last in view, as browsers do.
+                        let size = self.window().map(|w| w.inner_size().to_logical::<f32>(scale));
+                        let size = size.map_or((0.0, 0.0), |s| (s.width, s.height));
+                        let page = (size.0 * 0.875, size.1 * 0.875);
+                        let (across, down) = platform::wheel_step(self.ctx.theme.row_height, page);
+                        (-x * across, -y * down)
+                    }
                     MouseScrollDelta::PixelDelta(p) => {
                         let p = p.to_logical::<f32>(scale);
                         (-p.x, -p.y)
@@ -986,6 +991,7 @@ impl View {
                         .is_some_and(|at| now.saturating_duration_since(at) < MOMENTUM_HANDOFF);
                 self.ctx.input.scroll_began |= phase == TouchPhase::Started && !handoff;
                 self.wheel_ended = (phase == TouchPhase::Ended).then_some(now);
+                self.ctx.input.scroll_at.get_or_insert(now);
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
                 self.ctx.input.scroll_notches |= matches!(delta, MouseScrollDelta::LineDelta(..));

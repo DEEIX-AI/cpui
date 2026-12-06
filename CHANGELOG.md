@@ -12,10 +12,16 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `border_dashed` and `border_dotted` draw a container's border in dashes or round dots, spaced evenly around its edges and corners. (#257)
 - `rounded_t`, `rounded_tl` and the methods for the other sides and corners, also with the theme's sizes as `rounded_t_md` and the like, round some corners of a container, and its background, border, shadow, focus ring and clipping follow them. (#257)
 - `Painter::rounded` takes a radius per corner, `Path::rounded_rect` adds a rounded rectangle to a path, and `Frame::stroke_rounded` strokes one with dashes that run on around its corners. (#257)
+- `Scrollbar` and `scrollbar` on scroll areas, lists and tables show a scrollbar while hovered, only while scrolling or at the edge, whenever the content overflows, or never. (#268)
+- `scrollbar_gutter` on scroll areas, lists and tables keeps a strip for the scrollbar, so that it covers no content and showing it moves nothing. (#268)
+- `snap_start`, `snap_center` and `snap_end` on scroll areas, lists and tables bring them to rest on a child or a row once the user stops scrolling, as a carousel or a paged list does. (#268)
+- `Input::scroll_at` tells when a frame's first scroll arrived, so that a wheel's glide starts from it. (#268)
 
 ### Changed
 
 - **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
+- Scrollbars widen under the pointer, so that they are easier to grab. (#268)
+- A wheel notch's glide no longer brakes the moment it starts, so frames jump less. (#268)
 
 ### Deprecated
 
@@ -23,6 +29,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Windows, a wheel notch scrolls as many lines, or a page, as the system's mouse settings say. (#268)
+- A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on without a jump at each. (#268)
+- On Windows, animations and scrolling draw in step with the desktop's composition instead of a timer, so frames are no longer skipped. (#268)
 - Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
 
 ## [0.1.4] - 2026-12-06

@@ -1,10 +1,11 @@
 //! Virtual list: only visible rows are built, laid out and drawn.
 
+use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Kind, Response, Ui};
 use crate::context::scroll_px;
 use crate::element::Content;
 use crate::id::Id;
-use crate::style::{Length, Sizing, Style};
+use crate::style::{Align, Length, Sizing, Style};
 
 /// The least scroll from `offset` that shows the whole of row `row`, or its top if it is taller
 /// than `viewport`; a row past the end is the last. The layout clamps it to the end.
@@ -118,6 +119,7 @@ impl<'a> Ui<'a> {
             row_height,
             style: Style::column().w_fill(),
             stick_to_end: false,
+            setup: ScrollSetup::default(),
         }
     }
 
@@ -167,10 +169,14 @@ impl<'a> Ui<'a> {
         count: usize,
         row_height: f32,
         style: Style,
+        setup: ScrollSetup,
         hit: bool,
         mut row: impl FnMut(&mut Ui<'a>, usize),
     ) -> (Id, usize) {
         let id = self.next_id(Kind::List);
+        if let Some(snap) = setup.snap {
+            self.ctx.snaps.push((id, snap));
+        }
         let fallback = self.renderer.logical_size().1;
         if let Some(at) = self.ctx.row_requests.iter().position(|&(list, _)| list == id) {
             let (_, index) = self.ctx.row_requests.swap_remove(at);
@@ -199,7 +205,7 @@ impl<'a> Ui<'a> {
             Style {
                 clip: true,
                 gap: 0.0,
-                ..style
+                ..setup.make_room(style, true, false)
             },
             Content::Box,
         );
@@ -226,7 +232,7 @@ impl<'a> Ui<'a> {
             (0.0, 0.0),
             Content::Box,
         );
-        self.scrollbar(id, state, false);
+        self.scrollbar(id, state, false, setup.show);
         self.ctx.tree.close();
         (id, widgets)
     }
@@ -251,6 +257,7 @@ pub struct List<'u, 'a> {
     row_height: f32,
     style: Style,
     stick_to_end: bool,
+    setup: ScrollSetup,
 }
 
 impl<'a> List<'_, 'a> {
@@ -408,6 +415,99 @@ impl<'a> List<'_, 'a> {
         self
     }
 
+    /// Sets when the list's scrollbar shows: by default while the pointer is over it and while
+    /// it scrolls.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Scrollbar;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(500).h(240).scrollbar(Scrollbar::Scroll).show(|ui, row| {
+    ///     ui.text(format_args!("Row {}", row + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn scrollbar(mut self, show: Scrollbar) -> Self {
+        self.setup.show = show;
+        self
+    }
+
+    /// Keeps a strip of the list for its scrollbar, so that the bar covers no row, and showing
+    /// or hiding it moves nothing: for rows with buttons at their far edge.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::IconName;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(50).h(240).scrollbar_gutter().show(|ui, row| {
+    ///     ui.row().w_fill().justify_between().children(|ui| {
+    ///         ui.text(format_args!("Process {}", row + 1));
+    ///         ui.button("Remove").icon(IconName::Close).icon_only().tooltip("Remove");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn scrollbar_gutter(mut self) -> Self {
+        self.setup.gutter = true;
+        self
+    }
+
+    /// Brings the list to rest with a row's start at its start: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(500).h(240).snap_start().show(|ui, row| {
+    ///     ui.text(format_args!("Row {}", row + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_start(mut self) -> Self {
+        self.setup.snap = Some(Align::Start);
+        self
+    }
+
+    /// Brings the list to rest with a row's center at its center: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(500).h(240).snap_center().show(|ui, row| {
+    ///     ui.text(format_args!("Row {}", row + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_center(mut self) -> Self {
+        self.setup.snap = Some(Align::Center);
+        self
+    }
+
+    /// Brings the list to rest with a row's end at its end: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(500).h(240).snap_end().show(|ui, row| {
+    ///     ui.text(format_args!("Row {}", row + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_end(mut self) -> Self {
+        self.setup.snap = Some(Align::End);
+        self
+    }
+
     /// Places the list and returns its interaction result. `row` is called only for the visible
     /// rows, each keyed by its index. At any scroll position only one screen of rows is built,
     /// laid out and drawn.
@@ -431,7 +531,8 @@ impl<'a> List<'_, 'a> {
     pub fn show(self, row: impl FnMut(&mut Ui<'a>, usize)) -> Response {
         let ui = self.ui;
         let live = !ui.disabled;
-        let (id, widgets) = ui.virtual_list(self.count, self.row_height, self.style, live, row);
+        let (style, setup) = (self.style, self.setup);
+        let (id, widgets) = ui.virtual_list(self.count, self.row_height, style, setup, live, row);
         if self.stick_to_end {
             ui.ctx.sticky.push(id);
         }

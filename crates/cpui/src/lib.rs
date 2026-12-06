@@ -204,9 +204,9 @@ pub use ui::{
     DropTarget, DropdownMenu, Element, Empty, Field, Form, HoverCard, Icon, IconCategory, IconName,
     Image, Ime, Kbd, List, Menu, MenuBar, MenuItem, Num, NumberInput, Painter, Popover, Progress,
     Radio, RangeSlider, Reorderable, Resizable, ResizableSecond, Response, RichText, RichTextUi,
-    Segmented, SegmentedItem, SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection,
-    Spinner, Submenu, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text, TextInput,
-    TextRun, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree,
-    TreeItem, TreeUi, Ui, Widget,
+    Scrollbar, Segmented, SegmentedItem, SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort,
+    SortDirection, Spinner, Submenu, Switch, Table, TableColumn, TableResponse, TableRow, Tabs,
+    Text, TextInput, TextRun, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem,
+    Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, TitleBarInsets, Window};

@@ -80,6 +80,8 @@ pub use radio::Radio;
 pub use reorderable::Reorderable;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
+use scroll::ScrollSetup;
+pub use scroll::Scrollbar;
 pub use segmented::{Segmented, SegmentedItem, SegmentedUi};
 pub use select::Select;
 pub use sidebar::SidebarItem;
@@ -1072,7 +1074,9 @@ impl<'a> Ui<'a> {
             padding: Default::default(),
             ..style
         };
-        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, false, f))
+        self.float_layer(place, panel, true, |ui| {
+            ui.scroll_area(body, false, ScrollSetup::default(), f)
+        })
     }
 
     /// Returns the content width of the current container, to choose a layout by available space.

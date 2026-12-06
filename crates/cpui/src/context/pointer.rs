@@ -268,11 +268,13 @@ impl Context {
                 self.scroll_gesture[axis] = Some((id, now));
             }
             if glides {
-                self.inertia[axis].notch(id, delta);
+                let at = self.input.scroll_at.unwrap_or(now);
+                self.inertia[axis].notch(id, delta, now.saturating_duration_since(at), self.dt);
                 continue;
             }
             if let Some(state) = self.scroll.get_mut(&id) {
                 state.offset += delta;
+                state.moved_at = Some(now);
             }
             if touch {
                 self.inertia[axis].drag(id, delta, now);

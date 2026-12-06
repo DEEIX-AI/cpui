@@ -384,6 +384,35 @@ fn messages(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+### Scrollbars and snapping
+
+A scroll area, list or table shows its scrollbar over its content while the pointer is over it and
+while it scrolls, and fades a moment after; the bar widens under the pointer.
+`.scrollbar(Scrollbar::Scroll)` shows it only while scrolling, or when the pointer reaches the edge
+to grab it, `Scrollbar::Auto` whenever the content overflows, and `Scrollbar::Never` never, while
+the area still scrolls by wheel, touch and keyboard. `.scrollbar_gutter()` keeps a strip for the
+bar, so that it covers no content and showing it moves nothing: for rows with a button at their far
+edge.
+
+`.snap_start()`, `.snap_center()` and `.snap_end()` bring a scroll area, list or table to rest on a
+child or a row, its start, center or end at the area's own, as a carousel or a paged list does. The
+area glides to the nearest once the user stops scrolling it, and a fling aims at the one nearest
+where it would have stopped; scrolling from code leaves it where it puts it.
+
+```rust
+use cpui::Ui;
+
+fn gallery(ui: &mut Ui<'_>, photos: &[&str]) {
+    ui.scroll().flex_row().w_fill().h(160).gap(8).snap_start().children(|ui| {
+        for photo in photos {
+            ui.column().size(240, 160).bg_muted().rounded_lg().children(|ui| {
+                ui.text(photo);
+            });
+        }
+    });
+}
+```
+
 ## 7. Overlays
 
 `ui.overlay(place)` declares a container that floats above other content. It takes no space in

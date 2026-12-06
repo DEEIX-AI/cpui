@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 
 use cpui_render::Rect;
 
+use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Element, IconName, KINDS, Kind, Response, Text, Ui};
 use crate::element::Content;
 use crate::id::Id;
@@ -447,6 +448,7 @@ pub struct Table<'u, 'a> {
     selection: Option<&'u mut BTreeSet<usize>>,
     sort: Option<&'u mut Option<Sort>>,
     column_widths: Option<&'u mut Vec<f32>>,
+    setup: ScrollSetup,
 }
 
 /// Tallest table that fits its rows, in logical pixels at a text scale of 1; a longer one scrolls.
@@ -481,6 +483,7 @@ impl<'a> Ui<'a> {
             selection: None,
             sort: None,
             column_widths: None,
+            setup: ScrollSetup::default(),
         }
     }
 }
@@ -544,6 +547,100 @@ impl<'u, 'a> Table<'u, 'a> {
     /// ```
     pub fn h_fill(self) -> Self {
         self.h(Sizing::FILL)
+    }
+
+    /// Sets when the table's scrollbar shows: by default while the pointer is over it and while
+    /// it scrolls.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Scrollbar;
+    /// # let columns = [cpui::TableColumn::new("Name")];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.table(&columns, 500).scrollbar(Scrollbar::Auto).show(|row, index| {
+    ///     row.text(format_args!("Row {}", index + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn scrollbar(mut self, show: Scrollbar) -> Self {
+        self.setup.show = show;
+        self
+    }
+
+    /// Keeps a strip of the table for its scrollbar, so that the bar covers no row, and showing
+    /// or hiding it moves nothing: for rows with buttons at their far edge.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let columns = [cpui::TableColumn::new("Name")];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.table(&columns, 500).scrollbar_gutter().show(|row, index| {
+    ///     row.text(format_args!("Row {}", index + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn scrollbar_gutter(mut self) -> Self {
+        self.setup.gutter = true;
+        self
+    }
+
+    /// Brings the table to rest with a row's start at its start: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let columns = [cpui::TableColumn::new("Name")];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.table(&columns, 500).snap_start().show(|row, index| {
+    ///     row.text(format_args!("Row {}", index + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_start(mut self) -> Self {
+        self.setup.snap = Some(Align::Start);
+        self
+    }
+
+    /// Brings the table to rest with a row's center at its center: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let columns = [cpui::TableColumn::new("Name")];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.table(&columns, 500).snap_center().show(|row, index| {
+    ///     row.text(format_args!("Row {}", index + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_center(mut self) -> Self {
+        self.setup.snap = Some(Align::Center);
+        self
+    }
+
+    /// Brings the table to rest with a row's end at its end: once the user stops
+    /// scrolling it, it glides to the nearest, as a carousel or a paged list does. Scrolling from
+    /// code leaves it where it puts it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let columns = [cpui::TableColumn::new("Name")];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.table(&columns, 500).snap_end().show(|row, index| {
+    ///     row.text(format_args!("Row {}", index + 1));
+    /// });
+    /// # });
+    /// ```
+    pub fn snap_end(mut self) -> Self {
+        self.setup.snap = Some(Align::End);
+        self
     }
 
     /// Binds the selected row, which is highlighted. Without it the table keeps the row itself.
@@ -688,6 +785,7 @@ impl<'u, 'a> Table<'u, 'a> {
             mut selection,
             sort,
             mut column_widths,
+            setup,
         } = self;
         let theme = ui.ctx.theme;
         let table = ui.next_id(Kind::Table);
@@ -792,14 +890,14 @@ impl<'u, 'a> Table<'u, 'a> {
                 columns,
                 current,
                 &mut widths,
-                row_style.h(row_height),
+                setup.make_room(row_style.h(row_height), true, false),
             );
             if !disabled {
                 ui.focus_order(table, node);
             }
             ui.separator();
             let list = Style::column().fill();
-            ui.virtual_list(rows, row_height, list, false, |ui, index| {
+            ui.virtual_list(rows, row_height, list, setup, false, |ui, index| {
                 let id = ui.next_id(Kind::Row);
                 let hit = ui.respond(id);
                 if hit.clicked {

@@ -126,19 +126,20 @@ fn tapping_elsewhere_drops_focus() {
 struct Rows {
     count: usize,
     built: Vec<usize>,
+    /// How far the list is scrolled.
+    offset: f32,
 }
 
 impl App for Rows {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         self.built.clear();
         let built = &mut self.built;
-        ui.list(self.count)
-            .row_height(20.0)
-            .style(Style::column().fill())
-            .show(|ui, i| {
-                built.push(i);
-                ui.text(format_args!("第 {i} 行"));
-            });
+        let list = ui.list(self.count).row_height(20.0).style(Style::column().fill());
+        let list = list.show(|ui, i| {
+            built.push(i);
+            ui.text(format_args!("第 {i} 行"));
+        });
+        self.offset = ui.scroll_offset(&list);
     }
 }
 
@@ -148,6 +149,7 @@ fn virtual_list_builds_only_visible_rows_and_clamps_scroll() {
     let mut app = Rows {
         count: 100_000,
         built: Vec::new(),
+        offset: 0.0,
     };
     ctx.frame(&mut r, &mut app);
     ctx.frame(&mut r, &mut app);
@@ -337,6 +339,7 @@ impl Flick {
             app: Rows {
                 count: 1000,
                 built: Vec::new(),
+                offset: 0.0,
             },
             start: std::time::Instant::now(),
             ms: 0,
@@ -363,8 +366,9 @@ impl Flick {
         (self.ctx.input.released, self.ctx.input.down) = (true, false);
     }
 
+    /// The row at the top of the list as drawn, on whole pixels.
     fn first_row(&self) -> usize {
-        self.app.built[0]
+        (self.app.offset.round() / 20.0) as usize
     }
 }
 
@@ -413,13 +417,20 @@ fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
             assert!(frames < 120, "the glide never stopped");
         }
     };
-    // Five notches of 40 px over 20 px rows: part of the way at once, then all of it.
+    // Five notches of 40 px over 20 px rows, arriving as the frame starts: none of the way yet,
+    // then part of it, then all of it.
     assert!(notches(&mut f, 5.0), "frames follow");
+    assert_eq!(f.first_row(), 0);
+    f.frame();
     assert!((1..10).contains(&f.first_row()), "{}", f.first_row());
     settle(&mut f);
     assert_eq!(f.first_row(), 10);
-    // Notches the same way while gliding add up.
+    // Notches the same way while gliding add up; ones that came a while before the frame are
+    // part of the way already.
+    let at = f.start + std::time::Duration::from_millis(f.ms + 16 - 40);
+    f.ctx.input.scroll_at = Some(at);
     notches(&mut f, 5.0);
+    assert!(f.first_row() > 10, "{}", f.first_row());
     notches(&mut f, 5.0);
     settle(&mut f);
     assert_eq!(f.first_row(), 30);

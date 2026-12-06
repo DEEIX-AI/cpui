@@ -59,3 +59,22 @@ fn catching_stops_the_fling() {
     assert!(!inertia.active());
     assert!(!inertia.catch());
 }
+
+#[test]
+fn notches_in_a_run_glide_on_without_jumping_and_add_up() {
+    // Three notches of 120 px, 80 ms apart, drawn at 120 Hz.
+    let (id, frame) = (Id(1), 1.0 / 120.0);
+    let mut inertia = Inertia::default();
+    let mut steps = Vec::new();
+    for tick in 0..120 {
+        if tick % 10 == 0 && tick < 30 {
+            inertia.notch(id, 120.0, Duration::ZERO, frame);
+        }
+        steps.extend(inertia.glide(frame).map(|(_, step)| step));
+    }
+    assert!((steps.iter().sum::<f32>() - 360.0).abs() < 0.01);
+    // Each notch starting over in its own 125 ms would take about 23 px in a frame; nor does a
+    // frame stand still where one arrives.
+    let run = &steps[10..30];
+    assert!(run.iter().all(|&step| step > 1.0 && step < 18.0), "{run:?}");
+}

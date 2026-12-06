@@ -1,16 +1,78 @@
 //! Scroll areas and scrollbars, shared by `Ui::scroll`, virtual lists, tables and popups.
 
+use std::time::Duration;
+
 use super::{Kind, Response, Ui};
 use crate::context::{ScrollState, across, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
 use crate::layout::Pin;
-use crate::style::{Direction, Length, Style};
+use crate::style::{Align, Direction, Length, Style};
 
-/// Logical pixels, as are the two below.
+/// Logical pixels, as are those below: the bar's width, and its width under the pointer.
 const BAR: f32 = 6.0;
+const BAR_WIDE: f32 = 10.0;
 const BAR_INSET: f32 = 2.0;
 const BAR_MIN: f32 = 24.0;
+/// The space a gutter keeps for the bar at its widest.
+const GUTTER: f32 = BAR_WIDE + 2.0 * BAR_INSET;
+/// How long a scrollbar stays after what showed it stops.
+const HIDE_DELAY: Duration = Duration::from_millis(600);
+
+/// When a scroll area shows its scrollbar; see
+/// [`Container::scrollbar`](crate::Container::scrollbar).
+///
+/// A scrollbar shows only while the content overflows, widens under the pointer, and fades a
+/// moment after what showed it stops.
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::Scrollbar;
+/// # cpui::doctest::show(move |ui| {
+/// ui.scroll().h(120).scrollbar(Scrollbar::Scroll).children(|ui| {
+///     for n in 1..=20 {
+///         ui.text(format_args!("Line {n}"));
+///     }
+/// });
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[non_exhaustive]
+pub enum Scrollbar {
+    /// While the pointer is over the area, and while it scrolls.
+    #[default]
+    Hover,
+    /// While the area scrolls, and while the pointer is at the bar's edge, where it can be
+    /// grabbed.
+    Scroll,
+    /// Whenever the content overflows.
+    Auto,
+    /// Never; the area still scrolls by wheel, touch and keyboard.
+    Never,
+}
+
+/// How a scroll area's scrollbars show, whether they keep space of their own, and where the area
+/// comes to rest.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct ScrollSetup {
+    pub(crate) show: Scrollbar,
+    pub(crate) gutter: bool,
+    /// The edge, or the center, of a child that the area's own comes to rest on.
+    pub(crate) snap: Option<Align>,
+}
+
+impl ScrollSetup {
+    /// `style` with room for the bars down the right (`down`) and along the bottom (`across`)
+    /// when they keep their own space, so that showing them moves nothing.
+    pub(crate) fn make_room(self, mut style: Style, down: bool, across: bool) -> Style {
+        if self.gutter && self.show != Scrollbar::Never {
+            style.padding.right += if down { GUTTER } else { 0.0 };
+            style.padding.bottom += if across { GUTTER } else { 0.0 };
+        }
+        style
+    }
+}
 
 /// The thumb's offset and length and the track length; `None` if the content fits.
 fn thumb_of(state: &ScrollState, corner: bool) -> Option<(f32, f32, f32)> {
@@ -20,8 +82,8 @@ fn thumb_of(state: &ScrollState, corner: bool) -> Option<(f32, f32, f32)> {
     } else {
         state.frame.h
     };
-    // With both bars shown, each stops short of the other.
-    let track = side - 2.0 * BAR_INSET - if corner { BAR + BAR_INSET } else { 0.0 };
+    // With both bars shown, each stops short of the other at its widest.
+    let track = side - 2.0 * BAR_INSET - if corner { BAR_WIDE + BAR_INSET } else { 0.0 };
     if extent <= view || view <= 0.0 || track <= 0.0 {
         return None;
     }
@@ -210,11 +272,13 @@ impl<'a> Ui<'a> {
         self.ctx.end_requests.retain(|&other| other != id);
     }
 
-    /// A scroll area along `style`'s direction, or down and across with `both_axes`.
+    /// A scroll area along `style`'s direction, or down and across with `both_axes`, set up as
+    /// `setup` says.
     pub(crate) fn scroll_area<R>(
         &mut self,
         style: Style,
         both_axes: bool,
+        setup: ScrollSetup,
         f: impl FnOnce(&mut Ui<'a>) -> R,
     ) -> R {
         let id = self.next_id(Kind::Scroll);
@@ -224,6 +288,7 @@ impl<'a> Ui<'a> {
         let corner = both_axes && overflows(id) && overflows(x_id);
         let state = self.scroll_state(id, corner);
         let x_state = both_axes.then(|| self.scroll_state(x_id, corner));
+        let style = setup.make_room(style, both_axes || !horizontal, both_axes || horizontal);
         let node = self.open(
             Style {
                 clip: true,
@@ -243,10 +308,13 @@ impl<'a> Ui<'a> {
         if both_axes {
             self.ctx.scrollers.push((x_id, node, true));
         }
+        if let Some(snap) = setup.snap.filter(|_| !both_axes) {
+            self.ctx.snaps.push((id, snap));
+        }
         let result = self.nested(id, f);
-        self.scrollbar(id, state, corner);
+        self.scrollbar(id, state, corner, setup.show);
         if let Some(x_state) = x_state {
-            self.scrollbar(x_id, x_state, corner);
+            self.scrollbar(x_id, x_state, corner, setup.show);
         }
         self.ctx.tree.close();
         result
@@ -256,6 +324,7 @@ impl<'a> Ui<'a> {
     pub(super) fn scroll_state(&mut self, id: Id, corner: bool) -> ScrollState {
         let thumb = id.with("thumb");
         let ctx = &mut *self.ctx;
+        let now = ctx.now();
         let Some(state) = ctx.scroll.get_mut(&id) else {
             return ScrollState::default();
         };
@@ -274,6 +343,7 @@ impl<'a> Ui<'a> {
         } else if ctx.active == Some(thumb) && track > len {
             let t = ((at - state.grab) / (track - len)).clamp(0.0, 1.0);
             state.offset = t * (state.extent - state.viewport);
+            state.moved_at = Some(now);
             let dragged = *state;
             ctx.stop_scrolling(id);
             return dragged;
@@ -281,9 +351,9 @@ impl<'a> Ui<'a> {
         *state
     }
 
-    /// Places the scrollbar of the open area `id`, shown on overflow while hovered, dragged or
-    /// swiped.
-    pub(super) fn scrollbar(&mut self, id: Id, state: ScrollState, corner: bool) {
+    /// Places the scrollbar of the open area `id` on overflow, shown as `show` says and while
+    /// dragged or scrolled, and for [`HIDE_DELAY`] after; wider under the pointer.
+    pub(super) fn scrollbar(&mut self, id: Id, state: ScrollState, corner: bool, show: Scrollbar) {
         let Some((start, len, _)) = thumb_of(&state, corner) else {
             return;
         };
@@ -291,27 +361,61 @@ impl<'a> Ui<'a> {
         // Read directly rather than through `respond`: like `scroll_state`, a disabled scope
         // still scrolls.
         let ctx = &mut *self.ctx;
-        let (hovered, pressed) = (ctx.hovered() == Some(thumb), ctx.active == Some(thumb));
-        let shown = ctx.hot_scroll.contains(&Some(id)) || pressed || ctx.scrolls(id);
+        let over_area = ctx.hot_scroll.contains(&Some(id));
+        // The strip along the edge where the bar is, at its widest.
+        let frame = state.frame;
+        let on_edge = over_area
+            && ctx.input.pointer.is_some_and(|(x, y)| match state.horizontal {
+                true => y >= frame.bottom() - GUTTER,
+                false => x >= frame.right() - GUTTER,
+            });
+        let pressed = ctx.active == Some(thumb);
+        let wanted = show != Scrollbar::Never
+            && (pressed
+                || ctx.scrolls(id)
+                || match show {
+                    Scrollbar::Hover => over_area,
+                    Scrollbar::Scroll => on_edge,
+                    _ => true,
+                });
+        let now = ctx.now();
+        let wanted_at = match wanted {
+            true => Some(now),
+            false => state.wanted_at,
+        };
+        if let Some(state) = ctx.scroll.get_mut(&id) {
+            state.wanted_at = wanted_at;
+        }
+        // Scrolled by input or its momentum, or wanted, a moment ago.
+        let last = wanted_at.max(state.moved_at.filter(|_| show != Scrollbar::Never));
+        let lingers = last.is_some_and(|at| now.saturating_duration_since(at) < HIDE_DELAY);
+        let shown = wanted || lingers;
+        if lingers
+            && !wanted
+            && let Some(at) = last
+        {
+            ctx.wake_at(at + HIDE_DELAY);
+        }
         let alpha = ctx.animate(thumb, 0, if shown { 1.0 } else { 0.0 });
         if alpha <= 0.0 {
             return;
         }
-        let strength = if hovered || pressed { 0.5 } else { 0.3 };
-        let color = self.ctx.theme.foreground.alpha(strength * alpha);
-        let style = Style::default().bg(color).rounded(BAR / 2.0);
+        let wide = ctx.animate(thumb, 1, if on_edge || pressed { 1.0 } else { 0.0 });
+        let width = BAR + (BAR_WIDE - BAR) * wide;
+        let color = self.ctx.theme.foreground.alpha((0.3 + 0.2 * wide) * alpha);
+        let style = Style::default().bg(color).rounded(width / 2.0);
         let (size, pin) = if state.horizontal {
             let pin = Pin::Bottom {
                 left: BAR_INSET + start,
                 bottom: BAR_INSET,
             };
-            ((len, BAR), pin)
+            ((len, width), pin)
         } else {
             let pin = Pin::Right {
                 right: BAR_INSET,
                 top: BAR_INSET + start,
             };
-            ((BAR, len), pin)
+            ((width, len), pin)
         };
         let node = self.ctx.tree.pinned(style, size, pin);
         self.ctx.elements.push(Content::Box);

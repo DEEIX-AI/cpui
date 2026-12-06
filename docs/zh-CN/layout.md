@@ -309,6 +309,26 @@ fn messages(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+### 滚动条与吸附
+
+滚动区、列表和表格的滚动条叠在内容上，指针在区域内或正在滚动时显示，停止后稍等片刻再淡出；指针移到滚动条上时，滚动条会变宽。`.scrollbar(Scrollbar::Scroll)` 只在滚动时显示，或指针移到边缘、可以抓取时显示；`Scrollbar::Auto` 在内容溢出时一直显示；`Scrollbar::Never` 从不显示，但仍可用滚轮、触摸和键盘滚动。`.scrollbar_gutter()` 为滚动条预留一条位置，使它不遮挡内容，显示与否也不改变布局，适用于右侧有按钮的行。
+
+`.snap_start()`、`.snap_center()`、`.snap_end()` 让滚动区、列表或表格停在某个子项或某一行上，使其起点、中心或终点与滚动区的对齐，用于轮播或翻页列表。用户停止滚动后，区域会平滑滑到最近的位置；甩动时则直接停到最接近它原本停止处的位置；代码滚动到的位置保持不变。
+
+```rust
+use cpui::Ui;
+
+fn gallery(ui: &mut Ui<'_>, photos: &[&str]) {
+    ui.scroll().flex_row().w_fill().h(160).gap(8).snap_start().children(|ui| {
+        for photo in photos {
+            ui.column().size(240, 160).bg_muted().rounded_lg().children(|ui| {
+                ui.text(photo);
+            });
+        }
+    });
+}
+```
+
 ## 7. 浮层
 
 `ui.overlay(位置)` 声明一个浮于其他内容之上的容器。它不占用父容器的空间，不受父容器裁剪，超出窗口时会被移回窗口内。位置由 `Place` 指定：
