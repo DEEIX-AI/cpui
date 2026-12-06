@@ -449,6 +449,8 @@ pub struct Options {
     pub integrated_title_bar: bool,
     /// Title bar and taskbar icon (Windows, Linux). macOS uses the app bundle's.
     pub icon: Option<Bitmap>,
+    /// The application's identity to the desktop, shared by all windows. See [`Options::app_id`].
+    pub app_id: Option<String>,
     /// Appearance.
     pub appearance: Appearance,
     /// Text size. See [`TextScale`].
@@ -486,6 +488,7 @@ impl Default for Options {
             skip_taskbar: false,
             integrated_title_bar: false,
             icon: None,
+            app_id: None,
             appearance: Appearance::System,
             text_scale: TextScale::System,
             themes: (Theme::light(), Theme::dark()),
@@ -776,6 +779,31 @@ impl Options {
     #[must_use]
     pub fn integrated_title_bar(mut self, integrated: bool) -> Options {
         self.integrated_title_bar = integrated;
+        self
+    }
+
+    /// Identifies the application to the desktop, which then shows its icon and name, groups its
+    /// windows and keeps it pinned. It applies to every window: only the options the application
+    /// starts with set it.
+    ///
+    /// On Linux it is the Wayland `app_id` and the X11 `WM_CLASS`, which the desktop matches with
+    /// the name of the application's `.desktop` file without the extension, such as
+    /// `com.example.Notes`. Without it, they are the executable's name, as packages usually name
+    /// that file. On Windows it is the `AppUserModelID`, by which the taskbar and notifications
+    /// know the application: at most 128 characters and no spaces; without it, Windows knows the
+    /// application by its executable. macOS, iOS and Android know it by its bundle or package.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Notes").app_id("com.example.Notes");
+    /// assert_eq!(options.app_id.as_deref(), Some("com.example.Notes"));
+    /// ```
+    #[must_use]
+    pub fn app_id(mut self, id: impl Into<String>) -> Options {
+        self.app_id = Some(id.into());
         self
     }
 

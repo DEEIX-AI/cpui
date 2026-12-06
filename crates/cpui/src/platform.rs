@@ -352,6 +352,13 @@ pub(crate) fn request_attention(window: &Window, attention: Option<Attention>) {
     }));
 }
 
+/// Gives the process the application's identity where windows do not carry it (Windows).
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_app_id(id: &str) {
+    #[cfg(windows)]
+    windows::set_app_id(id);
+}
+
 /// Shows `text` as the application badge, on its icon or on the taskbar buttons of `targets`,
 /// drawn in `ink` on `fill` where CPUI draws it (Windows); `None` removes it.
 #[cfg_attr(not(windows), allow(unused_variables))]

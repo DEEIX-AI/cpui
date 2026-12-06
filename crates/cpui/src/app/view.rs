@@ -144,6 +144,8 @@ pub(super) struct Shared {
     pub(super) trace: bool,
     /// Origin of startup logs.
     pub(super) started: Instant,
+    /// The application's identity, from the options given to `run`.
+    pub(super) app_id: Option<String>,
 }
 
 impl Shared {
@@ -344,8 +346,16 @@ impl View {
     }
 
     /// Created invisible; shown after the first frame. `transparent` tells whether the window
-    /// is to keep alpha.
-    pub(super) fn attributes(&self, transparent: bool) -> winit::window::WindowAttributes {
+    /// is to keep alpha; `app_id` identifies the application, if the options set it.
+    #[cfg_attr(
+        not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+        allow(unused_variables)
+    )]
+    pub(super) fn attributes(
+        &self,
+        transparent: bool,
+        app_id: Option<&str>,
+    ) -> winit::window::WindowAttributes {
         let options = &self.options;
         let mut attributes = WinitWindow::default_attributes()
             .with_title(options.title.clone())
@@ -395,6 +405,19 @@ impl View {
         {
             use winit::platform::windows::WindowAttributesExtWindows;
             attributes = attributes.with_skip_taskbar(options.skip_taskbar);
+        }
+        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        {
+            // Both the Wayland and the X11 name. X11 would take the executable's without one, so
+            // Wayland takes it too.
+            use winit::platform::wayland::WindowAttributesExtWayland;
+            let executable = || {
+                let path = std::env::args_os().next()?;
+                Some(std::path::Path::new(&path).file_name()?.to_str()?.to_owned())
+            };
+            if let Some(id) = app_id.map(str::to_owned).or_else(executable) {
+                attributes = attributes.with_name(id.clone(), id);
+            }
         }
         #[cfg(target_arch = "wasm32")]
         let attributes = platform::web::attach(attributes, options.canvas.as_deref());

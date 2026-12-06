@@ -80,7 +80,12 @@ impl<A: App> Runner<A> {
             proxy,
             trace: std::env::var_os("CPUI_TRACE").is_some(),
             started: Instant::now(),
+            app_id: options.app_id.take(),
         };
+        // Before any window, which takes the process's identity on Windows.
+        if let Some(id) = &shared.app_id {
+            platform::set_app_id(id);
+        }
         let style = (
             options.themes.0,
             options.themes.1,
@@ -185,7 +190,7 @@ impl<A: App> Runner<A> {
         let main = self.views[index].key == Window::MAIN;
         let options = &self.views[index].options;
         let transparent = options.transparent && platform::shows_alpha(event_loop);
-        let attributes = self.views[index].attributes(transparent);
+        let attributes = self.views[index].attributes(transparent, self.shared.app_id.as_deref());
         let window = event_loop.create_window(attributes);
         let window = Arc::new(window.map_err(|e| Error(e.to_string()))?);
         if main {

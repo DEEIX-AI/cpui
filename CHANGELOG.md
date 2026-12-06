@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Options::app_id` identifies the application to the desktop: the Wayland `app_id` and X11 `WM_CLASS` that match its `.desktop` file on Linux, and the `AppUserModelID` of the taskbar on Windows. Without it, Wayland now also takes the executable's name, as X11 did, so the desktop shows the application's icon and keeps it pinned. (#245)
 - `Ui::file_dialog_outcome` tells how a file dialog closed: with the chosen paths, cancelled, or unavailable where the system cannot show one. (#243)
 - Text inputs undo and redo with Command / Ctrl + Z and Command / Ctrl + Shift + Z, or Control + Y outside Apple platforms, which `Key::Undo` and `Key::Redo` name. (#231)
 - `Ui::copy_image` writes an image to the clipboard on Windows, macOS, iOS and Linux, made with `ClipboardImage::from_png` or, with the `png` feature, `ClipboardImage::from_bitmap`. (#226)

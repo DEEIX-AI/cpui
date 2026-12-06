@@ -18,12 +18,20 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
+use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     LWA_ALPHA, MSG, SetLayeredWindowAttributes, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::clipboard::{ClipboardImage, dib_rgba, rgba_dib};
+
+/// Sets the process's `AppUserModelID`, by which the taskbar groups its windows.
+pub(crate) fn set_app_id(id: &str) {
+    let id: Vec<u16> = id.encode_utf16().chain([0]).collect();
+    // SAFETY: `id` is NUL-terminated and outlives the call, which copies it.
+    unsafe { SetCurrentProcessExplicitAppUserModelID(id.as_ptr()) };
+}
 
 /// The flag of a mouse message that Control is held.
 const MK_CONTROL: usize = 0x0008;
