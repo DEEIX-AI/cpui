@@ -529,17 +529,19 @@ fn outline(
     ] {
         frame.rect_clipped(edge, 0.0, color, clip);
     }
-    // Arcs are stroked separately to touch only the corners.
+    // Each arc is stroked within its corner's square, so that its round caps do not cover the
+    // edges again.
     let quarter = std::f32::consts::FRAC_PI_2;
-    for (r, cx, cy, from) in [
-        (tl, x0 + tl, y0 + tl, -2.0 * quarter),
-        (tr, x1 - tr, y0 + tr, -quarter),
-        (br, x1 - br, y1 - br, 0.0),
-        (bl, x0 + bl, y1 - bl, quarter),
+    for (r, (cx, cy), (sx, sy), from) in [
+        (tl, (x0 + tl, y0 + tl), (x0, y0), -2.0 * quarter),
+        (tr, (x1 - tr, y0 + tr), (x1 - tr, y0), -quarter),
+        (br, (x1 - br, y1 - br), (x1 - br, y1 - br), 0.0),
+        (bl, (x0 + bl, y1 - bl), (x0, y1 - bl), quarter),
     ] {
         if r > 0.0 {
             let arc = Stroke::Arc(cx, cy, r - width / 2.0, from, from + quarter);
-            frame.stroke(&[arc], width, color, clip);
+            let square = clip.intersect(Rect::new(sx, sy, r, r));
+            frame.stroke(&[arc], width, color, square);
         }
     }
 }

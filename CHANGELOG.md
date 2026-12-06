@@ -17,6 +17,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - `Frame::rect_corners` is deprecated in favor of `Frame::rect_clipped`, which takes per-corner radii too. (#PR)
 
+### Fixed
+
+- Translucent rounded borders no longer show darker dots where the corners meet the sides. (#PR)
+
 ## [0.1.4] - 2026-12-06
 
 Text shaped by the full OpenType rules, segmented controls, reorderable lists, undo in text inputs, 2D vector paths, pinch to zoom, rounded clipping, desktop portal file dialogs on Linux, system font smoothing on Windows, and frameless, transparent and background-running apps.
