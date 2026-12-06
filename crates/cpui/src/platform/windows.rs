@@ -76,6 +76,19 @@ pub(crate) fn show_layered(window: &winit::window::Window) {
     unsafe { SetLayeredWindowAttributes(handle.hwnd.get() as _, 0, 255, LWA_ALPHA) };
 }
 
+/// Makes `parent` the owner of a window about to be created: the window stays above it, hides
+/// while it is minimized, and is destroyed with it.
+pub(crate) fn owned_by(
+    attributes: winit::window::WindowAttributes,
+    parent: &winit::window::Window,
+) -> winit::window::WindowAttributes {
+    use winit::platform::windows::WindowAttributesExtWindows;
+    match parent.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(handle)) => attributes.with_owner_window(handle.hwnd.get()),
+        _ => attributes,
+    }
+}
+
 /// NUL-terminated UTF-16 text.
 const CF_UNICODETEXT: u32 = 13;
 /// A device-independent bitmap.

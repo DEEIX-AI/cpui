@@ -2,7 +2,7 @@
 //! syncing. See `runner` for multiple windows.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use cpui_render::{Rect, Renderer};
@@ -177,6 +177,8 @@ pub(super) struct View {
     pub(super) modifiers: ModifiersState,
     /// Shown after the first frame.
     pub(super) shown: bool,
+    /// The window it opened over and stays over, while that is open.
+    pub(super) parent: Option<(Window, Weak<WinitWindow>)>,
     /// The bounds of the screen the window was last on, in physical pixels.
     screen: Option<Rect>,
     /// Continuous drawing requested.
@@ -268,6 +270,7 @@ impl View {
             appearance,
             modifiers: ModifiersState::empty(),
             shown: false,
+            parent: None,
             screen: None,
             animating: false,
             wake: None,
@@ -490,7 +493,8 @@ impl View {
             if startup {
                 shared.mark("first frame drawn");
             }
-            platform::show_window(&window, self.options.focused);
+            let parent = self.parent.as_ref().and_then(|(_, parent)| parent.upgrade());
+            platform::show_window(&window, self.options.focused, parent.as_deref());
             self.shown = true;
             if startup {
                 shared.mark("window shown");
@@ -526,7 +530,7 @@ impl View {
             self.resized();
         }
         if output.minimize_window && !MOBILE {
-            window.set_minimized(true);
+            platform::minimize(&window);
         }
         if let Some(maximized) = output.window_maximized.filter(|_| !MOBILE) {
             window.set_maximized(maximized);

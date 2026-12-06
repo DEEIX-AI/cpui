@@ -445,6 +445,8 @@ pub struct Options {
     pub focused: bool,
     /// Leave the window out of the taskbar. See [`Options::skip_taskbar`].
     pub skip_taskbar: bool,
+    /// The window it stays over and closes with. See [`Options::parent`].
+    pub parent: Option<Window>,
     /// Extend the content into the title bar. See [`Options::integrated_title_bar`].
     pub integrated_title_bar: bool,
     /// Title bar and taskbar icon (Windows, Linux). macOS uses the app bundle's.
@@ -486,6 +488,7 @@ impl Default for Options {
             click_through: false,
             focused: true,
             skip_taskbar: false,
+            parent: None,
             integrated_title_bar: false,
             icon: None,
             app_id: None,
@@ -759,6 +762,30 @@ impl Options {
     #[must_use]
     pub fn skip_taskbar(mut self, skip_taskbar: bool) -> Options {
         self.skip_taskbar = skip_taskbar;
+        self
+    }
+
+    /// Opens the window over `parent`, an open window: it stays above it, minimizes with it rather
+    /// than on its own, and closes before it. When the user closes `parent`, [`App::close_requested`]
+    /// is asked for this window first, and either both close or neither does. Use it for a
+    /// window that belongs to another, such as its settings or a tool palette; to keep the user
+    /// in one window until they answer, use a [dialog](crate::Ui::dialog) in it instead.
+    ///
+    /// On macOS it moves with `parent`, as the system's child windows do, and on Windows it has no
+    /// taskbar button of its own. Ignored on mobile and the web, and when `parent` is not open or
+    /// is the window itself.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, Window};
+    ///
+    /// let options = Options::new("Find").size(320, 120).parent(Window::MAIN);
+    /// assert_eq!(options.parent, Some(Window::MAIN));
+    /// ```
+    #[must_use]
+    pub fn parent(mut self, parent: Window) -> Options {
+        self.parent = Some(parent);
         self
     }
 
@@ -1165,7 +1192,7 @@ fn run_loop<A: App>(
     mut runner: Runner<A>,
 ) -> Result<(), Error> {
     event_loop.run_app(&mut runner).map_err(|e| Error(e.to_string()))?;
-    runner.error.map_or(Ok(()), Err)
+    runner.error.take().map_or(Ok(()), Err)
 }
 
 /// The browser owns the event loop, so this returns once the app is scheduled.
@@ -1202,5 +1229,26 @@ mod tests {
         };
         assert!(!quits(&[Window::MAIN]));
         assert!(quits(&[]));
+    }
+
+    #[test]
+    fn a_window_closes_after_the_windows_over_it() {
+        let (settings, find, palette) = (
+            Window::named("settings"),
+            Window::named("find"),
+            Window::named("palette"),
+        );
+        // Find is over settings, which is over the main window; the palette is on its own.
+        let windows = [
+            (Window::MAIN, None),
+            (settings, Some(Window::MAIN)),
+            (find, Some(settings)),
+            (palette, None),
+        ];
+        assert_eq!(
+            runner::closing(&windows, Window::MAIN),
+            [find, settings, Window::MAIN]
+        );
+        assert_eq!(runner::closing(&windows, palette), [palette]);
     }
 }

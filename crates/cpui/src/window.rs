@@ -345,7 +345,8 @@ impl Ui<'_> {
     }
 
     /// Minimizes the window after the frame, as the minimize button of the system's title bar
-    /// does. [`Self::focus_window`] brings it back. Ignored on the web and mobile.
+    /// does. [`Self::focus_window`] brings it back. Ignored on the web and mobile, and for a window
+    /// opened over another with [`Options::parent`], which minimizes with it.
     ///
     /// # Examples
     ///

@@ -192,13 +192,24 @@ impl<A: App> Runner<A> {
 
     /// Creates the window and renderer of a view and draws the first frame.
     fn create(&mut self, event_loop: &ActiveEventLoop, index: usize) -> Result<(), Error> {
-        let main = self.views[index].key == Window::MAIN;
+        let key = self.views[index].key;
+        let main = key == Window::MAIN;
         let options = &self.views[index].options;
         let transparent = options.transparent && platform::shows_alpha(event_loop);
+        let parent = (options.parent.filter(|&parent| parent != key))
+            .and_then(|parent| self.views.iter().find(|v| v.key == parent))
+            .and_then(|view| Some((view.key, Arc::clone(view.window()?))));
         let app_id = self.shared.app_id.as_deref();
-        let attributes = self.views[index].attributes(event_loop, transparent, app_id);
+        let mut attributes = self.views[index].attributes(event_loop, transparent, app_id);
+        if let Some((_, parent)) = &parent {
+            attributes = platform::parent_attributes(attributes, parent);
+        }
         let window = event_loop.create_window(attributes);
         let window = Arc::new(window.map_err(|e| Error(e.to_string()))?);
+        if let Some((_, parent)) = &parent {
+            platform::set_parent(&window, parent);
+        }
+        self.views[index].parent = parent.map(|(key, window)| (key, Arc::downgrade(&window)));
         if main {
             self.shared.mark("window created");
         }
@@ -385,15 +396,47 @@ impl<A: App> Runner<A> {
         self.update(event_loop, false);
     }
 
-    /// Closes a window, freeing its window and renderer.
+    /// Each window and the window it is over.
+    fn parents(&self) -> Vec<(Window, Option<Window>)> {
+        let parent = |view: &View| view.parent.as_ref().map(|(parent, _)| *parent);
+        self.views.iter().map(|view| (view.key, parent(view))).collect()
+    }
+
+    /// Closes a window and the windows over it, those first, freeing their windows and renderers.
     fn remove(&mut self, index: usize) {
-        self.views.remove(index);
+        for window in closing(&self.parents(), self.views[index].key) {
+            if let Some(index) = self.views.iter().position(|v| v.key == window) {
+                self.views.remove(index);
+            }
+        }
         if self.shared.trace {
             eprintln!("cpui: window closed, {} open", self.views.len());
         }
         self.sync_windows();
         self.redraw_all();
     }
+}
+
+impl<A: App> Drop for Runner<A> {
+    fn drop(&mut self) {
+        // As the application exits, windows over another close before it, as when it closes: they
+        // opened after it.
+        while self.views.pop().is_some() {}
+    }
+}
+
+/// `window` and the windows over it in the order they close, the ones over another first, given
+/// each window and the window it is over.
+pub(super) fn closing(windows: &[(Window, Option<Window>)], window: Window) -> Vec<Window> {
+    let mut closing = vec![window];
+    let mut next = 0;
+    while let Some(&parent) = closing.get(next) {
+        let over = windows.iter().filter(|(_, over)| *over == Some(parent));
+        closing.extend(over.map(|&(window, _)| window));
+        next += 1;
+    }
+    closing.reverse();
+    closing
 }
 
 impl<A: App> ApplicationHandler<Event> for Runner<A> {
@@ -504,10 +547,13 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         }
         match event {
             WindowEvent::CloseRequested => {
-                if self.app.close_requested(view.key) {
+                // The windows over it are asked first, and close with it.
+                let key = view.key;
+                let closing = closing(&self.parents(), key);
+                if closing.into_iter().all(|window| self.app.close_requested(window)) {
                     self.close(event_loop, index);
                 } else {
-                    view.redraw();
+                    self.views[index].redraw();
                 }
             }
             WindowEvent::RedrawRequested => {

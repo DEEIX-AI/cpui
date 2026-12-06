@@ -136,6 +136,26 @@ pub(crate) fn order_front(window: &Window) {
     }
 }
 
+/// Makes `child` a child window of `parent`: above it, hidden while it is minimized, moving with
+/// it. A child window leaves its parent when it closes.
+#[cfg(target_os = "macos")]
+pub(crate) fn add_child(parent: &Window, child: &Window) {
+    /// `NSWindowAbove`.
+    const ABOVE: isize = 1;
+    let (Some(parent), Some(child)) = (ns_view(parent), ns_view(child)) else {
+        return;
+    };
+    // SAFETY: public AppKit methods on live views' windows, on the main thread; both windows are
+    // null-checked before they are messaged.
+    unsafe {
+        let parent: *mut AnyObject = msg_send![parent, window];
+        let child: *mut AnyObject = msg_send![child, window];
+        if let (Some(parent), Some(child)) = (parent.as_ref(), child.as_ref()) {
+            let _: () = msg_send![parent, addChildWindow: child, ordered: ABOVE];
+        }
+    }
+}
+
 /// Copies an `NSString`; null is empty.
 ///
 /// # Safety

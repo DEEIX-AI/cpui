@@ -69,6 +69,28 @@ pub(super) fn export(window: &Window) -> Option<Exported> {
     })
 }
 
+/// Makes the Wayland `window` stay over `parent`: the compositor keeps its toplevel above
+/// `parent`'s and treats it as belonging to it.
+pub(super) fn set_parent(window: &Window, parent: &Window) -> Option<()> {
+    use wayland_protocols::xdg::shell::client::xdg_toplevel::XdgToplevel;
+    use winit::platform::wayland::WindowExtWayland;
+    let (child, parent) = (window.xdg_toplevel()?, parent.xdg_toplevel()?);
+    let Ok(RawDisplayHandle::Wayland(display)) = window.display_handle().map(|h| h.as_raw()) else {
+        return None;
+    };
+    // SAFETY: the live windows' display, which stays open while they do; this connection shares
+    // it for the request below and does not close it.
+    let backend = unsafe { Backend::from_foreign_display(display.display.as_ptr().cast()) };
+    let connection = Connection::from_backend(backend);
+    let toplevel = |toplevel: std::ptr::NonNull<std::ffi::c_void>| {
+        // SAFETY: a live window's `xdg_toplevel`, used only for the request below.
+        let id = unsafe { ObjectId::from_ptr(XdgToplevel::interface(), toplevel.as_ptr().cast()) };
+        XdgToplevel::from_id(&connection, id.ok()?).ok()
+    };
+    toplevel(child)?.set_parent(Some(&toplevel(parent)?));
+    connection.flush().ok()
+}
+
 /// The handle the compositor gives the export.
 struct Handle(Option<String>);
 

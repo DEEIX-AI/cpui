@@ -68,7 +68,7 @@ use cpui_render::{Color, DesktopTextSettings, Rect};
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::monitor::MonitorHandle;
-use winit::window::Window;
+use winit::window::{Window, WindowAttributes, WindowButtons};
 
 use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
@@ -431,13 +431,52 @@ pub(crate) fn handle_app_events(
     apple::handle_app_events(quit, reopen);
 }
 
-/// Shows `window`, created hidden. One opened without taking the keyboard leaves it where it is.
-#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub(crate) fn show_window(window: &Window, focused: bool) {
-    #[cfg(target_os = "macos")]
-    if !focused {
-        return apple::order_front(window);
+/// Makes a window about to be created stay over `parent`, as its owner on Windows. It minimizes
+/// with `parent`, not on its own: a macOS child window minimized alone takes its parent's group
+/// off the screen.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn parent_attributes(attributes: WindowAttributes, parent: &Window) -> WindowAttributes {
+    let buttons = WindowButtons::all().difference(WindowButtons::MINIMIZE);
+    let attributes = attributes.with_enabled_buttons(buttons);
+    #[cfg(windows)]
+    return windows::owned_by(attributes, parent);
+    #[cfg(not(windows))]
+    attributes
+}
+
+/// Minimizes `window` unless it minimizes only with its parent.
+pub(crate) fn minimize(window: &Window) {
+    if window.enabled_buttons().contains(WindowButtons::MINIMIZE) {
+        window.set_minimized(true);
     }
+}
+
+/// Makes `window`, created hidden, stay over `parent` (X11, Wayland).
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn set_parent(window: &Window, parent: &Window) {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::set_parent(window, parent);
+}
+
+/// Shows `window`, created hidden, over `parent` if any. One opened without taking the keyboard
+/// leaves it where it is.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn show_window(window: &Window, focused: bool, parent: Option<&Window>) {
+    #[cfg(target_os = "macos")]
+    {
+        match focused {
+            true => window.set_visible(true),
+            false => apple::order_front(window),
+        }
+        // A child window shows as soon as it is added, so it is added once shown.
+        if let Some(parent) = parent {
+            apple::add_child(parent, window);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
     window.set_visible(true);
 }
 
@@ -456,7 +495,7 @@ pub(crate) fn title_bar_double_click(window: &Window) {
     #[cfg(target_os = "macos")]
     match apple::title_bar_double_click() {
         apple::DoubleClick::Zoom => {}
-        apple::DoubleClick::Minimize => return window.set_minimized(true),
+        apple::DoubleClick::Minimize => return minimize(window),
         apple::DoubleClick::Nothing => return,
     }
     window.set_maximized(!is_maximized(window));

@@ -724,6 +724,10 @@ impl App for Viewer {
 - `ui.close_window()` closes the window being built. The program exits when the last window
   closes, unless `App::update` keeps it running (see below). The main window may close before the
   others.
+- `Options::parent(window)` opens a window that belongs to another, such as its settings or a tool
+  palette: it stays above that window, minimizes with it rather than on its own, and closes before
+  it. When the user closes the parent, `App::close_requested` is asked for the windows over it
+  first. To keep the user in one window until they answer, use a dialog in it instead.
 - Fonts and the glyph cache are shared by all windows, so the cost of an additional window is
   mainly its own presentation buffers.
 - iOS and Android support a single window; requests to open more are ignored. The `windows`

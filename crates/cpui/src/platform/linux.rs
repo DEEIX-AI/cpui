@@ -37,6 +37,33 @@ pub(crate) fn is_wayland(window: &winit::window::Window) -> bool {
     matches!(handle, Ok(RawWindowHandle::Wayland(_)))
 }
 
+/// Makes `window`, created hidden, stay over `parent`: on Wayland as its parent toplevel, on X11
+/// as the window it is transient for, which the window manager keeps it above and minimizes it
+/// with.
+pub(crate) fn set_parent(window: &winit::window::Window, parent: &winit::window::Window) {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if is_wayland(window) {
+        wayland::set_parent(window, parent);
+        return;
+    }
+    let id = |window: &winit::window::Window| match window.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Xlib(handle)) => u32::try_from(handle.window).ok(),
+        Ok(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
+        _ => None,
+    };
+    if let (Some(window), Some(parent)) = (id(window), id(parent)) {
+        transient_for(window, parent);
+    }
+}
+
+/// Sets X11 `window` transient for `parent`, before it is shown, on a connection of its own.
+fn transient_for(window: Window, parent: Window) -> Option<()> {
+    let (conn, _) = RustConnection::connect(None).ok()?;
+    let (property, kind) = (AtomEnum::WM_TRANSIENT_FOR, AtomEnum::WINDOW);
+    let request = conn.change_property32(PropMode::REPLACE, window, property, kind, &[parent]);
+    request.ok()?.check().ok()
+}
+
 /// Where windows go on the screens of the X desktop, as the window manager tells, in physical
 /// pixels.
 pub(crate) struct WorkAreas {
