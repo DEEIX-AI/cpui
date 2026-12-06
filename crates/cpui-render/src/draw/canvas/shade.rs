@@ -18,7 +18,10 @@ pub(crate) enum Ink<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct Shade<'a> {
     pub(crate) ramp: &'a [Fine],
+    /// Laid out without `shift`, so that the colors move by whole pixels exactly with it.
     pub(crate) layout: Layout,
+    /// The whole physical pixels drawing is moved by.
+    pub(crate) shift: (i32, i32),
     /// The pixel the dither pattern starts at: the gradient box's top left.
     pub(crate) origin: (i32, i32),
 }
@@ -26,7 +29,11 @@ pub(crate) struct Shade<'a> {
 impl Shade<'_> {
     #[inline(always)]
     fn at(self, x: i32, y: i32) -> u32 {
-        let color = self.ramp[self.layout.index(x as f32 + 0.5, y as f32 + 0.5)];
+        let (px, py) = (
+            (x - self.shift.0) as f32 + 0.5,
+            (y - self.shift.1) as f32 + 0.5,
+        );
+        let color = self.ramp[self.layout.index(px, py)];
         dither(color, x - self.origin.0, y - self.origin.1)
     }
 }

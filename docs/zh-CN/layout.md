@@ -347,7 +347,7 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | `.rounded(半径)`、`.rounded_sm()`、`.rounded_md()`、`.rounded_lg()`、`.rounded_full()` | 圆角；具名方法使用主题的圆角半径 |
 | `.rounded_t_md()`、`.rounded_t(半径)`，以及 `r`、`b`、`l`、`tl`、`tr`、`br`、`bl` 的同名方法 | 一侧（上、右、下、左）两个角或单个角，用上面的尺寸（`_sm`、`_md`、`_lg`、`_full`）或半径：标签页用 `.rounded_t_md()`，对话气泡用 `.rounded_lg().rounded_bl(0)` |
 | `.border(宽度, 颜色)`、`.bordered()` | 边框；`.bordered()` 为 1 像素宽、主题边框色 |
-| `.border_dashed()`、`.border_dotted()` | 用虚线或圆点绘制边框，沿四边均匀分布，例如拖放区域的边框 |
+| `.border_dashed()`、`.border_dotted()`、`.border_solid()` | 用虚线或圆点绘制边框，沿四边均匀分布，例如拖放区域的边框；或恢复为实线 |
 | `.shadow(模糊, 偏移, 颜色)`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 阴影；具名方法使用主题的阴影色 |
 | `.ring(宽度, 颜色)` | 边框外的一圈，用作焦点环 |
 | `.opacity(0–1)` | 容器及其全部内容的不透明度 |

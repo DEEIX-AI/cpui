@@ -7,21 +7,23 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
-- `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, placed with `from_at`, `via_at` and `to_at`. `Painter::fill_gradient` and `Frame::fill_gradient` fill rounded rectangles, and `Painter::fill_path_gradient` and `Frame::fill_path_gradient` paths, with any number of `ColorStop`s. Colors blend with premultiplied alpha, so transparent ones leave no gray fringes, and are dithered, so wide, subtle gradients show no bands. (#PR)
-- `border_dashed` and `border_dotted` draw a border in dashes or round dots, spaced evenly around the edges and the corners, on `Style` and containers; `Frame::stroke_rounded` strokes a rounded rectangle as one path, so dashes run on around its corners. (#PR)
-- `rounded_t`, `rounded_r`, `rounded_b`, `rounded_l`, `rounded_tl`, `rounded_tr`, `rounded_br` and `rounded_bl` round some corners only, on `Style` and containers, which also take the theme's sizes as `rounded_t_sm`, `rounded_t_md`, `rounded_t_lg`, `rounded_t_full` and the like; backgrounds, borders, shadows, focus rings and clipping follow each corner. `Painter::rounded` takes a radius per corner too, and `Path::rounded_rect` adds a rounded rectangle to a path. (#PR)
+- `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
+- `Painter::fill_gradient`, `Painter::fill_path_gradient`, `Frame::fill_gradient` and `Frame::fill_path_gradient` fill rounded rectangles and paths with gradients of any number of `ColorStop`s. (#257)
+- `border_dashed` and `border_dotted` draw a container's border in dashes or round dots, spaced evenly around its edges and corners. (#257)
+- `rounded_t`, `rounded_tl` and the methods for the other sides and corners, also with the theme's sizes as `rounded_t_md` and the like, round some corners of a container, and its background, border, shadow, focus ring and clipping follow them. (#257)
+- `Painter::rounded` takes a radius per corner, `Path::rounded_rect` adds a rounded rectangle to a path, and `Frame::stroke_rounded` strokes one with dashes that run on around its corners. (#257)
 
 ### Changed
 
-- **Breaking:** `Style::radius` is a `Corners`, a radius per corner; `Style::rounded` sets all four as before. `Frame` methods that take a radius take one `f32` as before, or per-corner `Corners` and `[f32; 4]`. (#PR)
+- **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
 
 ### Deprecated
 
-- `Frame::rect_corners` is deprecated in favor of `Frame::rect_clipped`, which takes per-corner radii too. (#PR)
+- `Frame::rect_corners` is deprecated in favor of `Frame::rect_clipped`, which takes per-corner radii too. (#257)
 
 ### Fixed
 
-- Translucent rounded borders no longer show darker dots where the corners meet the sides. (#PR)
+- Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
 
 ## [0.1.4] - 2026-12-06
 

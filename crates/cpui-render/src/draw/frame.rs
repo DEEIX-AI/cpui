@@ -597,17 +597,6 @@ impl Frame<'_> {
         Covered::new(self.area(rect), self.physical(radius.into()))
     }
 
-    /// `rect` in physical pixels, unrounded.
-    fn physical_rect(&self, rect: Rect) -> Rect {
-        let (s, (dx, dy)) = (self.scale, self.shift);
-        Rect::new(
-            rect.x * s + dx as f32,
-            rect.y * s + dy as f32,
-            rect.w * s,
-            rect.h * s,
-        )
-    }
-
     /// `radius` in physical pixels, from the top left, clockwise.
     fn physical(&self, radius: Corners) -> [f32; 4] {
         radius.to_array().map(|r| r * self.scale)
@@ -867,13 +856,15 @@ impl Frame<'_> {
         if rect.w <= 0.0 || rect.h <= 0.0 {
             return;
         }
-        let area = self.area(rect);
-        let clip = self.clip(clip);
-        self.settle(area.intersect(clip));
-        let radii = self.physical(radius.into());
         let ramp = self.ramp(stops);
-        let shade = self.shade(&ramp, shape, rect);
-        self.canvas.shade_rect(area, radii, shade, clip);
+        if !clear(&ramp) {
+            let area = self.area(rect);
+            let clip = self.clip(clip);
+            self.settle(area.intersect(clip));
+            let radii = self.physical(radius.into());
+            let shade = self.shade(&ramp, shape, rect);
+            self.canvas.shade_rect(area, radii, shade, clip);
+        }
         self.scratch.ramp = ramp;
     }
 
@@ -887,9 +878,13 @@ impl Frame<'_> {
     /// `ramp` laid out over `rect` (logical pixels) as `shape`.
     fn shade<'r>(&self, ramp: &'r [Fine], shape: GradientShape, rect: Rect) -> Shade<'r> {
         let area = self.area(rect);
+        let s = self.scale;
+        // Unshifted and unrounded.
+        let exact = Rect::new(rect.x * s, rect.y * s, rect.w * s, rect.h * s);
         Shade {
             ramp,
-            layout: Layout::new(shape, self.physical_rect(rect)),
+            layout: Layout::new(shape, exact),
+            shift: self.shift,
             origin: (area.x0, area.y0),
         }
     }
@@ -921,8 +916,10 @@ impl Frame<'_> {
     ) {
         let area = Rect::new(area.x + offset.0, area.y + offset.1, area.w, area.h);
         let ramp = self.ramp(stops);
-        let shade = self.shade(&ramp, shape, area);
-        self.raster_path(data, offset, paint, Ink::Shade(shade), clip);
+        if !clear(&ramp) {
+            let shade = self.shade(&ramp, shape, area);
+            self.raster_path(data, offset, paint, Ink::Shade(shade), clip);
+        }
         self.scratch.ramp = ramp;
     }
 
@@ -1641,4 +1638,9 @@ fn full_width(c: char) -> bool {
         0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
         | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
         | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
+}
+
+/// Whether every color of a gradient's table is transparent, so that it draws nothing.
+fn clear(ramp: &[Fine]) -> bool {
+    ramp.iter().all(|color| color[0] == 0)
 }

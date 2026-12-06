@@ -343,7 +343,7 @@ impl Gradient {
     fn new(shape: GradientShape, from: Color, to: Color) -> Gradient {
         Gradient {
             shape,
-            colors: [pack(from), pack(from.mix(to, 0.5)), pack(to)],
+            colors: [pack(from), pack(from), pack(to)],
             at: [0, u16::MAX / 2, u16::MAX],
             via: false,
         }
@@ -413,6 +413,28 @@ impl Gradient {
     /// Along a line or out from the center.
     pub fn shape(&self) -> GradientShape {
         self.shape
+    }
+
+    /// The same gradient with a middle color: without one, the color it already passes through
+    /// halfway between its ends.
+    fn with_middle(mut self) -> Gradient {
+        if !self.via {
+            let at = (self.at[0] as f32 + self.at[2] as f32) / 2.0;
+            let [from, _, to] = self.colors.map(unpack);
+            let alpha = (from.a + to.a) / 2.0;
+            let channel = |f: f32, t: f32| match alpha {
+                a if a > 0.0 => (f * from.a + t * to.a) / 2.0 / a,
+                _ => (f + t) / 2.0,
+            };
+            let middle = Color {
+                r: channel(from.r, to.r),
+                g: channel(from.g, to.g),
+                b: channel(from.b, to.b),
+                a: alpha,
+            };
+            (self.colors[1], self.at[1], self.via) = (pack(middle), at.round() as u16, true);
+        }
+        self
     }
 
     /// Its stops in order, in the first `.1` of `.0`.
@@ -2159,8 +2181,11 @@ fn blend_line(
 }
 
 /// A missing end takes the other's layout with transparent colors. Ends of different shapes
-/// switch halfway.
+/// switch halfway, and the end is reached exactly.
 fn blend_gradient(from: Option<Gradient>, to: Option<Gradient>, t: f32) -> Option<Gradient> {
+    if t >= 1.0 {
+        return to;
+    }
     let clear = |mut g: Gradient| {
         g.colors = g.colors.map(|c| c & 0xff_ffff);
         g
@@ -2177,14 +2202,13 @@ fn blend_gradient(from: Option<Gradient>, to: Option<Gradient>, t: f32) -> Optio
         (GradientShape::Radial, GradientShape::Radial) => GradientShape::Radial,
         _ => return Some(if t < 0.5 { a } else { b }),
     };
-    // Without a middle color, the middle one is halfway between the ends, as `Gradient::new` keeps.
+    let (a, b) = (a.with_middle(), b.with_middle());
     let mut blended = a;
     blended.shape = shape;
     for i in 0..3 {
         blended.colors[i] = pack(unpack(a.colors[i]).mix(unpack(b.colors[i]), t));
         blended.at[i] = lerp(a.at[i] as f32, b.at[i] as f32).round() as u16;
     }
-    blended.via = a.via || b.via;
     Some(blended)
 }
 

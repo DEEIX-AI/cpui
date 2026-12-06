@@ -565,8 +565,10 @@ fn paint_broken_border(
     frame.stroke_rounded(middle, radius, style, color, clip);
 }
 
-/// Strokes `width` inside a rounded rect, leaving the inside clear. A corner rounded less than
-/// `width` is drawn square.
+/// Strokes `width` inside a rounded rect, leaving the inside clear, each pixel once so that a
+/// translucent border has no darker seams: the sides between the corners, and in each corner's
+/// square an arc, or a square rounded outside where the radius is under `width`. The squares end
+/// on whole physical pixels, where the sides start.
 fn outline(
     frame: &mut Frame<'_>,
     rect: Rect,
@@ -576,36 +578,81 @@ fn outline(
     clip: Rect,
 ) {
     let limit = (rect.w / 2.0).min(rect.h / 2.0);
-    let [tl, tr, br, bl] = radius.map(|r| if r < width { 0.0 } else { r.min(limit) }).to_array();
+    if width >= limit {
+        return frame.rect_clipped(rect, radius, color, clip);
+    }
+    let radius = radius.map(|r| r.clamp(0.0, limit));
+    let scale = frame.scale();
+    // Toward the corner, so that a side takes over before its arc ends.
+    let (before, after) = (
+        |v: f32| (v * scale).floor() / scale,
+        |v: f32| (v * scale).ceil() / scale,
+    );
+    // A quarter of a physical pixel, so a clip on a pixel edge rounds to it.
+    let nudge = 0.25 / scale;
     let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
-    // Square corners belong to the top and bottom edges, so no pixel is drawn twice.
-    let down = |r: f32| if r > 0.0 { r } else { width };
+    let [tl, tr, br, bl] = radius.to_array();
+    let reach = |r: f32| r.max(width);
+    let (left, right) = (before(x0 + reach(tl)), after(x1 - reach(tr)));
+    let (left_b, right_b) = (before(x0 + reach(bl)), after(x1 - reach(br)));
+    let (top, bottom) = (before(y0 + reach(tl)), after(y1 - reach(bl)));
+    let (top_r, bottom_r) = (before(y0 + reach(tr)), after(y1 - reach(br)));
     for edge in [
-        Rect::new(x0 + tl, y0, rect.w - tl - tr, width),
-        Rect::new(x0 + bl, y1 - width, rect.w - bl - br, width),
-        Rect::new(x0, y0 + down(tl), width, rect.h - down(tl) - down(bl)),
-        Rect::new(
-            x1 - width,
-            y0 + down(tr),
-            width,
-            rect.h - down(tr) - down(br),
-        ),
+        Rect::new(left, y0, right - left, width),
+        Rect::new(left_b, y1 - width, right_b - left_b, width),
+        Rect::new(x0, top, width, bottom - top),
+        Rect::new(x1 - width, top_r, width, bottom_r - top_r),
     ] {
         frame.rect_clipped(edge, 0.0, color, clip);
     }
-    // Each arc is stroked within its corner's square, so that its round caps do not cover the
-    // edges again.
     let quarter = std::f32::consts::FRAC_PI_2;
-    for (r, (cx, cy), (sx, sy), from) in [
-        (tl, (x0 + tl, y0 + tl), (x0, y0), -2.0 * quarter),
-        (tr, (x1 - tr, y0 + tr), (x1 - tr, y0), -quarter),
-        (br, (x1 - br, y1 - br), (x1 - br, y1 - br), 0.0),
-        (bl, (x0 + bl, y1 - bl), (x0, y1 - bl), quarter),
+    let out = width + 1.0;
+    // Each corner: its radius, the arc's center and start, and its square, reaching outward.
+    for (r, (cx, cy), from, (a, b, c, d), corner) in [
+        (
+            tl,
+            (x0 + tl, y0 + tl),
+            -2.0 * quarter,
+            (x0 - out, y0 - out, left, top),
+            0,
+        ),
+        (
+            tr,
+            (x1 - tr, y0 + tr),
+            -quarter,
+            (right, y0 - out, x1 + out, top_r),
+            1,
+        ),
+        (
+            br,
+            (x1 - br, y1 - br),
+            0.0,
+            (right_b, bottom_r, x1 + out, y1 + out),
+            2,
+        ),
+        (
+            bl,
+            (x0 + bl, y1 - bl),
+            quarter,
+            (x0 - out, bottom, left_b, y1 + out),
+            3,
+        ),
     ] {
-        if r > 0.0 {
+        let square = Rect::new(
+            a + nudge,
+            b + nudge,
+            c - a - 2.0 * nudge,
+            d - b - 2.0 * nudge,
+        );
+        let square = clip.intersect(square);
+        if r >= width {
             let arc = Stroke::Arc(cx, cy, r - width / 2.0, from, from + quarter);
-            let square = clip.intersect(Rect::new(sx, sy, r, r));
             frame.stroke(&[arc], width, color, square);
+        } else {
+            // All border: the square of the corner, rounded on its outer corner only.
+            let mut radii = [0.0; 4];
+            radii[corner] = r;
+            frame.rect_clipped(rect, radii, color, square);
         }
     }
 }
