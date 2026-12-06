@@ -38,6 +38,9 @@ pub struct TextInput<'v> {
     autofocus: bool,
     /// No frame or padding: the editable part of a combobox, which draws the frame.
     bare: bool,
+    /// No frame or padding, what [`Element::unframed`] asks for: a frame the application
+    /// draws around the input itself.
+    unframed: bool,
     password: bool,
     revealable: bool,
     read_only: bool,
@@ -201,6 +204,7 @@ impl<'a> Ui<'a> {
             rows: None,
             autofocus: false,
             bare: false,
+            unframed: false,
             password: false,
             revealable: false,
             read_only: false,
@@ -341,6 +345,30 @@ impl Element<'_, '_, TextInput<'_>> {
         self.with(|i| i.bare = true)
     }
 
+    /// Drops the frame and the padding: a surrounding widget draws them, as an editor whose
+    /// bordered box wraps a toolbar and a status line along with the text. The input keeps
+    /// its own height and its accessibility role.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut body = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().w_fill().bordered().rounded_md().children(|ui| {
+    ///     ui.row().p(4).children(|ui| {
+    ///         ui.text("Format").text_sm().muted();
+    ///     });
+    ///     ui.separator();
+    ///     ui.row().p(8).children(|ui| {
+    ///         ui.textarea(&mut body).multiline(3).unframed();
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn unframed(self) -> Self {
+        self.with(|i| i.unframed = true)
+    }
+
     /// Draws every character as a dot.
     ///
     /// Copy and cut are blocked, assistive technology gets dots, and it is always single-line.
@@ -460,6 +488,7 @@ impl Widget for TextInput<'_> {
             rows,
             autofocus,
             bare,
+            unframed,
             password,
             revealable,
             read_only,
@@ -484,7 +513,7 @@ impl Widget for TextInput<'_> {
             control.padding(&theme) * 10.0 / 14.0,
             ((control.height(&theme) - line) / 2.0).max(2.0),
         );
-        let pad = if bare { (0.0, 0.0) } else { pad };
+        let pad = if bare || unframed { (0.0, 0.0) } else { pad };
         let multiline = rows.is_some();
         // Icons or a clear button move the border to the outer row and drop the side padding.
         let revealable = password && revealable;
@@ -685,7 +714,7 @@ impl Widget for TextInput<'_> {
                 .field_frame(&theme, (hover, ring, ring), invalid)
                 .dimmed(&theme, disabled)
         };
-        let style = if bare {
+        let style = if bare || unframed {
             Style::default().w(width).h(height)
         } else if grouped {
             Style::default().w(Sizing::FILL).h(height + 2.0 * pad.1).py(pad.1)
