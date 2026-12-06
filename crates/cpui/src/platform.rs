@@ -252,9 +252,13 @@ pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
     windows::appearance::watch(changed);
 }
 
-/// The desktop's text settings for `window`: on Linux and other Unix desktops, GNOME's from the
-/// portal on Wayland, and XSETTINGS or the X resources on X11, as the desktop's own applications
-/// read them. None elsewhere.
+/// The desktop's text settings for `window`, as the desktop's own applications read them: on
+/// Linux and other Unix desktops, GNOME's from the portal on Wayland, and XSETTINGS or the X
+/// resources on X11; on Windows, font smoothing. None elsewhere.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
 pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
@@ -264,9 +268,15 @@ pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
         };
         settings.unwrap_or_default()
     }
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    #[cfg(windows)]
     {
-        let _ = window;
+        windows::appearance::text()
+    }
+    #[cfg(not(any(
+        windows,
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )))]
+    {
         DesktopTextSettings::default()
     }
 }

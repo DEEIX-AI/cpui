@@ -701,7 +701,7 @@ impl GlyphCache {
     /// The system's settings for drawing `slot` at `quarters`, cached.
     fn rendering(&mut self, slot: u8, quarters: u32) -> Rendering {
         if !cfg!(target_os = "linux") {
-            return Rendering::DEFAULT;
+            return Rendering::desktop(self.desktop);
         }
         let key = (slot, quarters);
         if let Some((last, rendering)) = self.last_rendering
@@ -716,7 +716,7 @@ impl GlyphCache {
         let rendering = *self.renderings.entry(key).or_insert_with(|| {
             let face = fonts.face(slot);
             face.and_then(|face| fontconfig::rendering(face.font(), quarters as f32 / 4.0, desktop))
-                .unwrap_or(Rendering::DEFAULT)
+                .unwrap_or(Rendering::desktop(desktop))
         });
         self.last_rendering = Some((key, rendering));
         rendering

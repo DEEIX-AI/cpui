@@ -375,7 +375,9 @@ antialiasing, the order of the red, green and blue stripes in each pixel of the 
 much their colors are softened; and whether glyphs are hinted. The desktop's settings come
 first, then fontconfig's rules for each font and size. Changes made in the desktop's settings
 apply at once. Subpixel antialiasing samples each stripe separately, which sharpens text on LCD
-displays of normal density. Elsewhere, text is grayscale.
+displays of normal density. On Windows, text follows the font smoothing set in the system's
+ClearType settings: ClearType, with the stripe order chosen there, standard smoothing in grayscale,
+or none, and changes apply at once too. Elsewhere, text is grayscale.
 
 Outside Apple platforms, glyphs are hinted, their stems moved onto whole pixels, only at sizes of
 a whole number of physical pixels where the font asks for it, so that text keeps an even weight

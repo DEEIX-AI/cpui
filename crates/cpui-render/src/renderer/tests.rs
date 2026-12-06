@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use super::*;
 use crate::text::{self, FontStyle};
 use crate::{Capture, FontSpec, FontWeight, FontWeights, Path, Stroke, StrokeStyle, SubpixelOrder};
+use crate::{DesktopAntialias, DesktopTextSettings};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
 
@@ -1030,14 +1031,22 @@ fn subpixel_text_colors_edges_in_the_stripe_order_except_on_transparent_images()
             clip,
         );
     };
-    let draw = |antialias| {
+    let draw_with = |antialias, desktop| {
         let mut renderer = Renderer::offscreen(60.0, 30.0, 1.0, Color::hex(0xffffff)).unwrap();
         renderer.set_text_antialias(antialias);
+        renderer.font_system().set_desktop_settings(desktop);
         renderer.draw(|frame| text(frame, 0x000000));
         renderer.snapshot().unwrap().pixels.clone()
     };
+    let draw = |antialias| draw_with(antialias, DesktopTextSettings::default());
     let neutral = |&p: &u32| (p >> 16) & 0xff == p & 0xff && (p >> 8) & 0xff == p & 0xff;
     assert!(draw(TextAntialias::Grayscale).iter().all(neutral));
+    // Following the system, text takes the desktop's subpixel antialiasing.
+    let desktop = DesktopTextSettings {
+        antialias: Some(DesktopAntialias::Subpixel(SubpixelOrder::Rgb)),
+        hinting: None,
+    };
+    assert!(!draw_with(TextAntialias::System, desktop).iter().all(neutral));
     let rgb = draw(TextAntialias::Subpixel(SubpixelOrder::Rgb));
     assert!(!rgb.iter().all(neutral));
     // The same coverage, with red and blue stripes swapped.

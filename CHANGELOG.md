@@ -47,6 +47,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- On Windows, text following the system takes its font smoothing: ClearType in the chosen stripe order, standard smoothing in grayscale, or none, and follows changes at once. (#244)
 - On Linux, file dialogs open through the desktop portal, which also works in Flatpak, over their window on X11 and Wayland and titled in the app's language (`Locale::open_file`, `open_folder` and `save_file`), and fall back to `zenity` or `kdialog`; their filters match extensions in any case, as elsewhere. (#243)
 - Clipping containers (`overflow_hidden`, scroll areas and lists) with a corner radius now clip their children to the rounded corners, inside any border. (#238)
 - Lines break where the Unicode line breaking rules allow, also after hyphens and at zero-width spaces, and never inside numbers such as `1,000.5` or at no-break spaces; Chinese and Japanese keep their strict rules for punctuation and small kana. (#230)
