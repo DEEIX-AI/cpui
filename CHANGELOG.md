@@ -46,6 +46,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Tooltips show while their widget has the keyboard focus, not only under the pointer, and Escape closes them, before the dialog they are in. (#310)
 - Holding the − or + button of a number input steps as it is pressed, then again and again until let go, as the system's steppers do; a finger still steps once, as it lifts. (#277)
 - A progress bar eases to a new value, and a slider's thumb eases as the pointer comes and goes. (#277)
+- A mouse wheel scrolls by lines instead of a fixed distance: on Windows as many lines, characters across, or a page, as the mouse settings say, on macOS lines as tall as its own scroll views make them, and on Linux and Android three lines of the theme's body text a notch. (#268, #272)
 
 ### Deprecated
 
@@ -59,8 +60,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A progress bar or a spinner in a clickable row or card no longer takes the clicks on it. (#277)
 - On Windows and X11, `Ui::window_position`, `Ui::set_window_position` and `Options::position` count screens of different scales side by side, so a window goes where it was or where asked on any of them. (#271)
 - Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)
-- A mouse wheel scrolls by lines instead of 40 px a line: as tall as macOS's own scroll views make them, and elsewhere lines of the theme's body text, as many for a notch, or a page, and characters across, as the mouse settings say on Windows. (#268, #272)
-- A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on at an even pace, each at the speed of the glide before. (#268, #272)
+- A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on at an even pace, each at the speed of the glide before, even when the wheel turns slowly. (#268, #272)
 - On Windows, animations and scrolling draw in step with the desktop's composition instead of a timer, so frames are no longer skipped. (#268)
 - Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
 - A `Context` that goes on to another offscreen target, as a host does when its surface changes size, draws the theme's background there instead of white. (#314)

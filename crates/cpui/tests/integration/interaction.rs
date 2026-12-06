@@ -426,7 +426,8 @@ fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
     settle(&mut f);
     assert_eq!(f.first_row(), 10);
     // Notches the same way while gliding add up; ones that came a while before the frame are
-    // part of the way already.
+    // part of the way already. After a pause, they start over at full speed.
+    f.ms += 500;
     let at = f.start + std::time::Duration::from_millis(f.ms + 16 - 40);
     f.ctx.input.scroll_at = Some(at);
     notches(&mut f, 5.0);

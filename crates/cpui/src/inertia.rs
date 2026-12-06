@@ -1,7 +1,5 @@
 //! Inertial scrolling after a touch drag, and the glide of a mouse wheel's notches.
 
-use std::time::Duration;
-
 use crate::platform::Instant;
 
 use crate::Id;
@@ -22,6 +20,15 @@ const GLIDE: f32 = 0.125;
 /// The starting speed of a glide from rest, in times its average: the fastest that never
 /// overshoots.
 const START: f32 = 2.5;
+/// Seconds a run of notches goes on through a pause: a notch this soon after the last, the same
+/// way, picks up where the glide before stopped instead of starting over at full speed.
+const RUN: f32 = 0.4;
+/// The slowest start of a glide that goes on a run, in times its average: enough to move in its
+/// first frame, too little to see the speed jump.
+const RESUME: f32 = 0.5;
+/// Seconds a glide in a run may always last; beyond them it lasts at most twice the pause before
+/// its notch, so that a fast run does not creep to its end.
+const TAIL: f32 = 0.15;
 
 /// Samples are (time, total distance).
 struct Drag {
@@ -68,6 +75,8 @@ pub(crate) struct Inertia {
     aimed: bool,
     left: Option<f32>,
     glide: Option<Glide>,
+    /// The area, way and arrival of the last notch, while a run of them can go on.
+    notched: Option<(Id, bool, Instant)>,
 }
 
 impl Inertia {
@@ -104,13 +113,21 @@ impl Inertia {
         self.fling.take().is_some()
     }
 
-    /// Glides `id` by `delta`, wheel notches that arrived `since` ago in a frame `dt` after the
+    /// Glides `id` by `delta`, wheel notches that arrived `at`, `now` in a frame `dt` after the
     /// last. Notches the same way while a glide runs add to what is left of it, which first runs
     /// on until they arrived and then lasts as much longer as it had run, going on at the speed it
-    /// had, so that a run of notches scrolls at an even pace. One from rest or the other way starts
-    /// over, at once at full speed.
-    pub(crate) fn notch(&mut self, id: Id, delta: f32, since: Duration, dt: f32) {
-        let since = since.as_secs_f32().min(dt);
+    /// had, so that a run of notches scrolls at an even pace. One within [`RUN`] of the last after
+    /// the glide stopped goes on slowly, as long again as the pause, so that slow notches flow
+    /// into each other too. Either lasts no longer than [`TAIL`] allows. Any other starts over,
+    /// at once at full speed.
+    pub(crate) fn notch(&mut self, id: Id, delta: f32, at: Instant, now: Instant, dt: f32) {
+        let since = now.saturating_duration_since(at).as_secs_f32().min(dt);
+        let way = delta > 0.0;
+        let pause = (self.notched)
+            .filter(|&(last, last_way, _)| last == id && last_way == way)
+            .map(|(_, _, last)| at.saturating_duration_since(last).as_secs_f32())
+            .filter(|&pause| pause <= RUN);
+        self.notched = Some((id, way, at));
         let (left, ran, carried, speed) = match &mut self.glide {
             Some(glide) if glide.id == id && glide.distance * delta > 0.0 => {
                 let before = glide.left();
@@ -119,14 +136,15 @@ impl Inertia {
                 let moved = before - glide.left() + glide.carried;
                 match glide.elapsed < glide.duration {
                     true => (glide.left(), glide.elapsed, moved, Some(glide.speed())),
-                    false => (0.0, 0.0, moved, None),
+                    false => (0.0, pause.unwrap_or(0.0), moved, pause.map(|_| 0.0)),
                 }
             }
-            _ => (0.0, 0.0, 0.0, None),
+            _ => (0.0, pause.unwrap_or(0.0), 0.0, pause.map(|_| 0.0)),
         };
-        let (distance, duration) = (left + delta, GLIDE + ran);
+        let longest = pause.map_or(f32::INFINITY, |pause| (2.0 * pause).max(TAIL));
+        let (distance, duration) = (left + delta, (GLIDE + ran).min(longest));
         let start = speed.map_or(START, |speed| {
-            (speed * duration / distance).clamp(0.0, START)
+            (speed * duration / distance).clamp(RESUME, START)
         });
         self.glide = Some(Glide {
             id,
@@ -139,9 +157,17 @@ impl Inertia {
         });
     }
 
+    /// Glides `id` by `delta` to a snap point. It is no notch of a run, whichever way the wheel
+    /// went before it: it starts at full speed, and once it ends, so does the next notch.
+    pub(crate) fn snap(&mut self, id: Id, delta: f32, now: Instant, dt: f32) {
+        self.notched = None;
+        self.notch(id, delta, now, now, dt);
+        self.notched = None;
+    }
+
     /// Stops a wheel glide where it is, as when a press must hit what is shown.
     pub(crate) fn settle(&mut self) {
-        self.glide = None;
+        (self.glide, self.notched) = (None, None);
     }
 
     /// Stops the fling or glide of `id`, which hit its edge, was scrolled otherwise or is gone.
@@ -150,7 +176,7 @@ impl Inertia {
             self.fling = None;
         }
         if self.glide.is_some_and(|g| g.id == id) {
-            self.glide = None;
+            (self.glide, self.notched) = (None, None);
         }
     }
 
@@ -238,9 +264,8 @@ fn decay() -> f32 {
 }
 
 /// From `start` times the average speed to a stop with no jolt: `t` from 0 to 1, clamped. A
-/// quintic that never overshoots for a start from 0 to [`START`]: from rest it starts at
-/// [`START`] and slows only gradually at first; a glide going on from a slower one first speeds
-/// up from that one's speed.
+/// quintic that never overshoots for a start from 0 to [`START`]: at [`START`] it slows only
+/// gradually at first; from a slower start it speeds up first.
 fn ease_out(t: f32, start: f32) -> f32 {
     let (t, v) = (t.clamp(0.0, 1.0), start);
     t * (v + t * t * ((10.0 - 6.0 * v) + t * ((8.0 * v - 15.0) + t * (6.0 - 3.0 * v))))

@@ -271,7 +271,7 @@ impl Context {
             }
             if glides {
                 let at = self.input.scroll_at.unwrap_or(now);
-                self.inertia[axis].notch(id, delta, now.saturating_duration_since(at), self.dt);
+                self.inertia[axis].notch(id, delta, at, now, self.dt);
                 continue;
             }
             if let Some(state) = self.scroll.get_mut(&id) {

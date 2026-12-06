@@ -58,7 +58,7 @@ impl Context {
                 continue;
             }
             if self.theme.motion > 0.0 {
-                self.inertia[axis].notch(id, delta, Duration::ZERO, self.dt);
+                self.inertia[axis].snap(id, delta, now, self.dt);
                 self.repaint = true;
             } else if let Some(state) = self.scroll.get_mut(&id) {
                 state.offset = target;
