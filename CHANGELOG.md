@@ -7,7 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
-- `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, blending transparent colors without gray fringes; `Painter::fill_path_gradient` and `Frame::fill_path_gradient` fill paths with one, and `Frame::fill_gradient` rectangles. (#PR)
+- `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another. `Painter::fill_path_gradient`, `Frame::fill_path_gradient` and `Frame::fill_gradient` fill paths and rectangles with any number of `ColorStop`s. Colors blend with premultiplied alpha, so transparent ones leave no gray fringes, and are dithered, so wide, subtle gradients show no bands. (#PR)
 - `border_dashed` and `border_dotted` draw a border in dashes or round dots, spaced evenly around the edges and the corners, on `Style` and containers; `Frame::stroke_rounded` strokes a rounded rectangle as one path, so dashes run on around its corners. (#PR)
 - `rounded_t`, `rounded_r`, `rounded_b`, `rounded_l`, `rounded_tl`, `rounded_tr`, `rounded_br` and `rounded_bl` round some corners only, on `Style` and containers; backgrounds, borders, shadows, focus rings and clipping follow each corner. (#PR)
 

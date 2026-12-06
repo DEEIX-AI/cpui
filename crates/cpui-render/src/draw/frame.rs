@@ -12,7 +12,7 @@ use crate::draw::canvas::{
     stroke_area,
 };
 use crate::geometry::{Corners, pixel, pixel_round, round_half_up};
-use crate::gradient::{self, Gradient, Layout};
+use crate::gradient::{self, ColorStop, Fine, GradientShape, Layout};
 use crate::parallel;
 use crate::text::antialias::Raster;
 use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
@@ -804,59 +804,64 @@ impl Frame<'_> {
         let (mut verbs, mut points) = (take(&mut vector.verbs), take(&mut vector.points));
         write_rounded_rect(rect, radii, &mut verbs, &mut points);
         let data = (points.as_slice(), verbs.as_slice());
-        let ink = PathInk::Color(color.argb());
+        let ink = Ink::Color(color.argb());
         self.raster_path(data, (0.0, 0.0), Paint::Stroke(style), ink, clip);
         let vector = &mut self.scratch.vector;
         (vector.verbs, vector.points) = (verbs, points);
     }
 
-    /// Fills `path` (logical pixels) inside `clip`, using `rule`, with `gradient` laid out over
-    /// `area`.
+    /// Fills `path` (logical pixels) inside `clip`, using `rule`, with a gradient of `stops` laid
+    /// out over `area` as `shape`.
     ///
     /// # Examples
     ///
     /// ```
-    /// # use cpui_render::{Color, FillRule, Gradient, Path, Rect};
+    /// # use cpui_render::{Color, ColorStop, FillRule, GradientShape, Path, Rect};
     /// # cpui_render::doctest::frame(|frame| {
     /// // The area under a curve, fading downward.
     /// let mut path = Path::new();
     /// path.move_to(0.0, 80.0).quad_to(50.0, 0.0, 100.0, 60.0).line_to(100.0, 80.0).close();
     /// let blue = Color::hex(0x2563eb);
-    /// let fade = Gradient::linear(180.0, blue.alpha(0.4), blue.alpha(0.0));
-    /// let area = Rect::new(0.0, 0.0, 100.0, 80.0);
-    /// frame.fill_path_gradient(&path, FillRule::NonZero, fade, area, frame.bounds());
+    /// let fade = [ColorStop::new(blue.alpha(0.4), 0.0), ColorStop::new(blue.alpha(0.0), 1.0)];
+    /// let (down, area) = (GradientShape::Linear(180.0), Rect::new(0.0, 0.0, 100.0, 80.0));
+    /// frame.fill_path_gradient(&path, FillRule::NonZero, down, &fade, area, frame.bounds());
     /// # });
     /// ```
     pub fn fill_path_gradient(
         &mut self,
         path: &Path,
         rule: FillRule,
-        gradient: Gradient,
+        shape: GradientShape,
+        stops: &[ColorStop],
         area: Rect,
         clip: Rect,
     ) {
         let paint = Paint::Fill(rule);
-        self.draw_path_gradient(path.data(), (0.0, 0.0), paint, (gradient, area), clip);
+        self.draw_path_gradient(path.data(), (0.0, 0.0), paint, (shape, stops, area), clip);
     }
 
-    /// Fills `rect`, rounded by `radius` (one or per corner), with `gradient` laid out over it,
-    /// inside `clip`.
+    /// Fills `rect`, rounded by `radius` (one or per corner), with a gradient of `stops` laid out
+    /// over it as `shape`, inside `clip`.
     ///
     /// # Examples
     ///
     /// ```
-    /// # use cpui_render::{Color, Gradient, Rect};
+    /// # use cpui_render::{Color, ColorStop, GradientShape, Rect};
     /// # cpui_render::doctest::frame(|frame| {
     /// let banner = Rect::new(10.0, 10.0, 200.0, 60.0);
-    /// let sky = Gradient::linear(135.0, Color::hex(0x2563eb), Color::hex(0x7c3aed));
-    /// frame.fill_gradient(banner, 8.0, sky, frame.bounds());
+    /// let sky = [
+    ///     ColorStop::new(Color::hex(0x2563eb), 0.0),
+    ///     ColorStop::new(Color::hex(0x7c3aed), 1.0),
+    /// ];
+    /// frame.fill_gradient(banner, 8.0, GradientShape::Linear(135.0), &sky, frame.bounds());
     /// # });
     /// ```
     pub fn fill_gradient(
         &mut self,
         rect: Rect,
         radius: impl Into<Corners>,
-        gradient: Gradient,
+        shape: GradientShape,
+        stops: &[ColorStop],
         clip: Rect,
     ) {
         if rect.w <= 0.0 || rect.h <= 0.0 {
@@ -866,15 +871,27 @@ impl Frame<'_> {
         let clip = self.clip(clip);
         self.settle(area.intersect(clip));
         let radii = self.physical(radius.into());
-        let layout = Layout::new(gradient.shape, self.physical_rect(rect));
-        let mut ramp = take(&mut self.scratch.ramp);
-        gradient::ramp(&gradient, |c| self.faded(c), &mut ramp);
-        let shade = Shade {
-            ramp: &ramp,
-            layout,
-        };
+        let ramp = self.ramp(stops);
+        let shade = self.shade(&ramp, shape, rect);
         self.canvas.shade_rect(area, radii, shade, clip);
         self.scratch.ramp = ramp;
+    }
+
+    /// The color table of `stops` at the frame's opacity, in the reused buffer; put it back after.
+    fn ramp(&mut self, stops: &[ColorStop]) -> Vec<Fine> {
+        let mut ramp = take(&mut self.scratch.ramp);
+        gradient::ramp(stops, |c| self.faded(c), &mut ramp);
+        ramp
+    }
+
+    /// `ramp` laid out over `rect` (logical pixels) as `shape`.
+    fn shade<'r>(&self, ramp: &'r [Fine], shape: GradientShape, rect: Rect) -> Shade<'r> {
+        let area = self.area(rect);
+        Shade {
+            ramp,
+            layout: Layout::new(shape, self.physical_rect(rect)),
+            origin: (area.x0, area.y0),
+        }
     }
 
     /// Paints the path `data` moved by `offset` logical pixels.
@@ -888,25 +905,24 @@ impl Frame<'_> {
     ) {
         let color = self.faded(color);
         if color.a > 0.0 {
-            self.raster_path(data, offset, paint, PathInk::Color(color.argb()), clip);
+            self.raster_path(data, offset, paint, Ink::Color(color.argb()), clip);
         }
     }
 
-    /// Paints the path `data` moved by `offset` logical pixels with `gradient` laid out over
-    /// `area`, moved too.
+    /// Paints the path `data` moved by `offset` logical pixels with a gradient of `stops` laid out
+    /// over `area`, moved too, as `shape`.
     pub(crate) fn draw_path_gradient(
         &mut self,
         data: (&[zeno::Point], &[zeno::Verb]),
         offset: (f32, f32),
         paint: Paint<'_>,
-        (gradient, area): (Gradient, Rect),
+        (shape, stops, area): (GradientShape, &[ColorStop], Rect),
         clip: Rect,
     ) {
         let area = Rect::new(area.x + offset.0, area.y + offset.1, area.w, area.h);
-        let layout = Layout::new(gradient.shape, self.physical_rect(area));
-        let mut ramp = take(&mut self.scratch.ramp);
-        gradient::ramp(&gradient, |c| self.faded(c), &mut ramp);
-        self.raster_path(data, offset, paint, PathInk::Shade(&ramp, layout), clip);
+        let ramp = self.ramp(stops);
+        let shade = self.shade(&ramp, shape, area);
+        self.raster_path(data, offset, paint, Ink::Shade(shade), clip);
         self.scratch.ramp = ramp;
     }
 
@@ -915,7 +931,7 @@ impl Frame<'_> {
         data: (&[zeno::Point], &[zeno::Verb]),
         offset: (f32, f32),
         paint: Paint<'_>,
-        ink: PathInk<'_>,
+        ink: Ink<'_>,
         clip: Rect,
     ) {
         let thin = |s: StrokeStyle<'_>| s.width().is_nan() || s.width() <= 0.0;
@@ -937,10 +953,6 @@ impl Frame<'_> {
         let vector = &mut self.scratch.vector;
         let style = paint.to_zeno(s, &mut vector.dashes, data.0);
         let (zeno, mask) = (&mut vector.zeno, &mut vector.mask);
-        let ink = match ink {
-            PathInk::Color(color) => Ink::Color(color),
-            PathInk::Shade(ramp, layout) => Ink::Shade(Shade { ramp, layout }),
-        };
         let canvas = &mut self.canvas;
         rasterize_to_canvas(
             canvas, data, style, transform, shift, ink, visible, zeno, mask,
@@ -1629,12 +1641,4 @@ fn full_width(c: char) -> bool {
         0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF
         | 0x4E00..=0x9FFF | 0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF
         | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFD)
-}
-
-/// What a path is filled or stroked with.
-enum PathInk<'a> {
-    /// `0xAARRGGBB`.
-    Color(u32),
-    /// A gradient's colors and where they fall.
-    Shade(&'a [u32], Layout),
 }

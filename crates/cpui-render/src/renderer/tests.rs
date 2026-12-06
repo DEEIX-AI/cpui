@@ -4,10 +4,11 @@ use std::path::PathBuf;
 
 use super::*;
 use crate::text::{self, FontStyle};
-use crate::{Capture, FillRule, FontSpec, FontWeight, FontWeights, Gradient, Path, Stroke};
+use crate::{Capture, ColorStop, FillRule, FontSpec, FontWeight, FontWeights, GradientShape};
 use crate::{DesktopAntialias, DesktopTextSettings};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
+use crate::{Path, Stroke};
 use crate::{StrokeStyle, SubpixelOrder};
 
 /// Returns the default fonts with `ui` and `mono` set.
@@ -77,25 +78,35 @@ fn opacity_fades_everything_drawn_inside_it() {
 }
 
 #[test]
-fn gradients_follow_their_shape_and_blend_premultiplied() {
+fn gradients_follow_their_shape_blend_premultiplied_and_dither() {
+    let stop = |hex: u32, alpha: f32, at: f32| ColorStop::new(Color::hex(hex).alpha(alpha), at);
     let draw = |path: bool| {
-        let mut renderer = Renderer::offscreen(100.0, 40.0, 1.0, Color::hex(0x000000)).unwrap();
+        let mut renderer = Renderer::offscreen(100.0, 60.0, 1.0, Color::hex(0x000000)).unwrap();
         renderer.draw(|frame| {
             let all = frame.bounds();
+            let across = GradientShape::Linear(90.0);
             // Toward a transparent blue: the middle is half red, with no blue.
-            let fade =
-                Gradient::linear(90.0, Color::hex(0xff0000), Color::hex(0x0000ff).alpha(0.0));
+            let fade = [stop(0xff0000, 1.0, 0.0), stop(0x0000ff, 0.0, 1.0)];
             let top = Rect::new(0.0, 0.0, 100.0, 20.0);
             if path {
                 let mut square = Path::new();
                 square.move_to(0.0, 0.0).line_to(100.0, 0.0).line_to(100.0, 20.0);
                 square.line_to(0.0, 20.0).close();
-                frame.fill_path_gradient(&square, FillRule::NonZero, fade, top, all);
+                frame.fill_path_gradient(&square, FillRule::NonZero, across, &fade, top, all);
             } else {
-                frame.fill_gradient(top, 0.0, fade, all);
+                frame.fill_gradient(top, 0.0, across, &fade, all);
             }
-            let glow = Gradient::radial(Color::hex(0xffffff), Color::hex(0x000000));
-            frame.fill_gradient(Rect::new(0.0, 20.0, 100.0, 20.0), 0.0, glow, all);
+            let glow = [stop(0xffffff, 1.0, 0.0), stop(0x000000, 1.0, 1.0)];
+            let middle = Rect::new(0.0, 20.0, 100.0, 20.0);
+            frame.fill_gradient(middle, 0.0, GradientShape::Radial, &glow, all);
+            // Up two levels and back down: in between, neighbors differ by a level.
+            let faint = [
+                stop(0, 1.0, 0.0),
+                stop(0x020202, 1.0, 0.5),
+                stop(0, 1.0, 1.0),
+            ];
+            let bottom = Rect::new(0.0, 40.0, 100.0, 20.0);
+            frame.fill_gradient(bottom, 0.0, across, &faint, all);
         });
         renderer.snapshot().unwrap().pixels.clone()
     };
@@ -105,6 +116,12 @@ fn gradients_follow_their_shape_and_blend_premultiplied() {
     assert!((120..=135).contains(&red(px[10 * 100 + 50])) && blue(px[10 * 100 + 50]) == 0);
     // Brightest at the center, darkest toward the corners.
     assert!(blue(px[30 * 100 + 50]) > 240 && blue(px[20 * 100]) < 20);
+    assert_eq!(blue(px[50 * 100 + 50]), 2);
+    let block: Vec<u32> = (44..48)
+        .flat_map(|y| (10..14).map(move |x| y * 100 + x))
+        .map(|i| blue(px[i]))
+        .collect();
+    assert!(block.contains(&0) && block.contains(&1));
     // A path filled with a gradient matches the rectangle.
     assert_eq!(draw(true), px);
 }

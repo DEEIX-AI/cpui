@@ -3,7 +3,7 @@
 use super::{
     BLEND_COST, Canvas, Covered, IRect, blend, blend_alpha, corner_radius, rounded_distance,
 };
-use crate::gradient::Layout;
+use crate::gradient::{Fine, Layout, dither};
 use crate::parallel;
 
 /// What a coverage mask is drawn in.
@@ -17,14 +17,17 @@ pub(crate) enum Ink<'a> {
 /// A gradient's colors (`gradient::ramp`) and where they fall.
 #[derive(Clone, Copy)]
 pub(crate) struct Shade<'a> {
-    pub(crate) ramp: &'a [u32],
+    pub(crate) ramp: &'a [Fine],
     pub(crate) layout: Layout,
+    /// The pixel the dither pattern starts at: the gradient box's top left.
+    pub(crate) origin: (i32, i32),
 }
 
 impl Shade<'_> {
     #[inline(always)]
     fn at(self, x: i32, y: i32) -> u32 {
-        self.layout.at(self.ramp, x as f32 + 0.5, y as f32 + 0.5)
+        let color = self.ramp[self.layout.index(x as f32 + 0.5, y as f32 + 0.5)];
+        dither(color, x - self.origin.0, y - self.origin.1)
     }
 }
 

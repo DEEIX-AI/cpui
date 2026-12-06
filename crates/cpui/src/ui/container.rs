@@ -1,11 +1,11 @@
 //! Containers and their style methods.
 
-use cpui_render::{Color, Gradient};
+use cpui_render::Color;
 
 use super::{Kind, Response, Ui};
 use crate::element::Content;
 use crate::layout::Place;
-use crate::style::{Edges, Length, Look, Sizing, Style};
+use crate::style::{Edges, Gradient, Length, Look, Sizing, Style};
 
 #[derive(Debug, Clone, Copy)]
 enum Mode {

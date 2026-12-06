@@ -1,6 +1,6 @@
 //! Layout and appearance styles. Lengths are logical pixels.
 
-use cpui_render::{Color, ColorStop, Corners, Gradient, GradientShape};
+use cpui_render::{Color, ColorStop, Corners, GradientShape};
 
 use crate::theme::Theme;
 
@@ -281,6 +281,99 @@ pub struct Shadow {
     pub offset: f32,
     /// Color.
     pub color: Color,
+}
+
+/// A background gradient: from one color through an optional middle one to another, laid out
+/// over the box; see [`Style::bg_gradient`].
+///
+/// Colors blend with premultiplied alpha, so a transparent end fades its neighbor without turning
+/// gray. For more stops, draw with [`Painter::fill_path_gradient`](crate::Painter::fill_path_gradient).
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Color, ColorStop, Gradient};
+///
+/// // Left to right, through white in the middle.
+/// let blue = Color::hex(0x2563eb);
+/// let mut fade = Gradient::linear(90.0, blue, blue.alpha(0.0)).via(Color::hex(0xffffff));
+/// assert_eq!(fade.via.map(|stop| stop.at), Some(0.5));
+/// // Reach white sooner.
+/// fade.via = Some(ColorStop::new(Color::hex(0xffffff), 0.3));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct Gradient {
+    /// Along a line or out from the center.
+    pub shape: GradientShape,
+    /// The first color.
+    pub from: ColorStop,
+    /// The middle color, if any.
+    pub via: Option<ColorStop>,
+    /// The last color.
+    pub to: ColorStop,
+}
+
+impl Gradient {
+    /// From `from` to `to` along a line at `angle` degrees, clockwise from pointing up: 90 runs
+    /// left to right, 180 top to bottom.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Gradient};
+    ///
+    /// let shade = Gradient::linear(180.0, Color::hex(0xffffff), Color::hex(0xf4f4f5));
+    /// ```
+    pub const fn linear(angle: f32, from: Color, to: Color) -> Gradient {
+        Gradient::new(GradientShape::Linear(angle), from, to)
+    }
+
+    /// From `from` at the center to `to` at the corners.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Gradient};
+    ///
+    /// let blue = Color::hex(0x2563eb);
+    /// let glow = Gradient::radial(blue.alpha(0.3), blue.alpha(0.0));
+    /// ```
+    pub const fn radial(from: Color, to: Color) -> Gradient {
+        Gradient::new(GradientShape::Radial, from, to)
+    }
+
+    const fn new(shape: GradientShape, from: Color, to: Color) -> Gradient {
+        Gradient {
+            shape,
+            from: ColorStop::new(from, 0.0),
+            via: None,
+            to: ColorStop::new(to, 1.0),
+        }
+    }
+
+    /// Passes through `color` halfway.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Gradient};
+    ///
+    /// let black = Color::hex(0x000000);
+    /// let band = Gradient::linear(90.0, black, black).via(Color::hex(0xffffff));
+    /// ```
+    pub const fn via(mut self, color: Color) -> Gradient {
+        self.via = Some(ColorStop::new(color, 0.5));
+        self
+    }
+
+    /// Its stops in order, in the first `.1` of `.0`.
+    pub(crate) fn stops(&self) -> ([ColorStop; 3], usize) {
+        match self.via {
+            Some(via) => ([self.from, via, self.to], 3),
+            None => ([self.from, self.to, self.to], 2),
+        }
+    }
 }
 
 /// How a border is drawn; see [`Style::border_dashed`].

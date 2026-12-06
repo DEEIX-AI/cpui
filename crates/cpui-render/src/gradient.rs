@@ -2,37 +2,26 @@
 
 use crate::{Color, Rect};
 
-/// A smooth transition between colors across a box: from one color through an optional middle one
-/// to another.
-///
-/// Colors blend with premultiplied alpha, so a transparent end fades its neighbor without turning
-/// gray. Before the first stop and after the last, the gradient keeps their colors.
+/// How the colors of a gradient are laid out over its box.
 ///
 /// # Examples
 ///
 /// ```
-/// # use cpui_render::{Color, ColorStop, Gradient};
-/// // Left to right, through white in the middle.
-/// let blue = Color::hex(0x2563eb);
-/// let mut fade = Gradient::linear(90.0, blue, blue.alpha(0.0)).via(Color::hex(0xffffff));
-/// assert_eq!(fade.via.map(|stop| stop.at), Some(0.5));
-/// // Reach white sooner.
-/// fade.via = Some(ColorStop::new(Color::hex(0xffffff), 0.3));
+/// # use cpui_render::{Color, ColorStop, GradientShape, Rect};
+/// # cpui_render::doctest::frame(|frame| {
+/// // A spectrum, left to right.
+/// let hue = |hex, at| ColorStop::new(Color::hex(hex), at);
+/// let stops = [
+///     hue(0xef4444, 0.0),
+///     hue(0xeab308, 0.25),
+///     hue(0x22c55e, 0.5),
+///     hue(0x3b82f6, 0.75),
+///     hue(0xa855f7, 1.0),
+/// ];
+/// let bar = Rect::new(10.0, 10.0, 200.0, 12.0);
+/// frame.fill_gradient(bar, 6.0, GradientShape::Linear(90.0), &stops, frame.bounds());
+/// # });
 /// ```
-#[derive(Debug, Clone, Copy, PartialEq)]
-#[non_exhaustive]
-pub struct Gradient {
-    /// Along a line or around the center.
-    pub shape: GradientShape,
-    /// The first color.
-    pub from: ColorStop,
-    /// The middle color, if any.
-    pub via: Option<ColorStop>,
-    /// The last color.
-    pub to: ColorStop,
-}
-
-/// How the colors of a [`Gradient`] are laid out over its box.
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[non_exhaustive]
 pub enum GradientShape {
@@ -45,7 +34,11 @@ pub enum GradientShape {
     Radial,
 }
 
-/// A color at a position along a [`Gradient`], from 0 at its start to 1 at its end.
+/// A color at a position along a gradient, from 0 at its start to 1 at its end.
+///
+/// Colors between stops blend with premultiplied alpha, so a transparent stop fades its neighbor
+/// without turning gray. Before the first stop and after the last, a gradient keeps their colors;
+/// a stop placed before the one ahead of it is moved up to it, which makes a hard edge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ColorStop {
     /// The color.
@@ -61,97 +54,41 @@ impl ColorStop {
     }
 }
 
-impl Gradient {
-    /// From `from` to `to` along a line at `angle` degrees, clockwise from pointing up.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::{Color, Gradient};
-    /// // Top to bottom.
-    /// let shade = Gradient::linear(180.0, Color::hex(0xffffff), Color::hex(0xf4f4f5));
-    /// ```
-    pub const fn linear(angle: f32, from: Color, to: Color) -> Gradient {
-        Gradient::new(GradientShape::Linear(angle), from, to)
-    }
-
-    /// From `from` at the center to `to` at the corners.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::{Color, Gradient};
-    /// let glow = Gradient::radial(Color::hex(0x2563eb).alpha(0.3), Color::hex(0x2563eb).alpha(0.0));
-    /// ```
-    pub const fn radial(from: Color, to: Color) -> Gradient {
-        Gradient::new(GradientShape::Radial, from, to)
-    }
-
-    const fn new(shape: GradientShape, from: Color, to: Color) -> Gradient {
-        Gradient {
-            shape,
-            from: ColorStop::new(from, 0.0),
-            via: None,
-            to: ColorStop::new(to, 1.0),
-        }
-    }
-
-    /// Passes through `color` halfway.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # use cpui_render::{Color, Gradient};
-    /// let black = Color::hex(0x000000);
-    /// let band = Gradient::linear(90.0, black, black).via(Color::hex(0xffffff));
-    /// ```
-    pub const fn via(mut self, color: Color) -> Gradient {
-        self.via = Some(ColorStop::new(color, 0.5));
-        self
-    }
-
-    /// The stops in order, each at least as far as the one before.
-    pub(crate) fn stops(&self) -> ([ColorStop; 3], usize) {
-        let mut stops = [self.from, self.to, self.to];
-        let count = match self.via {
-            Some(via) => {
-                stops[1] = via;
-                3
-            }
-            None => 2,
-        };
-        let mut reached = f32::NEG_INFINITY;
-        for stop in &mut stops[..count] {
-            stop.at = stop.at.max(reached);
-            reached = stop.at;
-        }
-        (stops, count)
-    }
-}
-
-/// Entries in a gradient's color table: enough that neighbors differ by at most one level.
+/// Entries in a gradient's color table.
 pub(crate) const RAMP: usize = 256;
 
-/// Fills `ramp` with the gradient's colors at evenly spaced positions from 0 to 1, as
-/// `0xAARRGGBB`, each passed through `ink` (the frame's opacity).
-pub(crate) fn ramp(gradient: &Gradient, ink: impl Fn(Color) -> Color, ramp: &mut Vec<u32>) {
-    let (stops, count) = gradient.stops();
-    let stops = &stops[..count];
+/// A color in a gradient's table: alpha, red, green and blue in 8.8 fixed point, so that dithering
+/// can spread the levels between whole ones over neighboring pixels.
+pub(crate) type Fine = [u16; 4];
+
+/// Fills `ramp` with the colors of `stops` at evenly spaced positions from 0 to 1, each passed
+/// through `ink` (the frame's opacity). Without stops, the gradient is transparent.
+pub(crate) fn ramp(stops: &[ColorStop], ink: impl Fn(Color) -> Color, ramp: &mut Vec<Fine>) {
     let premultiplied = |c: Color| [c.r * c.a, c.g * c.a, c.b * c.a, c.a];
+    let fine = |c: Color| {
+        let c = ink(c);
+        [c.a, c.r, c.g, c.b].map(|v| (v.clamp(0.0, 1.0) * 255.0 * 256.0) as u16)
+    };
     ramp.clear();
+    // Each stop at least as far as the one before.
+    let at = |i: usize| stops[..=i].iter().fold(f32::NEG_INFINITY, |a, s| a.max(s.at));
+    let mut next = 0;
     ramp.extend((0..RAMP).map(|i| {
         let t = i as f32 / (RAMP - 1) as f32;
-        let next = stops.iter().position(|s| s.at > t).unwrap_or(count);
+        while next < stops.len() && at(next) <= t {
+            next += 1;
+        }
         let color = match next {
+            _ if stops.is_empty() => Color::hex(0).alpha(0.0),
             0 => stops[0].color,
-            n if n == count => stops[count - 1].color,
+            n if n == stops.len() => stops[n - 1].color,
             n => {
-                let (a, b) = (stops[n - 1], stops[n]);
-                let k = (t - a.at) / (b.at - a.at);
-                let (p, q) = (premultiplied(a.color), premultiplied(b.color));
+                let (a, b) = (stops[n - 1].color, stops[n].color);
+                let k = (t - at(n - 1)) / (at(n) - at(n - 1));
+                let (p, q) = (premultiplied(a), premultiplied(b));
                 let [r, g, b, alpha] = std::array::from_fn(|i| p[i] + (q[i] - p[i]) * k);
                 if alpha <= 0.0 {
-                    Color { a: 0.0, ..a.color }
+                    a.alpha(0.0)
                 } else {
                     Color {
                         r: r / alpha,
@@ -162,7 +99,7 @@ pub(crate) fn ramp(gradient: &Gradient, ink: impl Fn(Color) -> Color, ramp: &mut
                 }
             }
         };
-        ink(color).argb()
+        fine(color)
     }));
 }
 
@@ -207,9 +144,9 @@ impl Layout {
         }
     }
 
-    /// The color in `ramp` at the pixel center `(x, y)`.
+    /// The index in a gradient's table at the pixel center `(x, y)`.
     #[inline(always)]
-    pub(crate) fn at(self, ramp: &[u32], x: f32, y: f32) -> u32 {
+    pub(crate) fn index(self, x: f32, y: f32) -> usize {
         let t = match self {
             Layout::Linear { dx, dy, t0 } => x * dx + y * dy + t0,
             Layout::Radial { cx, cy, kx, ky } => {
@@ -217,7 +154,28 @@ impl Layout {
                 (u * u + v * v).sqrt()
             }
         };
-        let i = (t * (RAMP - 1) as f32 + 0.5).clamp(0.0, (RAMP - 1) as f32);
-        ramp[i as usize]
+        (t * (RAMP - 1) as f32 + 0.5).clamp(0.0, (RAMP - 1) as f32) as usize
     }
+}
+
+/// Thresholds of a 4×4 ordered dither, in 1/256 of a level.
+const BAYER: [u16; 16] = {
+    let order = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    let mut out = [0; 16];
+    let mut i = 0;
+    while i < 16 {
+        out[i] = order[i] * 16 + 8;
+        i += 1;
+    }
+    out
+};
+
+/// `color` as `0xAARRGGBB`, its fractions of a level rounded up or down by the dither at `(x, y)`,
+/// counted from the gradient's box so that the pattern moves with it.
+#[inline(always)]
+pub(crate) fn dither(color: Fine, x: i32, y: i32) -> u32 {
+    let d = BAYER[((y & 3) * 4 + (x & 3)) as usize];
+    let level = |v: u16| u32::from(v.saturating_add(d) >> 8);
+    let [a, r, g, b] = color.map(level);
+    a << 24 | r << 16 | g << 8 | b
 }

@@ -509,7 +509,7 @@ pub(crate) struct Scratch {
     /// Backdrop corner pixels saved around active rounded clips, stacked for nesting.
     pub(crate) corners: Vec<u32>,
     /// The colors of the gradient being drawn.
-    pub(crate) ramp: Vec<u32>,
+    pub(crate) ramp: Vec<crate::gradient::Fine>,
 }
 
 /// The radii `area` is rounded with, from the top left, clockwise, each at most half its shorter

@@ -149,8 +149,8 @@ pub use context::{Context, FrameOutput};
 pub use cpui_render::{
     Color, ColorStop, Corners, Covered, Direction as TextDirection, FillRule, Font, FontError,
     FontKind, FontSet, FontSpec, FontStack, FontSystem, FontWeight, FontWeights, Frame,
-    GenericFamily, Gradient, GradientShape, LineCap, LineJoin, Metrics, Path, Rect, Snapshot,
-    Stroke, StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
+    GenericFamily, GradientShape, LineCap, LineJoin, Metrics, Path, Rect, Snapshot, Stroke,
+    StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
 };
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileDialogOutcome, FileFilter};
@@ -190,7 +190,9 @@ macro_rules! t {
     };
 }
 pub use offscreen::Offscreen;
-pub use style::{Align, BorderStyle, Direction, Edges, Inset, Length, Shadow, Sizing, Style};
+pub use style::{
+    Align, BorderStyle, Direction, Edges, Gradient, Inset, Length, Shadow, Sizing, Style,
+};
 pub use theme::{BaseColor, Theme};
 #[allow(deprecated)]
 pub use ui::CustomOptions;

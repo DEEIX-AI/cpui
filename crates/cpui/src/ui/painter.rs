@@ -3,7 +3,9 @@
 
 use std::fmt::{Display, Write as _};
 
-use cpui_render::{Color, FillRule, Font, Gradient, Path, PathList, Rect, Renderer, StrokeStyle};
+use cpui_render::{
+    Color, ColorStop, FillRule, Font, GradientShape, Path, PathList, Rect, Renderer, StrokeStyle,
+};
 
 use super::{IconName, Ime, Response};
 use crate::element::{Cmd, ReplayPath};
@@ -285,21 +287,22 @@ impl<'p> Painter<'p> {
         self.push_path(drawn);
     }
 
-    /// Fills `path` using `rule` with `gradient` laid out over `area`. Coordinates are from the
-    /// canvas's top left.
+    /// Fills `path` using `rule` with a gradient of `stops` laid out over `area` as `shape`.
+    /// Coordinates are from the canvas's top left.
     ///
     /// # Examples
     ///
     /// ```
-    /// # use cpui::{FillRule, Gradient, Path, Rect};
+    /// # use cpui::{ColorStop, FillRule, GradientShape, Path, Rect};
     /// # cpui::doctest::show(move |ui| {
     /// ui.canvas(120, 60).paint(|p| {
     ///     // The area under a curve, fading downward.
     ///     let mut area = Path::new();
     ///     area.move_to(0.0, 60.0).quad_to(60.0, 0.0, 120.0, 40.0).line_to(120.0, 60.0).close();
     ///     let accent = p.theme().accent;
-    ///     let fade = Gradient::linear(180.0, accent.alpha(0.4), accent.alpha(0.0));
-    ///     p.fill_path_gradient(&area, FillRule::NonZero, fade, Rect::new(0.0, 0.0, 120.0, 60.0));
+    ///     let fade = [ColorStop::new(accent.alpha(0.4), 0.0), ColorStop::new(accent.alpha(0.0), 1.0)];
+    ///     let (down, bounds) = (GradientShape::Linear(180.0), Rect::new(0.0, 0.0, 120.0, 60.0));
+    ///     p.fill_path_gradient(&area, FillRule::NonZero, down, &fade, bounds);
     /// });
     /// # });
     /// ```
@@ -307,10 +310,11 @@ impl<'p> Painter<'p> {
         &mut self,
         path: &Path,
         rule: FillRule,
-        gradient: Gradient,
+        shape: GradientShape,
+        stops: &[ColorStop],
         area: Rect,
     ) {
-        let drawn = self.paths.fill_gradient(path, rule, gradient, area);
+        let drawn = self.paths.fill_gradient(path, rule, (shape, stops), area);
         self.push_path(drawn);
     }
 

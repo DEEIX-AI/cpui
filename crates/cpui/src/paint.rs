@@ -187,7 +187,9 @@ fn paint_rounded_clip<A: App>(
                 }
                 if let Some(gradient) = style.gradient {
                     let w = solid_width(style);
-                    frame.fill_gradient(rect.inset(w, w), 0.0, gradient, clip);
+                    let (stops, n) = gradient.stops();
+                    let inner = rect.inset(w, w);
+                    frame.fill_gradient(inner, 0.0, gradient.shape, &stops[..n], clip);
                 }
                 paint_node(ctx, frame, app, i, rect, clip, false);
             });
@@ -517,7 +519,8 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     if let Some(gradient) = style.gradient {
         let w = solid_width(style);
         let inner = radius.map(|r| (r - w).max(0.0));
-        frame.fill_gradient(rect.inset(w, w), inner, gradient, clip);
+        let (stops, n) = gradient.stops();
+        frame.fill_gradient(rect.inset(w, w), inner, gradient.shape, &stops[..n], clip);
     }
     if let Some((w, color)) = style.border.filter(|_| solid.is_none()) {
         paint_broken_border(frame, rect, radius, (w, color, style.border_style), clip);

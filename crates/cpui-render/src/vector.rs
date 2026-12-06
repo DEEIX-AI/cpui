@@ -12,7 +12,7 @@ use zeno::{self, Origin, Point, Transform, Vector, Verb};
 use crate::cache::FxHasher;
 use crate::draw::canvas::{Canvas, IRect, Ink, Stroke};
 use crate::geometry::pixel;
-use crate::gradient::{Gradient, GradientShape};
+use crate::gradient::{ColorStop, GradientShape};
 use crate::{Color, Frame, Rect};
 
 /// The most dashes a path is stroked with: about as many as a frame's worth of time allows.
@@ -520,6 +520,7 @@ pub struct PathList {
     verbs: Vec<Verb>,
     points: Vec<Point>,
     dashes: Vec<f32>,
+    stops: Vec<ColorStop>,
     ops: Vec<PathOp>,
 }
 
@@ -527,8 +528,8 @@ pub struct PathList {
 #[derive(Clone, Copy)]
 enum Tone {
     Solid(Color),
-    /// Laid out over an area.
-    Gradient(Gradient, Rect),
+    /// The stops in `PathList::stops` from `.2.0` to `.2.1`, laid out over an area.
+    Gradient(GradientShape, Rect, (u32, u32)),
 }
 
 struct PathOp {
@@ -545,6 +546,7 @@ impl PathList {
         self.verbs.clear();
         self.points.clear();
         self.dashes.clear();
+        self.stops.clear();
         self.ops.clear();
     }
 
@@ -553,16 +555,24 @@ impl PathList {
         self.push(path, Paint::Fill(rule), &[], Tone::Solid(color))
     }
 
-    /// Copies `path` filled with `rule` and `gradient` over `area`: returns its index and a hash
-    /// of what it draws.
+    /// Copies `path` filled with `rule` and a gradient of `stops` over `area` as `shape`: returns
+    /// its index and a hash of what it draws.
     pub fn fill_gradient(
         &mut self,
         path: &Path,
         rule: FillRule,
-        gradient: Gradient,
+        (shape, stops): (GradientShape, &[ColorStop]),
         area: Rect,
     ) -> (u32, u64) {
-        self.push(path, Paint::Fill(rule), &[], Tone::Gradient(gradient, area))
+        let start = self.stops.len() as u32;
+        self.stops.extend_from_slice(stops);
+        let range = (start, self.stops.len() as u32);
+        self.push(
+            path,
+            Paint::Fill(rule),
+            &[],
+            Tone::Gradient(shape, area, range),
+        )
     }
 
     /// Copies `path` stroked with `style`: returns its index and a hash of what it draws.
@@ -587,10 +597,10 @@ impl PathList {
         let rgba = |c: Color| [c.r, c.g, c.b, c.a];
         let (color, gradient) = match tone {
             Tone::Solid(color) => (rgba(color), None),
-            Tone::Gradient(g, area) => {
-                let stops = [Some(g.from), g.via, Some(g.to)].into_iter().flatten();
-                let stops = stops.flat_map(move |s| [s.at].into_iter().chain(rgba(s.color)));
-                let shape = match g.shape {
+            Tone::Gradient(shape, area, (from, to)) => {
+                let stops = &self.stops[from as usize..to as usize];
+                let stops = stops.iter().flat_map(move |s| [s.at].into_iter().chain(rgba(s.color)));
+                let shape = match shape {
                     GradientShape::Linear(angle) => [1.0, angle],
                     GradientShape::Radial => [2.0, 0.0],
                 };
@@ -636,8 +646,9 @@ impl PathList {
         };
         match tone {
             Tone::Solid(color) => frame.draw_path(data, offset, paint, color, clip),
-            Tone::Gradient(g, area) => {
-                frame.draw_path_gradient(data, offset, paint, (g, area), clip)
+            Tone::Gradient(shape, area, (from, to)) => {
+                let stops = &self.stops[from as usize..to as usize];
+                frame.draw_path_gradient(data, offset, paint, (shape, stops, area), clip)
             }
         }
     }
