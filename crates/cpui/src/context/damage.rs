@@ -469,6 +469,7 @@ impl Context {
                 hash_color(stop.map(|s| s.color), &mut h);
             }
         }
+        style.border_style.hash(&mut h);
         for (width, color) in [style.border, style.ring].into_iter().flatten() {
             width.to_bits().hash(&mut h);
             hash_color(Some(color), &mut h);

@@ -2,6 +2,7 @@
 
 use crate::text::emoji as sequence;
 
+use std::mem::take;
 use std::ops::Range;
 use std::sync::Arc;
 
@@ -18,7 +19,7 @@ use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::vector::{Paint, raster_bounds, rasterize_to_canvas};
+use crate::vector::{Paint, raster_bounds, rasterize_to_canvas, write_rounded_rect};
 use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
@@ -770,6 +771,45 @@ impl Frame<'_> {
         self.draw_path(path.data(), (0.0, 0.0), Paint::Stroke(style), color, clip);
     }
 
+    /// Strokes the outline of `rect` rounded by `radius` (one or per corner) with `style` and
+    /// `color` inside `clip`, as one closed path: dashes run on around the corners.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Rect, StrokeStyle};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // A dashed drop zone.
+    /// let zone = Rect::new(10.0, 10.0, 200.0, 80.0);
+    /// let dashes = [6.0, 4.0];
+    /// let style = StrokeStyle::new(1.5).dash(&dashes, 0.0);
+    /// frame.stroke_rounded(zone, 8.0, style, Color::hex(0xa1a1aa), frame.bounds());
+    /// # });
+    /// ```
+    pub fn stroke_rounded(
+        &mut self,
+        rect: Rect,
+        radius: impl Into<Corners>,
+        style: StrokeStyle<'_>,
+        color: Color,
+        clip: Rect,
+    ) {
+        let color = self.faded(color);
+        if color.a <= 0.0 || rect.w < 0.0 || rect.h < 0.0 {
+            return;
+        }
+        let limit = rect.w.min(rect.h) / 2.0;
+        let radii = radius.into().to_array().map(|r| r.clamp(0.0, limit));
+        let vector = &mut self.scratch.vector;
+        let (mut verbs, mut points) = (take(&mut vector.verbs), take(&mut vector.points));
+        write_rounded_rect(rect, radii, &mut verbs, &mut points);
+        let data = (points.as_slice(), verbs.as_slice());
+        let ink = PathInk::Color(color.argb());
+        self.raster_path(data, (0.0, 0.0), Paint::Stroke(style), ink, clip);
+        let vector = &mut self.scratch.vector;
+        (vector.verbs, vector.points) = (verbs, points);
+    }
+
     /// Fills `path` (logical pixels) inside `clip`, using `rule`, with `gradient` laid out over
     /// `area`.
     ///
@@ -827,7 +867,7 @@ impl Frame<'_> {
         self.settle(area.intersect(clip));
         let radii = self.physical(radius.into());
         let layout = Layout::new(gradient.shape, self.physical_rect(rect));
-        let mut ramp = std::mem::take(&mut self.scratch.ramp);
+        let mut ramp = take(&mut self.scratch.ramp);
         gradient::ramp(&gradient, |c| self.faded(c), &mut ramp);
         let shade = Shade {
             ramp: &ramp,
@@ -864,7 +904,7 @@ impl Frame<'_> {
     ) {
         let area = Rect::new(area.x + offset.0, area.y + offset.1, area.w, area.h);
         let layout = Layout::new(gradient.shape, self.physical_rect(area));
-        let mut ramp = std::mem::take(&mut self.scratch.ramp);
+        let mut ramp = take(&mut self.scratch.ramp);
         gradient::ramp(&gradient, |c| self.faded(c), &mut ramp);
         self.raster_path(data, offset, paint, PathInk::Shade(&ramp, layout), clip);
         self.scratch.ramp = ramp;

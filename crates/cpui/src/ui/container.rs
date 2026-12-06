@@ -163,6 +163,9 @@ impl<'u, 'a> Container<'u, 'a> {
         rounded_br(radius: impl Length) => ".rounded(6).rounded_br(0)";
         rounded_bl(radius: impl Length) => ".rounded(6).rounded_bl(0)";
         border(width: impl Length, color: Color) => ".border(1, cpui::Color::hex(0xe4e4e7))";
+        border_dashed() => ".border(1, cpui::Color::hex(0xa1a1aa)).border_dashed()";
+        border_dotted() => ".border(2, cpui::Color::hex(0xa1a1aa)).border_dotted()";
+        border_solid() => ".border(1, cpui::Color::hex(0xe4e4e7)).border_dashed().border_solid()";
         overflow_hidden() => ".w(80).overflow_hidden()";
         shadow(blur: impl Length, offset: impl Length, color: Color) => ".shadow(12, 2, cpui::Color::hex(0x000000).alpha(0.1))";
         ring(width: impl Length, color: Color) => ".ring(3, cpui::Color::hex(0x2563eb).alpha(0.3))";

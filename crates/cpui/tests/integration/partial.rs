@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 
 use crate::common::rect_center;
 use cpui::{
-    App, Bitmap, Color, Context, Edges, Frame, FrameOutput, IconName, Offscreen, Rect, Sizing,
-    Style, Theme, Ui,
+    App, Bitmap, Color, Context, Edges, Frame, FrameOutput, Gradient, IconName, Offscreen, Rect,
+    Sizing, Style, Theme, Ui,
 };
 
 #[test]
@@ -65,6 +65,12 @@ impl App for Scene {
                     self.level += 1;
                 }
                 self.check = ui.checkbox(&mut self.agree, "同意").response().rect();
+                // A gradient and a dashed border with per-corner radii, which the checkbox turns.
+                let tone = Color::hex(if self.agree { 0x16a34a } else { 0x2563eb });
+                let fade = Gradient::linear(90.0, tone, tone.alpha(0.0));
+                ui.row().size(60, 24).rounded(8).rounded_br(0).bg_gradient(fade);
+                let dashed = ui.row().size(60, 24).rounded(6).border(1, muted);
+                dashed.when(self.agree, |row| row.border_dashed());
             });
             self.input = ui.text_input(&mut self.name).placeholder("输入文字").response().rect();
             ui.custom_area(1, Sizing::Fixed(120.0), Sizing::Fixed(40.0))

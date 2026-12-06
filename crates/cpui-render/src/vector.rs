@@ -760,6 +760,44 @@ pub(crate) fn write_strokes(shapes: &[Stroke], verbs: &mut Vec<Verb>, points: &m
     }
 }
 
+/// Writes the outline of `rect` rounded by `radii` (from the top left, clockwise) as one closed
+/// subpath, starting where the top left corner ends.
+pub(crate) fn write_rounded_rect(
+    rect: Rect,
+    [tl, tr, br, bl]: [f32; 4],
+    verbs: &mut Vec<Verb>,
+    points: &mut Vec<Point>,
+) {
+    verbs.clear();
+    points.clear();
+    let (x0, y0, x1, y1) = (rect.x, rect.y, rect.right(), rect.bottom());
+    let quarter = std::f32::consts::FRAC_PI_2;
+    verbs.push(Verb::MoveTo);
+    points.push(Point::new(x0 + tl, y0));
+    for (r, (cx, cy), from, (x, y)) in [
+        (tr, (x1 - tr, y0 + tr), -quarter, (x1 - tr, y0)),
+        (br, (x1 - br, y1 - br), 0.0, (x1, y1 - br)),
+        (bl, (x0 + bl, y1 - bl), quarter, (x0 + bl, y1)),
+        (tl, (x0 + tl, y0 + tl), 2.0 * quarter, (x0, y0 + tl)),
+    ] {
+        verbs.push(Verb::LineTo);
+        points.push(Point::new(x, y));
+        if r > 0.0 {
+            push_arc(
+                verbs,
+                points,
+                (cx, cy),
+                r,
+                from,
+                from + quarter,
+                true,
+                false,
+            );
+        }
+    }
+    verbs.push(Verb::Close);
+}
+
 /// Returns the rounded-cap/join `zeno::Stroke` used by [`Frame::stroke`](crate::Frame::stroke).
 pub(crate) fn round_stroke(width: f32, scale: f32) -> zeno::Stroke<'static> {
     let mut stroke = zeno::Stroke::new(width * scale);

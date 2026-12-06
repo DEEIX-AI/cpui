@@ -347,6 +347,7 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | `.rounded(半径)`、`.rounded_sm()`、`.rounded_md()`、`.rounded_lg()`、`.rounded_full()` | 圆角；具名方法使用主题的圆角半径 |
 | `.rounded_t(半径)`、`.rounded_r`、`.rounded_b`、`.rounded_l`、`.rounded_tl`、`.rounded_tr`、`.rounded_br`、`.rounded_bl` | 一侧两个角或单个角的半径：标签页用 `.rounded(6).rounded_b(0)` |
 | `.border(宽度, 颜色)`、`.bordered()` | 边框；`.bordered()` 为 1 像素宽、主题边框色 |
+| `.border_dashed()`、`.border_dotted()` | 用虚线或圆点绘制边框，沿四边均匀分布，例如拖放区域的边框 |
 | `.shadow(模糊, 偏移, 颜色)`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 阴影；具名方法使用主题的阴影色 |
 | `.ring(宽度, 颜色)` | 边框外的一圈，用作焦点环 |
 | `.opacity(0–1)` | 容器及其全部内容的不透明度 |

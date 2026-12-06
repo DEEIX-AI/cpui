@@ -2,12 +2,14 @@
 
 use std::hash::{Hash, Hasher};
 
-use cpui_render::{Color, Corners, Direction, Font, Frame, PathList, Rect, Stroke};
+use cpui_render::{
+    Color, Corners, Direction, Font, Frame, LineCap, PathList, Rect, Stroke, StrokeStyle,
+};
 
 use crate::app::App;
 use crate::context::Context;
 use crate::element::{Cmd, Content, ReplayPath};
-use crate::style::{Align, Style};
+use crate::style::{Align, BorderStyle, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
 
@@ -184,7 +186,7 @@ fn paint_rounded_clip<A: App>(
                     frame.rect_clipped(rect, 0.0, bg, clip);
                 }
                 if let Some(gradient) = style.gradient {
-                    let w = border.map_or(0.0, |(w, _)| w);
+                    let w = solid_width(style);
                     frame.fill_gradient(rect.inset(w, w), 0.0, gradient, clip);
                 }
                 paint_node(ctx, frame, app, i, rect, clip, false);
@@ -193,7 +195,14 @@ fn paint_rounded_clip<A: App>(
         paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
         if let Some((w, color)) = border {
             in_place(ctx, frame, i, |frame, rect, clip| {
-                paint_clipped_border(frame, rect, style.radius, w, color, clip);
+                match style.border_style {
+                    BorderStyle::Solid => {
+                        paint_clipped_border(frame, rect, style.radius, w, color, clip)
+                    }
+                    broken => {
+                        paint_broken_border(frame, rect, style.radius, (w, color, broken), clip)
+                    }
+                }
             });
         }
     });
@@ -484,7 +493,8 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
     decorate_outer(frame, style, rect, clip);
-    match (style.border, style.background) {
+    let solid = style.border.filter(|_| style.border_style == BorderStyle::Solid);
+    match (solid, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
         (Some((w, border)), Some(bg)) if opaque => {
             frame.rect_clipped(rect, radius, border, clip);
@@ -505,11 +515,51 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
         (None, None) => {}
     }
     if let Some(gradient) = style.gradient {
-        // Inside the border, as the background is.
-        let w = style.border.map_or(0.0, |(w, _)| w);
+        let w = solid_width(style);
         let inner = radius.map(|r| (r - w).max(0.0));
         frame.fill_gradient(rect.inset(w, w), inner, gradient, clip);
     }
+    if let Some((w, color)) = style.border.filter(|_| solid.is_none()) {
+        paint_broken_border(frame, rect, radius, (w, color, style.border_style), clip);
+    }
+}
+
+/// The width of a solid border, which a gradient stays inside; dashes and dots are drawn over it.
+fn solid_width(style: &Style) -> f32 {
+    match (style.border, style.border_style) {
+        (Some((w, _)), BorderStyle::Solid) => w,
+        _ => 0.0,
+    }
+}
+
+/// Draws a dashed or dotted border inside `rect`, its pattern stretched to fit the edges evenly.
+fn paint_broken_border(
+    frame: &mut Frame<'_>,
+    rect: Rect,
+    radius: Corners,
+    (width, color, kind): (f32, Color, BorderStyle),
+    clip: Rect,
+) {
+    let middle = rect.inset(width / 2.0, width / 2.0);
+    if width <= 0.0 || middle.w <= 0.0 || middle.h <= 0.0 {
+        return;
+    }
+    let limit = middle.w.min(middle.h) / 2.0;
+    let radius = radius.map(|r| (r - width / 2.0).clamp(0.0, limit));
+    let arcs: f32 = radius.to_array().iter().sum();
+    let length = 2.0 * (middle.w + middle.h) - (2.0 - std::f32::consts::FRAC_PI_2) * arcs;
+    let (period, cap) = match kind {
+        BorderStyle::Dotted => (2.0 * width, LineCap::Round),
+        _ => (6.0 * width, LineCap::Butt),
+    };
+    // A whole number of periods, so the pattern does not break where the outline starts.
+    let period = length / (length / period).round().max(1.0);
+    let dashes = match kind {
+        BorderStyle::Dotted => [0.0, period],
+        _ => [period / 2.0, period / 2.0],
+    };
+    let style = StrokeStyle::new(width).cap(cap).dash(&dashes, 0.0);
+    frame.stroke_rounded(middle, radius, style, color, clip);
 }
 
 /// Strokes `width` inside a rounded rect, leaving the inside clear. A corner rounded less than

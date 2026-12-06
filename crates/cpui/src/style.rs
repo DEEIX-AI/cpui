@@ -283,6 +283,19 @@ pub struct Shadow {
     pub color: Color,
 }
 
+/// How a border is drawn; see [`Style::border_dashed`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum BorderStyle {
+    /// One line.
+    #[default]
+    Solid,
+    /// Dashes about three times as long as the border is wide, with gaps as long.
+    Dashed,
+    /// Round dots as wide as the border, about as far apart.
+    Dotted,
+}
+
 /// A node style, reusable with [`Ui::container`](crate::Ui::container).
 ///
 /// [`Ui::row`](crate::Ui::row) and other containers take the same methods. New versions may add
@@ -343,6 +356,8 @@ pub struct Style {
     pub radius: Corners,
     /// Border width and color.
     pub border: Option<(f32, Color)>,
+    /// Whether the border is solid, dashed or dotted.
+    pub border_style: BorderStyle,
     /// Whether children are clipped to the node.
     ///
     /// For sizing, see [`overflow_hidden`](Style::overflow_hidden).
@@ -403,6 +418,7 @@ impl Default for Style {
             background: None,
             gradient: None,
             radius: Corners::all(0.0),
+            border_style: BorderStyle::Solid,
             border: None,
             clip: false,
             shadow: None,
@@ -1648,6 +1664,52 @@ impl Style {
         self
     }
 
+    /// Draws the border in dashes, spaced evenly around the edges.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{BorderStyle, Color, Style};
+    ///
+    /// // A drop zone.
+    /// let zone = Style::column().border(1, Color::hex(0xa1a1aa)).border_dashed();
+    /// assert_eq!(zone.border_style, BorderStyle::Dashed);
+    /// ```
+    pub fn border_dashed(mut self) -> Style {
+        self.border_style = BorderStyle::Dashed;
+        self
+    }
+
+    /// Draws the border in round dots, spaced evenly around the edges.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{BorderStyle, Color, Style};
+    ///
+    /// let style = Style::column().border(2, Color::hex(0xa1a1aa)).border_dotted();
+    /// assert_eq!(style.border_style, BorderStyle::Dotted);
+    /// ```
+    pub fn border_dotted(mut self) -> Style {
+        self.border_style = BorderStyle::Dotted;
+        self
+    }
+
+    /// Draws the border as one line, the default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{BorderStyle, Color, Style};
+    ///
+    /// let style = Style::column().border(1, Color::hex(0xe4e4e7)).border_dashed().border_solid();
+    /// assert_eq!(style.border_style, BorderStyle::Solid);
+    /// ```
+    pub fn border_solid(mut self) -> Style {
+        self.border_style = BorderStyle::Solid;
+        self
+    }
+
     /// Clips children beyond the node's bounds, following its corner radius when rounded.
     ///
     /// Along its layout direction the node then no longer grows with its content. Give it a size,
@@ -1765,6 +1827,7 @@ pub(crate) struct Look {
     background: Option<Option<Color>>,
     gradient: Option<Option<Gradient>>,
     border: Option<Option<(f32, Color)>>,
+    border_style: Option<BorderStyle>,
     radius: Option<Corners>,
     shadow: Option<Option<Shadow>>,
     ring: Option<Option<(f32, Color)>>,
@@ -1777,6 +1840,8 @@ impl Look {
             background: (changed.background != base.background).then_some(changed.background),
             gradient: (changed.gradient != base.gradient).then_some(changed.gradient),
             border: (changed.border != base.border).then_some(changed.border),
+            border_style: (changed.border_style != base.border_style)
+                .then_some(changed.border_style),
             radius: (changed.radius != base.radius).then_some(changed.radius),
             shadow: (changed.shadow != base.shadow).then_some(changed.shadow),
             ring: (changed.ring != base.ring).then_some(changed.ring),
@@ -1802,6 +1867,9 @@ impl Look {
         }
         if let Some(to) = self.border {
             style.border = blend_line(base.border, to, t);
+        }
+        if let Some(to) = self.border_style.filter(|_| t >= 0.5) {
+            style.border_style = to;
         }
         if let Some(to) = self.radius {
             let from = base.radius.to_array();
