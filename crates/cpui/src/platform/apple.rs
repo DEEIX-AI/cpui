@@ -70,6 +70,35 @@ unsafe impl Encode for CGRect {
     );
 }
 
+/// The points a wheel line scrolls, as the system's scroll views do: what the system gives a line
+/// of a wheel event, 10 by default. Read once.
+#[cfg(target_os = "macos")]
+pub(crate) fn wheel_line() -> f32 {
+    use std::ffi::c_void;
+    use std::sync::OnceLock;
+    /// `kCGEventSourceStateHIDSystemState`.
+    const HID_SYSTEM_STATE: i32 = 1;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    unsafe extern "C" {
+        fn CGEventSourceCreate(state: i32) -> *mut c_void;
+        fn CGEventSourceGetPixelsPerLine(source: *mut c_void) -> f64;
+        fn CFRelease(object: *const c_void);
+    }
+    static LINE: OnceLock<f32> = OnceLock::new();
+    *LINE.get_or_init(|| {
+        // SAFETY: the source is null-checked, read and released once.
+        unsafe {
+            let source = CGEventSourceCreate(HID_SYSTEM_STATE);
+            if source.is_null() {
+                return 10.0;
+            }
+            let line = CGEventSourceGetPixelsPerLine(source);
+            CFRelease(source);
+            if line > 0.0 { line as f32 } else { 10.0 }
+        }
+    })
+}
+
 /// The part of `monitor` windows go in, without the menu bar and the Dock, in physical pixels.
 #[cfg(target_os = "macos")]
 pub(crate) fn work_area(monitor: &winit::monitor::MonitorHandle) -> Option<cpui_render::Rect> {

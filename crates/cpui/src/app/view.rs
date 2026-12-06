@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use cpui_render::{Rect, Renderer};
+use cpui_render::{Font, Rect, Renderer};
 use winit::dpi::{LogicalPosition, LogicalSize};
 use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
@@ -24,6 +24,7 @@ use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native, screens};
 use crate::theme::Theme;
 use crate::window::{Attention, Window};
+use crate::wrap;
 
 /// Momentum that starts this soon after a finger lifts from a trackpad goes on with its gesture.
 const MOMENTUM_HANDOFF: std::time::Duration = std::time::Duration::from_millis(50);
@@ -781,6 +782,19 @@ impl View {
         changed && self.ctx.position_read.get()
     }
 
+    /// The width of a character and the distance between lines of the theme's body text, in
+    /// logical pixels: what a wheel scrolls by the character and the line.
+    fn text_unit(&self) -> (f32, f32) {
+        // Already at the text scale.
+        let size = self.ctx.theme.font_size;
+        let surface = self.surface.as_ref();
+        let metrics = surface.map(|s| s.renderer.font_system().metrics(Font::ui(size)));
+        let (char, glyphs) = metrics.map_or((size / 2.0, size), |m| {
+            (m.cell, (m.ascent + m.descent).ceil())
+        });
+        (char, wrap::line_advance(glyphs, size))
+    }
+
     /// Tells the interface whether the window is maximized, which comes with a resize.
     pub(super) fn sync_maximized(&mut self) {
         let maximized =
@@ -1112,7 +1126,8 @@ impl View {
                         let size = self.window().map(|w| w.inner_size().to_logical::<f32>(scale));
                         let size = size.map_or((0.0, 0.0), |s| (s.width, s.height));
                         let page = (size.0 * 0.875, size.1 * 0.875);
-                        let (across, down) = platform::wheel_step(self.ctx.theme.row_height, page);
+                        let (char, line) = self.text_unit();
+                        let (across, down) = platform::wheel_step(char, line, page);
                         (-x * across, -y * down)
                     }
                     MouseScrollDelta::PixelDelta(p) => {

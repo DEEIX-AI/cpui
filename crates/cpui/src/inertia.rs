@@ -19,6 +19,9 @@ const MAX_SPEED: f32 = 8000.0;
 const SAMPLES: usize = 8;
 /// Seconds a wheel notch takes to scroll, easing out.
 const GLIDE: f32 = 0.125;
+/// The starting speed of a glide from rest, in times its average: the fastest that never
+/// overshoots.
+const START: f32 = 2.5;
 
 /// Samples are (time, total distance).
 struct Drag {
@@ -40,12 +43,20 @@ struct Glide {
     since: Option<f32>,
     /// What the glide it replaced scrolled this frame before the notch, still to report.
     carried: f32,
+    /// Its starting speed, in times its average.
+    start: f32,
 }
 
 impl Glide {
     /// The distance not scrolled yet.
     fn left(&self) -> f32 {
-        self.distance * (1.0 - ease_out(self.elapsed / self.duration))
+        self.distance * (1.0 - ease_out(self.elapsed / self.duration, self.start))
+    }
+
+    /// Its speed now, in logical pixels per second.
+    fn speed(&self) -> f32 {
+        let slope = ease_out_slope(self.elapsed / self.duration, self.start);
+        self.distance * slope / self.duration
     }
 }
 
@@ -94,29 +105,37 @@ impl Inertia {
     }
 
     /// Glides `id` by `delta`, wheel notches that arrived `since` ago in a frame `dt` after the
-    /// last. Notches the same way add to what is left of the glide, which first runs on until
-    /// they arrived and then lasts as much longer as it had run, so that its speed climbs gently
-    /// over a run of notches instead of jumping at each; one the other way starts over from
-    /// where it is.
+    /// last. Notches the same way while a glide runs add to what is left of it, which first runs
+    /// on until they arrived and then lasts as much longer as it had run, going on at the speed it
+    /// had, so that a run of notches scrolls at an even pace. One from rest or the other way starts
+    /// over, at once at full speed.
     pub(crate) fn notch(&mut self, id: Id, delta: f32, since: Duration, dt: f32) {
         let since = since.as_secs_f32().min(dt);
-        let (left, ran, carried) = match &mut self.glide {
+        let (left, ran, carried, speed) = match &mut self.glide {
             Some(glide) if glide.id == id && glide.distance * delta > 0.0 => {
                 let before = glide.left();
                 let step = glide.since.take().unwrap_or(dt) - since;
                 glide.elapsed = (glide.elapsed + step.max(0.0)).min(glide.duration);
                 let moved = before - glide.left() + glide.carried;
-                (glide.left(), glide.elapsed, moved)
+                match glide.elapsed < glide.duration {
+                    true => (glide.left(), glide.elapsed, moved, Some(glide.speed())),
+                    false => (0.0, 0.0, moved, None),
+                }
             }
-            _ => (0.0, 0.0, 0.0),
+            _ => (0.0, 0.0, 0.0, None),
         };
+        let (distance, duration) = (left + delta, GLIDE + ran);
+        let start = speed.map_or(START, |speed| {
+            (speed * duration / distance).clamp(0.0, START)
+        });
         self.glide = Some(Glide {
             id,
-            distance: left + delta,
-            duration: GLIDE + ran,
+            distance,
+            duration,
             elapsed: 0.0,
             since: Some(since),
             carried,
+            start,
         });
     }
 
@@ -218,12 +237,19 @@ fn decay() -> f32 {
     -DECELERATION.ln() * 1000.0
 }
 
-/// Fast at first, slowing to a stop: `t` from 0 to 1, clamped. A quintic that starts at 2.5 times
-/// the average speed and slows only gradually at first, then to a stop with no jolt; 2.5 is the
-/// fastest start that never overshoots.
-fn ease_out(t: f32) -> f32 {
-    let t = t.clamp(0.0, 1.0);
-    t * (2.5 + t * t * (-5.0 + t * (5.0 - 1.5 * t)))
+/// From `start` times the average speed to a stop with no jolt: `t` from 0 to 1, clamped. A
+/// quintic that never overshoots for a start from 0 to [`START`]: from rest it starts at
+/// [`START`] and slows only gradually at first; a glide going on from a slower one first speeds
+/// up from that one's speed.
+fn ease_out(t: f32, start: f32) -> f32 {
+    let (t, v) = (t.clamp(0.0, 1.0), start);
+    t * (v + t * t * ((10.0 - 6.0 * v) + t * ((8.0 * v - 15.0) + t * (6.0 - 3.0 * v))))
+}
+
+/// The slope of [`ease_out`] at `t`: the speed in times the average.
+fn ease_out_slope(t: f32, start: f32) -> f32 {
+    let (t, v) = (t.clamp(0.0, 1.0), start);
+    v + t * t * (3.0 * (10.0 - 6.0 * v) + t * (4.0 * (8.0 * v - 15.0) + t * 5.0 * (6.0 - 3.0 * v)))
 }
 
 /// Distance over time within [`HORIZON`]; 0 if the finger had stopped.

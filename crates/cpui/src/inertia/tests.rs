@@ -61,20 +61,22 @@ fn catching_stops_the_fling() {
 }
 
 #[test]
-fn notches_in_a_run_glide_on_without_jumping_and_add_up() {
-    // Three notches of 120 px, 80 ms apart, drawn at 120 Hz.
+fn notches_in_a_run_glide_on_at_an_even_pace_and_add_up() {
+    // Four notches of 60 px drawn at 120 Hz, 83 ms apart and 117 ms apart, when the glide before
+    // has nearly stopped.
     let (id, frame) = (Id(1), 1.0 / 120.0);
-    let mut inertia = Inertia::default();
-    let mut steps = Vec::new();
-    for tick in 0..120 {
-        if tick % 10 == 0 && tick < 30 {
-            inertia.notch(id, 120.0, Duration::ZERO, frame);
+    for apart in [10, 14] {
+        let mut inertia = Inertia::default();
+        let mut steps = Vec::new();
+        for tick in 0..120 {
+            if tick % apart == 0 && tick < 4 * apart {
+                inertia.notch(id, 60.0, Duration::ZERO, frame);
+            }
+            steps.push(inertia.glide(frame).map_or(0.0, |(_, step)| step));
         }
-        steps.extend(inertia.glide(frame).map(|(_, step)| step));
+        assert!((steps.iter().sum::<f32>() - 240.0).abs() < 0.01);
+        // The first notch moves at once; after it, the speed never jumps from frame to frame.
+        let jump = steps[1..].windows(2).map(|w| (w[1] - w[0]).abs()).fold(0.0, f32::max);
+        assert!(steps[1] > 8.0 && jump < 1.5, "{apart}: {steps:?}");
     }
-    assert!((steps.iter().sum::<f32>() - 360.0).abs() < 0.01);
-    // Each notch starting over in its own 125 ms would take about 23 px in a frame; nor does a
-    // frame stand still where one arrives.
-    let run = &steps[10..30];
-    assert!(run.iter().all(|&step| step > 1.0 && step < 18.0), "{run:?}");
 }

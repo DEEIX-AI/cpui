@@ -359,7 +359,9 @@ For many rows of equal height, use `ui.list(rows).row_height(h).show(|ui, row| â
 builds only the visible rows. For data with a header, use `ui.table`; its body also builds only
 the visible rows. A scroll area or list inside another scrolls first: a gesture that reaches its
 edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
-moves the page under it.
+moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
+them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
+glides on at an even pace while it keeps turning.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not built

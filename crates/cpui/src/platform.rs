@@ -701,28 +701,37 @@ pub(crate) fn monitors(window: &Window) -> (Vec<Monitor>, Vec<Rect>) {
     )
 }
 
-/// Logical pixels a wheel notch scrolls across and down. On Windows the user sets characters and
-/// lines, each a theme `row` here, or a `page`; elsewhere the system's own scaling comes with the
-/// lines.
-pub(crate) fn wheel_step(row: f32, page: (f32, f32)) -> (f32, f32) {
+/// Logical pixels a wheel delta of one scrolls across and down, given the width of a character
+/// and the height of a `line` of text, and a `page`. It stands for lines, or characters across:
+/// as many as the user sets for a notch on Windows, or a page; the lines macOS and browsers count,
+/// already sped up as the wheel turns faster, macOS's as tall as its own scroll views make them;
+/// three for a notch elsewhere, as on Windows by default.
+pub(crate) fn wheel_step(char: f32, line: f32, page: (f32, f32)) -> (f32, f32) {
     #[cfg(windows)]
     {
         let (across, down) = windows::wheel_scroll();
         (
-            across.map_or(page.0, |n| n * row),
-            down.map_or(page.1, |n| n * row),
+            across.map_or(page.0, |n| n * char),
+            down.map_or(page.1, |n| n * line),
         )
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
-        let _ = (row, page);
-        (LINE_SCROLL, LINE_SCROLL)
+        let _ = (char, line, page);
+        let line = apple::wheel_line();
+        (line, line)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (char, page);
+        let lines = if cfg!(any(target_os = "ios", target_arch = "wasm32")) {
+            1.0
+        } else {
+            3.0
+        };
+        (lines * line, lines * line)
     }
 }
-
-/// Logical pixels per wheel line where the system scales them.
-#[cfg(not(windows))]
-const LINE_SCROLL: f32 = 40.0;
 
 /// Platform features of one window.
 pub(crate) struct Native {
