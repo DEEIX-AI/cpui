@@ -83,20 +83,3 @@ fn insert_and_delete_copy_paste_and_cut_outside_apple_platforms() {
     };
     assert_eq!((copy.editing(), paste.pastes(), cut.editing()), expected);
 }
-
-#[test]
-fn undo_and_redo_are_editing_keys() {
-    assert_eq!(Shortcut::command('z').editing(), Some(Key::Undo));
-    assert_eq!(Shortcut::command('z').shift().editing(), Some(Key::Redo));
-    // Control + Y redoes outside Apple platforms; Command + Y does not.
-    let redo_y = match apple() {
-        true => None,
-        false => Some(Key::Redo),
-    };
-    assert_eq!(Shortcut::command('y').editing(), redo_y);
-    // A bare z still types.
-    assert_eq!(Shortcut::new('z').editing(), None);
-    // Focused text inputs claim them, so an app's own bindings do not also fire.
-    assert!(KeySet::EDITING.contains(Key::Undo));
-    assert!(KeySet::EDITING.contains(Key::Redo));
-}

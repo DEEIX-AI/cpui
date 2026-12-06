@@ -10,14 +10,12 @@ use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::context::Context;
 use crate::context::touch::{EditCommand, move_end};
-use crate::edit::{self, Affinity, Cursor};
+use crate::edit::{self, Affinity, Cursor, History, Join};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::Key;
 use crate::ui::{Response, Ui};
 use crate::wrap::Wrapped;
-
-use super::state::{self, EditKind};
 
 pub(super) const DOT: &str = "•";
 
@@ -370,8 +368,6 @@ pub(super) struct Editor<'v, 'r> {
     pub(super) multiline: bool,
     pub(super) read_only: bool,
     pub(super) max_length: Option<usize>,
-    /// The id under which the undo and redo history is kept in the context.
-    pub(super) history: Id,
 }
 
 impl Editor<'_, '_> {
@@ -418,25 +414,51 @@ impl Editor<'_, '_> {
         self.layout.offset(self.value, &self.lines, at)
     }
 
+    /// Replaces `range` of the text with `insert`, puts the caret after it and records the change
+    /// in the input's undo history.
+    pub(super) fn replace(
+        &mut self,
+        ctx: &mut Context,
+        range: Range<usize>,
+        insert: &str,
+        join: Join,
+    ) {
+        let (now, frame) = (ctx.now(), ctx.frames);
+        let (history, _) =
+            (ctx.histories.entry(self.id)).or_insert_with(|| (History::default(), frame));
+        history.replace(self.value, &mut self.cursor, range, insert, join, now);
+    }
+
     /// Replaces the selection with what of `text` fits the length limit. Returns whether the
     /// text changed; pasting nothing keeps the selection.
-    fn insert(&mut self, text: &str) -> bool {
+    fn insert(&mut self, ctx: &mut Context, text: &str, join: Join) -> bool {
         if text.is_empty() {
             return false;
         }
-        let (value, cursor) = (&mut *self.value, &mut self.cursor);
-        let Some(limit) = self.max_length else {
-            edit::replace(value, cursor, text);
-            return true;
+        let selection = self.cursor.selection();
+        let end = match self.max_length {
+            Some(limit) => {
+                let kept =
+                    self.value.chars().count() - self.value[selection.clone()].chars().count();
+                let room = limit.saturating_sub(kept);
+                text.char_indices().nth(room).map_or(text.len(), |(i, _)| i)
+            }
+            None => text.len(),
         };
-        let kept = value.chars().count() - value[cursor.selection()].chars().count();
-        let room = limit.saturating_sub(kept);
-        let end = text.char_indices().nth(room).map_or(text.len(), |(i, _)| i);
-        let fits = end > 0 || cursor.has_selection();
+        let fits = end > 0 || !selection.is_empty();
         if fits {
-            edit::replace(value, cursor, &text[..end]);
+            self.replace(ctx, selection, &text[..end], join);
         }
         fits
+    }
+
+    /// Deletes `range`. Returns whether it held any text.
+    fn delete(&mut self, ctx: &mut Context, range: Range<usize>, join: Join) -> bool {
+        let deletes = !range.is_empty();
+        if deletes {
+            self.replace(ctx, range, "", join);
+        }
+        deletes
     }
 
     /// Selects the word at `pos`. A password is one word, so word boundaries stay hidden.
@@ -450,7 +472,7 @@ impl Editor<'_, '_> {
 
     /// Replaces the text with one set by assistive technology, within the limits of typing and
     /// pasting. Returns whether the text changed.
-    pub(super) fn set(&mut self, mut text: String) -> bool {
+    pub(super) fn set(&mut self, ctx: &mut Context, mut text: String) -> bool {
         if text.contains('\r') {
             text = text.replace("\r\n", "\n").replace('\r', "\n");
         }
@@ -461,7 +483,9 @@ impl Editor<'_, '_> {
             text.truncate(end);
         }
         let changed = *self.value != text;
-        *self.value = text;
+        if changed {
+            self.replace(ctx, 0..self.value.len(), &text, Join::Never);
+        }
         changed
     }
 
@@ -510,14 +534,11 @@ impl Editor<'_, '_> {
         if matches!(command, Some(EditCommand::Copy | EditCommand::Cut)) {
             ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
         }
-        // The menu's edits go into the undo history too.
-        let before = matches!(command, Some(EditCommand::Cut | EditCommand::Paste))
-            .then(|| (self.value.clone(), self.cursor));
         let edited = match command {
-            Some(EditCommand::Cut) => edit::delete(self.value, &mut self.cursor),
+            Some(EditCommand::Cut) => self.delete(ctx, self.cursor.selection(), Join::Never),
             Some(EditCommand::Paste) => {
                 let text = crate::platform::clipboard_text().unwrap_or_default();
-                self.insert(&flatten(&text, self.multiline))
+                self.insert(ctx, &flatten(&text, self.multiline), Join::Never)
             }
             Some(EditCommand::SelectAll) => {
                 self.cursor = Cursor::all(self.value);
@@ -532,34 +553,10 @@ impl Editor<'_, '_> {
             ctx.touch.owner = None;
         }
         if edited {
-            if let Some(before) = before {
-                state::record(ctx, self.history, EditKind::Other, before, self.cursor);
-            }
             self.relayout();
         }
         response.changed |= edited;
         response.pasted |= command == Some(EditCommand::Paste);
-    }
-
-    /// Runs `edit`, recording what it replaced in the undo history as a step of `kind`, unless
-    /// nothing changed. A run of edits of one kind joins one undo step, so the text is cloned
-    /// only when this edit opens one: a merged edit hands back the same text uncloned and the
-    /// history drops it.
-    fn edit_recorded(
-        &mut self,
-        ctx: &mut Context,
-        kind: EditKind,
-        edit: impl FnOnce(&mut Self) -> bool,
-    ) -> bool {
-        let cursor_before = self.cursor;
-        let snapshot =
-            state::opens_step(ctx, self.history, kind, cursor_before).then(|| self.value.clone());
-        let edited = edit(self);
-        if edited && snapshot.as_ref().is_none_or(|before| *self.value != *before) {
-            let before = (snapshot.unwrap_or_default(), cursor_before);
-            state::record(ctx, self.history, kind, before, self.cursor);
-        }
-        edited
     }
 
     /// Applies what was typed and the keys pressed this frame, and records a change or a
@@ -569,50 +566,45 @@ impl Editor<'_, '_> {
             (self.multiline, self.read_only, self.layout.password);
         let mut changed = false;
         // Reported apart from the text, which an image on the clipboard leaves empty.
-        response.pasted |= !read_only && ctx.input.shortcuts.iter().any(|s| s.pastes());
+        let pasted = ctx.input.shortcuts.iter().any(|s| s.pastes());
+        response.pasted |= !read_only && pasted;
         if !read_only {
-            // Without the empty check, an idle frame would snapshot the text for nothing.
-            let typed = flatten(&ctx.input.text, multiline).into_owned();
-            if !typed.is_empty()
-                && self.edit_recorded(ctx, EditKind::Typing, |editor| editor.insert(&typed))
-            {
+            // A paste is an undo step of its own; typed text joins the typing before it.
+            let join = if pasted { Join::Never } else { Join::Typing };
+            let text = std::mem::take(&mut ctx.input.text);
+            if self.insert(ctx, &flatten(&text, multiline), join) {
                 changed = true;
                 self.relayout();
             }
+            ctx.input.text = text;
         }
         let shift = ctx.input.shift;
         for i in 0..ctx.input.keys.len() {
             let key = ctx.input.keys[i];
-            // Undo and redo move the text and the selection between steps.
-            if !read_only && matches!(key, Key::Undo | Key::Redo) {
-                let edited = match key {
-                    Key::Undo => state::undo(ctx, self.history, self.value, &mut self.cursor),
-                    _ => state::redo(ctx, self.history, self.value, &mut self.cursor),
-                };
-                if edited {
-                    changed = true;
-                    self.relayout();
-                }
-                continue;
-            }
             let edited = match key {
-                Key::Backspace | Key::Delete | Key::Cut if read_only => false,
+                Key::Backspace | Key::Delete | Key::Cut | Key::Undo | Key::Redo if read_only => {
+                    false
+                }
                 Key::Enter if multiline && read_only => false,
-                Key::Backspace | Key::Delete => {
-                    let backspace = key == Key::Backspace;
-                    self.edit_recorded(ctx, EditKind::Deleting, |editor| match backspace {
-                        true => edit::backspace(editor.value, &mut editor.cursor),
-                        false => edit::delete(editor.value, &mut editor.cursor),
-                    })
+                Key::Backspace => {
+                    let range = edit::backward(self.value, self.cursor);
+                    self.delete(ctx, range, Join::Deleting)
+                }
+                Key::Delete => {
+                    let range = edit::forward(self.value, self.cursor);
+                    self.delete(ctx, range, Join::Deleting)
                 }
                 Key::Cut if self.cursor.has_selection() && !password => {
                     ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
-                    self.edit_recorded(ctx, EditKind::Other, |editor| {
-                        edit::delete(editor.value, &mut editor.cursor)
-                    })
+                    self.delete(ctx, self.cursor.selection(), Join::Never)
                 }
-                Key::Enter if multiline => {
-                    self.edit_recorded(ctx, EditKind::Typing, |editor| editor.insert("\n"))
+                Key::Enter if multiline => self.insert(ctx, "\n", Join::Typing),
+                Key::Undo | Key::Redo => {
+                    let (value, cursor) = (&mut *self.value, &mut self.cursor);
+                    ctx.histories.get_mut(&self.id).is_some_and(|(history, _)| match key {
+                        Key::Undo => history.undo(value, cursor),
+                        _ => history.redo(value, cursor),
+                    })
                 }
                 _ => false,
             };

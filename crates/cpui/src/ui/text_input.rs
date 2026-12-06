@@ -7,14 +7,13 @@ use cpui_render::Font;
 
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::context::ImeTarget;
-use crate::edit::Cursor;
+use crate::edit::{Cursor, Join};
 use crate::element::Content;
 use crate::input::CursorIcon;
 use crate::input::KeySet;
 use crate::style::{Sizing, Style};
 
 mod editor;
-mod state;
 
 use editor::{Editor, Layout};
 
@@ -70,7 +69,8 @@ impl<'a> Ui<'a> {
     /// A text input editing `value`.
     ///
     /// It fills the width by default and takes focus on click, then typing, IME input and editing
-    /// keys. Enter in a single line sets [`submitted`](Element::submitted).
+    /// keys. Enter in a single line sets [`submitted`](Element::submitted). Its edits can be undone
+    /// while it is shown, until the application changes `value` itself.
     ///
     /// # Examples
     ///
@@ -407,20 +407,20 @@ impl Widget for TextInput<'_> {
 
         // The text and its caret, as the pointer, touch and keys change them this frame.
         let ctx = &mut *ui.ctx;
-        // Keep the undo history alive across this frame's build passes.
-        let history = id.with("history");
-        state::keep(ctx, history);
         let kept = ctx.carets.get(&id).map(|&(cursor, scroll, _)| (cursor, scroll));
         let mut scroll = kept.map_or((0.0, 0.0), |(_, scroll)| scroll);
         let (wrapped, lines) = match multiline {
             true => ctx.wraps.remove(&id).map(|(w, l, _)| (w, l)).unwrap_or_default(),
             false => (Default::default(), std::mem::take(&mut ctx.scratch_lines)),
         };
+        let cursor = match kept {
+            Some((cursor, _)) => cursor.clamp(value),
+            None => Cursor::at(value.len()),
+        };
         let mut editor = Editor {
             id,
             value,
-            // Placed below, once the text is this frame's.
-            cursor: Cursor::at(0),
+            cursor,
             lines,
             wrapped,
             layout: Layout {
@@ -442,30 +442,17 @@ impl Widget for TextInput<'_> {
             multiline,
             read_only,
             max_length,
-            // Undo and redo, kept per input in the context.
-            history,
         };
-        // Restored before the edits below, so the undo history keeps where the caret was.
-        editor.cursor = match kept {
-            Some((cursor, _)) => cursor.clamp(editor.value),
-            None => Cursor::at(editor.value.len()),
-        };
+        if let Some(history) = ctx.histories.get_mut(&id) {
+            history.1 = ctx.frames;
+        }
         let set_by_access = ctx.access_value.take_if(|(target, _)| *target == id);
         if let Some((_, text)) = set_by_access.filter(|_| !read_only) {
-            let before = (editor.value.clone(), editor.cursor);
-            if editor.set(text) {
-                response.changed = true;
-                editor.cursor = editor.cursor.clamp(editor.value);
-                state::record(ctx, history, state::EditKind::Other, before, editor.cursor);
-            }
+            response.changed |= editor.set(ctx, text);
         }
         if cleared && !editor.value.is_empty() {
-            // Clearing is undoable like a cut.
-            let before = (editor.value.clone(), editor.cursor);
-            editor.value.clear();
-            editor.cursor = editor.cursor.clamp(editor.value);
+            editor.replace(ctx, 0..editor.value.len(), "", Join::Never);
             response.changed = true;
-            state::record(ctx, history, state::EditKind::Other, before, editor.cursor);
         }
         if focus_group && !disabled {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);

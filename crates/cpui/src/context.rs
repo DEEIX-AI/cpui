@@ -20,7 +20,7 @@ use cpui_render::{Color, Rect, Renderer, TextAntialias};
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
 use crate::app::{App, Appearance, Options, TextScale, Waker};
-use crate::edit::Cursor;
+use crate::edit::{Cursor, History};
 use crate::element::{Cmd, Content, ReplayPath};
 use crate::file_dialog::FileDialog;
 use crate::id::{Id, IdMap, IdSet};
@@ -467,6 +467,8 @@ pub struct Context {
     pub(crate) pinched: Option<Id>,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
+    /// Input undo histories, made by the first edit, and frame last used.
+    pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
     pub(crate) wraps: IdMap<Id, KeptLines>,
     /// Wrapped labels measured and broken into lines in the last pass.
@@ -710,6 +712,7 @@ impl Context {
             pinchers: Vec::new(),
             pinched: None,
             carets: IdMap::default(),
+            histories: IdMap::default(),
             wraps: IdMap::default(),
             labels: labels::Labels::default(),
             edits: IdMap::default(),
@@ -1242,6 +1245,7 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        self.histories.retain(|_, (_, seen)| *seen == frame);
         self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);
         self.popups.retain(|_, seen| *seen == frame);
