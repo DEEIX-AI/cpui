@@ -39,7 +39,7 @@ mod switch;
 mod table;
 mod tabs;
 mod text;
-mod text_input;
+pub(crate) mod text_input;
 pub(crate) mod toast;
 mod toggle;
 mod toggle_group;
@@ -81,7 +81,7 @@ pub use reorderable::Reorderable;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
 use scroll::ScrollSetup;
-pub use scroll::Scrollbar;
+pub use scroll::{ScrollMetrics, Scrollbar};
 pub use segmented::{Segmented, SegmentedItem, SegmentedUi};
 pub use select::Select;
 pub use sidebar::SidebarItem;
@@ -90,7 +90,7 @@ pub use switch::Switch;
 pub use table::{Sort, SortDirection, Table, TableColumn, TableResponse, TableRow};
 pub use tabs::Tabs;
 pub use text::Text;
-pub use text_input::TextInput;
+pub use text_input::{TextInput, TextSelection};
 pub use toast::{Toast, ToastPosition};
 pub use toggle::Toggle;
 pub use toggle_group::{ToggleGroup, ToggleGroupUi, ToggleItem};
@@ -112,7 +112,7 @@ use crate::clipboard::ClipboardImage;
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
-use crate::input::{CursorIcon, Key, KeySet, Shortcut};
+use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
 use crate::motion::Motion;
 use crate::paint::Ink;
@@ -1560,6 +1560,40 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn key_pressed(&self, key: Key) -> bool {
         self.ctx.input.keys.contains(&key) && !self.ctx.key_claimed(key)
+    }
+
+    /// Returns whether `key` was pressed, and takes it, even from the focused widget: widgets
+    /// declared after this call in the pass, and [`Self::key_pressed`], no longer see it.
+    /// Widgets declared before it already handled it.
+    ///
+    /// For a menu of completions that keeps Enter, Tab and the arrows while the text input under
+    /// it keeps the focus and the typing, or an overlay that closes on Escape before what is
+    /// under it does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Key;
+    /// # let (mut text, mut picked, completing) = (String::new(), 0usize, true);
+    /// # cpui::doctest::show(move |ui| {
+    /// // Before the input: while completing, the arrows move the pick and Enter does not reach it.
+    /// if completing {
+    ///     if ui.take_key(Key::Down) {
+    ///         picked += 1;
+    ///     }
+    ///     if ui.take_key(Key::Enter) {
+    ///         // Accept the pick.
+    ///     }
+    /// }
+    /// ui.textarea(&mut text);
+    /// # });
+    /// ```
+    pub fn take_key(&mut self, key: Key) -> bool {
+        let input = &mut self.ctx.input;
+        let pressed = input.keys.contains(&key);
+        input.keys.retain(|&k| k != key);
+        input.shortcuts.retain(|s| s.key != KeyCode::Named(key));
+        pressed
     }
 
     /// Returns whether `shortcut` was pressed and not handled by the focused widget or a popup.

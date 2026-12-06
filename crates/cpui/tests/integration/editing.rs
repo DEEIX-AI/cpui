@@ -1,8 +1,11 @@
 //! Input editing.
 
+use std::ops::Range;
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Key, Offscreen, Rect, Shortcut, Style, Theme, Ui};
+use cpui::{
+    App, Context, Key, Offscreen, Rect, ScrollMetrics, Shortcut, Style, TextSelection, Theme, Ui,
+};
 
 #[derive(Default)]
 struct Form {
@@ -16,12 +19,23 @@ struct Form {
     changed: u32,
     submitted: u32,
     pasted: u32,
+    /// Keys taken before the input every pass.
+    take: Vec<Key>,
+    /// Asked of the input once, in this order.
+    replace: Option<(Range<usize>, String)>,
+    select: Option<Range<usize>>,
+    /// Read every pass.
+    selection: Option<TextSelection>,
+    scroll: Option<ScrollMetrics>,
 }
 
 impl App for Form {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20).w(320)).children(|ui| {
             let multiline = self.multiline;
+            for &key in &self.take {
+                ui.take_key(key);
+            }
             let input = ui.text_input(&mut self.value);
             let input = input.when(self.password, |i| i.password());
             let input = input.when(self.read_only, |i| i.read_only());
@@ -32,6 +46,13 @@ impl App for Form {
             self.changed += u32::from(r.changed());
             self.submitted += u32::from(r.submitted());
             self.pasted += u32::from(r.pasted());
+            if let Some((range, text)) = self.replace.take() {
+                ui.replace_text(&r, range, &text);
+            }
+            if let Some(range) = self.select.take() {
+                ui.select_text(&r, range);
+            }
+            (self.selection, self.scroll) = (ui.text_selection(&r), ui.scroll_metrics(&r));
         });
     }
 }
@@ -755,4 +776,79 @@ fn undo_takes_back_typing_and_pastes() {
     assert_eq!(d.app.value, "hello");
     d.keys(&[Key::Undo]);
     assert_eq!(d.app.value, "");
+}
+
+#[test]
+fn the_app_reads_replaces_and_selects_text_in_steps_of_its_own() {
+    let mut d = Driver::new("", false);
+    d.focus();
+    d.type_text("Some words");
+    let selection = d.app.selection.unwrap();
+    assert_eq!((selection.caret, selection.range()), (10, 10..10));
+    let (caret, input) = (selection.caret_rect, d.app.input);
+    assert!(caret.x > input.x && caret.right() < input.right() && caret.y > input.y);
+
+    // A toolbar wraps the first word and keeps it selected; typing replaces it.
+    (d.app.replace, d.app.select) = (Some((0..4, "**Some**".into())), Some(2..6));
+    d.frame();
+    assert_eq!(d.app.value, "**Some** words");
+    assert_eq!(d.app.selection.unwrap().range(), 2..6);
+    d.type_text("Many");
+    assert_eq!(d.app.value, "**Many** words");
+    for before in ["**Some** words", "Some words", ""] {
+        d.keys(&[Key::Undo]);
+        assert_eq!(d.app.value, before);
+    }
+}
+
+#[test]
+fn a_key_taken_before_the_input_does_not_reach_it() {
+    let mut d = Driver::new("", true);
+    d.focus();
+    d.app.take = vec![Key::Enter];
+    d.keys(&[Key::Enter]);
+    assert_eq!(d.app.value, "");
+    d.app.take.clear();
+    d.keys(&[Key::Enter]);
+    assert_eq!(d.app.value, "\n");
+}
+
+#[test]
+fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
+    let lines = (1..=20).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
+    let mut d = Driver::new(&lines, true);
+    let scroll = d.app.scroll.unwrap();
+    assert!(
+        scroll.offset == 0.0 && scroll.max_offset() > 100.0,
+        "{scroll:?}"
+    );
+
+    // The wheel scrolls the text, not the caret.
+    let input = d.app.input;
+    d.ctx.input.pointer = Some((input.x + 20.0, input.y + 20.0));
+    d.ctx.input.scroll = 40.0;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.scroll.unwrap().offset, 40.0);
+    assert_eq!(d.app.selection.unwrap().caret, lines.len());
+
+    // Moving the caret brings it into view: to the first line, then the last.
+    for (at, scrolled) in [(0, false), (lines.len(), true)] {
+        d.app.select = Some(at..at);
+        d.frame();
+        d.frame();
+        assert_eq!(d.app.scroll.unwrap().offset > 0.0, scrolled);
+        let caret = d.app.selection.unwrap().caret_rect;
+        assert!(
+            caret.y >= input.y && caret.bottom() <= input.bottom(),
+            "{caret:?}"
+        );
+    }
+
+    // A wheel does not move the text of a single line sideways.
+    let mut d = Driver::new(&"A long line ".repeat(10), false);
+    let input = d.app.input;
+    (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((input.x + 20.0, input.y + 10.0)), 40.0);
+    d.frame();
+    assert_eq!(d.app.scroll.unwrap().offset, 0.0);
 }

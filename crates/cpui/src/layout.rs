@@ -922,10 +922,14 @@ impl Tree {
             let mut cursor =
                 main_start + offset(style.main, free, count) - main_blocks as f32 / scale;
             let cross_start = cross_start - cross_blocks as f32 / scale;
-            self.nodes[i].extent = match main {
-                Axis::X => (used, widest),
-                Axis::Y => (widest, used),
-            };
+            // Without children in its flow, it keeps the extent its own content gave it, as a
+            // text input does.
+            if count > 0 {
+                self.nodes[i].extent = match main {
+                    Axis::X => (used, widest),
+                    Axis::Y => (widest, used),
+                };
+            }
             // Baseline row: align to the lowest baseline.
             let mut lowest = 0.0f32;
             if main == Axis::X {

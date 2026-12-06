@@ -3,19 +3,21 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use cpui_render::Font;
+use cpui_render::{Font, Rect};
 
+use super::scroll::Scrollbar;
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::edit::{Cursor, Join};
 use crate::element::Content;
+use crate::id::Id;
 use crate::input::CursorIcon;
 use crate::input::KeySet;
 use crate::style::{Sizing, Style};
 
 mod editor;
 
-use editor::{Editor, Layout};
+use editor::{CARET, Editor, Layout};
 
 /// A text input, declared with [`Ui::text_input`].
 ///
@@ -48,7 +50,116 @@ pub struct TextInput<'v> {
     min_text: f32,
 }
 
+/// A text input's caret and selection, read with [`Ui::text_selection`].
+///
+/// Positions count the bytes of the input's value, so they index the `String` the application
+/// holds.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[non_exhaustive]
+pub struct TextSelection {
+    /// Where the caret is.
+    pub caret: usize,
+    /// The other end of the selection; the caret when nothing is selected.
+    pub anchor: usize,
+    /// The caret's rectangle in window logical pixels, one line high, as of the last layout: to
+    /// place a menu of completions under it.
+    pub caret_rect: Rect,
+}
+
+impl TextSelection {
+    /// The selected bytes, from the start; empty at the caret when nothing is selected.
+    pub fn range(&self) -> Range<usize> {
+        self.caret.min(self.anchor)..self.caret.max(self.anchor)
+    }
+}
+
+/// An edit the application asked a text input for.
+pub(crate) enum TextRequest {
+    Replace(Range<usize>, String),
+    Select(Range<usize>),
+}
+
 impl<'a> Ui<'a> {
+    /// Returns the caret and selection of the text input of `input`, as it left them this pass
+    /// or the last; `None` for another widget or one not built yet.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut text = String::from("Hello :sm");
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut text).response();
+    /// if let Some(selection) = ui.text_selection(&input) {
+    ///     // The text before the caret, for a completion to match.
+    ///     let typed = &text[..selection.caret];
+    /// }
+    /// # });
+    /// ```
+    pub fn text_selection(&self, input: &Response) -> Option<TextSelection> {
+        let &(cursor, caret_rect, _) = self.ctx.carets.get(&input.id)?;
+        Some(TextSelection {
+            caret: cursor.caret,
+            anchor: cursor.anchor,
+            caret_rect,
+        })
+    }
+
+    /// Replaces the bytes `range` of the text input of `input` with `text`, and puts the caret
+    /// after it, as typing does: for a completion replacing what was typed, or a toolbar wrapping
+    /// the selection. Each replacement is an undo step of its own, and does not focus the input.
+    ///
+    /// It takes effect this frame, also on an input already built this pass; positions inside
+    /// a character move to its start.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut text = String::from("Some words");
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.textarea(&mut text).response();
+    /// let selection = ui.text_selection(&input);
+    /// if ui.button("Bold").clicked()
+    ///     && let Some(selection) = selection
+    /// {
+    ///     let range = selection.range();
+    ///     let bold = format!("**{}**", &text[range.clone()]);
+    ///     ui.replace_text(&input, range.clone(), &bold);
+    ///     // Keep the words selected inside the stars.
+    ///     ui.select_text(&input, range.start + 2..range.start + bold.len() - 2);
+    /// }
+    /// # });
+    /// ```
+    pub fn replace_text(&mut self, input: &Response, range: Range<usize>, text: &str) {
+        self.request_text(input.id, TextRequest::Replace(range, text.to_owned()));
+    }
+
+    /// Selects the bytes `range` of the text input of `input`, with the caret at its end; an empty
+    /// range puts the caret there. It does not focus the input.
+    ///
+    /// It takes effect this frame, also on an input already built this pass; positions inside
+    /// a character move to its start.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut text = String::from("Hello");
+    /// # cpui::doctest::show(move |ui| {
+    /// let input = ui.text_input(&mut text).response();
+    /// if ui.button("Select all").clicked() {
+    ///     ui.select_text(&input, 0..text.len());
+    /// }
+    /// # });
+    /// ```
+    pub fn select_text(&mut self, input: &Response, range: Range<usize>) {
+        self.request_text(input.id, TextRequest::Select(range));
+    }
+
+    fn request_text(&mut self, id: Id, request: TextRequest) {
+        self.ctx.text_requests.push((id, request));
+        // The input may be built already: build again to apply it this frame.
+        self.ctx.settle = true;
+    }
+
     /// A text area editing `value`: three rows of wrapping text, in which Enter starts a new
     /// line. The same as [`text_input`](Self::text_input) with
     /// [`multiline(3)`](Element::multiline); call `multiline` for another number of rows.
@@ -405,18 +516,28 @@ impl Widget for TextInput<'_> {
             ui.ctx.relayout = true;
         }
 
+        // Its text scrolls as a scroll area does, down a multiline input and across another,
+        // following the caret when it moves.
+        let state = ui.scroll_state(id, false);
+        let offset = state.metrics().offset;
+        let mut scroll = if multiline {
+            (0.0, offset)
+        } else {
+            (offset, 0.0)
+        };
+
         // The text and its caret, as the pointer, touch and keys change them this frame.
         let ctx = &mut *ui.ctx;
-        let kept = ctx.carets.get(&id).map(|&(cursor, scroll, _)| (cursor, scroll));
-        let mut scroll = kept.map_or((0.0, 0.0), |(_, scroll)| scroll);
+        let kept = ctx.carets.get(&id).map(|&(cursor, _, _)| cursor);
         let (wrapped, lines) = match multiline {
             true => ctx.wraps.remove(&id).map(|(w, l, _)| (w, l)).unwrap_or_default(),
             false => (Default::default(), std::mem::take(&mut ctx.scratch_lines)),
         };
         let cursor = match kept {
-            Some((cursor, _)) => cursor.clamp(value),
+            Some(cursor) => cursor.clamp(value),
             None => Cursor::at(value.len()),
         };
+        let before = cursor;
         let mut editor = Editor {
             id,
             value,
@@ -454,6 +575,19 @@ impl Widget for TextInput<'_> {
             editor.replace(ctx, 0..editor.value.len(), "", Join::Never);
             response.changed = true;
         }
+        // Edits the app asked for, in order, each replacement an undo step of its own.
+        while let Some(at) = ctx.text_requests.iter().position(|(target, _)| *target == id) {
+            // Inside the text, and on its characters' boundaries.
+            let within = |range: Range<usize>| Cursor::span(range.start, range.end);
+            match ctx.text_requests.remove(at).1 {
+                TextRequest::Replace(range, text) => {
+                    let range = within(range).clamp(editor.value).selection();
+                    editor.replace(ctx, range, &text, Join::Never);
+                    response.changed = true;
+                }
+                TextRequest::Select(range) => editor.cursor = within(range).clamp(editor.value),
+            }
+        }
         if focus_group && !disabled {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);
         }
@@ -487,9 +621,21 @@ impl Widget for TextInput<'_> {
         }
 
         let caret_point = editor.caret_point();
-        scroll = editor.scroll_to(caret_point, scroll, view, line);
         let cursor = editor.cursor;
-        ctx.carets.insert(id, (cursor, scroll, ctx.frames));
+        // Only moving the caret or changing the text brings the caret into view, so that the
+        // wheel and the scrollbar can take the text elsewhere.
+        if response.changed || kept.is_some() && cursor != before {
+            scroll = editor.scroll_to(caret_point, scroll, view, line);
+            let offset = if multiline { scroll.1 } else { scroll.0 };
+            ctx.scroll.entry(id).or_default().offset = offset;
+        }
+        let caret_rect = Rect::new(
+            last.x + inset - scroll.0 + caret_point.0,
+            last.y + pad.1 - scroll.1 + caret_point.1,
+            CARET,
+            line,
+        );
+        ctx.carets.insert(id, (cursor, caret_rect, ctx.frames));
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
         // long press on no text leaves only a caret, until typing or a key press.
         let typed = !ctx.input.text.is_empty() || !ctx.input.keys.is_empty();
@@ -546,6 +692,8 @@ impl Widget for TextInput<'_> {
         } else {
             framed(Style::default()).py(pad.1)
         };
+        // Before the lines go back to the context with the element.
+        let extent = editor.extent();
         let (element, text, placeholder_shown, caret) =
             editor.element(ui, placeholder, focused, caret_point, scroll);
         let filled = !editor.value.is_empty();
@@ -560,7 +708,17 @@ impl Widget for TextInput<'_> {
                 ui.icon_leaf(icon, glyph, muted);
             }
         }
-        let node = ui.leaf(style, (0.0, height), element);
+        let node = ui.open(style, element);
+        let px =
+            crate::context::scroll_px(if multiline { scroll.1 } else { scroll.0 }, ui.ctx.scale);
+        let n = &mut ui.ctx.tree.nodes[node as usize];
+        n.extent = extent;
+        n.scroll = if multiline { (0, px) } else { (px, 0) };
+        ui.ctx.scrollers.push((id, node, !multiline));
+        if multiline {
+            ui.scrollbar(id, state, false, Scrollbar::Hover);
+        }
+        ui.ctx.tree.close();
         // Only an editable input asks for the IME and soft keyboard; read-only text is still
         // selected and copied through keys and touch.
         if focused && !read_only {

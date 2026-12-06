@@ -20,7 +20,7 @@ use crate::wrap::Wrapped;
 pub(super) const DOT: &str = "•";
 
 /// The room the caret takes after its position.
-const CARET: f32 = 2.0;
+pub(super) const CARET: f32 = 2.0;
 
 /// One dot per character. Does not allocate up to the length of the built-in dot string.
 pub(super) fn masked(value: &str) -> Cow<'static, str> {
@@ -678,6 +678,15 @@ impl Editor<'_, '_> {
         }
     }
 
+    /// How wide and how tall the text is, with room for the caret at the end of a line.
+    pub(super) fn extent(&self) -> (f32, f32) {
+        let width = self.layout.shown_width(self.value) + CARET;
+        match self.multiline {
+            true => (width, self.lines.len() as f32 * self.layout.advance),
+            false => (width, self.layout.advance),
+        }
+    }
+
     /// Scrolls so that the caret at `caret` stays inside a `view` of this size; `line` is the
     /// caret's height.
     pub(super) fn scroll_to(
@@ -694,12 +703,11 @@ impl Editor<'_, '_> {
             let scroll = scroll.min(pos).max(pos + len - view);
             scroll.min((extent - view).max(0.0)).max(0.0)
         };
+        let extent = self.extent();
         if self.multiline {
-            let extent = self.lines.len() as f32 * self.layout.advance;
-            (0.0, fit(caret.1, line, scroll.1, extent, view.1))
+            (0.0, fit(caret.1, line, scroll.1, extent.1, view.1))
         } else {
-            let extent = self.layout.shown_width(self.value) + CARET;
-            (fit(caret.0, CARET, scroll.0, extent, view.0), 0.0)
+            (fit(caret.0, CARET, scroll.0, extent.0, view.0), 0.0)
         }
     }
 

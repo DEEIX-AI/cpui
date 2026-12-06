@@ -16,6 +16,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `scrollbar_gutter` on scroll areas, lists and tables keeps a strip for the scrollbar, so that it covers no content and showing it moves nothing. (#268)
 - `snap_start`, `snap_center` and `snap_end` on scroll areas, lists and tables bring them to rest on a child or a row once the user stops scrolling, as a carousel or a paged list does. (#268)
 - `Input::scroll_at` tells when a frame's first scroll arrived, so that a wheel's glide starts from it. (#268)
+- `Ui::take_key` takes a key before the widgets declared after it, the focused one among them, so that a menu of completions keeps Enter and the arrows while the text input under it keeps the typing. (#269)
+- `Ui::text_selection` reads a text input's caret, selection and caret rectangle, and `Ui::replace_text` and `Ui::select_text` edit it from the app, each replacement an undo step of its own. (#269)
+- `Ui::scroll_metrics` and `Ui::scroll_metrics_x` read how far a scroll area, list, table or text input is scrolled, how much of its content shows and how long it is. (#269)
 
 ### Changed
 
@@ -29,6 +32,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)
 - On Windows, a wheel notch scrolls as many lines, or a page, as the system's mouse settings say. (#268)
 - A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on without a jump at each. (#268)
 - On Windows, animations and scrolling draw in step with the desktop's composition instead of a timer, so frames are no longer skipped. (#268)

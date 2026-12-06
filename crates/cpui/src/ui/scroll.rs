@@ -52,6 +52,56 @@ pub enum Scrollbar {
     Never,
 }
 
+/// How far an area is scrolled along its axis, how much of its content shows and how long the
+/// content is, in logical pixels; read with [`Ui::scroll_metrics`].
+///
+/// # Examples
+///
+/// ```
+/// # cpui::doctest::show(move |ui| {
+/// let (_, source) = ui.scroll().h(160).children_with_response(|ui| {
+///     for n in 1..=50 {
+///         ui.text(format_args!("Line {n}"));
+///     }
+/// });
+/// let (_, preview) = ui.scroll().h(160).children_with_response(|ui| {
+///     for n in 1..=200 {
+///         ui.text(format_args!("Line {n}"));
+///     }
+/// });
+/// // The preview follows the source, as far through its own content.
+/// if let (Some(from), Some(to)) = (ui.scroll_metrics(&source), ui.scroll_metrics(&preview)) {
+///     ui.set_scroll_offset(&preview, to.max_offset() * from.progress());
+/// }
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[non_exhaustive]
+pub struct ScrollMetrics {
+    /// How far it is scrolled from its start.
+    pub offset: f32,
+    /// How much of the content shows.
+    pub viewport: f32,
+    /// How long the content is.
+    pub extent: f32,
+}
+
+impl ScrollMetrics {
+    /// How far it can scroll: what of the content does not show, 0 if it all does.
+    pub fn max_offset(self) -> f32 {
+        (self.extent - self.viewport).max(0.0)
+    }
+
+    /// How far through the content it is scrolled, from 0 at the start to 1 at the end; 0 if the
+    /// content all shows.
+    pub fn progress(self) -> f32 {
+        match self.max_offset() {
+            max if max > 0.0 => (self.offset / max).clamp(0.0, 1.0),
+            _ => 0.0,
+        }
+    }
+}
+
 /// How a scroll area's scrollbars show, whether they keep space of their own, and where the area
 /// comes to rest.
 #[derive(Debug, Clone, Copy, Default)]
@@ -148,13 +198,15 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// Returns how far the scroll area or list of `area` is scrolled from its start, in logical
-    /// pixels along its axis (down for an area scrolling [both ways](crate::Container::both_axes)),
-    /// as of the last layout; 0 for an area not laid out yet. Keep it to
-    /// open the area at the same place the next time with [`Self::set_scroll_offset`].
+    /// Returns how far the scroll area, list, table or text input of `area` is scrolled from its
+    /// start, in logical pixels along its axis (down for an area scrolling
+    /// [both ways](crate::Container::both_axes)), as of the last layout; 0 for an area not laid out
+    /// yet. Keep it to open the area at the same place the next time with
+    /// [`Self::set_scroll_offset`].
     ///
-    /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
-    /// [`Container::children_with_response`](crate::Container::children_with_response).
+    /// `area` is the result of [`List::show`](crate::List::show), of
+    /// [`Container::children_with_response`](crate::Container::children_with_response) for a
+    /// scroll area, of a table or of a text input.
     ///
     /// # Examples
     ///
@@ -199,22 +251,68 @@ impl<'a> Ui<'a> {
         self.offset_of(across(area.id))
     }
 
-    fn offset_of(&self, id: Id) -> f32 {
-        let state = self.ctx.scroll.get(&id);
-        state.map_or(0.0, |s| {
-            s.offset.clamp(0.0, (s.extent - s.viewport).max(0.0))
-        })
+    /// Returns how far the scroll area, list, table or text input of `area` is scrolled along its
+    /// axis (down for an area scrolling [both ways](crate::Container::both_axes)), how much of its
+    /// content shows and how long the content is, as of the last layout; `None` before it is
+    /// laid out.
+    ///
+    /// `area` is the result of [`List::show`](crate::List::show), of
+    /// [`Container::children_with_response`](crate::Container::children_with_response) for a
+    /// scroll area, of a table or of a text input.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let feed = ui.list(500).h(240).show(|ui, row| {
+    ///     ui.text(format_args!("Post {}", row + 1));
+    /// });
+    /// // Near the end: time to load more.
+    /// let near_end = ui.scroll_metrics(&feed).is_some_and(|m| m.max_offset() - m.offset < 400.0);
+    /// # });
+    /// ```
+    pub fn scroll_metrics(&self, area: &Response) -> Option<ScrollMetrics> {
+        self.metrics_of(area.id)
     }
 
-    /// Scrolls the scroll area or list of `area` to `offset` logical pixels from its start along
-    /// its axis (down for an area scrolling [both ways](crate::Container::both_axes)), as far as
-    /// its content allows. Takes effect this frame, and stops a fling. An
-    /// area that sticks to its end follows again once scrolled back there. Asked every frame, as
-    /// to keep two areas in step, it lets the window idle while nothing moves.
+    /// Returns what [`Self::scroll_metrics`] does across, for a scroll area that scrolls
+    /// [both ways](crate::Container::both_axes); `None` for another area.
     ///
-    /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
-    /// [`Container::children_with_response`](crate::Container::children_with_response), this or
-    /// the previous frame.
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let (_, sheet) = ui.scroll().both_axes().w_fill().h(160).children_with_response(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Row {n}")).w(800);
+    ///     }
+    /// });
+    /// let across = ui.scroll_metrics_x(&sheet).map_or(0.0, |m| m.progress());
+    /// # });
+    /// ```
+    pub fn scroll_metrics_x(&self, area: &Response) -> Option<ScrollMetrics> {
+        self.metrics_of(across(area.id))
+    }
+
+    fn metrics_of(&self, id: Id) -> Option<ScrollMetrics> {
+        let state = self.ctx.scroll.get(&id).filter(|s| s.laid_out())?;
+        Some(state.metrics())
+    }
+
+    fn offset_of(&self, id: Id) -> f32 {
+        self.ctx.scroll.get(&id).map_or(0.0, |s| s.metrics().offset)
+    }
+
+    /// Scrolls the scroll area, list, table or text input of `area` to `offset` logical pixels
+    /// from its start along its axis (down for an area scrolling
+    /// [both ways](crate::Container::both_axes)), as far as its content allows. Takes effect this
+    /// frame, and stops a fling. An area that sticks to its end follows again once scrolled back
+    /// there. Asked every frame, as to keep two areas in step, it lets the window idle while
+    /// nothing moves.
+    ///
+    /// `area` is the result of [`List::show`](crate::List::show), of
+    /// [`Container::children_with_response`](crate::Container::children_with_response) for a
+    /// scroll area, of a table or of a text input, this or the previous frame.
     ///
     /// # Examples
     ///

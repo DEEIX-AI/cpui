@@ -243,8 +243,10 @@ impl Context {
         };
         let hits = [&self.scroll_hits, &self.scroll_hits_x].map(|h| reachable(h).map(|(id, _)| id));
         let touch = self.input.touch_scroll;
-        if !touch && hits[0].is_none() && dx == 0.0 {
-            // Only a horizontal area: the vertical wheel scrolls it.
+        let input = hits[1].is_some_and(|id| self.editables.contains(&id));
+        if !touch && hits[0].is_none() && dx == 0.0 && !input {
+            // Only a horizontal area: the vertical wheel scrolls it, unless it is a text input,
+            // whose text a wheel does not move.
             (dx, dy) = (dy, 0.0);
         }
         let deltas = [dy, dx];
@@ -402,7 +404,7 @@ impl Context {
             let Some(state) = self.scroll.get_mut(&id) else {
                 continue;
             };
-            let end = (state.extent - state.viewport).max(0.0);
+            let end = state.metrics().max_offset();
             state.offset = (state.offset + toward * SCROLL_SPEED * self.dt).clamp(0.0, end);
             more |= if toward < 0.0 {
                 state.offset > 0.0

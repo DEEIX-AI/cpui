@@ -567,7 +567,12 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.key_pressed(Key::Escape)` and `ui.shortcut_pressed(Shortcut::command('s'))` detect keys.
   Keys handled by the focused widget or by an open popup are not reported. For example,
   Backspace in a text input deletes a character and does not also trigger the app's own
-  Backspace handling. For commands, prefer actions (below).
+  Backspace handling. For commands, prefer actions (below). `ui.take_key(Key::Enter)` takes a key
+  before the widgets declared after it, the focused one among them: a menu of completions keeps
+  Enter and the arrows while the text input under it keeps typing.
+- `ui.text_selection(&input)` reads a text input's caret, selection and the caret's place on the
+  screen. `ui.replace_text(&input, range, text)` and `ui.select_text(&input, range)` edit it from
+  the app, for a toolbar, a completion or an upload, each replacement an undo step of its own.
 - `ui.back_pressed()` and `ui.forward_pressed()` report the Back and Forward buttons of a mouse or
   a keyboard, for moving through a history.
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.

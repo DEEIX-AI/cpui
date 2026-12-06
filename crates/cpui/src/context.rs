@@ -34,8 +34,9 @@ use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
-use crate::ui::Ui;
+use crate::ui::text_input::TextRequest;
 use crate::ui::tree::TreeLine;
+use crate::ui::{ScrollMetrics, Ui};
 use crate::window::{Attention, Window};
 use crate::wrap::Wrapped;
 
@@ -136,11 +137,26 @@ pub(crate) struct ScrollState {
 }
 
 impl ScrollState {
+    /// Whether a layout has measured it.
+    pub(crate) fn laid_out(&self) -> bool {
+        self.seen > 0
+    }
+
+    /// Its offset within what its content allows, its viewport and its extent.
+    pub(crate) fn metrics(&self) -> ScrollMetrics {
+        let max = (self.extent - self.viewport).max(0.0);
+        ScrollMetrics {
+            offset: self.offset.clamp(0.0, max),
+            viewport: self.viewport,
+            extent: self.extent,
+        }
+    }
+
     /// Whether the end of the content is in view, or all of it; an area not laid out yet is. One
     /// scrolled away from the end is not, even while it is still within `END_SLACK` of it.
     pub(crate) fn at_end(&self) -> bool {
-        let max = (self.extent - self.viewport).max(0.0);
-        let offset = self.offset.clamp(0.0, max);
+        let metrics = self.metrics();
+        let (offset, max) = (metrics.offset, metrics.max_offset());
         let backed_up = self.seen != 0 && self.offset < self.laid && offset < max;
         !self.detached && !backed_up && offset >= max - END_SLACK
     }
@@ -152,7 +168,7 @@ impl ScrollState {
 
     /// Distance left to scroll in `delta`'s direction, in logical pixels.
     pub(crate) fn room(&self, delta: f32) -> f32 {
-        let max = (self.extent - self.viewport).max(0.0);
+        let max = self.metrics().max_offset();
         if delta > 0.0 {
             (max - self.offset).max(0.0)
         } else if delta < 0.0 {
@@ -440,6 +456,8 @@ pub struct Context {
     pub(crate) end_requests: Vec<Id>,
     /// Offsets asked for through `Ui::set_scroll_offset` this frame.
     pub(crate) offset_requests: Vec<(Id, f32)>,
+    /// Edits asked for through `Ui::replace_text` and `Ui::select_text` this frame, in order.
+    pub(crate) text_requests: Vec<(Id, TextRequest)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
@@ -478,7 +496,7 @@ pub struct Context {
     pub(crate) pinchers: Vec<Id>,
     pub(crate) pinched: Option<Id>,
     /// Input selection, scroll offset and frame last used.
-    pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
+    pub(crate) carets: IdMap<Id, (Cursor, Rect, u64)>,
     /// Input undo histories, made by the first edit, and frame last used.
     pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
@@ -704,6 +722,7 @@ impl Context {
             sticky: Vec::new(),
             end_requests: Vec::new(),
             offset_requests: Vec::new(),
+            text_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
             paths: cpui_render::PathList::default(),
@@ -905,6 +924,7 @@ impl Context {
         self.row_requests.clear();
         self.end_requests.clear();
         self.offset_requests.clear();
+        self.text_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
         self.repaint |= held
