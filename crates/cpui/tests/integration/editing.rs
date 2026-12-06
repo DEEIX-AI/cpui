@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Key, Offscreen, Rect, Shortcut, Style, Theme, Ui};
+use cpui::{App, Context, Key, Offscreen, Rect, ScrollMetrics, Shortcut, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Form {
@@ -13,6 +13,7 @@ struct Form {
     max_length: Option<usize>,
     search: bool,
     input: Rect,
+    scroll: ScrollMetrics,
     changed: u32,
     submitted: u32,
     pasted: u32,
@@ -22,7 +23,7 @@ impl App for Form {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20).w(320)).children(|ui| {
             let multiline = self.multiline;
-            let input = ui.text_input(&mut self.value);
+            let input = ui.text_input(&mut self.value).report_scroll(&mut self.scroll);
             let input = input.when(self.password, |i| i.password());
             let input = input.when(self.read_only, |i| i.read_only());
             let input = input.when_some(self.max_length, |i, n| i.max_length(n));
@@ -755,4 +756,17 @@ fn undo_takes_back_typing_and_pastes() {
     assert_eq!(d.app.value, "hello");
     d.keys(&[Key::Undo]);
     assert_eq!(d.app.value, "");
+}
+
+/// A multiline input reports how far its text is scrolled.
+#[test]
+fn a_multiline_input_reports_its_scroll_range() {
+    let text = "line\n".repeat(30);
+    let d = Driver::new(&text, true);
+    // The caret starts after the text, so the end of it is scrolled into view.
+    let end = d.app.scroll;
+    assert!(end.extent > end.viewport, "30 lines overflow: {end:?}");
+    assert!(end.viewport > 0.0);
+    assert!(end.offset > 0.0, "scrolled down to the caret: {end:?}");
+    assert!(end.ratio() > 0.9, "near the end: {end:?}");
 }

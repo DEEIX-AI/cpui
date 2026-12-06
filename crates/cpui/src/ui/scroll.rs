@@ -12,6 +12,39 @@ const BAR: f32 = 6.0;
 const BAR_INSET: f32 = 2.0;
 const BAR_MIN: f32 = 24.0;
 
+/// How far a scroll area or list is scrolled, how much of its content shows and how long the
+/// content is, along its axis in logical pixels, read with [`Ui::scroll_metrics`] or reported
+/// by a text input with [`report_scroll`](crate::Element::report_scroll).
+///
+/// Scrolling two areas in step is one ratio away: the follower's offset is its
+/// [`max_offset`](Self::max_offset) times the leader's [`ratio`](Self::ratio).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScrollMetrics {
+    /// Scrolled distance along the axis, in logical pixels.
+    pub offset: f32,
+    /// Visible length along the axis.
+    pub viewport: f32,
+    /// Content length along the axis.
+    pub extent: f32,
+}
+
+impl ScrollMetrics {
+    /// The longest offset the content allows.
+    pub fn max_offset(self) -> f32 {
+        (self.extent - self.viewport).max(0.0)
+    }
+
+    /// How far the area is scrolled, from 0 at the start to 1 at the end.
+    pub fn ratio(self) -> f32 {
+        let max = self.max_offset();
+        if max > 0.0 {
+            (self.offset / max).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
+}
+
 /// The thumb's offset and length and the track length; `None` if the content fits.
 fn thumb_of(state: &ScrollState, corner: bool) -> Option<(f32, f32, f32)> {
     let (view, extent) = (state.viewport, state.extent);
@@ -141,6 +174,47 @@ impl<'a> Ui<'a> {
         let state = self.ctx.scroll.get(&id);
         state.map_or(0.0, |s| {
             s.offset.clamp(0.0, (s.extent - s.viewport).max(0.0))
+        })
+    }
+
+    /// Returns how far the scroll area or list of `area` is scrolled, how much of its content
+    /// shows and how long the content is, along its axis as of the last layout; `None` for an
+    /// area not laid out yet. Keeping two areas in step, the follower's offset is its
+    /// [`ScrollMetrics::max_offset`] times the leader's [`ScrollMetrics::ratio`].
+    ///
+    /// `area` is the result of [`List::show`](crate::List::show) or, for a scroll area, of
+    /// [`Container::children_with_response`](crate::Container::children_with_response).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let (_, source) = ui.scroll().w_fill().h(160).children_with_response(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Line {n}"));
+    ///     }
+    /// });
+    /// let (_, preview) = ui.scroll().w_fill().h(160).children_with_response(|ui| {
+    ///     for n in 1..=50 {
+    ///         ui.text(format_args!("Rendered line {n}, longer than the source"));
+    ///     }
+    /// });
+    /// if let (Some(lead), Some(follow)) = (ui.scroll_metrics(&source), ui.scroll_metrics(&preview)) {
+    ///     ui.set_scroll_offset(&preview, follow.max_offset() * lead.ratio());
+    /// }
+    /// # });
+    /// ```
+    pub fn scroll_metrics(&self, area: &Response) -> Option<ScrollMetrics> {
+        self.ctx.scroll.get(&area.id).map(|s| {
+            let metrics = ScrollMetrics {
+                offset: s.offset,
+                viewport: s.viewport,
+                extent: s.extent,
+            };
+            ScrollMetrics {
+                offset: metrics.offset.clamp(0.0, metrics.max_offset()),
+                ..metrics
+            }
         })
     }
 

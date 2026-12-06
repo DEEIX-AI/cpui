@@ -2,7 +2,7 @@
 //! setting how far they are scrolled.
 
 use crate::common::Driver;
-use cpui::{App, Ui};
+use cpui::{App, ScrollMetrics, Ui};
 
 /// A log of `lines` lines in a 200 × 100 scroll area at the top left, sticky or not, or a list of
 /// as many rows.
@@ -18,6 +18,7 @@ struct Log {
     /// An offset to set every pass, and the one read.
     set: Option<f32>,
     offset: f32,
+    metrics: Option<ScrollMetrics>,
 }
 
 impl App for Log {
@@ -51,6 +52,7 @@ impl App for Log {
         }
         self.at_end = ui.is_scrolled_to_end(&area);
         self.offset = ui.scroll_offset(&area);
+        self.metrics = ui.scroll_metrics(&area);
     }
 }
 
@@ -256,4 +258,35 @@ fn the_offset_reads_how_far_an_area_is_scrolled_and_sets_it_in_the_same_frame() 
         d.frame();
         assert!(d.app.at_end && in_view(&d, 199), "list: {list}");
     }
+}
+
+/// The metrics tell how far, how much shows and how long the content is.
+#[test]
+fn the_scroll_metrics_describe_the_area() {
+    let mut d = log(20, false);
+    let m = d.app.metrics.expect("laid out by now");
+    assert!(
+        m.extent > m.viewport,
+        "20 lines overflow a 100px area: {m:?}"
+    );
+    assert!(m.viewport > 0.0);
+    assert_eq!(m.offset, 0.0);
+    assert_eq!(m.ratio(), 0.0);
+
+    d.app.set = Some(40.0);
+    d.frame();
+    d.frame();
+    let m = d.app.metrics.expect("laid out");
+    assert_eq!(m.offset, 40.0);
+    let want = 40.0 / m.max_offset();
+    assert!((m.ratio() - want).abs() < 0.001, "{} vs {want}", m.ratio());
+
+    // At the end the ratio is one; the metrics agree with the plain offset read.
+    d.app.set = Some(f32::MAX);
+    d.frame();
+    d.frame();
+    let m = d.app.metrics.expect("laid out");
+    assert_eq!(m.offset, m.max_offset());
+    assert_eq!(m.ratio(), 1.0);
+    assert_eq!(m.offset, d.app.offset);
 }

@@ -15,7 +15,8 @@ use crate::style::{Sizing, Style};
 
 mod editor;
 
-use editor::{Editor, Layout};
+use super::scroll::ScrollMetrics;
+use editor::{CARET, Editor, Layout};
 
 /// A text input, declared with [`Ui::text_input`].
 ///
@@ -46,6 +47,8 @@ pub struct TextInput<'v> {
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
     min_text: f32,
+    /// The text's visible scroll range is written here every pass.
+    report_scroll: Option<&'v mut ScrollMetrics>,
 }
 
 impl<'a> Ui<'a> {
@@ -99,6 +102,7 @@ impl<'a> Ui<'a> {
             clearable: false,
             size: Size::Medium,
             min_text: 0.0,
+            report_scroll: None,
         };
         Element::new(self, input)
     }
@@ -340,6 +344,28 @@ impl Element<'_, '_, TextInput<'_>> {
     }
 }
 
+impl<'u, 'a> Element<'u, 'a, TextInput<'u>> {
+    /// Writes how far the text is scrolled, how much of it shows and how long it is into
+    /// `slot` every pass: down for a multiline input, across for a single-line one.
+    ///
+    /// A multiline input scrolls inside itself, so nothing about its scrolling is readable as
+    /// a scroll area's; a split preview follows the source with the ratio of
+    /// [`ScrollMetrics`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::new();
+    /// # let mut scroll = cpui::ScrollMetrics::default();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut notes).multiline(3).report_scroll(&mut scroll);
+    /// # });
+    /// ```
+    pub fn report_scroll(self, slot: &'u mut ScrollMetrics) -> Self {
+        self.with(|i| i.report_scroll = Some(slot))
+    }
+}
+
 impl Widget for TextInput<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let TextInput {
@@ -358,6 +384,7 @@ impl Widget for TextInput<'_> {
             clearable,
             size: control,
             min_text,
+            report_scroll,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -488,6 +515,25 @@ impl Widget for TextInput<'_> {
 
         let caret_point = editor.caret_point();
         scroll = editor.scroll_to(caret_point, scroll, view, line);
+        if let Some(slot) = report_scroll {
+            let (offset, viewport, extent) = match multiline {
+                true => (
+                    scroll.1,
+                    view.1,
+                    editor.lines.len() as f32 * editor.layout.advance,
+                ),
+                false => (
+                    scroll.0,
+                    view.0,
+                    editor.layout.shown_width(editor.value) + CARET,
+                ),
+            };
+            *slot = ScrollMetrics {
+                offset,
+                viewport,
+                extent,
+            };
+        }
         let cursor = editor.cursor;
         ctx.carets.insert(id, (cursor, scroll, ctx.frames));
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A

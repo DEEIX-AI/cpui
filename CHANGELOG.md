@@ -12,6 +12,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `border_dashed` and `border_dotted` draw a container's border in dashes or round dots, spaced evenly around its edges and corners. (#257)
 - `rounded_t`, `rounded_tl` and the methods for the other sides and corners, also with the theme's sizes as `rounded_t_md` and the like, round some corners of a container, and its background, border, shadow, focus ring and clipping follow them. (#257)
 - `Painter::rounded` takes a radius per corner, `Path::rounded_rect` adds a rounded rectangle to a path, and `Frame::stroke_rounded` strokes one with dashes that run on around its corners. (#257)
+- `Ui::scroll_metrics` reads how far a scroll area or list is scrolled, how much of its content shows and how long the content is, and `report_scroll` on a text input writes the same for the scrolling it does inside itself, so two areas scroll in step by the ratio of one. (#267)
 
 ### Changed
 

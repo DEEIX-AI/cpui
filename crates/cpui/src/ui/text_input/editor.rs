@@ -20,7 +20,7 @@ use crate::wrap::Wrapped;
 pub(super) const DOT: &str = "•";
 
 /// The room the caret takes after its position.
-const CARET: f32 = 2.0;
+pub(super) const CARET: f32 = 2.0;
 
 /// One dot per character. Does not allocate up to the length of the built-in dot string.
 pub(super) fn masked(value: &str) -> Cow<'static, str> {
