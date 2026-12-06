@@ -204,6 +204,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Dates | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)` |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
+| Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
 | Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |

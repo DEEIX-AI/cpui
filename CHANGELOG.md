@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::reorderable` shows a list the user reorders by dragging an item past the middle of its neighbors, which slide out of its way, or with Alt and an arrow key; Escape puts it back, the list scrolls at an edge, and each item answers as one control, so that tabs are clicked and dragged. (#250)
 - `Ui::segmented` chooses exactly one of a few options side by side, with a card that slides to the chosen one; segments take icons and badges, and narrow away or widen back when hidden or shown; it comes in three sizes, equally wide with `w_fill`, and screen readers read it as a radio group. (#246)
 - `ToggleGroup::aria_label` names a toggle group for screen readers, as `Segmented::aria_label` does. (#246)
 - `Options::app_id` identifies the application to the desktop: the Wayland `app_id` and X11 `WM_CLASS` that match its `.desktop` file on Linux, and the `AppUserModelID` of the taskbar on Windows. Without it, Wayland now also takes the executable's name, as X11 did, so the desktop shows the application's icon and keeps it pinned. (#245)

@@ -1468,6 +1468,12 @@ impl Context {
         shown
     }
 
+    /// Puts the length of [`Self::animate_length`] at `value` at once, from where it next eases:
+    /// where an item the pointer carried is let go.
+    pub(crate) fn hold_length(&mut self, id: Id, slot: u8, value: f32) {
+        self.anims.insert((id, slot), (Transition::at(value), self.frames));
+    }
+
     /// Eases a length in logical pixels toward `target` over `factor` times the theme's motion,
     /// however far that is; a new widget starts there.
     pub(crate) fn animate_length(&mut self, id: Id, slot: u8, target: f32, factor: f32) -> f32 {

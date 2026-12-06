@@ -39,6 +39,7 @@ pub struct Catalog {
     pub tab: usize,
     pub row: Option<usize>,
     pub rows: std::collections::BTreeSet<usize>,
+    pub tasks: Vec<&'static str>,
     pub sort: Option<Sort>,
     pub folder: Option<u32>,
     pub overlay: bool,
@@ -147,6 +148,7 @@ impl Catalog {
             tab: 0,
             row: Some(1),
             rows: [0, 2].into(),
+            tasks: vec!["Write the spec", "Review", "Ship"],
             sort: Some(Sort::ascending(0)),
             folder: Some(2),
             overlay: false,
@@ -1349,6 +1351,18 @@ impl Catalog {
                 });
             },
         );
+        row(ui, "ui.reorderable", "Drag, or Alt with an arrow", |ui| {
+            ui.reorderable(&mut self.tasks, |task| *task)
+                .w_fill()
+                .gap(4)
+                .show(|ui, task, _| {
+                    ui.row().w_fill().px(10).py(6).gap(8).bordered().rounded_md().children(|ui| {
+                        let muted = ui.theme().muted_foreground;
+                        ui.icon(IconName::GripVertical).text_color(muted);
+                        ui.text(*task);
+                    });
+                });
+        });
         row(ui, "ui.list", "Rows with several widgets", |ui| {
             ui.list(1000).row_height(32).h(128).show(|ui, i| {
                 ui.row().w_fill().px(8).gap(8).children(|ui| {

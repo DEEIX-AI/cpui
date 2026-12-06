@@ -27,6 +27,7 @@ mod painter;
 mod popup;
 mod popup_button;
 mod radio;
+mod reorderable;
 mod resizable;
 mod rich_text;
 mod scroll;
@@ -76,6 +77,7 @@ pub use popup::{
     AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet,
 };
 pub use radio::Radio;
+pub use reorderable::Reorderable;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
 pub use segmented::{Segmented, SegmentedItem, SegmentedUi};

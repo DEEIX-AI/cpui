@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use crate::common::{Driver, center};
 use cpui::accesskit::Role;
-use cpui::{App, CursorIcon, Key, Style, Ui};
+use cpui::{App, CursorIcon, Key, Shortcut, Style, Ui};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DragTab(usize);
@@ -221,4 +221,94 @@ fn a_drag_near_the_edge_of_a_scroll_area_scrolls_it_to_the_end() {
         frames > 1 && frames < 200,
         "frames come while it scrolls, and stop at the end"
     );
+}
+
+struct Tasks {
+    tasks: Vec<&'static str>,
+    moves: Vec<(usize, usize)>,
+}
+
+impl App for Tasks {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let moved = ui.reorderable(&mut self.tasks, |task| *task).w_fill().show(|ui, task, _| {
+            ui.row().h(30).children(|ui| {
+                ui.text(*task);
+            });
+        });
+        self.moves.extend(moved);
+    }
+}
+
+/// The middle of the item showing `task`.
+fn task(d: &Driver<Tasks>, task: &str) -> (f32, f32) {
+    let found = d.nodes().into_iter().find(|(_, n)| n.value() == Some(task));
+    center(&found.expect("a task").1)
+}
+
+fn tasks() -> Driver<Tasks> {
+    Driver::new(Tasks {
+        tasks: vec!["A", "B", "C", "D"],
+        moves: Vec::new(),
+    })
+}
+
+/// An item dragged past the middle of the items after it takes their place when let go, not
+/// before; Escape puts it back, and carrying ends if the item is removed.
+#[test]
+fn a_dragged_item_moves_past_the_middle_of_its_neighbors() {
+    let mut d = tasks();
+    let a = task(&d, "A");
+    d.ctx.input.pointer = Some(a);
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    // Its bottom passes the middles of B and C, not of D.
+    d.ctx.input.pointer = Some((a.0, a.1 + 50.0));
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.tasks, ["A", "B", "C", "D"], "moved only when let go");
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    assert_eq!(
+        (d.app.tasks.as_slice(), d.app.moves.as_slice()),
+        (&["B", "C", "A", "D"][..], &[(0, 2)][..])
+    );
+
+    let a = task(&d, "A");
+    d.ctx.input.pointer = Some(a);
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    d.ctx.input.pointer = Some((a.0, a.1 - 60.0));
+    d.frame();
+    d.key(Key::Escape);
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    assert_eq!(d.app.tasks, ["B", "C", "A", "D"]);
+
+    // The application may remove the item it carries.
+    let c = task(&d, "C");
+    d.ctx.input.pointer = Some(c);
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    d.ctx.input.pointer = Some((c.0, c.1 + 40.0));
+    d.frame();
+    d.app.tasks.retain(|&task| task != "C");
+    d.frame();
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    assert_eq!(d.app.tasks, ["B", "A", "D"]);
+}
+
+/// Each item takes focus, Alt with an arrow moves it, and screen readers know its place.
+#[test]
+fn alt_and_an_arrow_move_the_focused_item() {
+    let mut d = tasks();
+    let c = task(&d, "C");
+    d.click_at(c);
+    d.ctx.input.shortcuts.push(Shortcut::new(Key::Up).alt());
+    d.key(Key::Up);
+    assert_eq!(
+        (d.app.tasks.as_slice(), d.app.moves.as_slice()),
+        (&["A", "C", "B", "D"][..], &[(2, 1)][..])
+    );
+    assert_eq!(d.first(Role::List).size_of_set(), Some(4));
 }

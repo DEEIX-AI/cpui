@@ -84,6 +84,7 @@ static ALLOCATOR: Counting = Counting;
 
 #[derive(Default)]
 struct Everything {
+    tasks: Vec<&'static str>,
     count: u32,
     agree: bool,
     mode: u8,
@@ -107,7 +108,11 @@ impl App for Everything {
         self.frames += 1;
         if self.frames == 1 {
             ui.toast("已保存").description("所有更改都已写入磁盘。").persistent();
+            self.tasks = vec!["写", "审", "发"];
         }
+        ui.reorderable(&mut self.tasks, |task| *task).row().show(|ui, task, _| {
+            ui.text(*task);
+        });
         ui.set_action_enabled(Command::Rescan, self.saved > 0);
         // Set again each frame, unchanged.
         ui.set_title(format_args!("点了 {} 次", self.count));
