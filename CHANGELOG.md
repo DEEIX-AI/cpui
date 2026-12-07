@@ -50,6 +50,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Holding the − or + button of a number input steps as it is pressed, then again and again until let go, as the system's steppers do; a finger still steps once, as it lifts. (#277)
 - A progress bar eases to a new value, and a slider's thumb eases as the pointer comes and goes. (#277)
 - A mouse wheel scrolls by lines instead of a fixed distance: on Windows as many lines, characters across, or a page, as the mouse settings say, on macOS lines as tall as its own scroll views make them, and on Linux and Android three lines of the theme's body text a notch. (#268, #272)
+- On Windows, a precision touchpad scrolls with the system's own momentum and pinches smoothly, so `Ui::pinch_on` zooms continuously instead of in steps, and a pinch over something that does not zoom no longer scrolls it. (#332)
 
 ### Deprecated
 

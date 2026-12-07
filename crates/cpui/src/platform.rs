@@ -765,8 +765,32 @@ pub(crate) fn wheel_step(char: f32, line: f32, page: (f32, f32)) -> (f32, f32) {
     }
 }
 
+/// What a touchpad did between two frames, where the system follows its gestures itself.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct TouchpadMotion {
+    /// How far a pan moved what is under the fingers, in physical pixels right and down.
+    pub(crate) pan: (f32, f32),
+    /// The factor a pinch zoomed by, 1 for none.
+    pub(crate) zoom: f32,
+    /// A pan began.
+    pub(crate) began: bool,
+}
+
+impl Default for TouchpadMotion {
+    fn default() -> TouchpadMotion {
+        TouchpadMotion {
+            pan: (0.0, 0.0),
+            zoom: 1.0,
+            began: false,
+        }
+    }
+}
+
 /// Platform features of one window.
 pub(crate) struct Native {
+    /// Pans and pinches of a precision touchpad. `None` where the system does not offer them.
+    #[cfg(windows)]
+    touchpad: Option<windows::Touchpad>,
     /// Requests a redraw on each display refresh while running. `None` if creation failed.
     #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
     clock: Option<FrameClock>,
@@ -792,6 +816,8 @@ impl Native {
             apple::keep_window_drags(window);
         }
         Native {
+            #[cfg(windows)]
+            touchpad: windows::Touchpad::attach(window),
             #[cfg(target_vendor = "apple")]
             clock: {
                 let tick = Arc::clone(window);
@@ -800,6 +826,22 @@ impl Native {
             #[cfg(any(target_os = "android", windows))]
             clock: FrameClock::new(window),
         }
+    }
+
+    /// What a touchpad did since the last call (Windows; elsewhere it comes as window events).
+    pub(crate) fn touchpad_motion(&self) -> Option<TouchpadMotion> {
+        #[cfg(windows)]
+        return self.touchpad.as_ref()?.take();
+        #[cfg(not(windows))]
+        None
+    }
+
+    /// Whether a touchpad gesture runs, which takes a frame at a time to follow.
+    pub(crate) fn touchpad_running(&self) -> bool {
+        #[cfg(windows)]
+        return self.touchpad.as_ref().is_some_and(windows::Touchpad::running);
+        #[cfg(not(windows))]
+        false
     }
 
     /// Without it the caller animates on a timer.

@@ -46,6 +46,30 @@ fn only_whole_notches_of_a_wheel_glide() {
 
 #[cfg(windows)]
 #[test]
+fn a_touchpad_viewport_reports_pans_and_pinches() {
+    let mut pad = super::windows::Tracker::default();
+    pad.content(1.0, 0.0, -26.0);
+    pad.content(1.0, 0.0, -62.0);
+    let pan = pad.take().expect("a pan");
+    assert_eq!((pan.pan, pan.zoom, pan.began), ((0.0, -62.0), 1.0, true));
+    // Resting fingers jitter, which is no movement; then the pan goes on.
+    pad.content(1.001, 0.0, -62.0);
+    assert!(pad.take().is_none());
+    pad.content(1.001, 0.0, -70.0);
+    assert!(!pad.take().expect("more of the pan").began);
+    // A pinch zooms; the content moving as it grows is not a pan.
+    pad.content(1.5, -40.0, -90.0);
+    pad.content(1.5, -45.0, -95.0);
+    let pinch = pad.take().expect("a pinch");
+    assert_eq!((pinch.pan, pinch.zoom), ((0.0, 0.0), 1.5));
+    // The content goes back once, and the next gesture counts from there.
+    assert!(pad.end());
+    pad.content(1.0, 0.0, 0.0);
+    assert!(!pad.end() && pad.take().is_none());
+}
+
+#[cfg(windows)]
+#[test]
 fn a_wheel_message_with_control_reads_as_control_held() {
     use windows_sys::Win32::Foundation::POINT;
     use windows_sys::Win32::UI::WindowsAndMessaging::{MSG, WM_MOUSEWHEEL};

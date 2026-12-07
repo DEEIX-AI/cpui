@@ -771,8 +771,8 @@ pub struct Input {
     /// When the first scroll of this frame arrived, `None` for the frame time. A wheel's glide
     /// starts from it, not from when the frame reads it.
     pub scroll_at: Option<crate::platform::Instant>,
-    /// A pinch of two fingers on a touch screen or a macOS trackpad this frame, about a point in
-    /// logical pixels from the window's top left. Widgets read it with
+    /// A pinch of two fingers on a touch screen or a macOS or Windows trackpad this frame, about a
+    /// point in logical pixels from the window's top left. Widgets read it with
     /// [`Ui::pinch_on`](crate::Ui::pinch_on), which also takes Command (Control outside Apple
     /// platforms) with the wheel as a pinch.
     pub pinch: Option<Pinch>,

@@ -36,6 +36,8 @@ yeslogic-fontconfig-sys = { version = "6.0", features = ["dlopen"] }
 windows-sys = "0.59"
 # WinRT projections, for toast notifications.
 windows = "0.62"
+# What `windows`'s `implement` macro expands to.
+windows-core = "0.62"
 # The session bus, for notifications on Linux; already in every Linux build through the
 # accessibility layer (`accesskit_unix`). Keep the same major version and features, or a second
 # copy is built.

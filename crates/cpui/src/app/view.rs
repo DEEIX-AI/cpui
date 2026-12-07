@@ -642,7 +642,8 @@ impl View {
             }
         }
         self.sync_ime(&output, tapped, trace);
-        self.animating = output.repaint || !output.drawn || lifted;
+        let gesturing = (self.surface.as_ref()).is_some_and(|s| s.native.touchpad_running());
+        self.animating = output.repaint || !output.drawn || lifted || gesturing;
         if let Some(text) = &output.clipboard {
             platform::set_clipboard_text(text);
             if trace {
@@ -998,6 +999,38 @@ impl View {
         }
     }
 
+    /// A scroll of `x` and `y`, which Shift turns horizontal.
+    fn turned(&self, x: f32, y: f32) -> (f32, f32) {
+        if self.modifiers.shift_key() && x == 0.0 {
+            (y, 0.0)
+        } else {
+            (x, y)
+        }
+    }
+
+    /// Adds what a touchpad did since the last frame to the input, where the system follows its
+    /// gestures itself: a pan scrolls, and a pinch zooms about the pointer.
+    pub(super) fn read_touchpad(&mut self) {
+        let motion = (self.surface.as_ref()).and_then(|s| s.native.touchpad_motion());
+        let Some(motion) = motion else {
+            return;
+        };
+        let scale = self.input_scale() as f32;
+        let (x, y) = self.turned(-motion.pan.0 / scale, -motion.pan.1 / scale);
+        let input = &mut self.ctx.input;
+        if (x, y) != (0.0, 0.0) {
+            input.scroll_x += x;
+            input.scroll += y;
+            input.scroll_began |= motion.began;
+            input.scroll_at.get_or_insert(Instant::now());
+        }
+        if motion.zoom != 1.0
+            && let Some(at) = input.pointer
+        {
+            input.pinch_by(motion.zoom, at);
+        }
+    }
+
     pub(super) fn input(&mut self, event: WindowEvent, trace: bool) {
         let scale = self.input_scale();
         match event {
@@ -1122,8 +1155,8 @@ impl View {
                 self.redraw();
             }
             WindowEvent::PinchGesture { delta, .. } => {
-                // Reported for macOS trackpads; elsewhere pinches come as touches, or as Control
-                // with the wheel.
+                // Reported for macOS trackpads; elsewhere pinches come as touches, from
+                // `read_touchpad`, or as Control with the wheel.
                 if let Some(at) = self.ctx.input.pointer {
                     self.ctx.input.pinch_by(1.0 + delta as f32, at);
                     self.redraw();
@@ -1145,12 +1178,7 @@ impl View {
                         (-p.x, -p.y)
                     }
                 };
-                // Shift turns wheel scrolling horizontal.
-                let (x, y) = if self.modifiers.shift_key() && x == 0.0 {
-                    (y, 0.0)
-                } else {
-                    (x, y)
-                };
+                let (x, y) = self.turned(x, y);
                 // A finger touching a trackpad starts a gesture, where the platform tells; the
                 // momentum that starts as it lifts goes on with it.
                 let now = Instant::now();

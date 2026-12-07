@@ -708,6 +708,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             }
             WindowEvent::RedrawRequested => {
                 platform::take_text(&mut view.ctx.input, trace);
+                view.read_touchpad();
                 self.frame(event_loop, index);
             }
             event => view.input(event, trace),

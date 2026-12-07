@@ -75,10 +75,19 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_Controls",
     "Win32_UI_Controls_Dialogs",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Input_Pointer",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# Direct Manipulation, which follows a touchpad's gestures. The crate is in every CPUI program on
+# Windows already, through the accessibility layer, so only these features are added.
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_DirectManipulation",
+    "Win32_System_Com",
+] }
+windows-core.workspace = true
 
 # System bar and keyboard insets are read through JNI.
 [target.'cfg(target_os = "android")'.dependencies]
