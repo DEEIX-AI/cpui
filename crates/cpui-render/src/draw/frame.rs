@@ -19,7 +19,7 @@ use crate::text::glyphs::{GlyphCache, GlyphFormat, GlyphKey, RangeLine, Shaped};
 use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
-use crate::vector::{Paint, push_rounded_rect, raster_bounds, rasterize_to_canvas};
+use crate::vector::{Paint, push_rounded_rect, raster_bounds, rasterize_to_canvas, with_dots};
 use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
@@ -935,6 +935,30 @@ impl Frame<'_> {
         if matches!(paint, Paint::Stroke(s) if thin(s)) {
             return;
         }
+        let s = self.scale;
+        // Taken from the scratch buffers while a path with dots is drawn from them.
+        let vector = &mut self.scratch.vector;
+        let (mut verbs, mut points) = (take(&mut vector.verbs), take(&mut vector.points));
+        let dotted =
+            matches!(paint, Paint::Stroke(_)) && with_dots(data, s, &mut verbs, &mut points);
+        let data = if dotted {
+            (points.as_slice(), verbs.as_slice())
+        } else {
+            data
+        };
+        self.raster(data, offset, paint, ink, clip);
+        let vector = &mut self.scratch.vector;
+        (vector.verbs, vector.points) = (verbs, points);
+    }
+
+    fn raster(
+        &mut self,
+        data: (&[zeno::Point], &[zeno::Verb]),
+        offset: (f32, f32),
+        paint: Paint<'_>,
+        ink: Ink<'_>,
+        clip: Rect,
+    ) {
         let s = self.scale;
         let (clip_px, shift) = (self.clip(clip), self.shift);
         let transform = zeno::Transform::new(s, 0.0, 0.0, s, offset.0 * s, offset.1 * s);

@@ -10,7 +10,7 @@ use std::hash::{Hash, Hasher};
 use zeno::{self, Origin, Point, Transform, Vector, Verb};
 
 use crate::cache::FxHasher;
-use crate::draw::canvas::{Canvas, IRect, Ink, Stroke};
+use crate::draw::canvas::{Canvas, IRect, Ink, Stroke, stroke_area};
 use crate::geometry::pixel;
 use crate::gradient::{ColorStop, GradientShape};
 use crate::{Color, Corners, Frame, Rect};
@@ -63,6 +63,9 @@ impl FillRule {
 }
 
 /// The shape drawn at the open ends of a stroked [`Path`].
+///
+/// A subpath of no length has only its two ends: with round caps it draws as a dot, with square
+/// ones as a square, and with butt ones not at all.
 ///
 /// # Examples
 ///
@@ -711,6 +714,8 @@ impl PathList {
 pub(crate) struct VectorScratch {
     pub(crate) zeno: zeno::Scratch,
     pub(crate) mask: Vec<u8>,
+    /// One shape of several, before it joins `mask`.
+    piece: Vec<u8>,
     pub(crate) verbs: Vec<Verb>,
     pub(crate) points: Vec<Point>,
     pub(crate) dashes: Vec<f32>,
@@ -799,28 +804,116 @@ fn push_arc(
     }
 }
 
-/// Converts [`Stroke`] primitives (icons, checkmarks, focus outlines) into `zeno` verbs/points.
-pub(crate) fn write_strokes(shapes: &[Stroke], verbs: &mut Vec<Verb>, points: &mut Vec<Point>) {
+/// Strokes reaching no further than this from where they start, in physical pixels, are dots.
+const DOT: f32 = 0.05;
+
+fn near(a: Point, b: Point, reach: f32) -> bool {
+    (a.x - b.x).abs() <= reach && (a.y - b.y).abs() <= reach
+}
+
+/// Appends a subpath of no length at `at`, closed, which strokes as its caps: a dot with round
+/// ones, a square with square ones and nothing with butt ones, as SVG draws one. The rasterizer
+/// drops segments shorter than a hundredth of a pixel, and the caps of a subpath made of them.
+fn push_dot(verbs: &mut Vec<Verb>, points: &mut Vec<Point>, at: Point) {
+    verbs.extend([Verb::MoveTo, Verb::Close]);
+    points.push(at);
+}
+
+/// The point of `shape` if it is no more than `reach` across.
+fn dot(shape: Stroke, reach: f32) -> Option<Point> {
+    match shape {
+        Stroke::Line(x0, y0, x1, y1) => {
+            let from = Point::new(x0, y0);
+            near(from, Point::new(x1, y1), reach).then_some(from)
+        }
+        Stroke::Circle(cx, cy, r) => (0.0..=reach).contains(&r).then_some(Point::new(cx, cy)),
+        Stroke::Arc(cx, cy, r, from, to) => {
+            let small = (0.0..=reach).contains(&r) || r * (to - from) <= reach;
+            let (sin, cos) = from.sin_cos();
+            (to >= from && r >= 0.0 && small).then_some(Point::new(cx + r * cos, cy + r * sin))
+        }
+    }
+}
+
+/// Converts a [`Stroke`] primitive (of an icon, a checkmark, an outline) into `zeno`
+/// verbs/points, drawn at `scale`.
+fn write_stroke(shape: Stroke, scale: f32, verbs: &mut Vec<Verb>, points: &mut Vec<Point>) {
     verbs.clear();
     points.clear();
-    for &shape in shapes {
-        match shape {
-            Stroke::Line(x0, y0, x1, y1) => {
-                verbs.push(Verb::MoveTo);
-                points.push(Point::new(x0, y0));
-                verbs.push(Verb::LineTo);
-                points.push(Point::new(x1, y1));
-            }
-            Stroke::Circle(cx, cy, r) => {
-                push_arc(verbs, points, (cx, cy), r, 0.0, TAU, false, true);
-            }
-            Stroke::Arc(cx, cy, r, from, to) => {
-                if to >= from {
-                    push_arc(verbs, points, (cx, cy), r, from, to, false, true);
-                }
+    if let Some(at) = dot(shape, DOT / scale) {
+        push_dot(verbs, points, at);
+        return;
+    }
+    match shape {
+        Stroke::Line(x0, y0, x1, y1) => {
+            verbs.push(Verb::MoveTo);
+            points.push(Point::new(x0, y0));
+            verbs.push(Verb::LineTo);
+            points.push(Point::new(x1, y1));
+        }
+        Stroke::Circle(cx, cy, r) => {
+            push_arc(verbs, points, (cx, cy), r, 0.0, TAU, false, true);
+        }
+        Stroke::Arc(cx, cy, r, from, to) => {
+            if to >= from {
+                push_arc(verbs, points, (cx, cy), r, from, to, false, true);
             }
         }
     }
+}
+
+/// The subpaths of a path, each with its points.
+fn subpaths<'a>(
+    mut points: &'a [Point],
+    mut verbs: &'a [Verb],
+) -> impl Iterator<Item = (&'a [Point], &'a [Verb])> {
+    std::iter::from_fn(move || {
+        let next = verbs.iter().skip(1).position(|&v| matches!(v, Verb::MoveTo));
+        let (own, rest) = verbs.split_at(next.map_or(verbs.len(), |n| n + 1));
+        let count: usize = own
+            .iter()
+            .map(|v| match v {
+                Verb::MoveTo | Verb::LineTo => 1,
+                Verb::QuadTo => 2,
+                Verb::CurveTo => 3,
+                Verb::Close => 0,
+            })
+            .sum();
+        let (at, after) = points.split_at(count.min(points.len()));
+        (verbs, points) = (rest, after);
+        (!own.is_empty()).then_some((at, own))
+    })
+}
+
+/// Whether a subpath draws something no more than `reach` across.
+fn is_dot((points, verbs): (&[Point], &[Verb]), reach: f32) -> bool {
+    let small = |&start: &Point| points.iter().all(|&p| near(p, start, reach));
+    verbs.len() > 1 && points.first().is_some_and(small)
+}
+
+/// If a subpath of `path`, stroked at `scale`, is a dot, writes the path with its dots as
+/// [`push_dot`] does into `verbs` and `points` and returns `true`.
+pub(crate) fn with_dots(
+    (points_in, verbs_in): (&[Point], &[Verb]),
+    scale: f32,
+    verbs: &mut Vec<Verb>,
+    points: &mut Vec<Point>,
+) -> bool {
+    let reach = DOT / scale;
+    if !subpaths(points_in, verbs_in).any(|sub| is_dot(sub, reach)) {
+        return false;
+    }
+    verbs.clear();
+    points.clear();
+    for sub in subpaths(points_in, verbs_in) {
+        if is_dot(sub, reach) {
+            push_dot(verbs, points, sub.0[0]);
+        } else {
+            points.extend_from_slice(sub.0);
+            verbs.extend_from_slice(sub.1);
+        }
+    }
+    true
 }
 
 /// Appends the outline of `rect` rounded by `radius`, each capped at half the short side, as one
@@ -934,6 +1027,61 @@ pub(crate) fn rasterize_to_canvas(
     }
 }
 
+/// Rasterizes `shapes` one at a time into `mask`, which is clear and covers `area`, keeping the
+/// larger coverage where they meet. Rasterized as one path, the partly covered pixels of
+/// overlapping ends add up, and the joints of an icon or an outline come out as blots.
+fn stroke_coverage(
+    shapes: &[Stroke],
+    width: f32,
+    scale: f32,
+    area: IRect,
+    mask: &mut [u8],
+    scratch: &mut VectorScratch,
+) {
+    let transform = Transform::new(scale, 0.0, 0.0, scale, 0.0, 0.0);
+    let style = zeno::Style::Stroke(round_stroke(width, scale));
+    let VectorScratch {
+        zeno,
+        piece,
+        verbs,
+        points,
+        ..
+    } = scratch;
+    let mut first = true;
+    for &shape in shapes {
+        write_stroke(shape, scale, verbs, points);
+        let path = (points.as_slice(), verbs.as_slice());
+        let Some(own) = raster_bounds(path, style, transform, zeno) else {
+            continue;
+        };
+        let own = own.intersect(area);
+        if own.is_empty() {
+            continue;
+        }
+        let (w, h) = (own.width(), own.height());
+        let corner = (own.y0 - area.y0) as usize * area.width() + (own.x0 - area.x0) as usize;
+        let mut one = zeno::Mask::with_scratch(path, zeno);
+        one.style(style)
+            .transform(Some(transform))
+            .origin(Origin::TopLeft)
+            .size(w as u32, h as u32)
+            .offset(Vector::new(-own.x0 as f32, -own.y0 as f32));
+        if std::mem::take(&mut first) {
+            one.render_into(&mut mask[corner..], Some(area.width()));
+            continue;
+        }
+        piece.clear();
+        piece.resize(w * h, 0);
+        one.render_into(piece, Some(w));
+        for (row, from) in piece.chunks_exact(w).enumerate() {
+            let at = corner + row * area.width();
+            for (to, &covered) in mask[at..at + w].iter_mut().zip(from) {
+                *to = (*to).max(covered);
+            }
+        }
+    }
+}
+
 /// Rasterizes [`Stroke`] primitives into an owned coverage mask matching `area`, for `StrokeCache`.
 pub(crate) fn rasterize_stroke_mask(
     shapes: &[Stroke],
@@ -942,24 +1090,13 @@ pub(crate) fn rasterize_stroke_mask(
     area: IRect,
     scratch: &mut VectorScratch,
 ) -> Box<[u8]> {
-    let (w, h) = (area.width(), area.height());
-    let mut data = vec![0u8; w * h];
-    write_strokes(shapes, &mut scratch.verbs, &mut scratch.points);
-    let path = (scratch.points.as_slice(), scratch.verbs.as_slice());
-    let transform = Transform::new(scale, 0.0, 0.0, scale, 0.0, 0.0);
-    let style = zeno::Style::Stroke(round_stroke(width, scale));
-    zeno::Mask::with_scratch(path, &mut scratch.zeno)
-        .style(style)
-        .transform(Some(transform))
-        .origin(Origin::TopLeft)
-        .size(w as u32, h as u32)
-        .offset(Vector::new(-area.x0 as f32, -area.y0 as f32))
-        .render_into(&mut data, Some(w));
+    let mut data = vec![0u8; area.width() * area.height()];
+    stroke_coverage(shapes, width, scale, area, &mut data, scratch);
     data.into_boxed_slice()
 }
 
-/// Draws [`Stroke`] primitives directly onto `canvas` through `zeno`, moved by `shift` whole
-/// physical pixels and reusing `scratch`.
+/// Draws [`Stroke`] primitives directly onto `canvas`, moved by `shift` whole physical pixels and
+/// reusing `scratch`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn draw_strokes_direct(
     canvas: &mut Canvas<'_>,
@@ -971,25 +1108,17 @@ pub(crate) fn draw_strokes_direct(
     clip: IRect,
     scratch: &mut VectorScratch,
 ) {
-    write_strokes(shapes, &mut scratch.verbs, &mut scratch.points);
-    let path = (scratch.points.as_slice(), scratch.verbs.as_slice());
-    let transform = Transform::new(scale, 0.0, 0.0, scale, 0.0, 0.0);
-    let style = zeno::Style::Stroke(round_stroke(width, scale));
-    let Some(bounds) = raster_bounds(path, style, transform, &mut scratch.zeno) else {
+    let Some(bounds) = stroke_area(shapes, width, scale) else {
         return;
     };
     let Some(v) = canvas.visible(bounds.translate(shift), clip) else {
         return;
     };
-    rasterize_to_canvas(
-        canvas,
-        path,
-        style,
-        transform,
-        shift,
-        Ink::Color(color),
-        v,
-        &mut scratch.zeno,
-        &mut scratch.mask,
-    );
+    let mut mask = std::mem::take(&mut scratch.mask);
+    mask.clear();
+    mask.resize(v.width() * v.height(), 0);
+    let area = v.translate((-shift.0, -shift.1));
+    stroke_coverage(shapes, width, scale, area, &mut mask, scratch);
+    canvas.coverage(v, &mask, color, v);
+    scratch.mask = mask;
 }

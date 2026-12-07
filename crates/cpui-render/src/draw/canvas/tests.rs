@@ -369,28 +369,53 @@ fn arcs_draw_the_same_any_number_of_turns_around() {
 }
 
 #[test]
-fn stroke_handles_zero_length_lines_and_multiple_scales() {
-    use std::f32::consts::{FRAC_PI_2, PI};
-    let (x, y) = (3.3, 2.6);
-    let icon = [
-        Stroke::Line(x + 1.5, y, x + 10.5, y),
-        Stroke::Arc(x + 10.5, y + 1.5, 1.5, -FRAC_PI_2, 0.0),
-        Stroke::Line(x + 12.0, y + 1.5, x + 12.0, y + 9.5),
-        Stroke::Arc(x + 6.0, y + 6.0, 4.0, -0.75 * PI, PI),
-        Stroke::Circle(x + 3.0, y + 9.0, 1.2),
-        Stroke::Line(x + 8.0, y + 9.0, x + 8.0, y + 9.0),
+fn strokes_of_no_length_draw_their_round_ends() {
+    use std::f32::consts::PI;
+    // A dot of the "more" icon at 16 px, a circle of no radius and a line of no length, each
+    // alone, so that nothing else covers where it should be.
+    let dots = [
+        Stroke::Circle(8.3, 8.6, 0.0067),
+        Stroke::Circle(8.3, 8.6, 0.0),
+        Stroke::Line(8.3, 8.6, 8.3, 8.6),
     ];
     let mut scratch = VectorScratch::default();
-    for scale in [1.0, 1.5, 2.0] {
-        let area = stroke_area(&icon, 1.25, scale).unwrap();
-        let mask = crate::vector::rasterize_stroke_mask(&icon, 1.25, scale, area, &mut scratch);
-        let w = area.width();
-        // The zero-length line at (x + 8, y + 9) renders a round cap dot.
-        let dot_x = ((x + 8.0) * scale) as i32 - area.x0;
-        let dot_y = ((y + 9.0) * scale) as i32 - area.y0;
+    let mut mask = |shapes: &[Stroke], scale: f32| {
+        let area = stroke_area(shapes, 2.0, scale).unwrap();
+        crate::vector::rasterize_stroke_mask(shapes, 2.0, scale, area, &mut scratch)
+    };
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        for dot in dots {
+            let ink: f32 = mask(&[dot], scale).iter().map(|&a| f32::from(a) / 255.0).sum();
+            let disc = PI * scale * scale;
+            assert!((ink / disc - 1.0).abs() < 0.2, "{dot:?} ×{scale}: {ink}");
+        }
+    }
+}
+
+#[test]
+fn strokes_that_meet_are_no_heavier_than_one() {
+    // A line, and the same one in two pieces with a dot where they meet: their round ends
+    // overlap, which must not darken the edges there.
+    let one = [Stroke::Line(2.0, 6.3, 20.0, 6.3)];
+    let pieces = [
+        Stroke::Line(2.0, 6.3, 11.4, 6.3),
+        Stroke::Line(11.4, 6.3, 11.4, 6.3),
+        Stroke::Line(11.4, 6.3, 20.0, 6.3),
+    ];
+    let mut scratch = VectorScratch::default();
+    for scale in [1.0, 1.25, 2.0] {
+        let area = stroke_area(&one, 1.33, scale).unwrap();
+        let mut mask = |shapes: &[Stroke]| {
+            crate::vector::rasterize_stroke_mask(shapes, 1.33, scale, area, &mut scratch)
+        };
+        let (whole, joined) = (mask(&one), mask(&pieces));
+        // Round ends may leave the joint a shade lighter, never darker.
+        let pairs = || whole.iter().zip(&joined);
+        let darker = pairs().map(|(&a, &b)| b.saturating_sub(a)).max();
+        let lighter = pairs().map(|(&a, &b)| a.saturating_sub(b)).max();
         assert!(
-            mask[dot_y as usize * w + dot_x as usize] > 128,
-            "dot at ×{scale}"
+            darker <= Some(2) && lighter <= Some(16),
+            "×{scale}: {darker:?} {lighter:?}"
         );
     }
 }

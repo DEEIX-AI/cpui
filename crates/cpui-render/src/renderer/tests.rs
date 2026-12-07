@@ -8,7 +8,7 @@ use crate::{Capture, ColorStop, FillRule, FontSpec, FontWeight, FontWeights, Gra
 use crate::{DesktopAntialias, DesktopTextSettings};
 #[cfg(target_os = "macos")]
 use crate::{FontKind, FontStack};
-use crate::{Path, Stroke};
+use crate::{LineCap, Path, Stroke};
 use crate::{StrokeStyle, SubpixelOrder};
 
 /// Returns the default fonts with `ui` and `mono` set.
@@ -337,6 +337,32 @@ fn paths_too_long_to_dash_stroke_solid() {
     // The first gap, x 4–8.
     assert_eq!(image.pixels[5 * 20 + 6], 0xff00_0000);
     assert_eq!(image.pixels[15 * 20 + 6], 0xffff_ffff);
+}
+
+#[test]
+fn paths_of_no_length_draw_their_caps() {
+    let mut renderer = Renderer::offscreen(30.0, 20.0, 1.0, Color::hex(0x000000)).unwrap();
+    renderer.draw(|frame| {
+        let clip = frame.bounds();
+        let dashes = [4.0, 4.0];
+        let round = StrokeStyle::new(4.0).cap(LineCap::Round);
+        let styles = [round, StrokeStyle::new(4.0), round.dash(&dashes, 0.0)];
+        for (x, style) in [5.0, 15.0, 25.0].into_iter().zip(styles) {
+            let mut path = Path::new();
+            path.move_to(x, 5.0).line_to(x, 5.0);
+            // A subpath beside the point, which stays as it is.
+            path.move_to(x - 2.0, 15.0).line_to(x + 2.0, 15.0);
+            frame.stroke_path(&path, style, Color::hex(0xffffff), clip);
+        }
+    });
+    let image = renderer.snapshot().unwrap();
+    let at = |x: usize, y: usize| image.pixels[y * 30 + x];
+    // Round caps make a dot, solid or dashed; butt caps nothing.
+    assert_eq!(
+        [at(5, 5), at(15, 5), at(25, 5)],
+        [0xffff_ffff, 0xff00_0000, 0xffff_ffff]
+    );
+    assert_eq!(at(5, 15), 0xffff_ffff);
 }
 
 #[test]

@@ -383,6 +383,8 @@ pub(crate) const BLEND_COST: usize = 8;
 
 /// A basic stroke shape, in logical pixels.
 ///
+/// A line of no length, or a circle too small to see, is a dot as wide as the stroke.
+///
 /// # Examples
 ///
 /// ```
