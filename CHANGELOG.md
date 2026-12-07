@@ -71,6 +71,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - On Windows and macOS, a window whose first frame changes its size shows once drawn at that size, not with a frame laid out for the old one. (#315)
 - A scrollbar widens, and one shown only while scrolling appears, as soon as the pointer comes to its edge of the area, not only once it is on the bar or something else redraws. (#329)
 - On Windows, a resizable window without decorations is resized from just outside its sides and bottom, so that a scrollbar or button at those edges takes presses, and it has the system's shadow and, on Windows 11, rounded corners. (#329)
+- On Windows and X11, a precision touchpad scrolls with the fingers instead of with the easing meant for the notches of a mouse wheel, which left the content far behind on a flick. (#330)
 
 ## [0.1.4] - 2026-12-06
 

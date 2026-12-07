@@ -32,6 +32,18 @@ fn shortcuts_on_non_latin_layouts_name_the_latin_key() {
     assert_eq!(shortcut_char('х', at(KeyCode::BracketLeft), true), 'х');
 }
 
+#[cfg(any(
+    windows,
+    all(unix, not(any(target_vendor = "apple", target_os = "android")))
+))]
+#[test]
+fn only_whole_notches_of_a_wheel_glide() {
+    // One notch of a mouse wheel and two at once, then what a precision touchpad sends.
+    assert!(super::wheel_notches(0.0, -1.0) && super::wheel_notches(0.0, 2.0));
+    assert!(!super::wheel_notches(0.0, -15.0 / 120.0));
+    assert!(!super::wheel_notches(23.0 / 120.0, 0.0));
+}
+
 #[cfg(windows)]
 #[test]
 fn a_wheel_message_with_control_reads_as_control_held() {

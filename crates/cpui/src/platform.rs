@@ -719,6 +719,20 @@ pub(crate) fn monitors(window: &Window) -> (Vec<Monitor>, Vec<Rect>) {
     )
 }
 
+/// Whether a wheel delta of `x` and `y` lines is whole notches of a mouse wheel, which glide.
+/// On Windows and Linux a notch is a whole line, and a precision touchpad or a finer wheel sends
+/// parts of one, which scroll as they come. macOS and browsers also count a wheel in parts.
+pub(crate) fn wheel_notches(x: f32, y: f32) -> bool {
+    let whole = cfg!(any(
+        windows,
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android"))
+        )
+    ));
+    !whole || (x.fract() == 0.0 && y.fract() == 0.0)
+}
+
 /// Logical pixels a wheel delta of one scrolls across and down, given the width of a character
 /// and the height of a `line` of text, and a `page`. It stands for lines, or characters across:
 /// as many as the user sets for a notch on Windows, or a page; the lines macOS and browsers count,

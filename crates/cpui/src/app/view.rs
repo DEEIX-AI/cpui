@@ -1162,7 +1162,10 @@ impl View {
                 self.ctx.input.scroll_at.get_or_insert(now);
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
-                self.ctx.input.scroll_notches |= matches!(delta, MouseScrollDelta::LineDelta(..));
+                self.ctx.input.scroll_notches |= matches!(
+                    delta,
+                    MouseScrollDelta::LineDelta(x, y) if platform::wheel_notches(x, y)
+                );
                 self.ctx.input.wheel_control |= platform::wheel_control();
                 self.redraw();
             }
