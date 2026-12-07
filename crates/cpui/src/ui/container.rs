@@ -6,7 +6,7 @@ use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Kind, Response, Ui};
 use crate::element::Content;
 use crate::layout::Place;
-use crate::style::{Align, Edges, Gradient, Length, Look, Sizing, Style};
+use crate::style::{Align, Edges, Gradient, Length, Look, Shadow, Sizing, Style};
 use crate::theme::Theme;
 
 #[derive(Debug, Clone, Copy)]
@@ -192,6 +192,9 @@ impl<'u, 'a> Container<'u, 'a> {
         border_solid() => ".border(1, cpui::Color::hex(0xe4e4e7)).border_dashed().border_solid()";
         overflow_hidden() => ".w(80).overflow_hidden()";
         shadow(blur: impl Length, offset: impl Length, color: Color) => ".shadow(12, 2, cpui::Color::hex(0x000000).alpha(0.1))";
+        add_shadow(blur: impl Length, offset: impl Length, color: Color) => ".shadow(2, 1, cpui::Color::hex(0x000000).alpha(0.08)).add_shadow(16, 6, cpui::Color::hex(0x000000).alpha(0.12))";
+        shadows(shadows: impl IntoIterator<Item = Shadow>) => ".shadows([cpui::Shadow::new(2, 1, cpui::Color::hex(0x000000).alpha(0.08)), cpui::Shadow::new(16, 6, cpui::Color::hex(0x000000).alpha(0.12))])";
+        no_shadow() => ".shadow_md().no_shadow()";
         ring(width: impl Length, color: Color) => ".ring(3, cpui::Color::hex(0x2563eb).alpha(0.3))";
         opacity(opacity: f32) => ".opacity(0.5)";
     }

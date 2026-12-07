@@ -253,6 +253,9 @@ impl Edges {
     }
 }
 
+/// Maximum number of additional shadow layers beyond [`Style::shadow`] (4 layers total).
+const EXTRA_SHADOWS: usize = 3;
+
 /// A shadow, in logical pixels.
 ///
 /// # Examples
@@ -281,6 +284,26 @@ pub struct Shadow {
     pub offset: f32,
     /// Color.
     pub color: Color,
+}
+
+impl Shadow {
+    /// Creates a shadow with `blur`, downward `offset`, and `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Shadow};
+    ///
+    /// let s = Shadow::new(12, 4, Color::hex(0x000000).alpha(0.12));
+    /// assert_eq!((s.blur, s.offset), (12.0, 4.0));
+    /// ```
+    pub fn new(blur: impl Length, offset: impl Length, color: Color) -> Shadow {
+        Shadow {
+            blur: blur.px(),
+            offset: offset.px(),
+            color,
+        }
+    }
 }
 
 /// A background gradient: from one color through an optional middle one to another, laid out
@@ -542,8 +565,10 @@ pub struct Style {
     ///
     /// For sizing, see [`overflow_hidden`](Style::overflow_hidden).
     pub clip: bool,
-    /// Shadow.
+    /// Primary shadow. Additional layers are added with [`Style::add_shadow`] or [`Style::shadows`].
     pub shadow: Option<Shadow>,
+    /// Additional shadow layers painted after [`shadow`](Style::shadow), up to four total.
+    pub extra_shadows: [Option<Shadow>; EXTRA_SHADOWS],
     /// Focus ring outside the border: width and color.
     pub ring: Option<(f32, Color)>,
     /// Subtree opacity, 0–1.
@@ -602,6 +627,7 @@ impl Default for Style {
             border: None,
             clip: false,
             shadow: None,
+            extra_shadows: [None; EXTRA_SHADOWS],
             ring: None,
             opacity: 1.0,
             wrap: false,
@@ -1908,25 +1934,114 @@ impl Style {
         self
     }
 
-    /// Sets a shadow.
+    /// Sets a single shadow, replacing any previous shadow layers.
+    ///
+    /// To stack multiple shadows (for example a tight contact shadow and a wide ambient shadow),
+    /// chain [`add_shadow`](Style::add_shadow) or pass a list to [`shadows`](Style::shadows).
     ///
     /// # Examples
     ///
     /// ```
-    /// use cpui::Style;
-    ///
-    /// use cpui::Color;
+    /// use cpui::{Color, Style};
     ///
     /// let style = Style::column().shadow(12, 2, Color::hex(0x000000).alpha(0.1));
     /// assert!(style.shadow.is_some());
     /// ```
     pub fn shadow(mut self, blur: impl Length, offset: impl Length, color: Color) -> Style {
-        self.shadow = Some(Shadow {
-            blur: blur.px(),
-            offset: offset.px(),
-            color,
-        });
+        self.shadow = Some(Shadow::new(blur, offset, color));
+        self.extra_shadows = [None; EXTRA_SHADOWS];
         self
+    }
+
+    /// Adds a shadow layer painted after any existing shadows, up to four layers total.
+    ///
+    /// When no shadow is set yet, this sets [`Style::shadow`]; otherwise it appends a new layer.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Style};
+    ///
+    /// let black = Color::hex(0x000000);
+    /// let card = Style::column()
+    ///     .shadow(2, 1, black.alpha(0.08))
+    ///     .add_shadow(16, 6, black.alpha(0.12));
+    /// assert_eq!(card.shadow_layers().count(), 2);
+    /// ```
+    pub fn add_shadow(mut self, blur: impl Length, offset: impl Length, color: Color) -> Style {
+        let shadow = Shadow::new(blur, offset, color);
+        if self.shadow.is_none() {
+            self.shadow = Some(shadow);
+        } else if let Some(slot) = self.extra_shadows.iter_mut().find(|s| s.is_none()) {
+            *slot = Some(shadow);
+        }
+        self
+    }
+
+    /// Replaces the style's shadows with up to four layers from `shadows`, painted in order.
+    ///
+    /// An empty iterator clears all shadows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Shadow, Style};
+    ///
+    /// let black = Color::hex(0x000000);
+    /// let style = Style::column().shadows([
+    ///     Shadow::new(2, 1, black.alpha(0.08)),
+    ///     Shadow::new(16, 6, black.alpha(0.12)),
+    /// ]);
+    /// assert_eq!(style.shadow_layers().count(), 2);
+    /// ```
+    pub fn shadows(mut self, shadows: impl IntoIterator<Item = Shadow>) -> Style {
+        self.shadow = None;
+        self.extra_shadows = [None; EXTRA_SHADOWS];
+        let mut iter = shadows.into_iter();
+        self.shadow = iter.next();
+        for slot in &mut self.extra_shadows {
+            *slot = iter.next();
+        }
+        self
+    }
+
+    /// Removes all shadow layers from the style.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Style};
+    ///
+    /// let style = Style::column()
+    ///     .shadow(12, 2, Color::hex(0x000000).alpha(0.1))
+    ///     .no_shadow();
+    /// assert_eq!(style.shadow_layers().count(), 0);
+    /// ```
+    pub fn no_shadow(mut self) -> Style {
+        self.shadow = None;
+        self.extra_shadows = [None; EXTRA_SHADOWS];
+        self
+    }
+
+    /// Returns all shadow layers on this style in paint order.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Shadow, Style};
+    ///
+    /// let c = Color::hex(0x000000).alpha(0.1);
+    /// let style = Style::column().shadow(2, 1, c).add_shadow(12, 4, c);
+    /// let layers: Vec<Shadow> = style.shadow_layers().collect();
+    /// assert_eq!(layers, vec![Shadow::new(2, 1, c), Shadow::new(12, 4, c)]);
+    /// ```
+    pub fn shadow_layers(&self) -> impl Iterator<Item = Shadow> + '_ {
+        self.shadow.into_iter().chain(self.extra_shadows.iter().copied().flatten())
+    }
+
+    /// Whether this style paints any shadow layer.
+    pub(crate) fn has_shadow(&self) -> bool {
+        self.shadow.is_some() || self.extra_shadows.iter().any(Option::is_some)
     }
 
     /// Sets the focus ring outside the border.
@@ -1995,7 +2110,7 @@ impl Style {
 
     /// How far shadow and ring extend past the node.
     pub(crate) fn outset(&self) -> f32 {
-        let shadow = self.shadow.map_or(0.0, |s| s.blur + s.offset.abs());
+        let shadow = self.shadow_layers().map(|s| s.blur + s.offset.abs()).fold(0.0f32, f32::max);
         let ring = self.ring.map_or(0.0, |(w, _)| w);
         shadow.max(ring)
     }
@@ -2010,6 +2125,7 @@ pub(crate) struct Look {
     border_style: Option<BorderStyle>,
     radius: Option<Corners>,
     shadow: Option<Option<Shadow>>,
+    extra_shadows: Option<[Option<Shadow>; EXTRA_SHADOWS]>,
     ring: Option<Option<(f32, Color)>>,
     opacity: Option<f32>,
 }
@@ -2024,6 +2140,8 @@ impl Look {
                 .then_some(changed.border_style),
             radius: (changed.radius != base.radius).then_some(changed.radius),
             shadow: (changed.shadow != base.shadow).then_some(changed.shadow),
+            extra_shadows: (changed.extra_shadows != base.extra_shadows)
+                .then_some(changed.extra_shadows),
             ring: (changed.ring != base.ring).then_some(changed.ring),
             opacity: (changed.opacity != base.opacity).then_some(changed.opacity),
         }
@@ -2057,13 +2175,11 @@ impl Look {
             style.radius = std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t).into();
         }
         if let Some(to) = self.shadow {
-            let from = base.shadow.map(|s| (s.blur, s.offset, s.color));
-            let to = to.map(|s| (s.blur, s.offset, s.color));
-            style.shadow = blend_pair(from, to, t).map(|(blur, offset, color)| Shadow {
-                blur,
-                offset,
-                color,
-            });
+            style.shadow = blend_shadow(base.shadow, to, t);
+        }
+        if let Some(to) = self.extra_shadows {
+            style.extra_shadows =
+                std::array::from_fn(|i| blend_shadow(base.extra_shadows[i], to[i], t));
         }
         if let Some(to) = self.ring {
             style.ring = blend_line(base.ring, to, t);
@@ -2213,6 +2329,17 @@ fn blend_gradient(from: Option<Gradient>, to: Option<Gradient>, t: f32) -> Optio
 }
 
 /// A missing end takes the other's values with a transparent color.
+fn blend_shadow(from: Option<Shadow>, to: Option<Shadow>, t: f32) -> Option<Shadow> {
+    let from = from.map(|s| (s.blur, s.offset, s.color));
+    let to = to.map(|s| (s.blur, s.offset, s.color));
+    blend_pair(from, to, t).map(|(blur, offset, color)| Shadow {
+        blur,
+        offset,
+        color,
+    })
+}
+
+/// A missing end takes the other's values with a transparent color.
 fn blend_pair(
     from: Option<(f32, f32, Color)>,
     to: Option<(f32, f32, Color)>,
@@ -2224,5 +2351,71 @@ fn blend_pair(
         (Some((a1, a2, a)), Some((b1, b2, b))) => Some((lerp(a1, b1), lerp(a2, b2), a.mix(b, t))),
         (None, Some((b1, b2, b))) => Some((b1, b2, b.alpha(b.a * t))),
         (Some((a1, a2, a)), None) => Some((a1, a2, a.alpha(a.a * (1.0 - t)))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn multi_layer_shadows_stack_replace_clear_and_compute_max_outset() {
+        let c1 = Color::hex(0x000000).alpha(0.08);
+        let c2 = Color::hex(0x000000).alpha(0.16);
+        let c3 = Color::hex(0x2563eb).alpha(0.25);
+        let c4 = Color::hex(0xef4444).alpha(0.2);
+        let c5 = Color::hex(0x10b981).alpha(0.2);
+
+        // `add_shadow` populates the primary slot first, then up to 3 extra layers (4 total).
+        let s = Style::column()
+            .add_shadow(2, 1, c1)
+            .add_shadow(12, 4, c2)
+            .add_shadow(24, 8, c3)
+            .add_shadow(4, -2, c4)
+            .add_shadow(40, 10, c5);
+        assert_eq!(s.shadow, Some(Shadow::new(2, 1, c1)));
+        assert_eq!(
+            s.shadow_layers().collect::<Vec<_>>(),
+            vec![
+                Shadow::new(2, 1, c1),
+                Shadow::new(12, 4, c2),
+                Shadow::new(24, 8, c3),
+                Shadow::new(4, -2, c4),
+            ]
+        );
+        // Outset covers the widest layer (24 + 8 = 32), not only the first (2 + 1 = 3).
+        assert_eq!(s.outset(), 32.0);
+        assert!(s.has_shadow());
+
+        // `shadow()` replaces all previous layers with one.
+        let single = s.shadow(6, 2, c1);
+        assert_eq!(
+            single.shadow_layers().collect::<Vec<_>>(),
+            vec![Shadow::new(6, 2, c1)]
+        );
+        assert_eq!(single.outset(), 8.0);
+
+        // `shadows()` replaces from an iterator and `no_shadow()` returns to canonical default.
+        let from_iter = Style::column().shadows([Shadow::new(3, 1, c1), Shadow::new(18, 6, c2)]);
+        assert_eq!(from_iter.shadow_layers().count(), 2);
+        assert_eq!(from_iter.outset(), 24.0);
+        assert_eq!(from_iter.no_shadow(), Style::column());
+        assert!(!from_iter.no_shadow().has_shadow());
+    }
+
+    #[test]
+    fn look_blends_all_shadow_layers_smoothly() {
+        let black = Color::hex(0x000000);
+        let base = Style::column().shadow(2, 1, black.alpha(0.1));
+        let hover = base.shadow(4, 2, black.alpha(0.2)).add_shadow(20, 8, black.alpha(0.3));
+        let look = Look::diff(&base, &hover);
+        let mid = look.blend(base, 0.5);
+        let layers: Vec<Shadow> = mid.shadow_layers().collect();
+        assert_eq!(layers.len(), 2);
+        assert!((layers[0].blur - 3.0).abs() < 1e-4);
+        assert!((layers[0].offset - 1.5).abs() < 1e-4);
+        assert!((layers[1].blur - 20.0).abs() < 1e-4);
+        assert!((layers[1].offset - 8.0).abs() < 1e-4);
+        assert!((layers[1].color.a - 0.15).abs() < 1e-4);
     }
 }

@@ -185,8 +185,15 @@ impl App for Everything {
             let t = ui.theme();
             let opened = ui.local("opened", || 0u32);
             ui.local_mut("opened", || 0u32, |n| *n = opened);
-            let card =
-                ui.row().p(8).rounded_md().bordered().overflow_hidden().hover(|s| s.bg(t.muted));
+            let card = ui
+                .row()
+                .p(8)
+                .rounded_md()
+                .bordered()
+                .shadow(2, 1, t.shadow)
+                .add_shadow(12, 4, t.shadow)
+                .overflow_hidden()
+                .hover(|s| s.bg(t.muted));
             card.focus_within(|s| s.ring(3, t.ring)).children(|ui| {
                 ui.row().px(4).rounded_sm().bg(t.muted).overflow_hidden().children(|ui| {
                     ui.text("悬停时变色");

@@ -290,7 +290,7 @@ impl Context {
         }
         let area = |r: Rect| r.w * r.h;
         let shadowed: f32 = (start + 1..end)
-            .filter(|&i| self.tree.nodes[i].style.shadow.is_some())
+            .filter(|&i| self.tree.nodes[i].style.has_shadow())
             .map(|i| area(self.reach(i, 0.0).intersect(clip)))
             .sum();
         if shadowed * SHADOW_COST < area(clip) {
@@ -471,10 +471,13 @@ impl Context {
             width.to_bits().hash(&mut h);
             hash_color(Some(color), &mut h);
         }
-        if let Some(s) = style.shadow {
+        let mut shadows = 0u8;
+        for s in style.shadow_layers() {
+            shadows += 1;
             (s.blur.to_bits(), s.offset.to_bits()).hash(&mut h);
             hash_color(Some(s.color), &mut h);
         }
+        shadows.hash(&mut h);
         self.opacities[i].to_bits().hash(&mut h);
         self.based.get(i).hash(&mut h);
         // A change of the app's theme redraws everything; a scoped one counts per node.

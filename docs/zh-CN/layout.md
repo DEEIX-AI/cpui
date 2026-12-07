@@ -368,7 +368,7 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | `.rounded_t_md()`、`.rounded_t(半径)`，以及 `r`、`b`、`l`、`tl`、`tr`、`br`、`bl` 的同名方法 | 一侧（上、右、下、左）两个角或单个角，用上面的尺寸（`_sm`、`_md`、`_lg`、`_full`）或半径：标签页用 `.rounded_t_md()`，对话气泡用 `.rounded_lg().rounded_bl(0)` |
 | `.border(宽度, 颜色)`、`.bordered()` | 边框；`.bordered()` 为 1 像素宽、主题边框色 |
 | `.border_dashed()`、`.border_dotted()`、`.border_solid()` | 用虚线或圆点绘制边框，沿四边均匀分布，例如拖放区域的边框；或恢复为实线 |
-| `.shadow(模糊, 偏移, 颜色)`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 阴影；具名方法使用主题的阴影色 |
+| `.shadow(模糊, 偏移, 颜色)`、`.add_shadow(模糊, 偏移, 颜色)`、`.shadows(...)`、`.no_shadow()`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 阴影（最多叠加 4 层）；具名方法使用主题的阴影色 |
 | `.ring(宽度, 颜色)` | 边框外的一圈，用作焦点环 |
 | `.opacity(0–1)` | 容器及其全部内容的不透明度 |
 | `.overflow_hidden()` | 裁剪子组件超出容器范围的部分；容器有圆角时沿圆角裁剪。设置后，容器沿排列方向的尺寸与[滚动容器](#6-滚动)的规则相同 |

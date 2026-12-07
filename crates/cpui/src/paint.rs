@@ -170,7 +170,7 @@ fn paint_rounded_clip<A: App>(
 ) {
     let node = &ctx.tree.nodes[i];
     let style = &node.style;
-    if style.shadow.is_some() || style.ring.is_some() {
+    if style.has_shadow() || style.ring.is_some() {
         in_place(ctx, frame, i, |frame, rect, clip| {
             decorate_outer(frame, style, rect, clip)
         });
@@ -446,11 +446,13 @@ fn paint_node<A: App>(
 fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
-    if let Some(s) = style.shadow {
-        // A shadow shows around the box only, whatever the box is filled with.
+    if style.has_shadow() {
+        // Shadows show around the box only, whatever the box is filled with.
         let covered = Some(frame.covered(rect, radius));
         frame.within(clip, |f| {
-            f.shadow(rect, radius, s.blur, s.offset, s.color, covered)
+            for s in style.shadow_layers() {
+                f.shadow(rect, radius, s.blur, s.offset, s.color, covered);
+            }
         });
     }
     if let Some((w, color)) = style.ring {

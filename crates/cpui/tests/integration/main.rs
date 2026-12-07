@@ -34,6 +34,7 @@ mod local;
 mod locale;
 mod menu_bar;
 mod modal_focus;
+mod multi_shadow;
 mod nesting;
 mod number;
 mod parallel;
