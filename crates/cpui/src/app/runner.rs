@@ -172,8 +172,14 @@ impl<A: App> Runner<A> {
             reopened,
             &mut requests,
         );
+        let open = self.views.len();
         self.app.update(&mut app);
         self.apply(event_loop, requests);
+        // Again after it closed windows, as after one closes from its own frame: by default this
+        // is where the application quits once none is open. Only while fewer are, so it ends.
+        if self.views.len() < open {
+            self.update(event_loop, false);
+        }
     }
 
     /// Where `window` is in `views`, if open.
