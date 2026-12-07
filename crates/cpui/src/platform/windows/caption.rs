@@ -6,7 +6,8 @@
 //! they stand for, so that the button the interface draws there is hovered, pressed and clicked as
 //! any other.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
 use std::mem;
 
 use cpui_render::Rect;
@@ -16,9 +17,7 @@ use windows_sys::Win32::UI::Controls::{HOVER_DEFAULT, WM_MOUSELEAVE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent,
 };
-use windows_sys::Win32::UI::Shell::{
-    DefSubclassProc, GetWindowSubclass, RemoveWindowSubclass, SetWindowSubclass,
-};
+use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetCursorPos, HTCLIENT, HTMAXBUTTON, WM_LBUTTONDOWN, WM_LBUTTONUP,
     WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_NCHITTEST, WM_NCLBUTTONDBLCLK,
@@ -31,6 +30,17 @@ use winit::window::Window;
 
 /// Tells this subclass of a window from others.
 const SUBCLASS: usize = 0x6370_7563;
+
+thread_local! {
+    /// The `Caption` each subclassed window was set with, keyed by its handle; the entry goes
+    /// in `WM_NCDESTROY`, where the subclass procedure frees the data, so a handle the system
+    /// reuses never names a freed one. Kept here rather than read back with
+    /// `GetWindowSubclass`: unlike `SetWindowSubclass`, `RemoveWindowSubclass` and
+    /// `DefSubclassProc`, it is not exported by the comctl32 of the system directory, only by
+    /// the version 6 assembly, so importing it ties every application to a manifest naming
+    /// that assembly — without one the process does not reach `main`.
+    static CAPTIONS: RefCell<HashMap<usize, *mut Caption>> = RefCell::new(HashMap::new());
+}
 
 /// The client message a press or release on the button stands for, with the `MK_*` flag of the
 /// button a press holds down.
@@ -133,21 +143,20 @@ pub(crate) fn set_maximize_button(window: &Window, button: Option<Rect>) {
         right: r.right().round() as i32,
         bottom: r.bottom().round() as i32,
     });
-    let mut data = 0;
     // SAFETY: `hwnd` is a live window of this thread; the data of our subclass is a `Caption`
-    // it owns, freed in `WM_NCDESTROY` as the subclass is removed.
+    // it owns, freed in `WM_NCDESTROY` as the subclass is removed, when its entry here goes.
     unsafe {
-        if GetWindowSubclass(hwnd, Some(subclass), SUBCLASS, &mut data) != 0 {
-            (*(data as *const Caption)).button.set(button);
+        if let Some(data) = CAPTIONS.with(|c| c.borrow().get(&(hwnd as usize)).copied()) {
+            (*data).button.set(button);
         } else if button.is_some() {
             let caption = Box::new(Caption::default());
             caption.button.set(button);
-            SetWindowSubclass(
-                hwnd,
-                Some(subclass),
-                SUBCLASS,
-                Box::into_raw(caption) as usize,
-            );
+            let data = Box::into_raw(caption);
+            if SetWindowSubclass(hwnd, Some(subclass), SUBCLASS, data as usize) != 0 {
+                CAPTIONS.with(|c| c.borrow_mut().insert(hwnd as usize, data));
+            } else {
+                drop(Box::from_raw(data));
+            }
         }
     }
 }
@@ -237,6 +246,7 @@ unsafe extern "system" fn subclass(
                 RemoveWindowSubclass(hwnd, Some(subclass), SUBCLASS);
                 drop(Box::from_raw(data as *mut Caption));
             }
+            CAPTIONS.with(|c| c.borrow_mut().remove(&(hwnd as usize)));
             next(message, wparam, lparam)
         }
         _ => next(message, wparam, lparam),
