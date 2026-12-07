@@ -223,7 +223,7 @@ pub(crate) struct Shape {
 
 /// `x / 255` rounded, exact for `0..=65025`.
 #[inline(always)]
-fn div255(x: u32) -> u32 {
+pub(crate) fn div255(x: u32) -> u32 {
     (x + 128 + ((x + 128) >> 8)) >> 8
 }
 
@@ -260,7 +260,7 @@ fn mix(dst: u32, src: u32, sa: u32) -> u32 {
 /// Blends the non-premultiplied `src` over `dst` with coverage `cov` (0–255), as src-over of
 /// premultiplied pixels: `dst` keeps its alpha, moved toward opaque by `cov`.
 #[inline(always)]
-fn blend_alpha(dst: u32, src: u32, cov: u32) -> u32 {
+pub(crate) fn blend_alpha(dst: u32, src: u32, cov: u32) -> u32 {
     let a = (src >> 24) & 0xff;
 
     if a == 0 || cov == 0 {

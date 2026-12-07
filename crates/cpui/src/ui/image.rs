@@ -3,6 +3,8 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use cpui_render::Color;
+
 use super::{Element, Kind, Response, Ui, Widget};
 use crate::element::Content;
 use crate::style::{Sizing, Style};
@@ -13,8 +15,9 @@ use crate::style::{Sizing, Style};
 /// another only when its pixels change. Drawn smaller, a bitmap is averaged once at each size and
 /// kept while it is shown.
 ///
-/// [`Bitmap::from_png`] decodes PNG; `Bitmap::from_jpeg` and `Bitmap::from_webp` need the `jpeg`
-/// and `webp` features. Decode other formats yourself and use [`Bitmap::from_rgba`].
+/// [`Bitmap::from_png`] decodes PNG and [`Bitmap::from_svg`] / [`Bitmap::from_svg_tinted`]
+/// rasterize SVG; `Bitmap::from_jpeg` and `Bitmap::from_webp` need the `jpeg` and `webp` features.
+/// Decode other formats yourself and use [`Bitmap::from_rgba`].
 ///
 /// # Examples
 ///
@@ -190,6 +193,59 @@ impl Bitmap {
             .ok_or_else(|| ImageError("the decoded data does not match the image size".into()))
     }
 
+    /// Parses and rasterizes an SVG document to `width` × `height` 8-bit RGBA pixels, resolving
+    /// `currentColor` to opaque black.
+    ///
+    /// To read the SVG's intrinsic size first or reuse one parsed document across sizes and theme
+    /// colors, use [`Svg`](crate::Svg) directly.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid SVG data, zero dimensions or an image over 256 MB.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Bitmap;
+    ///
+    /// let svg = br#"<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="red"/></svg>"#;
+    /// let bitmap = Bitmap::from_svg(svg, 32, 32).unwrap();
+    /// assert_eq!(bitmap.size(), (32, 32));
+    /// assert!(Bitmap::from_svg(b"not svg", 32, 32).is_err());
+    /// ```
+    pub fn from_svg(bytes: &[u8], width: u32, height: u32) -> Result<Bitmap, ImageError> {
+        Self::from_svg_tinted(bytes, width, height, Color::hex(0))
+    }
+
+    /// Parses and rasterizes an SVG document to `width` × `height` 8-bit RGBA pixels, resolving
+    /// `currentColor` to `color`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for invalid SVG data, zero dimensions or an image over 256 MB.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Bitmap, Color};
+    ///
+    /// let svg = br#"<svg viewBox="0 0 16 16"><rect width="16" height="16" fill="currentColor"/></svg>"#;
+    /// let bitmap = Bitmap::from_svg_tinted(svg, 16, 16, Color::hex(0x2563eb)).unwrap();
+    /// assert_eq!(bitmap.size(), (16, 16));
+    /// ```
+    pub fn from_svg_tinted(
+        bytes: &[u8],
+        width: u32,
+        height: u32,
+        color: Color,
+    ) -> Result<Bitmap, ImageError> {
+        let svg = cpui_render::Svg::parse(bytes).map_err(|e| ImageError(e.to_string()))?;
+        let rgba =
+            svg.render_tinted(width, height, color).map_err(|e| ImageError(e.to_string()))?;
+        Bitmap::from_rgba(width, height, rgba)
+            .ok_or_else(|| ImageError("the decoded data does not match the image size".into()))
+    }
+
     /// The width and height in pixels.
     ///
     /// # Examples
@@ -229,7 +285,8 @@ pub(crate) fn png_rgba(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), &'static str
     cpui_render::png::decode(bytes, 64 * 1024 * 1024)
 }
 
-/// An error from `Bitmap::from_png`, `Bitmap::from_jpeg` or `Bitmap::from_webp`.
+/// An error from `Bitmap::from_png`, `Bitmap::from_svg`, `Bitmap::from_svg_tinted`,
+/// `Bitmap::from_jpeg` or `Bitmap::from_webp`.
 ///
 /// # Examples
 ///

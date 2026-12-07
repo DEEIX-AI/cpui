@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Built-in zero-dependency SVG parsing and rasterization via `Svg`, `Bitmap::from_svg` and `Bitmap::from_svg_tinted`, built directly on `cpui-render`'s `zeno`, gradient ramps and `OutlineFonts` (supporting paths and elliptical arcs, basic shapes, `currentColor`, linear and radial gradients, transforms, `viewBox`/`preserveAspectRatio`, group `opacity`, `<clipPath>`, `<defs>`/`<symbol>`/`<use>`, `<style>`, and `<text>`/`<tspan>`).
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
 - `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
 - `Painter::fill_gradient`, `Painter::fill_path_gradient`, `Frame::fill_gradient` and `Frame::fill_path_gradient` fill rounded rectangles and paths with gradients of any number of `ColorStop`s. (#257)

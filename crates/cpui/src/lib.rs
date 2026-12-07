@@ -150,7 +150,7 @@ pub use cpui_render::{
     Color, ColorStop, Corners, Covered, Direction as TextDirection, FillRule, Font, FontError,
     FontKind, FontSet, FontSpec, FontStack, FontSystem, FontWeight, FontWeights, Frame,
     GenericFamily, GradientShape, LineCap, LineJoin, Metrics, Path, Rect, Snapshot, Stroke,
-    StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
+    StrokeStyle, SubpixelOrder, Svg, SvgError, TextAntialias, TextCluster,
 };
 pub use date::Date;
 pub use file_dialog::{FileDialog, FileDialogKind, FileDialogOutcome, FileFilter};

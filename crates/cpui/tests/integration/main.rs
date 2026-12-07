@@ -56,6 +56,7 @@ mod sorting;
 mod states;
 mod stick_to_end;
 mod submenu;
+mod svg;
 mod table_selection;
 mod theme;
 mod toggle;
