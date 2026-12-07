@@ -80,6 +80,16 @@ pub(crate) fn local_date() -> (i32, u8, u8) {
     )
 }
 
+/// Local (hour, minute, second).
+pub(crate) fn local_time() -> (u8, u8, u8) {
+    let now = js_sys::Date::new_0();
+    (
+        now.get_hours() as u8,
+        now.get_minutes() as u8,
+        (now.get_seconds() as u8).min(59),
+    )
+}
+
 /// stderr goes nowhere in a browser.
 pub(crate) fn error(message: &str) {
     web_sys::console::error_1(&JsValue::from_str(&format!("cpui: {message}")));

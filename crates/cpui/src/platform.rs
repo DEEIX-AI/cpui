@@ -16,12 +16,12 @@ pub(crate) mod web;
 mod windows;
 
 pub(crate) use time::Instant;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use time::local_date;
 #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
 pub(crate) use time::user_id;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use time::{local_date, local_time};
 #[cfg(target_arch = "wasm32")]
-pub(crate) use web::local_date;
+pub(crate) use web::{local_date, local_time};
 
 // System clipboard text, with newlines unchanged.
 #[cfg(target_os = "android")]
