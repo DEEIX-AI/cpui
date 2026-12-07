@@ -26,7 +26,8 @@ impl Context {
                 && flung == id
                 && let Some(state) = self.scroll.get(&id)
             {
-                let target = self.snap_target(node, horizontal, align, state, state.offset + reach);
+                let target =
+                    self.snap_target(id, node, horizontal, align, state, state.offset + reach);
                 self.inertia[axis].aim(target - state.offset);
                 continue;
             }
@@ -49,7 +50,7 @@ impl Context {
             if state.moved_at <= state.settled_at {
                 continue;
             }
-            let target = self.snap_target(node, horizontal, align, state, state.offset);
+            let target = self.snap_target(id, node, horizontal, align, state, state.offset);
             let delta = target - state.offset;
             if let Some(state) = self.scroll.get_mut(&id) {
                 state.settled_at = Some(now);
@@ -72,6 +73,7 @@ impl Context {
     /// count too, so that one already there stays.
     fn snap_target(
         &self,
+        id: crate::id::Id,
         node: u32,
         horizontal: bool,
         align: Align,
@@ -93,6 +95,20 @@ impl Context {
             let k = ((offset + part * (view - row)) / row).round().clamp(0.0, last);
             let point = k * row + part * (row - view);
             ends.into_iter().chain([point]).min_by(nearest)
+        } else if !horizontal
+            && let Some(vh) = self.list_heights.get(&id)
+            && vh.count() > 0
+        {
+            let count = vh.count();
+            let focus_y = (offset + part * view).clamp(0.0, vh.total_height());
+            let mid = vh.row_at(focus_y).min(count - 1);
+            let from = mid.saturating_sub(1);
+            let to = (mid + 1).min(count - 1);
+            let points = (from..=to).map(|row| {
+                let (at, len) = (vh.offset_of(row), vh.height(row));
+                at + part * (len - view)
+            });
+            ends.into_iter().chain(points).min_by(nearest)
         } else {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;

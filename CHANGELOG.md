@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `List::estimated_row_height` adds variable-height virtual scrolling to `Ui::list`, measuring laid-out rows into an O(log N) prefix tree so wrapped paragraphs and mixed-height items scroll smoothly with `scroll_to_row`, `stick_to_end` and `snap_*`, and re-measure when the list width changes.
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
 - `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
 - `Painter::fill_gradient`, `Painter::fill_path_gradient`, `Frame::fill_gradient` and `Frame::fill_path_gradient` fill rounded rectangles and paths with gradients of any number of `ColorStop`s. (#257)

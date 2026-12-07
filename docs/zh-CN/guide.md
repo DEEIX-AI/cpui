@@ -181,7 +181,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 分组 | `card`、`collapsible`、`accordion`、`separator` |
 | 图片、图标 | `image`、`icon` |
 | 自定义绘制 | `canvas`、`custom_area` |
-| 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list` |
+| 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list`（支持等高 `row_height` 与变高 `estimated_row_height`） |
 
 `disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。
 

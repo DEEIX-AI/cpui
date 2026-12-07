@@ -220,6 +220,9 @@ impl App for Everything {
         ui.list(1000).row_height(24.0).style(Style::column().fill()).show(|ui, i| {
             ui.button(format_args!("第 {i} 行"));
         });
+        ui.list(1000).estimated_row_height(32.0).h(80.0).show(|ui, i| {
+            ui.text(format_args!("变高列表第 {i} 行"));
+        });
     }
 
     fn paint(&mut self, _key: u32, frame: &mut Frame<'_>, rect: Rect) {

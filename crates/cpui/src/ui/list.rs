@@ -1,18 +1,27 @@
 //! Virtual list: only visible rows are built, laid out and drawn.
 
+pub(crate) mod heights;
+
 use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Kind, Response, Ui};
 use crate::context::scroll_px;
 use crate::element::Content;
 use crate::id::Id;
 use crate::style::{Align, Length, Sizing, Style};
+use heights::VariableListPass;
+
+/// The least scroll from `offset` that shows `[top, top + height]`, or `top` if taller than
+/// `viewport`. The layout clamps it to the end.
+pub(crate) fn row_offset_range(offset: f32, viewport: f32, top: f32, height: f32) -> f32 {
+    let lowest = top + height - viewport;
+    offset.max(lowest).min(top)
+}
 
 /// The least scroll from `offset` that shows the whole of row `row`, or its top if it is taller
 /// than `viewport`; a row past the end is the last. The layout clamps it to the end.
 fn row_offset(offset: f32, viewport: f32, row: usize, row_height: f32, count: usize) -> f32 {
     let top = row.min(count.saturating_sub(1)) as f32 * row_height;
-    let lowest = top + row_height - viewport;
-    offset.max(lowest).min(top)
+    row_offset_range(offset, viewport, top, row_height)
 }
 
 /// Rows of one height in any scroll area, of which only those near view are built; the others
@@ -117,6 +126,7 @@ impl<'a> Ui<'a> {
             ui: self,
             count,
             row_height,
+            variable: false,
             style: Style::column().w_fill(),
             stick_to_end: false,
             setup: ScrollSetup::default(),
@@ -146,12 +156,26 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn scroll_to_row(&mut self, list: &Response, row: usize) {
         if let Some(state) = self.ctx.scroll.get(&list.id)
-            && state.row > 0.0
             && state.viewport > 0.0
         {
-            let count = (state.extent / state.row).round() as usize;
-            if row_offset(state.offset, state.viewport, row, state.row, count) == state.offset {
-                return;
+            if let Some(vh) = self.ctx.list_heights.get(&list.id)
+                && vh.count() > 0
+            {
+                let idx = row.min(vh.count() - 1);
+                let target = row_offset_range(
+                    state.offset,
+                    state.viewport,
+                    vh.offset_of(idx),
+                    vh.height(idx),
+                );
+                if target == state.offset && vh.is_measured(idx) {
+                    return;
+                }
+            } else if state.row > 0.0 {
+                let count = (state.extent / state.row).round() as usize;
+                if row_offset(state.offset, state.viewport, row, state.row, count) == state.offset {
+                    return;
+                }
             }
         }
         let requests = &mut self.ctx.row_requests;
@@ -236,6 +260,123 @@ impl<'a> Ui<'a> {
         self.ctx.tree.close();
         (id, widgets)
     }
+
+    /// Variable-height virtual list: measures built rows after layout, caches their heights in an
+    /// O(log N) prefix tree, and renders only the visible rows (plus one row overscan on each
+    /// side).
+    fn variable_list(
+        &mut self,
+        count: usize,
+        estimated_row_height: f32,
+        style: Style,
+        setup: ScrollSetup,
+        hit: bool,
+        mut row: impl FnMut(&mut Ui<'a>, usize),
+    ) -> (Id, usize) {
+        let id = self.next_id(Kind::List);
+        if let Some(snap) = setup.snap {
+            self.ctx.snaps.push((id, snap));
+        }
+        let frame = self.ctx.frames;
+        let fallback = self.renderer.logical_size().1;
+        self.ctx
+            .list_heights
+            .entry(id)
+            .or_default()
+            .sync(count, estimated_row_height, frame);
+
+        let mut scrolled_to = None;
+        if let Some(at) = self.ctx.row_requests.iter().position(|&(list, _)| list == id) {
+            let (_, index) = self.ctx.row_requests.swap_remove(at);
+            if count > 0 {
+                let idx = index.min(count - 1);
+                let (top, h) = {
+                    let vh = &self.ctx.list_heights[&id];
+                    (vh.offset_of(idx), vh.height(idx))
+                };
+                let state = self.ctx.scroll.entry(id).or_default();
+                let viewport = if state.viewport > 0.0 {
+                    state.viewport
+                } else {
+                    fallback
+                };
+                let offset = row_offset_range(state.offset, viewport, top, h);
+                if offset != state.offset {
+                    state.offset = offset;
+                    self.ctx.stop_scrolling(id);
+                }
+                scrolled_to = Some(idx);
+            }
+        }
+
+        // `row = 0.0` marks variable-height mode so snap and scroll_to_row consult `list_heights`.
+        self.ctx.scroll.entry(id).or_default().row = 0.0;
+        let state = self.scroll_state(id, false);
+        let offset = state.offset;
+        let viewport = if state.viewport > 0.0 {
+            state.viewport
+        } else {
+            fallback
+        };
+
+        let (first, last, top_spacer, bottom_spacer) = if count == 0 {
+            (0, 0, 0.0, 0.0)
+        } else {
+            let vh = &self.ctx.list_heights[&id];
+            let visible_first = vh.row_at(offset).min(count);
+            let visible_last = (vh.row_at(offset + viewport) + 1).min(count);
+            let mut first = visible_first.saturating_sub(1);
+            let mut last = (visible_last + 1).min(count);
+            if let Some(target) = scrolled_to {
+                first = first.min(target);
+                last = last.max((target + 1).min(count));
+            }
+            let top_h = vh.offset_of(first);
+            let bottom_h = (vh.total_height() - vh.offset_of(last)).max(0.0);
+            (first, last, top_h, bottom_h)
+        };
+
+        let node = self.open(
+            Style {
+                clip: true,
+                gap: 0.0,
+                ..setup.make_room(style, true, false)
+            },
+            Content::Box,
+        );
+        self.ctx.tree.nodes[node as usize].scroll = (0, scroll_px(offset, self.ctx.scale));
+        self.ctx.scrollers.push((id, node, false));
+        if hit {
+            self.ctx.widgets.push((id, node));
+        }
+        let widgets = self.ctx.widgets.len();
+        if top_spacer > 0.0 {
+            self.leaf(Style::default().h(top_spacer), (0.0, 0.0), Content::Box);
+        }
+        let rows_start = self.ctx.variable_list_rows.len();
+        for index in first..last {
+            let row_node = self.open(Style::column().w_fill(), Content::Box);
+            self.ctx.variable_list_rows.push(row_node);
+            self.nested(id.with(index), |ui| row(ui, index));
+            self.ctx.tree.close();
+        }
+        let rows_end = self.ctx.variable_list_rows.len();
+        if bottom_spacer > 0.0 {
+            self.leaf(Style::default().h(bottom_spacer), (0.0, 0.0), Content::Box);
+        }
+        self.scrollbar(id, state, false, setup.show);
+        self.ctx.tree.close();
+
+        self.ctx.variable_lists.push(VariableListPass {
+            id,
+            list_node: node,
+            first,
+            rows: rows_start..rows_end,
+            scrolled_to,
+            offset,
+        });
+        (id, widgets)
+    }
 }
 
 /// A virtual list being declared; created by [`Ui::list`]. It fills its container's width by
@@ -255,6 +396,7 @@ pub struct List<'u, 'a> {
     ui: &'u mut Ui<'a>,
     count: usize,
     row_height: f32,
+    variable: bool,
     style: Style,
     stick_to_end: bool,
     setup: ScrollSetup,
@@ -275,6 +417,31 @@ impl<'a> List<'_, 'a> {
     /// ```
     pub fn row_height(mut self, height: impl Length) -> Self {
         self.row_height = self.ui.ctx.theme.taller(height.px().max(1.0));
+        self.variable = false;
+        self
+    }
+
+    /// Lets each row take its own laid-out height, using `height` (in logical pixels) as the
+    /// estimate for rows not yet measured.
+    ///
+    /// Unlike [`Self::row_height`], each row is laid out as a full-width column whose text can
+    /// wrap across multiple lines. Measured heights are cached per list in an O(log N) prefix
+    /// tree and reset automatically when the list's width changes; scrolling upward compensates
+    /// for newly measured rows above the viewport so on-screen content stays anchored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let messages = ["Short", "A longer message that wraps onto more than one line"];
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.list(messages.len()).estimated_row_height(36).h(240).show(|ui, row| {
+    ///     ui.text(messages[row]);
+    /// });
+    /// # });
+    /// ```
+    pub fn estimated_row_height(mut self, height: impl Length) -> Self {
+        self.row_height = self.ui.ctx.theme.taller(height.px().max(1.0));
+        self.variable = true;
         self
     }
 
@@ -532,7 +699,11 @@ impl<'a> List<'_, 'a> {
         let ui = self.ui;
         let live = !ui.disabled;
         let (style, setup) = (self.style, self.setup);
-        let (id, widgets) = ui.virtual_list(self.count, self.row_height, style, setup, live, row);
+        let (id, widgets) = if self.variable {
+            ui.variable_list(self.count, self.row_height, style, setup, live, row)
+        } else {
+            ui.virtual_list(self.count, self.row_height, style, setup, live, row)
+        };
         if self.stick_to_end {
             ui.ctx.sticky.push(id);
         }

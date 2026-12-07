@@ -34,6 +34,8 @@ use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
+use crate::ui::list::heights::{VariableHeights, VariableListPass};
+use crate::ui::list::row_offset_range;
 use crate::ui::text_input::TextRequest;
 use crate::ui::tree::TreeLine;
 use crate::ui::{ScrollMetrics, Ui};
@@ -495,6 +497,12 @@ pub struct Context {
     /// Previous frame: horizontal scroll areas.
     scroll_hits_x: Vec<(Id, Rect, u16)>,
     pub(crate) scroll: IdMap<Id, ScrollState>,
+    /// Cached row heights for variable-height virtual lists.
+    pub(crate) list_heights: IdMap<Id, VariableHeights>,
+    /// Variable-height lists built in the current pass, measured after layout.
+    pub(crate) variable_lists: Vec<VariableListPass>,
+    /// Flat row node indices referenced by `variable_lists`.
+    pub(crate) variable_list_rows: Vec<u32>,
     /// Down and across.
     inertia: [Inertia; 2],
     /// The area each wheel or trackpad gesture scrolls, down and across, and when it last did.
@@ -749,6 +757,9 @@ impl Context {
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
             scroll: IdMap::default(),
+            list_heights: IdMap::default(),
+            variable_lists: Vec::new(),
+            variable_list_rows: Vec::new(),
             inertia: Default::default(),
             scroll_gesture: [None; 2],
             pinchers: Vec::new(),
@@ -1167,6 +1178,8 @@ impl Context {
         self.menu_items.clear();
         self.measured.clear();
         self.culled.clear();
+        self.variable_lists.clear();
+        self.variable_list_rows.clear();
         self.closers.clear();
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
@@ -1236,6 +1249,66 @@ impl Context {
     /// What painting reads from the scoped theme node `i` was built under, if any.
     pub(crate) fn scoped_ink(&self, i: usize) -> Option<&Ink> {
         self.scope_of(i).map(|s| &s.ink)
+    }
+
+    /// Records laid-out heights of variable-height list rows and compensates scroll offset when
+    /// rows above the viewport change height.
+    fn settle_variable_lists(&mut self) {
+        for i in 0..self.variable_lists.len() {
+            let id = self.variable_lists[i].id;
+            let list_node = self.variable_lists[i].list_node;
+            let first = self.variable_lists[i].first;
+            let rows = self.variable_lists[i].rows.clone();
+            let scrolled_to = self.variable_lists[i].scrolled_to;
+            let pass_offset = self.variable_lists[i].offset;
+
+            let n = &self.tree.nodes[list_node as usize];
+            let p = n.style.padding;
+            let inner_w = (n.rect.w - p.left - p.right).max(0.0);
+            let viewport = (n.rect.h - p.top - p.bottom).max(0.0);
+
+            let Some(vh) = self.list_heights.get_mut(&id) else {
+                continue;
+            };
+            let mut changed = vh.set_width(inner_w);
+            let mut above_delta = 0.0f32;
+            for (k, &row_node) in self.variable_list_rows[rows].iter().enumerate() {
+                let row_idx = first + k;
+                let row_top = vh.offset_of(row_idx);
+                let h = self.tree.nodes[row_node as usize].rect.h;
+                let delta = vh.record(row_idx, h);
+                if delta != 0.0 {
+                    changed = true;
+                    if row_top < pass_offset - 0.5 && scrolled_to.is_none() {
+                        above_delta += delta;
+                    }
+                }
+            }
+            if !changed {
+                continue;
+            }
+            self.relayout = true;
+            let sticky_end =
+                self.sticky.contains(&id) && self.scroll.get(&id).is_some_and(ScrollState::at_end);
+            if let Some(target) = scrolled_to
+                && vh.count() > 0
+            {
+                let idx = target.min(vh.count() - 1);
+                let (top, h) = (vh.offset_of(idx), vh.height(idx));
+                let state = self.scroll.entry(id).or_default();
+                let view = if viewport > 0.0 {
+                    viewport
+                } else {
+                    state.viewport
+                };
+                if view > 0.0 {
+                    state.offset = row_offset_range(state.offset, view, top, h);
+                }
+            } else if above_delta != 0.0 && !sticky_end {
+                let state = self.scroll.entry(id).or_default();
+                state.offset = (state.offset + above_delta).max(0.0);
+            }
+        }
     }
 
     fn after_layout(&mut self) -> Option<Rect> {
@@ -1355,6 +1428,7 @@ impl Context {
             .filter_map(|id| Some((layer_of(id)?, id)))
             .max_by_key(|&(layer, _)| layer)
             .map(|(_, id)| id);
+        self.settle_variable_lists();
         self.scroll_hits.clear();
         self.scroll_hits_x.clear();
         // The scroll area of each node, down and across, to find the one around another.
@@ -1464,6 +1538,7 @@ impl Context {
             }
             kept
         });
+        self.list_heights.retain(|_, vh| vh.seen == frame);
 
         self.contain_modal_focus();
         self.apply_deferred_focus();

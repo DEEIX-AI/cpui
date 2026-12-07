@@ -19,7 +19,7 @@ mod feedback;
 mod form;
 mod icon;
 mod image;
-mod list;
+pub(crate) mod list;
 mod menu;
 mod menu_bar;
 mod number;

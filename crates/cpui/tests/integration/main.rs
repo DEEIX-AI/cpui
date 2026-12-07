@@ -61,6 +61,7 @@ mod theme;
 mod toggle;
 mod tree;
 mod values;
+mod variable_list;
 mod variants;
 mod webp;
 mod widgets;

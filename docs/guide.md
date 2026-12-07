@@ -212,7 +212,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Groups | `card`, `collapsible`, `accordion`, `separator` |
 | Image, icon | `image`, `icon` |
 | Custom drawing | `canvas`, `custom_area` |
-| Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |
+| Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` (fixed `row_height` or variable `estimated_row_height`) |
 
 `disabled(true)` disables a widget. On a container, it disables all of its contents.
 
