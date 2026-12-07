@@ -441,8 +441,12 @@ pub struct Context {
     /// Selection in a label, in byte positions.
     pub(crate) text_selection: Option<(Id, Cursor)>,
     pub(crate) editables: Vec<Id>,
+    /// Non-disabled `TextInput` states collected this pass, for the desktop right-click menu.
+    pub(crate) edit_targets: Vec<touch::EditTarget>,
     /// Touch selection handles and edit menu.
     pub(crate) touch: touch::TouchSelection,
+    /// Desktop right-click edit menu (Cut / Copy / Paste / Select All).
+    pub(crate) text_menu: touch::TextContextMenu,
     /// In declaration order.
     pub(crate) menu_items: Vec<(Id, u32)>,
     /// Tree rows in display order. Arrow keys use the previous pass's.
@@ -721,7 +725,9 @@ impl Context {
             selectables: Vec::new(),
             text_selection: None,
             editables: Vec::new(),
+            edit_targets: Vec::new(),
             touch: touch::TouchSelection::default(),
+            text_menu: touch::TextContextMenu::default(),
             menu_items: Vec::new(),
             tree_lines: Vec::new(),
             last_tree_lines: Vec::new(),
@@ -1164,6 +1170,9 @@ impl Context {
         self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
+        self.edit_targets.clear();
+        self.text_menu.custom_opened = false;
+        self.text_menu.escape_consumed = false;
         self.menu_items.clear();
         self.measured.clear();
         self.culled.clear();
@@ -1197,6 +1206,7 @@ impl Context {
         app.ui(&mut Ui::new(self, renderer));
         Ui::new(self, renderer).toasts();
         Ui::new(self, renderer).touch_selection();
+        Ui::new(self, renderer).text_context_menu();
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
         }
@@ -1226,6 +1236,15 @@ impl Context {
     /// The theme node `i` was built under.
     pub(crate) fn theme_of(&self, i: usize) -> Theme {
         self.scope_of(i).map_or(self.theme, |s| s.theme)
+    }
+
+    /// The theme `node` was built under during the current pass, before `scope_nodes` runs.
+    pub(crate) fn built_theme_of(&self, node: u32) -> Theme {
+        self.theme_scopes
+            .iter()
+            .rev()
+            .find(|s| s.nodes.contains(&node))
+            .map_or(self.theme, |s| s.theme)
     }
 
     /// What painting reads from the theme node `i` was built under.

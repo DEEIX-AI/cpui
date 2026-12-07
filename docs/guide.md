@@ -384,6 +384,11 @@ beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape c
 choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
 keeps it open; resting on one for a moment gives way to that row.
 
+On desktop, secondary (right) clicking a `text_input` or `textarea` opens a built-in Cut, Copy,
+Paste and Select All menu (respecting `read_only()` and `password()`), and secondary clicking
+selectable `text` or `rich_text` opens Copy and Select All. An explicit `ui.context_menu` declared
+by the app takes priority whenever it opens on that target.
+
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
 on every widget: `.tooltip("…")`.

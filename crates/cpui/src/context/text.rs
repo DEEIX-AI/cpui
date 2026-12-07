@@ -350,9 +350,12 @@ impl Context {
         let hit = (self.hot)
             .and_then(|id| Some((id, node_of(&self.selectables, id)?)))
             .zip(self.input.pointer);
-        // Keep the selection when pressing a handle or the edit menu.
-        let on_touch_ui = self.hot.is_some_and(|id| self.touch.contains(id));
-        if self.input.pressed && !on_touch_ui {
+        // Keep the selection when pressing a touch handle, touch menu or desktop text menu.
+        let on_menu_ui = self
+            .hot
+            .is_some_and(|id| self.touch.contains(id) || self.text_menu.widgets.contains(&id))
+            || self.text_menu.command.is_some();
+        if self.input.pressed && !on_menu_ui {
             self.text_selection = hit.map(|((id, node), at)| {
                 let pos = self.text_offset(renderer, node, at);
                 let s = self.text_of_node(node);
@@ -381,6 +384,17 @@ impl Context {
             let cursor = Cursor::span(word.start, word.end);
             (self.text_selection, self.touch.owner) = (Some((id, cursor)), Some(id));
         }
+        // Desktop context menu `Select All` can start a selection on a label that had none.
+        if let Some((owner, EditCommand::SelectAll)) =
+            self.text_menu.command.take_if(|(owner, cmd)| {
+                *cmd == EditCommand::SelectAll && node_of(&self.selectables, *owner).is_some()
+            })
+            && let Some(node) = node_of(&self.selectables, owner)
+                .filter(|&node| self.layers[node as usize] >= self.modal_floor())
+        {
+            let cursor = Cursor::all(self.text_of_node(node));
+            self.text_selection = Some((owner, cursor));
+        }
         let Some((id, mut cursor)) = self.text_selection else {
             return;
         };
@@ -397,6 +411,18 @@ impl Context {
             cursor.move_to(self.text_offset(renderer, node, at), true);
         }
         cursor = cursor.clamp(self.text_of_node(node));
+        if let Some((_, command)) = self.text_menu.command.take_if(|(owner, _)| *owner == id) {
+            match command {
+                EditCommand::Copy if cursor.has_selection() => {
+                    let text = &self.text_of_node(node)[cursor.selection()];
+                    self.clipboard = Some(text.to_owned());
+                }
+                EditCommand::SelectAll => {
+                    cursor = Cursor::all(self.text_of_node(node));
+                }
+                _ => {}
+            }
+        }
         if self.touch.owner == Some(id) {
             if let Some((end, at)) = self.touch.drag {
                 cursor = move_end(cursor, end, self.text_offset(renderer, node, at));
@@ -413,7 +439,7 @@ impl Context {
                 _ => {}
             }
         }
-        if self.input.keys.contains(&Key::Escape) {
+        if self.input.keys.contains(&Key::Escape) && !self.text_menu.escape_consumed {
             cursor = Cursor::at(cursor.caret);
         }
         let range = cursor.selection();
@@ -437,7 +463,7 @@ impl Context {
         }
     }
 
-    fn text_of_node(&self, node: u32) -> &str {
+    pub(crate) fn text_of_node(&self, node: u32) -> &str {
         match &self.elements[node as usize] {
             Content::Text { text, .. } | Content::Rich { text, .. } => {
                 &self.strings[text.start as usize..text.end as usize]

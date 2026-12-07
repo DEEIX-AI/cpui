@@ -1026,6 +1026,8 @@ impl<'a> ContextMenu<'_, 'a> {
         let opening = target.secondary_clicked;
         if opening && let Some(at) = ui.ctx.input.pointer {
             ui.ctx.menus.insert(target.id, (at, frame));
+            ui.ctx.text_menu.custom_opened = true;
+            ui.ctx.text_menu.owner = None;
         }
         let key = target.id.with("context menu");
         // Kept while it fades out, where it was.

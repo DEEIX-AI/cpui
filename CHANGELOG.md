@@ -23,6 +23,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::monitors` and `Ui::window_monitor` give the screens and the one the window is on, with their bounds, work areas and scales, in the window position's logical pixels. (#271)
 - `Ui` gives the native window and display handles through `raw-window-handle`, re-exported as `cpui::raw_window_handle`, for platform APIs and libraries that take a window. (#271)
 - `Options::parent` opens a window over another, such as its settings or a tool palette: it stays above that window, minimizes with it rather than on its own, and closes with it. (#273)
+- Secondary (right) clicking a `TextInput` or selectable `Text` / `RichText` on desktop opens a localized edit context menu (Cut, Copy, Paste, Select All for inputs; Copy, Select All for selectable text) with keyboard navigation and shortcut hints, respecting read-only and password modes and yielding to any app-declared `Ui::context_menu`.
 
 ### Changed
 

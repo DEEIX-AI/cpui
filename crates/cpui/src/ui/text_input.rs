@@ -609,6 +609,11 @@ impl Widget for TextInput<'_> {
         if focused && ctx.touch.owner == Some(id) {
             editor.touch(ctx, to_text, &mut response);
         }
+        if !disabled
+            && let Some((_, command)) = ctx.text_menu.command.take_if(|(target, _)| *target == id)
+        {
+            editor.apply_edit_command(ctx, command, &mut response);
+        }
         if focused {
             ctx.claim_keys(KeySet::EDITING);
         }
@@ -616,7 +621,7 @@ impl Widget for TextInput<'_> {
             ctx.tabbed = None;
             editor.cursor = Cursor::all(editor.value);
         }
-        if focused {
+        if focused && ctx.text_menu.owner != Some(id) {
             editor.keys(ctx, &mut response);
         }
 
@@ -636,6 +641,16 @@ impl Widget for TextInput<'_> {
             line,
         );
         ctx.carets.insert(id, (cursor, caret_rect, ctx.frames));
+        if !disabled {
+            ctx.edit_targets.push(crate::context::touch::EditTarget {
+                id,
+                read_only,
+                password,
+                has_selection: cursor.has_selection(),
+                has_text: !editor.value.is_empty(),
+                theme: ctx.theme,
+            });
+        }
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
         // long press on no text leaves only a caret, until typing or a key press.
         let typed = !ctx.input.text.is_empty() || !ctx.input.keys.is_empty();

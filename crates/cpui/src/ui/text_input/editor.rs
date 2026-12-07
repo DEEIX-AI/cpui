@@ -526,37 +526,57 @@ impl Editor<'_, '_> {
         if let Some((end, at)) = ctx.touch.drag {
             self.cursor = move_end(self.cursor, end, self.offset(to_text(at)).0);
         }
+        if let Some(command) = ctx.touch.command.take() {
+            let closes_touch = matches!(
+                command,
+                EditCommand::Copy | EditCommand::Cut | EditCommand::Paste
+            );
+            self.apply_edit_command(ctx, command, response);
+            if closes_touch {
+                ctx.touch.owner = None;
+            }
+        }
+    }
+
+    /// Runs a Cut, Copy, Paste or Select All command from either the touch menu or desktop
+    /// context menu.
+    pub(super) fn apply_edit_command(
+        &mut self,
+        ctx: &mut Context,
+        command: EditCommand,
+        response: &mut Response,
+    ) {
         let (password, read_only) = (self.layout.password, self.read_only);
-        let command = ctx.touch.command.take();
-        let command = command
+        let command = Some(command)
             .filter(|c| !(password && matches!(c, EditCommand::Copy | EditCommand::Cut)))
             .filter(|c| !(read_only && matches!(c, EditCommand::Cut | EditCommand::Paste)));
-        if matches!(command, Some(EditCommand::Copy | EditCommand::Cut)) {
+        let Some(command) = command else {
+            return;
+        };
+        if matches!(command, EditCommand::Copy | EditCommand::Cut) {
+            if !self.cursor.has_selection() {
+                return;
+            }
             ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
         }
         let edited = match command {
-            Some(EditCommand::Cut) => self.delete(ctx, self.cursor.selection(), Join::Never),
-            Some(EditCommand::Paste) => {
+            EditCommand::Cut => self.delete(ctx, self.cursor.selection(), Join::Never),
+            EditCommand::Paste => {
                 let text = crate::platform::clipboard_text().unwrap_or_default();
                 self.insert(ctx, &flatten(&text, self.multiline), Join::Never)
             }
-            Some(EditCommand::SelectAll) => {
+            EditCommand::SelectAll => {
                 self.cursor = Cursor::all(self.value);
                 false
             }
-            Some(EditCommand::Copy) | None => false,
+            EditCommand::Copy => false,
         };
-        if matches!(
-            command,
-            Some(EditCommand::Copy | EditCommand::Cut | EditCommand::Paste)
-        ) {
-            ctx.touch.owner = None;
-        }
         if edited {
             self.relayout();
+            ctx.settle = true;
         }
         response.changed |= edited;
-        response.pasted |= command == Some(EditCommand::Paste);
+        response.pasted |= command == EditCommand::Paste;
     }
 
     /// Applies what was typed and the keys pressed this frame, and records a change or a

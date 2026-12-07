@@ -13,6 +13,48 @@ pub(crate) enum EditCommand {
     SelectAll,
 }
 
+/// Metadata of a non-disabled `TextInput` built this pass, for the desktop right-click menu.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EditTarget {
+    pub(crate) id: Id,
+    pub(crate) read_only: bool,
+    pub(crate) password: bool,
+    pub(crate) has_selection: bool,
+    pub(crate) has_text: bool,
+    pub(crate) theme: Theme,
+}
+
+/// Snapshot of what the open (or fading) desktop text context menu offers.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct TextMenuActions {
+    pub(crate) editable: bool,
+    pub(crate) can_cut: bool,
+    pub(crate) can_copy: bool,
+    pub(crate) can_paste: bool,
+    pub(crate) can_select_all: bool,
+}
+
+/// Desktop right-click edit menu (Cut / Copy / Paste / Select All) for `TextInput` and selectable
+/// text. Yields to any app-declared `Ui::context_menu`.
+#[derive(Debug, Default)]
+pub(crate) struct TextContextMenu {
+    pub(crate) owner: Option<Id>,
+    pub(crate) at: (f32, f32),
+    pub(crate) editable: bool,
+    pub(crate) opened_in_modal: bool,
+    pub(crate) theme: Option<Theme>,
+    pub(crate) actions: TextMenuActions,
+    pub(crate) fading: bool,
+    /// Widget IDs inside the open menu so pressing them keeps focus and text selection.
+    pub(crate) widgets: Vec<Id>,
+    /// Command chosen from the menu, delivered to `owner` on the next pass.
+    pub(crate) command: Option<(Id, EditCommand)>,
+    /// Whether an app's `Ui::context_menu` opened during this pass.
+    pub(crate) custom_opened: bool,
+    /// Whether Escape dismissed the menu this pass, so selectable text keeps its selection.
+    pub(crate) escape_consumed: bool,
+}
+
 /// Window x, line top and line bottom of a selection end.
 pub(crate) type End = (f32, f32, f32);
 
@@ -67,6 +109,7 @@ impl Context {
     /// Frame start: long press and handle drags. A mouse press leaves touch selection.
     pub(super) fn touch_begin(&mut self) {
         let input = &self.input;
+        self.text_menu.command = None;
         let touch = &mut self.touch;
         touch.command = None;
         touch.long_press = None;
@@ -78,6 +121,7 @@ impl Context {
         if input.touch && input.secondary && self.hot.as_ref().is_some_and(on_text) {
             touch.long_press = self.hot;
             self.secondary = None;
+            self.text_menu.owner = None;
         }
         let handle =
             |id: Option<Id>| id.and_then(|id| touch.handles.iter().position(|&h| h == Some(id)));
