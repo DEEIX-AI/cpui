@@ -35,6 +35,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A wheel notch's glide no longer brakes the moment it starts, so frames jump less. (#268)
 - Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)
 - A hover card opens after the pointer rests on its trigger for 500 ms instead of 700 ms. (#276)
+- Tooltips show while their widget has the keyboard focus, not only under the pointer, and Escape closes them, before the dialog they are in. (#310)
 
 ### Deprecated
 

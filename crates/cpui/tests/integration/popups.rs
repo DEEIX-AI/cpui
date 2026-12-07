@@ -112,6 +112,41 @@ fn a_press_hides_the_tooltip_until_the_pointer_leaves() {
     assert!(shown(&d), "back once the pointer has left and returned");
 }
 
+#[test]
+fn keyboard_focus_shows_the_tooltip_and_escape_closes_it_before_the_dialog() {
+    #[derive(Default)]
+    struct InDialog {
+        open: bool,
+        opened: bool,
+        focused: bool,
+    }
+    impl App for InDialog {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if !std::mem::replace(&mut self.opened, true) {
+                ui.open_dialog("d");
+            }
+            ui.dialog("d").title("对话框").children(|ui| {
+                self.focused = ui.button("保存").tooltip("保存到磁盘").response().focused();
+            });
+            self.open = ui.is_dialog_open("d");
+        }
+    }
+
+    let mut d = Driver::new(InDialog::default());
+    let shown = |d: &Driver<InDialog>| {
+        let nodes = d.ctx.accessibility().nodes;
+        nodes.iter().any(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)
+    };
+    while !d.app.focused {
+        d.key(Key::Tab);
+    }
+    assert!(shown(&d), "at once, without the pointer");
+    d.key(Key::Escape);
+    assert!(!shown(&d) && d.app.open, "the tooltip closes first");
+    d.key(Key::Escape);
+    assert!(!d.app.open);
+}
+
 #[derive(Default)]
 struct Card {
     open: bool,

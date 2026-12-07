@@ -54,7 +54,9 @@ fn dialog_id(key: impl Hash) -> Id {
 }
 
 impl<'a> Ui<'a> {
-    /// Shows the tooltip `text` (a range of `strings`) below `target` once the pointer rests on it.
+    /// Shows the tooltip `text` (a range of `strings`) below `target` once the pointer rests on it,
+    /// or while it has the keyboard focus. Escape and activating `target` close it until both
+    /// leave.
     pub(super) fn tooltip_range(
         &mut self,
         target: &Response,
@@ -63,8 +65,18 @@ impl<'a> Ui<'a> {
     ) {
         let ctx = &mut *self.ctx;
         let now = ctx.now();
+        let closer = target.id.with("tooltip");
+        let keyboard = ctx.focus == Some(target.id) && ctx.focus_visible;
+        if ctx.tooltip_hidden == Some(target.id) && !target.hovered && !keyboard {
+            ctx.tooltip_hidden = None;
+        }
+        let escaped = ctx.is_top_closer(closer) && ctx.input.keys.contains(&Key::Escape);
+        if escaped || target.clicked {
+            ctx.tooltip_hidden = Some(target.id);
+        }
+        let hidden = ctx.tooltip_hidden == Some(target.id);
         let resting = target.hovered && !ctx.input.down && !ctx.tooltip_pressed;
-        let open = resting
+        let rested = resting
             && ctx.hot_since.is_some_and(|since| {
                 let at = since + TOOLTIP_DELAY;
                 let warm = ctx.tooltip_at.is_some_and(|shown| now < shown + TOOLTIP_WARM);
@@ -73,10 +85,11 @@ impl<'a> Ui<'a> {
                 }
                 now >= at || warm
             });
+        let open = !hidden && (keyboard || rested);
         if open {
             ctx.tooltip_at = Some(now);
         }
-        let shown = self.float_shown(target.id.with("tooltip"), open);
+        let shown = self.float_shown(closer, open);
         if shown <= 0.0 {
             return;
         }
@@ -95,6 +108,8 @@ impl<'a> Ui<'a> {
             }
         });
         if open {
+            // Over everything, it takes Escape first, as in a dialog.
+            self.ctx.register_closer_at(closer, node);
             self.describe(id, node, accesskit::Role::Tooltip);
         }
     }

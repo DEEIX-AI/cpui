@@ -386,7 +386,8 @@ keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
-on every widget: `.tooltip("…")`.
+on every widget: `.tooltip("…")`. It shows while the pointer rests on the widget or the keyboard
+focus is on it, and Escape closes it.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that

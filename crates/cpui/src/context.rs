@@ -342,8 +342,9 @@ pub struct Context {
     pub(crate) top_layer: u16,
     /// The layer each layer was declared in (the base maps to itself).
     layer_parents: Vec<u16>,
-    /// Open popups closable with Escape (panel or dialog backdrop), this pass.
-    closers: Vec<Id>,
+    /// Open popups closable with Escape (panel or dialog backdrop), this pass, with the node of
+    /// one the pointer passes through, which is not hit.
+    closers: Vec<(Id, Option<u32>)>,
     /// Topmost closable popup of the previous pass, the only one that gets Escape.
     escape_target: Option<Id>,
     /// Since when the pointer has hovered the current widget.
@@ -356,6 +357,9 @@ pub struct Context {
     /// Whether the hovered widget was pressed: its tooltip stays hidden until the pointer
     /// leaves it, so that it does not cover the popup the press opened.
     pub(crate) tooltip_pressed: bool,
+    /// The widget whose tooltip Escape or activating it closed: hidden until both the pointer and
+    /// the keyboard focus leave it.
+    pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
     /// Widgets with an open menu or panel, and the frame last seen.
@@ -676,6 +680,7 @@ impl Context {
             #[cfg(feature = "i18n")]
             translations_seen: 0,
             tooltip_pressed: false,
+            tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
             popups: IdMap::default(),
@@ -1372,7 +1377,10 @@ impl Context {
         self.drop_focus_from_cut_links();
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
-            .filter_map(|id| Some((layer_of(id)?, id)))
+            .filter_map(|(id, node)| {
+                let layer = node.map(|node| self.layers[node as usize]).or_else(|| layer_of(id));
+                Some((layer?, id))
+            })
             .max_by_key(|&(layer, _)| layer)
             .map(|(_, id)| id);
         self.scroll_hits.clear();

@@ -524,7 +524,9 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self
     }
 
-    /// Shows `text` in a tooltip when the pointer rests on the widget.
+    /// Shows `text` in a tooltip when the pointer rests on the widget, or while it has the
+    /// keyboard focus. Escape closes it, before an open dialog, and so does activating the widget,
+    /// until both the pointer and the focus have left it.
     ///
     /// # Examples
     ///
