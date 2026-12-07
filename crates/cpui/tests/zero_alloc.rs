@@ -193,6 +193,7 @@ impl App for Everything {
                 });
             });
             ui.text("مرحبا بالعالم 2026، English").w_fill().selectable();
+            ui.text("01:23:45.67").tabular_nums();
             let opened = ui
                 .rich_text(|t| {
                     t.text("指派给 ");

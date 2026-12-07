@@ -433,6 +433,24 @@ impl TextRun<'_> {
         self
     }
 
+    /// Gives digits a uniform width (OpenType `tnum`), so numbers line up in columns and counters
+    /// stay still as they change.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.rich_text::<()>(|t| {
+    ///     t.text("Elapsed: ");
+    ///     t.text("01:23.45").tabular_nums();
+    /// });
+    /// # });
+    /// ```
+    pub fn tabular_nums(self) -> Self {
+        self.run.tabular_nums = true;
+        self
+    }
+
     /// The text color, in place of the paragraph's or the kind's own.
     ///
     /// # Examples
@@ -938,6 +956,7 @@ fn look(run: &Run, t: &Theme, size: f32, color: Color) -> Look {
     let kind = if mono { FontKind::Mono } else { FontKind::Ui };
     let mut font = Font::new(kind, size).weight(run.weight.unwrap_or_default());
     font.italic = run.italic;
+    font.tabular_nums = run.tabular_nums;
     let hover = run.hover;
     let (ink, background, pad, radius) = match run.kind {
         RunKind::Text => (color, None, 0.0, t.radius_sm),

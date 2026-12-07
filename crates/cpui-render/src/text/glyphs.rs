@@ -18,7 +18,7 @@ use crate::cache::{FastMap, Generations};
 use crate::text::antialias::{DesktopTextSettings, LcdFilter, Raster, Rendering, SubpixelOrder};
 use crate::text::antialias::{subpixel_mask, threshold};
 use crate::text::font::{Face, Fonts};
-use crate::text::line::{LineCache, LineCluster, ShapedLine, is_complex};
+use crate::text::line::{LineCache, LineCluster, ShapedLine, needs_shaping};
 use crate::text::punctuation::{PunctuationContext, contextual};
 use crate::text::shaper::{Settings, Shaper};
 use crate::text::squeeze::{self, Blank, Mark};
@@ -283,6 +283,7 @@ impl GlyphCache {
             script: Script::COMMON,
             rtl: false,
             ligatures: true,
+            tabular: false,
         };
         // In units of the font size.
         let scale = 1.0 / face.units_per_em();
@@ -362,7 +363,8 @@ impl GlyphCache {
             last.line.clone()
         } else {
             // A slice needs shaping only where all of `text` does.
-            let line = is_complex(text).then(|| self.line_in(face, text, (text, 0), None));
+            let line =
+                needs_shaping(text, face.1).then(|| self.line_in(face, text, (text, 0), None));
             let last = &mut self.last_text;
             last.text.clear();
             last.text.push_str(text);
@@ -377,7 +379,7 @@ impl GlyphCache {
             return Some(RangeLine::Alone(whole));
         }
         let slice = &text[range.clone()];
-        if !is_complex(slice) {
+        if !needs_shaping(slice, face.1) {
             return None;
         }
         Some(RangeLine::Alone(self.line_in(

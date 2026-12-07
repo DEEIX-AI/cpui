@@ -75,6 +75,11 @@ pub(crate) fn is_complex(text: &str) -> bool {
         || (text.bytes().any(|b| b >= 0xC2) && text.chars().any(complex_char))
 }
 
+/// Returns whether `text` needs shaping under `style`.
+pub(crate) fn needs_shaping(text: &str, style: FontStyle) -> bool {
+    is_complex(text) || (style.tabular && !text.is_empty())
+}
+
 fn complex_char(c: char) -> bool {
     match c as u32 {
         0..0x80 => false,
@@ -933,6 +938,7 @@ impl GlyphCache {
             script: *script,
             rtl,
             ligatures,
+            tabular: style.tabular,
         };
         let wider = size * widening(widen);
         if rtl
@@ -1034,7 +1040,7 @@ impl GlyphCache {
         dir: Direction,
         x: f32,
     ) -> usize {
-        if needs_line(text, dir) {
+        if needs_line(text, dir, style) {
             return self.line(kind, style, size, text, Some(dir)).index_at(text, x);
         }
         // `pen` is where the next cluster draws; squeezing moves the boundary with it.
@@ -1068,7 +1074,7 @@ impl GlyphCache {
         dir: Direction,
         index: usize,
     ) -> f32 {
-        if needs_line(text, dir) {
+        if needs_line(text, dir, style) {
             return self.line(kind, style, size, text, Some(dir)).caret_x(text, index);
         }
         let index = index.min(text.len());
@@ -1115,7 +1121,7 @@ impl GlyphCache {
         if range.is_empty() {
             return;
         }
-        if needs_line(text, dir) {
+        if needs_line(text, dir, style) {
             let line = self.line(kind, style, size, text, Some(dir));
             line.spans(text, range, span);
             return;
@@ -1126,9 +1132,10 @@ impl GlyphCache {
     }
 }
 
-/// Returns whether positioning requires shaping: complex text or a right-to-left paragraph.
-pub(crate) fn needs_line(text: &str, dir: Direction) -> bool {
-    !text.is_empty() && (dir.is_rtl() || is_complex(text))
+/// Returns whether positioning requires shaping: complex text, tabular digits, or a right-to-left
+/// paragraph.
+pub(crate) fn needs_line(text: &str, dir: Direction, style: FontStyle) -> bool {
+    !text.is_empty() && (dir.is_rtl() || needs_shaping(text, style))
 }
 
 #[cfg(test)]

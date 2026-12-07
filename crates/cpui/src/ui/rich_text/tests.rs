@@ -25,13 +25,14 @@ fn plain_runs_take_the_paragraph_size_and_color() {
 fn styles_combine() {
     let t = Theme::light();
     let mut bold = run(RunKind::Text);
-    (bold.weight, bold.italic, bold.mono) = (Some(FontWeight::BOLD), true, true);
+    (bold.weight, bold.italic, bold.mono, bold.tabular_nums) =
+        (Some(FontWeight::BOLD), true, true, true);
     (bold.underline, bold.line_through) = (true, true);
     let look = look(&bold, &t, 14.0, t.foreground);
     let font = look.font;
     assert_eq!(
-        (font.weight, font.italic, font.kind),
-        (FontWeight::BOLD, true, FontKind::Mono)
+        (font.weight, font.italic, font.kind, font.tabular_nums),
+        (FontWeight::BOLD, true, FontKind::Mono, true)
     );
     assert_eq!((look.underline, look.line_through), (1.0, true));
 }

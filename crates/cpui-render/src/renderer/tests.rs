@@ -29,7 +29,11 @@ fn lean(font: &str, italic: bool, c: char) -> (f32, f32) {
     let mut renderer = Renderer::offscreen_with(40.0, 40.0, 1.0, black, &fonts(&[], mono)).unwrap();
     renderer.draw(|frame| {
         let all = frame.bounds();
-        let style = FontStyle { step: 0, italic };
+        let style = FontStyle {
+            step: 0,
+            italic,
+            tabular: false,
+        };
         let text = c.to_string();
         frame.text(
             Font {
@@ -174,6 +178,7 @@ fn bold_is_heavier_and_not_narrower() {
                 let style = FontStyle {
                     step: if bold { 3 } else { 0 },
                     italic: false,
+                    tabular: false,
                 };
                 advance = frame.advance(
                     Font {
@@ -227,6 +232,7 @@ fn faux_bold_thickens_every_letter() {
                     let style = FontStyle {
                         step: if bold { 3 } else { 0 },
                         italic: false,
+                        tabular: false,
                     };
                     let text = c.to_string();
                     let white = Color::hex(0xffffff);
@@ -708,6 +714,7 @@ fn faux_bold_is_heavier_and_wider() {
     let bold = FontStyle {
         step: 3,
         italic: false,
+        tabular: false,
     };
     let (regular, regular_advance) = ink_of(&monaco, FontKind::Ui, FontStyle::default(), 'H');
     let (heavy, heavy_advance) = ink_of(&monaco, FontKind::Ui, bold, 'H');
@@ -733,6 +740,7 @@ fn ink_grows_with_each_weight() {
             let style = FontStyle {
                 step,
                 italic: false,
+                tabular: false,
             };
             ink_of(&set, FontKind::Ui, style, 'H').0
         };
@@ -768,6 +776,51 @@ fn built_in_fonts_reach_other_weights() {
     assert_eq!(width(FontWeight(640)), semibold);
 }
 
+/// Tabular figures (`tnum`) give every digit the same width across measurement, caret placement
+/// and drawing, while proportional figures keep their narrower digits.
+#[test]
+fn tabular_nums_gives_digits_uniform_width_and_positions() {
+    const INTER: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
+    let set = fonts(&[FontSpec::Bytes(INTER)], &[]);
+    let mut renderer = Renderer::offscreen_with(120.0, 40.0, 1.0, Color::hex(0), &set).unwrap();
+    let proportional = Font::ui(20.0);
+    let tabular = proportional.tabular_nums();
+
+    let fs = renderer.font_system();
+    let prop_1 = fs.measure(proportional, "1111");
+    let prop_8 = fs.measure(proportional, "8888");
+    assert!(
+        prop_1 + 1.0 < prop_8,
+        "Inter proportional '1' should be narrower than '8': {prop_1} vs {prop_8}"
+    );
+
+    let tab_0 = fs.measure(tabular, "0000");
+    for d in '1'..='9' {
+        let sample = d.to_string().repeat(4);
+        let w = fs.measure(tabular, &sample);
+        assert!(
+            (w - tab_0).abs() < 0.01,
+            "tabular '{sample}' width {w} should match '0000' width {tab_0}"
+        );
+    }
+
+    // Caret positions and hit testing follow the tabular advances too.
+    let x1 = fs.caret_x(tabular, "1111", Direction::Ltr, 2);
+    let x8 = fs.caret_x(tabular, "8888", Direction::Ltr, 2);
+    assert!((x1 - x8).abs() < 0.01, "caret x: {x1} vs {x8}");
+    assert_eq!(fs.index_at(tabular, "1111", Direction::Ltr, x1), 2);
+
+    // Drawing reflects tabular substitution as well (wider ink span than proportional "1111").
+    let mut draw = |font: Font| {
+        renderer.draw(|frame| {
+            let clip = frame.bounds();
+            frame.text(font, (4.0, 28.0), "1111", Color::hex(0xffffff), clip);
+        });
+        renderer.snapshot().unwrap().pixels.clone()
+    };
+    assert_ne!(draw(proportional), draw(tabular));
+}
+
 /// Monospaced italics without an italic face slant the upright glyphs, fallback CJK included.
 #[cfg(target_os = "macos")]
 #[test]
@@ -781,7 +834,11 @@ fn monospaced_italics_slant_without_an_italic_face() {
         let mut renderer = Renderer::offscreen_with(40.0, 40.0, 1.0, black, &monaco).unwrap();
         renderer.draw(|frame| {
             let (all, white) = (frame.bounds(), Color::hex(0xffffff));
-            let style = FontStyle { step: 0, italic };
+            let style = FontStyle {
+                step: 0,
+                italic,
+                tabular: false,
+            };
             let at = (5.0, 32.0);
             frame.cell_char(
                 Font {

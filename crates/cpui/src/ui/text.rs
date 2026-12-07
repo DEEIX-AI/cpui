@@ -363,6 +363,20 @@ impl Element<'_, '_, Text> {
         self.font(FontKind::Mono)
     }
 
+    /// Gives digits a uniform width (OpenType `tnum`), so numbers line up in columns and counters
+    /// stay still as they change.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text("01:23:45").tabular_nums();
+    /// # });
+    /// ```
+    pub fn tabular_nums(self) -> Self {
+        self.with(|t| t.spec.font.tabular_nums = true)
+    }
+
     /// The font to draw with: a built-in kind, or a stack registered with
     /// [`Options::fonts`](crate::Options::fonts).
     ///

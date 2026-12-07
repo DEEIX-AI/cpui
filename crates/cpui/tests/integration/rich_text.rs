@@ -572,3 +572,95 @@ fn empty_runs_line_breaks_and_truncation_lay_out() {
         "nothing has focus"
     );
 }
+
+struct TabularDemo {
+    toggle_tabular: bool,
+}
+
+impl App for TabularDemo {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.column().gap(4).children(|ui| {
+            ui.text("1111").text_size(20.0).aria_label("prop-1");
+            ui.text("8888").text_size(20.0).aria_label("prop-8");
+            ui.text("1111").text_size(20.0).tabular_nums().aria_label("tab-1");
+            ui.text("8888").text_size(20.0).tabular_nums().aria_label("tab-8");
+            ui.rich_text::<()>(|t| {
+                t.text("1111").tabular_nums();
+            })
+            .text_size(20.0)
+            .aria_label("rich-tab-1");
+            ui.rich_text::<()>(|t| {
+                t.text("8888").tabular_nums();
+            })
+            .text_size(20.0)
+            .aria_label("rich-tab-8");
+            let mut label = ui.text("1111").text_size(20.0).aria_label("toggle");
+            if self.toggle_tabular {
+                label = label.tabular_nums();
+            }
+            let _ = label;
+        });
+    }
+}
+
+#[test]
+fn tabular_nums_aligns_text_and_rich_text_and_invalidates_damage() {
+    const INTER: &[u8] = include_bytes!("../../../../assets/fonts/Inter-Regular.ttf");
+    let mut fonts = cpui::FontSet::default();
+    fonts.ui = vec![cpui::FontSpec::Bytes(INTER)];
+    let mut offscreen = cpui::Offscreen::with_fonts(300.0, 260.0, 1.0, &fonts).unwrap();
+    let mut ctx = cpui::Context::new(cpui::Theme {
+        motion: 0.0,
+        ..cpui::Theme::light()
+    });
+    let mut app = TabularDemo {
+        toggle_tabular: false,
+    };
+    ctx.frame(&mut offscreen, &mut app);
+    let width = |ctx: &cpui::Context, label: &str| {
+        let (_, node) = ctx
+            .accessibility()
+            .nodes
+            .into_iter()
+            .find(|(_, n)| n.role() == Role::Label && n.label() == Some(label))
+            .unwrap_or_else(|| panic!("no label {label}"));
+        let (x0, _, x1, _) = bounds(&node);
+        x1 - x0
+    };
+    let prop_1 = width(&ctx, "prop-1");
+    let prop_8 = width(&ctx, "prop-8");
+    assert!(
+        prop_1 + 1.0 < prop_8,
+        "proportional '1111' should be narrower than '8888': {prop_1} vs {prop_8}"
+    );
+    let tab_1 = width(&ctx, "tab-1");
+    let tab_8 = width(&ctx, "tab-8");
+    assert!(
+        (tab_1 - tab_8).abs() < 0.01,
+        "tabular text '1111' and '8888' should match: {tab_1} vs {tab_8}"
+    );
+    let rich_1 = width(&ctx, "rich-tab-1");
+    let rich_8 = width(&ctx, "rich-tab-8");
+    assert!(
+        (rich_1 - rich_8).abs() < 0.01,
+        "tabular rich_text '1111' and '8888' should match: {rich_1} vs {rich_8}"
+    );
+
+    // Settle steady frame, then flip `.tabular_nums()` on an existing label and confirm
+    // damage tracking and label caches pick up the change.
+    let steady = ctx.frame(&mut offscreen, &mut app);
+    assert_eq!(steady.damaged, 0.0);
+    let before = offscreen.snapshot().pixels.clone();
+    let before_w = width(&ctx, "toggle");
+    app.toggle_tabular = true;
+    let toggled = ctx.frame(&mut offscreen, &mut app);
+    assert!(
+        toggled.damaged > 0.0,
+        "toggling tabular_nums must damage the label"
+    );
+    assert!(
+        width(&ctx, "toggle") > before_w + 1.0,
+        "toggling tabular_nums should widen '1111'"
+    );
+    assert_ne!(before, offscreen.snapshot().pixels);
+}

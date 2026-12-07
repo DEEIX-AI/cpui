@@ -25,6 +25,19 @@ fn only_text_that_needs_it_is_complex() {
     }
 }
 
+#[test]
+fn tabular_style_shapes_non_empty_text() {
+    let plain = FontStyle::default();
+    let tabular = FontStyle {
+        tabular: true,
+        ..FontStyle::default()
+    };
+    assert!(!needs_shaping("12:30, 45%", plain));
+    assert!(needs_shaping("12:30, 45%", tabular));
+    assert!(needs_shaping("+", tabular));
+    assert!(!needs_shaping("", tabular));
+}
+
 /// Kerning never widens `AV`, and digit widths are unchanged.
 #[test]
 fn letters_are_kerned_and_digits_keep_their_widths() {
@@ -294,6 +307,7 @@ fn word_shaping_preserves_context_sensitive_pieces() {
             script,
             rtl,
             ligatures: true,
+            tabular: false,
         };
         let whole = shape_clusters(&mut reference, face, settings, 20.0, text);
         cache.place_clusters(&mut expected, &whole, (0, *slot, rtl), (1.0, 0.0));

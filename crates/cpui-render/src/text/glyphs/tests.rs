@@ -624,10 +624,7 @@ fn optical_cache() -> GlyphCache {
 fn optical_size_changes_advances_and_cached_word_shapes() {
     let mut cache = optical_cache();
     let kind = FontKind::Ui;
-    let style = crate::text::FontStyle {
-        step: 0,
-        italic: false,
-    };
+    let style = crate::text::FontStyle::default();
     for (size, width) in [
         (20.0, 10.0),
         (40.0, 28.0),

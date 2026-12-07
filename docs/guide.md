@@ -129,7 +129,9 @@ This placement model has three consequences:
 ### Text in several styles
 
 `ui.rich_text` lays out one paragraph made of runs, each with its own style: `text`, `bold`,
-`italic`, `code`, a `link` or a `tag`, whose settings combine, as in `t.bold("now").italic()`.
+`italic`, `mono`, `tabular_nums`, `code`, a `link` or a `tag`, whose settings combine, as in
+`t.bold("now").italic()`. Plain text accepts `.tabular_nums()` too, so digits align in tables and
+counters stay still as they change.
 The runs wrap together as plain text does, and `selectable()` selects and copies them as plain
 text. Your application turns its own markup, such as Markdown, into runs.
 

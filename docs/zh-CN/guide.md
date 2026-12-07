@@ -107,7 +107,7 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 
 ### 多种样式的文字
 
-`ui.rich_text` 排版由若干片段组成的一段文字，每个片段有自己的样式：`text`、`bold`、`italic`、`code`、链接 `link` 或标签 `tag`，样式可以叠加，例如 `t.bold("现在").italic()`。各片段像普通文字一样一起折行，加上 `selectable()` 后可以跨片段选中，复制得到纯文本。Markdown 等标记由应用自己解析成片段。
+`ui.rich_text` 排版由若干片段组成的一段文字，每个片段有自己的样式：`text`、`bold`、`italic`、`mono`、`tabular_nums`、`code`、链接 `link` 或标签 `tag`，样式可以叠加，例如 `t.bold("现在").italic()`。普通文字也支持 `.tabular_nums()`，让数字在表格列和实时计数中保持等宽对齐。各片段像普通文字一样一起折行，加上 `selectable()` 后可以跨片段选中，复制得到纯文本。Markdown 等标记由应用自己解析成片段。
 
 链接和标签带有应用指定的键。它们可以用 Tab 到达，用回车或空格激活，读屏软件把它们列为链接。`clicked_key()` 返回被点击的那一个的键：
 
