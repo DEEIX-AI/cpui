@@ -172,7 +172,7 @@ fn paint_rounded_clip<A: App>(
     let style = &node.style;
     if style.shadow.is_some() || style.ring.is_some() {
         in_place(ctx, frame, i, |frame, rect, clip| {
-            decorate_outer(frame, style, rect, clip)
+            decorate_outer(frame, style, rect, clip, false)
         });
     }
     let ((x, y), shift) = ctx.tree.drawn[i];
@@ -224,8 +224,10 @@ fn paint_node<A: App>(
     let theme = ctx.ink(i);
     let style = &ctx.tree.nodes[i].style;
     let visible = clip.intersect(rect);
-    if decorated && !ctx.based[i] {
-        decorate(frame, style, rect, clip);
+    let decorated = decorated && !ctx.based[i];
+    let inside = decorated && ring_inside(ctx, i);
+    if decorated {
+        decorate(frame, style, rect, clip, inside);
     }
 
     let inner = ctx.tree.nodes[i].content_in(rect);
@@ -441,9 +443,32 @@ fn paint_node<A: App>(
             frame.within(visible, |frame| app.paint(key, frame, rect));
         }
     }
+    // Over what the node draws, such as a canvas's own hover fill.
+    if let Some((w, color)) = style.ring.filter(|_| inside) {
+        let middle = rect.inset(w / 2.0, w / 2.0);
+        let path = Stroke::rounded_rect(middle, style.radius.map(|r| (r - w / 2.0).max(0.0)));
+        frame.stroke(&path, w, color, clip);
+    }
 }
 
-fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+/// Whether node `i` draws its ring inside: where the window's edge would cut it, as around a
+/// window button in its corner, and there is room for it, which a thin line has not.
+fn ring_inside(ctx: &Context, i: usize) -> bool {
+    // Where it is laid out, which drawing may shift while scrolling.
+    let (window, laid) = (ctx.tree.nodes[0].rect, ctx.tree.nodes[i].rect);
+    ctx.tree.nodes[i].style.ring.is_some_and(|(w, _)| {
+        let outer = laid.inset(-w, -w);
+        let room = laid.w >= 4.0 * w && laid.h >= 4.0 * w;
+        let cut = outer.x < window.x
+            || outer.y < window.y
+            || outer.right() > window.right()
+            || outer.bottom() > window.bottom();
+        room && cut
+    })
+}
+
+/// Paints the shadow and, unless it goes `inside`, the ring around the box.
+fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside: bool) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
     if let Some(s) = style.shadow {
@@ -453,7 +478,7 @@ fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) 
             f.shadow(rect, radius, s.blur, s.offset, s.color, covered)
         });
     }
-    if let Some((w, color)) = style.ring {
+    if let Some((w, color)) = style.ring.filter(|_| !inside) {
         let outer = Rect::new(rect.x - w, rect.y - w, rect.w + 2.0 * w, rect.h + 2.0 * w);
         if opaque || radius.max() <= 0.0 {
             // Skipping the box is enough: an opaque fill covers its corners next.
@@ -491,10 +516,11 @@ fn paint_clipped_border(
     });
 }
 
-fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+/// Paints the box's decorations, but its ring if that goes `inside`, over what the node draws.
+fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside: bool) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
-    decorate_outer(frame, style, rect, clip);
+    decorate_outer(frame, style, rect, clip, inside);
     let solid = style.border.filter(|_| style.border_style == BorderStyle::Solid);
     match (solid, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.

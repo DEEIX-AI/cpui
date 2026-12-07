@@ -44,6 +44,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - A window moved in its first frame opens there instead of showing first where the system put it. (#303)
+- A focus ring the window's edge would cut, as around a window button in its corner, shows inside the widget instead. (#310)
 - In a window without decorations, buttons in a title bar of the app's own take presses on the window's edges, so that the close button is pressed in its corner instead of resizing the window; `Context::title_bar_widget_at` tells a host of its own where. (#303)
 - On Windows and X11, `Ui::window_position`, `Ui::set_window_position` and `Options::position` count screens of different scales side by side, so a window goes where it was or where asked on any of them. (#271)
 - Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)

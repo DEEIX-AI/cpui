@@ -192,3 +192,47 @@ fn tab_passes_over_a_widget_that_is_no_tab_stop() {
         "and Tab goes on to its neighbor"
     );
 }
+
+#[test]
+fn a_focus_ring_the_window_edge_would_cut_goes_inside() {
+    // A window button drawn on a canvas, filled by its own painting.
+    struct Corner(cpui::Rect);
+    impl App for Corner {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.container(Style::row().w_fill().justify_end()).children(|ui| {
+                let button = ui.canvas(46, 32).focusable().paint(|p| {
+                    let (w, h) = p.size();
+                    p.rect(cpui::Rect::new(0.0, 0.0, w, h), p.theme().muted);
+                });
+                self.0 = button.rect();
+            });
+        }
+    }
+
+    let theme = Theme {
+        motion: 0.0,
+        ..Theme::light()
+    };
+    let mut r = Offscreen::new(200.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(theme);
+    let mut app = Corner(cpui::Rect::default());
+    ctx.frame(&mut r, &mut app);
+    // The button's last column, at its middle.
+    let (x, y) = (
+        (app.0.right() - 1.0) as u32,
+        (app.0.y + app.0.h / 2.0) as u32,
+    );
+    let at = |r: &Offscreen| {
+        let image = r.snapshot();
+        image.pixels[(y * image.width + x) as usize]
+    };
+    let before = at(&r);
+    ctx.input.keys.push(Key::Tab);
+    ctx.frame(&mut r, &mut app);
+    ctx.frame(&mut r, &mut app);
+    assert_ne!(
+        at(&r),
+        before,
+        "the ring shows inside the button, over its fill"
+    );
+}
