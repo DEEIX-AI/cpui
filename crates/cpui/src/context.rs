@@ -542,6 +542,8 @@ pub struct Context {
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
     pub(crate) input_lines: Vec<(u32, u32)>,
+    /// Byte ranges of inputs' values highlighted in a color, see `Content::Input`.
+    pub(crate) input_highlights: Vec<(std::ops::Range<u32>, Color)>,
     /// Scratch: byte ranges of lines in an input's text.
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
@@ -798,6 +800,7 @@ impl Context {
             labels: labels::Labels::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
+            input_highlights: Vec::new(),
             scratch_lines: Vec::new(),
             hot: None,
             hot_decoration: None,
@@ -1226,6 +1229,7 @@ impl Context {
         self.runs.clear();
         self.links.clear();
         self.input_lines.clear();
+        self.input_highlights.clear();
         self.focusables.clear();
         self.tab_skipped.clear();
         self.context_menu_targets.clear();

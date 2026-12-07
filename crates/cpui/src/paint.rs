@@ -330,6 +330,7 @@ fn paint_node<A: App>(
             caret,
             selection,
             lines,
+            highlights,
             caret_at,
             scroll,
             advance,
@@ -367,6 +368,22 @@ fn paint_node<A: App>(
                 let baseline = baseline_of(frame, top, &m, line);
                 let s = &strings[a as usize..b as usize];
                 let dir = paragraphs.dir((a - text.start) as usize);
+                let highlights = highlights.start as usize..highlights.end as usize;
+                for (range, color) in &ctx.input_highlights[highlights] {
+                    let (lo, hi) = (
+                        (text.start + range.start).max(a),
+                        (text.start + range.end).min(b),
+                    );
+                    if lo >= hi {
+                        continue;
+                    }
+                    let (bands, n) =
+                        spans(frame, face, s, dir, (lo - a) as usize..(hi - a) as usize);
+                    for &(x1, x2) in &bands[..n] {
+                        let band = Rect::new(x0 + x1, top, x2 - x1, line);
+                        frame.rect_clipped(band, 0.0, *color, area);
+                    }
+                }
                 // A selection crossing the line end extends, to include the newline.
                 let (lo, hi) = (sel.start.max(a), sel.end.min(b));
                 if *focused && !sel.is_empty() && (lo < hi || (sel.start <= b && sel.end > b)) {

@@ -3,7 +3,7 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use cpui_render::{Font, Rect};
+use cpui_render::{Color, Font, Rect};
 
 use super::scroll::Scrollbar;
 use super::{Element, IconName, Kind, Response, Size, TextMenu, Ui, Widget};
@@ -50,6 +50,8 @@ pub struct TextInput<'v> {
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
     min_text: f32,
+    /// In `Context::input_highlights`.
+    highlights: Range<u32>,
 }
 
 /// A text input's caret and selection, read with [`Ui::text_selection`].
@@ -213,6 +215,10 @@ impl<'a> Ui<'a> {
             icon: None,
             icon_end: None,
             clearable: false,
+            highlights: {
+                let at = self.ctx.input_highlights.len() as u32;
+                at..at
+            },
             size: Size::Medium,
             min_text: 0.0,
         };
@@ -476,6 +482,30 @@ impl Element<'_, '_, TextInput<'_>> {
     pub fn clearable(self) -> Self {
         self.with(|i| i.clearable = true)
     }
+
+    /// Paints `color` behind the bytes `range` of the value, as the matches of a search; call it
+    /// once for each range. It stays where the bytes are this frame, so give it again from the
+    /// value as it changes. [`Ui::select_text`] scrolls one into view. A password shows none.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut notes = String::from("Pack the tent, then the tent poles.");
+    /// # cpui::doctest::show(move |ui| {
+    /// let found = ui.theme().warning.alpha(0.3);
+    /// let matches: Vec<_> = notes.match_indices("tent").map(|(at, s)| at..at + s.len()).collect();
+    /// let mut input = ui.textarea(&mut notes);
+    /// for range in matches {
+    ///     input = input.highlight(range, found);
+    /// }
+    /// # });
+    /// ```
+    pub fn highlight(self, range: Range<usize>, color: Color) -> Self {
+        let highlights = &mut self.ui.ctx.input_highlights;
+        highlights.push((range.start as u32..range.end as u32, color));
+        let end = highlights.len() as u32;
+        self.with(|i| i.highlights.end = end)
+    }
 }
 
 impl Widget for TextInput<'_> {
@@ -497,6 +527,7 @@ impl Widget for TextInput<'_> {
             clearable,
             size: control,
             min_text,
+            highlights,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -735,7 +766,7 @@ impl Widget for TextInput<'_> {
         // Before the lines go back to the context with the element.
         let extent = editor.extent();
         let (element, text, placeholder_shown, caret) =
-            editor.element(ui, placeholder, focused, caret_point, scroll);
+            editor.element(ui, (placeholder, highlights), focused, caret_point, scroll);
         let filled = !editor.value.is_empty();
         let muted = theme.muted_foreground;
         let glyph = size + 2.0;

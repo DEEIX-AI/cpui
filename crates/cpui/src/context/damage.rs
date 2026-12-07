@@ -514,6 +514,7 @@ impl Context {
                 caret,
                 selection,
                 lines,
+                highlights,
                 caret_at,
                 scroll,
                 advance,
@@ -532,6 +533,11 @@ impl Context {
                     .hash(&mut h);
                 for &(a, b) in &self.input_lines[lines.start as usize..lines.end as usize] {
                     (a - t.start, b - t.start).hash(&mut h);
+                }
+                let highlights = highlights.start as usize..highlights.end as usize;
+                for (range, color) in &self.input_highlights[highlights] {
+                    range.hash(&mut h);
+                    hash_color(Some(*color), &mut h);
                 }
                 let floats = [caret_at.0, caret_at.1, scroll.0, scroll.1, *advance, *size];
                 floats.map(f32::to_bits).hash(&mut h);

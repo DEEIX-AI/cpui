@@ -62,6 +62,8 @@ pub(crate) enum Content {
         selection: Range<u32>,
         /// Lines in `Context::input_lines`; one for a single-line input.
         lines: Range<u32>,
+        /// Highlights in `Context::input_highlights`, drawn behind the text.
+        highlights: Range<u32>,
         /// Caret top left in the text area, in logical pixels, after scrolling.
         caret_at: (f32, f32),
         /// Left and up scroll, in logical pixels.

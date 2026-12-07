@@ -32,6 +32,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `tabular_nums(true)` on text, rich text, their runs and containers gives digits one width, the font's tabular figures, so that numbers line up in columns and timers and counters keep still as they change; `false` keeps the font's own digits inside a container that sets it. (#311)
 - `unframed` on a text input drops its frame, background and padding, for a box of the app's own that frames it along with more, as a message composer's toolbar and status line. (#311)
 - A right click on a text input opens its edit menu, with cut, copy, paste and select all and their shortcuts, and on selectable text one with copy and select all; a context menu the app gives either replaces it. On Apple platforms, the click selects the word under it first, as there. (#311)
+- `highlight` on a text input paints a color behind ranges of its value, as the matches of a search, across wrapped lines. (#311)
 
 ### Changed
 

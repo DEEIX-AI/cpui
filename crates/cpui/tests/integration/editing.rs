@@ -852,3 +852,44 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
     d.frame();
     assert_eq!(d.app.scroll.unwrap().offset, 0.0);
 }
+
+#[test]
+fn highlights_paint_behind_their_bytes_but_not_behind_a_passwords_dots() {
+    struct Found {
+        value: String,
+        password: bool,
+    }
+    impl App for Found {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let matches = self.value.match_indices("tent").map(|(at, s)| at..at + s.len());
+            let matches: Vec<_> = matches.collect();
+            let mut input = ui.text_input(&mut self.value).w(300);
+            if self.password {
+                input = input.password();
+            }
+            for range in matches {
+                input = input.highlight(range, cpui::Color::hex(0x00ff00));
+            }
+        }
+    }
+
+    let mut r = Offscreen::new(320.0, 60.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    let mut app = Found {
+        value: "tent and tent".into(),
+        password: false,
+    };
+    // Runs of columns with the highlight in them.
+    let mut runs = |app: &mut Found| {
+        ctx.frame(&mut r, app);
+        let image = r.snapshot();
+        let green = |x: u32| {
+            (0..image.height)
+                .any(|y| image.pixels[(y * image.width + x) as usize] & 0xffffff == 0x00ff00)
+        };
+        (0..image.width).filter(|&x| green(x) && (x == 0 || !green(x - 1))).count()
+    };
+    assert_eq!(runs(&mut app), 2, "one behind each match");
+    app.password = true;
+    assert_eq!(runs(&mut app), 0);
+}

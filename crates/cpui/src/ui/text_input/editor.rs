@@ -745,7 +745,7 @@ impl Editor<'_, '_> {
     pub(super) fn element(
         &mut self,
         ui: &mut Ui<'_>,
-        placeholder: Range<u32>,
+        (placeholder, highlights): (Range<u32>, Range<u32>),
         focused: bool,
         caret_point: (f32, f32),
         scroll: (f32, f32),
@@ -825,6 +825,11 @@ impl Editor<'_, '_> {
             caret,
             selection,
             lines: line_range,
+            // Over a password's dots, they would tell where its characters are.
+            highlights: match placeholder_shown || password {
+                true => 0..0,
+                false => highlights,
+            },
             caret_at,
             scroll,
             advance: self.layout.advance,
