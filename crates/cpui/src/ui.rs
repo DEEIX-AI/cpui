@@ -609,6 +609,43 @@ impl<'a> Ui<'a> {
         self.ctx.request_widget_focus(response.id);
     }
 
+    /// Takes the keyboard focus away from whichever widget has it, so that keys and text reach the
+    /// app again and the input method closes.
+    ///
+    /// Takes effect this frame. Call it when the app reads the keyboard itself with
+    /// [`Self::input`], as for an editor or another UI stack drawn outside the widgets: a focused
+    /// text input would otherwise keep the typed text and the editing keys. A canvas or custom
+    /// area of the framework takes the keys and text it handles by being focused instead, with
+    /// [`Self::focus`].
+    ///
+    /// It does not keep the keyboard for the app: a press, `autofocus`, Tab, assistive technology
+    /// or a dialog closing focus a widget again, so call it every frame while the app holds the
+    /// keyboard. Keys that an open popup claims stay with it. The focused widget's text, caret and
+    /// selection stay for the next [`Self::focus`].
+    ///
+    /// Focus saved by an open dialog stays saved, so closing it still returns focus to the widget
+    /// that had it. A focus request still waiting for a modal layer is dropped.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Shortcut;
+    /// # let mut query = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let search = ui.text_input(&mut query).placeholder("Search").response();
+    /// if ui.shortcut_pressed(Shortcut::command('f')) {
+    ///     ui.focus(&search);
+    /// }
+    /// // The app's own editor takes the keyboard back and reads it from `ui.input()`.
+    /// if ui.shortcut_pressed(Shortcut::command('e')) {
+    ///     ui.clear_focus();
+    /// }
+    /// # });
+    /// ```
+    pub fn clear_focus(&mut self) {
+        self.ctx.clear_focus();
+    }
+
     /// Scrolls the enclosing scroll areas just enough to show the widget of `response`, this or
     /// the previous frame's, without focusing it.
     ///

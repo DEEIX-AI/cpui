@@ -37,6 +37,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `estimated_row_height` lets the rows of a list be as tall as their content, with text that wraps, as in a chat or a feed, while only the rows in view are built. (#323)
 - `row_key` on a list names each row, so that the rows in view stay where they are, with their focus and state, as rows are added or removed above them. (#323)
 - `Ui::top_row` and `Ui::set_top_row` read which row is at the top of a list and put a row there, to open a list where the user left off or to jump to a row. (#323)
+- `Ui::clear_focus` takes the keyboard from the focused widget, for an app that reads the keys and text itself with `Ui::input`, as one drawing another UI stack over the interface does: the input method closes, a press or Tab focuses a widget again, and a focus request still waiting for a dialog is dropped.
 
 ### Changed
 

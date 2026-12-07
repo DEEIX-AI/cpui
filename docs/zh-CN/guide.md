@@ -464,7 +464,7 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.key_pressed(Key::Escape)` 和 `ui.shortcut_pressed(Shortcut::command('s'))` 用于检测按键。已由有焦点的组件或打开的弹出层处理的键不会再报告。例如，在输入框中按退格键只删除一个字符，不会同时触发应用自身的退格处理。实现命令时优先使用动作（见下文）。`ui.take_key(Key::Enter)` 让这个键不再交给其后声明的组件（包括有焦点的组件）：补全菜单可以接管 Enter 和方向键，下面的输入框继续接收输入。
 - `ui.text_selection(&input)` 读取输入框的光标、选区以及光标在屏幕上的位置。`ui.replace_text(&input, 范围, 文字)` 和 `ui.select_text(&input, 范围)` 由应用修改输入框，用于工具栏、补全或插入上传结果，每次替换都是一个独立的撤销步骤。
 - `ui.back_pressed()` 和 `ui.forward_pressed()` 报告鼠标或键盘上的后退键和前进键，用于在浏览历史中后退和前进。
-- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`.tab_stop(false)` 让组件不参与 Tab 切换，例如自绘标题栏上的窗口按钮：点击或 `ui.focus` 仍能聚焦它，按 Tab 会从它继续向后。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。`ui.clipboard_image()` 以 PNG 格式读取剪贴板中的图片（例如截图）及其尺寸，`ui.copy_image(图片)` 写入图片，图片可用 `ClipboardImage::from_png` 或 `ClipboardImage::from_bitmap` 创建；`response.pasted()` 报告用户在输入框中粘贴了内容，即使剪贴板中只有图片、没有文字。
+- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`.tab_stop(false)` 让组件不参与 Tab 切换，例如自绘标题栏上的窗口按钮：点击或 `ui.focus` 仍能聚焦它，按 Tab 会从它继续向后。`ui.clear_focus()` 从所有组件收回键盘焦点，供应用自己用 `ui.input()` 读取按键和文字（例如在界面上再画一层自己的 UI）；点击、Tab 或对话框关闭仍会重新聚焦，所以在接管键盘期间要每帧调用。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。`ui.clipboard_image()` 以 PNG 格式读取剪贴板中的图片（例如截图）及其尺寸，`ui.copy_image(图片)` 写入图片，图片可用 `ClipboardImage::from_png` 或 `ClipboardImage::from_bitmap` 创建；`response.pasted()` 报告用户在输入框中粘贴了内容，即使剪贴板中只有图片、没有文字。
 - 如需在用户关闭窗口时保持窗口打开（例如先询问是否保存），在 `App::close_requested(窗口)` 中返回 false。示例见 `App`。在 macOS 上，通过“退出”菜单项、⌘Q 或程序坞退出时，也会这样逐个询问每个窗口，全部同意才退出。
 
 ### 动作和键位

@@ -42,6 +42,27 @@ impl Context {
         }
     }
 
+    /// Drops the keyboard focus from the widget that has it, so that keys and text reach the app
+    /// again and the input method closes this frame.
+    ///
+    /// A focus request still waiting for a modal layer is dropped too: the app asks for the
+    /// keyboard with this, after the request, so it must not take the focus back when the modal
+    /// closes. The focus saved by open dialogs stays saved, so closing one still restores the
+    /// focus it took.
+    pub(crate) fn clear_focus(&mut self) {
+        // A focused widget takes focus again next pass only through a new press or request, both
+        // past: declaring it again does not bring focus back.
+        let focused = self.focus.take().is_some();
+        (self.focus_visible, self.reveal_focus, self.tabbed) = (false, false, None);
+        // A request waiting for its modal is stale: applied after this, it would undo it.
+        self.deferred_focus = None;
+        // The widget may have registered its caret before this call; the frame's output must
+        // already report no text focus.
+        self.ime = None;
+        // Build again so that the rest of this frame sees no focused widget either.
+        self.settle |= focused;
+    }
+
     pub(super) fn apply_deferred_focus(&mut self) {
         let Some(id) = self.deferred_focus else {
             return;

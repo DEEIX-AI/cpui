@@ -593,6 +593,9 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
   `.tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar
   of the app's own: a press or `ui.focus` still focuses it, and Tab goes on from it.
+  `ui.clear_focus()` takes the keyboard from every widget, for an app that reads it itself with
+  `ui.input()`, such as one drawing another UI stack over the interface; a press, Tab or a
+  closing dialog focuses a widget again, so call it every frame while the app holds the keys.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
   Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
   reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes

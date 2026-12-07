@@ -153,6 +153,120 @@ fn shortcuts_are_reported_to_the_ui() {
 }
 
 #[test]
+fn clear_focus_takes_the_keyboard_back_and_keeps_it() {
+    use crate::common::Driver;
+
+    #[derive(Default)]
+    struct Search {
+        query: String,
+        typed: String,
+        keys: Vec<Key>,
+        focus: bool,
+        clear: bool,
+    }
+
+    impl App for Search {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let input = ui.text_input(&mut self.query).response();
+            if std::mem::take(&mut self.focus) {
+                ui.focus(&input);
+            }
+            if std::mem::take(&mut self.clear) {
+                ui.clear_focus();
+            }
+            // What the app itself reads once no widget has the keyboard.
+            self.typed.push_str(&ui.input().text);
+            for key in [Key::Backspace, Key::Enter, Key::Left] {
+                if ui.key_pressed(key) {
+                    self.keys.push(key);
+                }
+            }
+        }
+    }
+
+    let mut d = Driver::new(Search::default());
+    d.app.focus = true;
+    assert!(d.frame().ime, "the focused input takes text");
+    d.type_text("ab");
+    assert_eq!(d.app.query, "ab");
+
+    d.app.clear = true;
+    let out = d.frame();
+    assert!(!out.ime && out.ime_area.is_none(), "the app has the keys");
+    let tree = d.ctx.accessibility();
+    let root = tree.tree.unwrap().root;
+    assert_eq!(tree.focus, root, "assistive technology sees no focus");
+
+    let out = d.frame();
+    assert!(
+        !out.ime,
+        "the input is declared again, but only a press or a request focuses it"
+    );
+
+    d.app.typed.clear();
+    d.type_text("c");
+    assert_eq!(d.app.query, "ab", "typing goes to the app, not the input");
+    assert_eq!(d.app.typed, "c", "the app reads it from ui.input()");
+    d.app.keys.clear();
+    d.key(Key::Backspace);
+    assert_eq!(
+        d.app.keys,
+        vec![Key::Backspace],
+        "editing keys reach the app"
+    );
+
+    d.app.focus = true;
+    assert!(d.frame().ime, "focus can still be given back");
+}
+
+#[test]
+fn clear_focus_drops_a_focus_request_waiting_for_a_dialog() {
+    use crate::common::{Driver, center};
+    use cpui::accesskit::Role;
+
+    #[derive(Default)]
+    struct Behind {
+        show_input: bool,
+        query: String,
+        clear: bool,
+    }
+
+    impl App for Behind {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if self.show_input {
+                ui.text_input(&mut self.query).autofocus();
+            }
+            if ui.button("Open").clicked() {
+                ui.open_dialog("dialog");
+            }
+            ui.dialog("dialog").title("Dialog").children(|ui| {
+                if ui.button("Close").clicked() {
+                    ui.close_dialog("dialog");
+                }
+            });
+            if std::mem::take(&mut self.clear) {
+                ui.clear_focus();
+            }
+        }
+    }
+
+    let mut d = Driver::with_size(Behind::default(), 600.0, 400.0);
+    d.click(Role::Button, "Open");
+    d.frame();
+    // The input appears behind the open dialog, so its autofocus waits for the modal layer.
+    d.app.show_input = true;
+    d.frame();
+    d.app.clear = true;
+    d.frame();
+    let close = d.node(Role::Button, "Close");
+    let out = d.click_at(center(&close));
+    assert!(
+        !out.ime,
+        "a request made before clear_focus does not take the keyboard after the dialog closes"
+    );
+}
+
+#[test]
 fn tab_passes_over_a_widget_that_is_no_tab_stop() {
     use crate::common::Driver;
     use cpui::accesskit::Role;
