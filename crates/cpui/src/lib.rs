@@ -142,7 +142,14 @@ pub use accesskit;
 pub use action::{Action, Keymap, KeymapProblem};
 #[cfg(target_os = "android")]
 pub use app::AndroidApp;
-#[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
+#[cfg(target_env = "ohos")]
+pub use app::OpenHarmonyApp;
+#[cfg(not(any(
+    target_os = "android",
+    target_os = "ios",
+    target_env = "ohos",
+    target_arch = "wasm32"
+)))]
 pub use app::run_in_background;
 pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run};
 pub use clipboard::ClipboardImage;

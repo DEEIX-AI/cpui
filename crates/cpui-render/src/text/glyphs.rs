@@ -729,7 +729,7 @@ impl GlyphCache {
 
     /// The system's settings for drawing `slot` at `quarters`, cached.
     fn rendering(&mut self, slot: u8, quarters: u32) -> Rendering {
-        if !cfg!(target_os = "linux") {
+        if !cfg!(all(target_os = "linux", not(target_env = "ohos"))) {
             return Rendering::desktop(self.desktop);
         }
         let key = (slot, quarters);

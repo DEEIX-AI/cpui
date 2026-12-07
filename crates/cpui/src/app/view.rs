@@ -394,7 +394,10 @@ impl View {
     /// Created invisible; shown after the first frame. `transparent` tells whether the window
     /// is to keep alpha; `app_id` identifies the application, if the options set it.
     #[cfg_attr(
-        not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+        not(all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )),
         allow(unused_variables)
     )]
     pub(super) fn attributes(
@@ -465,7 +468,10 @@ impl View {
             attributes =
                 attributes.with_skip_taskbar(options.skip_taskbar).with_drag_and_drop(false);
         }
-        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        #[cfg(all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        ))]
         {
             // Both the Wayland and the X11 name. X11 would take the executable's without one, so
             // Wayland takes it too.
@@ -560,6 +566,10 @@ impl View {
     ) -> Option<FrameOutput> {
         let trace = shared.trace;
         let startup = trace && !self.shown && self.key == Window::MAIN;
+        #[cfg(target_env = "ohos")]
+        if !self.minimized && self.visible {
+            self.sync_insets();
+        }
         let View { ctx, surface, .. } = self;
         let surface = surface.as_mut()?;
         #[cfg(windows)]
@@ -1032,7 +1042,9 @@ impl View {
         let px = |v: i64| (v.max(0) as f64 / scale) as f32;
         #[cfg(target_os = "android")]
         let sides = platform::android::insets().map(|s| s.map(i64::from));
-        #[cfg(not(target_os = "android"))]
+        #[cfg(target_env = "ohos")]
+        let sides = platform::ohos::insets(&window);
+        #[cfg(not(any(target_os = "android", target_env = "ohos")))]
         let sides = (window.inner_position().ok()).zip(window.outer_position().ok()).map(
             |(inner, outer)| {
                 let (size, full) = (window.inner_size(), window.outer_size());
@@ -1344,7 +1356,9 @@ impl View {
                 // On gaining focus winit reports keys still held as presses (Windows, X11), before
                 // their modifiers: the Enter that closed a file dialog would act again, and the W
                 // of the Ctrl + W that closed another window would be typed.
-                if event.state == ElementState::Pressed && !is_synthetic {
+                if event.state == ElementState::Pressed
+                    && (!is_synthetic || cfg!(target_env = "ohos"))
+                {
                     self.key(&event);
                     self.touched = true;
                     self.redraw();
@@ -1363,7 +1377,24 @@ impl View {
                     Ime::Disabled => self.ctx.input.preedit.clear(),
                     // The IME starts, for a composition or on focus: place the candidates again,
                     // as another window may have moved them.
-                    Ime::Enabled => self.ime_area = None,
+                    Ime::Enabled => {
+                        self.ime_area = None;
+                        #[cfg(target_env = "ohos")]
+                        if let Some(window) = self.window() {
+                            use winit::platform::ohos::{ImeEdit, WindowExtOpenHarmony};
+                            for edit in window.take_ime_edits() {
+                                if let ImeEdit::DeleteSurrounding { before, after } = edit {
+                                    for _ in 0..before {
+                                        self.ctx.input.push_key(Key::Backspace);
+                                    }
+                                    for _ in 0..after {
+                                        self.ctx.input.push_key(Key::Delete);
+                                    }
+                                    self.touched = true;
+                                }
+                            }
+                        }
+                    }
                 }
                 self.redraw();
             }
@@ -1530,9 +1561,9 @@ impl View {
         if let Some(time) = self.wake {
             at(time);
         }
-        // A browser draws a requested redraw with its next frame, in step with the display; a
-        // timer there would only add its wait to the frame's.
-        #[cfg(target_arch = "wasm32")]
+        // A browser and OpenHarmony draw a requested redraw with the next VSync, in step with the
+        // display; a timer there would only add its wait to the frame's.
+        #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
         if self.animating {
             self.redraw();
             return wake;

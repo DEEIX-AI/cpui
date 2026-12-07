@@ -6,10 +6,10 @@ pub(crate) mod emoji;
 pub(crate) mod font;
 pub(crate) mod font_list;
 pub(crate) mod font_path;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 pub(crate) mod fontconfig;
 /// Stub for platforms without fontconfig: every query is empty, so callers use platform sources.
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(all(target_os = "linux", not(target_env = "ohos"))))]
 pub(crate) mod fontconfig {
     use super::font_path::FontFile;
 
@@ -29,7 +29,10 @@ pub(crate) mod fontconfig {
         Vec::new()
     }
 
-    #[cfg_attr(any(target_vendor = "apple", target_os = "windows"), allow(dead_code))]
+    #[cfg_attr(
+        any(target_vendor = "apple", target_os = "windows", target_env = "ohos"),
+        allow(dead_code)
+    )]
     pub(crate) fn for_char(_pattern: &str, _c: char) -> Option<FontFile> {
         None
     }

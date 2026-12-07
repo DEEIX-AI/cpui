@@ -8,7 +8,7 @@ mod apple;
 mod layered;
 #[cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))]
 mod soft;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 mod wayland;
 #[cfg(target_arch = "wasm32")]
 mod web;

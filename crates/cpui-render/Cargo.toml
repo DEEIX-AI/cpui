@@ -45,7 +45,7 @@ ndk.workspace = true
 # Queries fonts through libfontconfig, loaded with `dlopen`: systems without it still start
 # (scanning font directories), and building needs no headers. `yeslogic-fontconfig-sys` covers
 # only queries the safe wrapper lacks.
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(all(target_os = "linux", not(target_env = "ohos")))'.dependencies]
 fontconfig.workspace = true
 yeslogic-fontconfig-sys.workspace = true
 # Wayland `wl_shm` `Argb8888` presentation for windows that keep per-pixel alpha.

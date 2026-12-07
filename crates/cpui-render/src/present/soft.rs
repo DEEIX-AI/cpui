@@ -24,7 +24,7 @@ use crate::Instant;
 use crate::draw::canvas::{Canvas, IRect};
 #[cfg(windows)]
 use crate::present::layered::Layered;
-#[cfg(target_os = "linux")]
+#[cfg(all(target_os = "linux", not(target_env = "ohos")))]
 use crate::present::wayland::WaylandAlpha;
 use crate::region::{self, Region};
 
@@ -49,13 +49,13 @@ pub(crate) struct Presenter {
     /// Whether a window created for it shows the alpha of its frames: on X11, Wayland and Windows.
     alpha: bool,
     /// True when presenting on Wayland.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     is_wayland: bool,
     /// Presents instead of the surface while the window keeps alpha on Windows.
     #[cfg(windows)]
     layered: Option<Layered>,
     /// Presents `Argb8888` `wl_shm` buffers while the window keeps alpha on Wayland.
-    #[cfg(target_os = "linux")]
+    #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
     wayland: Option<WaylandAlpha>,
 }
 
@@ -79,12 +79,14 @@ impl Presenter {
             presented: None,
             releasable: !wayland,
             partial: !x11,
-            alpha: x11 || (cfg!(target_os = "linux") && wayland) || cfg!(windows),
-            #[cfg(target_os = "linux")]
+            alpha: x11
+                || (cfg!(all(target_os = "linux", not(target_env = "ohos"))) && wayland)
+                || cfg!(windows),
+            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
             is_wayland: wayland,
             #[cfg(windows)]
             layered: None,
-            #[cfg(target_os = "linux")]
+            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
             wayland: None,
         };
         let size = super::surface_size(window);
@@ -100,7 +102,7 @@ impl Presenter {
         if let Some(layered) = &mut self.layered {
             layered.resize(self.width, self.height);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
         if let Some(wayland) = &mut self.wayland {
             wayland.resize(self.width, self.height);
         }
@@ -126,7 +128,7 @@ impl Presenter {
         if let Some(layered) = &mut self.layered {
             return layered.frame(paint);
         }
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
         if let Some(wayland) = &mut self.wayland {
             return wayland.frame(paint);
         }
@@ -186,7 +188,8 @@ impl Presenter {
     }
 
     /// Whether to keep the last frame. A system redraw of a Windows opaque window must present
-    /// even if the update rect has already been cleared.
+    /// even if the update rect has already been cleared. `OpenHarmony`'s `RenderService` retains
+    /// the last flushed buffer until released or resized.
     pub(crate) fn retains(&self, #[cfg(windows)] app_frame: bool) -> bool {
         #[cfg(windows)]
         {
@@ -195,7 +198,11 @@ impl Presenter {
             }
             app_frame && !invalidated(&self.window)
         }
-        #[cfg(not(windows))]
+        #[cfg(target_env = "ohos")]
+        {
+            self.presented.is_some()
+        }
+        #[cfg(not(any(windows, target_env = "ohos")))]
         false
     }
 
@@ -214,7 +221,7 @@ impl Presenter {
         }
         #[cfg(windows)]
         return self.layered.is_some();
-        #[cfg(target_os = "linux")]
+        #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
         if self.is_wayland {
             if transparent != self.wayland.is_some() {
                 if transparent {

@@ -34,7 +34,10 @@ fn shortcuts_on_non_latin_layouts_name_the_latin_key() {
 
 #[cfg(any(
     windows,
-    all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )
 ))]
 #[test]
 fn only_whole_notches_of_a_wheel_glide() {
@@ -106,7 +109,10 @@ fn screens_of_different_scales_sit_side_by_side_in_logical_pixels() {
     assert_eq!(to_physical(&screens, (2240.0, 400.0)), Some(point));
 }
 
-#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+#[cfg(all(
+    unix,
+    not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+))]
 #[test]
 fn an_x11_screen_takes_its_own_work_area_or_else_the_desktops() {
     let (left, right) = (

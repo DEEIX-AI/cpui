@@ -305,7 +305,11 @@ impl Ui<'_> {
         // Linux dialogs have no title of their own; elsewhere the system's names the dialog.
         if cfg!(all(
             unix,
-            not(any(target_vendor = "apple", target_os = "android"))
+            not(any(
+                target_vendor = "apple",
+                target_os = "android",
+                target_env = "ohos"
+            ))
         )) && dialog.title.is_none()
         {
             let locale = self.ctx.locale();

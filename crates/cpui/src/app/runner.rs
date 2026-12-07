@@ -74,8 +74,8 @@ pub(super) struct Runner<A: App> {
     badge: Option<String>,
     /// Changes of the screens are followed.
     screens_watched: bool,
-    /// Unread in a browser, where `run` returns before the loop starts.
-    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    /// Unread in a browser or on `OpenHarmony`, where `run` returns before the loop starts.
+    #[cfg_attr(any(target_arch = "wasm32", target_env = "ohos"), allow(dead_code))]
     pub(super) error: Option<Error>,
 }
 

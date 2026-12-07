@@ -8,8 +8,13 @@ mod apple;
 mod badge_icon;
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod drops;
-#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+#[cfg(all(
+    unix,
+    not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+))]
 mod linux;
+#[cfg(target_env = "ohos")]
+pub(crate) mod ohos;
 pub(crate) mod screens;
 mod time;
 #[cfg(target_arch = "wasm32")]
@@ -20,7 +25,10 @@ mod windows;
 pub(crate) use time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use time::local_date;
-#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+#[cfg(all(
+    unix,
+    not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+))]
 pub(crate) use time::user_id;
 #[cfg(target_arch = "wasm32")]
 pub(crate) use web::local_date;
@@ -30,8 +38,13 @@ pub(crate) use web::local_date;
 use android::{clipboard_text as system_text, set_clipboard_text as set_system_text};
 #[cfg(target_vendor = "apple")]
 use apple::{clipboard_text as system_text, set_clipboard_text as set_system_text};
-#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+#[cfg(all(
+    unix,
+    not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+))]
 use linux::{set_text as set_system_text, text as system_text};
+#[cfg(target_env = "ohos")]
+use ohos::{clipboard_text as system_text, set_clipboard_text as set_system_text};
 #[cfg(target_arch = "wasm32")]
 use web::{clipboard_text as system_text, set_clipboard_text as set_system_text};
 #[cfg(windows)]
@@ -41,7 +54,7 @@ use windows::{set_text as set_system_text, text as system_text};
 pub(crate) use windows::raise_file_dialog;
 
 /// Prepares the event loop: on Windows, to read the flags of wheel messages.
-#[cfg(not(target_os = "android"))]
+#[cfg(not(any(target_os = "android", target_env = "ohos")))]
 pub(crate) fn prepare_event_loop<T>(builder: &mut winit::event_loop::EventLoopBuilder<T>) {
     #[cfg(windows)]
     winit::platform::windows::EventLoopBuilderExtWindows::with_msg_hook(
@@ -110,16 +123,19 @@ pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
     let image = windows::image();
     #[cfg(target_vendor = "apple")]
     let image = apple::clipboard_image().and_then(ClipboardImage::from_png);
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     let image = linux::image().and_then(ClipboardImage::from_png);
-    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    #[cfg(any(target_os = "android", target_env = "ohos", target_arch = "wasm32"))]
     let image = None;
     image
 }
 
 /// Writes `image` to the clipboard, on Windows, Apple platforms and the X11 clipboard.
 #[cfg_attr(
-    any(target_os = "android", target_arch = "wasm32"),
+    any(target_os = "android", target_env = "ohos", target_arch = "wasm32"),
     allow(unused_variables)
 )]
 pub(crate) fn set_clipboard_image(image: &ClipboardImage) {
@@ -127,7 +143,10 @@ pub(crate) fn set_clipboard_image(image: &ClipboardImage) {
     windows::set_image(image);
     #[cfg(target_vendor = "apple")]
     apple::set_clipboard_image(image.png());
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     linux::set_image(image.png());
 }
 
@@ -137,9 +156,15 @@ pub(crate) type Done = Box<dyn FnOnce(Option<Vec<PathBuf>>) + Send>;
 
 /// What keeps a window the parent of the file dialog it shows, until dropped before the window: the
 /// export of a Wayland window.
-#[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+#[cfg(all(
+    unix,
+    not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+))]
 pub(crate) type DialogParent = Option<linux::Exported>;
-#[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+#[cfg(not(all(
+    unix,
+    not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+)))]
 pub(crate) type DialogParent = ();
 
 /// Starts dragging `out` from `window`, from `at` in logical pixels of the window, to other
@@ -168,7 +193,10 @@ pub(crate) fn drag_out(
 #[cfg_attr(
     not(any(
         windows,
-        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )),
     allow(unused_variables)
 )]
@@ -177,9 +205,17 @@ pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) 
     apple::show_file_dialog(dialog, done);
     #[cfg(windows)]
     windows::show_file_dialog(window, dialog, done);
-    #[cfg(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))]
+    #[cfg(any(
+        target_os = "ios",
+        target_os = "android",
+        target_env = "ohos",
+        target_arch = "wasm32"
+    ))]
     done(None);
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     {
         linux::show_file_dialog(window, dialog, done)
     }
@@ -192,7 +228,10 @@ pub(crate) fn system_dark(window: &Window) -> bool {
         android::night_mode()
     }
     // winit does not know it on X11, and on Wayland only what the app set: ask the portal.
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     {
         let asked = linux::portal::dark();
         asked.unwrap_or_else(|| window.theme() == Some(winit::window::Theme::Dark))
@@ -203,8 +242,8 @@ pub(crate) fn system_dark(window: &Window) -> bool {
         let _ = window;
         windows::appearance::dark()
     }
-    // In a browser winit reads `prefers-color-scheme`.
-    #[cfg(any(target_vendor = "apple", target_arch = "wasm32"))]
+    // Apple, OpenHarmony and the browser report appearance through `window.theme()`.
+    #[cfg(any(target_vendor = "apple", target_env = "ohos", target_arch = "wasm32"))]
     {
         window.theme() == Some(winit::window::Theme::Dark)
     }
@@ -214,7 +253,10 @@ pub(crate) fn system_dark(window: &Window) -> bool {
 /// scaling factor on Wayland, Android's font size and the text size of iOS. 1 elsewhere: macOS has
 /// none, and on X11 and the web it is already in the display scale that winit reports.
 pub(crate) fn text_scale(window: &Window) -> f32 {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     {
         match linux::is_wayland(window) {
             true => linux::portal::text_scale().unwrap_or(1.0),
@@ -236,7 +278,7 @@ pub(crate) fn text_scale(window: &Window) -> f32 {
         let _ = window;
         apple::text_scale()
     }
-    #[cfg(any(target_os = "macos", target_arch = "wasm32"))]
+    #[cfg(any(target_os = "macos", target_env = "ohos", target_arch = "wasm32"))]
     {
         let _ = window;
         1.0
@@ -246,7 +288,10 @@ pub(crate) fn text_scale(window: &Window) -> f32 {
 /// Appearance known without a window: the desktop portal on Linux and other Unix desktops, and
 /// the registry on Windows.
 pub(crate) fn system_dark_hint() -> Option<bool> {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     {
         linux::portal::dark()
     }
@@ -256,7 +301,10 @@ pub(crate) fn system_dark_hint() -> Option<bool> {
     }
     #[cfg(not(any(
         windows,
-        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )))]
     {
         None
@@ -268,12 +316,18 @@ pub(crate) fn system_dark_hint() -> Option<bool> {
 #[cfg_attr(
     not(any(
         windows,
-        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )),
     allow(unused_variables)
 )]
 pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     linux::portal::watch(changed);
     #[cfg(windows)]
     windows::appearance::watch(changed);
@@ -283,11 +337,17 @@ pub(crate) fn watch_appearance(changed: impl Fn() + Send + 'static) {
 /// Linux and other Unix desktops, GNOME's from the portal on Wayland, and XSETTINGS or the X
 /// resources on X11; on Windows, font smoothing. None elsewhere.
 #[cfg_attr(
-    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )),
     allow(unused_variables)
 )]
 pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     {
         let settings = match linux::is_wayland(window) {
             true => linux::portal::fonts(),
@@ -301,7 +361,10 @@ pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
     }
     #[cfg(not(any(
         windows,
-        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )))]
     {
         DesktopTextSettings::default()
@@ -314,7 +377,10 @@ pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
     not(any(
         windows,
         target_os = "macos",
-        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )),
     allow(unused_variables)
 )]
@@ -323,18 +389,27 @@ pub(crate) fn watch_screens(changed: impl Fn() + Send + Sync + 'static) {
     apple::watch_screens(changed);
     #[cfg(windows)]
     windows::watch_screens(changed);
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     linux::watch_screens(changed);
 }
 
 /// Follows the X11 text settings once an X11 `window` exists; the portal's come with the
 /// appearance. Connecting to X from Wayland could start `XWayland` for nothing.
 #[cfg_attr(
-    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )),
     allow(unused_variables)
 )]
 pub(crate) fn watch_desktop_text(window: &Window, changed: impl Fn() + Send + 'static) {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     if !linux::is_wayland(window) {
         linux::xsettings::watch(changed);
     }
@@ -343,18 +418,31 @@ pub(crate) fn watch_desktop_text(window: &Window, changed: impl Fn() + Send + 's
 /// Brings `window` to the front with the keyboard, restoring it if minimized. Wayland lets a
 /// window take focus only from the user's own action, so there it asks for attention instead.
 #[cfg_attr(
-    any(target_os = "ios", target_os = "android", target_arch = "wasm32"),
+    any(
+        target_os = "ios",
+        target_os = "android",
+        target_env = "ohos",
+        target_arch = "wasm32"
+    ),
     allow(unused_variables)
 )]
 pub(crate) fn focus_window(window: &Window) {
-    #[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
+    #[cfg(not(any(
+        target_os = "ios",
+        target_os = "android",
+        target_env = "ohos",
+        target_arch = "wasm32"
+    )))]
     {
         window.set_minimized(false);
         // A window comes forward only in the active application.
         #[cfg(target_os = "macos")]
         apple::dock::activate();
         window.focus_window();
-        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        #[cfg(all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        ))]
         if linux::is_wayland(window) {
             window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
         }
@@ -365,11 +453,17 @@ pub(crate) fn focus_window(window: &Window) {
 /// Linux, and X11 with a compositing manager; not on X11 without one, on Wayland elsewhere, on
 /// the web or on mobile.
 #[cfg_attr(
-    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )),
     allow(unused_variables)
 )]
 pub(crate) fn shows_alpha(event_loop: &winit::event_loop::ActiveEventLoop) -> bool {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     {
         use winit::platform::wayland::ActiveEventLoopExtWayland;
         if event_loop.is_wayland() {
@@ -378,7 +472,10 @@ pub(crate) fn shows_alpha(event_loop: &winit::event_loop::ActiveEventLoop) -> bo
             linux::composited()
         }
     }
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     {
         cfg!(any(windows, target_os = "macos"))
     }
@@ -399,14 +496,24 @@ pub(crate) fn set_click_through(window: &Window, click_through: bool, transparen
 /// Asks for attention for `window`, or stops asking (except on Wayland, where only focus ends a
 /// request).
 #[cfg_attr(
-    any(target_vendor = "apple", target_os = "android", target_arch = "wasm32"),
+    any(
+        target_vendor = "apple",
+        target_os = "android",
+        target_env = "ohos",
+        target_arch = "wasm32"
+    ),
     allow(unused_variables)
 )]
 pub(crate) fn request_attention(window: &Window, attention: Option<Attention>) {
     // winit cannot cancel a request on macOS.
     #[cfg(target_os = "macos")]
     apple::dock::request_attention(attention);
-    #[cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))]
+    #[cfg(not(any(
+        target_vendor = "apple",
+        target_os = "android",
+        target_env = "ohos",
+        target_arch = "wasm32"
+    )))]
     window.request_user_attention(attention.map(|attention| match attention {
         Attention::Informational => winit::window::UserAttentionType::Informational,
         Attention::Critical => winit::window::UserAttentionType::Critical,
@@ -483,11 +590,17 @@ pub(crate) fn minimize(window: &Window) {
 
 /// Makes `window`, created hidden, stay over `parent` (X11, Wayland).
 #[cfg_attr(
-    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )),
     allow(unused_variables)
 )]
 pub(crate) fn set_parent(window: &Window, parent: &Window) {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     linux::set_parent(window, parent);
 }
 
@@ -512,12 +625,18 @@ pub(crate) fn show_window(window: &Window, focused: bool, parent: Option<&Window
 
 /// Moves `window` to `position`; one not yet shown shows there.
 #[cfg_attr(
-    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )),
     allow(unused_variables)
 )]
 pub(crate) fn move_window(window: &Window, position: winit::dpi::Position, shown: bool) {
     window.set_outer_position(position);
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     if !shown && !linux::is_wayland(window) {
         let at = position.to_physical::<i32>(window.scale_factor()).into();
         let _ = linux::hint_position(window, at);
@@ -544,13 +663,22 @@ pub(crate) fn request_inner_size(window: &Window, size: LogicalSize<f32>) -> boo
 /// Whether `window` can hide once shown: not on Wayland, where a window shows until it closes,
 /// nor on the web and mobile.
 #[cfg_attr(
-    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )),
     allow(unused_variables)
 )]
 pub(crate) fn can_hide(window: &Window) -> bool {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     return !linux::is_wayland(window);
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     return !MOBILE && !cfg!(target_arch = "wasm32");
 }
 
@@ -561,9 +689,15 @@ pub(crate) fn can_hide(window: &Window) -> bool {
 pub(crate) fn hide_window(window: &Window) -> Option<winit::dpi::Position> {
     #[cfg(target_os = "macos")]
     apple::remove_from_parent(window);
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     let place = window.outer_position().ok().map(Into::into);
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     let place = None;
     window.set_visible(false);
     place
@@ -682,7 +816,12 @@ pub(crate) fn shortcut_char(c: char, physical: PhysicalKey, command: bool) -> ch
 }
 
 /// Lowercase key without modifiers (Option + S on macOS types ß but is still S).
-#[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
+#[cfg(not(any(
+    target_os = "ios",
+    target_os = "android",
+    target_env = "ohos",
+    target_arch = "wasm32"
+)))]
 pub(crate) fn shortcut_key(event: &winit::event::KeyEvent) -> Option<char> {
     use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
     match event.key_without_modifiers() {
@@ -692,7 +831,12 @@ pub(crate) fn shortcut_key(event: &winit::event::KeyEvent) -> Option<char> {
 }
 
 /// Lowercase key; mobile and the browser have no unmodified character, so use the typed one.
-#[cfg(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))]
+#[cfg(any(
+    target_os = "ios",
+    target_os = "android",
+    target_env = "ohos",
+    target_arch = "wasm32"
+))]
 pub(crate) fn shortcut_key(event: &winit::event::KeyEvent) -> Option<char> {
     match &event.logical_key {
         winit::keyboard::Key::Character(c) => c.chars().next().map(|c| c.to_ascii_lowercase()),
@@ -701,7 +845,8 @@ pub(crate) fn shortcut_key(event: &winit::event::KeyEvent) -> Option<char> {
 }
 
 /// The surface is destroyed on suspend: release and rebuild the window and renderer.
-pub(crate) const SURFACE_LOST_ON_SUSPEND: bool = cfg!(target_os = "android");
+pub(crate) const SURFACE_LOST_ON_SUSPEND: bool =
+    cfg!(any(target_os = "android", target_env = "ohos"));
 
 /// The first frame can be drawn without waiting for a redraw request.
 ///
@@ -709,7 +854,11 @@ pub(crate) const SURFACE_LOST_ON_SUSPEND: bool = cfg!(target_os = "android");
 pub(crate) const DRAW_ON_CREATE: bool = cfg!(any(target_os = "macos", target_os = "windows"));
 
 /// Windows fill the screen and need safe area insets.
-pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
+pub(crate) const MOBILE: bool = cfg!(any(
+    target_os = "ios",
+    target_os = "android",
+    target_env = "ohos"
+));
 
 /// The screens `window` can be on, and the bounds of each in physical pixels; none on the web and
 /// mobile.
@@ -718,14 +867,20 @@ pub(crate) fn monitors(window: &Window) -> (Vec<Monitor>, Vec<Rect>) {
         return (Vec::new(), Vec::new());
     }
     // Where the system does not tell, the work area is the whole screen.
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     let x11 = (!linux::is_wayland(window)).then(linux::work_areas).flatten();
     let work_area = |_monitor: &MonitorHandle, _bounds: Rect| -> Option<Rect> {
         #[cfg(windows)]
         return windows::work_area(_monitor);
         #[cfg(target_os = "macos")]
         return apple::work_area(_monitor);
-        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        #[cfg(all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        ))]
         return x11.as_ref().and_then(|areas| areas.within(_bounds));
         #[allow(unreachable_code)]
         None
@@ -756,7 +911,11 @@ pub(crate) fn wheel_notches(x: f32, y: f32) -> bool {
         windows,
         all(
             unix,
-            not(any(target_vendor = "apple", target_os = "android"))
+            not(any(
+                target_vendor = "apple",
+                target_os = "android",
+                target_env = "ohos"
+            ))
         )
     ));
     !whole || (x.fract() == 0.0 && y.fract() == 0.0)
