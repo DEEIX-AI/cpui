@@ -705,12 +705,15 @@ impl Editor<'_, '_> {
         }
     }
 
-    /// How wide and how tall the text is, with room for the caret at the end of a line.
+    /// How far the text scrolls, across and down, with room for the caret at the end of a line. A
+    /// multiline input wraps and scrolls only down, so a long text is not measured across.
     pub(super) fn extent(&self) -> (f32, f32) {
-        let width = self.layout.shown_width(self.value) + CARET;
         match self.multiline {
-            true => (width, self.lines.len() as f32 * self.layout.advance),
-            false => (width, self.layout.advance),
+            true => (0.0, self.lines.len() as f32 * self.layout.advance),
+            false => (
+                self.layout.shown_width(self.value) + CARET,
+                self.layout.advance,
+            ),
         }
     }
 
