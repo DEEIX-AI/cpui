@@ -62,7 +62,7 @@ pub use drag::DropTarget;
 pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
-pub use icon::{Icon, IconCategory, IconName};
+pub use icon::{Icon, IconCategory, IconName, IconSource};
 pub use image::ImageError;
 #[cfg(windows)]
 pub(crate) use image::png_rgba;

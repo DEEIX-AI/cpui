@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::collapsible::REVEAL;
 use super::tabs::{card, slide};
 use super::toggle::INSET;
-use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use super::{Element, IconSource, Kind, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::KeySet;
@@ -74,7 +74,7 @@ pub struct SegmentedItem<'g, 'v, V> {
     segments: &'g mut Segments,
     choice: V,
     text: Range<u32>,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
     icon_only: bool,
     badge: Range<u32>,
     hidden: bool,
@@ -342,8 +342,8 @@ impl<V: PartialEq> Element<'_, '_, SegmentedItem<'_, '_, V>> {
     /// });
     /// # });
     /// ```
-    pub fn icon(self, icon: IconName) -> Self {
-        self.with(|segment| segment.icon = Some(icon))
+    pub fn icon(self, icon: impl Into<IconSource>) -> Self {
+        self.with(|segment| segment.icon = Some(icon.into()))
     }
 
     /// Shows only the icon, in a square. The text still names the segment to screen readers; add
@@ -483,7 +483,7 @@ impl<V: PartialEq> Widget for SegmentedItem<'_, '_, V> {
                 let full = if square {
                     side
                 } else {
-                    let icon = icon.map_or(0.0, |_| font + 2.0);
+                    let icon = icon.as_ref().map_or(0.0, |_| font + 2.0);
                     let label = if icon_only {
                         0.0
                     } else {
@@ -522,7 +522,7 @@ impl<V: PartialEq> Widget for SegmentedItem<'_, '_, V> {
         }
         let color = t.muted_foreground.mix(t.foreground, hover.max(on));
         if let Some(icon) = icon {
-            ui.icon_leaf(icon, font + 2.0, color);
+            ui.icon_slot(&icon, font + 2.0, color);
         }
         if !icon_only {
             ui.text_leaf_range(text.clone(), font, color, false);

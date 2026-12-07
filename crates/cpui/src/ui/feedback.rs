@@ -5,7 +5,7 @@ use std::ops::Range;
 
 use cpui_render::Color;
 
-use super::{Element, IconName, Kind, Response, Ui, Widget};
+use super::{Element, IconName, IconSource, Kind, Response, Ui, Widget};
 use crate::element::Content;
 use crate::style::{Align, Style};
 use crate::theme::Theme;
@@ -145,8 +145,8 @@ macro_rules! tones {
             #[doc = concat!($example, ".icon(IconName::Star);")]
             /// # });
             /// ```
-            pub fn icon(self, icon: IconName) -> Self {
-                self.with(|w| w.icon = Some(icon))
+            pub fn icon(self, icon: impl Into<IconSource>) -> Self {
+                self.with(|w| w.icon = Some(icon.into()))
             }
         }
     };
@@ -166,7 +166,7 @@ macro_rules! tones {
 pub struct Badge {
     text: Range<u32>,
     tone: Tone,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
 }
 
 impl<'a> Ui<'a> {
@@ -205,7 +205,7 @@ impl Widget for Badge {
         let node = ui.open(style, Content::Box);
         ui.decoration(id, node);
         if let Some(icon) = self.icon {
-            ui.icon_leaf(icon, t.font_size_sm + 1.0, fg);
+            ui.icon_slot(&icon, t.font_size_sm + 1.0, fg);
         }
         ui.text_leaf_range(self.text.clone(), t.font_size_sm, fg, false);
         ui.ctx.tree.close();
@@ -229,7 +229,7 @@ pub struct Alert {
     text: Range<u32>,
     title: Option<Range<u32>>,
     tone: Tone,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
 }
 
 impl<'a> Ui<'a> {
@@ -290,11 +290,11 @@ impl Widget for Alert {
             .rounded(t.radius);
         let node = ui.open(style, Content::Box);
         ui.ctx.widgets.push((id, node));
-        let icon = self.icon.unwrap_or(self.tone.icon());
+        let icon = self.icon.unwrap_or(self.tone.icon().into());
         // Beside the first line of the text, in the middle of that line.
         let line = ui.glyph_height(t.font_size);
         ui.open(Style::row().h(line).items_center(), Content::Box);
-        ui.icon_leaf(icon, t.font_size + 2.0, fg);
+        ui.icon_slot(&icon, t.font_size + 2.0, fg);
         ui.ctx.tree.close();
         ui.nested(id, |ui| {
             ui.column().w_fill().gap(2).text_color(fg).children(|ui| {
@@ -470,7 +470,7 @@ pub struct Empty<'u, 'a> {
     ui: &'u mut Ui<'a>,
     title: Range<u32>,
     description: Option<Range<u32>>,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
     shown: bool,
 }
 
@@ -514,8 +514,8 @@ impl<'a> Empty<'_, 'a> {
     /// ui.empty("Inbox zero").icon(IconName::Check);
     /// # });
     /// ```
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
         self
     }
 
@@ -552,7 +552,11 @@ impl<'a> Empty<'_, 'a> {
     fn build<R>(&mut self, f: impl FnOnce(&mut Ui<'a>) -> R, actions: bool) -> R {
         self.shown = true;
         let t = self.ui.ctx.theme;
-        let (title, description, icon) = (self.title.clone(), self.description.clone(), self.icon);
+        let (title, description, icon) = (
+            self.title.clone(),
+            self.description.clone(),
+            self.icon.clone(),
+        );
         let outer = Style::column().fill().center().p(t.spacing * 3.0);
         self.ui.container(outer).children(|ui| {
             let inner = Style::column().max_w(t.wider(400.0)).items_center();
@@ -561,7 +565,7 @@ impl<'a> Empty<'_, 'a> {
                 if let Some(icon) = icon {
                     let tile = Style::row().w(40).h(40).center().rounded(t.radius_lg).bg(t.muted);
                     ui.container(tile).children(|ui| {
-                        ui.icon_leaf(icon, 22.0, t.foreground);
+                        ui.icon_slot(&icon, 22.0, t.foreground);
                     });
                     ui.container(Style::default().h(t.spacing * 2.0));
                 }

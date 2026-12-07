@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::ops::Range;
 
 use super::collapsible::REVEAL;
-use super::{IconName, Response, Ui};
+use super::{IconSource, Response, Ui};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{Key, KeySet};
@@ -569,7 +569,7 @@ pub struct TreeItem<'u, 't, 'a, T> {
     tree: &'u mut TreeUi<'t, 'a, T>,
     value: T,
     label: Range<u32>,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
     default_open: bool,
 }
 
@@ -587,8 +587,8 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
     /// });
     /// # });
     /// ```
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
         self
     }
 
@@ -839,7 +839,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                     ui.leaf(Style::default().w(ARROW), (0.0, 0.0), Content::Box);
                 }
                 if let Some(icon) = icon {
-                    ui.icon_leaf(icon, t.font_size + 2.0, t.muted_foreground);
+                    ui.icon_slot(&icon, t.font_size + 2.0, t.muted_foreground);
                     ui.leaf(Style::default().w(6), (0.0, 0.0), Content::Box);
                 }
                 ui.text_from(label.clone()).truncate();

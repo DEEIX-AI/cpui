@@ -2,7 +2,7 @@
 
 use cpui_render::{Color, Rect, Stroke};
 
-use super::{Element, Kind, Response, Ui, Widget};
+use super::{Bitmap, Element, Kind, Response, Ui, Widget};
 use crate::element::{Cmd, Content};
 use crate::style::{Length, Style};
 
@@ -34,6 +34,44 @@ pub use cpui_icons::IconName;
 /// # });
 /// ```
 pub use cpui_icons::Category as IconCategory;
+
+/// What the icon of a button, menu item, input or other widget shows: one of the built-in icons,
+/// drawn in the widget's text color, or a bitmap, as an icon loaded while the app runs, drawn as
+/// it is. Setters take either, an [`IconName`] or a `&Bitmap`.
+///
+/// A bitmap keeps its aspect ratio within the icon's square, and dims with a disabled widget;
+/// give it at least as many pixels as the square has physical pixels, so that it stays sharp.
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::{Bitmap, IconName};
+/// # let logo = Bitmap::from_rgba(32, 32, vec![0x80_u8; 32 * 32 * 4]).unwrap();
+/// # cpui::doctest::show(move |ui| {
+/// ui.button("Open").icon(IconName::Folder);
+/// ui.button("Service").icon(&logo);
+/// # });
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+#[non_exhaustive]
+pub enum IconSource {
+    /// A built-in icon.
+    Named(IconName),
+    /// A bitmap.
+    Bitmap(Bitmap),
+}
+
+impl From<IconName> for IconSource {
+    fn from(name: IconName) -> IconSource {
+        IconSource::Named(name)
+    }
+}
+
+impl From<&Bitmap> for IconSource {
+    fn from(bitmap: &Bitmap) -> IconSource {
+        IconSource::Bitmap(bitmap.clone())
+    }
+}
 
 /// An icon, declared with [`Ui::icon`] and set up through [`Element`].
 ///
@@ -114,6 +152,20 @@ impl<'a> Ui<'a> {
             color: self.text_color.unwrap_or(theme.foreground),
         };
         Element::new(self, icon)
+    }
+
+    /// The node of an icon slot, `size` square, which ignores the pointer: a built-in icon in
+    /// `color`, or a bitmap fitted inside.
+    pub(super) fn icon_slot(&mut self, icon: &IconSource, size: f32, color: Color) -> u32 {
+        let bitmap = match icon {
+            IconSource::Named(name) => return self.icon_leaf(*name, size, color),
+            IconSource::Bitmap(bitmap) => bitmap,
+        };
+        let (w, h) = bitmap.size();
+        let fit = size / (w.max(h).max(1) as f32);
+        let (w, h) = (w as f32 * fit, h as f32 * fit);
+        let style = Style::default().w(w).h(h).mx((size - w) / 2.0).my((size - h) / 2.0);
+        self.leaf(style, (0.0, 0.0), Content::Image(bitmap.clone()))
     }
 
     /// An icon node that ignores the pointer.

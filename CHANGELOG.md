@@ -37,6 +37,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Changed
 
 - **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
+- **Breaking:** `icon` and `icon_end` of buttons, toggles, segmented controls, menus, text inputs, sidebar and tree items, badges, alerts, empty states and toasts take `impl Into<IconSource>` instead of `IconName`, so that a `Bitmap` loaded while the app runs works there too, keeping its aspect ratio in the icon's square. Calls with an `IconName` stay as they are; an argument typed by the parameter, as `.icon(value.into())`, now names its type: `.icon(IconName::from(value))`. (#314)
 - Scrollbars widen under the pointer, so that they are easier to grab. (#268)
 - A wheel notch's glide no longer brakes the moment it starts, so frames jump less. (#268)
 - Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)

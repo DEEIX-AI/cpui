@@ -1,4 +1,4 @@
-//! Sliders, tabs, progress bars and bitmaps.
+//! Sliders, tabs, progress bars, bitmaps and bitmap icons.
 
 use crate::common::Driver;
 use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
@@ -236,4 +236,27 @@ fn bitmaps_drawn_smaller_stay_averaged_as_they_scroll() {
             );
         }
     }
+}
+
+#[test]
+fn a_bitmap_icon_is_scaled_into_the_icon_square_without_stretching() {
+    struct Service(Bitmap);
+    impl App for Service {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.button("Service").icon(&self.0);
+        }
+    }
+    // Four times an icon's size, twice as wide as tall.
+    let red = Bitmap::from_rgba(64, 32, [255, 0, 0, 255].repeat(64 * 32)).unwrap();
+    let theme = Theme::light();
+    let mut r = Offscreen::new(200.0, 60.0, 1.0).unwrap();
+    Context::new(theme).frame(&mut r, &mut Service(red));
+    let image = r.snapshot();
+    let (xs, ys): (Vec<u32>, Vec<u32>) = (0..image.width * image.height)
+        .filter(|&i| image.pixels[i as usize] & 0xffffff == 0xff0000)
+        .map(|i| (i % image.width, i / image.width))
+        .unzip();
+    let extent = |v: Vec<u32>| v.iter().max().unwrap() - v.iter().min().unwrap() + 1;
+    let (w, h, side) = (extent(xs), extent(ys), theme.font_size as u32 + 2);
+    assert!(w == side && h.abs_diff(side / 2) <= 1, "{w}×{h} in {side}");
 }

@@ -4,7 +4,7 @@ use std::fmt::Display;
 use std::ops::Range;
 
 use super::toggle::{Face, INSET};
-use super::{Element, IconName, Response, Size, Ui, Widget};
+use super::{Element, IconSource, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::id::Id;
 use crate::style::Style;
@@ -349,8 +349,8 @@ impl<V: PartialEq> Element<'_, '_, ToggleItem<'_, '_, V>> {
     /// });
     /// # });
     /// ```
-    pub fn icon(self, icon: IconName) -> Self {
-        self.with(|item| item.face.icon = Some(icon))
+    pub fn icon(self, icon: impl Into<IconSource>) -> Self {
+        self.with(|item| item.face.icon = Some(icon.into()))
     }
 
     /// Shows only the icon, in a square. The text still names the toggle to screen readers; add

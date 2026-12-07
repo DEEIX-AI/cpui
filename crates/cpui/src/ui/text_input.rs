@@ -6,7 +6,7 @@ use std::ops::Range;
 use cpui_render::{Color, Font, Rect};
 
 use super::scroll::Scrollbar;
-use super::{Element, IconName, Kind, Response, Size, TextMenu, Ui, Widget};
+use super::{Element, IconName, IconSource, Kind, Response, Size, TextMenu, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::edit::{Cursor, Join};
 use crate::element::Content;
@@ -44,8 +44,8 @@ pub struct TextInput<'v> {
     revealable: bool,
     read_only: bool,
     max_length: Option<usize>,
-    icon: Option<IconName>,
-    icon_end: Option<IconName>,
+    icon: Option<IconSource>,
+    icon_end: Option<IconSource>,
     clearable: bool,
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
@@ -448,8 +448,8 @@ impl Element<'_, '_, TextInput<'_>> {
     /// ui.text_input(&mut query).placeholder("Search").icon(IconName::Search);
     /// # });
     /// ```
-    pub fn icon(self, icon: IconName) -> Self {
-        self.with(|i| i.icon = Some(icon))
+    pub fn icon(self, icon: impl Into<IconSource>) -> Self {
+        self.with(|i| i.icon = Some(icon.into()))
     }
 
     /// An icon after the text. A multiline input ignores it.
@@ -463,8 +463,8 @@ impl Element<'_, '_, TextInput<'_>> {
     /// ui.text_input(&mut path).icon_end(IconName::Folder);
     /// # });
     /// ```
-    pub fn icon_end(self, icon: IconName) -> Self {
-        self.with(|i| i.icon_end = Some(icon))
+    pub fn icon_end(self, icon: impl Into<IconSource>) -> Self {
+        self.with(|i| i.icon_end = Some(icon.into()))
     }
 
     /// Shows a clear button at the end while there is text.
@@ -776,7 +776,7 @@ impl Widget for TextInput<'_> {
                 ui.ctx.widgets.push((group, outer));
             }
             if let Some(icon) = icon {
-                ui.icon_leaf(icon, glyph, muted);
+                ui.icon_slot(&icon, glyph, muted);
             }
         }
         let node = ui.open(style, element);
@@ -843,7 +843,7 @@ impl Widget for TextInput<'_> {
                 access.toggled = Some(revealed);
             }
             if let Some(icon) = icon_end {
-                ui.icon_leaf(icon, glyph, muted);
+                ui.icon_slot(&icon, glyph, muted);
             }
             ui.ctx.tree.close();
         }
