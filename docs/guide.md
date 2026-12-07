@@ -794,7 +794,11 @@ fn main() -> Result<(), cpui::Error> {
   an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
 - `app.open_window(window, options)` opens a window or brings it to the front, and can open
   `Window::MAIN` again. `app.close_window(window)` closes one, and `app.focus_window(window)`
-  brings an open window to the front, restoring it if minimized.
+  brings an open window to the front, showing it if hidden and restoring it if minimized.
+- `Options::visible(false)`, `ui.set_window_visible(false)` and
+  `app.set_window_visible(window, visible)` hide and show a window without closing it: its layout,
+  scroll positions and undo history stay intact while drawing pauses, and `ui.window_visible()` /
+  `app.window_visible(window)` report whether it is shown.
 - Closing a window frees its window, renderer and buffers, and closing the last one also frees
   the glyph cache. What the first window learned about the system's fonts stays for later
   windows.

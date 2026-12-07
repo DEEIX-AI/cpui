@@ -141,6 +141,7 @@ pub trait App: 'static {
 /// ```
 pub struct AppControl<'a> {
     windows: &'a [Window],
+    visible: &'a [Window],
     waker: &'a Waker,
     reopened: bool,
     requests: &'a mut Requests,
@@ -151,6 +152,7 @@ pub struct AppControl<'a> {
 pub(crate) struct Requests {
     pub(crate) open: Vec<(Window, Options)>,
     pub(crate) close: Vec<Window>,
+    pub(crate) visible: Vec<(Window, bool)>,
     pub(crate) focus: Vec<Window>,
     pub(crate) quit: bool,
 }
@@ -158,12 +160,14 @@ pub(crate) struct Requests {
 impl<'a> AppControl<'a> {
     pub(crate) fn new(
         windows: &'a [Window],
+        visible: &'a [Window],
         waker: &'a Waker,
         reopened: bool,
         requests: &'a mut Requests,
     ) -> AppControl<'a> {
         AppControl {
             windows,
+            visible,
             waker,
             reopened,
             requests,
@@ -234,10 +238,47 @@ impl<'a> AppControl<'a> {
         self.requests.close.push(window);
     }
 
-    /// Brings `window` to the front with the keyboard after `update` returns, restoring it if
-    /// minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for the current window. A
-    /// window that is not open is ignored. On Wayland it asks for attention instead, and on the
-    /// web and mobile it is ignored.
+    /// Returns whether `window` is open and currently shown on screen. Always `false` for a window
+    /// that is not open, and always `true` for an open window on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// if app.window_visible(Window::MAIN) {
+    ///     app.set_window_visible(Window::MAIN, false);
+    /// }
+    /// # });
+    /// ```
+    pub fn window_visible(&self, window: Window) -> bool {
+        self.visible.contains(&window)
+    }
+
+    /// Shows or hides `window` after `update` returns, without closing it: its layout, scroll
+    /// positions and undo history stay intact while hidden, and it stops drawing until shown
+    /// again. A window that is not open is ignored. Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// let show = !app.window_visible(Window::MAIN);
+    /// app.set_window_visible(Window::MAIN, show);
+    /// if show {
+    ///     app.focus_window(Window::MAIN);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_visible(&mut self, window: Window, visible: bool) {
+        self.requests.visible.push((window, visible));
+    }
+
+    /// Brings `window` to the front with the keyboard after `update` returns, showing it if hidden
+    /// and restoring it if minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for
+    /// the current window. A window that is not open is ignored. On Wayland it asks for attention
+    /// instead, and on the web and mobile it is ignored.
     ///
     /// # Examples
     ///
@@ -443,6 +484,8 @@ pub struct Options {
     pub click_through: bool,
     /// Take the keyboard focus when opening. See [`Options::focused`].
     pub focused: bool,
+    /// Show the window when it opens. See [`Options::visible`].
+    pub visible: bool,
     /// Leave the window out of the taskbar. See [`Options::skip_taskbar`].
     pub skip_taskbar: bool,
     /// The window it stays over and closes with. See [`Options::parent`].
@@ -487,6 +530,7 @@ impl Default for Options {
             transparent: false,
             click_through: false,
             focused: true,
+            visible: true,
             skip_taskbar: false,
             parent: None,
             integrated_title_bar: false,
@@ -745,6 +789,27 @@ impl Options {
     #[must_use]
     pub fn focused(mut self, focused: bool) -> Options {
         self.focused = focused;
+        self
+    }
+
+    /// Sets whether the window is shown when it opens (`true` by default). With `false`, the
+    /// window is created hidden and does not draw until shown with
+    /// [`AppControl::set_window_visible`], [`AppControl::focus_window`] or opening it again, as
+    /// fits a tray application or a pre-created utility panel.
+    ///
+    /// Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Tray App").visible(false);
+    /// assert!(!options.visible);
+    /// ```
+    #[must_use]
+    pub fn visible(mut self, visible: bool) -> Options {
+        self.visible = visible;
         self
     }
 
@@ -1224,11 +1289,33 @@ mod tests {
         let waker = Waker::new(|| {});
         let quits = |windows: &[Window]| {
             let mut requests = Requests::default();
-            Plain.update(&mut AppControl::new(windows, &waker, false, &mut requests));
+            Plain.update(&mut AppControl::new(
+                windows,
+                windows,
+                &waker,
+                false,
+                &mut requests,
+            ));
             requests.quit
         };
         assert!(!quits(&[Window::MAIN]));
         assert!(quits(&[]));
+    }
+
+    #[test]
+    fn app_control_reads_and_requests_window_visibility() {
+        let waker = Waker::new(|| {});
+        let panel = Window::named("panel");
+        let open = [Window::MAIN, panel];
+        let visible = [Window::MAIN];
+        let mut requests = Requests::default();
+        let mut control = AppControl::new(&open, &visible, &waker, false, &mut requests);
+        assert!(control.window_visible(Window::MAIN));
+        assert!(!control.window_visible(panel));
+        assert!(!control.window_visible(Window::named("missing")));
+        control.set_window_visible(Window::MAIN, false);
+        control.set_window_visible(panel, true);
+        assert_eq!(requests.visible, [(Window::MAIN, false), (panel, true)]);
     }
 
     #[test]

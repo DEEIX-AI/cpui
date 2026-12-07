@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Options::visible`, `Ui::window_visible`, `Ui::set_window_visible`, `AppControl::window_visible` and `AppControl::set_window_visible` hide and show desktop windows without closing them, keeping their state, scroll positions and undo history intact while pausing drawing and animations.
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
 - `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
 - `Painter::fill_gradient`, `Painter::fill_path_gradient`, `Frame::fill_gradient` and `Frame::fill_path_gradient` fill rounded rectangles and paths with gradients of any number of `ColorStop`s. (#257)

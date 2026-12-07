@@ -177,6 +177,11 @@ pub(super) struct View {
     pub(super) modifiers: ModifiersState,
     /// Shown after the first frame.
     pub(super) shown: bool,
+    /// Whether the window is currently visible on screen; always `true` on mobile and the web.
+    pub(super) visible: bool,
+    /// Focus the window right after it is next shown (used when showing a hidden window waits for
+    /// a redraw event on Linux).
+    pub(super) focus_on_show: bool,
     /// The window it opened over and stays over, while that is open.
     pub(super) parent: Option<(Window, Weak<WinitWindow>)>,
     /// The bounds of the screen the window was last on, in physical pixels.
@@ -256,6 +261,8 @@ impl View {
         ctx.set_waker(Waker::new(move || {
             let _ = wake.send_event(Event::Wake);
         }));
+        let visible = MOBILE || cfg!(target_arch = "wasm32") || options.visible;
+        ctx.set_window_visible(visible);
         View {
             key,
             options,
@@ -270,6 +277,8 @@ impl View {
             appearance,
             modifiers: ModifiersState::empty(),
             shown: false,
+            visible,
+            focus_on_show: false,
             parent: None,
             screen: None,
             animating: false,
@@ -309,8 +318,45 @@ impl View {
     }
 
     pub(super) fn redraw(&self) {
-        if let Some(window) = self.window() {
+        if self.visible
+            && let Some(window) = self.window()
+        {
             window.request_redraw();
+        }
+    }
+
+    /// Hides the window without closing it, pausing drawing and frame clocks until shown again.
+    pub(super) fn hide(&mut self) {
+        if MOBILE || cfg!(target_arch = "wasm32") || !self.visible {
+            return;
+        }
+        self.visible = false;
+        self.focus_on_show = false;
+        self.ctx.set_window_visible(false);
+        self.ctx.set_window_focused(false);
+        self.ctx.input.pointer = None;
+        self.ctx.input.down = false;
+        self.edge = None;
+        if let Some(surface) = &mut self.surface {
+            surface.native.set_animating(false);
+            surface.renderer.set_occluded(true);
+            if self.shown {
+                platform::hide_window(&surface.window);
+            }
+        }
+    }
+
+    /// Marks a hidden window ready to redraw and show again on the next frame.
+    pub(super) fn prepare_show(&mut self) {
+        if MOBILE || cfg!(target_arch = "wasm32") || self.visible {
+            return;
+        }
+        self.visible = true;
+        self.shown = false;
+        self.ctx.set_window_visible(true);
+        if let Some(surface) = &mut self.surface {
+            surface.renderer.set_occluded(false);
+            surface.renderer.invalidate();
         }
     }
 
@@ -455,7 +501,7 @@ impl View {
     pub(super) fn frame<A: App>(&mut self, app: &mut A, shared: &Shared) -> Option<FrameOutput> {
         let trace = shared.trace;
         let startup = trace && !self.shown && self.key == Window::MAIN;
-        if self.minimized {
+        if self.minimized || !self.visible {
             return None;
         }
         let View { ctx, surface, .. } = self;
@@ -489,13 +535,18 @@ impl View {
             );
         }
         let window = Arc::clone(&surface.window);
-        if !self.shown {
+        if output.window_visible == Some(false) && !MOBILE && !cfg!(target_arch = "wasm32") {
+            self.hide();
+        } else if !self.shown {
             if startup {
                 shared.mark("first frame drawn");
             }
             let parent = self.parent.as_ref().and_then(|(_, parent)| parent.upgrade());
             platform::show_window(&window, self.options.focused, parent.as_deref());
             self.shown = true;
+            if std::mem::take(&mut self.focus_on_show) {
+                platform::focus_window(&window);
+            }
             if startup {
                 shared.mark("window shown");
             }
@@ -535,7 +586,7 @@ impl View {
         if let Some(maximized) = output.window_maximized.filter(|_| !MOBILE) {
             window.set_maximized(maximized);
         }
-        if output.focus_window {
+        if output.focus_window && self.visible {
             platform::focus_window(&window);
         }
         if let Some(wanted) = output.attention
@@ -605,11 +656,13 @@ impl View {
         }
         // Animation frames come from the display link, or the timer in `poll`. Requesting a redraw
         // here would draw continuously.
-        let animating = self.animating;
+        let animating = self.visible && self.animating;
         if let Some(surface) = &mut self.surface {
             surface.native.set_animating(animating);
             // Showing the window or setting its state may have undone what shows its alpha.
-            surface.renderer.window_changed();
+            if self.visible {
+                surface.renderer.window_changed();
+            }
         }
         Some(output)
     }
@@ -1096,7 +1149,7 @@ impl View {
             }
             WindowEvent::Occluded(occluded) => {
                 if let Some(surface) = &mut self.surface {
-                    surface.renderer.set_occluded(occluded);
+                    surface.renderer.set_occluded(occluded || !self.visible);
                 }
                 if !occluded {
                     self.redraw();
@@ -1183,6 +1236,9 @@ impl View {
             } else {
                 at(time);
             }
+        }
+        if !self.visible {
+            return wake;
         }
         // The Android IME delivers text from the UI thread.
         #[cfg(target_os = "android")]

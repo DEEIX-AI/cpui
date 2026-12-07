@@ -47,6 +47,8 @@ pub(super) struct Runner<A: App> {
     views: Vec<View>,
     /// The keys of `views`, for `App::update`.
     windows: Vec<Window>,
+    /// The keys of visible `views`, for `AppControl::window_visible`.
+    visible: Vec<Window>,
     /// Wakes the event loop, which runs `App::update` and draws the windows.
     waker: Waker,
     /// `App::update` ran at startup.
@@ -109,6 +111,7 @@ impl<A: App> Runner<A> {
         Runner {
             app,
             windows: views.iter().map(|v| v.key).collect(),
+            visible: views.iter().filter(|v| v.visible).map(|v| v.key).collect(),
             views,
             waker,
             started: false,
@@ -158,10 +161,58 @@ impl<A: App> Runner<A> {
 
     /// Runs `App::update`, then carries out what it asked for.
     fn update(&mut self, event_loop: &ActiveEventLoop, reopened: bool) {
+        self.visible.clear();
+        self.visible.extend(self.views.iter().filter(|v| v.visible).map(|v| v.key));
         let mut requests = Requests::default();
-        let mut app = AppControl::new(&self.windows, &self.waker, reopened, &mut requests);
+        let mut app = AppControl::new(
+            &self.windows,
+            &self.visible,
+            &self.waker,
+            reopened,
+            &mut requests,
+        );
         self.app.update(&mut app);
         self.apply(event_loop, requests);
+    }
+
+    /// Shows or hides the window at `index` on desktop platforms.
+    fn set_visible(&mut self, event_loop: &ActiveEventLoop, index: usize, visible: bool) {
+        if MOBILE || cfg!(target_arch = "wasm32") || self.views[index].visible == visible {
+            return;
+        }
+        if visible {
+            self.views[index].prepare_show();
+            if platform::DRAW_ON_CREATE {
+                self.frame(event_loop, index);
+            } else {
+                self.views[index].redraw();
+            }
+        } else {
+            self.views[index].hide();
+        }
+    }
+
+    /// Brings an open window to the front, showing it first if hidden.
+    fn focus(&mut self, event_loop: &ActiveEventLoop, key: Window) {
+        let Some(index) = self.views.iter().position(|v| v.key == key) else {
+            return;
+        };
+        if !self.views[index].visible {
+            self.set_visible(event_loop, index, true);
+        }
+        let Some(view) = self.views.iter_mut().find(|v| v.key == key) else {
+            return;
+        };
+        if !view.visible {
+            return;
+        }
+        if view.shown {
+            if let Some(window) = view.window() {
+                platform::focus_window(window);
+            }
+        } else {
+            view.focus_on_show = true;
+        }
     }
 
     /// Carries out what a frame or `App::update` asked for. Returns whether a window closed.
@@ -180,12 +231,13 @@ impl<A: App> Runner<A> {
                 closed = true;
             }
         }
-        for window in requests.focus {
-            if let Some(view) = self.views.iter().find(|v| v.key == window)
-                && let Some(window) = view.window()
-            {
-                platform::focus_window(window);
+        for (window, visible) in requests.visible {
+            if let Some(index) = self.views.iter().position(|v| v.key == window) {
+                self.set_visible(event_loop, index, visible);
             }
+        }
+        for window in requests.focus {
+            self.focus(event_loop, window);
         }
         closed
     }
@@ -260,12 +312,16 @@ impl<A: App> Runner<A> {
         view.sync_insets();
         view.sync_position();
         view.sync_maximized();
-        let focused = view.window().is_some_and(|window| window.has_focus());
+        let focused = view.visible && view.window().is_some_and(|window| window.has_focus());
         view.ctx.set_window_focused(focused);
-        if platform::DRAW_ON_CREATE {
-            self.frame(event_loop, index);
-        } else {
-            self.views[index].redraw();
+        if view.visible {
+            if platform::DRAW_ON_CREATE {
+                self.frame(event_loop, index);
+            } else {
+                self.views[index].redraw();
+            }
+        } else if let Some(surface) = &mut view.surface {
+            surface.renderer.set_occluded(true);
         }
         Ok(())
     }
@@ -338,6 +394,7 @@ impl<A: App> Runner<A> {
         let requests = Requests {
             open: output.open_windows,
             close: output.close_window.then_some(key).into_iter().collect(),
+            visible: Vec::new(),
             focus: Vec::new(),
             quit: output.quit,
         };
@@ -348,14 +405,27 @@ impl<A: App> Runner<A> {
 
     /// Opens a window, or raises it if already open.
     fn open(&mut self, event_loop: &ActiveEventLoop, key: Window, options: Options) {
-        if let Some(view) = self.views.iter().find(|v| v.key == key) {
-            if let Some(window) = view.window() {
-                // One that opened without taking the keyboard comes back without taking it.
-                match view.options.focused {
-                    true => platform::focus_window(window),
-                    false if !MOBILE => window.set_minimized(false),
-                    false => {}
+        if let Some(index) = self.views.iter().position(|v| v.key == key) {
+            if !self.views[index].visible {
+                self.set_visible(event_loop, index, true);
+            }
+            let Some(view) = self.views.iter_mut().find(|v| v.key == key) else {
+                return;
+            };
+            if !view.visible {
+                return;
+            }
+            // One that opened without taking the keyboard comes back without taking it.
+            if view.options.focused {
+                if view.shown {
+                    if let Some(window) = view.window() {
+                        platform::focus_window(window);
+                    }
+                } else {
+                    view.focus_on_show = true;
                 }
+            } else if !MOBILE && let Some(window) = view.window() {
+                window.set_minimized(false);
             }
             return;
         }

@@ -240,6 +240,8 @@ pub struct FrameOutput {
     pub minimize_window: bool,
     /// Maximize the window, or with `false` restore it.
     pub window_maximized: Option<bool>,
+    /// Show the window, or with `false` hide it without closing it.
+    pub window_visible: Option<bool>,
     /// Bring the window to the front.
     pub focus_window: bool,
     /// Ask for attention, or with `Some(None)` stop. It repeats while the app keeps asking: apply
@@ -402,10 +404,13 @@ pub struct Context {
     pub(crate) resize_window: Option<(f32, f32)>,
     pub(crate) minimize_window: bool,
     pub(crate) maximize_window: Option<bool>,
+    pub(crate) set_window_visible: Option<bool>,
     /// Where the window is on the screen; see [`Self::set_window_position`].
     pub(crate) window_position: Option<(f32, f32)>,
-    /// See [`Self::set_window_maximized`] and [`Self::set_window_focused`].
+    /// See [`Self::set_window_maximized`], [`Self::set_window_visible`] and
+    /// [`Self::set_window_focused`].
     pub(crate) window_maximized: bool,
+    pub(crate) window_visible: bool,
     pub(crate) window_focused: bool,
     /// Whether the last frame read the position, so that a move is worth a frame.
     pub(crate) position_read: std::cell::Cell<bool>,
@@ -696,8 +701,10 @@ impl Context {
             resize_window: None,
             minimize_window: false,
             maximize_window: None,
+            set_window_visible: None,
             window_position: None,
             window_maximized: false,
+            window_visible: true,
             window_focused: true,
             position_read: std::cell::Cell::new(false),
             native: None,
@@ -969,6 +976,7 @@ impl Context {
             window_size: self.resize_window.take(),
             minimize_window: std::mem::take(&mut self.minimize_window),
             window_maximized: self.maximize_window.take(),
+            window_visible: self.set_window_visible.take(),
             focus_window: std::mem::take(&mut self.focus_window),
             attention: self.attention.take(),
             badge: self.badge.take_change(),

@@ -461,8 +461,8 @@ pub(crate) fn set_parent(window: &Window, parent: &Window) {
     linux::set_parent(window, parent);
 }
 
-/// Shows `window`, created hidden, over `parent` if any. One opened without taking the keyboard
-/// leaves it where it is.
+/// Shows `window`, created or kept hidden, over `parent` if any. One opened without taking the
+/// keyboard leaves it where it is.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn show_window(window: &Window, focused: bool, parent: Option<&Window>) {
     #[cfg(target_os = "macos")]
@@ -471,13 +471,21 @@ pub(crate) fn show_window(window: &Window, focused: bool, parent: Option<&Window
             true => window.set_visible(true),
             false => apple::order_front(window),
         }
-        // A child window shows as soon as it is added, so it is added once shown.
-        if let Some(parent) = parent {
+        // A child window shows as soon as it is added, so it is added once shown (and only when
+        // its parent is visible, so showing a child does not pull a hidden parent onto the screen).
+        if let Some(parent) = parent.filter(|p| p.is_visible().unwrap_or(true)) {
             apple::add_child(parent, window);
         }
     }
     #[cfg(not(target_os = "macos"))]
     window.set_visible(true);
+}
+
+/// Hides `window` off screen without destroying it. Ignored on the web and mobile.
+pub(crate) fn hide_window(window: &Window) {
+    if !MOBILE && !cfg!(target_arch = "wasm32") {
+        window.set_visible(false);
+    }
 }
 
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.

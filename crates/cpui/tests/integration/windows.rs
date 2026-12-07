@@ -262,3 +262,35 @@ fn title_bar_buttons_control_the_window_and_follow_its_state() {
     d.frame();
     assert!(!d.app.focused);
 }
+
+#[test]
+fn a_window_reads_and_requests_its_visibility() {
+    #[derive(Default)]
+    struct TrayWindow {
+        visible: bool,
+    }
+    impl App for TrayWindow {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.visible = ui.window_visible();
+            if ui.button(if self.visible { "Hide" } else { "Show" }).clicked() {
+                ui.set_window_visible(!self.visible);
+            }
+        }
+    }
+
+    assert!(Options::new("Tray").visible);
+    assert!(!Options::new("Tray").visible(false).visible);
+
+    let mut d = Driver::new(TrayWindow::default());
+    assert!(d.app.visible, "visible until the host tells");
+    let hide = d.click_at(center(&d.node(Role::Button, "Hide")));
+    assert_eq!(hide.window_visible, Some(false));
+    assert_eq!(d.frame().window_visible, None, "requested once");
+
+    d.ctx.set_window_visible(false);
+    d.frame();
+    assert!(!d.app.visible);
+    let show = d.click_at(center(&d.node(Role::Button, "Show")));
+    assert_eq!(show.window_visible, Some(true));
+    assert_eq!(d.frame().window_visible, None, "requested once");
+}

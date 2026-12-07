@@ -397,6 +397,41 @@ impl Ui<'_> {
         self.ctx.maximize_window = Some(maximized);
     }
 
+    /// Returns whether the window is currently visible on screen. Always `true` on the web and
+    /// mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.window_visible() && ui.button("Hide to tray").clicked() {
+    ///     ui.set_window_visible(false);
+    /// }
+    /// # });
+    /// ```
+    pub fn window_visible(&self) -> bool {
+        self.ctx.window_visible
+    }
+
+    /// Hides or shows the window after the frame without closing it: unlike [`Self::close_window`],
+    /// hiding keeps the window open with its layout, scroll positions and undo history intact, and
+    /// stops drawing until shown again from [`AppControl::set_window_visible`](crate::AppControl::set_window_visible),
+    /// [`AppControl::focus_window`](crate::AppControl::focus_window) or opening it again. Ignored
+    /// on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Hide").clicked() {
+    ///     ui.set_window_visible(false);
+    /// }
+    /// # });
+    /// ```
+    pub fn set_window_visible(&mut self, visible: bool) {
+        self.ctx.set_window_visible = Some(visible);
+    }
+
     /// Lets the pointer through the window to what is behind it, or stops doing so; see
     /// [`Options::click_through`]. A window the pointer goes through gets no clicks to turn this
     /// off with: do it from another window, a shortcut or a timer, through the state the windows

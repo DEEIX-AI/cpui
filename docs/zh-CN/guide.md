@@ -630,7 +630,8 @@ fn main() -> Result<(), cpui::Error> {
 ```
 
 - `update` 默认在没有窗口打开时退出，所以最后一个窗口关闭后应用结束。改写了它的应用会一直运行，直到调用 `app.quit()` 或 `ui.quit()`。
-- `app.open_window(窗口, 选项)` 打开窗口，或将已打开的窗口移到最前，也可以重新打开 `Window::MAIN`。`app.close_window(窗口)` 关闭指定窗口，`app.focus_window(窗口)` 将已打开的窗口带到最前，最小化时也会先恢复。
+- `app.open_window(窗口, 选项)` 打开窗口，或将已打开的窗口移到最前，也可以重新打开 `Window::MAIN`。`app.close_window(窗口)` 关闭指定窗口，`app.focus_window(窗口)` 将已打开的窗口带到最前，隐藏或最小化时也会先显示或恢复。
+- `Options::visible(false)`、`ui.set_window_visible(false)` 和 `app.set_window_visible(窗口, visible)` 在不关闭窗口的情况下隐藏或显示窗口：隐藏时暂停绘制和动画，布局、滚动位置与撤销历史都会保留；`ui.window_visible()` 和 `app.window_visible(窗口)` 返回窗口当前是否可见。
 - 窗口关闭后，其窗口、渲染器和缓冲区随之释放；最后一个窗口关闭时，字形缓存也会释放。第一个窗口查到的系统字体信息会保留给之后的窗口。
 - 在 macOS 上，用户点击正在运行的应用的程序坞图标时，`app.reopened()` 为真，这时通常在没有窗口时打开一个。在应用包的 `Info.plist` 中设置 `LSUIElement` 可以隐藏程序坞图标。iOS、Android 和网页不提供 `run_in_background`。
 

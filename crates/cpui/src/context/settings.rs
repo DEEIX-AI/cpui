@@ -390,6 +390,22 @@ impl Context {
         self.window_maximized = maximized;
     }
 
+    /// Sets whether the window is visible, which
+    /// [`Ui::window_visible`](crate::Ui::window_visible) returns; `true` until set. A host sets
+    /// it when the window opens and whenever it is hidden or shown.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_window_visible(false);
+    /// ```
+    pub fn set_window_visible(&mut self, visible: bool) {
+        self.window_visible = visible;
+    }
+
     /// Sets whether the window has the keyboard, which
     /// [`Ui::window_focused`](crate::Ui::window_focused) returns; `true` until set. A host sets
     /// it when the window opens and whenever it gains or loses focus.
