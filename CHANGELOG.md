@@ -33,6 +33,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `unframed` on a text input drops its frame, background and padding, for a box of the app's own that frames it along with more, as a message composer's toolbar and status line. (#311)
 - A right click on a text input opens its edit menu, with cut, copy, paste and select all and their shortcuts, and on selectable text one with copy and select all; a context menu the app gives either replaces it. On Apple platforms, the click selects the word under it first, as there. (#311)
 - `highlight` on a text input paints a color behind ranges of its value, as the matches of a search, across wrapped lines. (#311)
+- `Offscreen::with_fonts` creates an offscreen target with fonts of its own, as a browser needs, which has none, and `Offscreen::transparent` keeps its alpha. (#314)
 
 ### Changed
 

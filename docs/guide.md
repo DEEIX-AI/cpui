@@ -862,6 +862,11 @@ per-pixel alpha, for a host that composites the interface itself, such as a text
 scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
 drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
 
+`Offscreen::new` draws with the platform's fonts. `Offscreen::with_fonts` takes others, such as
+the app's own embedded in the program, the same on every machine; a browser has no fonts of its
+own, so a target there is created this way, followed by `transparent(true)` to keep alpha. To
+change fonts later, create a new target; the interface's state stays in the `Context`.
+
 ## 12. Next steps
 
 - [`layout.md`](layout.md): sizing rules, alignment, wrapping, scrolling and overlays.
