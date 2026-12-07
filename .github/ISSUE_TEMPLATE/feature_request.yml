@@ -1,21 +1,34 @@
-name: Feature request
-description: A widget, an option or a capability that is missing.
-labels: ["enhancement"]
+name: Feature request · 功能建议
+description: A widget, an option or a capability that is missing. 缺少的组件、选项或能力。
+type: Feature
 body:
   - type: textarea
     id: need
     attributes:
-      label: What you are building
-      description: The interface or behavior you need, rather than a particular API.
+      label: What you are building · 你在做什么
+      description: The interface or behavior you need, rather than a particular API. 说你需要的界面或行为，而不是某个接口。
     validations:
       required: true
   - type: textarea
-    id: api
-    attributes:
-      label: How it might look in code
-      description: Optional. A sketch of the API you would expect.
-      render: rust
-  - type: textarea
     id: alternatives
     attributes:
-      label: What you do today instead
+      label: What you do today instead · 现在怎么绕过
+  - type: textarea
+    id: api
+    attributes:
+      label: How it might look in code · 期望的写法
+      description: Optional. A sketch of the API you would expect, in a code block. 可选，放在代码块里。
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Only for these platforms · 仅针对这些平台
+      description: Leave empty for a feature of every platform. 全平台功能请留空。
+      multiple: true
+      options:
+        - Windows
+        - macOS
+        - Linux (X11)
+        - Linux (Wayland)
+        - Android
+        - iOS
+        - Browser · 浏览器

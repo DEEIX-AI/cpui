@@ -1,18 +1,19 @@
-name: Documentation
-description: A mistake, a gap or an unclear passage in the guides, the API reference or the website.
+name: Documentation · 文档
+description: A mistake, a gap or an unclear passage in the guides, the API reference or the website. 指南、接口文档或官网里的错误、缺漏或含糊之处。
+type: Task
 labels: ["documentation"]
 body:
   - type: input
     id: where
     attributes:
-      label: Page or item
-      description: A link to the page, or the name of the type or method.
+      label: Page or item · 页面或条目
+      description: A link to the page, or the name of the type or method. 页面链接，或类型、方法名。
       placeholder: https://cpui.io/guides/layout/
     validations:
       required: true
   - type: textarea
     id: what
     attributes:
-      label: What is wrong or missing
+      label: What is wrong or missing · 哪里不对或缺了
     validations:
       required: true

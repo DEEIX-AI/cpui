@@ -1,44 +1,57 @@
-name: Bug report
-description: Something does not work as documented.
-labels: ["bug"]
+name: Bug report · 缺陷
+description: Something does not work as documented. 与文档说的不一样。
+type: Bug
 body:
   - type: markdown
     attributes:
-      value: Search the existing issues first. For a security problem, use the private report linked on the previous page instead.
+      value: |
+        Search the existing issues first. For a security problem, use the private report linked on the previous page. English or Chinese is fine.
+        请先搜索已有的 issue。安全问题请走上一页的私密报告。中文或英文都可以。
   - type: textarea
     id: what
     attributes:
-      label: What happened
-      description: What you did, what you expected, and what happened instead.
+      label: What happened · 发生了什么
+      description: What you did, what you expected, and what happened instead. 做了什么、期望什么、实际如何。
     validations:
       required: true
   - type: textarea
     id: repro
     attributes:
-      label: Code to reproduce
-      description: The smallest `App::ui` that shows the problem.
-      render: rust
+      label: Code to reproduce · 复现代码
+      description: The smallest `App::ui` that shows the problem, in a code block. 能复现问题的最小代码，放在代码块里。
   - type: input
     id: version
     attributes:
-      label: CPUI version or commit
-      placeholder: 0.1.0
+      label: CPUI version or commit · 版本或提交
+      placeholder: 0.1.4
     validations:
       required: true
   - type: dropdown
-    id: platform
+    id: platforms
     attributes:
-      label: Platform
-      options: [macOS, Windows, Linux (X11), Linux (Wayland), iOS, Android, Other]
+      label: Only on these platforms · 仅在这些平台出现
+      description: Name a platform only if the others are not affected. 确认其他平台没有问题时才选具体平台。
+      multiple: true
+      options:
+        - All platforms or not sure · 全平台或不确定
+        - Windows
+        - macOS
+        - Linux (X11)
+        - Linux (Wayland)
+        - Android
+        - iOS
+        - Browser · 浏览器
     validations:
       required: true
   - type: input
     id: system
     attributes:
-      label: System version and display scale
-      placeholder: macOS 15.1, 2x
+      label: System and display scale · 测试系统与缩放
+      placeholder: Windows 11 26100, 175%
+    validations:
+      required: true
   - type: textarea
     id: log
     attributes:
-      label: Logs or screenshots
-      description: Output with `CPUI_TRACE=1`, a panic message or a screenshot, if any.
+      label: Logs or screenshots · 日志或截图
+      description: Output with `CPUI_TRACE=1`, a panic message or a screenshot, if any. `CPUI_TRACE=1` 的输出、崩溃信息或截图。
