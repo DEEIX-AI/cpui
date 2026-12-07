@@ -529,7 +529,8 @@ are drawn.
   maximize button to show itself as restore, and `ui.window_focused()` whether the window is
   active, for a bar that dims as the system's does. On Windows, a right click on the bar's empty
   space and Alt + Space show the window menu, and `ui.show_window_menu(x, y)` shows it from an
-  app icon in the bar.
+  app icon in the bar. Mark the maximize button with `.maximize_button()`, and Windows 11 shows
+  Snap Layouts while the pointer rests on it.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws

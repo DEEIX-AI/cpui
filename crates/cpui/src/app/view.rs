@@ -188,6 +188,8 @@ pub(super) struct View {
     pub(super) focus_on_show: bool,
     /// Move to the middle before it first shows.
     center: bool,
+    /// The maximize button of a title bar of the app's own as last sent, in physical pixels.
+    maximize_button: Option<Rect>,
     /// Where to show it again, where the system would not keep its place while hidden.
     hidden_at: Option<winit::dpi::Position>,
     /// The window it opened over and stays over, while that is open.
@@ -291,6 +293,7 @@ impl View {
             held: false,
             focus_on_show: false,
             center,
+            maximize_button: None,
             hidden_at: None,
             parent: None,
             screen: None,
@@ -585,6 +588,16 @@ impl View {
         }
         if output.title_bar_double_click {
             platform::title_bar_double_click(&window);
+        }
+        // Physical pixels of the content, as hit testing counts them; only for a title bar of the
+        // app's own, as the system's has its own button, and a window the user may resize.
+        let scale = self.input_scale() as f32;
+        let button = (self.ctx.maximize_button())
+            .filter(|_| self.options.resizable && !self.decorated(self.transparent))
+            .map(|r| Rect::new(r.x * scale, r.y * scale, r.w * scale, r.h * scale));
+        if button != self.maximize_button {
+            platform::set_maximize_button(&window, button);
+            self.maximize_button = button;
         }
         if let Some((x, y)) = output.window_menu {
             let zoom = self.ctx.zoom();

@@ -528,6 +528,14 @@ pub(crate) fn show_window_menu(window: &Window, (x, y): (f32, f32)) {
     window.show_window_menu(winit::dpi::LogicalPosition::new(x, y));
 }
 
+/// Marks `button`, in physical pixels of the window's content, as its maximize button, which
+/// Windows 11 shows Snap Layouts on; `None` no longer. Ignored elsewhere.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_maximize_button(window: &Window, button: Option<Rect>) {
+    #[cfg(windows)]
+    windows::set_maximize_button(window, button);
+}
+
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {

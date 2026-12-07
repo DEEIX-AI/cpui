@@ -27,6 +27,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::request_close` and `AppControl::request_close` close a window as the system's close button does, asking `App::close_requested` first, for the close button of a title bar of the app's own. (#303)
 - `Options::centered` opens a window in the middle of the main screen's work area, or of its parent. (#303)
 - On Windows, Alt + Space shows the window menu in every window, a right click on the empty space of a title bar of the app's own shows it too, and `Ui::show_window_menu` shows it from an app icon. (#310)
+- `maximize_button` marks the maximize button of a title bar of the app's own, which Windows 11 then shows Snap Layouts on. (#310)
 - `tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar of the app's own, while a press or `Ui::focus` still focuses it. (#310)
 
 ### Changed

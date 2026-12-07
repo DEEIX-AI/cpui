@@ -364,6 +364,8 @@ pub struct Element<'u, 'a, W: Widget> {
     disabled: bool,
     /// Tab passes over it.
     skip_tab: bool,
+    /// The window's maximize button.
+    maximize: bool,
     /// A range of `strings`.
     pub(super) tooltip: Option<Range<u32>>,
     /// The shortcut shown after the tooltip.
@@ -421,6 +423,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             widget: Some(widget),
             disabled: false,
             skip_tab: false,
+            maximize: false,
             tooltip: None,
             tooltip_key: None,
             label: None,
@@ -521,6 +524,28 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
     /// ```
     pub fn tab_stop(mut self, tab_stop: bool) -> Self {
         self.skip_tab = !tab_stop;
+        self
+    }
+
+    /// Marks the widget as the window's maximize button, in a title bar of the app's own: on
+    /// Windows 11, the pointer resting on it opens Snap Layouts, as on the system's button. It
+    /// still takes its clicks, so maximize or restore the window when it is clicked. Ignored
+    /// elsewhere.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::IconName;
+    /// # cpui::doctest::show(move |ui| {
+    /// let maximized = ui.window_maximized();
+    /// let maximize = ui.button("Maximize").icon(IconName::WindowMaximize).icon_only();
+    /// if maximize.tooltip("Maximize").maximize_button().clicked() {
+    ///     ui.set_window_maximized(!maximized);
+    /// }
+    /// # });
+    /// ```
+    pub fn maximize_button(mut self) -> Self {
+        self.maximize = true;
         self
     }
 
@@ -1039,6 +1064,9 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             if self.inset != Inset::default() {
                 node.style.inset = self.inset;
             }
+        }
+        if self.maximize {
+            self.ui.ctx.maximize_button = Some(response.id);
         }
         self.describe(response.id, described, first);
         if let Some(text) = self.tooltip.take() {

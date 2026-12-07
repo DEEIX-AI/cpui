@@ -357,6 +357,36 @@ impl Context {
         widget.is_some_and(|id| self.title_bar_widgets.contains(&id))
     }
 
+    /// Returns where the widget marked as the window's
+    /// [maximize button](crate::Element::maximize_button) is shown, by the last layout, in logical
+    /// pixels. A host on Windows answers hit testing there as over the system's maximize button,
+    /// for Snap Layouts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # struct Bar;
+    /// # impl cpui::App for Bar {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.button("Maximize").maximize_button();
+    /// #     }
+    /// # }
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # let mut target = cpui::Offscreen::new(200.0, 100.0, 1.0)?;
+    /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// # let mut app = Bar;
+    /// ctx.frame(&mut target, &mut app);
+    /// if let Some(button) = ctx.maximize_button() {
+    ///     // Answer `HTMAXBUTTON` over `button`.
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn maximize_button(&self) -> Option<Rect> {
+        let id = self.maximize_button?;
+        self.rects.get(&id).map(|&(visible, _)| visible)
+    }
+
     /// Returns whether the pointer is in `panel` or a popup opened from it, by the last layout.
     pub(crate) fn pointer_inside(&self, panel: Id) -> bool {
         let Some((_, mut layer)) = self.topmost(&self.hits) else {
