@@ -268,6 +268,18 @@ mod tests {
     }
 
     #[test]
+    fn a_context_draws_a_new_target_as_it_drew_the_first() {
+        let mut ctx = Context::new(Theme::dark());
+        let mut draw = || {
+            let mut target = Offscreen::new(160.0, 100.0, 1.0).unwrap();
+            ctx.frame(&mut target, &mut Card);
+            target.snapshot().pixels.clone()
+        };
+        let first = draw();
+        assert_eq!(draw(), first);
+    }
+
+    #[test]
     fn a_transparent_frame_over_the_background_is_the_opaque_frame() {
         let theme = Theme::dark();
         let mut opaque = Offscreen::new(160.0, 100.0, 2.0).unwrap();

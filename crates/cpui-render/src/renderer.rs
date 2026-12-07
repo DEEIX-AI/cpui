@@ -759,10 +759,13 @@ impl Renderer {
 
     /// Sets the background color and the matching coverage table.
     pub fn set_background(&mut self, background: Color) {
-        self.stale |= self.background != background.argb();
-        self.background = background.argb();
-        self.gamma = gamma_for(background);
-        self.dark = is_dark(background);
+        // Cheap when unchanged, so it may be set every frame.
+        if self.background != background.argb() {
+            self.stale = true;
+            self.background = background.argb();
+            self.gamma = gamma_for(background);
+            self.dark = is_dark(background);
+        }
     }
 
     /// Sets how text is antialiased. A window follows the system by default, and an offscreen

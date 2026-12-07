@@ -60,6 +60,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on without a jump at each. (#268)
 - On Windows, animations and scrolling draw in step with the desktop's composition instead of a timer, so frames are no longer skipped. (#268)
 - Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
+- A `Context` that goes on to another offscreen target, as a host does when its surface changes size, draws the theme's background there instead of white. (#314)
 
 ## [0.1.4] - 2026-12-06
 
