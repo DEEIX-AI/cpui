@@ -9,7 +9,8 @@ use unicode_bidi::BidiClass;
 use unicode_segmentation::UnicodeSegmentation as _;
 
 use crate::context::Context;
-use crate::context::touch::{EditCommand, move_end};
+use crate::context::EditCommand;
+use crate::context::touch::move_end;
 use crate::edit::{self, Affinity, Cursor, History, Join};
 use crate::element::Content;
 use crate::id::Id;
@@ -515,48 +516,74 @@ impl Editor<'_, '_> {
         (ctx.focus, ctx.touch.owner) = (Some(id), Some(id));
     }
 
-    /// Follows a dragged selection handle and runs a command of the touch edit menu. `to_text`
-    /// maps a window position into the text area.
-    pub(super) fn touch(
-        &mut self,
-        ctx: &mut Context,
-        to_text: impl Fn((f32, f32)) -> (f32, f32),
-        response: &mut Response,
-    ) {
+    /// A right click outside the selection selects the word there on Apple platforms, as their
+    /// text fields do, and puts the caret there elsewhere, for the edit menu it opens.
+    pub(super) fn secondary(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
+        (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
+        let (pos, side) = self.offset(at);
+        let selection = self.cursor.selection();
+        if self.cursor.has_selection() && (selection.start..=selection.end).contains(&pos) {
+            return;
+        }
+        match crate::platform::apple_keys() {
+            true => self.select_word(pos),
+            false => self.cursor.move_to_side(pos, side, false),
+        }
+    }
+
+    /// Follows a dragged selection handle. `to_text` maps a window position into the text area.
+    pub(super) fn touch(&mut self, ctx: &Context, to_text: impl Fn((f32, f32)) -> (f32, f32)) {
         if let Some((end, at)) = ctx.touch.drag {
             self.cursor = move_end(self.cursor, end, self.offset(to_text(at)).0);
         }
+    }
+
+    /// Which commands of the edit menu apply, in its order: cut, copy, paste and select all.
+    pub(super) fn commands(&self) -> [bool; 4] {
         let (password, read_only) = (self.layout.password, self.read_only);
-        let command = ctx.touch.command.take();
-        let command = command
-            .filter(|c| !(password && matches!(c, EditCommand::Copy | EditCommand::Cut)))
-            .filter(|c| !(read_only && matches!(c, EditCommand::Cut | EditCommand::Paste)));
-        if matches!(command, Some(EditCommand::Copy | EditCommand::Cut)) {
+        let selected = self.cursor.has_selection();
+        let all = self.cursor.selection() == (0..self.value.len());
+        [
+            selected && !password && !read_only,
+            selected && !password,
+            !read_only,
+            !all,
+        ]
+    }
+
+    /// Runs a command of the edit menu, which only does what [`Self::commands`] allows.
+    pub(super) fn command(
+        &mut self,
+        ctx: &mut Context,
+        command: EditCommand,
+        response: &mut Response,
+    ) {
+        if !self.commands()[command as usize] {
+            return;
+        }
+        if matches!(command, EditCommand::Copy | EditCommand::Cut) {
             ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
         }
         let edited = match command {
-            Some(EditCommand::Cut) => self.delete(ctx, self.cursor.selection(), Join::Never),
-            Some(EditCommand::Paste) => {
+            EditCommand::Cut => self.delete(ctx, self.cursor.selection(), Join::Never),
+            EditCommand::Paste => {
                 let text = crate::platform::clipboard_text().unwrap_or_default();
                 self.insert(ctx, &flatten(&text, self.multiline), Join::Never)
             }
-            Some(EditCommand::SelectAll) => {
+            EditCommand::SelectAll => {
                 self.cursor = Cursor::all(self.value);
                 false
             }
-            Some(EditCommand::Copy) | None => false,
+            EditCommand::Copy => false,
         };
-        if matches!(
-            command,
-            Some(EditCommand::Copy | EditCommand::Cut | EditCommand::Paste)
-        ) {
+        if command != EditCommand::SelectAll {
             ctx.touch.owner = None;
         }
         if edited {
             self.relayout();
         }
         response.changed |= edited;
-        response.pasted |= command == Some(EditCommand::Paste);
+        response.pasted |= command == EditCommand::Paste;
     }
 
     /// Applies what was typed and the keys pressed this frame, and records a change or a

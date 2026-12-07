@@ -40,6 +40,7 @@ mod table;
 mod tabs;
 mod text;
 pub(crate) mod text_input;
+mod text_menu;
 pub(crate) mod toast;
 mod toggle;
 mod toggle_group;
@@ -91,6 +92,7 @@ pub use table::{Sort, SortDirection, Table, TableColumn, TableResponse, TableRow
 pub use tabs::Tabs;
 pub use text::Text;
 pub use text_input::{TextInput, TextSelection};
+pub(crate) use text_menu::TextMenu;
 pub use toast::{Toast, ToastPosition};
 pub use toggle::Toggle;
 pub use toggle_group::{ToggleGroup, ToggleGroupUi, ToggleItem};

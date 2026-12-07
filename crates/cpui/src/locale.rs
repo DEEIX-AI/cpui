@@ -25,13 +25,13 @@ pub struct Locale {
     pub ok: &'static str,
     /// Alert dialog cancel button.
     pub cancel: &'static str,
-    /// Touch menu: cut.
+    /// Edit menu: cut.
     pub cut: &'static str,
-    /// Touch menu: copy.
+    /// Edit menu: copy.
     pub copy: &'static str,
-    /// Touch menu: paste.
+    /// Edit menu: paste.
     pub paste: &'static str,
-    /// Touch menu: select all.
+    /// Edit menu: select all.
     pub select_all: &'static str,
     /// Number input step-down button.
     pub decrease: &'static str,

@@ -544,3 +544,58 @@ fn a_form_in_a_popover_takes_text_and_opens_its_own_popups() {
     assert_eq!(d.app.saved.as_deref(), Some("Report"));
     assert!(!d.app.open);
 }
+
+#[test]
+fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
+    use crate::common::{Driver, center};
+    use cpui::accesskit::Role;
+
+    struct Notes {
+        body: String,
+        title: String,
+    }
+    impl App for Notes {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let list = ui.list(1).h(40).show(|ui, _| {
+                ui.text_input(&mut self.body);
+            });
+            ui.context_menu(&list).children(|ui| ui.menu_item("List").clicked());
+            let title = ui.text_input(&mut self.title).response();
+            ui.context_menu(&title).children(|ui| ui.menu_item("Rename").clicked());
+            ui.text("From a label").selectable();
+        }
+    }
+
+    let mut d = Driver::new(Notes {
+        body: "hello world".into(),
+        title: "Draft".into(),
+    });
+    let menu = |d: &mut Driver<Notes>, node: cpui::accesskit::Node| {
+        (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(center(&node)), true);
+        d.frame();
+        let items = d.nodes().into_iter().filter(|(_, n)| n.role() == Role::MenuItem);
+        items.map(|(_, n)| n.label().unwrap_or_default().to_owned()).collect::<Vec<_>>()
+    };
+    let choose = |d: &mut Driver<Notes>, item: &str| {
+        let node = d.node(Role::MenuItem, item);
+        d.click_at(center(&node)).clipboard
+    };
+    let body = d.first(Role::TextInput);
+    let edit = ["Cut", "Copy", "Paste", "Select All"];
+    assert_eq!(menu(&mut d, body.clone()), edit, "not the list's around it");
+    choose(&mut d, "Select All");
+    menu(&mut d, body);
+    assert_eq!(choose(&mut d, "Cut").as_deref(), Some("hello world"));
+    assert_eq!(d.app.body, "");
+
+    let title = d.last(Role::TextInput);
+    assert_eq!(menu(&mut d, title), ["Rename"], "the app's own");
+    d.key(Key::Escape);
+
+    let nodes = d.nodes().into_iter();
+    let label = nodes.map(|(_, n)| n).find(|n| n.value() == Some("From a label")).unwrap();
+    assert_eq!(menu(&mut d, label.clone()), ["Copy", "Select All"]);
+    choose(&mut d, "Select All");
+    menu(&mut d, label);
+    assert_eq!(choose(&mut d, "Copy").as_deref(), Some("From a label"));
+}

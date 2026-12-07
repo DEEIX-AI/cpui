@@ -6,7 +6,7 @@ use std::ops::Range;
 use cpui_render::{Font, Rect};
 
 use super::scroll::Scrollbar;
-use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use super::{Element, IconName, Kind, Response, Size, TextMenu, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::edit::{Cursor, Join};
 use crate::element::Content;
@@ -183,7 +183,9 @@ impl<'a> Ui<'a> {
     ///
     /// It fills the width by default and takes focus on click, then typing, IME input and editing
     /// keys. Enter in a single line sets [`submitted`](Element::submitted). Its edits can be undone
-    /// while it is shown, until the application changes `value` itself.
+    /// while it is shown, until the application changes `value` itself. A right click opens its
+    /// edit menu, with cut, copy, paste and select all, unless the app gives it a
+    /// [context menu](Ui::context_menu) of its own.
     ///
     /// # Examples
     ///
@@ -623,6 +625,9 @@ impl Widget for TextInput<'_> {
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| !disabled) {
             editor.pointer(ctx, id, at);
         }
+        if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| response.secondary_clicked) {
+            editor.secondary(ctx, id, at);
+        }
         if !disabled {
             ctx.editables.push(id);
         }
@@ -633,7 +638,10 @@ impl Widget for TextInput<'_> {
         }
         let focused = ctx.focus == Some(id) && !disabled;
         if focused && ctx.touch.owner == Some(id) {
-            editor.touch(ctx, to_text, &mut response);
+            editor.touch(ctx, to_text);
+        }
+        if let Some((_, command)) = ctx.edit_command.take_if(|(target, _)| *target == id) {
+            editor.command(ctx, command, &mut response);
         }
         if focused {
             ctx.claim_keys(KeySet::EDITING);
@@ -644,6 +652,10 @@ impl Widget for TextInput<'_> {
         }
         if focused {
             editor.keys(ctx, &mut response);
+        }
+        if ctx.secondary == Some(id) || ctx.text_menu.is_some_and(|m| m.target == id) {
+            let commands = editor.commands();
+            ctx.text_menu = Some(TextMenu::input(id, commands, ctx.theme));
         }
 
         let caret_point = editor.caret_point();

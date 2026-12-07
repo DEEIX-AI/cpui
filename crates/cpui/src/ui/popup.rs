@@ -226,7 +226,9 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// A menu opened at the pointer by a secondary (right) button press on `target`.
+    /// A menu opened at the pointer by a secondary (right) button press on `target`. Given to a
+    /// text input or selectable text, it replaces their edit menu; a press on one inside `target`
+    /// opens that edit menu instead.
     ///
     /// Up and down move between items; Enter chooses. A choice, Escape or outside press closes it.
     ///
@@ -1037,8 +1039,12 @@ impl<'a> ContextMenu<'_, 'a> {
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
         let ui = self.ui;
         let target = self.target;
+        ui.ctx.context_menu_targets.insert(target.id);
         let frame = ui.ctx.frames;
-        let opening = target.secondary_clicked;
+        // Text inside that the click was on opens its own edit menu instead.
+        let ctx = &*ui.ctx;
+        let text = ctx.text_menu.is_some_and(|m| ctx.secondary == Some(m.target));
+        let opening = target.secondary_clicked && !(text && ctx.secondary != Some(target.id));
         if opening && let Some(at) = ui.ctx.input.pointer {
             ui.ctx.menus.insert(target.id, (at, frame));
         }

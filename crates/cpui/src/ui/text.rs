@@ -417,7 +417,9 @@ impl Element<'_, '_, Text> {
 
     /// Lets the user select and copy the text.
     ///
-    /// Dragging selects, a double click selects a word and a triple click everything.
+    /// Dragging selects, a double click selects a word and a triple click everything. A right click
+    /// opens a menu with copy and select all, unless the app gives the text a
+    /// [context menu](Ui::context_menu) of its own.
     ///
     /// # Examples
     ///
@@ -510,6 +512,9 @@ impl Widget for Text {
             let ctx = &mut *ui.ctx;
             ctx.widgets.push((self.id, node));
             ctx.selectables.push((self.id, node));
+            if ctx.secondary == Some(self.id) {
+                ctx.text_menu = Some(super::TextMenu::label(self.id, ctx.theme));
+            }
             if ctx.hot == Some(self.id) || ctx.active == Some(self.id) {
                 ctx.cursor = CursorIcon::Text;
             }
