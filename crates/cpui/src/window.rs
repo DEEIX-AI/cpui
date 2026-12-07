@@ -477,6 +477,29 @@ impl Ui<'_> {
         self.ctx.drag_window = true;
     }
 
+    /// Shows the window's system menu after the frame, with its top left corner at (`x`, `y`) in
+    /// the window, in logical pixels: restore, move, size, minimize, maximize and close, as the
+    /// title bar's menu on Windows. A right click on the empty space of a
+    /// [title bar](crate::Container::drag_window) and Alt + Space show it already; call it for an
+    /// app icon in a title bar of the app's own. Ignored elsewhere than on Windows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::IconName;
+    /// # cpui::doctest::show(move |ui| {
+    /// let icon = ui.button("Window menu").icon(IconName::Menu).icon_only().ghost();
+    /// let icon = icon.tooltip("Window menu").response();
+    /// if icon.clicked() {
+    ///     let at = icon.rect();
+    ///     ui.show_window_menu(at.x, at.bottom());
+    /// }
+    /// # });
+    /// ```
+    pub fn show_window_menu(&mut self, x: impl Length, y: impl Length) {
+        self.ctx.window_menu = Some((x.px(), y.px()));
+    }
+
     /// Returns whether this window has the keyboard, that is, whether it is the active window. A
     /// title bar of the app's own can dim when it is not, as the system's does.
     ///

@@ -225,6 +225,18 @@ fn a_double_click_on_the_empty_title_bar_is_the_title_bars() {
 }
 
 #[test]
+fn a_right_click_on_the_empty_title_bar_shows_the_window_menu() {
+    let mut d = bar(false);
+    let right_click = |d: &mut Driver<Bar>, at: (f32, f32)| {
+        (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(at), true);
+        d.frame().window_menu
+    };
+    assert_eq!(right_click(&mut d, EMPTY), Some(EMPTY));
+    let button = rect_center(d.app.button);
+    assert_eq!(right_click(&mut d, button), None, "not over its buttons");
+}
+
+#[test]
 fn a_disabled_title_bar_leaves_the_window_alone() {
     let mut d = bar(true);
     assert!(!double_click(&mut d, EMPTY, Instant::now()).title_bar_double_click);

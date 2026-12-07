@@ -522,6 +522,12 @@ pub(crate) fn hide_window(window: &Window) -> Option<winit::dpi::Position> {
     place
 }
 
+/// Shows the window menu of `window` at `(x, y)` in it, in logical pixels (Windows; winit shows
+/// it nowhere else).
+pub(crate) fn show_window_menu(window: &Window, (x, y): (f32, f32)) {
+    window.show_window_menu(winit::dpi::LogicalPosition::new(x, y));
+}
+
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets {

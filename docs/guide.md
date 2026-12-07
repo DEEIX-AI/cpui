@@ -527,7 +527,9 @@ are drawn.
   `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.request_close()`, which asks
   `App::close_requested` as the system's close button does; `ui.window_maximized()` tells the
   maximize button to show itself as restore, and `ui.window_focused()` whether the window is
-  active, for a bar that dims as the system's does.
+  active, for a bar that dims as the system's does. On Windows, a right click on the bar's empty
+  space and Alt + Space show the window menu, and `ui.show_window_menu(x, y)` shows it from an
+  app icon in the bar.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws

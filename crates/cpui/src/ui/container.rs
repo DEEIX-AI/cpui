@@ -679,8 +679,9 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
-    /// Makes the container work as a title bar: dragging its empty space moves the window, and a
-    /// double click there does what it does on the title bar, such as zoom or maximize. The
+    /// Makes the container work as a title bar: dragging its empty space moves the window, a
+    /// double click there does what it does on the title bar, such as zoom or maximize, and a
+    /// right click shows the [window menu](Ui::show_window_menu). The
     /// widgets inside keep their clicks. Disabled, it does neither; a scroll area or an overlay
     /// ignores it.
     ///
@@ -875,6 +876,8 @@ impl<'u, 'a> Container<'u, 'a> {
                         ui.ctx.active = None;
                     } else if response.double_clicked() {
                         ui.ctx.title_bar_double_click = true;
+                    } else if ui.ctx.secondary == Some(id) {
+                        ui.ctx.window_menu = ui.ctx.input.pointer;
                     }
                 }
                 if respond || states {

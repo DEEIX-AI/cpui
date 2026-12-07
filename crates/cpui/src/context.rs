@@ -247,6 +247,9 @@ pub struct FrameOutput {
     pub attention: Option<Option<Attention>>,
     /// New application badge, sent only when it changes; `Some(None)` removes it.
     pub badge: Option<Option<String>>,
+    /// Show the window menu here, in logical pixels in the window (Windows): restore, move, size,
+    /// minimize, maximize and close.
+    pub window_menu: Option<(f32, f32)>,
     /// Move the window with the pointer, which is held down, until it is released.
     pub drag_window: bool,
     /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
@@ -427,6 +430,7 @@ pub struct Context {
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
+    pub(crate) window_menu: Option<(f32, f32)>,
     pub(crate) title_bar_double_click: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
@@ -723,6 +727,7 @@ impl Context {
             attention: None,
             badge: Shown::default(),
             drag_window: false,
+            window_menu: None,
             title_bar_double_click: false,
             file_dialog: None,
             window: Window::MAIN,
@@ -994,6 +999,7 @@ impl Context {
             attention: self.attention.take(),
             badge: self.badge.take_change(),
             drag_window: std::mem::take(&mut self.drag_window),
+            window_menu: self.window_menu.take(),
             title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),

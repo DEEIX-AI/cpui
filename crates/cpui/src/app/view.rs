@@ -586,6 +586,10 @@ impl View {
         if output.title_bar_double_click {
             platform::title_bar_double_click(&window);
         }
+        if let Some((x, y)) = output.window_menu {
+            let zoom = self.ctx.zoom();
+            platform::show_window_menu(&window, (x * zoom, y * zoom));
+        }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()
             && self.dialog_open.is_none()
@@ -1142,6 +1146,17 @@ impl View {
                 ..
             } => {
                 let event = platform::key_event(event);
+                // Alt + Space shows the window menu, which winit keeps from the system (Windows).
+                let space = winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Space);
+                let window_menu = cfg!(windows)
+                    && self.modifiers == ModifiersState::ALT
+                    && event.physical_key == space;
+                if window_menu && event.state == ElementState::Pressed {
+                    if let Some(window) = self.window() {
+                        platform::show_window_menu(window, (0.0, 0.0));
+                    }
+                    return;
+                }
                 // On gaining focus winit reports keys still held as presses (Windows, X11), before
                 // their modifiers: the Enter that closed a file dialog would act again, and the W
                 // of the Ctrl + W that closed another window would be typed.
