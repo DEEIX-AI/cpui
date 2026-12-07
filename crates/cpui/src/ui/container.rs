@@ -805,10 +805,10 @@ impl<'u, 'a> Container<'u, 'a> {
     /// # let mut query = String::new();
     /// # cpui::doctest::show(move |ui| {
     /// let t = ui.theme();
-    /// let group = ui.row().w_fill().gap(6).pl(8).bordered().rounded_md();
+    /// let group = ui.row().w_fill().h(32).px(8).gap(6).items_center().bordered().rounded_md();
     /// group.focus_within(|s| s.ring(3, t.ring)).children(|ui| {
     ///     ui.icon(IconName::Search).text_color(t.muted_foreground);
-    ///     ui.text_input(&mut query).placeholder("Search");
+    ///     ui.text_input(&mut query).placeholder("Search").w_fill().unframed();
     /// });
     /// # });
     /// ```

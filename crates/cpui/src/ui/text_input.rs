@@ -36,8 +36,10 @@ pub struct TextInput<'v> {
     width: Sizing,
     rows: Option<u32>,
     autofocus: bool,
-    /// No frame or padding: the editable part of a combobox, which draws the frame.
+    /// The editable part of a combobox, which draws the frame: described as the combobox.
     bare: bool,
+    /// No frame or padding, which the application draws around the input.
+    unframed: bool,
     password: bool,
     revealable: bool,
     read_only: bool,
@@ -201,6 +203,7 @@ impl<'a> Ui<'a> {
             rows: None,
             autofocus: false,
             bare: false,
+            unframed: false,
             password: false,
             revealable: false,
             read_only: false,
@@ -338,7 +341,29 @@ impl Element<'_, '_, TextInput<'_>> {
     /// Drops the frame and the padding, for a widget that draws them around the input, and
     /// describes the input as a combobox.
     pub(super) fn bare(self) -> Self {
-        self.with(|i| i.bare = true)
+        self.with(|i| (i.bare, i.unframed) = (true, true))
+    }
+
+    /// Drops the frame, background and padding, for a box of the app's own that draws them
+    /// around the input along with more, as a message composer's toolbar and status line. The
+    /// input keeps its behavior and icons; give the box the focus ring with
+    /// [`focus_within`](crate::Container::focus_within).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let t = ui.theme();
+    /// let composer = ui.column().w(360).p(8).gap(8).bordered().rounded_md();
+    /// composer.focus_within(|s| s.ring(3, t.ring)).children(|ui| {
+    ///     ui.textarea(&mut message).placeholder("Message").multiline(3).w_fill().unframed();
+    ///     ui.text(format_args!("{} characters", message.chars().count())).text_sm().muted();
+    /// });
+    /// # });
+    /// ```
+    pub fn unframed(self) -> Self {
+        self.with(|i| i.unframed = true)
     }
 
     /// Draws every character as a dot.
@@ -460,6 +485,7 @@ impl Widget for TextInput<'_> {
             rows,
             autofocus,
             bare,
+            unframed,
             password,
             revealable,
             read_only,
@@ -484,7 +510,7 @@ impl Widget for TextInput<'_> {
             control.padding(&theme) * 10.0 / 14.0,
             ((control.height(&theme) - line) / 2.0).max(2.0),
         );
-        let pad = if bare { (0.0, 0.0) } else { pad };
+        let pad = if unframed { (0.0, 0.0) } else { pad };
         let multiline = rows.is_some();
         // Icons or a clear button move the border to the outer row and drop the side padding.
         let revealable = password && revealable;
@@ -676,14 +702,16 @@ impl Widget for TextInput<'_> {
             false => 0.0,
         };
         let framed = |base: Style| {
-            base.w(width)
-                .min_w(min_width)
-                .h(height + 2.0 * pad.1)
-                .px(pad.0)
-                .rounded(theme.radius)
-                .bg(theme.surface)
-                .field_frame(&theme, (hover, ring, ring), invalid)
-                .dimmed(&theme, disabled)
+            let base = base.w(width).min_w(min_width).h(height + 2.0 * pad.1).px(pad.0);
+            let base = match unframed {
+                true => base,
+                false => (base.rounded(theme.radius).bg(theme.surface)).field_frame(
+                    &theme,
+                    (hover, ring, ring),
+                    invalid,
+                ),
+            };
+            base.dimmed(&theme, disabled)
         };
         let style = if bare {
             Style::default().w(width).h(height)
