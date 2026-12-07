@@ -62,6 +62,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
 - A `Context` that goes on to another offscreen target, as a host does when its surface changes size, draws the theme's background there instead of white. (#314)
 - `App::update` runs again after it closes windows itself, so that closing the last one there, as a tray menu's Quit does, quits the application instead of leaving it running with no window. (#315)
+- On Windows and macOS, a window whose first frame changes its size shows once drawn at that size, not with a frame laid out for the old one. (#315)
 
 ## [0.1.4] - 2026-12-06
 

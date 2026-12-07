@@ -529,12 +529,14 @@ impl View {
             let position = screens::position_at(monitors, primary, (x, y));
             platform::move_window(&window, position, self.shown);
         }
-        // Applied at once where no resize event follows.
         let mut resized = false;
         if let Some((w, h)) = output.window_size.filter(|_| !MOBILE) {
             let before = window.inner_size();
-            if window.request_inner_size(LogicalSize::new(w, h)).is_some() {
-                resized = window.inner_size() != before;
+            // `Some` where it applies at once with no resize event to follow. Elsewhere it may
+            // still apply at once and return `None`, so the size tells.
+            let unreported = window.request_inner_size(LogicalSize::new(w, h)).is_some();
+            resized = window.inner_size() != before;
+            if unreported || resized {
                 self.resized();
             }
         }
