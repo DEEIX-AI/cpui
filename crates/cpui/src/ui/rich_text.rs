@@ -57,6 +57,7 @@ pub struct RichText<K> {
     size: f32,
     color: Color,
     line_height: Option<f32>,
+    tabular_nums: bool,
     align: Align,
     wrap: bool,
     line_clamp: Option<u32>,
@@ -198,6 +199,7 @@ impl<'a> Ui<'a> {
             size,
             color,
             line_height: self.line_height,
+            tabular_nums: self.tabular_nums,
             align: Align::Start,
             wrap,
             line_clamp: None,
@@ -522,6 +524,25 @@ impl TextRun<'_> {
         self.run.background = Some(color);
         self
     }
+
+    /// Whether digits have one width, so that numbers line up in columns and keep their place as
+    /// they change, as in a timer or a table. Fonts without tabular figures keep their digits.
+    /// `false` keeps the font's own digits, also where the paragraph gives them one width.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.rich_text::<()>(|t| {
+    ///     t.text("Elapsed ");
+    ///     t.text("01:59").tabular_nums(true);
+    /// });
+    /// # });
+    /// ```
+    pub fn tabular_nums(self, tabular: bool) -> Self {
+        self.run.tabular_nums = Some(tabular);
+        self
+    }
 }
 
 impl<K> Element<'_, '_, RichText<K>> {
@@ -581,6 +602,27 @@ impl<K> Element<'_, '_, RichText<K>> {
         // Grows with the text, so that lines do not overlap.
         let height = height.px() * self.ui.ctx.theme.text_scale;
         self.with(|r| r.line_height = Some(height))
+    }
+
+    /// Whether the digits of runs without a setting of their own have one width, so that numbers
+    /// line up in columns and keep their place as they change. Fonts without tabular figures
+    /// keep their digits.
+    /// `false` keeps the font's own digits, also where a container around it gives them one
+    /// width.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.rich_text::<()>(|t| {
+    ///     t.bold("3 ");
+    ///     t.text("of 12 uploaded");
+    /// })
+    /// .tabular_nums(true);
+    /// # });
+    /// ```
+    pub fn tabular_nums(self, tabular: bool) -> Self {
+        self.with(|r| r.tabular_nums = tabular)
     }
 
     /// The color of runs without their own.
@@ -850,6 +892,7 @@ impl<K> Widget for RichText<K> {
                 (run.hover, run.pressed, run.ring) = (0.0, false, 0.0);
             }
             run.look = look(run, &theme, self.size, self.color);
+            run.look.font.tabular_nums = run.tabular_nums.unwrap_or(self.tabular_nums);
         }
         let fonts = ui.renderer.font_system();
         let face = Font::ui(self.size);

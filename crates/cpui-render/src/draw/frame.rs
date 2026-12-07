@@ -1175,7 +1175,7 @@ impl Frame<'_> {
         clip: Rect,
     ) -> f32 {
         let (kind, style, size) = font.parts();
-        if needs_line(text, dir) {
+        if needs_line(text, style, dir) {
             let line = self.glyphs.line(kind, style, size, text, Some(dir));
             self.draw_line(style, size, at, &line, color, clip)
         } else {

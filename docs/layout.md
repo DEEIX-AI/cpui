@@ -235,6 +235,9 @@ cpui = { version = "0.1.4", features = ["word-break"] }
 - `ui.text(…).line_height(24)` makes each line 24 logical pixels tall, with the glyphs centered
   in it: one line is 24 tall, and three wrapped lines 72. Without it, a line is as tall as the
   font, and wrapped lines leave room between them. `rich_text` takes it too.
+- `ui.text(…).tabular_nums(true)` gives digits one width, the font's tabular figures, so that
+  numbers line up in a column and a timer keeps still as it counts. `rich_text`, its runs and
+  containers take it too, and `false` keeps the font's own digits inside a container that sets it.
 - `.text_sm()`, `.muted()`, `.text_color(…)` and `.text_size(…)` on a container apply to the
   text and icons declared inside it, unless they set their own. `.line_height(…)` applies to the
   text and rich text; headings, titles and the text of built-in widgets keep their own:

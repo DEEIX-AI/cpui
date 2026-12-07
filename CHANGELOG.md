@@ -29,6 +29,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - On Windows, Alt + Space shows the window menu in every window, a right click on the empty space of a title bar of the app's own shows it too, and `Ui::show_window_menu` shows it from an app icon. (#310)
 - `maximize_button` marks the maximize button of a title bar of the app's own, which Windows 11 then shows Snap Layouts on. (#310)
 - `tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar of the app's own, while a press or `Ui::focus` still focuses it. (#310)
+- `tabular_nums(true)` on text, rich text, their runs and containers gives digits one width, the font's tabular figures, so that numbers line up in columns and timers and counters keep still as they change; `false` keeps the font's own digits inside a container that sets it. (#311)
 
 ### Changed
 

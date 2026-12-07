@@ -933,6 +933,7 @@ impl GlyphCache {
             script: *script,
             rtl,
             ligatures,
+            tabular: style.tabular,
         };
         let wider = size * widening(widen);
         if rtl
@@ -1034,7 +1035,7 @@ impl GlyphCache {
         dir: Direction,
         x: f32,
     ) -> usize {
-        if needs_line(text, dir) {
+        if needs_line(text, style, dir) {
             return self.line(kind, style, size, text, Some(dir)).index_at(text, x);
         }
         // `pen` is where the next cluster draws; squeezing moves the boundary with it.
@@ -1068,7 +1069,7 @@ impl GlyphCache {
         dir: Direction,
         index: usize,
     ) -> f32 {
-        if needs_line(text, dir) {
+        if needs_line(text, style, dir) {
             return self.line(kind, style, size, text, Some(dir)).caret_x(text, index);
         }
         let index = index.min(text.len());
@@ -1115,7 +1116,7 @@ impl GlyphCache {
         if range.is_empty() {
             return;
         }
-        if needs_line(text, dir) {
+        if needs_line(text, style, dir) {
             let line = self.line(kind, style, size, text, Some(dir));
             line.spans(text, range, span);
             return;
@@ -1126,9 +1127,15 @@ impl GlyphCache {
     }
 }
 
-/// Returns whether positioning requires shaping: complex text or a right-to-left paragraph.
-pub(crate) fn needs_line(text: &str, dir: Direction) -> bool {
-    !text.is_empty() && (dir.is_rtl() || is_complex(text))
+/// Returns whether positioning requires shaping: complex text, tabular figures or a right-to-left
+/// paragraph.
+pub(crate) fn needs_line(text: &str, style: FontStyle, dir: Direction) -> bool {
+    !text.is_empty() && (dir.is_rtl() || needs_shaping(text, style))
+}
+
+/// Returns whether `text` in `style` needs shaping: it is complex, or has digits to make tabular.
+pub(crate) fn needs_shaping(text: &str, style: FontStyle) -> bool {
+    is_complex(text) || (style.tabular && text.bytes().any(|b| b.is_ascii_digit()))
 }
 
 #[cfg(test)]

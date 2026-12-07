@@ -699,5 +699,6 @@ fn hash_cmd(cmd: &Cmd, strings: &str, h: &mut FxHasher) {
 }
 
 fn hash_font(font: Font, h: &mut impl Hasher) {
-    (font.kind, font.size.to_bits(), font.weight, font.italic).hash(h);
+    let style = (font.weight, font.italic, font.tabular_nums);
+    (font.kind, font.size.to_bits(), style).hash(h);
 }

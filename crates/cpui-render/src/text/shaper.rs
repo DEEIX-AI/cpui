@@ -21,6 +21,8 @@ pub(crate) struct Settings {
     pub(crate) rtl: bool,
     /// Whether the `liga` and `calt` features are on.
     pub(crate) ligatures: bool,
+    /// Whether the `tnum` feature is on.
+    pub(crate) tabular: bool,
 }
 
 /// Maximum plans kept; cleared when full.
@@ -56,19 +58,21 @@ impl Shaper {
         let features = [
             Feature::new(Tag::new(b"liga"), value, ..),
             Feature::new(Tag::new(b"calt"), value, ..),
+            Feature::new(Tag::new(b"tnum"), 1, ..),
         ];
+        let features = &features[..if settings.tabular { 3 } else { 2 }];
         if self.plans.len() >= PLANS && !self.plans.contains_key(&settings) {
             self.plans.clear();
         }
         let plan = self.plans.entry(settings).or_insert_with(|| {
-            ShapePlan::new(font, direction, Some(settings.script), None, &features)
+            ShapePlan::new(font, direction, Some(settings.script), None, features)
         });
         let buffer = &mut self.buffer;
         buffer.clear();
         buffer.push_str(text);
         buffer.set_direction(direction);
         buffer.set_script(Some(settings.script));
-        let options = ShapeOptions::new().plan(Some(plan)).features(&features);
+        let options = ShapeOptions::new().plan(Some(plan)).features(features);
         self.glyphs.clear();
         self.clusters.clear();
         // Positions in 64ths of a font unit keep the fractions of variable fonts.

@@ -39,6 +39,7 @@ pub struct Container<'u, 'a> {
     text_color: Option<Color>,
     text_size: Option<f32>,
     line_height: Option<f32>,
+    tabular_nums: Option<bool>,
     /// Looks for hover, press and focus within.
     hover: Look,
     active: Look,
@@ -100,6 +101,7 @@ impl<'u, 'a> Container<'u, 'a> {
             text_color: None,
             text_size: None,
             line_height: None,
+            tabular_nums: None,
             hover: Look::default(),
             active: Look::default(),
             focus: Look::default(),
@@ -478,6 +480,26 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// Whether the digits of text and rich text inside have one width, so that numbers line up in
+    /// columns and keep their place as they change, as in a table. Fonts without tabular figures
+    /// keep their digits. `false` keeps the font's own digits inside, where a container around
+    /// gives them one width.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.column().tabular_nums(true).children(|ui| {
+    ///     ui.text("1,111.00");
+    ///     ui.text("8,888.00");
+    /// });
+    /// # });
+    /// ```
+    pub fn tabular_nums(mut self, tabular: bool) -> Self {
+        self.tabular_nums = Some(tabular);
+        self
+    }
+
     /// The height of each line of the text and rich text inside, in logical pixels. Headings,
     /// titles and the text of built-in widgets keep their own.
     ///
@@ -848,8 +870,10 @@ impl<'u, 'a> Container<'u, 'a> {
     fn place<R>(&mut self, f: impl FnOnce(&mut Ui<'a>) -> R, respond: bool) -> (R, Response) {
         self.placed = true;
         let ui = &mut *self.ui;
-        let outer = (ui.disabled, ui.text_color, ui.text_size, ui.line_height);
+        let disabled = ui.disabled;
+        let outer = (ui.text_color, ui.text_size, ui.line_height, ui.tabular_nums);
         ui.disabled |= self.disabled;
+        ui.tabular_nums = self.tabular_nums.unwrap_or(ui.tabular_nums);
         ui.text_color = self.text_color.or(ui.text_color);
         ui.text_size = self.text_size.or(ui.text_size);
         ui.line_height = self.line_height.or(ui.line_height);
@@ -918,7 +942,8 @@ impl<'u, 'a> Container<'u, 'a> {
                 (result, ui.respond(id))
             }
         };
-        (ui.disabled, ui.text_color, ui.text_size, ui.line_height) = outer;
+        ui.disabled = disabled;
+        (ui.text_color, ui.text_size, ui.line_height, ui.tabular_nums) = outer;
         (result, response)
     }
 }

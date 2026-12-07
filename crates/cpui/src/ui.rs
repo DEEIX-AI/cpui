@@ -242,6 +242,8 @@ pub struct Ui<'a> {
     text_color: Option<Color>,
     text_size: Option<f32>,
     line_height: Option<f32>,
+    /// Digits of one width in text inside.
+    tabular_nums: bool,
     /// Form label column: last frame's width and this frame's widest so far.
     form: Option<(f32, f32)>,
     /// The popover being built, by trigger id.
@@ -272,6 +274,7 @@ impl<'a> Ui<'a> {
             text_color: None,
             text_size: None,
             line_height: None,
+            tabular_nums: false,
             form: None,
             popover: None,
             tooltip_pending: false,
@@ -1040,6 +1043,7 @@ impl<'a> Ui<'a> {
             self.text_color.take(),
             self.text_size.take(),
             self.line_height.take(),
+            std::mem::take(&mut self.tabular_nums),
             std::mem::take(&mut self.single_line),
         );
         let result = self.nested(id, f);
@@ -1047,6 +1051,7 @@ impl<'a> Ui<'a> {
             self.text_color,
             self.text_size,
             self.line_height,
+            self.tabular_nums,
             self.single_line,
         ) = inherited;
         self.ctx.tree.close();

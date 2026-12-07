@@ -40,6 +40,8 @@ pub(crate) struct Run {
     pub(crate) background: Option<Color>,
     pub(crate) underline: bool,
     pub(crate) line_through: bool,
+    /// Set by the application; `None` takes the paragraph's.
+    pub(crate) tabular_nums: Option<bool>,
     /// Of a link or tag: the pointer over it (0–1), held on it, and its focus ring (0–1).
     pub(crate) hover: f32,
     pub(crate) pressed: bool,
@@ -74,6 +76,7 @@ impl Run {
             background: None,
             underline: false,
             line_through: false,
+            tabular_nums: None,
             hover: 0.0,
             pressed: false,
             ring: 0.0,

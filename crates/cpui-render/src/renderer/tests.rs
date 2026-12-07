@@ -29,7 +29,11 @@ fn lean(font: &str, italic: bool, c: char) -> (f32, f32) {
     let mut renderer = Renderer::offscreen_with(40.0, 40.0, 1.0, black, &fonts(&[], mono)).unwrap();
     renderer.draw(|frame| {
         let all = frame.bounds();
-        let style = FontStyle { step: 0, italic };
+        let style = FontStyle {
+            step: 0,
+            italic,
+            tabular: false,
+        };
         let text = c.to_string();
         frame.text(
             Font {
@@ -174,6 +178,7 @@ fn bold_is_heavier_and_not_narrower() {
                 let style = FontStyle {
                     step: if bold { 3 } else { 0 },
                     italic: false,
+                    tabular: false,
                 };
                 advance = frame.advance(
                     Font {
@@ -227,6 +232,7 @@ fn faux_bold_thickens_every_letter() {
                     let style = FontStyle {
                         step: if bold { 3 } else { 0 },
                         italic: false,
+                        tabular: false,
                     };
                     let text = c.to_string();
                     let white = Color::hex(0xffffff);
@@ -708,6 +714,7 @@ fn faux_bold_is_heavier_and_wider() {
     let bold = FontStyle {
         step: 3,
         italic: false,
+        tabular: false,
     };
     let (regular, regular_advance) = ink_of(&monaco, FontKind::Ui, FontStyle::default(), 'H');
     let (heavy, heavy_advance) = ink_of(&monaco, FontKind::Ui, bold, 'H');
@@ -733,6 +740,7 @@ fn ink_grows_with_each_weight() {
             let style = FontStyle {
                 step,
                 italic: false,
+                tabular: false,
             };
             ink_of(&set, FontKind::Ui, style, 'H').0
         };
@@ -781,7 +789,11 @@ fn monospaced_italics_slant_without_an_italic_face() {
         let mut renderer = Renderer::offscreen_with(40.0, 40.0, 1.0, black, &monaco).unwrap();
         renderer.draw(|frame| {
             let (all, white) = (frame.bounds(), Color::hex(0xffffff));
-            let style = FontStyle { step: 0, italic };
+            let style = FontStyle {
+                step: 0,
+                italic,
+                tabular: false,
+            };
             let at = (5.0, 32.0);
             frame.cell_char(
                 Font {
@@ -1195,4 +1207,18 @@ fn within_rounded_nests_clips_text_images_paths_and_matches_partial_redraws() {
             "partial corner damage matches full frame (transparent={transparent})"
         );
     }
+}
+
+#[test]
+fn tabular_figures_give_digits_one_width() {
+    let inter = FontSpec::Bytes(include_bytes!("../../../../assets/fonts/Inter-Regular.ttf"));
+    let set = fonts(&[inter], &[]);
+    let renderer = Renderer::offscreen_with(40.0, 40.0, 1.0, Color::hex(0), &set).unwrap();
+    let fs = renderer.font_system();
+    let font = Font::ui(20.0);
+    assert!(fs.measure(font, "1111") < fs.measure(font, "8888"));
+    let tabular = font.tabular_nums();
+    assert_eq!(fs.measure(tabular, "1111"), fs.measure(tabular, "8888"));
+    let caret = fs.caret_x(tabular, "18", crate::Direction::Ltr, 1);
+    assert_eq!(caret * 2.0, fs.measure(tabular, "18"), "carets follow");
 }

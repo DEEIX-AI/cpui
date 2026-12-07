@@ -54,9 +54,11 @@ impl<'a> Ui<'a> {
     pub(crate) fn text_from(&mut self, text: std::ops::Range<u32>) -> Element<'_, 'a, Text> {
         let id = self.next_id(Kind::Text);
         let theme = &self.ctx.theme;
+        let mut font = Font::ui(self.text_size.unwrap_or(theme.font_size));
+        font.tabular_nums = self.tabular_nums;
         let spec = TextSpec {
             text,
-            font: Font::ui(self.text_size.unwrap_or(theme.font_size)),
+            font,
             color: self.text_color.unwrap_or(theme.foreground),
             wrap: !self.single_line,
             line_clamp: None,
@@ -376,6 +378,23 @@ impl Element<'_, '_, Text> {
     /// ```
     pub fn font(self, font: FontKind) -> Self {
         self.with(|t| t.spec.font.kind = font)
+    }
+
+    /// Whether digits have one width, so that numbers line up in columns and keep their place as
+    /// they change, as in a timer or a table. Fonts without tabular figures keep their digits.
+    /// `false` keeps the font's own digits, also where a container around it gives them one
+    /// width.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let seconds = 125;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text(format_args!("{}:{:02}", seconds / 60, seconds % 60)).tabular_nums(true);
+    /// # });
+    /// ```
+    pub fn tabular_nums(self, tabular: bool) -> Self {
+        self.with(|t| t.spec.font.tabular_nums = tabular)
     }
 
     /// The horizontal alignment of each line: start (default), center or end.

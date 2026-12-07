@@ -118,6 +118,12 @@ impl Labels {
 }
 
 fn key(font: Font, text: &str) -> Id {
-    let font = (font.kind, font.size.to_bits(), font.weight, font.italic);
+    let font = (
+        font.kind,
+        font.size.to_bits(),
+        font.weight,
+        font.italic,
+        font.tabular_nums,
+    );
     Id::ROOT.with(("label", font, text))
 }
