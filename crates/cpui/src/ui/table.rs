@@ -7,6 +7,7 @@ use std::ops::RangeInclusive;
 
 use cpui_render::Rect;
 
+use super::list::{RowHeight, Rows};
 use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Element, IconName, KINDS, Kind, Response, Text, Ui};
 use crate::element::Content;
@@ -897,7 +898,13 @@ impl<'u, 'a> Table<'u, 'a> {
             }
             ui.separator();
             let list = Style::column().fill();
-            ui.virtual_list(rows, row_height, list, setup, false, |ui, index| {
+            let shown = Rows {
+                count: rows,
+                height: RowHeight::Fixed(row_height),
+                key: None,
+                stick_to_end: false,
+            };
+            ui.virtual_list(shown, list, setup, false, |ui, index| {
                 let id = ui.next_id(Kind::Row);
                 let hit = ui.respond(id);
                 if hit.clicked {

@@ -217,6 +217,10 @@ impl App for Everything {
                 ui.text(format_args!("滚动区域第 {i} 行"));
             }
         });
+        let list = ui.list(1000).estimated_row_height(16).h(32);
+        list.row_key(|i| i).show(|ui, i| {
+            ui.text(i);
+        });
         ui.list(1000).row_height(24.0).style(Style::column().fill()).show(|ui, i| {
             ui.button(format_args!("第 {i} 行"));
         });

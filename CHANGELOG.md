@@ -34,6 +34,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A right click on a text input opens its edit menu, with cut, copy, paste and select all and their shortcuts, and on selectable text one with copy and select all; a context menu the app gives either replaces it. On Apple platforms, the click selects the word under it first, as there. (#311)
 - `highlight` on a text input paints a color behind ranges of its value, as the matches of a search, across wrapped lines. (#311)
 - `Offscreen::with_fonts` creates an offscreen target with fonts of its own, as a browser needs, which has none, and `Offscreen::transparent` keeps its alpha. (#314)
+- `estimated_row_height` lets the rows of a list be as tall as their content, with text that wraps, as in a chat or a feed, while only the rows in view are built. (#323)
+- `row_key` on a list names each row, so that the rows in view stay where they are, with their focus and state, as rows are added or removed above them. (#323)
+- `Ui::top_row` and `Ui::set_top_row` read which row is at the top of a list and put a row there, to open a list where the user left off or to jump to a row. (#323)
 
 ### Changed
 

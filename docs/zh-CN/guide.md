@@ -266,7 +266,7 @@ fn todos(ui: &mut Ui<'_>, todos: &mut Vec<Todo>) {
 }
 ```
 
-行数很多且行高相同时，使用 `ui.list`。它只构建、布局和绘制可见的行，因此十万行与一百行的开销相同。
+行数很多时，使用 `ui.list`。它只构建、布局和绘制可见的行，因此十万行与一百行的开销相同。各行默认等高，设置 `estimated_row_height` 后按各自内容撑高。
 
 ```rust
 use cpui::Ui;

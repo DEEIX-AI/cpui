@@ -305,8 +305,9 @@ fn todos(ui: &mut Ui<'_>, todos: &mut Vec<Todo>) {
 }
 ```
 
-For many rows of equal height, use `ui.list`. It builds, lays out and draws only the visible
-rows, so 100,000 rows cost the same as 100.
+For many rows, use `ui.list`. It builds, lays out and draws only the visible rows, so 100,000
+rows cost the same as 100. Rows have one height unless `estimated_row_height` lets each take its
+own.
 
 ```rust
 use cpui::Ui;

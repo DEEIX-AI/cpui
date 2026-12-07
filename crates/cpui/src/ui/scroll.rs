@@ -202,7 +202,7 @@ impl<'a> Ui<'a> {
     /// start, in logical pixels along its axis (down for an area scrolling
     /// [both ways](crate::Container::both_axes)), as of the last layout; 0 for an area not laid out
     /// yet. Keep it to open the area at the same place the next time with
-    /// [`Self::set_scroll_offset`].
+    /// [`Self::set_scroll_offset`]; for a list, [`Self::top_row`] keeps the place by its row.
     ///
     /// `area` is the result of [`List::show`](crate::List::show), of
     /// [`Container::children_with_response`](crate::Container::children_with_response) for a

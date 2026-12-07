@@ -226,7 +226,7 @@ cpui = { version = "0.1.4", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
-  fit. Text in `ui.list` and table rows truncates by default.
+  fit. Text in table rows truncates by default, and so does text in `ui.list` rows of one height.
 - `ui.text(…).line_clamp(3)` wraps the text to at most 3 lines, the last ending with "…" when the
   text goes on, as in a message preview. `rich_text` takes it too. Unlike `truncate`, the text
   still narrows only to its longest word.
@@ -355,10 +355,14 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 }
 ```
 
-For many rows of equal height, use `ui.list(rows).row_height(h).show(|ui, row| …)`, which
-builds only the visible rows. For data with a header, use `ui.table`; its body also builds only
-the visible rows. A scroll area or list inside another scrolls first: a gesture that reaches its
-edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
+For many rows, use `ui.list(rows).row_height(h).show(|ui, row| …)`, which builds only the
+visible rows. Where rows differ in height, as messages do, `estimated_row_height(h)` instead
+lets each be as tall as its content, with `h` for those not measured yet. Where rows are added or
+removed above the view, `row_key` names each row, so that the rows in view stay where they are.
+Scroll offsets of a list with estimated heights are approximate until its rows have been seen, so
+keep a place in one with `ui.top_row(&list)` and go back with `ui.set_top_row`. For data with a
+header, use `ui.table`; its body also builds only the visible rows. A scroll area or list inside
+another scrolls first: a gesture that reaches its edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
 moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
 them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
 glides on at an even pace while it keeps turning.
@@ -589,5 +593,5 @@ top level of the window.
 | `w_fill()` does not widen | The parent fits its content, so it has no remaining space. Give the parent `w_fill()` or a fixed width as well |
 | A scroll container, or a container with `.overflow_hidden()`, takes no space | Its content does not determine its size along its direction. Use `h_fill()`, a fixed height or `max_h()` on a column, and `w_fill()`, a fixed width or `max_w()` on a row |
 | Focus jumps to a neighboring list item | The list grows, shrinks or reorders, and its items have no keys. Wrap each item in `ui.key` |
-| Text does not wrap | Its container has no width limit, or the text is in a `ui.list` or table row. Give the container a width |
+| Text does not wrap | Its container has no width limit, or the text is in a table row or in a `ui.list` row of one height. Give the container a width, or the list an `estimated_row_height` |
 | A child of a row is not as tall as the row | Rows center their children. Set `.items_stretch()` on the row |

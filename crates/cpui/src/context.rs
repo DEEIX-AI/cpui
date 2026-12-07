@@ -36,6 +36,7 @@ use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
+use crate::ui::list::{ListRows, RowRequest};
 use crate::ui::text_input::TextRequest;
 use crate::ui::tree::TreeLine;
 use crate::ui::{ScrollMetrics, Ui};
@@ -119,7 +120,7 @@ pub(crate) struct ScrollState {
     /// While dragging the scrollbar: press position relative to the thumb start.
     pub(crate) grab: f32,
     pub(crate) horizontal: bool,
-    /// The row height of a virtual list, 0 for another area.
+    /// The row height of a virtual list with rows of one height, else 0.
     pub(crate) row: f32,
     /// Enclosing scroll area on the same layer and axis, if any.
     pub(crate) parent: Option<Id>,
@@ -166,6 +167,13 @@ impl ScrollState {
     /// Whether its content is longer than its viewport.
     pub(crate) fn overflows(&self) -> bool {
         self.viewport > 0.0 && self.extent > self.viewport
+    }
+
+    /// Moves the content and the view together, as when what is above the view changes height.
+    pub(crate) fn shift(&mut self, by: f32) {
+        self.offset += by;
+        self.laid += by;
+        self.extent += by;
     }
 
     /// Distance left to scroll in `delta`'s direction, in logical pixels.
@@ -374,6 +382,8 @@ pub struct Context {
     /// Containers that build only the rows near their visible part: id, node, and the range of
     /// their height built. A pass whose visible part leaves that range is rebuilt.
     pub(crate) culled: Vec<(Id, u32, f32, f32)>,
+    /// The scopes of the rows of keyed lists, read before the rows are declared.
+    pub(crate) row_scopes: Vec<Id>,
     /// Their content width after the last layout, and the frame last queried.
     pub(crate) widths: IdMap<Id, (f32, u64)>,
     /// Context menus: position and frame last seen.
@@ -523,6 +533,8 @@ pub struct Context {
     /// Previous frame: horizontal scroll areas.
     scroll_hits_x: Vec<(Id, Rect, u16)>,
     pub(crate) scroll: IdMap<Id, ScrollState>,
+    /// Virtual lists whose rows differ in height or have keys.
+    pub(crate) lists: IdMap<Id, ListRows>,
     /// Down and across.
     inertia: [Inertia; 2],
     /// The area each wheel or trackpad gesture scrolls, down and across, and when it last did.
@@ -562,8 +574,8 @@ pub struct Context {
     pub(crate) reveal_focus: bool,
     /// A widget to scroll into view after layout, with `Ui::scroll_into_view`.
     pub(crate) reveal: Option<Id>,
-    /// Rows to scroll lists to when they are next declared, with `Ui::scroll_to_row`.
-    pub(crate) row_requests: Vec<(Id, usize)>,
+    /// Rows to scroll lists to, with `Ui::scroll_to_row` and `Ui::set_top_row`.
+    pub(crate) row_requests: Vec<RowRequest>,
     /// Focus came from the keyboard: show the focus ring.
     pub(crate) focus_visible: bool,
     /// Widget just focused with Tab; an input selects all.
@@ -701,6 +713,7 @@ impl Context {
             popups: IdMap::default(),
             measured: Vec::new(),
             culled: Vec::new(),
+            row_scopes: Vec::new(),
             widths: IdMap::default(),
             dialogs: IdMap::default(),
             dialog_focus: IdMap::default(),
@@ -789,6 +802,7 @@ impl Context {
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
             scroll: IdMap::default(),
+            lists: IdMap::default(),
             inertia: Default::default(),
             scroll_gesture: [None; 2],
             pinchers: Vec::new(),
@@ -1208,6 +1222,7 @@ impl Context {
         self.menu_items.clear();
         self.measured.clear();
         self.culled.clear();
+        self.row_scopes.clear();
         self.closers.clear();
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
@@ -1416,6 +1431,7 @@ impl Context {
                 areas[node as usize][usize::from(horizontal)] = Some(id);
             }
         }
+        self.measure_rows();
         for &(id, node, horizontal) in &self.scrollers {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;
@@ -1506,6 +1522,7 @@ impl Context {
             hits.push((id, visible, layer));
         }
         self.settle_snaps();
+        self.lists.retain(|_, list| list.seen == frame);
         let inertia = &mut self.inertia;
         self.scroll.retain(|&id, state| {
             let kept = state.seen == frame;

@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::{Context, ScrollState};
+use crate::id::Id;
 use crate::inertia::Inertia;
 use crate::style::Align;
 
@@ -26,7 +27,8 @@ impl Context {
                 && flung == id
                 && let Some(state) = self.scroll.get(&id)
             {
-                let target = self.snap_target(node, horizontal, align, state, state.offset + reach);
+                let target =
+                    self.snap_target(id, node, horizontal, align, state, state.offset + reach);
                 self.inertia[axis].aim(target - state.offset);
                 continue;
             }
@@ -49,7 +51,7 @@ impl Context {
             if state.moved_at <= state.settled_at {
                 continue;
             }
-            let target = self.snap_target(node, horizontal, align, state, state.offset);
+            let target = self.snap_target(id, node, horizontal, align, state, state.offset);
             let delta = target - state.offset;
             if let Some(state) = self.scroll.get_mut(&id) {
                 state.settled_at = Some(now);
@@ -72,6 +74,7 @@ impl Context {
     /// count too, so that one already there stays.
     fn snap_target(
         &self,
+        id: Id,
         node: u32,
         horizontal: bool,
         align: Align,
@@ -87,7 +90,15 @@ impl Context {
         let max = (state.extent - view).max(0.0);
         let nearest = |a: &f32, b: &f32| (a - offset).abs().total_cmp(&(b - offset).abs());
         let ends = [0.0, max];
-        let target = if state.row > 0.0 {
+        let heights = self.lists.get(&id).and_then(|list| list.heights.as_ref());
+        let target = if let Some(heights) = heights {
+            // The row there and its neighbors, built or not.
+            let at = heights.row_at(offset + part * view);
+            let rows = at.saturating_sub(1)..(at + 2).min(heights.len());
+            let points =
+                rows.map(|row| heights.offset_of(row) + part * (heights.height(row) - view));
+            ends.into_iter().chain(points).min_by(nearest)
+        } else if state.row > 0.0 {
             let row = state.row;
             let last = ((state.extent / row).round() - 1.0).max(0.0);
             let k = ((offset + part * (view - row)) / row).round().clamp(0.0, last);

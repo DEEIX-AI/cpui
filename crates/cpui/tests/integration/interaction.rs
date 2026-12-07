@@ -248,6 +248,188 @@ fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
     assert!((bottom - 400.0).abs() < 0.5, "{bottom}");
 }
 
+/// A 200 high list of messages of one to four lines each, keyed by their number; or of rows of one
+/// height, if `fixed`.
+#[derive(Default)]
+struct Chat {
+    ids: Vec<u64>,
+    stick: bool,
+    fixed: bool,
+    /// An estimate of a few pixels, far short of what the rows take.
+    short: bool,
+    jump: Option<usize>,
+    offset: Option<f32>,
+    /// A place to put at the top once, or every pass while `keep` is set.
+    place: Option<(usize, f32)>,
+    keep: bool,
+    /// The place read.
+    top: (usize, f32),
+    built: usize,
+}
+
+impl App for Chat {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let (ids, built) = (&self.ids, &mut self.built);
+        *built = 0;
+        let mut list = ui.list(ids.len()).h(200);
+        list = if self.fixed {
+            list.row_height(20)
+        } else {
+            list.estimated_row_height(if self.short { 2 } else { 20 })
+        };
+        if self.stick {
+            list = list.stick_to_end();
+        }
+        let list = list.row_key(|row| ids[row]).show(|ui, row| {
+            *built += 1;
+            let more = "\n…".repeat(ids[row] as usize % 4);
+            ui.text(format_args!("{}{more}", ids[row]));
+        });
+        if let Some(row) = self.jump.take() {
+            ui.scroll_to_row(&list, row);
+        }
+        if let Some(offset) = self.offset.take() {
+            ui.set_scroll_offset(&list, offset);
+        }
+        if let Some((row, offset)) = self.place {
+            ui.set_top_row(&list, row, offset);
+            self.place = self.place.filter(|_| self.keep);
+        }
+        self.top = ui.top_row(&list);
+    }
+}
+
+/// The built messages: number, node, top and bottom.
+fn messages(d: &Driver<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
+    let nodes = d.nodes().into_iter();
+    let message = nodes.filter_map(|(node, n)| {
+        let number = n.value()?.lines().next()?.parse().ok()?;
+        let bounds = n.bounds()?;
+        Some((number, node, bounds.y0, bounds.y1))
+    });
+    message.collect()
+}
+
+fn message(d: &Driver<Chat>, number: u64) -> Option<(cpui::accesskit::NodeId, f64, f64)> {
+    let found = messages(d).into_iter().find(|m| m.0 == number);
+    found.map(|(_, node, top, bottom)| (node, top, bottom))
+}
+
+#[test]
+fn rows_of_their_own_heights_scroll_as_far_as_asked() {
+    let mut d = Driver::new(Chat {
+        ids: (0..10_000).collect(),
+        ..Chat::default()
+    });
+    assert!(d.app.built <= 12, "built {} rows", d.app.built);
+    let (one, two) = (message(&d, 1).unwrap(), message(&d, 2).unwrap());
+    assert_eq!(one.2, two.1, "rows touch");
+    assert!(two.2 - two.1 > one.2 - one.1, "each as tall as its text");
+
+    d.app.jump = Some(5000);
+    d.frame();
+    assert_eq!(message(&d, 5000).unwrap().2, 200.0);
+
+    // Up over rows never measured: what is in view moves by just as much.
+    for step in 0..20 {
+        let seen = messages(&d).into_iter().find(|m| m.2 >= 0.0).unwrap();
+        (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((50.0, 100.0)), -15.0);
+        d.frame();
+        let top = message(&d, seen.0).unwrap().1;
+        assert!((top - seen.2 - 15.0).abs() < 0.5, "step {step}: {top}");
+    }
+    d.app.offset = Some(f32::MAX);
+    d.frame();
+    assert_eq!(message(&d, 9999).unwrap().2, 200.0, "the end");
+
+    // Sticking to its end, it starts there and follows what is added.
+    let mut d = Driver::new(Chat {
+        ids: (0..100).collect(),
+        stick: true,
+        ..Chat::default()
+    });
+    d.frame();
+    d.app.ids.push(103);
+    d.frame();
+    assert_eq!(message(&d, 103).unwrap().2, 200.0);
+}
+
+#[test]
+fn a_keyed_list_keeps_its_place_as_rows_come_and_go_above() {
+    for stick in [false, true] {
+        let mut d = Driver::new(Chat {
+            ids: (1000..1300).collect(),
+            stick,
+            ..Chat::default()
+        });
+        d.app.jump = Some(100);
+        d.frame();
+        // The same node in the same place, so what a row holds went with it.
+        let before = message(&d, 1100);
+        assert!(before.is_some());
+        d.app.ids.splice(0..0, 950..1000);
+        d.frame();
+        assert_eq!(message(&d, 1100), before, "added above, stick: {stick}");
+        d.app.ids.drain(..80);
+        d.frame();
+        assert_eq!(message(&d, 1100), before, "removed above, stick: {stick}");
+
+        // At the start, only a list sticking to its end holds on to the rows it showed.
+        d.app.offset = Some(0.0);
+        d.frame();
+        d.app.ids.splice(0..0, 1025..1030);
+        d.frame();
+        let top = if stick { 1030 } else { 1025 };
+        assert_eq!(message(&d, top).unwrap().1, 0.0, "stick: {stick}");
+    }
+}
+
+#[test]
+fn a_list_reopens_at_the_row_it_was_left_at() {
+    for (fixed, stick, short) in [
+        (false, false, false),
+        (false, true, true),
+        (true, false, false),
+    ] {
+        let chat = || Chat {
+            ids: (0..100).collect(),
+            fixed,
+            stick,
+            short,
+            ..Chat::default()
+        };
+        let mut d = Driver::new(chat());
+        // Near the end, where estimates fall shortest of the content below.
+        d.app.jump = Some(90);
+        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((50.0, 100.0)), -7.0);
+        d.frame();
+        let left = d.app.top;
+        let seen = message(&d, left.0 as u64).unwrap().1;
+
+        // In a list that has measured none of the rows above, and all within one frame.
+        let mut d = Driver::new(chat());
+        d.app.place = Some(left);
+        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        assert_eq!(d.app.top.0, left.0, "fixed: {fixed}, stick: {stick}");
+        assert!(
+            (d.app.top.1 - left.1).abs() < 0.5,
+            "{:?} {left:?}",
+            d.app.top
+        );
+        assert_eq!(message(&d, left.0 as u64).unwrap().1, seen);
+
+        // Past what the content allows, it stops at the end, and asked every pass it idles.
+        (d.app.place, d.app.keep) = (Some((usize::MAX, 0.0)), true);
+        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        assert!(message(&d, 99).is_some_and(|m| m.2 <= 200.0));
+        d.app.ids.clear();
+        d.frame();
+        assert!(!d.frame().repaint, "empty, fixed: {fixed}");
+    }
+}
+
 #[test]
 fn a_row_taller_than_the_view_shows_its_top_when_revealed() {
     /// Rows 32 high in a view less than that, as a table with a row selected or a list scrolled

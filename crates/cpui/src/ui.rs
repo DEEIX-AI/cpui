@@ -19,7 +19,7 @@ mod feedback;
 mod form;
 mod icon;
 mod image;
-mod list;
+pub(crate) mod list;
 mod menu;
 mod menu_bar;
 mod number;
@@ -67,7 +67,7 @@ pub use image::ImageError;
 #[cfg(windows)]
 pub(crate) use image::png_rgba;
 pub use image::{Bitmap, Image};
-pub use list::List;
+pub use list::{KeyedList, List};
 pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
