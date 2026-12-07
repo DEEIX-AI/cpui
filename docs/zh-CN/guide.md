@@ -139,6 +139,8 @@ fn message(ui: &mut Ui<'_>) -> Option<Target> {
 
 没有链接和标签的段落也要写明键的类型，例如 `ui.rich_text::<()>(…)`。同一段里的片段字号相同，用 `text_size` 或 `text_sm` 设置。
 
+若需在普通 `ui.text`、`ui.text_input` 或 `ui.textarea` 上按字节范围高亮搜索命中、错误下划线或删除线，可使用 `.highlight(range, color)`、`.underline_range(range, color)`、`.strikethrough_range(range, color)` 或传入 `TextHighlight` 的 `.highlights(...)`；越界或落在字符内部的字节偏移会自动对齐到合法的 UTF-8 字符边界。
+
 ## 5. 值和组件
 
 表单组件以 `&mut` 接收所编辑的值。用户修改后，组件在返回之前写入新值。需要响应变化时使用 `changed()`：

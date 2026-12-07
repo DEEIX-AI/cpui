@@ -1,12 +1,116 @@
 use std::fmt::Display;
+use std::ops::Range;
 
 use accesskit::Role;
 use cpui_render::{Color, Font, FontKind, FontWeight};
 
 use super::{Element, Kind, Response, TextSpec, Ui, Widget};
+use crate::element::{TextSpan, clamp_char_boundary};
 use crate::id::Id;
 use crate::input::CursorIcon;
 use crate::style::{Align, Length, Sizing};
+
+/// A background fill, underline, or strikethrough painted on a UTF-8 byte range of a [`Text`]
+/// or [`TextInput`](crate::TextInput).
+///
+/// Out-of-bounds or mid-character byte offsets are clamped to valid UTF-8 character boundaries;
+/// empty or reversed ranges are ignored.
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::TextHighlight;
+/// # cpui::doctest::show(move |ui| {
+/// let warn = ui.theme().warning;
+/// ui.text("Match found in report.txt")
+///     .highlights([TextHighlight::bg(0..5, warn.alpha(0.35)).with_underline(warn)]);
+/// # });
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextHighlight {
+    /// UTF-8 byte range in the text.
+    pub range: Range<usize>,
+    /// Background fill painted behind the characters, if any.
+    pub background: Option<Color>,
+    /// Underline painted beneath the characters, if any.
+    pub underline: Option<Color>,
+    /// Strikethrough painted across the characters, if any.
+    pub strikethrough: Option<Color>,
+}
+
+impl TextHighlight {
+    /// Creates an empty highlight on `range`; add decorations with [`with_bg`](Self::with_bg),
+    /// [`with_underline`](Self::with_underline), or [`with_strikethrough`](Self::with_strikethrough).
+    pub fn new(range: Range<usize>) -> TextHighlight {
+        TextHighlight {
+            range,
+            background: None,
+            underline: None,
+            strikethrough: None,
+        }
+    }
+
+    /// Highlights `range` with background `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, TextHighlight};
+    ///
+    /// let h = TextHighlight::bg(0..5, Color::hex(0xfef08a));
+    /// assert_eq!(h.range, 0..5);
+    /// assert_eq!(h.background, Some(Color::hex(0xfef08a)));
+    /// ```
+    pub fn bg(range: Range<usize>, color: Color) -> TextHighlight {
+        TextHighlight::new(range).with_bg(color)
+    }
+
+    /// Underlines `range` in `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, TextHighlight};
+    ///
+    /// let h = TextHighlight::underline(6..11, Color::hex(0xdc2626));
+    /// assert_eq!(h.underline, Some(Color::hex(0xdc2626)));
+    /// ```
+    pub fn underline(range: Range<usize>, color: Color) -> TextHighlight {
+        TextHighlight::new(range).with_underline(color)
+    }
+
+    /// Strikes through `range` in `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, TextHighlight};
+    ///
+    /// let h = TextHighlight::strikethrough(0..4, Color::hex(0x6b7280));
+    /// assert_eq!(h.strikethrough, Some(Color::hex(0x6b7280)));
+    /// ```
+    pub fn strikethrough(range: Range<usize>, color: Color) -> TextHighlight {
+        TextHighlight::new(range).with_strikethrough(color)
+    }
+
+    /// Sets the background fill color.
+    pub fn with_bg(mut self, color: Color) -> TextHighlight {
+        self.background = Some(color);
+        self
+    }
+
+    /// Sets the underline color.
+    pub fn with_underline(mut self, color: Color) -> TextHighlight {
+        self.underline = Some(color);
+        self
+    }
+
+    /// Sets the strikethrough color.
+    pub fn with_strikethrough(mut self, color: Color) -> TextHighlight {
+        self.strikethrough = Some(color);
+        self
+    }
+}
 
 /// A piece of text, declared with [`Ui::text`], [`Ui::heading`] or [`Ui::title`].
 ///
@@ -64,6 +168,7 @@ impl<'a> Ui<'a> {
             line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
+            highlights: 0..0,
         };
         let text = Text {
             id,
@@ -409,6 +514,108 @@ impl Element<'_, '_, Text> {
     /// ```
     pub fn selectable(self) -> Self {
         self.with(|t| t.selectable = true)
+    }
+
+    /// Highlights the UTF-8 byte `range` with background `color`.
+    ///
+    /// Multiple calls can be chained; offsets outside the text or inside a multi-byte character
+    /// are clamped to valid character boundaries.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let mark = ui.theme().warning.alpha(0.35);
+    /// ui.text("Search result match").highlight(14..19, mark);
+    /// # });
+    /// ```
+    pub fn highlight(mut self, range: Range<usize>, color: Color) -> Self {
+        self.push_highlight(TextHighlight::bg(range, color));
+        self
+    }
+
+    /// Underlines the UTF-8 byte `range` in `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let danger = ui.theme().danger;
+    /// ui.text("Unknown identifier").underline_range(8..18, danger);
+    /// # });
+    /// ```
+    pub fn underline_range(mut self, range: Range<usize>, color: Color) -> Self {
+        self.push_highlight(TextHighlight::underline(range, color));
+        self
+    }
+
+    /// Strikes through the UTF-8 byte `range` in `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let muted = ui.theme().muted_foreground;
+    /// ui.text("Deprecated API").strikethrough_range(0..10, muted);
+    /// # });
+    /// ```
+    pub fn strikethrough_range(mut self, range: Range<usize>, color: Color) -> Self {
+        self.push_highlight(TextHighlight::strikethrough(range, color));
+        self
+    }
+
+    /// Applies a sequence of [`TextHighlight`]s (background fills, underlines, strikethroughs)
+    /// to byte ranges of the text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TextHighlight;
+    /// # cpui::doctest::show(move |ui| {
+    /// let accent = ui.theme().accent;
+    /// let danger = ui.theme().danger;
+    /// ui.text("foo bar baz").highlights([
+    ///     TextHighlight::bg(0..3, accent.alpha(0.25)),
+    ///     TextHighlight::underline(8..11, danger),
+    /// ]);
+    /// # });
+    /// ```
+    pub fn highlights(mut self, highlights: impl IntoIterator<Item = TextHighlight>) -> Self {
+        for highlight in highlights {
+            self.push_highlight(highlight);
+        }
+        self
+    }
+
+    fn push_highlight(&mut self, highlight: TextHighlight) {
+        if highlight.background.is_none()
+            && highlight.underline.is_none()
+            && highlight.strikethrough.is_none()
+        {
+            return;
+        }
+        let text = self.spec().spec.text.clone();
+        let s = &self.ui.ctx.strings[text.start as usize..text.end as usize];
+        let start = clamp_char_boundary(s, highlight.range.start);
+        let end = clamp_char_boundary(s, highlight.range.end);
+        if start >= end {
+            return;
+        }
+        let index = self.ui.ctx.text_highlights.len() as u32;
+        self.ui.ctx.text_highlights.push(TextSpan {
+            start: start as u32,
+            end: end as u32,
+            background: highlight.background,
+            underline: highlight.underline,
+            strikethrough: highlight.strikethrough,
+        });
+        let slot = &mut self.spec().spec.highlights;
+        if slot.start == slot.end {
+            *slot = index..index + 1;
+        } else {
+            debug_assert_eq!(slot.end, index);
+            slot.end = index + 1;
+        }
     }
 
     /// One line, shortened with an ellipsis when it does not fit.

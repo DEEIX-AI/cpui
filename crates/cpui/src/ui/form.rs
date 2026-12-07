@@ -330,6 +330,7 @@ impl Ui<'_> {
             line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
+            highlights: 0..0,
         })
     }
 }

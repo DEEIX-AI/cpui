@@ -11,7 +11,7 @@ use unicode_segmentation::UnicodeSegmentation as _;
 use crate::context::Context;
 use crate::context::touch::{EditCommand, move_end};
 use crate::edit::{self, Affinity, Cursor, History, Join};
-use crate::element::Content;
+use crate::element::{Content, clamp_char_boundary};
 use crate::id::Id;
 use crate::input::Key;
 use crate::ui::{Response, Ui};
@@ -722,6 +722,7 @@ impl Editor<'_, '_> {
         focused: bool,
         caret_point: (f32, f32),
         scroll: (f32, f32),
+        mut highlights: Range<u32>,
     ) -> (Content, Range<u32>, bool, Rect) {
         let (value, password) = (self.value.as_str(), self.layout.password);
         let lines = std::mem::take(&mut self.lines);
@@ -777,8 +778,21 @@ impl Editor<'_, '_> {
             None => ctx.scratch_lines = lines,
         }
         let (caret, selection) = if placeholder_shown {
+            highlights = 0..0;
             (0, 0..0)
         } else {
+            for span in &mut ctx.text_highlights[highlights.start as usize..highlights.end as usize]
+            {
+                let start = clamp_char_boundary(value, span.start as usize);
+                let end = clamp_char_boundary(value, span.end as usize);
+                if start < end {
+                    span.start = shown(start) as u32;
+                    span.end = shown(end) as u32;
+                } else {
+                    span.start = 0;
+                    span.end = 0;
+                }
+            }
             let range = self.cursor.selection();
             (
                 shown(self.cursor.caret) as u32,
@@ -804,6 +818,7 @@ impl Editor<'_, '_> {
             placeholder: placeholder_shown,
             focused,
             size: self.layout.size,
+            highlights,
         };
         (element, text, placeholder_shown, caret_rect)
     }

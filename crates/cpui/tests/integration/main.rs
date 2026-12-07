@@ -57,6 +57,7 @@ mod states;
 mod stick_to_end;
 mod submenu;
 mod table_selection;
+mod text_highlights;
 mod theme;
 mod toggle;
 mod tree;

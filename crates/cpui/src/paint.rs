@@ -249,6 +249,7 @@ fn paint_node<A: App>(
             metrics,
             align,
             selection,
+            highlights,
             ..
         } => {
             let face = *font;
@@ -266,13 +267,31 @@ fn paint_node<A: App>(
                 }
                 inner.x + crate::wrap::align_offset(*align, (inner.w - w).max(0.0), dir)
             };
-            // Selection background of the line `s` at byte `a` of `strings`, top left `(x, top)`.
+            // Highlights and selection of the line `s` at byte `a` of `strings`, top left `(x, top)`.
             let selected = (text.start + selection.start, text.start + selection.end);
+            let h_spans = &ctx.text_highlights[highlights.start as usize..highlights.end as usize];
             let m = frame.metrics(face);
             let line = metrics.line;
-            let highlight = |frame: &mut Frame<'_>, (a, s): (u32, &str), dir, x: f32, top: f32| {
+            let thickness = (face.size / 14.0).max(1.0);
+            let paint_bg = |frame: &mut Frame<'_>, (a, s): (u32, &str), dir, x: f32, top: f32| {
+                let end = a + s.len() as u32;
+                for span in h_spans {
+                    let Some(bg) = span.background else {
+                        continue;
+                    };
+                    let (sa, sb) = (text.start + span.start, text.start + span.end);
+                    let lo = sa.max(a) as usize - a as usize;
+                    let hi = sb.min(end).saturating_sub(a) as usize;
+                    if lo < hi {
+                        let (bands, n) = spans(frame, face, s, dir, lo..hi);
+                        for &(x1, x2) in &bands[..n] {
+                            let band = Rect::new(x + x1, top, x2 - x1, line);
+                            frame.rect_clipped(band, 0.0, bg, clip);
+                        }
+                    }
+                }
                 let lo = selected.0.max(a) as usize - a as usize;
-                let hi = (selected.1.min(a + s.len() as u32)).saturating_sub(a) as usize;
+                let hi = (selected.1.min(end)).saturating_sub(a) as usize;
                 if lo < hi {
                     let (bands, n) = spans(frame, face, s, dir, lo..hi);
                     for &(x1, x2) in &bands[..n] {
@@ -281,6 +300,44 @@ fn paint_node<A: App>(
                     }
                 }
             };
+            let paint_fg =
+                |frame: &mut Frame<'_>, (a, s): (u32, &str), dir, x: f32, baseline: f32| {
+                    if h_spans.is_empty() {
+                        return;
+                    }
+                    let end = a + s.len() as u32;
+                    let under_y = baseline + (m.descent * 0.4).max(1.0);
+                    let strike_y = baseline - m.x_height / 2.0 - thickness / 2.0;
+                    for span in h_spans {
+                        if span.underline.is_none() && span.strikethrough.is_none() {
+                            continue;
+                        }
+                        let (sa, sb) = (text.start + span.start, text.start + span.end);
+                        let lo = sa.max(a) as usize - a as usize;
+                        let hi = sb.min(end).saturating_sub(a) as usize;
+                        if lo < hi {
+                            let (bands, n) = spans(frame, face, s, dir, lo..hi);
+                            for &(x1, x2) in &bands[..n] {
+                                if let Some(c) = span.underline {
+                                    frame.rect_clipped(
+                                        Rect::new(x + x1, under_y, x2 - x1, thickness),
+                                        0.0,
+                                        c,
+                                        clip,
+                                    );
+                                }
+                                if let Some(c) = span.strikethrough {
+                                    frame.rect_clipped(
+                                        Rect::new(x + x1, strike_y, x2 - x1, thickness),
+                                        0.0,
+                                        c,
+                                        clip,
+                                    );
+                                }
+                            }
+                        }
+                    }
+                };
             // Draws the line `(a, b)` of `strings` at `top` and `baseline`, ending with an
             // ellipsis if `ends`: at the text's end, so on the left for right-to-left.
             let mut draw = |frame: &mut Frame<'_>, (a, b): (u32, u32), top, baseline, ends| {
@@ -293,8 +350,9 @@ fn paint_node<A: App>(
                 } else {
                     0.0
                 };
-                highlight(frame, (a, s), dir, x + lead, top);
+                paint_bg(frame, (a, s), dir, x + lead, top);
                 let end = frame.text_line(face, (x + lead, baseline), s, dir, *color, clip);
+                paint_fg(frame, (a, s), dir, x + lead, baseline);
                 if ends && !dir.is_rtl() {
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
@@ -334,10 +392,13 @@ fn paint_node<A: App>(
             placeholder,
             focused,
             size,
+            highlights,
         } => {
             let area = clip.intersect(inner);
             let m = frame.metrics(Font::ui(*size));
             let line = (m.ascent + m.descent).ceil();
+            let thickness = (*size / 14.0).max(1.0);
+            let h_spans = &ctx.text_highlights[highlights.start as usize..highlights.end as usize];
             let color = if *placeholder {
                 theme.muted_foreground
             } else {
@@ -365,6 +426,25 @@ fn paint_node<A: App>(
                 let baseline = baseline_of(frame, top, &m, line);
                 let s = &strings[a as usize..b as usize];
                 let dir = paragraphs.dir((a - text.start) as usize);
+                let composing_line = i == caret_line && !p.is_empty();
+                // Range highlight backgrounds sit behind user selection and glyphs.
+                if !*placeholder && !composing_line {
+                    for span in h_spans {
+                        let Some(bg) = span.background else {
+                            continue;
+                        };
+                        let (sa, sb) = (text.start + span.start, text.start + span.end);
+                        let lo = sa.max(a) as usize - a as usize;
+                        let hi = sb.min(b).saturating_sub(a) as usize;
+                        if lo < hi {
+                            let (bands, n) = spans(frame, face, s, dir, lo..hi);
+                            for &(x1, x2) in &bands[..n] {
+                                let band = Rect::new(x0 + x1, top, x2 - x1, line);
+                                frame.rect_clipped(band, 0.0, bg, area);
+                            }
+                        }
+                    }
+                }
                 // A selection crossing the line end extends, to include the newline.
                 let (lo, hi) = (sel.start.max(a), sel.end.min(b));
                 if *focused && !sel.is_empty() && (lo < hi || (sel.start <= b && sel.end > b)) {
@@ -382,7 +462,7 @@ fn paint_node<A: App>(
                         frame.rect_clipped(band, 0.0, theme.selection, area);
                     }
                 }
-                if i == caret_line && !p.is_empty() {
+                if composing_line {
                     // Shape preedit with the text, for correct bidi and Arabic joining.
                     let head = &strings[a as usize..at as usize];
                     let tail = &strings[at as usize..b as usize];
@@ -407,6 +487,39 @@ fn paint_node<A: App>(
                     caret_x = x0 + frame.caret_x(face, &composed, dir, at.0 + to);
                 } else {
                     frame.text_line(face, (x0, baseline), s, dir, color, area);
+                    if !*placeholder && !h_spans.is_empty() {
+                        let under_y = baseline + (m.descent * 0.4).max(1.0);
+                        let strike_y = baseline - m.x_height / 2.0 - thickness / 2.0;
+                        for span in h_spans {
+                            if span.underline.is_none() && span.strikethrough.is_none() {
+                                continue;
+                            }
+                            let (sa, sb) = (text.start + span.start, text.start + span.end);
+                            let lo = sa.max(a) as usize - a as usize;
+                            let hi = sb.min(b).saturating_sub(a) as usize;
+                            if lo < hi {
+                                let (bands, n) = spans(frame, face, s, dir, lo..hi);
+                                for &(x1, x2) in &bands[..n] {
+                                    if let Some(c) = span.underline {
+                                        frame.rect_clipped(
+                                            Rect::new(x0 + x1, under_y, x2 - x1, thickness),
+                                            0.0,
+                                            c,
+                                            area,
+                                        );
+                                    }
+                                    if let Some(c) = span.strikethrough {
+                                        frame.rect_clipped(
+                                            Rect::new(x0 + x1, strike_y, x2 - x1, thickness),
+                                            0.0,
+                                            c,
+                                            area,
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             if *focused {

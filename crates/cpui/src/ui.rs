@@ -89,7 +89,7 @@ pub use slider::{Progress, RangeSlider, Slider};
 pub use switch::Switch;
 pub use table::{Sort, SortDirection, Table, TableColumn, TableResponse, TableRow};
 pub use tabs::Tabs;
-pub use text::Text;
+pub use text::{Text, TextHighlight};
 pub use text_input::{TextInput, TextSelection};
 pub use toast::{Toast, ToastPosition};
 pub use toggle::Toggle;
@@ -207,6 +207,8 @@ pub(crate) struct TextSpec {
     line_height: Option<f32>,
     align: Align,
     width: Sizing,
+    /// Highlight and decoration spans in `Context::text_highlights`.
+    highlights: Range<u32>,
 }
 
 /// The handle used to build an interface.
@@ -1686,6 +1688,7 @@ impl<'a> Ui<'a> {
             line_height: None,
             align: Align::Start,
             width: Sizing::Fit,
+            highlights: 0..0,
         })
     }
 
@@ -1730,6 +1733,7 @@ impl<'a> Ui<'a> {
             metrics,
             align: spec.align,
             selection: 0..0,
+            highlights: spec.highlights,
         });
         node
     }

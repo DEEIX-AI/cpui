@@ -153,7 +153,9 @@ impl App for Everything {
             ui.heading("你好，CPUI");
             // Punctuation fonts decided from the text around them.
             ui.text("他说“你好”。");
-            ui.text("中文——English “引用”");
+            ui.text("中文——English “引用”")
+                .highlight(0..6, Color::hex(0xfef08a))
+                .underline_range(12..19, muted);
             ui.text(format_args!("点了 {} 次", self.count)).text_color(muted);
             ui.row().gap(8).children(|ui| {
                 if ui.button(format_args!("点击 {}", self.count)).clicked() {

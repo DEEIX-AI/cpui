@@ -474,6 +474,8 @@ pub struct Context {
     pub(crate) replay_path: Option<ReplayPath>,
     /// Byte ranges in `strings` of wrapped text lines.
     pub(crate) lines: Vec<(u32, u32)>,
+    /// Range highlights and decorations on `Content::Text` and `Content::Input`.
+    pub(crate) text_highlights: Vec<crate::element::TextSpan>,
     /// Runs of paragraphs of styled text, in declaration order.
     pub(crate) runs: Vec<crate::rich::Run>,
     /// Links and tags in such paragraphs: id and index in `runs`.
@@ -738,6 +740,7 @@ impl Context {
             paths: cpui_render::PathList::default(),
             replay_path: None,
             lines: Vec::new(),
+            text_highlights: Vec::new(),
             runs: Vec::new(),
             links: Vec::new(),
             pieces: Vec::new(),
@@ -1180,6 +1183,7 @@ impl Context {
         self.paths.clear();
         self.runs.clear();
         self.links.clear();
+        self.text_highlights.clear();
         self.input_lines.clear();
         self.focusables.clear();
         self.modal_before = self.modal.is_some();

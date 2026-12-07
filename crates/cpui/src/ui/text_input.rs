@@ -3,13 +3,13 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use cpui_render::{Font, Rect};
+use cpui_render::{Color, Font, Rect};
 
 use super::scroll::Scrollbar;
-use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use super::{Element, IconName, Kind, Response, Size, TextHighlight, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::edit::{Cursor, Join};
-use crate::element::Content;
+use crate::element::{Content, TextSpan};
 use crate::id::Id;
 use crate::input::CursorIcon;
 use crate::input::KeySet;
@@ -48,6 +48,8 @@ pub struct TextInput<'v> {
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
     min_text: f32,
+    /// Highlight and decoration spans in `Context::text_highlights`.
+    highlights: Range<u32>,
 }
 
 /// A text input's caret and selection, read with [`Ui::text_selection`].
@@ -210,6 +212,7 @@ impl<'a> Ui<'a> {
             clearable: false,
             size: Size::Medium,
             min_text: 0.0,
+            highlights: 0..0,
         };
         Element::new(self, input)
     }
@@ -449,6 +452,108 @@ impl Element<'_, '_, TextInput<'_>> {
     pub fn clearable(self) -> Self {
         self.with(|i| i.clearable = true)
     }
+
+    /// Highlights the UTF-8 byte `range` of the input's text with background `color`.
+    ///
+    /// Offsets outside the text or inside a multi-byte character are clamped to valid character
+    /// boundaries after any edits made on the same frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut text = String::from("Find this word");
+    /// # cpui::doctest::show(move |ui| {
+    /// let mark = ui.theme().warning.alpha(0.35);
+    /// ui.text_input(&mut text).highlight(5..9, mark);
+    /// # });
+    /// ```
+    pub fn highlight(mut self, range: Range<usize>, color: Color) -> Self {
+        self.push_highlight(TextHighlight::bg(range, color));
+        self
+    }
+
+    /// Underlines the UTF-8 byte `range` of the input's text in `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut text = String::from("teh typo");
+    /// # cpui::doctest::show(move |ui| {
+    /// let danger = ui.theme().danger;
+    /// ui.text_input(&mut text).underline_range(0..3, danger);
+    /// # });
+    /// ```
+    pub fn underline_range(mut self, range: Range<usize>, color: Color) -> Self {
+        self.push_highlight(TextHighlight::underline(range, color));
+        self
+    }
+
+    /// Strikes through the UTF-8 byte `range` of the input's text in `color`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut text = String::from("old value");
+    /// # cpui::doctest::show(move |ui| {
+    /// let muted = ui.theme().muted_foreground;
+    /// ui.text_input(&mut text).strikethrough_range(0..3, muted);
+    /// # });
+    /// ```
+    pub fn strikethrough_range(mut self, range: Range<usize>, color: Color) -> Self {
+        self.push_highlight(TextHighlight::strikethrough(range, color));
+        self
+    }
+
+    /// Applies a sequence of [`TextHighlight`]s (background fills, underlines, strikethroughs)
+    /// to byte ranges of the input's text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TextHighlight;
+    /// # let mut code = String::from("let x = err;");
+    /// # cpui::doctest::show(move |ui| {
+    /// let danger = ui.theme().danger;
+    /// ui.textarea(&mut code).highlights([
+    ///     TextHighlight::bg(8..11, danger.alpha(0.2)).with_underline(danger),
+    /// ]);
+    /// # });
+    /// ```
+    pub fn highlights(mut self, highlights: impl IntoIterator<Item = TextHighlight>) -> Self {
+        for highlight in highlights {
+            self.push_highlight(highlight);
+        }
+        self
+    }
+
+    fn push_highlight(&mut self, highlight: TextHighlight) {
+        if highlight.background.is_none()
+            && highlight.underline.is_none()
+            && highlight.strikethrough.is_none()
+        {
+            return;
+        }
+        let start = highlight.range.start.min(u32::MAX as usize) as u32;
+        let end = highlight.range.end.min(u32::MAX as usize) as u32;
+        if start >= end {
+            return;
+        }
+        let index = self.ui.ctx.text_highlights.len() as u32;
+        self.ui.ctx.text_highlights.push(TextSpan {
+            start,
+            end,
+            background: highlight.background,
+            underline: highlight.underline,
+            strikethrough: highlight.strikethrough,
+        });
+        let slot = &mut self.spec().highlights;
+        if slot.start == slot.end {
+            *slot = index..index + 1;
+        } else {
+            debug_assert_eq!(slot.end, index);
+            slot.end = index + 1;
+        }
+    }
 }
 
 impl Widget for TextInput<'_> {
@@ -469,6 +574,7 @@ impl Widget for TextInput<'_> {
             clearable,
             size: control,
             min_text,
+            highlights,
         } = self;
         let rows = if password { None } else { rows };
         let id = ui.next_id(Kind::Input);
@@ -695,7 +801,7 @@ impl Widget for TextInput<'_> {
         // Before the lines go back to the context with the element.
         let extent = editor.extent();
         let (element, text, placeholder_shown, caret) =
-            editor.element(ui, placeholder, focused, caret_point, scroll);
+            editor.element(ui, placeholder, focused, caret_point, scroll, highlights);
         let filled = !editor.value.is_empty();
         let muted = theme.muted_foreground;
         let glyph = size + 2.0;

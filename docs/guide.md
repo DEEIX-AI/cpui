@@ -169,6 +169,11 @@ browsers do.
 A paragraph without links or tags names any key type, such as `ui.rich_text::<()>(…)`. All runs
 of a paragraph share its size, set with `text_size` or `text_sm`.
 
+To highlight search matches, diagnostics or diffs on plain `ui.text` or `ui.text_input` /
+`ui.textarea` without rebuilding rich runs, use `.highlight(range, color)`,
+`.underline_range(range, color)`, `.strikethrough_range(range, color)`, or `.highlights(...)` with
+`TextHighlight`. Byte offsets are clamped to valid UTF-8 character boundaries automatically.
+
 ## 5. Values and widgets
 
 Form widgets take the value they edit as `&mut`. When the user changes it, the widget writes the

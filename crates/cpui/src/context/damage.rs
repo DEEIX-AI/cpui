@@ -491,6 +491,7 @@ impl Context {
                 metrics,
                 align,
                 selection,
+                highlights,
                 ..
             } => {
                 1u8.hash(&mut h);
@@ -503,6 +504,14 @@ impl Context {
                     (a - t.start, b - t.start).hash(&mut h);
                 }
                 hash_color(Some(*color), &mut h);
+                for span in
+                    &self.text_highlights[highlights.start as usize..highlights.end as usize]
+                {
+                    (span.start, span.end).hash(&mut h);
+                    hash_color(span.background, &mut h);
+                    hash_color(span.underline, &mut h);
+                    hash_color(span.strikethrough, &mut h);
+                }
             }
             Content::Switch { on, hover, press } => {
                 (6u8, on.to_bits(), hover.to_bits(), press.to_bits()).hash(&mut h);
@@ -520,6 +529,7 @@ impl Context {
                 placeholder,
                 focused,
                 size,
+                highlights,
             } => {
                 2u8.hash(&mut h);
                 (
@@ -536,6 +546,14 @@ impl Context {
                 let floats = [caret_at.0, caret_at.1, scroll.0, scroll.1, *advance, *size];
                 floats.map(f32::to_bits).hash(&mut h);
                 (placeholder, focused).hash(&mut h);
+                for span in
+                    &self.text_highlights[highlights.start as usize..highlights.end as usize]
+                {
+                    (span.start, span.end).hash(&mut h);
+                    hash_color(span.background, &mut h);
+                    hash_color(span.underline, &mut h);
+                    hash_color(span.strikethrough, &mut h);
+                }
             }
             Content::Check {
                 checked,

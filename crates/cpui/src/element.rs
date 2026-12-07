@@ -28,6 +28,8 @@ pub(crate) enum Content {
         align: Align,
         /// Selected bytes of `text`; empty without a selection.
         selection: Range<u32>,
+        /// Highlight and decoration spans in `Context::text_highlights`.
+        highlights: Range<u32>,
     },
     /// A paragraph of styled runs (see [`crate::rich`]).
     Rich {
@@ -71,6 +73,8 @@ pub(crate) enum Content {
         placeholder: bool,
         focused: bool,
         size: f32,
+        /// Highlight and decoration spans in `Context::text_highlights`.
+        highlights: Range<u32>,
     },
     /// `checked` is the fill progress, `mixed` the check-to-dash progress and `hover` the
     /// pointer's (0–1).
@@ -154,3 +158,22 @@ const _: () = assert!(std::mem::size_of::<Cmd>() == 44);
 /// Draws a recorded path. Set only once a canvas paints one, so apps that never do link no path
 /// rasterizer.
 pub(crate) type ReplayPath = fn(&PathList, u32, &mut Frame<'_>, (f32, f32), Rect);
+
+/// A clamped highlight or decoration span stored flat in `Context::text_highlights`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct TextSpan {
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+    pub(crate) background: Option<Color>,
+    pub(crate) underline: Option<Color>,
+    pub(crate) strikethrough: Option<Color>,
+}
+
+/// Clamps `pos` to `0..=s.len()` and steps back to a valid UTF-8 character boundary.
+pub(crate) fn clamp_char_boundary(s: &str, pos: usize) -> usize {
+    let mut i = pos.min(s.len());
+    while i > 0 && !s.is_char_boundary(i) {
+        i -= 1;
+    }
+    i
+}
