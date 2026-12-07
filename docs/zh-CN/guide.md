@@ -436,10 +436,10 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 - `ui.focus_window()` 把窗口带到最前面，例如用户点了关于它的通知时。`ui.request_attention(Attention::Critical)` 在不抢焦点的情况下提醒用户：macOS 上 Dock 图标跳动，Windows 上任务栏按钮闪烁，直到窗口获得焦点或调用 `ui.cancel_attention()`。`ui.set_badge(3)` 在应用图标上显示一个数字：macOS 在 Dock 图标上，Windows 在任务栏按钮上；`ui.clear_badge()` 去掉它。提醒和角标都可以每帧调用，例如写成 `if waiting { … }`：没有变化的提醒或角标不产生任何开销。网页和移动端都不支持这三项，Linux 不支持角标。
 - 系统通知由可选的 `cpui-notify` crate 提供，见[系统通知](notifications.md)。
 - `Options::integrated_title_bar(true)` 在 macOS 上让内容延伸到标题栏，标题栏只保留窗口按钮。用 `ui.title_bar_insets()` 让自己的顶栏避开这些按钮，并给顶栏加上 `.drag_window()`：拖动其中的空白处会移动窗口，双击空白处的效果与双击标题栏相同。其他平台保留系统标题栏。
-- `Options::decorations(false)` 打开没有系统标题栏和边框的窗口，用于自绘顶栏或浮层。给界面的某一部分加上 `.drag_window()` 来移动窗口；可缩放的窗口仍然可以拖动边缘来缩放。顶栏上的按钮调用 `ui.minimize_window()`、`ui.set_window_maximized(…)` 和 `ui.close_window()`；`ui.window_maximized()` 告诉最大化按钮是否该显示为还原，`ui.window_focused()` 告诉窗口是否处于激活状态，顶栏可以像系统标题栏一样在窗口未激活时变淡。
+- `Options::decorations(false)` 打开没有系统标题栏和边框的窗口，用于自绘顶栏或浮层。给界面的某一部分加上 `.drag_window()` 来移动窗口；可缩放的窗口仍然可以拖动边缘来缩放，但这部分里控件所在的地方除外，所以关闭按钮连角落也能按到。顶栏上的按钮调用 `ui.minimize_window()`、`ui.set_window_maximized(…)` 和 `ui.request_close()`，后者像系统的关闭按钮一样先询问 `App::close_requested`；`ui.window_maximized()` 告诉最大化按钮是否该显示为还原，`ui.window_focused()` 告诉窗口是否处于激活状态，顶栏可以像系统标题栏一样在窗口未激活时变淡。
 - `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。和不透明窗口一样，它只重绘有变化的部分，开销也基本相同。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时以及在 Wayland 上，窗口保持不透明。
 - `Options::click_through(true)` 让指针穿过窗口，落到后面的内容上，之后可以用 `ui.set_click_through(…)` 切换。这样的窗口收不到点击，所以要在别的窗口里通过共用的状态把它关掉。`Options::focused(false)` 打开窗口时不抢键盘焦点（Windows、macOS），`Options::skip_taskbar(true)` 让窗口不出现在任务栏上（Windows）。`overlay` 示例把这些组合在一起。
-- `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。`ui.window_position()` 返回窗口在屏幕上的位置，`ui.set_window_position(x, y)` 和 `ui.set_window_size(宽, 高)` 移动窗口和改变窗口大小，例如让窗口在上次的位置打开。Wayland 不提供窗口位置，也不允许窗口自己定位。
+- `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。`ui.window_position()` 返回窗口在屏幕上的位置，`ui.set_window_position(x, y)` 和 `ui.set_window_size(宽, 高)` 移动窗口和改变窗口大小，例如让窗口在上次的位置打开。在第一帧里请求时，窗口直接在那里出现。`Options::centered()` 让窗口在主屏幕工作区的中间打开，有父窗口时在父窗口的中间打开。Wayland 不提供窗口位置，也不允许窗口自己定位。
 - `ui.monitors()` 列出各块屏幕，`ui.window_monitor()` 返回窗口所在的屏幕，包含屏幕范围、去掉菜单栏、Dock 或任务栏后的可用区域和缩放比，坐标与窗口位置相同，都是逻辑像素：可用于让恢复的窗口落在已连接的屏幕上，或把面板贴着屏幕边缘放。Wayland 上可用区域就是整块屏幕。
 - `Ui` 提供 `raw-window-handle` 中的原生窗口句柄和显示句柄（重新导出为 `cpui::raw_window_handle`），供需要窗口的平台接口和库使用，例如给系统对话框指定父窗口。
 - `ui.dropped_files()` 返回本帧拖放到窗口上的文件。`ui.files_hovering()` 返回是否有文件正被拖过窗口上方，可用于显示拖放提示。
@@ -573,7 +573,8 @@ impl App for Viewer {
 
 - `ui.open_window(窗口, 选项)` 在本帧结束后打开窗口；窗口已打开时将其移到最前，最小化时先恢复；用 `Options::focused(false)` 打开的窗口只恢复，不抢键盘焦点。`Window::named(键)` 按名字区分窗口。同一种窗口打开多个时，使用 `Window::named(("文档", 编号))`。
 - `ui.close_window()` 关闭正在构建的窗口。最后一个窗口关闭后程序退出，除非 `App::update` 让它继续运行（见下文）。主窗口可以先于其他窗口关闭。
-- `Options::parent(窗口)` 打开从属于另一个窗口的窗口，例如它的设置窗口或工具面板：始终位于那个窗口上方，随它一起最小化、不能单独最小化，并在它之前关闭。用户关闭父窗口时，先对它上方的窗口询问 `App::close_requested`。需要让用户在某个窗口里先作答时，请改用该窗口内的对话框。
+- `Options::parent(窗口)` 打开从属于另一个窗口的窗口，例如它的设置窗口或工具面板：始终位于那个窗口上方，随它一起最小化和隐藏、不能单独最小化，并在它之前关闭。用户关闭父窗口时，先对它上方的窗口询问 `App::close_requested`。需要让用户在某个窗口里先作答时，请改用该窗口内的对话框。
+- `ui.hide_window()` 隐藏窗口但不关闭它，例如托盘应用：滚动位置、正在编辑的文字等状态都保留，隐藏期间不绘制。`Options::visible(false)` 让窗口以隐藏状态打开。再次打开它、`app.show_window(窗口)` 和 `app.focus_window(窗口)` 会显示它，`app.is_window_visible(窗口)` 返回它是否显示。Wayland 上窗口显示后不能再隐藏。
 - 字体和字形缓存由所有窗口共用，因此每个新增窗口的开销主要是其自身的呈现缓冲区。
 - iOS 和 Android 只支持一个窗口，打开更多窗口的请求会被忽略。完整程序见 `windows` 示例。
 
@@ -630,7 +631,7 @@ fn main() -> Result<(), cpui::Error> {
 ```
 
 - `update` 默认在没有窗口打开时退出，所以最后一个窗口关闭后应用结束。改写了它的应用会一直运行，直到调用 `app.quit()` 或 `ui.quit()`。
-- `app.open_window(窗口, 选项)` 打开窗口，或将已打开的窗口移到最前，也可以重新打开 `Window::MAIN`。`app.close_window(窗口)` 关闭指定窗口，`app.focus_window(窗口)` 将已打开的窗口带到最前，最小化时也会先恢复。
+- `app.open_window(窗口, 选项)` 打开窗口，或将已打开的窗口移到最前，也可以重新打开 `Window::MAIN`。`app.close_window(窗口)` 关闭指定窗口，`app.request_close(窗口)` 先询问 `App::close_requested` 再关闭，`app.hide_window(窗口)` 和 `app.show_window(窗口)` 隐藏和显示窗口，`app.focus_window(窗口)` 将已打开的窗口带到最前，隐藏或最小化时也会先显示或恢复。
 - 窗口关闭后，其窗口、渲染器和缓冲区随之释放；最后一个窗口关闭时，字形缓存也会释放。第一个窗口查到的系统字体信息会保留给之后的窗口。
 - 在 macOS 上，用户点击正在运行的应用的程序坞图标时，`app.reopened()` 为真，这时通常在没有窗口时打开一个。在应用包的 `Info.plist` 中设置 `LSUIElement` 可以隐藏程序坞图标。iOS、Android 和网页不提供 `run_in_background`。
 

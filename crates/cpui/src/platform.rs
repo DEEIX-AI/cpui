@@ -461,8 +461,8 @@ pub(crate) fn set_parent(window: &Window, parent: &Window) {
     linux::set_parent(window, parent);
 }
 
-/// Shows `window`, created hidden, over `parent` if any. One opened without taking the keyboard
-/// leaves it where it is.
+/// Shows `window`, created or [hidden](hide_window), over `parent` if any. One opened without
+/// taking the keyboard leaves it where it is.
 #[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
 pub(crate) fn show_window(window: &Window, focused: bool, parent: Option<&Window>) {
     #[cfg(target_os = "macos")]
@@ -478,6 +478,48 @@ pub(crate) fn show_window(window: &Window, focused: bool, parent: Option<&Window
     }
     #[cfg(not(target_os = "macos"))]
     window.set_visible(true);
+}
+
+/// Moves `window` to `position`; one not yet shown shows there.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn move_window(window: &Window, position: winit::dpi::Position, shown: bool) {
+    window.set_outer_position(position);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    if !shown && !linux::is_wayland(window) {
+        let at = position.to_physical::<i32>(window.scale_factor()).into();
+        let _ = linux::hint_position(window, at);
+    }
+}
+
+/// Whether `window` can hide once shown: not on Wayland, where a window shows until it closes,
+/// nor on the web and mobile.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn can_hide(window: &Window) -> bool {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    return !linux::is_wayland(window);
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    return !MOBILE && !cfg!(target_arch = "wasm32");
+}
+
+/// Hides `window` without closing it. A macOS child window leaves its parent first, which would
+/// otherwise show it again with itself; [`show_window`] adds it back. Returns where to
+/// [move](move_window) it before showing it again, where the window manager would place it anew
+/// (X11).
+pub(crate) fn hide_window(window: &Window) -> Option<winit::dpi::Position> {
+    #[cfg(target_os = "macos")]
+    apple::remove_from_parent(window);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let place = window.outer_position().ok().map(Into::into);
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    let place = None;
+    window.set_visible(false);
+    place
 }
 
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.

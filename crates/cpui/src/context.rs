@@ -263,6 +263,11 @@ pub struct FrameOutput {
     pub open_windows: Vec<(Window, Options)>,
     /// Close this window.
     pub close_window: bool,
+    /// Close this window if the app agrees, as its title bar's close button does: ask
+    /// [`App::close_requested`](crate::App::close_requested) first.
+    pub request_close: bool,
+    /// Hide this window without closing it.
+    pub hide_window: bool,
 }
 
 /// Interface state kept between frames.
@@ -424,6 +429,8 @@ pub struct Context {
     pub(crate) windows: Vec<Window>,
     pub(crate) open_windows: Vec<(Window, Options)>,
     pub(crate) close_window: bool,
+    pub(crate) request_close: bool,
+    pub(crate) hide_window: bool,
     pub(crate) waker: Waker,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
@@ -450,6 +457,9 @@ pub struct Context {
     pub(crate) last_tree_lines: Vec<TreeLine>,
     /// Widgets that handle drags themselves: dragging on them does not scroll.
     pub(crate) grabbers: Vec<Id>,
+    /// Widgets in a title bar, such as its window buttons, which keep the pointer over the edges
+    /// that resize a window without decorations.
+    pub(crate) title_bar_widgets: IdSet<Id>,
     /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
     /// scrolls both ways has a state for each.
     pub(crate) scrollers: Vec<(Id, u32, bool)>,
@@ -712,6 +722,8 @@ impl Context {
             windows: vec![Window::MAIN],
             open_windows: Vec::new(),
             close_window: false,
+            request_close: false,
+            hide_window: false,
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
             decorations: Vec::new(),
@@ -726,6 +738,7 @@ impl Context {
             tree_lines: Vec::new(),
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
+            title_bar_widgets: IdSet::default(),
             scrollers: Vec::new(),
             snaps: Vec::new(),
             scroll_nodes: Vec::new(),
@@ -978,6 +991,8 @@ impl Context {
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),
             close_window: std::mem::take(&mut self.close_window),
+            request_close: std::mem::take(&mut self.request_close),
+            hide_window: std::mem::take(&mut self.hide_window),
         };
         self.drag_end_frame();
         self.input.end_frame();
@@ -1171,6 +1186,7 @@ impl Context {
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
         self.grabbers.clear();
+        self.title_bar_widgets.clear();
         self.pinchers.clear();
         self.scrollers.clear();
         self.snaps.clear();

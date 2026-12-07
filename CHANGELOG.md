@@ -23,6 +23,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::monitors` and `Ui::window_monitor` give the screens and the one the window is on, with their bounds, work areas and scales, in the window position's logical pixels. (#271)
 - `Ui` gives the native window and display handles through `raw-window-handle`, re-exported as `cpui::raw_window_handle`, for platform APIs and libraries that take a window. (#271)
 - `Options::parent` opens a window over another, such as its settings or a tool palette: it stays above that window, minimizes with it rather than on its own, and closes with it. (#273)
+- `Ui::hide_window`, `AppControl::hide_window` and `AppControl::show_window` hide and show a window without closing it, keeping its state, and `Options::visible(false)` opens one hidden, as for an app in the tray; windows over it hide with it. (#PR)
+- `Ui::request_close` and `AppControl::request_close` close a window as the system's close button does, asking `App::close_requested` first, for the close button of a title bar of the app's own. (#PR)
+- `Options::centered` opens a window in the middle of the main screen's work area, or of its parent. (#PR)
 
 ### Changed
 
@@ -38,6 +41,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A window moved in its first frame opens there instead of showing first where the system put it. (#PR)
+- In a window without decorations, buttons in a title bar of the app's own take presses on the window's edges, so that the close button is pressed in its corner instead of resizing the window; `Context::title_bar_widget_at` tells a host of its own where. (#PR)
 - On Windows and X11, `Ui::window_position`, `Ui::set_window_position` and `Options::position` count screens of different scales side by side, so a window goes where it was or where asked on any of them. (#271)
 - Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)
 - On Windows, a wheel notch scrolls as many lines, or a page, as the system's mouse settings say. (#268)

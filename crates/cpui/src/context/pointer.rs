@@ -320,14 +320,41 @@ impl Context {
 
     /// Higher layers win, then later declarations.
     pub(super) fn topmost(&self, hits: &[(Id, Rect, u16)]) -> Option<(Id, u16)> {
-        let (x, y) = self.input.pointer?;
-        let mut best: Option<(Id, u16)> = None;
-        for &(id, rect, layer) in hits {
-            if rect.contains(x, y) && best.is_none_or(|(_, top)| layer >= top) {
-                best = Some((id, layer));
-            }
-        }
-        best
+        topmost_at(hits, self.input.pointer?)
+    }
+
+    /// Returns whether a widget in a [title bar](crate::Container::drag_window), such as its close
+    /// button, is at `(x, y)` by the last layout. A host that resizes a window without decorations
+    /// by its edges leaves the pointer to the interface there, so that the button is pressed in
+    /// all of itself, its corner too.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # struct Bar;
+    /// # impl cpui::App for Bar {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.row().w_fill().drag_window().children(|ui| {
+    /// #             ui.button("Close");
+    /// #         });
+    /// #     }
+    /// # }
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # let mut target = cpui::Offscreen::new(200.0, 100.0, 1.0)?;
+    /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// # let mut app = Bar;
+    /// # ctx.frame(&mut target, &mut app);
+    /// let (x, y) = (2.0, 2.0);
+    /// if (x < 5.0 || y < 5.0) && !ctx.title_bar_widget_at(x, y) {
+    ///     // Resize the window by its top left corner.
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn title_bar_widget_at(&self, x: f32, y: f32) -> bool {
+        let widget = topmost_at(&self.hits, (x, y)).map(|(id, _)| id);
+        let widget = widget.map(|id| self.pressed_through.get(&id).copied().unwrap_or(id));
+        widget.is_some_and(|id| self.title_bar_widgets.contains(&id))
     }
 
     /// Returns whether the pointer is in `panel` or a popup opened from it, by the last layout.
@@ -414,4 +441,15 @@ impl Context {
         }
         more
     }
+}
+
+/// The hit at `(x, y)`: higher layers win, then later declarations.
+fn topmost_at(hits: &[(Id, Rect, u16)], (x, y): (f32, f32)) -> Option<(Id, u16)> {
+    let mut best: Option<(Id, u16)> = None;
+    for &(id, rect, layer) in hits {
+        if rect.contains(x, y) && best.is_none_or(|(_, top)| layer >= top) {
+            best = Some((id, layer));
+        }
+    }
+    best
 }

@@ -188,6 +188,10 @@ fn a_title_bar_keeps_its_controls_clear_of_the_window_buttons() {
     let d = bar(false);
     assert_eq!(d.app.insets, TitleBarInsets::new(78.0, 12.0, 28.0));
     assert_eq!(d.app.button.x, 78.0);
+    // Its buttons keep the pointer from the edges that resize the window; its empty space not.
+    let (x, y) = rect_center(d.app.button);
+    assert!(d.ctx.title_bar_widget_at(x, y));
+    assert!(!d.ctx.title_bar_widget_at(EMPTY.0, EMPTY.1));
 }
 
 #[test]

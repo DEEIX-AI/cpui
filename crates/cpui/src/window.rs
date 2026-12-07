@@ -169,7 +169,8 @@ impl Ui<'_> {
         self.ctx.window
     }
 
-    /// Opens `window` after this frame, or raises it if open.
+    /// Opens `window` after this frame, or raises it if open, showing it if
+    /// [hidden](Self::hide_window).
     ///
     /// The settings of the window itself in `options` apply to the new window, such as its title,
     /// size, position and decorations. All windows share the theme, appearance, fonts, keymap and
@@ -193,7 +194,8 @@ impl Ui<'_> {
 
     /// Closes this window after the frame without asking
     /// [`App::close_requested`](crate::App::close_requested). After the last one, the app quits
-    /// unless [`App::update`](crate::App::update) keeps it running.
+    /// unless [`App::update`](crate::App::update) keeps it running. The close button of a title
+    /// bar of the app's own asks with [`Self::request_close`] instead.
     ///
     /// # Examples
     ///
@@ -206,6 +208,44 @@ impl Ui<'_> {
     /// ```
     pub fn close_window(&mut self) {
         self.ctx.close_window = true;
+    }
+
+    /// Closes this window after the frame as the close button of the system's title bar does:
+    /// [`App::close_requested`](crate::App::close_requested) is asked first, for the windows
+    /// [over it](crate::Options::parent) and then this one, and either all close or none does.
+    /// Use it for the close button of a title bar of the app's own.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Close").ghost().clicked() {
+    ///     ui.request_close();
+    /// }
+    /// # });
+    /// ```
+    pub fn request_close(&mut self) {
+        self.ctx.request_close = true;
+    }
+
+    /// Hides this window after the frame without closing it: it keeps its state, such as scroll
+    /// positions and text being edited, and the windows [over it](crate::Options::parent) hide
+    /// with it. It stays open, so the app keeps running, as one in the tray or menu bar does.
+    /// [`AppControl::show_window`](crate::AppControl::show_window),
+    /// [`AppControl::focus_window`](crate::AppControl::focus_window) and opening it again show it.
+    /// Ignored on Wayland, which cannot hide a window once shown, on the web and on mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Hide to tray").clicked() {
+    ///     ui.hide_window();
+    /// }
+    /// # });
+    /// ```
+    pub fn hide_window(&mut self) {
+        self.ctx.hide_window = true;
     }
 
     /// Returns whether the window `window` is open.

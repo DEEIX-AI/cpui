@@ -867,6 +867,9 @@ impl<'u, 'a> Container<'u, 'a> {
                 let result = ui.nested(id, f);
                 ui.ctx.tree.close();
                 if self.drag_window && !disabled {
+                    let ctx = &mut *ui.ctx;
+                    let inside = ctx.widgets[widgets + 1..].iter().map(|&(w, _)| w);
+                    ctx.title_bar_widgets.extend(inside);
                     if ui.ctx.active == Some(id) && ui.ctx.dragged() {
                         ui.drag_window();
                         ui.ctx.active = None;

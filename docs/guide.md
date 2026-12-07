@@ -521,10 +521,12 @@ are drawn.
   system title bar.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
   a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
-  window; a resizable one is still resized by its edges. The bar's buttons call
-  `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.close_window()`;
-  `ui.window_maximized()` tells the maximize button to show itself as restore, and
-  `ui.window_focused()` whether the window is active, for a bar that dims as the system's does.
+  window; a resizable one is still resized by its edges, except where a widget in that part is,
+  so that its close button is pressed even in its corner. The bar's buttons call
+  `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.request_close()`, which asks
+  `App::close_requested` as the system's close button does; `ui.window_maximized()` tells the
+  maximize button to show itself as restore, and `ui.window_focused()` whether the window is
+  active, for a bar that dims as the system's does.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws
@@ -538,8 +540,9 @@ are drawn.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window. `ui.window_position()` returns where the window is on the screen, and
   `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
-  example to open a window where it was last. Wayland tells no position and lets no window
-  place itself.
+  example to open a window where it was last. Asked for in the first frame, the window opens
+  there. `Options::centered()` opens it in the middle of the main screen's work area, or of its
+  parent. Wayland tells no position and lets no window place itself.
 - `ui.monitors()` lists the screens and `ui.window_monitor()` returns the one the window is on,
   each with its bounds, its work area without the menu bar, Dock or taskbar, and its scale, in
   the same logical pixels as the window position: keep a restored window on a connected screen,
@@ -725,9 +728,15 @@ impl App for Viewer {
   closes, unless `App::update` keeps it running (see below). The main window may close before the
   others.
 - `Options::parent(window)` opens a window that belongs to another, such as its settings or a tool
-  palette: it stays above that window, minimizes with it rather than on its own, and closes before
-  it. When the user closes the parent, `App::close_requested` is asked for the windows over it
-  first. To keep the user in one window until they answer, use a dialog in it instead.
+  palette: it stays above that window, minimizes and hides with it rather than on its own, and
+  closes before it. When the user closes the parent, `App::close_requested` is asked for the
+  windows over it first. To keep the user in one window until they answer, use a dialog in it
+  instead.
+- `ui.hide_window()` hides the window without closing it, as for an app in the tray: it keeps its
+  state, such as scroll positions and text being edited, and draws nothing while hidden.
+  `Options::visible(false)` opens a window hidden. Opening it again, `app.show_window(window)`
+  and `app.focus_window(window)` show it, and `app.is_window_visible(window)` tells whether it
+  shows. Wayland cannot hide a window once it has shown.
 - Fonts and the glyph cache are shared by all windows, so the cost of an additional window is
   mainly its own presentation buffers.
 - iOS and Android support a single window; requests to open more are ignored. The `windows`
@@ -793,8 +802,10 @@ fn main() -> Result<(), cpui::Error> {
 - By default, `update` quits when no window is open, which is why closing the last window ends
   an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
 - `app.open_window(window, options)` opens a window or brings it to the front, and can open
-  `Window::MAIN` again. `app.close_window(window)` closes one, and `app.focus_window(window)`
-  brings an open window to the front, restoring it if minimized.
+  `Window::MAIN` again. `app.close_window(window)` closes one, `app.request_close(window)` asks
+  `App::close_requested` first, `app.hide_window(window)` and `app.show_window(window)` hide and
+  show one, and `app.focus_window(window)` brings an open window to the front, showing it if
+  hidden and restoring it if minimized.
 - Closing a window frees its window, renderer and buffers, and closing the last one also frees
   the glyph cache. What the first window learned about the system's fonts stays for later
   windows.

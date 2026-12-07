@@ -175,8 +175,21 @@ pub(super) struct View {
     /// Appearance last sent to the window.
     pub(super) appearance: Appearance,
     pub(super) modifiers: ModifiersState,
-    /// Shown after the first frame.
+    /// Shown on the screen: after the first frame, and again after each frame that ends being
+    /// hidden.
     pub(super) shown: bool,
+    /// Hidden by the app, or opened so.
+    pub(super) hidden: bool,
+    /// Not hidden, nor over a window that is: drawn and shown.
+    pub(super) visible: bool,
+    /// Showing waits for a frame at the size the first one asked for.
+    pub(super) held: bool,
+    /// Take the keyboard once shown.
+    pub(super) focus_on_show: bool,
+    /// Move to the middle before it first shows.
+    center: bool,
+    /// Where to show it again, where the system would not keep its place while hidden.
+    hidden_at: Option<winit::dpi::Position>,
     /// The window it opened over and stays over, while that is open.
     pub(super) parent: Option<(Window, Weak<WinitWindow>)>,
     /// The bounds of the screen the window was last on, in physical pixels.
@@ -256,6 +269,9 @@ impl View {
         ctx.set_waker(Waker::new(move || {
             let _ = wake.send_event(Event::Wake);
         }));
+        let desktop = !MOBILE && !cfg!(target_arch = "wasm32");
+        let hidden = desktop && !options.visible;
+        let center = desktop && options.centered && options.position.is_none();
         View {
             key,
             options,
@@ -270,6 +286,12 @@ impl View {
             appearance,
             modifiers: ModifiersState::empty(),
             shown: false,
+            hidden,
+            visible: !hidden,
+            held: false,
+            focus_on_show: false,
+            center,
+            hidden_at: None,
             parent: None,
             screen: None,
             animating: false,
@@ -451,11 +473,17 @@ impl View {
         self.redraw();
     }
 
-    /// Draws and presents a frame and syncs the window. `None` without a window.
-    pub(super) fn frame<A: App>(&mut self, app: &mut A, shared: &Shared) -> Option<FrameOutput> {
+    /// Draws and presents a frame and syncs the window, which shows once the window it is over, if
+    /// any, has (`parent_shown`). `None` without a window.
+    pub(super) fn frame<A: App>(
+        &mut self,
+        app: &mut A,
+        shared: &Shared,
+        parent_shown: bool,
+    ) -> Option<FrameOutput> {
         let trace = shared.trace;
         let startup = trace && !self.shown && self.key == Window::MAIN;
-        if self.minimized {
+        if self.minimized || !self.visible {
             return None;
         }
         let View { ctx, surface, .. } = self;
@@ -489,13 +517,30 @@ impl View {
             );
         }
         let window = Arc::clone(&surface.window);
-        if !self.shown {
-            if startup {
-                shared.mark("first frame drawn");
+        if startup {
+            shared.mark("first frame drawn");
+        }
+        // Placed before it shows, so as not to show where it was first.
+        if let Some((x, y)) = output.window_position.filter(|_| !MOBILE) {
+            let (monitors, primary) = (window.available_monitors(), window.primary_monitor());
+            let position = screens::position_at(monitors, primary, (x, y));
+            platform::move_window(&window, position, self.shown);
+        }
+        // Applied at once where no resize event follows.
+        let mut resized = false;
+        if let Some((w, h)) = output.window_size.filter(|_| !MOBILE) {
+            let before = window.inner_size();
+            if window.request_inner_size(LogicalSize::new(w, h)).is_some() {
+                resized = window.inner_size() != before;
+                self.resized();
             }
-            let parent = self.parent.as_ref().and_then(|(_, parent)| parent.upgrade());
-            platform::show_window(&window, self.options.focused, parent.as_deref());
-            self.shown = true;
+        }
+        // Resized by its first frame, it shows with the next, drawn at that size; only once, for
+        // a frame that resizes it each time.
+        let wait = !self.shown && resized && !self.held;
+        self.held |= wait;
+        if !self.shown && !wait && parent_shown {
+            self.show(&window);
             if startup {
                 shared.mark("window shown");
             }
@@ -519,16 +564,6 @@ impl View {
             window.set_window_level(window_level(always_on_top));
         }
         self.set_click_through(output.click_through);
-        if let Some((x, y)) = output.window_position.filter(|_| !MOBILE) {
-            let (monitors, primary) = (window.available_monitors(), window.primary_monitor());
-            window.set_outer_position(screens::position_at(monitors, primary, (x, y)));
-        }
-        // Applied at once where no resize event follows.
-        if let Some((w, h)) = output.window_size.filter(|_| !MOBILE)
-            && window.request_inner_size(LogicalSize::new(w, h)).is_some()
-        {
-            self.resized();
-        }
         if output.minimize_window && !MOBILE {
             platform::minimize(&window);
         }
@@ -614,6 +649,76 @@ impl View {
         Some(output)
     }
 
+    /// Shows the window, centered first if it opens so, over its parent if any.
+    fn show(&mut self, window: &WinitWindow) {
+        if std::mem::take(&mut self.center) {
+            self.move_to_middle(window);
+        }
+        if let Some(at) = self.hidden_at.take() {
+            platform::move_window(window, at, false);
+        }
+        let parent = self.parent.as_ref().and_then(|(_, parent)| parent.upgrade());
+        platform::show_window(window, self.options.focused, parent.as_deref());
+        if std::mem::take(&mut self.focus_on_show) {
+            platform::focus_window(window);
+        }
+        (self.shown, self.held) = (true, false);
+    }
+
+    /// Moves the window, with its title bar and border, to the middle of its parent, or else of the
+    /// main screen's work area.
+    fn move_to_middle(&self, window: &WinitWindow) {
+        let outer = |window: &WinitWindow| {
+            let size = window.outer_size().to_logical::<f32>(window.scale_factor());
+            (size.width, size.height)
+        };
+        let (monitors, _) = platform::monitors(window);
+        let Some(main) = monitors.iter().find(|m| m.primary).or(monitors.first()) else {
+            return;
+        };
+        let parent = self.parent.as_ref().and_then(|(_, parent)| parent.upgrade());
+        let parent = parent.and_then(|parent| {
+            let (x, y) = screens::position_of(&parent)?;
+            let (w, h) = outer(&parent);
+            Some(Rect::new(x, y, w, h))
+        });
+        let area = parent.unwrap_or(main.work_area);
+        // Kept on the screen the middle is on.
+        let (cx, cy) = (area.x + area.w / 2.0, area.y + area.h / 2.0);
+        let screen = monitors.iter().find(|m| m.work_area.contains(cx, cy)).unwrap_or(main);
+        let at = middle(area, outer(window), screen.work_area);
+        let (monitors, primary) = (window.available_monitors(), window.primary_monitor());
+        platform::move_window(window, screens::position_at(monitors, primary, at), false);
+    }
+
+    /// Hides the window, which keeps its interface state and draws nothing until shown again.
+    pub(super) fn hide(&mut self) {
+        self.visible = false;
+        (self.held, self.focus_on_show) = (false, false);
+        // Shown again where the pointer then is.
+        self.ctx.input.pointer = None;
+        self.ctx.input.down = false;
+        self.edge = None;
+        self.ctx.set_window_focused(false);
+        let Some(surface) = &mut self.surface else {
+            return;
+        };
+        surface.native.set_animating(false);
+        surface.renderer.set_occluded(true);
+        if std::mem::take(&mut self.shown) {
+            self.hidden_at = platform::hide_window(&surface.window);
+        }
+    }
+
+    /// Makes a hidden window draw again, from scratch, to show with its next frame.
+    pub(super) fn unhide(&mut self) {
+        self.visible = true;
+        if let Some(surface) = &mut self.surface {
+            surface.renderer.set_occluded(false);
+            surface.renderer.invalidate();
+        }
+    }
+
     /// Lets the pointer through the window or not, if asked and not already so.
     pub(super) fn set_click_through(&mut self, click_through: Option<bool>) {
         if let Some(click_through) = click_through.filter(|&wanted| wanted != self.click_through)
@@ -685,7 +790,9 @@ impl View {
         let scale = self.input_scale();
         let edge = at.and_then(|at| {
             let size = window.inner_size().to_logical::<f32>(scale);
+            // A button in a title bar keeps all of itself, as the close button its corner.
             edge_at(at, (size.width, size.height))
+                .filter(|_| !self.ctx.title_bar_widget_at(at.0, at.1))
         });
         if edge != self.edge {
             self.edge = edge;
@@ -1096,7 +1203,7 @@ impl View {
             }
             WindowEvent::Occluded(occluded) => {
                 if let Some(surface) = &mut self.surface {
-                    surface.renderer.set_occluded(occluded);
+                    surface.renderer.set_occluded(occluded || !self.visible);
                 }
                 if !occluded {
                     self.redraw();
@@ -1184,6 +1291,10 @@ impl View {
                 at(time);
             }
         }
+        // A hidden window draws nothing, so it needs no timer for it.
+        if !self.visible {
+            return wake;
+        }
         // The Android IME delivers text from the UI thread.
         #[cfg(target_os = "android")]
         if platform::android::text_pending() {
@@ -1245,6 +1356,14 @@ impl View {
         }
         wake
     }
+}
+
+/// Where a window of `size` goes to be in the middle of `area`, with its top left corner kept in
+/// `within` and as much of the rest as fits.
+fn middle(area: Rect, (w, h): (f32, f32), within: Rect) -> (f32, f32) {
+    let x = (area.x + (area.w - w) / 2.0).min(within.right() - w).max(within.x);
+    let y = (area.y + (area.h - h) / 2.0).min(within.bottom() - h).max(within.y);
+    (x, y)
 }
 
 /// A late answer can arrive after another window took the same name and opened the same dialog.
@@ -1334,6 +1453,16 @@ mod tests {
         assert_eq!(at(2.0, 10.0), Some(To::NorthWest));
         assert_eq!(at(390.0, 298.0), Some(To::SouthEast));
         assert_eq!(at(-1.0, 150.0), None, "outside the window");
+    }
+
+    #[test]
+    fn a_centered_window_stays_on_the_screen() {
+        let screen = Rect::new(0.0, 0.0, 1600.0, 1000.0);
+        assert_eq!(middle(screen, (800.0, 600.0), screen), (400.0, 200.0));
+        // Over a parent near the right edge, and larger than the screen.
+        let parent = Rect::new(1300.0, 100.0, 300.0, 200.0);
+        assert_eq!(middle(parent, (400.0, 300.0), screen), (1200.0, 50.0));
+        assert_eq!(middle(screen, (2000.0, 1200.0), screen), (0.0, 0.0));
     }
 
     #[test]

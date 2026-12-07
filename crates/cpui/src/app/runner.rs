@@ -47,6 +47,8 @@ pub(super) struct Runner<A: App> {
     views: Vec<View>,
     /// The keys of `views`, for `App::update`.
     windows: Vec<Window>,
+    /// The keys of the hidden ones.
+    hidden: Vec<Window>,
     /// Wakes the event loop, which runs `App::update` and draws the windows.
     waker: Waker,
     /// `App::update` ran at startup.
@@ -109,6 +111,7 @@ impl<A: App> Runner<A> {
         Runner {
             app,
             windows: views.iter().map(|v| v.key).collect(),
+            hidden: Vec::new(),
             views,
             waker,
             started: false,
@@ -158,10 +161,24 @@ impl<A: App> Runner<A> {
 
     /// Runs `App::update`, then carries out what it asked for.
     fn update(&mut self, event_loop: &ActiveEventLoop, reopened: bool) {
+        self.hidden.clear();
+        let hidden = self.views.iter().filter(|v| !v.visible).map(|v| v.key);
+        self.hidden.extend(hidden);
         let mut requests = Requests::default();
-        let mut app = AppControl::new(&self.windows, &self.waker, reopened, &mut requests);
+        let mut app = AppControl::new(
+            &self.windows,
+            &self.hidden,
+            &self.waker,
+            reopened,
+            &mut requests,
+        );
         self.app.update(&mut app);
         self.apply(event_loop, requests);
+    }
+
+    /// Where `window` is in `views`, if open.
+    fn index(&self, window: Window) -> Option<usize> {
+        self.views.iter().position(|v| v.key == window)
     }
 
     /// Carries out what a frame or `App::update` asked for. Returns whether a window closed.
@@ -175,19 +192,94 @@ impl<A: App> Runner<A> {
         }
         let mut closed = false;
         for window in requests.close {
-            if let Some(index) = self.views.iter().position(|v| v.key == window) {
+            if let Some(index) = self.index(window) {
                 self.remove(index);
                 closed = true;
             }
         }
-        for window in requests.focus {
-            if let Some(view) = self.views.iter().find(|v| v.key == window)
-                && let Some(window) = view.window()
-            {
-                platform::focus_window(window);
+        for window in requests.request_close {
+            if let Some(index) = self.index(window) {
+                closed |= self.close_if_agreed(index);
             }
         }
+        if !requests.show.is_empty() {
+            for (window, show) in requests.show {
+                let Some(view) = self.views.iter_mut().find(|v| v.key == window) else {
+                    continue;
+                };
+                // A window not yet shown stays hidden until it is, everywhere.
+                if show || !view.shown || view.window().is_some_and(|w| platform::can_hide(w)) {
+                    view.hidden = !show;
+                }
+            }
+            self.sync_visible(event_loop);
+        }
+        for window in requests.focus {
+            self.focus(event_loop, window, true);
+        }
         closed
+    }
+
+    /// Brings an open window to the front, showing it if hidden. Without `keyboard`, one opened
+    /// without taking the keyboard comes back without taking it.
+    fn focus(&mut self, event_loop: &ActiveEventLoop, key: Window, keyboard: bool) {
+        let Some(index) = self.index(key) else {
+            return;
+        };
+        if self.views[index].hidden {
+            self.views[index].hidden = false;
+            self.sync_visible(event_loop);
+        }
+        let Some(view) = self.views.iter_mut().find(|v| v.key == key) else {
+            return;
+        };
+        let keyboard = keyboard || view.options.focused;
+        match view.window() {
+            // Shown with its next frame.
+            _ if !view.shown => view.focus_on_show |= keyboard && view.visible,
+            Some(window) if keyboard => platform::focus_window(window),
+            Some(window) if !MOBILE => window.set_minimized(false),
+            _ => {}
+        }
+    }
+
+    /// Shows the windows that are no longer hidden, nor over a hidden one, and hides those that
+    /// now are: the windows over another after it as they show, and before it as they hide.
+    fn sync_visible(&mut self, event_loop: &ActiveEventLoop) {
+        if MOBILE || cfg!(target_arch = "wasm32") {
+            return;
+        }
+        let windows: Vec<_> = (self.parents().into_iter())
+            .zip(self.views.iter().map(|v| v.hidden))
+            .map(|((window, parent), hidden)| (window, parent, hidden))
+            .collect();
+        let visible = visible(&windows);
+        for (view, &visible) in self.views.iter_mut().zip(&visible).rev() {
+            if view.visible && !visible {
+                view.hide();
+            }
+        }
+        let showing: Vec<_> = (self.views.iter().zip(&visible))
+            .filter(|(view, visible)| !view.visible && **visible)
+            .map(|(view, _)| view.key)
+            .collect();
+        for key in showing {
+            let Some(index) = self.index(key) else {
+                continue;
+            };
+            self.views[index].unhide();
+            self.draw_first(event_loop, index);
+        }
+    }
+
+    /// Draws a window's first frame, which shows it, or asks for it where it must wait for the
+    /// system.
+    fn draw_first(&mut self, event_loop: &ActiveEventLoop, index: usize) {
+        if platform::DRAW_ON_CREATE {
+            self.frame(event_loop, index);
+        } else {
+            self.views[index].redraw();
+        }
     }
 
     /// Creates the window and renderer of a view and draws the first frame.
@@ -209,6 +301,11 @@ impl<A: App> Runner<A> {
         if let Some((_, parent)) = &parent {
             platform::set_parent(&window, parent);
         }
+        // A window opened over a hidden one shows with it.
+        let parent_visible = parent
+            .as_ref()
+            .is_none_or(|(parent, _)| self.views.iter().any(|v| v.key == *parent && v.visible));
+        self.views[index].visible &= parent_visible;
         self.views[index].parent = parent.map(|(key, window)| (key, Arc::downgrade(&window)));
         if main {
             self.shared.mark("window created");
@@ -260,22 +357,31 @@ impl<A: App> Runner<A> {
         view.sync_insets();
         view.sync_position();
         view.sync_maximized();
-        let focused = view.window().is_some_and(|window| window.has_focus());
+        let focused = view.visible && view.window().is_some_and(|window| window.has_focus());
         view.ctx.set_window_focused(focused);
-        if platform::DRAW_ON_CREATE {
-            self.frame(event_loop, index);
-        } else {
-            self.views[index].redraw();
+        if !view.visible {
+            // Drawn once shown.
+            if let Some(surface) = &mut view.surface {
+                surface.renderer.set_occluded(true);
+            }
+            return Ok(());
         }
+        self.draw_first(event_loop, index);
         Ok(())
     }
 
     /// Draws a frame, then handles its requests that affect other windows or the app.
     fn frame(&mut self, event_loop: &ActiveEventLoop, index: usize) {
+        // A window over another shows once that one has, where it was placed.
+        let parent = self.views[index].parent.as_ref().map(|(parent, _)| *parent);
+        let parent_shown =
+            parent.is_none_or(|parent| self.views.iter().any(|v| v.key == parent && v.shown));
         let view = &mut self.views[index];
-        let Some(output) = view.frame(&mut self.app, &self.shared) else {
+        let was_shown = view.shown;
+        let Some(output) = view.frame(&mut self.app, &self.shared, parent_shown) else {
             return;
         };
+        let shown = !was_shown && view.shown;
         // The screens are watched once the app reads them.
         if !self.screens_watched && view.ctx.monitors.get().is_some() {
             self.screens_watched = true;
@@ -338,25 +444,41 @@ impl<A: App> Runner<A> {
         let requests = Requests {
             open: output.open_windows,
             close: output.close_window.then_some(key).into_iter().collect(),
+            request_close: output.request_close.then_some(key).into_iter().collect(),
+            show: output.hide_window.then_some((key, false)).into_iter().collect(),
             focus: Vec::new(),
             quit: output.quit,
         };
         if self.apply(event_loop, requests) {
             self.update(event_loop, false);
         }
-    }
-
-    /// Opens a window, or raises it if already open.
-    fn open(&mut self, event_loop: &ActiveEventLoop, key: Window, options: Options) {
-        if let Some(view) = self.views.iter().find(|v| v.key == key) {
-            if let Some(window) = view.window() {
-                // One that opened without taking the keyboard comes back without taking it.
-                match view.options.focused {
-                    true => platform::focus_window(window),
-                    false if !MOBILE => window.set_minimized(false),
-                    false => {}
+        // A first frame that resized the window shows it with the next, drawn at that size.
+        if platform::DRAW_ON_CREATE
+            && parent_shown
+            && let Some(index) = self.index(key)
+            && self.views[index].held
+        {
+            self.frame(event_loop, index);
+        }
+        // The windows over it that waited for it show now.
+        if shown {
+            let waiting: Vec<_> = (self.views.iter())
+                .filter(|v| v.visible && !v.shown)
+                .filter(|v| v.parent.as_ref().is_some_and(|(parent, _)| *parent == key))
+                .map(|v| v.key)
+                .collect();
+            for window in waiting {
+                if let Some(index) = self.index(window) {
+                    self.draw_first(event_loop, index);
                 }
             }
+        }
+    }
+
+    /// Opens a window, or raises it if already open, showing it if hidden.
+    fn open(&mut self, event_loop: &ActiveEventLoop, key: Window, options: Options) {
+        if self.index(key).is_some() {
+            self.focus(event_loop, key, false);
             return;
         }
         if MOBILE {
@@ -390,10 +512,16 @@ impl<A: App> Runner<A> {
         event_loop.exit();
     }
 
-    /// Closes a window, then runs `App::update`, which by default exits if none is left.
-    fn close(&mut self, event_loop: &ActiveEventLoop, index: usize) {
-        self.remove(index);
-        self.update(event_loop, false);
+    /// Closes a window, and the windows over it, if `App::close_requested` agrees for each, those
+    /// asked first; returns whether they closed.
+    fn close_if_agreed(&mut self, index: usize) -> bool {
+        let closing = closing(&self.parents(), self.views[index].key);
+        if closing.into_iter().all(|window| self.app.close_requested(window)) {
+            self.remove(index);
+            return true;
+        }
+        self.views[index].redraw();
+        false
     }
 
     /// Each window and the window it is over.
@@ -423,6 +551,18 @@ impl<A: App> Drop for Runner<A> {
         // opened after it.
         while self.views.pop().is_some() {}
     }
+}
+
+/// Whether each window shows, given each window, the window it is over and whether it is hidden: a
+/// window over a hidden one hides with it. Windows over another come after it, as they open after.
+pub(super) fn visible(windows: &[(Window, Option<Window>, bool)]) -> Vec<bool> {
+    let mut visible = Vec::with_capacity(windows.len());
+    for &(_, parent, hidden) in windows {
+        let parent = parent.and_then(|parent| windows.iter().position(|w| w.0 == parent));
+        let parent_visible = parent.is_none_or(|at| visible.get(at).copied().unwrap_or(true));
+        visible.push(!hidden && parent_visible);
+    }
+    visible
 }
 
 /// `window` and the windows over it in the order they close, the ones over another first, given
@@ -547,13 +687,9 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         }
         match event {
             WindowEvent::CloseRequested => {
-                // The windows over it are asked first, and close with it.
-                let key = view.key;
-                let closing = closing(&self.parents(), key);
-                if closing.into_iter().all(|window| self.app.close_requested(window)) {
-                    self.close(event_loop, index);
-                } else {
-                    self.views[index].redraw();
+                // Then `App::update`, which by default exits if no window is left.
+                if self.close_if_agreed(index) {
+                    self.update(event_loop, false);
                 }
             }
             WindowEvent::RedrawRequested => {

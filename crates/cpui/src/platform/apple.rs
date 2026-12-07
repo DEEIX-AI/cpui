@@ -156,6 +156,27 @@ pub(crate) fn add_child(parent: &Window, child: &Window) {
     }
 }
 
+/// Takes `window` out of its parent window, if it is a child window, so that it stays hidden when
+/// the parent is ordered in.
+#[cfg(target_os = "macos")]
+pub(crate) fn remove_from_parent(window: &Window) {
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    // SAFETY: public AppKit methods on a live view's window and its parent, on the main thread;
+    // both are null-checked before they are messaged.
+    unsafe {
+        let child: *mut AnyObject = msg_send![view, window];
+        let Some(child) = child.as_ref() else {
+            return;
+        };
+        let parent: *mut AnyObject = msg_send![child, parentWindow];
+        if let Some(parent) = parent.as_ref() {
+            let _: () = msg_send![parent, removeChildWindow: child];
+        }
+    }
+}
+
 /// Copies an `NSString`; null is empty.
 ///
 /// # Safety

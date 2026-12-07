@@ -22,6 +22,7 @@ pub fn update(f: impl FnOnce(&mut AppControl<'_>)) {
     let mut requests = Requests::default();
     f(&mut AppControl::new(
         &[Window::MAIN],
+        &[],
         &waker,
         false,
         &mut requests,

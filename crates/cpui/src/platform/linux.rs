@@ -41,19 +41,37 @@ pub(crate) fn is_wayland(window: &winit::window::Window) -> bool {
 /// as the window it is transient for, which the window manager keeps it above and minimizes it
 /// with.
 pub(crate) fn set_parent(window: &winit::window::Window, parent: &winit::window::Window) {
-    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     if is_wayland(window) {
         wayland::set_parent(window, parent);
         return;
     }
-    let id = |window: &winit::window::Window| match window.window_handle().map(|h| h.as_raw()) {
-        Ok(RawWindowHandle::Xlib(handle)) => u32::try_from(handle.window).ok(),
-        Ok(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
-        _ => None,
-    };
-    if let (Some(window), Some(parent)) = (id(window), id(parent)) {
+    if let (Some(window), Some(parent)) = (x11_id(window), x11_id(parent)) {
         transient_for(window, parent);
     }
+}
+
+/// The X11 window of `window`, if it is one.
+fn x11_id(window: &winit::window::Window) -> Option<Window> {
+    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(handle) => u32::try_from(handle.window).ok(),
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
+    }
+}
+
+/// Marks the place of X11 `window`, not yet shown, as the one to show it at, `(x, y)` in physical
+/// pixels, on a connection of its own: window managers place a new window as they see fit unless
+/// its hints ask for a place.
+pub(crate) fn hint_position(window: &winit::window::Window, (x, y): (i32, i32)) -> Option<()> {
+    use x11rb::properties::{WmSizeHints, WmSizeHintsSpecification};
+    let id = x11_id(window)?;
+    let (conn, _) = RustConnection::connect(None).ok()?;
+    let read = WmSizeHints::get_normal_hints(&conn, id).ok()?.reply().ok();
+    let mut hints = read.flatten().unwrap_or_default();
+    // As `Options::position` sets it at creation.
+    hints.position = Some((WmSizeHintsSpecification::UserSpecified, x, y));
+    hints.set_normal_hints(&conn, id).ok()?.check().ok()
 }
 
 /// Sets X11 `window` transient for `parent`, before it is shown, on a connection of its own.
