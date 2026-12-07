@@ -81,7 +81,7 @@ fn main() -> Result<(), cpui::Error> {
 | Forms | Field, Form |
 | Data | List, Table, Tree |
 | Popups and menus | Popover, Dialog, Sheet, Drawer, Alert Dialog, Dropdown Menu, Context Menu, Menu Bar, Toast, Tooltip |
-| Layout | Row, Column, Flow, Grid, Stack, Available Width, Container, Card, Resizable, Scroll, Overlay, Separator, Spacer |
+| Layout | Row, Column, Flow, Grid, Stack, Available Width, Container, Card, Resizable, Splitter, Scroll, Overlay, Separator, Spacer |
 | Custom drawing | Canvas, Custom |
 
 Each widget is shown live, with its code and options, at [cpui.io/components](https://cpui.io/components/). On the desktop, run the `catalog` example.

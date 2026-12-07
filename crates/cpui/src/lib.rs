@@ -205,10 +205,10 @@ pub use ui::{
     IconSource, Image, Ime, Kbd, KeyedList, List, Menu, MenuBar, MenuItem, Num, NumberInput,
     Painter, Popover, Progress, Radio, RangeSlider, Reorderable, Resizable, ResizableSecond,
     Response, RichText, RichTextUi, ScrollMetrics, Scrollbar, Segmented, SegmentedItem,
-    SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection, Spinner, Submenu, Switch,
-    Table, TableColumn, TableResponse, TableRow, Tabs, Text, TextInput, TextRun, TextSelection,
-    Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem,
-    TreeUi, Ui, Widget,
+    SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection, Spinner, Splitter,
+    SplitterPanel, SplitterResponse, SplitterSize, Submenu, Switch, Table, TableColumn,
+    TableResponse, TableRow, Tabs, Text, TextInput, TextRun, TextSelection, Toast, ToastPosition,
+    Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, Monitor, TitleBarInsets, Window};
 pub use winit::raw_window_handle;

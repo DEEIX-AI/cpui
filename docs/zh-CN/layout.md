@@ -442,7 +442,7 @@ fn page(ui: &mut Ui<'_>, section: &mut usize) {
 }
 ```
 
-需要用户可调整侧栏宽度时，使用 `ui.resizable`。它以 `&mut f32` 接收第一个面板的宽度，拖动分隔条时更新该值。两个面板依次声明，因此每个闭包都可以借用应用状态。
+需要用户可调整侧栏宽度时，使用 `ui.resizable`。它以 `&mut f32` 接收第一个面板的宽度，拖动分隔条时更新该值。两个面板依次声明，因此每个闭包都可以借用应用状态。它是下文 `ui.splitter` 的两栏形式，尺寸由应用保存：窗口过小时只改变显示，不改写这个值。
 
 ```rust
 use cpui::Ui;
@@ -470,6 +470,30 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 ```
 
 `.vertical()` 使两个面板上下排列，此时 `size` 为第一个面板的高度。分栏占满分配给它的空间，因此应放在有尺寸的容器中，或放在窗口的最外层。
+
+面板多于两个时，使用 `ui.splitter`。每个面板由 `SplitterPanel` 声明，尺寸可以写像素，也可以写占分隔器长度的百分比，并可设置最小、最大尺寸；未设置尺寸的面板平分剩余空间，所有面板都设置了尺寸时则按比例撑满分隔器。每条分隔条都能获得焦点，方向键移动它，Home 和 End 移到极限。`end` 返回用户调整后的各面板像素尺寸。
+
+应用需要自己保存尺寸时（例如恢复上次的布局），每帧把尺寸传给 `sizes`；某一项为 `Splitter::FILL` 表示该面板占据其余面板留下的空间，`end` 报告的变化在下一帧传回去即可。`size` 和 `percent` 只是面板的起始尺寸，用户拖动后尺寸变成像素；分隔器比所有面板的最小尺寸还小时，面板保留最小尺寸，超出部分被裁剪。
+
+```rust
+use cpui::{SplitterPanel, Ui};
+
+fn page(ui: &mut Ui<'_>) {
+    ui.splitter()
+        .panel(SplitterPanel::new().size(200).min(120).max(360), |ui| {
+            ui.text("文件");
+        })
+        .panel(SplitterPanel::new().percent(40.0), |ui| {
+            ui.text("编辑器");
+        })
+        .panel(SplitterPanel::new(), |ui| {
+            ui.text("预览");
+        })
+        .end();
+}
+```
+
+`.vertical()` 改为上下排列。分隔器可以嵌套在某个面板的闭包中；`end` 返回用户调整后的尺寸。
 
 ## 10. 常见问题
 

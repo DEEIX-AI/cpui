@@ -555,7 +555,8 @@ fn page(ui: &mut Ui<'_>, section: &mut usize) {
 
 For a sidebar the user can resize, use `ui.resizable`. It takes the width of the first pane as a
 `&mut f32` and updates it while the divider is dragged. The two panes are declared in sequence,
-so each closure can borrow application state.
+so each closure can borrow application state. It is the two-pane form of `ui.splitter` below,
+with the size kept by the app: a window too small changes only what is shown, not the value.
 
 ```rust
 use cpui::Ui;
@@ -585,6 +586,39 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 `.vertical()` arranges the panes from top to bottom; `size` is then the height of the first
 pane. A split fills the space it is given, so place it in a container that has a size, or at the
 top level of the window.
+
+For more than two panes, use `ui.splitter`. Each panel is declared with `SplitterPanel`, which
+takes a size in pixels or a percentage of the splitter's length, and limits. Panels without a
+size share the space that is left; if every panel has a size, they grow in proportion to fill
+the splitter. Every divider takes the focus, the arrow keys move it, and Home and End go to its
+limits. `end` returns the sizes in pixels, after the user's changes.
+
+An app that keeps the sizes itself, as for restoring a saved layout, passes them to `sizes`
+every frame. An entry of `Splitter::FILL` lets that panel take the room left by the others, and
+the changes `end` reports are passed back the next frame. `size` and `percent` are where a panel
+starts; once the user moves a divider, the sizes are pixels. If the splitter is shorter than its
+panels' minimums, the panels keep the minimums and are clipped.
+
+```rust
+use cpui::{SplitterPanel, Ui};
+
+fn page(ui: &mut Ui<'_>) {
+    ui.splitter()
+        .panel(SplitterPanel::new().size(200).min(120).max(360), |ui| {
+            ui.text("Files");
+        })
+        .panel(SplitterPanel::new().percent(40.0), |ui| {
+            ui.text("Editor");
+        })
+        .panel(SplitterPanel::new(), |ui| {
+            ui.text("Preview");
+        })
+        .end();
+}
+```
+
+`.vertical()` stacks the panels instead. A splitter can be nested in a panel's closure, and
+`end` reports the sizes after the user's changes.
 
 ## 10. Troubleshooting
 

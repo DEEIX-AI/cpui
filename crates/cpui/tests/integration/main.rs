@@ -53,6 +53,7 @@ mod selection;
 mod sheet;
 mod skeleton;
 mod sorting;
+mod splitter;
 mod states;
 mod stick_to_end;
 mod submenu;

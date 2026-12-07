@@ -5,7 +5,7 @@ mod picture;
 
 use cpui::{
     Align, App, Bitmap, Color, Date, Font, Frame, Gradient, IconName, Place, Rect, Shortcut, Side,
-    Sort, SortDirection, Style, TableColumn, ToastPosition, Ui,
+    Sort, SortDirection, SplitterPanel, Style, TableColumn, ToastPosition, Ui,
 };
 
 cpui::actions! {
@@ -2180,6 +2180,67 @@ impl Catalog {
                     });
             });
         });
+        row(
+            ui,
+            "ui.splitter",
+            "Three panes: drag either divider",
+            |ui| {
+                ui.column().w_fill().h(120).bordered().rounded_md().children(|ui| {
+                    ui.splitter()
+                        .panel(SplitterPanel::new().size(90).min(60), |ui| {
+                            ui.column().p(8).children(|ui| {
+                                ui.text("Files");
+                            });
+                        })
+                        .panel(SplitterPanel::new().percent(40.0), |ui| {
+                            ui.column().p(8).children(|ui| {
+                                ui.text("Editor");
+                            });
+                        })
+                        .panel(SplitterPanel::new(), |ui| {
+                            ui.column().p(8).children(|ui| {
+                                ui.text("Preview");
+                            });
+                        })
+                        .end();
+                });
+            },
+        );
+        row(
+            ui,
+            "ui.splitter",
+            "Nested: Left beside Top and Bottom",
+            |ui| {
+                ui.column().w_fill().h(150).bordered().rounded_md().children(|ui| {
+                    ui.splitter()
+                        .panel(SplitterPanel::new().size(120).min(80), |ui| {
+                            ui.column().fill().justify_center().items_center().children(|ui| {
+                                ui.text("Left");
+                            });
+                        })
+                        .panel(SplitterPanel::new(), |ui| {
+                            ui.splitter()
+                                .vertical()
+                                .panel(SplitterPanel::new().size(60).min(36), |ui| {
+                                    ui.column().fill().justify_center().items_center().children(
+                                        |ui| {
+                                            ui.text("Top");
+                                        },
+                                    );
+                                })
+                                .panel(SplitterPanel::new(), |ui| {
+                                    ui.column().fill().justify_center().items_center().children(
+                                        |ui| {
+                                            ui.text("Bottom");
+                                        },
+                                    );
+                                })
+                                .end();
+                        })
+                        .end();
+                });
+            },
+        );
         row(ui, "ui.scroll", "Scroll area (horizontal here)", |ui| {
             ui.scroll().flex_row().w_fill().gap(8).py(4).children(|ui| {
                 for i in 0..20 {

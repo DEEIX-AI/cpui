@@ -2,7 +2,7 @@
 
 use crate::common::{Driver, center};
 use cpui::accesskit::Role;
-use cpui::{App, Key, Ui};
+use cpui::{App, Key, Offscreen, Ui};
 
 struct Page {
     size: f32,
@@ -98,6 +98,64 @@ fn dragging_the_divider_resizes_within_the_limits() {
 }
 
 #[test]
+fn dragging_follows_the_pointer_step_by_step() {
+    let mut d = page(false);
+    let bar = center(&d.first(Role::Splitter));
+    d.ctx.input.pointer = Some(bar);
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    for step in 1..=8 {
+        d.ctx.input.pointer = Some((bar.0 + step as f32 * 10.0, bar.1));
+        d.frame();
+        assert_eq!(d.app.size, 200.0 + step as f32 * 10.0, "step {step}");
+    }
+    for _ in 0..4 {
+        d.frame();
+    }
+    assert_eq!(d.app.size, 280.0, "still while held");
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.size, 280.0);
+}
+
+/// Both minima do not fit: they stay, the splitter clips, and the app keeps its size.
+#[test]
+fn a_window_narrower_than_the_minimums_keeps_them() {
+    let mut d = Driver::with_size(
+        Page {
+            size: 400.0,
+            vertical: false,
+            second: 0,
+        },
+        150.0,
+        200.0,
+    );
+    let bar = d.first(Role::Splitter);
+    assert_eq!(
+        (
+            bar.numeric_value(),
+            bar.min_numeric_value(),
+            bar.max_numeric_value()
+        ),
+        (Some(100.0), Some(100.0), Some(100.0))
+    );
+    let right = d.node(Role::Button, "右").bounds().unwrap();
+    assert_eq!(right.x0, 105.0, "the second pane starts after the first");
+    assert_eq!(d.app.size, 400.0, "the app keeps its size");
+
+    d.ctx.input.pointer = Some(center(&bar));
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    d.ctx.input.pointer = Some((10.0, 100.0));
+    d.frame();
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.size, 400.0);
+}
+
+#[test]
 fn the_limits_hold_and_leave_room_for_the_second_pane() {
     let mut d = page(false);
     let drag = |d: &mut Driver<Page>, x: f32| {
@@ -124,6 +182,30 @@ fn the_limits_hold_and_leave_room_for_the_second_pane() {
     let d = Driver::with_size(app, 300.0, 200.0);
     assert_eq!(places(&d)[1].0, 195.0);
     assert_eq!(d.app.size, 400.0);
+}
+
+/// The app keeps its size when the window is too small, and the divider returns to it.
+#[test]
+fn the_size_returns_when_the_window_fits_again() {
+    let mut d = Driver::with_size(
+        Page {
+            size: 400.0,
+            vertical: false,
+            second: 0,
+        },
+        300.0,
+        200.0,
+    );
+    assert_eq!(center(&d.first(Role::Splitter)).0, 197.5, "clamped to fit");
+    d.r = Offscreen::new(600.0, 200.0, 1.0).unwrap();
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.size, 400.0);
+    assert_eq!(center(&d.first(Role::Splitter)).0, 402.5);
+    d.app.size = 250.0;
+    d.frame();
+    d.frame();
+    assert_eq!(center(&d.first(Role::Splitter)).0, 252.5);
 }
 
 #[test]

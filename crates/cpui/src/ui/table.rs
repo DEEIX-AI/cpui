@@ -1160,8 +1160,8 @@ impl Ui<'_> {
         if let Some(mut width) = edge.map(|r| r.w).filter(|_| focused) {
             for &key in &self.ctx.input.keys {
                 width = match key {
-                    Key::Left => (width - super::resizable::STEP).max(MIN_COLUMN),
-                    Key::Right => width + super::resizable::STEP,
+                    Key::Left => (width - super::splitter::STEP).max(MIN_COLUMN),
+                    Key::Right => width + super::splitter::STEP,
                     Key::Enter => {
                         stepped = Some(-1.0);
                         break;
@@ -1178,7 +1178,7 @@ impl Ui<'_> {
         (access.label, access.disabled) = (label, disabled);
         access.numeric = shown.map(|w| {
             let most = room.unwrap_or(w).max(w);
-            let step = Some(f64::from(super::resizable::STEP));
+            let step = Some(f64::from(super::splitter::STEP));
             (f64::from(w), f64::from(MIN_COLUMN), f64::from(most), step)
         });
         if response.double_clicked() {
