@@ -157,3 +157,13 @@ CPUI would not have been possible without these projects:
 ## License
 
 Licensed under the [Apache License 2.0](LICENSE). The renderer was split out from [Winc](https://github.com/DEEIX-AI/Winc); see [`NOTICE`](NOTICE).
+
+
+## Star history
+
+<a href="https://gitstars.io/repo/github/DEEIX-AI/cpui">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://gitstars.io/api/embed/gitstars.svg?provider=github&repo=DEEIX-AI%2Fcpui&theme=dark&range=90d&metric=stars">
+    <img alt="GitHub star history for DEEIX-AI/cpui" src="https://gitstars.io/api/embed/gitstars.svg?provider=github&repo=DEEIX-AI%2Fcpui&theme=light&range=90d&metric=stars">
+  </picture>
+</a>
