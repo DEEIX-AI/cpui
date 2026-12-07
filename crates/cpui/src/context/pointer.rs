@@ -24,6 +24,9 @@ const GESTURE: Duration = Duration::from_millis(300);
 /// Logical pixels of wheel scroll that zoom by a factor of e, with Command over a pinch target.
 const WHEEL_ZOOM: f32 = 200.0;
 
+/// What [`Context::under_pointer`] returns.
+type Hovered = (Option<Id>, Option<Id>, [Option<Id>; 2], [Option<Id>; 2]);
+
 impl Context {
     /// Returns whether pointer motion changed the hover, requiring a redraw.
     ///
@@ -49,25 +52,32 @@ impl Context {
     /// # }
     /// ```
     pub fn hover_changed(&self) -> bool {
-        self.under_pointer() != (self.hot, self.hot_decoration, self.hot_scroll)
+        let hot = (
+            self.hot,
+            self.hot_decoration,
+            self.hot_scroll,
+            self.hot_edge,
+        );
+        self.under_pointer() != hot
     }
 
-    /// The widget under the pointer, the decoration in it the pointer is on, and the vertical and
-    /// horizontal scroll areas it hovers, which a touch does not. A finger that scrolls is over
-    /// nothing.
-    pub(super) fn under_pointer(&self) -> (Option<Id>, Option<Id>, [Option<Id>; 2]) {
+    /// The widget under the pointer, the decoration in it the pointer is on, the vertical and
+    /// horizontal scroll areas it hovers, which a touch does not, and those of them whose
+    /// scrollbar's edge it is at. A finger that scrolls is over nothing.
+    pub(super) fn under_pointer(&self) -> Hovered {
         if self.touch_scrolling {
-            return (None, None, [None; 2]);
+            return (None, None, [None; 2], [None; 2]);
         }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
         let scrollers = match self.input.touch {
             true => [None; 2],
             false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
         };
+        let edges = scrollers.map(|area| area.filter(|&id| self.on_scrollbar_edge(id)));
         let widget = top(&self.hits);
         match widget.and_then(|id| self.pressed_through.get(&id)) {
-            Some(&owner) => (Some(owner), widget, scrollers),
-            None => (widget, None, scrollers),
+            Some(&owner) => (Some(owner), widget, scrollers, edges),
+            None => (widget, None, scrollers, edges),
         }
     }
 

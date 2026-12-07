@@ -8,7 +8,7 @@ use cpui_render::{FontSet, Renderer};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoopProxy};
-use winit::window::WindowId;
+use winit::window::{Fullscreen, WindowId};
 
 use super::view::{Shared, Style, Surface, View};
 use super::{App, AppControl, Error, Options, Requests, Waker};
@@ -359,6 +359,14 @@ impl<A: App> Runner<A> {
             native,
             access,
         });
+        if view.has_sizing_frame(view.transparent)
+            && let Some(window) = view.window()
+        {
+            platform::keep_sizing_frame(window);
+            if view.options.fullscreen {
+                window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+            }
+        }
         view.set_click_through(Some(view.options.click_through));
         view.sync_insets();
         view.sync_position();

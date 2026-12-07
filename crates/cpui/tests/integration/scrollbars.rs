@@ -99,6 +99,9 @@ fn scrollbars_show_as_asked_and_a_gutter_keeps_the_far_edge_clear() {
     scroll.ctx.input.scroll = 30.0;
     assert!(thumb_shown(&mut scroll, (50.0, 40.0), 1100));
     assert!(!thumb_shown(&mut scroll, (50.0, 40.0), 2000));
+    // Coming to the edge, short of the bar itself, is a change a window redraws for.
+    scroll.ctx.input.pointer = Some((188.0, 40.0));
+    assert!(scroll.ctx.hover_changed());
     assert!(thumb_shown(&mut scroll, (195.0, 40.0), 2100));
     scroll.ctx.input.pointer = Some((195.0, 20.0));
     scroll.frame();

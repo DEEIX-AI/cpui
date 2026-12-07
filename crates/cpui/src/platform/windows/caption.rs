@@ -25,8 +25,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONDBLCLK, WM_NCRBUTTONDOWN, WM_NCRBUTTONUP,
     WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
-use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
+
+use super::hwnd;
 
 /// Tells this subclass of a window from others.
 const SUBCLASS: usize = 0x6370_7563;
@@ -76,13 +77,6 @@ impl Caption {
         };
         let (x, y) = client(hwnd, (x, y));
         (button.left..button.right).contains(&x) && (button.top..button.bottom).contains(&y)
-    }
-}
-
-fn hwnd(window: &Window) -> Option<HWND> {
-    match window.window_handle().ok()?.as_raw() {
-        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
-        _ => None,
     }
 }
 

@@ -366,6 +366,12 @@ impl View {
         self.options.decorations && !(cfg!(windows) && transparent)
     }
 
+    /// Whether the window keeps the system's sizing frame outside its content: on Windows, one
+    /// without decorations that the user may resize, unless it keeps alpha.
+    pub(super) fn has_sizing_frame(&self, transparent: bool) -> bool {
+        cfg!(windows) && !self.options.decorations && self.options.resizable && !transparent
+    }
+
     /// Created invisible; shown after the first frame. `transparent` tells whether the window
     /// is to keep alpha; `app_id` identifies the application, if the options set it.
     #[cfg_attr(
@@ -395,7 +401,8 @@ impl View {
         if let Some((w, h)) = options.max_size {
             attributes = attributes.with_max_inner_size(LogicalSize::new(w, h));
         }
-        if options.fullscreen {
+        // A window with a sizing frame fills the screen once it has the frame, to come back to it.
+        if options.fullscreen && !self.has_sizing_frame(transparent) {
             attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
         }
         let icon = options.icon.as_ref().and_then(|icon| {
@@ -533,9 +540,9 @@ impl View {
         let mut resized = false;
         if let Some((w, h)) = output.window_size.filter(|_| !MOBILE) {
             let before = window.inner_size();
-            // `Some` where it applies at once with no resize event to follow. Elsewhere it may
-            // still apply at once and return `None`, so the size tells.
-            let unreported = window.request_inner_size(LogicalSize::new(w, h)).is_some();
+            // `true` where it applies at once with no resize event to follow. Elsewhere it may
+            // still apply at once, so the size tells.
+            let unreported = platform::request_inner_size(&window, LogicalSize::new(w, h));
             resized = window.inner_size() != before;
             if unreported || resized {
                 self.resized();
@@ -821,10 +828,13 @@ impl View {
             return false;
         };
         let scale = self.input_scale();
+        // The system's frame has the edges of a window that keeps one, but the top.
+        let framed = self.has_sizing_frame(self.transparent);
         let edge = at.and_then(|at| {
             let size = window.inner_size().to_logical::<f32>(scale);
             // A button in a title bar keeps all of itself, as the close button its corner.
             edge_at(at, (size.width, size.height))
+                .filter(|_| !framed || at.1 < EDGE)
                 .filter(|_| !self.ctx.title_bar_widget_at(at.0, at.1))
         });
         if edge != self.edge {

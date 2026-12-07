@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use super::{Kind, Response, Ui};
-use crate::context::{ScrollState, across, scroll_px};
+use crate::context::{Context, ScrollState, across, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
 use crate::layout::Pin;
@@ -460,13 +460,7 @@ impl<'a> Ui<'a> {
         // still scrolls.
         let ctx = &mut *self.ctx;
         let over_area = ctx.hot_scroll.contains(&Some(id));
-        // The strip along the edge where the bar is, at its widest.
-        let frame = state.frame;
-        let on_edge = over_area
-            && ctx.input.pointer.is_some_and(|(x, y)| match state.horizontal {
-                true => y >= frame.bottom() - GUTTER,
-                false => x >= frame.right() - GUTTER,
-            });
+        let on_edge = ctx.hot_edge.contains(&Some(id));
         let pressed = ctx.active == Some(thumb);
         let wanted = show != Scrollbar::Never
             && (pressed
@@ -519,5 +513,18 @@ impl<'a> Ui<'a> {
         self.ctx.elements.push(Content::Box);
         self.ctx.widgets.push((thumb, node));
         self.ctx.grabbers.push(thumb);
+    }
+}
+
+impl Context {
+    /// Whether the pointer is in the strip along the edge of the scroll area `id` where its bar
+    /// is, at its widest.
+    pub(crate) fn on_scrollbar_edge(&self, id: Id) -> bool {
+        let area = self.scroll.get(&id).filter(|state| state.overflows());
+        area.zip(self.input.pointer)
+            .is_some_and(|(state, (x, y))| match state.horizontal {
+                true => y >= state.frame.bottom() - GUTTER,
+                false => x >= state.frame.right() - GUTTER,
+            })
     }
 }

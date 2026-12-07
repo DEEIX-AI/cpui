@@ -524,7 +524,9 @@ are drawn.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
   a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
   window; a resizable one is still resized by its edges, except where a widget in that part is,
-  so that its close button is pressed even in its corner. The bar's buttons call
+  so that its close button is pressed even in its corner. On Windows, unless transparent, it is
+  resized from just outside its sides and bottom, so that a scrollbar there takes presses, and
+  it has the system's shadow and, on Windows 11, rounded corners. The bar's buttons call
   `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.request_close()`, which asks
   `App::close_requested` as the system's close button does; `ui.window_maximized()` tells the
   maximize button to show itself as restore, and `ui.window_focused()` whether the window is

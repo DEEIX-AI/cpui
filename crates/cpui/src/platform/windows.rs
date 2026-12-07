@@ -1,6 +1,7 @@
 //! Windows features winit lacks: clipboard text and images, file dialogs, the system appearance,
 //! the taskbar badge, showing a window the pointer goes through, frames in step with the
-//! desktop's composition, and Snap Layouts on a maximize button of the app's own.
+//! desktop's composition, and, for a window without decorations, Snap Layouts on a maximize
+//! button of the app's own and a sizing frame outside its content.
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Win32 clipboard, dialog, registry, taskbar and DWM APIs
@@ -9,15 +10,17 @@ pub(crate) mod appearance;
 pub(crate) mod badge;
 mod caption;
 mod file_dialog;
+mod frame;
 mod frame_clock;
 mod screens;
 
 pub(crate) use caption::set_maximize_button;
 pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialog};
+pub(crate) use frame::{keep_sizing_frame, request_inner_size};
 pub(crate) use frame_clock::FrameClock;
 pub(crate) use screens::{watch as watch_screens, work_area};
 
-use windows_sys::Win32::Foundation::GlobalFree;
+use windows_sys::Win32::Foundation::{GlobalFree, HWND};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
     SetClipboardData,
@@ -34,6 +37,13 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::clipboard::{ClipboardImage, dib_rgba, rgba_dib};
+
+fn hwnd(window: &winit::window::Window) -> Option<HWND> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
+        _ => None,
+    }
+}
 
 /// Sets the process's `AppUserModelID`, by which the taskbar groups its windows.
 pub(crate) fn set_app_id(id: &str) {

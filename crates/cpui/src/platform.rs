@@ -64,6 +64,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cpui_render::{Color, DesktopTextSettings, Rect};
+use winit::dpi::LogicalSize;
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
@@ -492,6 +493,23 @@ pub(crate) fn move_window(window: &Window, position: winit::dpi::Position, shown
         let at = position.to_physical::<i32>(window.scale_factor()).into();
         let _ = linux::hint_position(window, at);
     }
+}
+
+/// Gives `window`, which has no decorations, the system's sizing frame outside its content
+/// (Windows). Ignored elsewhere.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn keep_sizing_frame(window: &Window) {
+    #[cfg(windows)]
+    windows::keep_sizing_frame(window);
+}
+
+/// Asks for `window`'s content to be `size`. Returns `true` where that applies at once with no
+/// resize event to follow.
+pub(crate) fn request_inner_size(window: &Window, size: LogicalSize<f32>) -> bool {
+    #[cfg(windows)]
+    return windows::request_inner_size(window, size);
+    #[cfg(not(windows))]
+    window.request_inner_size(size).is_some()
 }
 
 /// Whether `window` can hide once shown: not on Wayland, where a window shows until it closes,

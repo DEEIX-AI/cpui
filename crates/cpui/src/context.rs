@@ -564,6 +564,8 @@ pub struct Context {
     pub(crate) hot_decoration: Option<Id>,
     /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
+    /// Those of them at whose scrollbar's edge the pointer is.
+    pub(crate) hot_edge: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
@@ -818,6 +820,7 @@ impl Context {
             hot: None,
             hot_decoration: None,
             hot_scroll: [None; 2],
+            hot_edge: [None; 2],
             active: None,
             touched: None,
             clicked: None,
@@ -1072,12 +1075,13 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let (hot, decoration, hot_scroll) = self.under_pointer();
+        let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
         if (hot, decoration) != (self.hot, self.hot_decoration) {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
+        (self.hot, self.hot_decoration) = (hot, decoration);
+        (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
@@ -1114,7 +1118,7 @@ impl Context {
         self.touch_scrolling = self.input.touch_scroll
             || (self.input.down && self.inertia.iter().any(|i| i.dragging().is_some()));
         let top = self.topmost(&self.hits);
-        let (hot, decoration, hot_scroll) = self.under_pointer();
+        let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
         let moved = (hot, decoration) != (self.hot, self.hot_decoration);
         if moved || self.hot_since.is_none() {
             self.hot_since = Some(now);
@@ -1123,7 +1127,8 @@ impl Context {
             self.tooltip_pressed = false;
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
+        (self.hot, self.hot_decoration) = (hot, decoration);
+        (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.wake = None;
         self.cursor = CursorIcon::Default;
         self.clicked = None;

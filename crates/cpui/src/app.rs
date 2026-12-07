@@ -782,6 +782,11 @@ impl Options {
     /// still resized by its edges, and [`Options::integrated_title_bar`] has nothing to extend
     /// into. Ignored on the web and mobile.
     ///
+    /// On Windows, a resizable window has the system's shadow, and on Windows 11 its rounded
+    /// corners, and is resized from just outside its sides and bottom, so content there takes
+    /// presses. A [transparent](Self::transparent) one has neither and is resized from inside
+    /// its edges.
+    ///
     /// # Examples
     ///
     /// ```
