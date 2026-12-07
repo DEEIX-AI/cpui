@@ -586,6 +586,8 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.back_pressed()` and `ui.forward_pressed()` report the Back and Forward buttons of a mouse or
   a keyboard, for moving through a history.
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
+  `.tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar
+  of the app's own: a press or `ui.focus` still focuses it, and Tab goes on from it.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
   Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
   reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes

@@ -118,18 +118,27 @@ impl Context {
             layers[n] >= floor && seen.w > 0.0 && seen.h > 0.0 && self.link_shown(id, node)
         };
         let count = self.focusables.iter().filter(reachable).count();
-        if count == 0 {
+        // None reachable, or Tab passes over them all.
+        if (self.focusables.iter().filter(reachable)).all(|(id, _)| self.tab_skipped.contains(id)) {
             return;
         }
+        let at = |i: usize| self.focusables.iter().filter(reachable).nth(i).map(|&(id, _)| id);
         let current =
             (self.focusables.iter().filter(reachable)).position(|&(id, _)| Some(id) == self.focus);
-        let next = match (current, self.input.shift) {
-            (Some(i), false) => (i + 1) % count,
-            (Some(i), true) => (i + count - 1) % count,
+        // From a widget Tab passes over, as one focused by a click, on to its neighbor.
+        let step = |i: usize| match self.input.shift {
+            false => (i + 1) % count,
+            true => (i + count - 1) % count,
+        };
+        let mut next = match (current, self.input.shift) {
+            (Some(i), _) => step(i),
             (None, false) => 0,
             (None, true) => count - 1,
         };
-        let id = self.focusables.iter().filter(reachable).nth(next).map(|&(id, _)| id);
+        while at(next).is_some_and(|id| self.tab_skipped.contains(&id)) {
+            next = step(next);
+        }
+        let id = at(next);
         self.focus = id;
         (self.focus_visible, self.tabbed, self.reveal_focus) = (true, id, true);
     }

@@ -151,3 +151,44 @@ fn shortcuts_are_reported_to_the_ui() {
     d.frame();
     assert_eq!(d.app.saved, 1, "with Shift held it is a different shortcut");
 }
+
+#[test]
+fn tab_passes_over_a_widget_that_is_no_tab_stop() {
+    use crate::common::Driver;
+    use cpui::accesskit::Role;
+
+    #[derive(Default)]
+    struct Bar(Vec<&'static str>);
+    impl App for Bar {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            self.0.clear();
+            for (label, stop) in [("Close", false), ("Save", true), ("Open", true)] {
+                if ui.button(label).tab_stop(stop).response().focused() {
+                    self.0.push(label);
+                }
+            }
+        }
+    }
+
+    let mut d = Driver::new(Bar::default());
+    let tab = |d: &mut Driver<Bar>, back: bool| {
+        d.ctx.input.shift = back;
+        d.key(Key::Tab);
+        d.ctx.input.shift = false;
+        d.frame();
+        d.app.0.clone()
+    };
+    assert_eq!(tab(&mut d, false), ["Save"]);
+    assert_eq!(
+        tab(&mut d, true),
+        ["Open"],
+        "back past it, round to the end"
+    );
+    d.click(Role::Button, "Close");
+    assert_eq!(d.app.0, ["Close"], "a press still focuses it");
+    assert_eq!(
+        tab(&mut d, false),
+        ["Save"],
+        "and Tab goes on to its neighbor"
+    );
+}

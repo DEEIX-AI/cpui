@@ -549,6 +549,8 @@ pub struct Context {
     /// Widget just focused with Tab; an input selects all.
     pub(crate) tabbed: Option<Id>,
     pub(crate) focusables: Vec<(Id, u32)>,
+    /// Those of them that Tab passes over, focused only by the pointer or the app.
+    pub(crate) tab_skipped: IdSet<Id>,
     /// Modal backdrop node. Focus stays in its layer and above.
     pub(crate) modal: Option<u32>,
     /// See [`Context::accessibility`].
@@ -787,6 +789,7 @@ impl Context {
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
+            tab_skipped: IdSet::default(),
             modal: None,
             access: Vec::new(),
             scale: 1.0,
@@ -1198,6 +1201,7 @@ impl Context {
         self.links.clear();
         self.input_lines.clear();
         self.focusables.clear();
+        self.tab_skipped.clear();
         self.modal_before = self.modal.is_some();
         self.modal = None;
         self.access.clear();
