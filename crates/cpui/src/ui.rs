@@ -23,6 +23,7 @@ pub(crate) mod list;
 mod menu;
 mod menu_bar;
 mod number;
+mod pagination;
 mod painter;
 mod popup;
 mod popup_button;
@@ -72,6 +73,7 @@ pub use list::{KeyedList, List};
 pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
+pub use pagination::Pagination;
 #[allow(deprecated)]
 pub use painter::CustomOptions;
 pub use painter::Painter;
@@ -153,9 +155,10 @@ enum Kind {
     Field,
     Widget,
     Accordion,
+    Pagination,
 }
 
-const KINDS: usize = 26;
+const KINDS: usize = 27;
 
 /// The animation slot of the focus ring, apart from those widgets use for themselves.
 const RING_SLOT: u8 = u8::MAX;

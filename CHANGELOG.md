@@ -53,6 +53,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::top_row` and `Ui::set_top_row` read which row is at the top of a list and put a row there, to open a list where the user left off or to jump to a row. (#323)
 - `Ui::clear_focus` takes the keyboard from the focused widget, for an app that reads the keys and text itself with `Ui::input`. (#325)
 - `size_second` on `ui.resizable` gives the size to the second pane, as for an inspector on the right or a terminal below, and `min_rest` gives the other pane a minimum of its own, so that nested splits make editor layouts. (#339)
+- `ui.pagination` chooses a page of data shown a page at a time, with previous and next buttons, the pages around the current one and an ellipsis where pages are left out, or `simple()` for just the current page and the count; the app keeps the page in its own state.
 
 ### Changed
 
