@@ -582,9 +582,39 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 }
 ```
 
-`.vertical()` arranges the panes from top to bottom; `size` is then the height of the first
-pane. A split fills the space it is given, so place it in a container that has a size, or at the
-top level of the window.
+`.vertical()` arranges the panes from top to bottom; `size` is then a height. A split fills the
+space it is given, so place it in a container that has a size, or at the top level of the window.
+
+The pane with the size keeps it as the window changes, and the other takes what is gained or
+lost. `.size_second()` gives the size to the second pane, for an inspector on the right or a
+terminal below. `min` and `max` limit the sized pane; the other keeps at least `min`, or what
+`.min_rest(…)` says. Splits nest, for more panes:
+
+```rust
+use cpui::Ui;
+
+fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
+    // The right side holds the document and the inspector, so it needs room for both.
+    ui.resizable(sidebar)
+        .min(140)
+        .min_rest(480)
+        .first(|ui| {
+            ui.text("Files");
+        })
+        .second(|ui| {
+            ui.resizable(inspector)
+                .size_second()
+                .min(160)
+                .min_rest(320)
+                .first(|ui| {
+                    ui.text("Document");
+                })
+                .second(|ui| {
+                    ui.text("Inspector");
+                });
+        });
+}
+```
 
 ## 10. Troubleshooting
 

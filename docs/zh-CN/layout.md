@@ -469,7 +469,35 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 }
 ```
 
-`.vertical()` 使两个面板上下排列，此时 `size` 为第一个面板的高度。分栏占满分配给它的空间，因此应放在有尺寸的容器中，或放在窗口的最外层。
+`.vertical()` 使两个面板上下排列，此时 `size` 是高度。分栏占满分配给它的空间，因此应放在有尺寸的容器中，或放在窗口的最外层。
+
+窗口变化时，带尺寸的面板保持不变，增减的空间归另一个面板。`.size_second()` 让 `size` 指第二个面板，用于右侧的检查器或下方的终端。`min` 和 `max` 限制带尺寸的面板；另一个面板至少保留 `min`，或 `.min_rest(…)` 指定的值。分栏可以嵌套，组成更多面板：
+
+```rust
+use cpui::Ui;
+
+fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
+    // 右侧同时放文档和检查器，所以要给两者都留出空间。
+    ui.resizable(sidebar)
+        .min(140)
+        .min_rest(480)
+        .first(|ui| {
+            ui.text("文件");
+        })
+        .second(|ui| {
+            ui.resizable(inspector)
+                .size_second()
+                .min(160)
+                .min_rest(320)
+                .first(|ui| {
+                    ui.text("文档");
+                })
+                .second(|ui| {
+                    ui.text("检查器");
+                });
+        });
+}
+```
 
 ## 10. 常见问题
 

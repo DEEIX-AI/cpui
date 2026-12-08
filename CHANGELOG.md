@@ -38,6 +38,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `row_key` on a list names each row, so that the rows in view stay where they are, with their focus and state, as rows are added or removed above them. (#323)
 - `Ui::top_row` and `Ui::set_top_row` read which row is at the top of a list and put a row there, to open a list where the user left off or to jump to a row. (#323)
 - `Ui::clear_focus` takes the keyboard from the focused widget, for an app that reads the keys and text itself with `Ui::input`. (#325)
+- `size_second` on `ui.resizable` gives the size to the second pane, as for an inspector on the right or a terminal below, and `min_rest` gives the other pane a minimum of its own, so that nested splits make editor layouts. (#339)
 
 ### Changed
 
