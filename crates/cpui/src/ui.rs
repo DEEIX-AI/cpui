@@ -1747,6 +1747,7 @@ impl<'a> Ui<'a> {
             changed: false,
             submitted: false,
             pasted: false,
+            closed: false,
         }
     }
 

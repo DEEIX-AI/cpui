@@ -7,7 +7,6 @@ use cpui_render::Color;
 
 use super::{Element, IconName, IconSource, Kind, Response, Ui, Widget};
 use crate::element::Content;
-use crate::input::KeySet;
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 
@@ -223,9 +222,6 @@ impl Widget for Badge {
 /// ```
 /// # cpui::doctest::show(move |ui| {
 /// ui.alert("3 files could not be read.").warning();
-/// if ui.alert("The upload finished.").dismissible().clicked() {
-///     // Remove the alert from the app's state.
-/// }
 /// # });
 /// ```
 #[derive(Debug, Clone)]
@@ -234,7 +230,7 @@ pub struct Alert {
     title: Option<Range<u32>>,
     tone: Tone,
     icon: Option<IconSource>,
-    dismissible: bool,
+    closable: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -255,7 +251,7 @@ impl<'a> Ui<'a> {
             title: None,
             tone: Tone::Neutral,
             icon: None,
-            dismissible: false,
+            closable: false,
         };
         Element::new(self, alert)
     }
@@ -279,21 +275,34 @@ impl Element<'_, '_, Alert> {
         self
     }
 
-    /// Adds a button for dismissing the alert. The returned response is clicked when that button
-    /// is activated, so the application can remove the alert from its own state.
+    /// Adds a button that closes the alert. The application owns whether it shows: stop showing
+    /// it once [`closed`](Self::closed) reports the button pressed.
     ///
     /// # Examples
     ///
     /// ```
-    /// # let mut visible = true;
+    /// # let mut finished = true;
     /// # cpui::doctest::show(move |ui| {
-    /// if visible && ui.alert("The upload finished.").dismissible().clicked() {
-    ///     visible = false;
+    /// if finished && ui.alert("The upload finished.").success().closable().closed() {
+    ///     finished = false;
     /// }
     /// # });
     /// ```
-    pub fn dismissible(self) -> Self {
-        self.with(|alert| alert.dismissible = true)
+    pub fn closable(self) -> Self {
+        self.with(|alert| alert.closable = true)
+    }
+
+    /// Shows the alert and returns whether its [close button](Self::closable) was pressed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let closed = ui.alert("The disk is almost full.").warning().closable().closed();
+    /// # });
+    /// ```
+    pub fn closed(self) -> bool {
+        self.response().closed()
     }
 }
 
@@ -319,39 +328,29 @@ impl Widget for Alert {
         ui.open(Style::row().h(line).items_center(), Content::Box);
         ui.icon_slot(&icon, t.font_size + 2.0, fg);
         ui.ctx.tree.close();
+        // The column may be narrower than a word too long for the line, as in a path, and text
+        // that fills it then breaks that word instead of pushing past the alert.
+        let column = ui.ctx.tree.nodes.len();
         ui.nested(id, |ui| {
             ui.column().w_fill().gap(2).text_color(fg).children(|ui| {
                 if let Some(title) = self.title.clone() {
-                    ui.text_from(title).font_bold();
+                    ui.text_from(title).font_bold().w_fill();
                 }
-                ui.text_from(self.text.clone());
+                ui.text_from(self.text.clone()).w_fill();
             });
         });
-        if self.dismissible {
-            let close_id = id.with("close");
-            let close = ui.respond(close_id);
-            let (focused, ring) = ui.take_focus(close_id, KeySet::ACTIVATE);
-            let hover = ui.ctx.animate(close_id, 0, f32::from(close.hovered));
-            let style = Style::row()
-                .size(t.control_height_sm, t.control_height_sm)
-                .center()
-                .rounded(t.radius)
-                .bg(t.muted.alpha(hover * 0.4))
-                .focus_ring(&t, ring);
-            let button = ui.open(style, Content::Box);
-            ui.interactive(close_id, button);
-            let color = t.muted_foreground.mix(fg, hover);
-            ui.icon_leaf(IconName::Close, t.font_size_sm + 2.0, color);
+        ui.ctx.tree.nodes[column].yields = true;
+        if self.closable {
+            // On the first line, taking no more height than it, with its icon against the padding.
+            let overhang = (t.control_height_sm - line) / 2.0;
+            let slot = Style::row().my(-overhang).mr(-t.spacing / 2.0);
+            ui.open(slot, Content::Box);
+            let close = ui.ctx.locale().close;
+            response.closed = ui.nested(id.with("close"), |ui| {
+                let button = ui.button(close).icon(IconName::Close).icon_only();
+                button.ghost().small().tooltip(close).clicked()
+            });
             ui.ctx.tree.close();
-            let close_label = ui.ctx.locale().close;
-            let label = ui.push_text(close_label);
-            ui.describe(close_id, button, accesskit::Role::Button).label = label;
-            let mut close = close;
-            if ui.activated(focused) {
-                close.activate();
-            }
-            response.clicked = close.clicked;
-            response.clicks = close.clicks;
         }
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::Alert);

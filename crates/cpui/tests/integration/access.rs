@@ -205,29 +205,50 @@ fn keys_and_alerts_are_read_once() {
 }
 
 #[test]
-fn a_dismissible_alert_exposes_a_close_button() {
+fn a_closable_alert_reports_its_button_apart_from_a_press_on_it() {
+    /// Wider than the window, with nowhere to wrap.
+    const LONG: &str =
+        "averyveryveryveryveryveryveryveryveryveryveryverylongfilenamewithnowheretowrap";
+
     #[derive(Default)]
     struct Page {
-        visible: bool,
+        pressed: bool,
+        closed: bool,
     }
 
     impl App for Page {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            if self.visible && ui.alert("已保存").dismissible().clicked() {
-                self.visible = false;
+            ui.alert("Plain");
+            ui.alert("Short").closable();
+            if !self.closed {
+                let alert = ui.alert(LONG).closable().response();
+                self.pressed |= alert.clicked();
+                self.closed = alert.closed();
             }
         }
     }
 
-    let mut d = crate::common::Driver::new(Page { visible: true });
-    let alert = d.first(Role::Alert);
-    assert_eq!(alert.value(), Some("已保存"));
-    d.click_node(&alert);
-    assert!(d.app.visible);
-    assert!(d.node(Role::Button, "Close").bounds().is_some());
-    d.click(Role::Button, "Close");
-    assert!(!d.app.visible);
-    assert!(d.nodes().iter().all(|(_, node)| node.role() != Role::Alert));
+    let mut d = crate::common::Driver::new(Page::default());
+    let alert = |text: &str| {
+        let nodes = d.nodes().into_iter().map(|(_, node)| node);
+        let found = |node: &Node| node.role() == Role::Alert && node.value() == Some(text);
+        nodes.into_iter().find(found).unwrap()
+    };
+    let (plain, short, saved) = (alert("Plain"), alert("Short"), alert(LONG));
+    let tall = |node: &Node| node.bounds().unwrap().height();
+    assert_eq!(tall(&short), tall(&plain), "the button adds no height");
+    assert!(
+        tall(&saved) > tall(&plain),
+        "the long word breaks onto more lines"
+    );
+    d.click_node(&saved);
+    assert!(d.app.pressed && !d.app.closed);
+    // The button is listed by its name, and takes the keyboard; the first Tab is the short one's.
+    d.node(Role::Button, "Close");
+    d.key(Key::Tab);
+    d.key(Key::Tab);
+    d.key(Key::Enter);
+    assert!(d.app.closed);
 }
 
 /// A widget in a field is named by it unless it has its own name.

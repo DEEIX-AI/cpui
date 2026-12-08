@@ -123,7 +123,7 @@ pub struct Catalog {
     pub area: u8,
     pub widths: Vec<f32>,
     pub split: f32,
-    pub alert_visible: bool,
+    pub alert_open: bool,
 }
 
 impl Catalog {
@@ -234,7 +234,7 @@ impl Catalog {
             area: 0,
             widths: Vec::new(),
             split: 48.0,
-            alert_visible: true,
+            alert_open: true,
         }
     }
 }
@@ -623,14 +623,11 @@ impl Catalog {
         row(ui, "ui.alert", "Alert", |ui| {
             ui.alert("Renamed 12 files. You can undo this.").success();
         });
-        row(ui, "ui.alert", "Dismissible", |ui| {
-            if self.alert_visible
-                && ui.alert("The upload finished.").success().dismissible().clicked()
-            {
-                self.alert_visible = false;
-            }
-            if !self.alert_visible && ui.button("Show again").clicked() {
-                self.alert_visible = true;
+        row(ui, "ui.alert", "Closable", |ui| {
+            if self.alert_open {
+                self.alert_open = !ui.alert("The upload finished.").success().closable().closed();
+            } else {
+                self.alert_open = ui.button("Show again").clicked();
             }
         });
         row(ui, "ui.alert", "Tones", |ui| {
