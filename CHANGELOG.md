@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::time_input` edits a `Time` in segments for the hour and the minute, typed or stepped, within `min` and `max`; `Locale::twelve_hour_clock` and its names add the morning or afternoon. (#351)
 - `closable` on tabs gives each a button that asks to close it, as a middle click and Delete do, and selects the neighbor once the app has removed the selected one. (#350)
 - Tabs too wide for their place scroll across instead of pushing past it, and keep the selected one in view. (#350)
 - `disabled_options` on selects and comboboxes and `disabled_tabs` on tabs disable single choices, which the arrow keys then pass over. (#349)

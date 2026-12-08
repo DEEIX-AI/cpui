@@ -516,7 +516,7 @@ impl<N: Num> Widget for NumberInput<'_, N> {
 /// Whether the stepper `button` steps this frame: as a press starts, then again and again while
 /// it is held, as the system's steppers do; and on a click from the keyboard. A finger steps as it
 /// lifts, as it may be starting a scroll.
-fn stepper_steps(ui: &mut Ui<'_>, button: &Response) -> bool {
+pub(super) fn stepper_steps(ui: &mut Ui<'_>, button: &Response) -> bool {
     if ui.ctx.input.touch {
         return button.clicked;
     }

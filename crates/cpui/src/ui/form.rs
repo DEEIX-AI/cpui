@@ -275,13 +275,18 @@ impl<'a> Field<'_, 'a> {
                 ui.ctx.focus_visible = true;
             }
             // Label, description and error belong to the field's first control.
+            let declared = &mut ui.ctx.access[accesses..];
             if let Some(control) = control
-                && let Some(access) =
-                    (ui.ctx.access[accesses..].iter_mut()).find(|a| a.id == control)
+                && let Some(at) = declared.iter().position(|a| a.id == control)
             {
-                if access.label.is_empty() {
-                    access.label = label.clone();
+                // A control made of named parts, as a time input, takes the label as a whole.
+                let owner = declared[at].owner;
+                let whole = declared.iter().position(|a| Some(a.id) == owner);
+                let named = &mut declared[whole.unwrap_or(at)];
+                if named.label.is_empty() {
+                    named.label = label.clone();
                 }
+                let access = &mut declared[at];
                 // An error is heard before what the control says of itself.
                 let help = description.clone().filter(|_| access.description.is_empty());
                 if let Some(text) = error.clone().or(help) {
