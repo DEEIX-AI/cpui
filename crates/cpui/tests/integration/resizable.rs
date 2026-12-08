@@ -146,7 +146,6 @@ fn the_second_pane_can_be_the_sized_one() {
     let mut d = page(false);
     d.app.sized_second = true;
     d.frame();
-    d.frame();
     // 200 for the second pane of 600, and the divider before it.
     assert_eq!(places(&d)[2].0, 400.0);
     drag(&mut d, 347.5);

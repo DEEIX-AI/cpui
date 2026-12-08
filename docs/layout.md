@@ -594,10 +594,10 @@ terminal below. `min` and `max` limit the sized pane; the other keeps at least `
 use cpui::Ui;
 
 fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
-    // The right side holds the document and the inspector, so it needs room for both.
+    // The right side needs room for the document, the inspector and the 5 px divider between.
     ui.resizable(sidebar)
         .min(140)
-        .min_rest(480)
+        .min_rest(485)
         .first(|ui| {
             ui.text("Files");
         })

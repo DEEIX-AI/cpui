@@ -477,10 +477,10 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 use cpui::Ui;
 
 fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
-    // 右侧同时放文档和检查器，所以要给两者都留出空间。
+    // 右侧要放得下文档、检查器，以及两者之间 5 px 的分隔条。
     ui.resizable(sidebar)
         .min(140)
-        .min_rest(480)
+        .min_rest(485)
         .first(|ui| {
             ui.text("文件");
         })

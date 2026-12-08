@@ -186,7 +186,7 @@ impl<'u, 'a> Resizable<'u, 'a> {
 
     /// The smallest size of the pane that takes the rest, where it differs from
     /// [`min`](Resizable::min): an editor beside a narrow sidebar, or a side holding a split of
-    /// its own.
+    /// its own, which needs both its minimums and its divider, 5 logical pixels.
     ///
     /// # Examples
     ///
@@ -258,7 +258,7 @@ impl<'u, 'a> Resizable<'u, 'a> {
                 };
             }
         }
-        if let (Some((x, y)), Some(r)) = (ui.ctx.input.pointer, whole) {
+        if let (Some((x, y)), Some(r), Some(extent)) = (ui.ctx.input.pointer, whole, extent) {
             let along = if vertical { y - r.y } else { x - r.x };
             // Where on the divider it was grabbed, so that it does not jump to the pointer.
             if ui.ctx.input.pressed && ui.ctx.hot == Some(handle) {
@@ -269,7 +269,7 @@ impl<'u, 'a> Resizable<'u, 'a> {
             if response.pressed {
                 let divider = along - ui.local((id, "grab"), || HANDLE / 2.0);
                 value = match sized_second {
-                    true => extent.map_or(value, |e| e - HANDLE - divider),
+                    true => extent - HANDLE - divider,
                     false => divider,
                 };
             }
