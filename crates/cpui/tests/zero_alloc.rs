@@ -211,6 +211,8 @@ impl App for Everything {
             self.input = ui.text_input(&mut self.name).placeholder("输入文字").response().rect();
             let cities = ui.combobox(&mut self.city, &CITIES).placeholder("城市");
             cities.disabled_options(&[CITIES[1].0]);
+            let mut closed = None;
+            ui.tabs(&mut self.city, &CITIES).closable(&mut closed);
         });
         ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
         ui.scroll().style(Style::column().w_fill().h(120.0)).children(|ui| {

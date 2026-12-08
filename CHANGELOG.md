@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `closable` on tabs gives each a button that asks to close it, as a middle click and Delete do, and selects the neighbor once the app has removed the selected one. (#350)
+- Tabs too wide for their place scroll across instead of pushing past it, and keep the selected one in view. (#350)
 - `disabled_options` on selects and comboboxes and `disabled_tabs` on tabs disable single choices, which the arrow keys then pass over. (#349)
 - `disabled_dates` and `disabled_weekdays` on calendars and date pickers keep days, as holidays and weekends, from being chosen. (#349)
 - `Ui::vertical_separator` draws a line down a row, between groups of buttons. (#349)

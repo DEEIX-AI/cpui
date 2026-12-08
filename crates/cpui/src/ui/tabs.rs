@@ -2,10 +2,11 @@ use std::fmt::Display;
 use std::ops::Range;
 
 use super::collapsible::REVEAL;
-use super::{Element, Kind, Response, Ui, Widget};
+use super::{Element, IconName, Kind, Response, Ui, Widget};
+use crate::context::scroll_px;
 use crate::element::Content;
 use crate::id::Id;
-use crate::input::{Key, KeySet};
+use crate::input::{Key, KeySet, Shortcut};
 use crate::style::Style;
 use crate::theme::Theme;
 
@@ -25,6 +26,7 @@ pub struct Tabs<'v, V, T> {
     tabs: &'v [(V, T)],
     line: bool,
     off: (u32, u32),
+    closed: Option<&'v mut Option<V>>,
 }
 
 impl<'a> Ui<'a> {
@@ -61,12 +63,37 @@ impl<'a> Ui<'a> {
             tabs,
             line: false,
             off: (0, 0),
+            closed: None,
         };
         Element::new(self, tabs)
     }
 }
 
-impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Tabs<'_, V, T>> {
+impl<'v, V: PartialEq + Clone, T: Display> Element<'_, '_, Tabs<'v, V, T>> {
+    /// Gives each tab a button that closes it, as the tabs of open files have. A click there, a
+    /// middle click on the tab, or Delete while the tab bar has the keyboard (Backspace too on
+    /// Apple platforms) writes the tab's value to `closed`. It stays until the app removes it,
+    /// which it may do later, as after asking to save. Once the selected tab is gone, the one
+    /// in its place is selected, in the next pass: look the value up without assuming it is
+    /// there. A [disabled](Self::disabled_tabs) tab has no button.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut file = 1;
+    /// # cpui::doctest::show(move |ui| {
+    /// let mut open = vec![(1, "notes.txt"), (2, "todo.txt")];
+    /// let mut closed = None;
+    /// ui.tabs(&mut file, &open).closable(&mut closed);
+    /// if let Some(closed) = closed {
+    ///     open.retain(|&(id, _)| id != closed);
+    /// }
+    /// # });
+    /// ```
+    pub fn closable(self, closed: &'v mut Option<V>) -> Self {
+        self.with(|t| t.closed = Some(closed))
+    }
+
     /// Disables the tabs of these values: they are dimmed, cannot be pressed, and the arrow
     /// keys pass over them. The app may still show one of them.
     ///
@@ -112,14 +139,29 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
             tabs,
             line,
             off,
+            closed,
         } = self;
         let id = ui.next_id(Kind::Tabs);
         let disabled = ui.disabled;
         let mut response = ui.respond(id);
-        let keys = KeySet::of(&[Key::Left, Key::Right, Key::Home, Key::End]);
+        let mut keys = KeySet::of(&[Key::Left, Key::Right, Key::Home, Key::End]);
+        let closes = closed.is_some();
+        if closes {
+            keys = keys.union(KeySet::of(CLOSE_KEYS));
+        }
         let (focused, ring) = ui.take_focus(id, keys);
         let t = ui.ctx.theme;
         let mut current = tabs.iter().position(|(v, _)| v == value);
+        // The selected tab of a closable bar is gone: the one in its place takes over.
+        if closes
+            && current.is_none()
+            && let Some(at) = ui.local((id, "at"), || None::<usize>)
+        {
+            let on = |&n: &usize| !ui.is_off(off, n);
+            let at = at.min(tabs.len());
+            current = (at..tabs.len()).find(on).or_else(|| (0..at).rfind(on));
+            response.changed |= current.is_some();
+        }
         if focused && !tabs.is_empty() {
             let changed;
             let ends = Some((Key::Home, Key::End));
@@ -127,23 +169,47 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
             (current, changed) = ui.arrow_choice(keys, ends, current, tabs.len(), off);
             response.changed |= changed;
         }
+        let mut closing = None;
+        if focused && closes && ui.ctx.input.keys.iter().any(|k| CLOSE_KEYS.contains(k)) {
+            closing = current;
+        }
         // The tabs lie over one mark, which slides to the selected tab.
         let pad = if line { 0.0 } else { 3.0 };
-        let style = Style::stack().h(t.control_height).p(pad);
+        let style = Style::stack().h(t.control_height);
         let style = if line {
             style.rounded(t.radius_sm)
         } else {
             style.bg(t.muted).rounded(t.radius)
         };
         let style = style.focus_ring(&t, ring).dimmed(&t, disabled);
+        let strip = id.with("strip");
+        let selected =
+            current.map(|i| ui.nested(id.with(("key", i)), |ui| ui.peek_id(Kind::Button)));
+        ui.show_tab(strip, id, selected, pad);
+        let state = ui.scroll_state(strip, false);
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
+        // The tabs scroll across inside the bar where they do not fit, and are clipped only
+        // then, so that the selected one's shadow is otherwise whole. A column, so that clipping
+        // it does not keep the tabs from sizing it.
+        let view = Style::column().w_fill().h_fill().p(pad).items_start();
+        let view = Style {
+            clip: state.overflows(),
+            ..view.rounded(if line { t.radius_sm } else { t.radius })
+        };
+        let view = ui.open(view, Content::Box);
+        ui.ctx.tree.nodes[view as usize].scroll = (scroll_px(state.offset, ui.ctx.scale), 0);
+        ui.ctx.scrollers.push((strip, view, true));
+        ui.pan(view);
         let mut chosen = None;
         ui.nested(id, |ui| {
             let inset = if line { t.spacing * 1.5 } else { 0.0 };
-            let selected =
-                current.map(|i| ui.nested(id.with(("key", i)), |ui| ui.peek_id(Kind::Button)));
-            let at = selected.and_then(|item| slide(ui, id, item, pad, inset));
+            // The mark and the tabs, which scroll together.
+            let row = ui.open(Style::stack().h_fill(), Content::Box);
+            ui.widget(strip, row, true);
+            // A disabled tab draws its own mark, dimmed with it.
+            let on = !disabled && current.is_some_and(|i| !ui.is_off(off, i));
+            let at = (selected.filter(|_| on)).and_then(|item| slide(ui, strip, item, 0.0, inset));
             let slides = at.is_some();
             if let Some((x, w, h)) = at {
                 let mark = Style::default().w(w);
@@ -163,17 +229,33 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
                 let (outer, locked) = (ui.disabled, ui.is_off(off, i));
                 ui.disabled |= locked;
                 // Dimmed on its own only where the whole list is not.
-                if ui.key(i, |ui| tab(ui, text, look, locked && !outer)).clicked {
+                let closable = closes && !locked;
+                let (tab, close) =
+                    ui.key(i, |ui| tab(ui, text, look, (locked && !outer, closable)));
+                if tab.clicked {
                     chosen = Some(i);
+                }
+                if closable && (close || tab.middle_clicked) {
+                    closing = Some(i);
                 }
                 ui.disabled = outer;
             }
             ui.ctx.tree.close();
+            ui.ctx.tree.close();
         });
+        ui.ctx.tree.close();
         ui.ctx.tree.close();
         if let Some(i) = chosen {
             response.changed |= Some(i) != current;
             current = Some(i);
+        }
+        if let (Some(i), Some(closed)) = (closing.filter(|&i| !ui.is_off(off, i)), closed) {
+            *closed = Some(tabs[i].0.clone());
+            // The tabs may be declared again without it.
+            ui.ctx.relayout = true;
+        }
+        if closes && current.is_some() {
+            ui.local_mut((id, "at"), || None, |at| *at = current);
         }
         if response.changed
             && let Some(i) = current
@@ -186,6 +268,41 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
 }
 
 const LINE: f32 = 2.0;
+/// The button closing a tab, and the space between the tab's name and it.
+const CLOSE: f32 = 18.0;
+const CLOSE_GAP: f32 = 3.0;
+/// The keys closing the selected tab: the key that deletes is Backspace on Apple keyboards.
+const CLOSE_KEYS: &[Key] = if cfg!(any(target_os = "macos", target_os = "ios")) {
+    &[Key::Delete, Key::Backspace]
+} else {
+    &[Key::Delete]
+};
+
+impl Ui<'_> {
+    /// Scrolls the tab bar `list` to show the tab `selected` once the selection moves or the
+    /// bar's width does. Scrolled elsewhere by the user since, it stays.
+    fn show_tab(&mut self, strip: Id, list: Id, selected: Option<Id>, pad: f32) {
+        let Some(tab) = selected else {
+            return;
+        };
+        let (Some(bar), Some(rect)) = (self.ctx.full_rect_of(list), self.ctx.full_rect_of(tab))
+        else {
+            // Not laid out yet: the next pass shows it.
+            self.ctx.relayout = true;
+            return;
+        };
+        let seen = Some((tab, bar.w.to_bits()));
+        if self.local((list, "shown"), || None::<(Id, u32)>) == seen {
+            return;
+        }
+        let (left, right) = (bar.x + pad, bar.right() - pad);
+        let by = (rect.right() - right).max(0.0).min(rect.x - left);
+        if let Some(state) = self.ctx.scroll.get_mut(&strip) {
+            state.offset = (state.offset + by).max(0.0);
+        }
+        self.local_mut((list, "shown"), || None, |shown| *shown = seen);
+    }
+}
 
 /// Where the mark under `item`, the selected item of `list`, goes: its offset from the inside of
 /// the list's `pad`, narrowed by `inset` on each side, its width and its height, as laid out last
@@ -213,19 +330,21 @@ pub(super) fn card(t: &Theme) -> Style {
 
 /// One tab. Its own fill or line shows only until the list's mark `slides`: in the first frame,
 /// before the tabs are laid out.
+/// A tab, dimmed on its own with `dim`, and a button to close it with `closable`. Returns its
+/// response and whether the button was clicked.
 fn tab(
     ui: &mut Ui<'_>,
     text: Range<u32>,
     (active, line, slides): (bool, bool, bool),
-    dim: bool,
-) -> Response {
+    (dim, closable): (bool, bool),
+) -> (Response, bool) {
     let id = ui.next_id(Kind::Button);
     let disabled = ui.disabled;
     let response = ui.respond(id);
     let t = ui.ctx.theme;
     let on = ui.ctx.animate(id, 0, if active { 1.0 } else { 0.0 });
     let hover = ui.ctx.animate(id, 1, if response.hovered { 1.0 } else { 0.0 });
-    let mut style = Style::row().px(t.spacing * 1.5).center();
+    let mut style = Style::row().px(t.spacing * 1.5).center().gap(CLOSE_GAP);
     if line {
         // Equal padding above the line keeps the text centered.
         style = Style::column().px(t.spacing * 1.5).pt(LINE).items_center();
@@ -235,14 +354,21 @@ fn tab(
             style = style.shadow(4, 1, t.shadow.alpha(t.shadow.a * on));
         }
     }
+    let style = if closable { style.pr(5) } else { style };
     let node = ui.open(style.dimmed(&t, dim), Content::Box);
-    if !disabled {
-        ui.ctx.widgets.push((id, node));
-    }
+    // A disabled tab keeps its place for the bar to show it, and takes no pointer.
+    ui.widget(id, node, disabled);
+    let mut pressed = false;
     let color = t.muted_foreground.mix(t.foreground, hover).mix(t.foreground, on);
-    if line {
-        ui.open(Style::row().h_fill().center(), Content::Box);
+    let mut label = |ui: &mut Ui<'_>| {
         ui.text_leaf_range(text.clone(), t.font_size, color, false);
+        if closable {
+            pressed = close_button(ui, id.with("close"));
+        }
+    };
+    if line {
+        ui.open(Style::row().h_fill().center().gap(CLOSE_GAP), Content::Box);
+        label(ui);
         ui.ctx.tree.close();
         let shown = if slides { 0.0 } else { on };
         let mark = Style::default()
@@ -252,10 +378,31 @@ fn tab(
             .rounded(LINE / 2.0);
         ui.leaf(mark, (0.0, 0.0), Content::Rule);
     } else {
-        ui.text_leaf_range(text.clone(), t.font_size, color, false);
+        label(ui);
     }
     ui.ctx.tree.close();
     let access = ui.describe(id, node, accesskit::Role::Tab);
     (access.label, access.selected, access.disabled) = (text, Some(active), disabled);
-    response
+    access.shortcut = closable.then(|| Shortcut::new(Key::Delete));
+    (response, pressed)
+}
+
+/// The button closing a tab, a part of it: assistive technology hears of closing as the tab's
+/// Delete key. Returns whether it was clicked, with either button.
+fn close_button(ui: &mut Ui<'_>, id: Id) -> bool {
+    let response = ui.respond(id);
+    let t = ui.ctx.theme;
+    let hover = ui.ctx.animate(id, 0, f32::from(response.hovered));
+    let style = Style::row().w(CLOSE).h(CLOSE).center().rounded(t.radius_sm);
+    let node = ui.open(style.bg(t.foreground.alpha(0.08 * hover)), Content::Box);
+    if !ui.disabled {
+        ui.ctx.widgets.push((id, node));
+        if response.hovered {
+            ui.ctx.cursor = crate::CursorIcon::Pointer;
+        }
+    }
+    let color = t.muted_foreground.mix(t.foreground, hover);
+    ui.icon_leaf(IconName::Close, t.font_size - 2.0, color);
+    ui.ctx.tree.close();
+    response.clicked || response.middle_clicked
 }
