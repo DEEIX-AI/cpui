@@ -544,7 +544,7 @@ are drawn.
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws
   only what changes, at about the same cost. On Windows such a window has no decorations. X11
-  needs a compositing manager; without one, and on Wayland, the window stays opaque.
+  needs a compositing manager; without one, the window stays opaque.
 - `Options::click_through(true)` lets the pointer through the window to what is behind it, and
   `ui.set_click_through(…)` changes that later. Such a window gets no clicks, so turn it off
   from another window, through the state the windows share. `Options::focused(false)` opens a

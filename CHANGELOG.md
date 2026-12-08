@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Renderer::set_transparent` now presents premultiplied `Argb8888` `wl_shm` buffers on Wayland, and `Frame::mask_corners` masks rounded corners to transparent on alpha frames.
 - `mono` sets a text input in the monospace font, and `no_wrap` keeps the lines of a multiline one whole, scrolling across. (#354)
 - `Ui::time_input` edits a `Time` in segments for the hour and the minute, typed or stepped, within `min` and `max`; `Locale::twelve_hour_clock` and its names add the morning or afternoon. (#351)
 - `closable` on tabs gives each a button that asks to close it, as a middle click and Delete do, and selects the neighbor once the app has removed the selected one. (#350)
