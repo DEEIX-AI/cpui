@@ -17,6 +17,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Response::lost_focus` and `Response::released` tell when the keyboard leaves a widget and when a press on it ends, as to keep what was typed or to apply a slider's value once. (#348)
 - `Collapsible::open` and `Tree::expanded` keep what is expanded in the app's own state, so that the app can expand and collapse it. (#348)
 - A table whose columns are wider than it scrolls them across, header and rows together, and a column that fills keeps at least 40 logical pixels. (#347)
+- `closable` gives an alert a close button, and `closed` tells when it was pressed. (#353)
 - `aria_description` tells assistive technology what a control does, and a control's tooltip does so too, unless it only repeats its name. (#345)
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
 - `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
@@ -77,6 +78,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A word too long for an alert, as in a path, breaks within it instead of running past its edge. (#353)
 - `App::paint` runs only for the custom areas being redrawn, not for every change elsewhere in the window. (#344)
 - Han characters take the forms of the app's or the user's language on Windows, macOS, iOS and Android, so Japanese, Korean and Traditional Chinese no longer show in Simplified Chinese fonts, nor Chinese in Japanese ones on Android. (#341)
 - macOS draws kana in a Japanese font instead of a Korean one when the language is neither. (#341)

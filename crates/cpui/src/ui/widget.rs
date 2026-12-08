@@ -44,6 +44,8 @@ pub struct Response {
     pub(crate) changed: bool,
     pub(crate) submitted: bool,
     pub(crate) pasted: bool,
+    /// An alert's close button was pressed.
+    pub(crate) closed: bool,
 }
 
 impl Response {
@@ -337,6 +339,25 @@ impl Response {
     /// ```
     pub fn pasted(&self) -> bool {
         self.pasted
+    }
+
+    /// Whether the [close button](Element::closable) of an alert was pressed, which is not a
+    /// [click](Self::clicked) on the alert.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut open = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// let alert = ui.alert("3 files were skipped.").closable().response();
+    /// if alert.clicked() {
+    ///     // Show which ones.
+    /// }
+    /// open = !alert.closed();
+    /// # });
+    /// ```
+    pub fn closed(&self) -> bool {
+        self.closed
     }
 
     /// Marks the value as changed. For custom widgets.

@@ -230,6 +230,7 @@ pub struct Alert {
     title: Option<Range<u32>>,
     tone: Tone,
     icon: Option<IconSource>,
+    closable: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -250,6 +251,7 @@ impl<'a> Ui<'a> {
             title: None,
             tone: Tone::Neutral,
             icon: None,
+            closable: false,
         };
         Element::new(self, alert)
     }
@@ -272,12 +274,42 @@ impl Element<'_, '_, Alert> {
         self.spec().title = Some(range);
         self
     }
+
+    /// Adds a button that closes the alert. The application owns whether it shows: stop showing
+    /// it once [`closed`](Self::closed) reports the button pressed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut finished = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// if finished && ui.alert("The upload finished.").success().closable().closed() {
+    ///     finished = false;
+    /// }
+    /// # });
+    /// ```
+    pub fn closable(self) -> Self {
+        self.with(|alert| alert.closable = true)
+    }
+
+    /// Shows the alert and returns whether its [close button](Self::closable) was pressed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let closed = ui.alert("The disk is almost full.").warning().closable().closed();
+    /// # });
+    /// ```
+    pub fn closed(self) -> bool {
+        self.response().closed()
+    }
 }
 
 impl Widget for Alert {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let id = ui.next_id(Kind::Badge);
-        let response = ui.respond(id);
+        let mut response = ui.respond(id);
         let t = ui.ctx.theme;
         let (bg, fg) = self.tone.colors(&t);
         let style = Style::row()
@@ -296,14 +328,30 @@ impl Widget for Alert {
         ui.open(Style::row().h(line).items_center(), Content::Box);
         ui.icon_slot(&icon, t.font_size + 2.0, fg);
         ui.ctx.tree.close();
+        // The column may be narrower than a word too long for the line, as in a path, and text
+        // that fills it then breaks that word instead of pushing past the alert.
+        let column = ui.ctx.tree.nodes.len();
         ui.nested(id, |ui| {
             ui.column().w_fill().gap(2).text_color(fg).children(|ui| {
                 if let Some(title) = self.title.clone() {
-                    ui.text_from(title).font_bold();
+                    ui.text_from(title).font_bold().w_fill();
                 }
-                ui.text_from(self.text.clone());
+                ui.text_from(self.text.clone()).w_fill();
             });
         });
+        ui.ctx.tree.nodes[column].yields = true;
+        if self.closable {
+            // On the first line, taking no more height than it, with its icon against the padding.
+            let overhang = (t.control_height_sm - line) / 2.0;
+            let slot = Style::row().my(-overhang).mr(-t.spacing / 2.0);
+            ui.open(slot, Content::Box);
+            let close = ui.ctx.locale().close;
+            response.closed = ui.nested(id.with("close"), |ui| {
+                let button = ui.button(close).icon(IconName::Close).icon_only();
+                button.ghost().small().tooltip(close).clicked()
+            });
+            ui.ctx.tree.close();
+        }
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::Alert);
         access.value = self.text;
