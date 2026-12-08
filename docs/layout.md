@@ -379,7 +379,7 @@ how much of the content shows and how long it is: its `progress()` keeps a previ
 its content as the text beside it. For a table or an area scrolling both ways they work down, and
 `ui.scroll_offset_x`, `ui.set_scroll_offset_x` and `ui.scroll_metrics_x` across. A multiline text
 input scrolls as an area does, by wheel, touch and its scrollbar, and back to the caret when it
-moves.
+moves; with `no_wrap` it scrolls across too.
 
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user

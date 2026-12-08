@@ -122,6 +122,7 @@ pub struct Tree<'u, 'a, T> {
     ui: &'u mut Ui<'a>,
     selected: &'u mut Option<T>,
     selection: Option<&'u mut dyn Selected<T>>,
+    expanded: Option<&'u mut dyn Selected<T>>,
 }
 
 impl<'a> Ui<'a> {
@@ -160,6 +161,7 @@ impl<'a> Ui<'a> {
             ui: self,
             selected,
             selection: None,
+            expanded: None,
         }
     }
 }
@@ -194,6 +196,33 @@ impl<'u, 'a, T: Ord + Clone + Hash> Tree<'u, 'a, T> {
         self.selection = Some(items);
         self
     }
+
+    /// Keeps which branches are expanded in `items`, by their values: the user's clicks and
+    /// arrows change it, and so can the app, as to show a file in a tree of folders or to
+    /// collapse them all. [`TreeItem::default_open`] is then without effect.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::collections::BTreeSet;
+    /// # let mut selected = None;
+    /// # let mut open = BTreeSet::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Show main.rs").clicked() {
+    ///     open.insert("src");
+    ///     selected = Some("src/main.rs");
+    /// }
+    /// ui.tree(&mut selected).expanded(&mut open).children(|tree| {
+    ///     tree.item("src", "src").children(|tree| {
+    ///         tree.item("src/main.rs", "main.rs").show();
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn expanded(mut self, items: &'u mut BTreeSet<T>) -> Self {
+        self.expanded = Some(items);
+        self
+    }
 }
 
 impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
@@ -218,6 +247,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             ui,
             selected,
             selection,
+            expanded,
         } = self;
         let id = ui.next_id(super::Kind::Container);
         let multi = selection.is_some();
@@ -239,6 +269,7 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
                 ui,
                 selected,
                 selection: selection.map(|s| s as &mut dyn Selected<T>),
+                expanded: expanded.map(|s| s as &mut dyn Selected<T>),
                 op,
                 between: false,
                 tree: id,
@@ -436,6 +467,7 @@ pub struct TreeUi<'t, 'a, T> {
     ui: &'t mut Ui<'a>,
     selected: &'t mut Option<T>,
     selection: Option<&'t mut dyn Selected<T>>,
+    expanded: Option<&'t mut dyn Selected<T>>,
     op: TreeOp,
     /// The rows declared so far reached one end of a range and not the other.
     between: bool,
@@ -671,11 +703,24 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
         let id = ui.parent.with(("tree-item", &value));
         ui.ctx.check_key(id);
         let frame = ui.ctx.frames;
-        let mut open = branch && {
-            let entry = ui.ctx.toggles.entry(id).or_insert((default_open, frame));
-            entry.1 = frame;
-            entry.0
-        };
+        let mut open = branch
+            && match &mut tree.expanded {
+                Some(expanded) => {
+                    // A click or an arrow since the last pass.
+                    if let Some((asked, _)) = ui.ctx.toggles.remove(&id) {
+                        match asked {
+                            true => expanded.insert(&value),
+                            false => expanded.remove(&value),
+                        };
+                    }
+                    expanded.contains(&value)
+                }
+                None => {
+                    let entry = ui.ctx.toggles.entry(id).or_insert((default_open, frame));
+                    entry.1 = frame;
+                    entry.0
+                }
+            };
         let disabled = ui.disabled;
         let mut response = ui.respond(id);
         let (focused, ring) = ui.take_focus(id, KeySet::ACTIVATE);
@@ -860,6 +905,8 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
         if toggle {
             open = !open;
             ui.ctx.toggles.insert(id, (open, frame));
+            // Taken into the app's set by the next pass.
+            ui.ctx.relayout |= tree.expanded.is_some();
         }
         if let Some(access) = (ui.ctx.access.last_mut()).filter(|a| a.id == id) {
             access.expanded = branch.then_some(open);

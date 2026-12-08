@@ -97,6 +97,8 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
 | `submitted()` | 在单行输入框中按下了回车 |
+| `lost_focus()` | 键盘焦点在本帧离开了组件，适合在此时校验或保存输入 |
+| `released()` | 在组件上开始的按下在本帧结束，无论指针停在何处，例如拖动滑块后松手 |
 | `response()` | 放入组件并返回其 `Response`，用于读取多项结果或 `rect()`（组件在上一帧布局后的位置） |
 
 这种放置方式带来三点影响：
@@ -167,10 +169,10 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
 | 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
 | 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
-| 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus` |
+| 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`no_wrap` 让每行不折行，`mono` 使用等宽字体，适合代码和日志 |
 | 数字框、滑块 | `number_input(&mut N, 范围)`、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`，`N` 可以是任意整数类型、`f32` 或 `f64` |
-| 选择框、标签页 | `select(&mut V, &[(值, 文字)])`、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`tabs(&mut V, &[(值, 文字)])` |
-| 日期 | `calendar(&mut Option<Date>)`、`date_picker(&mut Option<Date>)`；选择日期范围用 `calendar_range(&mut Option<(Date, Date)>)`、`date_range_picker(&mut Option<(Date, Date)>)` |
+| 选择框、标签页 | `select(&mut V, &[(值, 文字)])`、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`tabs(&mut V, &[(值, 文字)])`，打开的文件可用 `closable`，放不下时横向滚动 |
+| 日期和时间 | `calendar(&mut Option<Date>)`、`date_picker(&mut Option<Date>)`；选择日期范围用 `calendar_range(&mut Option<(Date, Date)>)`、`date_range_picker(&mut Option<(Date, Date)>)`；时间用 `time_input(&mut Option<Time>)`，支持 `min`、`max` 和以分钟计的 `step`，语言使用 12 小时制时按 12 小时输入 |
 | 导航 | `sidebar_item(&mut V, 值, …)`、`sidebar_label` |
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明 |
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
@@ -178,12 +180,12 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
 | 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
 | 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`submenu`、`menu_separator`、`menu_label` |
-| 分组 | `card`、`collapsible`、`accordion`、`separator` |
+| 分组 | `card`、`collapsible`、`accordion`、`separator`、`vertical_separator` |
 | 图片、图标 | `image`、`icon`；按钮、菜单项等组件的 `icon` 接受 `IconName` 或 `&Bitmap` |
 | 自定义绘制 | `canvas`、`custom_area` |
 | 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list` |
 
-`disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。
+`disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。单个选项的停用：下拉和组合框用 `disabled_options`，标签页用 `disabled_tabs`，日历和日期选择器用 `disabled_dates` 与 `disabled_weekdays`。
 
 如果要绑定的值同时被其他代码借用，可先绑定一个局部副本，之后再写回：
 
@@ -426,6 +428,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 ```
 
 如需完整的绘制接口（位图、多边形、裁剪），或内容规模较大，使用 `ui.custom_area`。其内容由 `App::paint` 通过 `Frame` 直接绘制。示例见 `Ui::custom_area`。
+只有该区域的某部分需要重绘时才会调用它，一帧内可能调用多次，所以其中只做绘制。
 
 自行排版的文字（例如编辑器中的文字）在 `ui` 中用 `ui.font_system()` 测量，得到的宽度、光标位置和字体度量与绘制它的 `Frame` 一致。`ui.scale_factor()` 给出每个逻辑像素对应的物理像素数，可用来按绘制时的尺寸准备图片。
 

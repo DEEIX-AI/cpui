@@ -361,6 +361,10 @@ pub(crate) struct Wrapped {
     key: Option<(u32, u32, u64)>,
     /// Lines of the paragraphs wrapped again, kept to reuse its memory.
     redone: Vec<(usize, usize)>,
+    /// Whether lines are measured too, as text that scrolls across needs.
+    pub(crate) measured: bool,
+    /// The width of each line, where measured.
+    widths: Vec<f32>,
 }
 
 impl Wrapped {
@@ -376,9 +380,14 @@ impl Wrapped {
         lines: &mut Vec<(usize, usize)>,
     ) {
         let key = Some((width.to_bits(), measure.0, measure.1));
-        if self.key != key || lines.is_empty() {
+        if self.key != key || lines.is_empty() || self.measured == self.widths.is_empty() {
             lines.clear();
-            break_editable_lines(text, width, width_of, |r| lines.push((r.start, r.end)));
+            break_editable_lines(text, width, &mut width_of, |r| lines.push((r.start, r.end)));
+            self.widths.clear();
+            if self.measured {
+                let widths = lines.iter().map(|&(a, b)| width_of(&text[a..b]));
+                self.widths.extend(widths);
+            }
         } else if self.text != text {
             let old = self.text.as_str();
             let mut prefix = common_prefix(old.as_bytes(), text.as_bytes());
@@ -406,6 +415,10 @@ impl Wrapped {
                 line.0 = line.0 + text.len() - old.len();
                 line.1 = line.1 + text.len() - old.len();
             }
+            if self.measured {
+                let widths = redone.iter().map(|&(a, b)| width_of(&text[a..b]));
+                self.widths.splice(from..to, widths);
+            }
             lines.splice(from..to, redone.drain(..));
         }
         self.key = key;
@@ -413,6 +426,11 @@ impl Wrapped {
             self.text.clear();
             self.text.push_str(text);
         }
+    }
+
+    /// The widest line, where measured.
+    pub(crate) fn widest(&self) -> f32 {
+        self.widths.iter().fold(0.0, |widest, &w| widest.max(w))
     }
 }
 

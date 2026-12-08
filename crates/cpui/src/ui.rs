@@ -41,6 +41,7 @@ mod tabs;
 mod text;
 pub(crate) mod text_input;
 mod text_menu;
+mod time_input;
 pub(crate) mod toast;
 mod toggle;
 mod toggle_group;
@@ -93,6 +94,7 @@ pub use tabs::Tabs;
 pub use text::Text;
 pub use text_input::{TextInput, TextSelection};
 pub(crate) use text_menu::TextMenu;
+pub use time_input::TimeInput;
 pub use toast::{Toast, ToastPosition};
 pub use toggle::Toggle;
 pub use toggle_group::{ToggleGroup, ToggleGroupUi, ToggleItem};
@@ -1174,13 +1176,31 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn separator(&mut self) {
+        self.rule(Style::default().w_fill().h(1));
+    }
+
+    /// A line down a row, as tall as the row, between groups of buttons in a toolbar.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().children(|ui| {
+    ///     ui.button("Undo");
+    ///     ui.button("Redo");
+    ///     ui.vertical_separator();
+    ///     ui.button("Find");
+    /// });
+    /// # });
+    /// ```
+    pub fn vertical_separator(&mut self) {
+        self.rule(Style::default().w(1).h_fill());
+    }
+
+    fn rule(&mut self, style: Style) {
         self.next_id(Kind::Separator);
         let color = self.ctx.theme.border;
-        self.leaf(
-            Style::default().w_fill().h(1).bg(color),
-            (0.0, 0.0),
-            Content::Rule,
-        );
+        self.leaf(style.bg(color), (0.0, 0.0), Content::Rule);
     }
 
     /// Returns a value easing towards `target` (0–1) over the theme's motion duration, per `key`.
@@ -1368,6 +1388,34 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Gives a composite widget the keyboard and the press that one of its parts has. Its parts
+    /// start at `widgets` and `tab_stops` of this frame's: the second thumb of a range slider is
+    /// only the latter. A disabled one has neither, though the keyboard may still rest on it.
+    fn take_from_parts(
+        &mut self,
+        response: &mut Response,
+        (widgets, tab_stops): (usize, usize),
+        disabled: bool,
+    ) {
+        let live = !(disabled || self.disabled);
+        let id = response.id;
+        // Kept apart from the parts, one of which may have the whole's id.
+        let whole = id.with("composite");
+        let stops = &self.ctx.focusables[tab_stops..];
+        let on_stop = stops.iter().any(|&(stop, _)| Some(stop) == self.ctx.focus);
+        // The edit menu of a part is declared apart from it, at the end of the frame.
+        let in_menu = (self.ctx.text_menu)
+            .is_some_and(|menu| self.within(id, widgets, Some(menu.target)))
+            && self.ctx.focus_held.contains(&whole);
+        let within = on_stop || self.within(id, widgets, self.ctx.focus);
+        response.focused = live && (within || in_menu);
+        response.lost_focus = !response.focused && self.ctx.focus_held.contains(&whole);
+        response.released |= live && self.within(id, widgets, self.ctx.released);
+        if response.focused {
+            self.ctx.focus_holders.push(whole);
+        }
+    }
+
     /// Whether `target` is `id` or an inner widget from index `widgets`.
     fn within(&self, id: Id, widgets: usize, target: Option<Id>) -> bool {
         target.is_some_and(|t| t == id || self.ctx.widgets[widgets..].iter().any(|&(w, _)| w == t))
@@ -1390,20 +1438,42 @@ impl<'a> Ui<'a> {
         ends: Option<(Key, Key)>,
         mut current: Option<usize>,
         len: usize,
+        off: (u32, u32),
     ) -> (Option<usize>, bool) {
+        let on = |&i: &usize| !self.is_off(off, i);
         let mut changed = false;
         for &key in &self.ctx.input.keys {
             let next = match key {
-                _ if ends.is_some_and(|(first, _)| key == first) => 0,
-                _ if ends.is_some_and(|(_, last)| key == last) => len - 1,
-                _ if key == back => current.unwrap_or(0).saturating_sub(1),
-                _ if key == forward => current.map_or(0, |i| (i + 1).min(len - 1)),
+                _ if ends.is_some_and(|(first, _)| key == first) => (0..len).find(on),
+                _ if ends.is_some_and(|(_, last)| key == last) => (0..len).rfind(on),
+                _ if key == back => match current {
+                    Some(i) => (0..i).rfind(on),
+                    None => (0..len).find(on),
+                },
+                _ if key == forward => (current.map_or(0, |i| i + 1)..len).find(on),
                 _ => continue,
             };
-            changed |= Some(next) != current;
-            current = Some(next);
+            if next.is_some() {
+                changed |= next != current;
+                current = next;
+            }
         }
         (current, changed)
+    }
+
+    /// Notes which of `options` have a value among `values`, for [`Self::is_off`].
+    fn note_off<V: PartialEq, T>(&mut self, options: &[(V, T)], values: &[V]) -> (u32, u32) {
+        let items = &mut self.ctx.disabled_items;
+        let start = items.len() as u32;
+        let off = (options.iter().enumerate()).filter(|(_, (value, _))| values.contains(value));
+        items.extend(off.map(|(i, _)| i as u32));
+        (start, items.len() as u32)
+    }
+
+    /// Whether the option at `index` is among those noted as `off`.
+    fn is_off(&self, off: (u32, u32), index: usize) -> bool {
+        let items = &self.ctx.disabled_items[off.0 as usize..off.1 as usize];
+        items.binary_search(&(index as u32)).is_ok()
     }
 
     /// Returns whether `key` was pressed while the widget of `response` had focus. For a
@@ -1653,9 +1723,13 @@ impl<'a> Ui<'a> {
     }
 
     /// Interaction from the previous frame's position and the input so far; disabled gets none.
-    fn respond(&self, id: Id) -> Response {
-        let ctx = &*self.ctx;
+    fn respond(&mut self, id: Id) -> Response {
         let live = !self.disabled;
+        let focused = live && self.ctx.focus == Some(id);
+        if focused {
+            self.ctx.focus_holders.push(id);
+        }
+        let ctx = &*self.ctx;
         let clicked = live && ctx.clicked == Some(id);
         Response {
             id,
@@ -1666,7 +1740,9 @@ impl<'a> Ui<'a> {
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
             middle_clicked: live && ctx.middle_clicked == Some(id),
-            focused: live && ctx.focus == Some(id),
+            focused,
+            lost_focus: !focused && ctx.focus_held.contains(&id),
+            released: live && ctx.released == Some(id),
             ring: 0.0,
             changed: false,
             submitted: false,

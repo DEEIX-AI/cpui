@@ -152,7 +152,7 @@ pub use cpui_render::{
     GenericFamily, GradientShape, LineCap, LineJoin, Metrics, Path, Rect, Snapshot, Stroke,
     StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
 };
-pub use date::Date;
+pub use date::{Date, Time};
 pub use file_dialog::{FileDialog, FileDialogKind, FileDialogOutcome, FileFilter};
 pub use id::Id;
 pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Pinch, Shortcut};
@@ -207,8 +207,8 @@ pub use ui::{
     Response, RichText, RichTextUi, ScrollMetrics, Scrollbar, Segmented, SegmentedItem,
     SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection, Spinner, Submenu, Switch,
     Table, TableColumn, TableResponse, TableRow, Tabs, Text, TextInput, TextRun, TextSelection,
-    Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem,
-    TreeUi, Ui, Widget,
+    TimeInput, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree,
+    TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, Monitor, TitleBarInsets, Window};
 pub use winit::raw_window_handle;

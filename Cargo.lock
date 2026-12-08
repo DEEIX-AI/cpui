@@ -643,6 +643,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "skrifa",
  "softbuffer",
+ "sys-locale",
  "unicode-bidi",
  "unicode-properties",
  "unicode-segmentation",

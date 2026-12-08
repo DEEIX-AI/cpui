@@ -6,6 +6,16 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `mono` sets a text input in the monospace font, and `no_wrap` keeps the lines of a multiline one whole, scrolling across. (#354)
+- `Ui::time_input` edits a `Time` in segments for the hour and the minute, typed or stepped, within `min` and `max`; `Locale::twelve_hour_clock` and its names add the morning or afternoon. (#351)
+- `closable` on tabs gives each a button that asks to close it, as a middle click and Delete do, and selects the neighbor once the app has removed the selected one. (#350)
+- Tabs too wide for their place scroll across instead of pushing past it, and keep the selected one in view. (#350)
+- `disabled_options` on selects and comboboxes and `disabled_tabs` on tabs disable single choices, which the arrow keys then pass over. (#349)
+- `disabled_dates` and `disabled_weekdays` on calendars and date pickers keep days, as holidays and weekends, from being chosen. (#349)
+- `Ui::vertical_separator` draws a line down a row, between groups of buttons. (#349)
+- `max_rows` on a multiline text input lets it grow with its text up to that many rows before it scrolls. (#349)
+- `Response::lost_focus` and `Response::released` tell when the keyboard leaves a widget and when a press on it ends, as to keep what was typed or to apply a slider's value once. (#348)
+- `Collapsible::open` and `Tree::expanded` keep what is expanded in the app's own state, so that the app can expand and collapse it. (#348)
 - A table whose columns are wider than it scrolls them across, header and rows together, and a column that fills keeps at least 40 logical pixels. (#347)
 - `dismissible` adds a close button to an alert and lets the app remove it when the button is activated. (#353)
 - `aria_description` tells assistive technology what a control does, and a control's tooltip does so too, unless it only repeats its name. (#345)
@@ -46,6 +56,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Numbers and punctuation such as `12:30` and `->` look the same in a line with letters as alone, without kerning or the font's contextual forms. (#355)
+- Tabbing into a multiline text input keeps its caret instead of selecting all its text. (#354)
 - **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
 - **Breaking:** `icon` and `icon_end` of buttons, toggles, segmented controls, menus, text inputs, sidebar and tree items, badges, alerts, empty states and toasts take `impl Into<IconSource>` instead of `IconName`, so that a `Bitmap` loaded while the app runs works there too, keeping its aspect ratio in the icon's square. Calls with an `IconName` stay as they are; an argument typed by the parameter, as `.icon(value.into())`, now names its type: `.icon(IconName::from(value))`. (#314)
 - Scrollbars widen under the pointer, so that they are easier to grab. (#268)
@@ -66,6 +78,17 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- `App::paint` runs only for the custom areas being redrawn, not for every change elsewhere in the window. (#344)
+- Han characters take the forms of the app's or the user's language on Windows, macOS, iOS and Android, so Japanese, Korean and Traditional Chinese no longer show in Simplified Chinese fonts, nor Chinese in Japanese ones on Android. (#341)
+- macOS draws kana in a Japanese font instead of a Korean one when the language is neither. (#341)
+- The voicing marks of decomposed Japanese kana, as in some file names, are drawn instead of dropped from text without Latin letters. (#355)
+- Text no longer shifts when a letter joins its line, as Chinese did on macOS, and numbers and symbols everywhere. (#355)
+- The spacing in a scrolled text input, as between Chinese and English, no longer shifts while typing. (#354)
+- A multiline text input's scrollbar can be dragged, and pressing any scrollbar keeps the keyboard focus. (#354)
+- An input method's composition wraps and scrolls with a text input's text instead of running out of sight, and a password shows it as dots. (#354)
+- A text input scrolls to its caret on autofocus, on focus from the app and on any caret key. (#354)
+- Escape on a text input's edit menu closes the menu and leaves the keyboard in the input. (#348)
+- `Response::focused` is true while a part of the widget has the keyboard, as the input of a combobox, a number input's buttons or a range slider's second thumb. (#348)
 - A resizable table column's header has the column's whole width, so its title is no longer cut short and lines up with the cells below. (#347)
 - Pressing a resizable column's edge without dragging it no longer fixes the column's width, so a column that fills keeps filling. (#347)
 - Narrowing a table column after one that fills follows the pointer, instead of shrinking on while the pointer holds still. (#347)

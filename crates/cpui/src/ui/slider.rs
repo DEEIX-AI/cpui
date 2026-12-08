@@ -378,6 +378,7 @@ impl<N: Num> Element<'_, '_, RangeSlider<'_, N>> {
 
 impl<N: Num> Widget for RangeSlider<'_, N> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let RangeSlider {
             low: low_target,
             high: high_target,

@@ -1,6 +1,7 @@
 //! Sliders, tabs, progress bars, bitmaps and bitmap icons.
 
 use crate::common::Driver;
+use cpui::accesskit::Role;
 use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
 
 #[derive(Default)]
@@ -259,4 +260,53 @@ fn a_bitmap_icon_is_scaled_into_the_icon_square_without_stretching() {
     let extent = |v: Vec<u32>| v.iter().max().unwrap() - v.iter().min().unwrap() + 1;
     let (w, h, side) = (extent(xs), extent(ys), theme.font_size as u32 + 2);
     assert!(w == side && h.abs_diff(side / 2) <= 1, "{w}×{h} in {side}");
+}
+
+/// Open files in a window too narrow for their tabs.
+struct Files {
+    open: Vec<u8>,
+    file: u8,
+    /// The tab asked to close, which the app removes when it likes.
+    asked: Option<u8>,
+}
+
+impl App for Files {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let tabs: Vec<(u8, String)> =
+            (self.open.iter()).map(|&n| (n, format!("文件 {n}"))).collect();
+        let mut closed = None;
+        ui.tabs(&mut self.file, &tabs).closable(&mut closed);
+        self.asked = closed.or(self.asked);
+    }
+}
+
+#[test]
+fn closable_tabs_scroll_to_the_selection_and_close() {
+    let files = Files {
+        open: (1..=8).collect(),
+        file: 1,
+        asked: None,
+    };
+    let mut d = Driver::with_size(files, 240.0, 100.0);
+    let tab = |d: &Driver<Files>, n: u8| {
+        let node = d.node(Role::Tab, &format!("文件 {n}"));
+        node.bounds().unwrap()
+    };
+    d.key(Key::Tab);
+    d.key(Key::End);
+    d.frame();
+    assert!(tab(&d, 8).x1 <= 240.0, "the selection is shown");
+    // Delete asks to close the selected tab, which stays selected until the app removes it;
+    // then the one before takes its place.
+    d.key(Key::Delete);
+    d.frame();
+    assert_eq!((d.app.asked, d.app.file), (Some(8), 8));
+    d.app.open.pop();
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.file, 7);
+    // A click on another tab's button asks for that one, and selects nothing.
+    let before = tab(&d, 6);
+    d.click_at((before.x1 as f32 - 14.0, before.y0 as f32 + 12.0));
+    assert_eq!((d.app.asked, d.app.file), (Some(6), 7));
 }

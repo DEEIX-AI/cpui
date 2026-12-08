@@ -205,6 +205,17 @@ impl Frame<'_> {
         result
     }
 
+    /// Runs `paint` with drawing limited to `clip`, only if that reaches what is being redrawn: a
+    /// partial redraw draws each changed part in turn. For the custom areas of `cpui`.
+    #[doc(hidden)]
+    pub fn within_damage(&mut self, clip: Rect, paint: impl FnOnce(&mut Self)) {
+        self.within(clip, |frame| {
+            if !frame.limit.intersect(frame.canvas.region).is_empty() {
+                paint(frame);
+            }
+        });
+    }
+
     /// Runs `paint` with what it draws moved by `shift` whole physical pixels and limited to
     /// `clip`, physical pixels `(x0, y0, x1, y1)` of the frame, and returns its result.
     ///

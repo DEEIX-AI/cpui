@@ -359,7 +359,8 @@ let article = move |ui: &mut Ui<'_>| {
   interface font and the monospaced font. Weights set on text are offsets from this value: with
   450 as above, `.font_bold()` draws at 750.
 - `cjk_language` selects the glyph forms of Han characters, some of which differ between Chinese,
-  Japanese and Korean. If unset, it follows the system language.
+  Japanese and Korean. If unset, the first of the user's languages written with Han characters
+  decides; on Linux, the system locale.
 - `FontSet::add` registers a `FontStack`, a list of fonts for an additional kind of text, such as
   the body of a document. It returns a `FontKind` that selects those fonts. `FontKind::Math` is
   built in and draws formulas.

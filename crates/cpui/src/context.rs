@@ -37,7 +37,7 @@ use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::list::{ListRows, RowRequest};
-use crate::ui::text_input::TextRequest;
+use crate::ui::text_input::{Followed, TextRequest};
 use crate::ui::tree::TreeLine;
 use crate::ui::{ScrollMetrics, Ui};
 use crate::window::{Attention, Window};
@@ -561,8 +561,16 @@ pub struct Context {
     pub(crate) input_lines: Vec<(u32, u32)>,
     /// Byte ranges of inputs' values highlighted in a color, see `Content::Input`.
     pub(crate) input_highlights: Vec<(std::ops::Range<u32>, Color)>,
+    /// The options and tabs disabled, by position, and the days of calendars, as noted while the
+    /// widgets that name them are set up.
+    pub(crate) disabled_items: Vec<u32>,
+    pub(crate) disabled_days: Vec<crate::date::Date>,
     /// Scratch: byte ranges of lines in an input's text.
     pub(crate) scratch_lines: Vec<(usize, usize)>,
+    /// The text of an input while an input method composes in it, kept to reuse its memory.
+    pub(crate) composed: String,
+    /// What the focused text input last brought its caret into view for.
+    pub(crate) followed: Followed,
 
     pub(crate) hot: Option<Id>,
     /// The decoration the pointer hovers in `hot`, which takes its presses.
@@ -575,12 +583,22 @@ pub struct Context {
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
+    /// The widget whose press ended this pass.
+    pub(crate) released: Option<Id>,
+    /// The widgets that reported the keyboard in this pass, and those that did in the one
+    /// before: one of those missing from these has lost it.
+    pub(crate) focus_holders: Vec<Id>,
+    pub(crate) focus_held: Vec<Id>,
+    /// Whether the widget being placed is made of parts, as a combobox is.
+    pub(crate) composite: bool,
     pub(crate) focus: Option<Id>,
     pub(crate) focus_claimed: bool,
     /// Focus did not come from the pointer, or the usable area changed: scroll it into view.
     pub(crate) reveal_focus: bool,
     /// A widget to scroll into view after layout, with `Ui::scroll_into_view`.
     pub(crate) reveal: Option<Id>,
+    /// The caret of a growing text input to scroll into view after layout: the input and where.
+    pub(crate) reveal_caret: Option<(Id, Rect)>,
     /// Rows to scroll lists to, with `Ui::scroll_to_row` and `Ui::set_top_row`.
     pub(crate) row_requests: Vec<RowRequest>,
     /// Focus came from the keyboard: show the focus ring.
@@ -823,7 +841,11 @@ impl Context {
             edits: IdMap::default(),
             input_lines: Vec::new(),
             input_highlights: Vec::new(),
+            disabled_items: Vec::new(),
+            disabled_days: Vec::new(),
             scratch_lines: Vec::new(),
+            composed: String::new(),
+            followed: Default::default(),
             hot: None,
             hot_decoration: None,
             hot_scroll: [None; 2],
@@ -831,10 +853,15 @@ impl Context {
             active: None,
             touched: None,
             clicked: None,
+            released: None,
+            focus_holders: Vec::new(),
+            focus_held: Vec::new(),
+            composite: false,
             focus: None,
             focus_claimed: false,
             reveal_focus: false,
             reveal: None,
+            reveal_caret: None,
             row_requests: Vec::new(),
             focus_visible: false,
             tabbed: None,
@@ -1066,6 +1093,9 @@ impl Context {
         let size = renderer.logical_size();
         self.relayout |= self.built_size != Some(size);
         self.built_size = Some(size);
+        std::mem::swap(&mut self.focus_held, &mut self.focus_holders);
+        self.focus_holders.clear();
+        let focus = self.focus;
         self.build(renderer, app);
         self.tree.layout_widths();
         self.wrap_texts(renderer);
@@ -1073,6 +1103,10 @@ impl Context {
         let ime_area = self.after_layout();
         self.select_text(renderer);
         self.touch_end_pass();
+        // Another pass tells a widget that it lost the keyboard, and what follows from that.
+        let holders = &self.focus_holders;
+        self.settle |=
+            self.focus != focus || self.focus_held.iter().any(|id| !holders.contains(id));
         ime_area
     }
 
@@ -1092,7 +1126,7 @@ impl Context {
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.clicked = None;
+        (self.clicked, self.released) = (None, None);
         self.access_value = None;
         self.secondary = None;
         self.middle_clicked = None;
@@ -1138,7 +1172,7 @@ impl Context {
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.clicked = None;
+        (self.clicked, self.released) = (None, None);
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.middle_clicked = None;
@@ -1183,6 +1217,7 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
+            self.released = self.active;
             (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {
@@ -1254,6 +1289,8 @@ impl Context {
         self.links.clear();
         self.input_lines.clear();
         self.input_highlights.clear();
+        self.disabled_items.clear();
+        self.disabled_days.clear();
         self.focusables.clear();
         self.tab_skipped.clear();
         self.context_menu_targets.clear();
@@ -1370,6 +1407,9 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        // Gone or without the focus, an input shows its caret again when it next has it.
+        let held = |id: &Id| self.focus == Some(*id) && self.carets.contains_key(id);
+        self.followed.input = self.followed.input.filter(held);
         self.histories.retain(|_, (_, seen)| *seen == frame);
         self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);
@@ -1575,6 +1615,11 @@ impl Context {
         }
         if let Some(id) = self.reveal.take() {
             self.reveal_widget(id);
+        }
+        if let Some((id, caret)) = self.reveal_caret.take()
+            && let Some(&(_, node)) = self.widgets.iter().find(|&&(widget, _)| widget == id)
+        {
+            self.reveal_rect(node, caret);
         }
 
         let ImeTarget { node, caret, .. } = self.ime?;

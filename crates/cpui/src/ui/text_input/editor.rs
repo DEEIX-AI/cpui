@@ -4,7 +4,7 @@
 use std::borrow::Cow;
 use std::ops::Range;
 
-use cpui_render::{Direction, Font, Rect, Renderer};
+use cpui_render::{Color, Direction, Font, Rect, Renderer};
 use unicode_bidi::BidiClass;
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -53,11 +53,13 @@ pub(super) struct Layout<'r> {
     pub(super) advance: f32,
     /// Measured as dots; positions remain byte positions in the real text.
     pub(super) password: bool,
+    /// In the monospace font.
+    pub(super) mono: bool,
 }
 
 impl Layout<'_> {
     pub(super) fn width(&self, s: &str) -> f32 {
-        self.renderer.font_system().measure(Font::ui(self.size), s)
+        self.renderer.font_system().measure(self.face(), s)
     }
 
     /// The line `pos` is on: the last one starting at or before it.
@@ -66,7 +68,10 @@ impl Layout<'_> {
     }
 
     pub(super) fn face(&self) -> Font {
-        Font::ui(self.size)
+        match self.mono {
+            true => Font::mono(self.size),
+            false => Font::ui(self.size),
+        }
     }
 
     pub(super) fn shown_width(&self, text: &str) -> f32 {
@@ -355,6 +360,13 @@ fn flatten(text: &str, multiline: bool) -> Cow<'_, str> {
 }
 
 /// The text of an input being edited this frame: its caret, its lines and its limits.
+/// An input method's composition in the text laid out with it, in bytes of that text.
+pub(super) struct Composition {
+    pub(super) range: Range<usize>,
+    /// The segment being converted, empty where there is none; the caret is at its end.
+    pub(super) converting: Range<usize>,
+}
+
 pub(super) struct Editor<'v, 'r> {
     pub(super) id: Id,
     pub(super) value: &'v mut String,
@@ -367,11 +379,50 @@ pub(super) struct Editor<'v, 'r> {
     /// The width lines wrap at, for a multiline input.
     pub(super) wrap: Option<f32>,
     pub(super) multiline: bool,
+    /// Scrolls across: a single line, or lines that are not wrapped.
+    pub(super) across: bool,
     pub(super) read_only: bool,
     pub(super) max_length: Option<usize>,
 }
 
-impl Editor<'_, '_> {
+impl<'v> Editor<'v, '_> {
+    /// Lays out the composition `preedit`, with the input method's cursor in it, in the text as
+    /// committing it would leave it, so that it wraps and scrolls with the rest. That text goes
+    /// in `shown`, which the editor shows from here on instead of its value.
+    pub(super) fn compose(
+        &mut self,
+        shown: &'v mut String,
+        (preedit, cursor): (&str, Option<(usize, usize)>),
+        highlights: &mut [(Range<u32>, Color)],
+    ) -> Composition {
+        let replaced = self.cursor.selection();
+        shown.clear();
+        shown.push_str(&self.value[..replaced.start]);
+        shown.push_str(preedit);
+        shown.push_str(&self.value[replaced.end..]);
+        // Without a valid cursor of its own, the caret follows the composition.
+        let (from, to) = cursor
+            .filter(|&(a, b)| a <= b && preedit.is_char_boundary(a) && preedit.is_char_boundary(b))
+            .unwrap_or((preedit.len(), preedit.len()));
+        let (start, end) = (replaced.start, replaced.end);
+        // Highlights after the composition move with the text they mark.
+        let moved = |pos: u32| match pos as usize {
+            at if at <= start => pos,
+            at if at >= end => (at - end + start + preedit.len()) as u32,
+            _ => start as u32,
+        };
+        for (range, _) in highlights {
+            *range = moved(range.start)..moved(range.end);
+        }
+        self.value = shown;
+        self.cursor = Cursor::at(start + to);
+        self.relayout();
+        Composition {
+            range: start..start + preedit.len(),
+            converting: start + from..start + to,
+        }
+    }
+
     /// Splits the text into lines again, after it changed. A multiline input wraps again only
     /// the paragraphs that changed since its last frame.
     pub(super) fn relayout(&mut self) {
@@ -381,11 +432,11 @@ impl Editor<'_, '_> {
             return;
         };
         let layout = &self.layout;
-        let measure = (
-            layout.size.to_bits(),
-            layout.renderer.font_system().revision(),
-        );
+        // The size, which is positive, with the font in its sign.
+        let face = layout.size.to_bits() | u32::from(layout.mono) << 31;
+        let measure = (face, layout.renderer.font_system().revision());
         let width_of = |s: &str| layout.width(s);
+        self.wrapped.measured = self.across;
         (self.wrapped).rewrap(self.value, width, measure, width_of, &mut self.lines);
     }
 
@@ -706,10 +757,17 @@ impl Editor<'_, '_> {
     }
 
     /// How far the text scrolls, across and down, with room for the caret at the end of a line. A
-    /// multiline input wraps and scrolls only down, so a long text is not measured across.
+    /// wrapped input scrolls only down, so a long text is not measured across.
     pub(super) fn extent(&self) -> (f32, f32) {
         match self.multiline {
-            true => (0.0, self.lines.len() as f32 * self.layout.advance),
+            true => {
+                let across = if self.across {
+                    self.wrapped.widest() + CARET
+                } else {
+                    0.0
+                };
+                (across, self.lines.len() as f32 * self.layout.advance)
+            }
             false => (
                 self.layout.shown_width(self.value) + CARET,
                 self.layout.advance,
@@ -734,11 +792,18 @@ impl Editor<'_, '_> {
             scroll.min((extent - view).max(0.0)).max(0.0)
         };
         let extent = self.extent();
-        if self.multiline {
-            (0.0, fit(caret.1, line, scroll.1, extent.1, view.1))
-        } else {
-            (fit(caret.0, CARET, scroll.0, extent.0, view.0), 0.0)
-        }
+        let x = match self.across {
+            // Moved to the left out of view, among lines, to where the start of the line shows
+            // it: from the start, rather than with the line scrolled away before it.
+            true if self.multiline && caret.0 < scroll.0 && caret.0 + CARET <= view.0 => 0.0,
+            true => fit(caret.0, CARET, scroll.0, extent.0, view.0),
+            false => 0.0,
+        };
+        let y = match self.multiline {
+            true => fit(caret.1, line, scroll.1, extent.1, view.1),
+            false => 0.0,
+        };
+        (x, y)
     }
 
     /// Returns what the input draws: its text or `placeholder`, the composition of an input
@@ -749,16 +814,13 @@ impl Editor<'_, '_> {
         &mut self,
         ui: &mut Ui<'_>,
         (placeholder, highlights): (Range<u32>, Range<u32>),
-        focused: bool,
+        (focused, composition): (bool, Option<&Composition>),
         caret_point: (f32, f32),
         scroll: (f32, f32),
     ) -> (Content, Range<u32>, bool, Rect) {
         let (value, password) = (self.value.as_str(), self.layout.password);
         let lines = std::mem::take(&mut self.lines);
-        // Preedit left over from an editable input must not show in a read-only one.
-        let composing = focused && !self.read_only;
-        let preedit_shown = composing && !ui.ctx.input.preedit.is_empty();
-        let placeholder_shown = value.is_empty() && !preedit_shown;
+        let placeholder_shown = value.is_empty();
         // A password shows a dot per character: positions count dots.
         let shown = |pos: usize| match password {
             true => value[..pos].chars().count() * DOT.len(),
@@ -771,23 +833,9 @@ impl Editor<'_, '_> {
         } else {
             ui.push_text(value)
         };
-        let preedit = if composing {
-            let start = ui.ctx.strings.len() as u32;
-            let ctx = &mut *ui.ctx;
-            ctx.strings.push_str(&ctx.input.preedit);
-            start..ui.ctx.strings.len() as u32
-        } else {
-            0..0
-        };
-        // Without a valid IME caret, put the caret after the preedit.
-        let composed = &ui.ctx.input.preedit;
-        let end = preedit.len() as u32;
-        let preedit_cursor = (ui.ctx.input.preedit_cursor)
-            .filter(|&(a, b)| {
-                a <= b && composed.is_char_boundary(a) && composed.is_char_boundary(b)
-            })
-            .filter(|_| composing)
-            .map_or((end, end), |(a, b)| (a as u32, b as u32));
+        let within = |r: &Range<usize>| shown(r.start) as u32..shown(r.end) as u32;
+        let (preedit, converting) =
+            composition.map_or((0..0, 0..0), |c| (within(&c.range), within(&c.converting)));
         let ctx = &mut *ui.ctx;
         let first = ctx.input_lines.len() as u32;
         if placeholder_shown {
@@ -806,14 +854,10 @@ impl Editor<'_, '_> {
             }
             None => ctx.scratch_lines = lines,
         }
-        let (caret, selection) = if placeholder_shown {
-            (0, 0..0)
+        let selection = if placeholder_shown {
+            0..0
         } else {
-            let range = self.cursor.selection();
-            (
-                shown(self.cursor.caret) as u32,
-                shown(range.start) as u32..shown(range.end) as u32,
-            )
+            within(&self.cursor.selection())
         };
         let caret_at = if placeholder_shown {
             (0.0, 0.0)
@@ -824,8 +868,7 @@ impl Editor<'_, '_> {
         let element = Content::Input {
             text: text.clone(),
             preedit,
-            preedit_cursor,
-            caret,
+            converting,
             selection,
             lines: line_range,
             // Over a password's dots, they would tell where its characters are.
@@ -839,6 +882,7 @@ impl Editor<'_, '_> {
             placeholder: placeholder_shown,
             focused,
             size: self.layout.size,
+            mono: self.layout.mono,
         };
         (element, text, placeholder_shown, caret_rect)
     }
