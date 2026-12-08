@@ -141,7 +141,7 @@ impl App for Everything {
             });
             let columns = [
                 cpui::TableColumn::new("名称").sortable(),
-                cpui::TableColumn::new("大小").w(80).sortable(),
+                cpui::TableColumn::new("大小").w(600).sortable().resizable(),
             ];
             let table = ui.table(&columns, 50).h(100).sort(&mut self.sort);
             table.show(|row, i| {

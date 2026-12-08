@@ -10,7 +10,7 @@ pub(crate) use rows::{ListRows, RowHeight, RowRequest};
 
 use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Kind, Response, Ui};
-use crate::context::{ScrollState, scroll_px};
+use crate::context::{ScrollState, across, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
 use crate::style::{Align, Length, Sizing, Style};
@@ -28,6 +28,9 @@ pub(crate) struct Rows<'k> {
     /// Without keys, a row's scope is that of its index.
     pub(crate) key: Option<RowScope<'k>>,
     pub(crate) stick_to_end: bool,
+    /// For a list that also scrolls across: the id its positions are kept under, and the width
+    /// its rows have at least.
+    pub(crate) sideways: Option<(Id, f32)>,
 }
 
 /// A virtual list with its rows to build settled and their keys read.
@@ -43,6 +46,8 @@ struct Planned {
     fixed: Option<f32>,
     /// Where the built rows' scopes start in `Context::row_scopes`, with keys.
     scopes: Option<usize>,
+    /// The least width of rows that also scroll across.
+    width: Option<f32>,
 }
 
 /// Rows of one height in any scroll area, of which only those near view are built; the others
@@ -302,8 +307,12 @@ impl<'a> Ui<'a> {
             height,
             key,
             stick_to_end,
+            sideways,
         } = rows;
-        let id = self.next_id(Kind::List);
+        let id = match sideways {
+            Some((id, _)) => id,
+            None => self.next_id(Kind::List),
+        };
         if let Some(snap) = setup.snap {
             self.ctx.snaps.push((id, snap));
         }
@@ -377,7 +386,7 @@ impl<'a> Ui<'a> {
             target = (count > 0).then_some(index);
         }
         self.ctx.scroll.entry(id).or_default().row = if fixed { each } else { 0.0 };
-        let state = self.scroll_state(id, false);
+        let state = self.scroll_state(id, self.has_corner(id));
         let (offset, viewport) = (state.offset, state.viewport);
         let viewport = if viewport > 0.0 { viewport } else { fallback };
         let (built, above, below) = match places {
@@ -439,6 +448,7 @@ impl<'a> Ui<'a> {
             below,
             fixed: fixed.then_some(each),
             scopes,
+            width: sideways.map(|(_, width)| width),
         }
     }
 
@@ -459,24 +469,34 @@ impl<'a> Ui<'a> {
             below,
             fixed,
             scopes,
+            width,
         } = plan;
+        let corner = self.has_corner(id);
+        let x = width.map(|_| self.scroll_state(across(id), corner));
         let node = self.open(
             Style {
                 clip: true,
                 gap: 0.0,
-                ..setup.make_room(style, true, false)
+                ..setup.make_room(style, true, x.is_some_and(|x| x.overflows()))
             },
             Content::Box,
         );
-        self.ctx.tree.nodes[node as usize].scroll = (0, scroll_px(offset, self.ctx.scale));
+        let scroll_x = x.map_or(0, |x| scroll_px(x.offset, self.ctx.scale));
+        self.ctx.tree.nodes[node as usize].scroll = (scroll_x, scroll_px(offset, self.ctx.scale));
         self.ctx.scrollers.push((id, node, false));
+        if x.is_some() {
+            self.pan(node);
+            self.ctx.scrollers.push((across(id), node, true));
+        }
         if hit {
             self.ctx.widgets.push((id, node));
         }
         let widgets = self.ctx.widgets.len();
-        self.leaf(Style::default().h(above), (0.0, 0.0), Content::Box);
+        // As wide as the rows, so that there is as far to scroll across with none built.
+        let wide = width.map_or(Style::default(), |width| Style::default().w(width));
+        self.leaf(wide.h(above), (0.0, 0.0), Content::Box);
         let single_line = std::mem::replace(&mut self.single_line, fixed.is_some());
-        let row_style = Style::row().w_fill();
+        let row_style = Style::row().w_fill().min_w(width.unwrap_or(0.0));
         let row_style = fixed.map_or(row_style, |height| row_style.h(height));
         for (n, index) in built.enumerate() {
             self.open(row_style, Content::Box);
@@ -489,7 +509,10 @@ impl<'a> Ui<'a> {
         }
         self.single_line = single_line;
         self.leaf(Style::default().h(below), (0.0, 0.0), Content::Box);
-        self.scrollbar(id, state, false, setup.show);
+        self.scrollbar(id, state, corner, setup.show);
+        if let Some(x) = x {
+            self.scrollbar(across(id), x, corner, setup.show);
+        }
         self.ctx.tree.close();
         (id, widgets)
     }
@@ -852,6 +875,7 @@ impl<'u, 'a> List<'u, 'a> {
             height: self.height,
             key,
             stick_to_end: self.stick_to_end,
+            sideways: None,
         };
         let plan = self.ui.plan_rows(rows, self.setup);
         KeyedList {

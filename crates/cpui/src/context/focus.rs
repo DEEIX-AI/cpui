@@ -134,11 +134,27 @@ impl Context {
     pub(super) fn move_focus(&mut self) {
         let floor = self.modal_floor();
         let (tree, clips, layers) = (&self.tree, &self.clips, &self.layers);
+        // What a table has scrolled away across is still reached, and then shown.
+        let panned = |n: usize| {
+            let rect = tree.nodes[n].rect;
+            let mut at = tree.nodes[n].parent;
+            while at != NONE && !tree.nodes[at as usize].pans {
+                at = tree.nodes[at as usize].parent;
+            }
+            at != NONE && {
+                let area = clips[at as usize].intersect(tree.nodes[at as usize].rect);
+                let beside = rect.x >= area.right() || rect.right() <= area.x;
+                let level = rect.y < area.bottom() && rect.bottom() > area.y;
+                area.w > 0.0 && area.h > 0.0 && beside && level
+            }
+        };
         // A link inside text counts by its own part shown, not its paragraph's.
         let reachable = |&&(id, node): &&(Id, u32)| {
             let n = node as usize;
             let seen = clips[n].intersect(tree.nodes[n].rect);
-            layers[n] >= floor && seen.w > 0.0 && seen.h > 0.0 && self.link_shown(id, node)
+            layers[n] >= floor
+                && (seen.w > 0.0 && seen.h > 0.0 || panned(n))
+                && self.link_shown(id, node)
         };
         let count = self.focusables.iter().filter(reachable).count();
         // None reachable, or Tab passes over them all.
@@ -227,7 +243,9 @@ impl Context {
         while parent != NONE {
             let n = &self.tree.nodes[parent as usize];
             // Down and across, for an area that scrolls both ways.
-            for &(id, _, _) in self.scrollers.iter().filter(|s| s.1 == parent) {
+            let own = self.scrollers.iter().filter(|s| s.1 == parent).map(|s| s.0);
+            let followed = self.followers.iter().filter(|f| f.1 == parent);
+            for id in own.chain(followed.map(|f| super::across(f.0))) {
                 let Some(state) = self.scroll.get_mut(&id) else {
                     continue;
                 };

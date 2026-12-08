@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- A table whose columns are wider than it scrolls them across, header and rows together, and a column that fills keeps at least 40 logical pixels. (#347)
 - `aria_description` tells assistive technology what a control does, and a control's tooltip does so too, unless it only repeats its name. (#345)
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
 - `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
@@ -64,6 +65,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A resizable table column's header has the column's whole width, so its title is no longer cut short and lines up with the cells below. (#347)
+- Pressing a resizable column's edge without dragging it no longer fixes the column's width, so a column that fills keeps filling. (#347)
+- Narrowing a table column after one that fills follows the pointer, instead of shrinking on while the pointer holds still. (#347)
+- `Ui::scroll_offset`, `Ui::scroll_metrics` and `Ui::set_scroll_offset` work with a table's response, as documented. (#347)
 - `aria_label` and a tooltip on a combobox name and describe the combobox itself, instead of leaving it unnamed beside a stray image. (#345)
 - A window moved in its first frame opens there instead of showing first where the system put it. (#303)
 - A focus ring the window's edge would cut, as around a window button in its corner, shows inside the widget instead. (#310)

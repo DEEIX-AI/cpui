@@ -493,6 +493,9 @@ pub struct Context {
     /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
     /// scrolls both ways has a state for each.
     pub(crate) scrollers: Vec<(Id, u32, bool)>,
+    /// Nodes above a scroll area that scroll across with it, as a table's header does: the
+    /// area's id and the node. Wheel and touch over one scroll the area too.
+    pub(crate) followers: Vec<(Id, u32)>,
     /// Scroll areas that come to rest on a child, and the part of it: start, center or end.
     pub(crate) snaps: Vec<(Id, Align)>,
     /// The scroll area of each node, down and across, while more than one is declared.
@@ -785,6 +788,7 @@ impl Context {
             title_bar_widgets: IdSet::default(),
             maximize_button: None,
             scrollers: Vec::new(),
+            followers: Vec::new(),
             snaps: Vec::new(),
             scroll_nodes: Vec::new(),
             sticky: Vec::new(),
@@ -1240,6 +1244,7 @@ impl Context {
         self.maximize_button = None;
         self.pinchers.clear();
         self.scrollers.clear();
+        self.followers.clear();
         self.snaps.clear();
         self.sticky.clear();
         self.opaque.clear();
@@ -1450,6 +1455,12 @@ impl Context {
                 (n.rect.h - p.top - p.bottom, n.extent.1, n.scroll.1)
             };
             let viewport = viewport.max(0.0);
+            // Rounding in the layout can leave content a hair longer than its area.
+            let extent = if extent < viewport + 0.01 {
+                extent.min(viewport)
+            } else {
+                extent
+            };
             let max = (extent - viewport).max(0.0);
             let layer = self.layers[node as usize];
             // The nearest area around it on its layer that scrolls the same way.
@@ -1463,7 +1474,17 @@ impl Context {
                 parent = self.scroll_nodes[at as usize][usize::from(horizontal)];
                 at = self.tree.nodes[at as usize].parent;
             }
-            let visible = self.clips[node as usize].intersect(n.rect);
+            let mut visible = self.clips[node as usize].intersect(n.rect);
+            // A header and the area under it are one place to the wheel and touch.
+            let head = (self.followers.iter()).find(|f| f.0 == id || across(f.0) == id);
+            if let Some(&(_, head)) = head {
+                let rect = self.tree.nodes[head as usize].rect;
+                let head = self.clips[head as usize].intersect(rect);
+                if head.w > 0.0 && head.h > 0.0 {
+                    let bottom = visible.bottom().max(head.bottom());
+                    visible = Rect::new(head.x, head.y, head.w, bottom - head.y);
+                }
+            }
             let scale = self.scale;
             let state = self.scroll.entry(id).or_default();
             let asked = (self.offset_requests.iter())
@@ -1502,6 +1523,8 @@ impl Context {
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
                 != (viewport, extent, n.rect.w, n.rect.h)
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
+            // What was built for an overflow that is gone, as its bar, goes with another pass.
+            let overflowed = state.overflows();
             *state = ScrollState {
                 offset,
                 viewport,
@@ -1522,7 +1545,7 @@ impl Context {
                 self.inertia.iter_mut().for_each(|i| i.stop(id));
             }
             let drawn = scroll_px(offset, scale) != drawn;
-            self.relayout |= drawn || (resized && max > 0.0) || detached_changed;
+            self.relayout |= drawn || (resized && (max > 0.0 || overflowed)) || detached_changed;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {

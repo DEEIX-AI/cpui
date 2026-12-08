@@ -6,8 +6,8 @@ use super::{Kind, Response, Ui};
 use crate::context::{Context, ScrollState, across, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
-use crate::layout::Pin;
-use crate::style::{Align, Direction, Length, Style};
+use crate::layout::{NONE, Pin};
+use crate::style::{Align, Direction, Length, Sizing, Style};
 
 /// Logical pixels, as are those below: the bar's width, and its width under the pointer.
 const BAR: f32 = 6.0;
@@ -224,12 +224,14 @@ impl<'a> Ui<'a> {
         self.offset_of(area.id)
     }
 
-    /// Returns how far a scroll area that scrolls [both ways](crate::Container::both_axes) is
-    /// scrolled from its left, in logical pixels, as of the last layout; 0 for another area or
-    /// one not laid out yet. [`Self::scroll_offset`] gives how far it is scrolled down.
+    /// Returns how far a table, or a scroll area that scrolls
+    /// [both ways](crate::Container::both_axes), is scrolled from its left, in logical pixels, as
+    /// of the last layout; 0 for another area or one not laid out yet. [`Self::scroll_offset`]
+    /// gives how far it is scrolled down.
     ///
     /// `area` is the result of
-    /// [`Container::children_with_response`](crate::Container::children_with_response).
+    /// [`Container::children_with_response`](crate::Container::children_with_response) or of a
+    /// table.
     ///
     /// # Examples
     ///
@@ -334,13 +336,13 @@ impl<'a> Ui<'a> {
         self.request_offset(area.id, offset.px());
     }
 
-    /// Scrolls a scroll area that scrolls [both ways](crate::Container::both_axes) to `offset`
-    /// logical pixels from its left, as far as its content allows, as
-    /// [`Self::set_scroll_offset`] does down. Other areas ignore it.
+    /// Scrolls a table, or a scroll area that scrolls
+    /// [both ways](crate::Container::both_axes), to `offset` logical pixels from its left, as far
+    /// as its content allows, as [`Self::set_scroll_offset`] does down. Other areas ignore it.
     ///
     /// `area` is the result of
-    /// [`Container::children_with_response`](crate::Container::children_with_response), this or
-    /// the previous frame.
+    /// [`Container::children_with_response`](crate::Container::children_with_response) or of a
+    /// table, this or the previous frame.
     ///
     /// # Examples
     ///
@@ -382,8 +384,7 @@ impl<'a> Ui<'a> {
         let id = self.next_id(Kind::Scroll);
         let horizontal = !both_axes && style.direction == Direction::Row;
         let x_id = across(id);
-        let overflows = |id| self.ctx.scroll.get(&id).is_some_and(ScrollState::overflows);
-        let corner = both_axes && overflows(id) && overflows(x_id);
+        let corner = both_axes && self.has_corner(id);
         let state = self.scroll_state(id, corner);
         let x_state = both_axes.then(|| self.scroll_state(x_id, corner));
         let style = setup.make_room(style, both_axes || !horizontal, both_axes || horizontal);
@@ -416,6 +417,30 @@ impl<'a> Ui<'a> {
         }
         self.ctx.tree.close();
         result
+    }
+
+    /// Makes the open `node` one that scrolls content across. It narrows below that content
+    /// unless an area around it already scrolls across and nothing between sets a width: that
+    /// area then does the scrolling.
+    pub(super) fn pan(&mut self, node: u32) {
+        let nodes = &self.ctx.tree.nodes;
+        let (mut at, mut held) = (node as usize, false);
+        while !held && nodes[at].float.is_none() && nodes[at].parent != NONE {
+            at = nodes[at].parent as usize;
+            held = (self.ctx.scrollers.iter()).any(|&(_, n, across)| across && n as usize == at);
+            let style = &nodes[at].style;
+            if matches!(style.width, Sizing::Fixed(_)) || style.max_width.is_finite() {
+                break;
+            }
+        }
+        let node = &mut self.ctx.tree.nodes[node as usize];
+        (node.pans, node.yields) = (true, !held);
+    }
+
+    /// Whether the area `id` overflowed both ways, so that its bars meet in a corner.
+    pub(super) fn has_corner(&self, id: Id) -> bool {
+        let overflows = |id| self.ctx.scroll.get(&id).is_some_and(ScrollState::overflows);
+        overflows(id) && overflows(across(id))
     }
 
     /// Last frame's state of scroll area `id`, first applying a scrollbar drag.
@@ -523,8 +548,9 @@ impl Context {
         let area = self.scroll.get(&id).filter(|state| state.overflows());
         area.zip(self.input.pointer)
             .is_some_and(|(state, (x, y))| match state.horizontal {
-                true => y >= state.frame.bottom() - GUTTER,
-                false => x >= state.frame.right() - GUTTER,
+                true => y >= state.frame.bottom() - GUTTER && x >= state.frame.x,
+                // Not over a header above the area.
+                false => x >= state.frame.right() - GUTTER && y >= state.frame.y,
             })
     }
 }

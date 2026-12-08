@@ -108,6 +108,10 @@ pub(crate) struct Node {
     pub(crate) scroll: (i32, i32),
     /// Scrolls across its direction too: its content does not size it either way.
     pub(crate) both_axes: bool,
+    /// Scrolls content across, as a table does.
+    pub(crate) pans: bool,
+    /// Narrower than its content where there is no room for it.
+    pub(crate) yields: bool,
     pub(crate) rect: Rect,
     /// Content width and height without padding: along the layout direction all children with
     /// gaps, across it the widest.
@@ -197,6 +201,8 @@ impl Tree {
             end: NONE,
             scroll: (0, 0),
             both_axes: false,
+            pans: false,
+            yields: false,
             rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             extent: (0.0, 0.0),
             frozen: false,
@@ -405,6 +411,10 @@ impl Tree {
                 _ if wraps => (lines + line_max, 0.0),
                 _ if along => (sum + gaps, min_sum + gaps),
                 _ => (max.max(above + below), min_max),
+            };
+            let (min_inner, shrink) = match node.yields {
+                true => (0.0, true),
+                false => (min_inner, shrink),
             };
             // Aspect ratio sets the content-sized side from the other.
             let ratio = node.style.aspect_ratio.filter(|r| *r > 0.0 && sizing == Sizing::Fit);

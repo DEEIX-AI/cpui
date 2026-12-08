@@ -361,7 +361,10 @@ lets each be as tall as its content, with `h` for those not measured yet. Where 
 removed above the view, `row_key` names each row, so that the rows in view stay where they are.
 Scroll offsets of a list with estimated heights are approximate until its rows have been seen, so
 keep a place in one with `ui.top_row(&list)` and go back with `ui.set_top_row`. For data with a
-header, use `ui.table`; its body also builds only the visible rows. A scroll area or list inside
+header, use `ui.table`; its body also builds only the visible rows. Columns wider than the table
+scroll across, the header with the rows, and Left and Right scroll them while the table has the
+keyboard; a column that fills keeps at least 40 logical pixels. In a scroll area that itself
+scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list inside
 another scrolls first: a gesture that reaches its edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
 moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
 them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
@@ -373,7 +376,7 @@ yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offse
 far a scroll area, list, table or text input is scrolled, and `ui.set_scroll_offset(&area, offset)`
 scrolls it there, for example to open it where the user left off. `ui.scroll_metrics(&area)` adds
 how much of the content shows and how long it is: its `progress()` keeps a preview as far through
-its content as the text beside it. For an area scrolling both ways they work down, and
+its content as the text beside it. For a table or an area scrolling both ways they work down, and
 `ui.scroll_offset_x`, `ui.set_scroll_offset_x` and `ui.scroll_metrics_x` across. A multiline text
 input scrolls as an area does, by wheel, touch and its scrollbar, and back to the caret when it
 moves.
