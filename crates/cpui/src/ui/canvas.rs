@@ -107,8 +107,9 @@ impl<'a> Ui<'a> {
     /// when painting to tell the areas apart.
     ///
     /// It is redrawn every frame by default. With a [revision](Element::revision) it is redrawn
-    /// only when the revision or its position changes. Like a canvas, it can also take keyboard
-    /// focus, keys and text: an editor that needs the full drawing API takes its text here.
+    /// only when the revision or its position changes, or something else redraws part of it. Like
+    /// a canvas, it can also take keyboard focus, keys and text: an editor that needs the full
+    /// drawing API takes its text here.
     ///
     /// # Examples
     ///
@@ -198,8 +199,8 @@ impl Element<'_, '_, CustomArea> {
         self
     }
 
-    /// The content revision: the area is redrawn only when it or the area's position changes.
-    /// Without one, it is redrawn every frame.
+    /// The content revision: the area is redrawn only when it or the area's position changes, or
+    /// something else redraws part of it. Without one, it is redrawn every frame.
     ///
     /// # Examples
     ///

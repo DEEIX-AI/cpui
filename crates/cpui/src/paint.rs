@@ -459,7 +459,7 @@ fn paint_node<A: App>(
         }
         Content::Custom { key, .. } => {
             let key = *key;
-            frame.within(visible, |frame| app.paint(key, frame, rect));
+            frame.within_damage(visible, |frame| app.paint(key, frame, rect));
         }
     }
     // Over what the node draws, such as a canvas's own hover fill.

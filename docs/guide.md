@@ -497,6 +497,8 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 Use `ui.custom_area` for the full drawing API (bitmaps, polygons, clipping) or for large content.
 Its content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom_area` for an
 example.
+It is called only while some of the area is redrawn, possibly more than once in a frame, so keep
+it to drawing.
 
 Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
 Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
