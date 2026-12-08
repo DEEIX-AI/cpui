@@ -132,6 +132,7 @@ impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Select<'_, V, T>> {
 
 impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let Select {
             value,
             options,

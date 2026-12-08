@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Response::lost_focus` and `Response::released` tell when the keyboard leaves a widget and when a press on it ends, as to keep what was typed or to apply a slider's value once. (#348)
+- `Collapsible::open` and `Tree::expanded` keep what is expanded in the app's own state, so that the app can expand and collapse it. (#348)
 - A table whose columns are wider than it scrolls them across, header and rows together, and a column that fills keeps at least 40 logical pixels. (#347)
 - `aria_description` tells assistive technology what a control does, and a control's tooltip does so too, unless it only repeats its name. (#345)
 - Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
@@ -65,6 +67,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Escape on a text input's edit menu closes the menu and leaves the keyboard in the input. (#348)
+- `Response::focused` is true while a part of the widget has the keyboard, as the input of a combobox, a number input's buttons or a range slider's second thumb. (#348)
 - A resizable table column's header has the column's whole width, so its title is no longer cut short and lines up with the cells below. (#347)
 - Pressing a resizable column's edge without dragging it no longer fixes the column's width, so a column that fills keeps filling. (#347)
 - Narrowing a table column after one that fills follows the pointer, instead of shrinking on while the pointer holds still. (#347)

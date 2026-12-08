@@ -391,6 +391,7 @@ impl<N: Num> Element<'_, '_, NumberInput<'_, N>> {
 
 impl<N: Num> Widget for NumberInput<'_, N> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let NumberInput {
             value: target,
             range,

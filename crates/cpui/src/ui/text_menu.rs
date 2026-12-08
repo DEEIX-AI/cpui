@@ -3,7 +3,7 @@
 use super::Ui;
 use crate::context::EditCommand;
 use crate::id::Id;
-use crate::input::Shortcut;
+use crate::input::{Key, Shortcut};
 use crate::theme::Theme;
 
 /// The open edit menu: the text it is for, whether that is an input, which of cut, copy, paste
@@ -96,6 +96,10 @@ impl Ui<'_> {
         let ctx = &mut *self.ctx;
         if !shown {
             ctx.text_menu = None;
+            // Escape closes the menu alone: the input keeps the keyboard.
+            if menu.editable && ctx.input.keys.contains(&Key::Escape) {
+                ctx.focus = Some(menu.target);
+            }
         }
         if let Some(command) = chosen {
             ctx.edit_command = Some((menu.target, command));

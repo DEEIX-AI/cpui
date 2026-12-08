@@ -346,6 +346,7 @@ impl Ui<'_> {
 
 impl Widget for ColorPicker<'_> {
     fn show(self, ui: &mut Ui<'_>) -> super::Response {
+        ui.ctx.composite = true;
         let ColorPicker {
             value,
             alpha,

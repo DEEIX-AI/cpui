@@ -1368,6 +1368,34 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Gives a composite widget the keyboard and the press that one of its parts has. Its parts
+    /// start at `widgets` and `tab_stops` of this frame's: the second thumb of a range slider is
+    /// only the latter. A disabled one has neither, though the keyboard may still rest on it.
+    fn take_from_parts(
+        &mut self,
+        response: &mut Response,
+        (widgets, tab_stops): (usize, usize),
+        disabled: bool,
+    ) {
+        let live = !(disabled || self.disabled);
+        let id = response.id;
+        // Kept apart from the parts, one of which may have the whole's id.
+        let whole = id.with("composite");
+        let stops = &self.ctx.focusables[tab_stops..];
+        let on_stop = stops.iter().any(|&(stop, _)| Some(stop) == self.ctx.focus);
+        // The edit menu of a part is declared apart from it, at the end of the frame.
+        let in_menu = (self.ctx.text_menu)
+            .is_some_and(|menu| self.within(id, widgets, Some(menu.target)))
+            && self.ctx.focus_held.contains(&whole);
+        let within = on_stop || self.within(id, widgets, self.ctx.focus);
+        response.focused = live && (within || in_menu);
+        response.lost_focus = !response.focused && self.ctx.focus_held.contains(&whole);
+        response.released |= live && self.within(id, widgets, self.ctx.released);
+        if response.focused {
+            self.ctx.focus_holders.push(whole);
+        }
+    }
+
     /// Whether `target` is `id` or an inner widget from index `widgets`.
     fn within(&self, id: Id, widgets: usize, target: Option<Id>) -> bool {
         target.is_some_and(|t| t == id || self.ctx.widgets[widgets..].iter().any(|&(w, _)| w == t))
@@ -1653,9 +1681,13 @@ impl<'a> Ui<'a> {
     }
 
     /// Interaction from the previous frame's position and the input so far; disabled gets none.
-    fn respond(&self, id: Id) -> Response {
-        let ctx = &*self.ctx;
+    fn respond(&mut self, id: Id) -> Response {
         let live = !self.disabled;
+        let focused = live && self.ctx.focus == Some(id);
+        if focused {
+            self.ctx.focus_holders.push(id);
+        }
+        let ctx = &*self.ctx;
         let clicked = live && ctx.clicked == Some(id);
         Response {
             id,
@@ -1666,7 +1698,9 @@ impl<'a> Ui<'a> {
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
             middle_clicked: live && ctx.middle_clicked == Some(id),
-            focused: live && ctx.focus == Some(id),
+            focused,
+            lost_focus: !focused && ctx.focus_held.contains(&id),
+            released: live && ctx.released == Some(id),
             ring: 0.0,
             changed: false,
             submitted: false,

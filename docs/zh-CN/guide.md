@@ -97,6 +97,8 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
 | `submitted()` | 在单行输入框中按下了回车 |
+| `lost_focus()` | 键盘焦点在本帧离开了组件，适合在此时校验或保存输入 |
+| `released()` | 在组件上开始的按下在本帧结束，无论指针停在何处，例如拖动滑块后松手 |
 | `response()` | 放入组件并返回其 `Response`，用于读取多项结果或 `rect()`（组件在上一帧布局后的位置） |
 
 这种放置方式带来三点影响：

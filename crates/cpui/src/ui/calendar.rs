@@ -549,12 +549,14 @@ impl Element<'_, '_, DatePicker<'_>> {
 
 impl Widget for Calendar<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         month(ui, Pick::Day(self.value), self.limits, false).0
     }
 }
 
 impl Widget for CalendarRange<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         month(ui, Pick::Range(self.value), self.limits, false).0
     }
 }
@@ -879,6 +881,7 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
 
 impl Widget for DatePicker<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let pick = Pick::Day(self.value);
         picker(ui, pick, self.limits, self.placeholder, self.width)
     }
@@ -886,6 +889,7 @@ impl Widget for DatePicker<'_> {
 
 impl Widget for DateRangePicker<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let pick = Pick::Range(self.value);
         picker(ui, pick, self.limits, self.placeholder, self.width)
     }

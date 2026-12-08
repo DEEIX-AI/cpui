@@ -290,6 +290,7 @@ impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Combobox<'_, V, T>> {
 
 impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let Combobox {
             mut value,
             options,

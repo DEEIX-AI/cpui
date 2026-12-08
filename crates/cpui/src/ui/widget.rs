@@ -37,6 +37,8 @@ pub struct Response {
     pub(crate) secondary_clicked: bool,
     pub(crate) middle_clicked: bool,
     pub(crate) focused: bool,
+    pub(crate) lost_focus: bool,
+    pub(crate) released: bool,
     /// Strength of the focus ring, 0 to 1: it fades in while focus is visible.
     pub(crate) ring: f32,
     pub(crate) changed: bool,
@@ -77,7 +79,7 @@ impl Response {
         self.last_rect
     }
 
-    /// The widget has keyboard focus.
+    /// The widget, or a part of it, as the input of a combobox, has keyboard focus.
     ///
     /// # Examples
     ///
@@ -126,6 +128,46 @@ impl Response {
     /// ```
     pub fn hovered(&self) -> bool {
         self.hovered
+    }
+
+    /// The keyboard has left the widget this frame, by Tab, a press elsewhere or the app: the
+    /// moment to check or keep what was typed. Moving between the parts of a built-in widget,
+    /// into its own popup, as the calendar of a date picker, or into its edit menu does not
+    /// count.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut name = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let field = ui.text_input(&mut name).response();
+    /// if field.submitted() || field.lost_focus() {
+    ///     // Rename the file.
+    /// }
+    /// # });
+    /// ```
+    pub fn lost_focus(&self) -> bool {
+        self.lost_focus
+    }
+
+    /// A press on the widget has ended this frame, wherever the pointer was by then, or was
+    /// cancelled: the end of a drag, as of a [slider](crate::Ui::slider), whose
+    /// [`changed`](Self::changed) is true all the way.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut quality = 80.0;
+    /// # cpui::doctest::show(move |ui| {
+    /// let slider = ui.slider(&mut quality, 0.0..=100.0).response();
+    /// // Dragged, once let go; changed with the keyboard, at once.
+    /// if slider.released() || (slider.changed() && !slider.pressed()) {
+    ///     // Encode the image anew.
+    /// }
+    /// # });
+    /// ```
+    pub fn released(&self) -> bool {
+        self.released
     }
 
     /// The primary button is held after a press on the widget, or a finger rests on it without
@@ -1003,6 +1045,38 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         self.response().hovered
     }
 
+    /// Places the widget and returns [`Response::lost_focus`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut port = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.text_input(&mut port).lost_focus() {
+    ///     // Check the port.
+    /// }
+    /// # });
+    /// ```
+    pub fn lost_focus(self) -> bool {
+        self.response().lost_focus
+    }
+
+    /// Places the widget and returns [`Response::released`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut volume = 0.5;
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.slider(&mut volume, 0.0..=1.0).released() {
+    ///     // Play a sample.
+    /// }
+    /// # });
+    /// ```
+    pub fn released(self) -> bool {
+        self.response().released
+    }
+
     /// Places the widget and returns whether its value changed this frame.
     ///
     /// # Examples
@@ -1045,13 +1119,19 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         let described = self.ui.ctx.access.len();
         let first = self.ui.ctx.tree.nodes.len();
         let focusables = self.ui.ctx.focusables.len();
-        let response = if self.scoped {
+        let parts = self.ui.ctx.widgets.len();
+        let around = std::mem::take(&mut self.ui.ctx.composite);
+        let mut response = if self.scoped {
             let id = self.ui.next_id(Kind::Widget);
             self.ui.nested(id, |ui| widget.show(ui))
         } else {
             widget.show(self.ui)
         };
         (self.ui.disabled, self.ui.tooltip_pending) = outer;
+        if std::mem::replace(&mut self.ui.ctx.composite, around) {
+            let from = (parts, focusables);
+            self.ui.take_from_parts(&mut response, from, self.disabled);
+        }
         if self.skip_tab {
             let ctx = &mut *self.ui.ctx;
             let skipped = ctx.focusables[focusables..].iter().map(|&(id, _)| id);

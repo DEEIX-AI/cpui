@@ -575,6 +575,14 @@ pub struct Context {
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
+    /// The widget whose press ended this pass.
+    pub(crate) released: Option<Id>,
+    /// The widgets that reported the keyboard in this pass, and those that did in the one
+    /// before: one of those missing from these has lost it.
+    pub(crate) focus_holders: Vec<Id>,
+    pub(crate) focus_held: Vec<Id>,
+    /// Whether the widget being placed is made of parts, as a combobox is.
+    pub(crate) composite: bool,
     pub(crate) focus: Option<Id>,
     pub(crate) focus_claimed: bool,
     /// Focus did not come from the pointer, or the usable area changed: scroll it into view.
@@ -831,6 +839,10 @@ impl Context {
             active: None,
             touched: None,
             clicked: None,
+            released: None,
+            focus_holders: Vec::new(),
+            focus_held: Vec::new(),
+            composite: false,
             focus: None,
             focus_claimed: false,
             reveal_focus: false,
@@ -1066,6 +1078,9 @@ impl Context {
         let size = renderer.logical_size();
         self.relayout |= self.built_size != Some(size);
         self.built_size = Some(size);
+        std::mem::swap(&mut self.focus_held, &mut self.focus_holders);
+        self.focus_holders.clear();
+        let focus = self.focus;
         self.build(renderer, app);
         self.tree.layout_widths();
         self.wrap_texts(renderer);
@@ -1073,6 +1088,10 @@ impl Context {
         let ime_area = self.after_layout();
         self.select_text(renderer);
         self.touch_end_pass();
+        // Another pass tells a widget that it lost the keyboard, and what follows from that.
+        let holders = &self.focus_holders;
+        self.settle |=
+            self.focus != focus || self.focus_held.iter().any(|id| !holders.contains(id));
         ime_area
     }
 
@@ -1092,7 +1111,7 @@ impl Context {
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.clicked = None;
+        (self.clicked, self.released) = (None, None);
         self.access_value = None;
         self.secondary = None;
         self.middle_clicked = None;
@@ -1138,7 +1157,7 @@ impl Context {
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.clicked = None;
+        (self.clicked, self.released) = (None, None);
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.middle_clicked = None;
@@ -1183,6 +1202,7 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
+            self.released = self.active;
             (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {

@@ -1,6 +1,7 @@
 //! Keyboard focus and shortcuts.
 
-use cpui::{App, Context, Key, Offscreen, Shortcut, Style, Theme, Ui};
+use cpui::accesskit::Role;
+use cpui::{App, Context, Key, Offscreen, Response, Shortcut, Style, Theme, Ui, Widget};
 
 #[derive(Default)]
 struct Form {
@@ -301,4 +302,91 @@ fn a_focus_ring_the_window_edge_would_cut_goes_inside() {
         before,
         "the ring shows inside the button, over its fill"
     );
+}
+
+/// A field and a button as one widget of the app's own, returning the button's response.
+struct Search<'a>(&'a mut String, &'a mut Vec<&'static str>);
+
+impl Widget for Search<'_> {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.text_input(self.0);
+        let go = ui.button("搜索").response();
+        if go.focused() || go.lost_focus() {
+            self.1.push("search");
+        }
+        go
+    }
+}
+
+/// A combobox, whose input holds the keyboard for it, between a text input and a slider of two
+/// thumbs.
+#[derive(Default)]
+struct Told {
+    name: String,
+    fruit: usize,
+    low: f64,
+    high: f64,
+    query: String,
+    lost: Vec<&'static str>,
+    released: Vec<&'static str>,
+}
+
+impl App for Told {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let name = ui.text_input(&mut self.name).response();
+        let fruit = ui.combobox(&mut self.fruit, &[(0, "苹果"), (1, "香蕉")]);
+        let fruit = fruit.response();
+        let volume = ui.range_slider(&mut self.low, &mut self.high, 0.0..=10.0);
+        let volume = volume.aria_label("音量").response();
+        ui.add(Search(&mut self.query, &mut self.lost));
+        for (widget, response) in [("name", name), ("fruit", fruit), ("volume", volume)] {
+            if response.lost_focus() {
+                self.lost.push(widget);
+            }
+            if response.released() {
+                self.released.push(widget);
+            }
+        }
+    }
+}
+
+#[test]
+fn widgets_are_told_when_the_keyboard_leaves_and_when_a_press_ends() {
+    let mut d = crate::common::Driver::new(Told::default());
+    // Into the name, then through its edit menu and out of it again.
+    d.key(Key::Tab);
+    d.ctx.input.pointer = Some(crate::common::center(&d.first(Role::TextInput)));
+    d.ctx.input.secondary = true;
+    d.frame();
+    d.key(Key::Down);
+    d.key(Key::Escape);
+    d.frame();
+    assert!(d.app.lost.is_empty(), "the menu is the name's own");
+    // On to the combobox, down its list and choosing there, then on.
+    for key in [Key::Tab, Key::Down, Key::Down, Key::Enter, Key::Tab] {
+        d.key(key);
+        d.frame();
+    }
+    assert_eq!(d.app.lost, ["name", "fruit"], "once each, on leaving");
+    // From one thumb to the other is not leaving.
+    d.key(Key::Tab);
+    d.frame();
+    assert_eq!(d.app.lost, ["name", "fruit"]);
+    // Typing in the app's own widget says nothing of the button beside the field.
+    d.key(Key::Tab);
+    d.type_text("a");
+    assert_eq!(d.app.query, "a");
+    assert_eq!(d.app.lost, ["name", "fruit", "volume"]);
+    // Dragged and let go far from the slider.
+    let at = crate::common::center(&d.node(Role::Slider, "音量"));
+    d.ctx.input.pointer = Some(at);
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    d.ctx.input.pointer = Some((390.0, 290.0));
+    d.frame();
+    assert!(d.app.released.is_empty(), "still held");
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.released, ["volume"]);
 }

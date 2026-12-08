@@ -114,6 +114,8 @@ The following results are available on the widget and on its `Response`:
 | `hovered()`, `pressed()` | The mouse pointer is over the widget, which a touch never makes true; the primary button is held on it, or a finger rests on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
 | `submitted()` | Enter was pressed in a single-line text input |
+| `lost_focus()` | The keyboard left the widget this frame: the moment to check or keep what was typed |
+| `released()` | A press on the widget ended this frame, wherever the pointer was, as at the end of dragging a slider |
 | `response()` | Places the widget and returns its `Response`, for reading several results or `rect()`, the widget's position after the previous frame's layout |
 
 This placement model has three consequences:

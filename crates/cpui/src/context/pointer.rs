@@ -297,7 +297,7 @@ impl Context {
     /// Releasing on the pressed widget clicks it.
     pub(super) fn release(&mut self) {
         self.clicked = self.active.filter(|&a| self.hot == Some(a));
-        self.active = None;
+        self.released = self.active.take().or(self.released);
     }
 
     /// The widget the mouse pointer hovers. A touch does not hover.

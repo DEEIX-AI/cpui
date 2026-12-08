@@ -510,6 +510,7 @@ impl Element<'_, '_, TextInput<'_>> {
 
 impl Widget for TextInput<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let TextInput {
             value,
             placeholder,
