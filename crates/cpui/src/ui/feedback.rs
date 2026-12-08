@@ -350,7 +350,8 @@ impl Widget for Alert {
             if ui.activated(focused) {
                 close.activate();
             }
-            response.merge_clicks(&close);
+            response.clicked = close.clicked;
+            response.clicks = close.clicks;
         }
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::Alert);

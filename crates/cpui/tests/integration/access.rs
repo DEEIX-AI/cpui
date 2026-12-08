@@ -220,7 +220,10 @@ fn a_dismissible_alert_exposes_a_close_button() {
     }
 
     let mut d = crate::common::Driver::new(Page { visible: true });
-    assert_eq!(d.first(Role::Alert).value(), Some("已保存"));
+    let alert = d.first(Role::Alert);
+    assert_eq!(alert.value(), Some("已保存"));
+    d.click_node(&alert);
+    assert!(d.app.visible);
     assert!(d.node(Role::Button, "Close").bounds().is_some());
     d.click(Role::Button, "Close");
     assert!(!d.app.visible);
