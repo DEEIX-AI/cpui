@@ -143,6 +143,8 @@ pub struct AppControl<'a> {
     windows: &'a [Window],
     /// The open windows that are hidden.
     hidden: &'a [Window],
+    /// Asked of the system only when the app asks.
+    minimized: &'a dyn Fn(Window) -> bool,
     waker: &'a Waker,
     reopened: bool,
     requests: &'a mut Requests,
@@ -156,6 +158,7 @@ pub(crate) struct Requests {
     /// Windows to close if the app agrees.
     pub(crate) request_close: Vec<Window>,
     pub(crate) focus: Vec<Window>,
+    pub(crate) minimize: Vec<Window>,
     /// Windows to hide or, with `true`, show.
     pub(crate) show: Vec<(Window, bool)>,
     pub(crate) quit: bool,
@@ -165,6 +168,7 @@ impl<'a> AppControl<'a> {
     pub(crate) fn new(
         windows: &'a [Window],
         hidden: &'a [Window],
+        minimized: &'a dyn Fn(Window) -> bool,
         waker: &'a Waker,
         reopened: bool,
         requests: &'a mut Requests,
@@ -172,6 +176,7 @@ impl<'a> AppControl<'a> {
         AppControl {
             windows,
             hidden,
+            minimized,
             waker,
             reopened,
             requests,
@@ -212,6 +217,47 @@ impl<'a> AppControl<'a> {
     /// ```
     pub fn is_window_visible(&self, window: Window) -> bool {
         self.windows.contains(&window) && !self.hidden.contains(&window)
+    }
+
+    /// Whether `window` is minimized, as by its minimize button or [`minimize_window`]. Where the
+    /// system does not say, as on Wayland, it is false.
+    ///
+    /// Ask here: on Windows, [`ui`](App::ui) does not run for a minimized window.
+    ///
+    /// [`minimize_window`]: AppControl::minimize_window
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{App, AppControl, Ui, Window};
+    ///
+    /// /// A hotkey that puts the window away and brings it back. The thread that hears it sets
+    /// /// the flag and calls `Waker::wake`, which runs `update`.
+    /// struct Notes {
+    ///     hotkey_pressed: bool,
+    /// }
+    ///
+    /// impl App for Notes {
+    ///     fn ui(&mut self, ui: &mut Ui<'_>) {
+    ///         ui.text("Notes");
+    ///     }
+    ///
+    ///     fn update(&mut self, app: &mut AppControl<'_>) {
+    ///         if std::mem::take(&mut self.hotkey_pressed) {
+    ///             if app.is_window_minimized(Window::MAIN) {
+    ///                 app.focus_window(Window::MAIN);
+    ///             } else {
+    ///                 app.minimize_window(Window::MAIN);
+    ///             }
+    ///         }
+    ///         if app.windows().is_empty() {
+    ///             app.quit();
+    ///         }
+    ///     }
+    /// }
+    /// ```
+    pub fn is_window_minimized(&self, window: Window) -> bool {
+        (self.minimized)(window)
     }
 
     /// Returns whether the user opened the app again while it runs, by clicking its Dock icon on
@@ -334,6 +380,26 @@ impl<'a> AppControl<'a> {
     /// ```
     pub fn focus_window(&mut self, window: Window) {
         self.requests.focus.push(window);
+    }
+
+    /// Minimizes `window`; [`focus_window`](AppControl::focus_window) brings it back. A hidden
+    /// window, or one not yet on screen, is left as it is, and a window that stays over another
+    /// minimizes only with it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{App, AppControl, Ui, Window};
+    /// # struct Notes;
+    /// # impl App for Notes {
+    /// #     fn ui(&mut self, _: &mut Ui<'_>) {}
+    /// fn update(&mut self, app: &mut AppControl<'_>) {
+    ///     app.minimize_window(Window::MAIN);
+    /// }
+    /// # }
+    /// ```
+    pub fn minimize_window(&mut self, window: Window) {
+        self.requests.minimize.push(window);
     }
 
     /// Closes all windows and returns from [`run`] or [`run_in_background`] after `update`
@@ -1365,6 +1431,7 @@ mod tests {
             Plain.update(&mut AppControl::new(
                 windows,
                 &[],
+                &|_| false,
                 &waker,
                 false,
                 &mut requests,

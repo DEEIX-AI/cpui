@@ -165,9 +165,15 @@ impl<A: App> Runner<A> {
         let hidden = self.views.iter().filter(|v| !v.visible).map(|v| v.key);
         self.hidden.extend(hidden);
         let mut requests = Requests::default();
+        let views = &self.views;
+        let minimized = |key| {
+            let view = views.iter().find(|v| v.key == key);
+            view.and_then(|v| v.window()?.is_minimized()) == Some(true)
+        };
         let mut app = AppControl::new(
             &self.windows,
             &self.hidden,
+            &minimized,
             &self.waker,
             reopened,
             &mut requests,
@@ -219,6 +225,13 @@ impl<A: App> Runner<A> {
                 }
             }
             self.sync_visible(event_loop);
+        }
+        for window in requests.minimize {
+            // Minimizing a window not on screen would put it there on Windows.
+            let view = (self.views.iter()).find(|v| v.key == window && v.visible && v.shown);
+            if let Some(window) = view.and_then(|v| v.window()).filter(|_| !MOBILE) {
+                platform::minimize(window);
+            }
         }
         for window in requests.focus {
             self.focus(event_loop, window, true);
@@ -461,6 +474,7 @@ impl<A: App> Runner<A> {
             request_close: output.request_close.then_some(key).into_iter().collect(),
             show: output.hide_window.then_some((key, false)).into_iter().collect(),
             focus: Vec::new(),
+            minimize: Vec::new(),
             quit: output.quit,
         };
         if self.apply(event_loop, requests) {
