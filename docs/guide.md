@@ -200,7 +200,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
-| Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text |
+| Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `no_wrap` keeps its lines whole and `mono` sets the monospace font, for code and logs |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64` |
 | Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
 | Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`; `time_input(&mut Option<Time>)`, with `min`, `max` and `step` in minutes, on the 12-hour clock where the locale uses it |

@@ -37,7 +37,7 @@ use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 use crate::ui::list::{ListRows, RowRequest};
-use crate::ui::text_input::TextRequest;
+use crate::ui::text_input::{Followed, TextRequest};
 use crate::ui::tree::TreeLine;
 use crate::ui::{ScrollMetrics, Ui};
 use crate::window::{Attention, Window};
@@ -567,6 +567,10 @@ pub struct Context {
     pub(crate) disabled_days: Vec<crate::date::Date>,
     /// Scratch: byte ranges of lines in an input's text.
     pub(crate) scratch_lines: Vec<(usize, usize)>,
+    /// The text of an input while an input method composes in it, kept to reuse its memory.
+    pub(crate) composed: String,
+    /// What the focused text input last brought its caret into view for.
+    pub(crate) followed: Followed,
 
     pub(crate) hot: Option<Id>,
     /// The decoration the pointer hovers in `hot`, which takes its presses.
@@ -840,6 +844,8 @@ impl Context {
             disabled_items: Vec::new(),
             disabled_days: Vec::new(),
             scratch_lines: Vec::new(),
+            composed: String::new(),
+            followed: Default::default(),
             hot: None,
             hot_decoration: None,
             hot_scroll: [None; 2],
@@ -1401,6 +1407,9 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        // Gone or without the focus, an input shows its caret again when it next has it.
+        let held = |id: &Id| self.focus == Some(*id) && self.carets.contains_key(id);
+        self.followed.input = self.followed.input.filter(held);
         self.histories.retain(|_, (_, seen)| *seen == frame);
         self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);

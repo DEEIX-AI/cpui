@@ -334,8 +334,7 @@ fn paint_node<A: App>(
         Content::Input {
             text,
             preedit,
-            preedit_cursor,
-            caret,
+            converting,
             selection,
             lines,
             highlights,
@@ -345,9 +344,15 @@ fn paint_node<A: App>(
             placeholder,
             focused,
             size,
+            mono,
         } => {
             let area = clip.intersect(inner);
-            let m = frame.metrics(Font::ui(*size));
+            let face = if *mono {
+                Font::mono(*size)
+            } else {
+                Font::ui(*size)
+            };
+            let m = frame.metrics(face);
             let line = (m.ascent + m.descent).ceil();
             let color = if *placeholder {
                 theme.muted_foreground
@@ -355,19 +360,11 @@ fn paint_node<A: App>(
                 theme.foreground
             };
             let strings = &ctx.strings;
-            let p = &strings[preedit.start as usize..preedit.end as usize];
             let lines = &ctx.input_lines[lines.start as usize..lines.end as usize];
-            let (sel, at) = (
-                text.start + selection.start..text.start + selection.end,
-                text.start + caret,
-            );
-            let caret_line = lines.iter().rposition(|&(a, _)| a <= at).unwrap_or(0);
+            let sel = text.start + selection.start..text.start + selection.end;
             let x0 = inner.x - scroll.0;
             let value = &strings[text.start as usize..text.end as usize];
-            let face = Font::ui(*size);
             let mut paragraphs = crate::wrap::Paragraphs::new(value);
-            // With preedit text, the line that draws it sets the caret.
-            let mut caret_x = inner.x + caret_at.0;
             for (i, &(a, b)) in lines.iter().enumerate() {
                 let top = inner.y + i as f32 * advance - scroll.1;
                 if top + line < area.y || top > area.bottom() {
@@ -409,38 +406,33 @@ fn paint_node<A: App>(
                         frame.rect_clipped(band, 0.0, theme.selection, area);
                     }
                 }
-                if i == caret_line && !p.is_empty() {
-                    // Shape preedit with the text, for correct bidi and Arabic joining.
-                    let head = &strings[a as usize..at as usize];
-                    let tail = &strings[at as usize..b as usize];
-                    let composed = [head, p, tail].concat();
-                    let at = (head.len(), head.len() + p.len());
-                    frame.text_line(face, (x0, baseline), &composed, dir, color, area);
-                    let (bands, n) = spans(frame, face, &composed, dir, at.0..at.1);
+                frame.text_line(face, (x0, baseline), s, dir, color, area);
+                // A composition is underlined, the segment being converted more heavily.
+                for (range, thickness) in [(preedit, 1.0), (converting, 2.0)] {
+                    let (lo, hi) = (
+                        (text.start + range.start).max(a),
+                        (text.start + range.end).min(b),
+                    );
+                    if lo >= hi {
+                        continue;
+                    }
+                    let (bands, n) =
+                        spans(frame, face, s, dir, (lo - a) as usize..(hi - a) as usize);
                     for &(x1, x2) in &bands[..n] {
-                        let underline = Rect::new(x0 + x1, baseline + 2.0, x2 - x1, 1.0);
+                        let underline = Rect::new(x0 + x1, baseline + 2.0, x2 - x1, thickness);
                         let underline = rule(underline, frame.scale());
                         frame.rect_clipped(underline, 0.0, theme.foreground, area);
                     }
-                    // Thicker underline on the segment being converted; the caret ends it.
-                    let (from, to) = (preedit_cursor.0 as usize, preedit_cursor.1 as usize);
-                    if from < to {
-                        let segment = at.0 + from..at.0 + to;
-                        let (bands, n) = spans(frame, face, &composed, dir, segment);
-                        for &(x1, x2) in &bands[..n] {
-                            let underline = Rect::new(x0 + x1, baseline + 2.0, x2 - x1, 2.0);
-                            let underline = rule(underline, frame.scale());
-                            frame.rect_clipped(underline, 0.0, theme.foreground, area);
-                        }
-                    }
-                    caret_x = x0 + frame.caret_x(face, &composed, dir, at.0 + to);
-                } else {
-                    frame.text_line(face, (x0, baseline), s, dir, color, area);
                 }
             }
             if *focused {
                 let y = inner.y + caret_at.1;
-                let bar = Rect::new(caret_x, y + (line - m.ascent - m.descent) / 2.0, 1.5, line);
+                let bar = Rect::new(
+                    inner.x + caret_at.0,
+                    y + (line - m.ascent - m.descent) / 2.0,
+                    1.5,
+                    line,
+                );
                 frame.rect_clipped(rule(bar, frame.scale()), 0.0, theme.accent, area);
             }
         }

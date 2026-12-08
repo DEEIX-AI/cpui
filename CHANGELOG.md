@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `mono` sets a text input in the monospace font, and `no_wrap` keeps the lines of a multiline one whole, scrolling across. (#354)
 - `Ui::time_input` edits a `Time` in segments for the hour and the minute, typed or stepped, within `min` and `max`; `Locale::twelve_hour_clock` and its names add the morning or afternoon. (#351)
 - `closable` on tabs gives each a button that asks to close it, as a middle click and Delete do, and selects the neighbor once the app has removed the selected one. (#350)
 - Tabs too wide for their place scroll across instead of pushing past it, and keep the selected one in view. (#350)
@@ -54,6 +55,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Tabbing into a multiline text input keeps its caret instead of selecting all its text. (#354)
 - **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
 - **Breaking:** `icon` and `icon_end` of buttons, toggles, segmented controls, menus, text inputs, sidebar and tree items, badges, alerts, empty states and toasts take `impl Into<IconSource>` instead of `IconName`, so that a `Bitmap` loaded while the app runs works there too, keeping its aspect ratio in the icon's square. Calls with an `IconName` stay as they are; an argument typed by the parameter, as `.icon(value.into())`, now names its type: `.icon(IconName::from(value))`. (#314)
 - Scrollbars widen under the pointer, so that they are easier to grab. (#268)
@@ -74,6 +76,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- The spacing in a scrolled text input, as between Chinese and English, no longer shifts while typing. (#354)
+- A multiline text input's scrollbar can be dragged, and pressing any scrollbar keeps the keyboard focus. (#354)
+- An input method's composition wraps and scrolls with a text input's text instead of running out of sight, and a password shows it as dots. (#354)
+- A text input scrolls to its caret on autofocus, on focus from the app and on any caret key. (#354)
 - Escape on a text input's edit menu closes the menu and leaves the keyboard in the input. (#348)
 - `Response::focused` is true while a part of the widget has the keyboard, as the input of a combobox, a number input's buttons or a range slider's second thumb. (#348)
 - A resizable table column's header has the column's whole width, so its title is no longer cut short and lines up with the cells below. (#347)

@@ -224,7 +224,8 @@ impl<'a> Ui<'a> {
         self.offset_of(area.id)
     }
 
-    /// Returns how far a table, or a scroll area that scrolls
+    /// Returns how far a table, a multiline input whose lines are
+    /// [not wrapped](crate::Element::no_wrap), or a scroll area that scrolls
     /// [both ways](crate::Container::both_axes), is scrolled from its left, in logical pixels, as
     /// of the last layout; 0 for another area or one not laid out yet. [`Self::scroll_offset`]
     /// gives how far it is scrolled down.
@@ -480,13 +481,15 @@ impl<'a> Ui<'a> {
         let Some((start, len, _)) = thumb_of(&state, corner) else {
             return;
         };
-        let thumb = id.with("thumb");
+        let thumb = thumb_id(id);
         // Read directly rather than through `respond`: like `scroll_state`, a disabled scope
         // still scrolls.
         let ctx = &mut *self.ctx;
         let over_area = ctx.hot_scroll.contains(&Some(id));
         let on_edge = ctx.hot_edge.contains(&Some(id));
         let pressed = ctx.active == Some(thumb);
+        // Pressing a scrollbar leaves the focus where it is.
+        ctx.focus_claimed |= pressed && ctx.input.pressed;
         let wanted = show != Scrollbar::Never
             && (pressed
                 || ctx.scrolls(id)
@@ -539,6 +542,11 @@ impl<'a> Ui<'a> {
         self.ctx.widgets.push((thumb, node));
         self.ctx.grabbers.push(thumb);
     }
+}
+
+/// The scrollbar thumb of the scroll area `id`.
+pub(super) fn thumb_id(id: Id) -> Id {
+    id.with("thumb")
 }
 
 impl Context {

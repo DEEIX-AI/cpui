@@ -942,4 +942,161 @@ fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
     d.app.text.clear();
     d.frame();
     assert_eq!(height(&d), one);
+    // A composition grows it too, and the page follows that as well.
+    d.ctx.input.preedit = "zhongwen shurufa ".repeat(8);
+    d.frame();
+    d.frame();
+    assert!(height(&d) > one && bounds(&d).y1 <= 300.0);
+}
+
+/// Code in an input whose lines are not wrapped.
+#[derive(Default)]
+struct Source {
+    code: String,
+    across: Option<ScrollMetrics>,
+    down: f32,
+    caret: usize,
+    selected: usize,
+}
+
+impl App for Source {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let area = ui.textarea(&mut self.code).mono().no_wrap().w(200);
+        let area = area.response();
+        self.across = ui.scroll_metrics_x(&area);
+        self.down = ui.scroll_offset(&area);
+        let selection = ui.text_selection(&area);
+        (self.caret, self.selected) = selection.map_or((0, 0), |s| (s.caret, s.range().len()));
+    }
+}
+
+#[test]
+fn unwrapped_lines_scroll_across_with_the_caret() {
+    let code = "x\nlet total = first + second + third + fourth;".to_owned();
+    let source = Source {
+        code,
+        ..Source::default()
+    };
+    let mut d = crate::common::Driver::new(source);
+    d.frame();
+    let offset = |d: &crate::common::Driver<Source>| d.app.across.unwrap().offset;
+    // Tab leaves the caret at the end, selecting nothing, and brings it into view.
+    d.key(Key::Tab);
+    d.frame();
+    assert_eq!(d.app.selected, 0);
+    assert!(offset(&d) > 0.0, "scrolled across");
+    // A short line above shows from its start, not from where the caret is on it.
+    d.key(Key::Up);
+    d.frame();
+    assert_eq!(offset(&d), 0.0);
+}
+
+/// A line too long for its input, above notes that wrap.
+#[derive(Default)]
+struct Narrow {
+    line: String,
+    notes: String,
+    jump: Option<f32>,
+    metrics: [Option<ScrollMetrics>; 2],
+}
+
+impl App for Narrow {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let line = ui.text_input(&mut self.line).autofocus().w(200).response();
+        if let Some(offset) = self.jump.take() {
+            ui.set_scroll_offset(&line, offset);
+        }
+        let notes = ui.textarea(&mut self.notes).w(200).response();
+        self.metrics = [ui.scroll_metrics(&line), ui.scroll_metrics(&notes)];
+    }
+}
+
+fn narrow() -> crate::common::Driver<Narrow> {
+    let line = "a line of text that is longer than its input".to_owned();
+    let app = Narrow {
+        line,
+        ..Narrow::default()
+    };
+    let mut d = crate::common::Driver::new(app);
+    d.frame();
+    d
+}
+
+#[test]
+fn autofocus_and_caret_keys_show_the_caret() {
+    let mut d = narrow();
+    let offset = |d: &crate::common::Driver<Narrow>| d.app.metrics[0].unwrap().offset;
+    let end = offset(&d);
+    assert!(end > 0.0, "autofocus shows the end, where the caret is");
+    d.app.jump = Some(0.0);
+    d.frame();
+    assert_eq!(offset(&d), 0.0);
+    // The caret is already at the end: the key still shows it.
+    d.key(Key::End);
+    d.frame();
+    assert_eq!(offset(&d), end);
+}
+
+#[test]
+fn a_scrolled_line_is_drawn_by_whole_pixels() {
+    let mut d = narrow();
+    let mut drawn_at = |offset: f32| {
+        d.app.jump = Some(offset);
+        d.frame();
+        d.frame();
+        d.r.snapshot().pixels.clone()
+    };
+    // Less than half a pixel apart: drawn by fractions, the characters would move unevenly.
+    assert!(drawn_at(20.0) == drawn_at(20.3));
+}
+
+#[test]
+fn a_composition_scrolls_and_wraps_with_the_text() {
+    let mut d = narrow();
+    let metrics = |d: &crate::common::Driver<Narrow>, i: usize| d.app.metrics[i].unwrap();
+    let before = metrics(&d, 0).extent;
+    d.ctx.input.preedit = "zhongwenshurufa".into();
+    d.frame();
+    d.frame();
+    let line = metrics(&d, 0);
+    assert!(line.extent > before);
+    assert_eq!(line.offset, line.extent - line.viewport, "its end shows");
+    d.ctx.input.preedit.clear();
+    d.key(Key::Tab);
+    let before = metrics(&d, 1).extent;
+    d.ctx.input.preedit = "zhongwen shurufa zhongwen shurufa".into();
+    d.frame();
+    d.frame();
+    assert!(metrics(&d, 1).extent > before, "onto a second line");
+    assert_eq!(d.app.notes, "", "nothing is committed yet");
+}
+
+#[test]
+fn a_text_inputs_scrollbar_drags_and_leaves_the_focus() {
+    let code = vec!["line"; 30].join("\n");
+    let end = code.len();
+    let source = Source {
+        code,
+        ..Source::default()
+    };
+    let mut d = crate::common::Driver::new(source);
+    d.key(Key::Tab);
+    d.frame();
+    let at_end = d.app.down;
+    let area = d.first(cpui::accesskit::Role::MultilineTextInput);
+    let bounds = area.bounds().unwrap();
+    // The thumb, at the bottom of the bar along the right.
+    let (x, y) = (bounds.x1 as f32 - 5.0, bounds.y1 as f32 - 6.0);
+    d.ctx.input.pointer = Some((x, y));
+    d.frame();
+    d.frame();
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    d.ctx.input.pointer = Some((x, y - 30.0));
+    d.frame();
+    (d.ctx.input.down, d.ctx.input.released) = (false, true);
+    d.frame();
+    assert!(d.app.down < at_end, "dragged up");
+    assert_eq!(d.app.caret, end, "the press is the bar's, not the text's");
+    assert!(d.frame().ime, "still focused");
 }

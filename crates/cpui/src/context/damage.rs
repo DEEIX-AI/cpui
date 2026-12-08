@@ -516,8 +516,7 @@ impl Context {
             Content::Input {
                 text: t,
                 preedit,
-                preedit_cursor,
-                caret,
+                converting,
                 selection,
                 lines,
                 highlights,
@@ -527,13 +526,13 @@ impl Context {
                 placeholder,
                 focused,
                 size,
+                mono,
             } => {
-                2u8.hash(&mut h);
+                (2u8, mono).hash(&mut h);
                 (
                     text(t),
-                    text(preedit),
-                    preedit_cursor,
-                    caret,
+                    preedit.clone(),
+                    converting.clone(),
                     selection.clone(),
                 )
                     .hash(&mut h);
