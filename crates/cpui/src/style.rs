@@ -1829,6 +1829,9 @@ impl Style {
 
     /// Sets a border drawn inside the edges.
     ///
+    /// It is drawn whole physical pixels wide, the same on every side: at least one, and else
+    /// the width at the display scale rounded down, so a 1 px border is one pixel below 200%.
+    ///
     /// # Examples
     ///
     /// ```

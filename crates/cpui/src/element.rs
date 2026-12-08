@@ -12,6 +12,8 @@ use crate::wrap::LineBox;
 #[derive(Debug, Clone)]
 pub(crate) enum Content {
     Box,
+    /// A line between things, one side of it thin: drawn whole physical pixels thick.
+    Rule,
     Text {
         text: Range<u32>,
         font: Font,

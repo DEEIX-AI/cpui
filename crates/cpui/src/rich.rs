@@ -11,7 +11,7 @@ use std::ops::Range;
 use cpui_render::{Color, Direction, Font, FontSystem, Frame, Rect, Stroke};
 
 use crate::element::Content;
-use crate::paint::Ink;
+use crate::paint::{Ink, rule};
 use crate::wrap::Measure;
 
 /// What a run is, which decides its look; links and tags take input.
@@ -401,10 +401,11 @@ pub(crate) fn paint(
         frame.text_line(look.font, (x, y), s, piece.dir(), look.color, clip);
         let rm = frame.metrics(look.font);
         let thickness = (look.font.size / 14.0).max(1.0);
+        let scale = frame.scale();
         if look.underline > 0.0 {
             let under = Rect::new(x, y + (rm.descent * 0.4).max(1.0), piece.w, thickness);
             frame.rect_clipped(
-                under,
+                rule(under, scale),
                 0.0,
                 look.color.alpha(look.color.a * look.underline),
                 clip,
@@ -412,7 +413,8 @@ pub(crate) fn paint(
         }
         if look.line_through {
             let mid = y - rm.x_height / 2.0 - thickness / 2.0;
-            frame.rect_clipped(Rect::new(x, mid, piece.w, thickness), 0.0, look.color, clip);
+            let through = rule(Rect::new(x, mid, piece.w, thickness), scale);
+            frame.rect_clipped(through, 0.0, look.color, clip);
         }
     }
     for piece in p.pieces {

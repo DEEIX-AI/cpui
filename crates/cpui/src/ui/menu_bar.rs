@@ -180,7 +180,7 @@ impl<'a> MenuBar<'_, 'a> {
         let mut scope = std::mem::replace(&mut ui.menu_bar, outer).unwrap_or(scope);
         ui.ctx.tree.close();
         let line = Style::default().w_fill().h(1).bg(t.border);
-        ui.leaf(line, (0.0, 0.0), Content::Box);
+        ui.leaf(line, (0.0, 0.0), Content::Rule);
         ui.ctx.tree.close();
         // Left and Right cycle top-level menus unless a submenu handled them.
         if was_open && let Some(mut open) = scope.open {

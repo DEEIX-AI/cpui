@@ -125,7 +125,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
                 } else {
                     card(&t).w(w).h(h).offset(x, 0)
                 };
-                ui.leaf(mark, (0.0, 0.0), Content::Box);
+                let element = if line { Content::Rule } else { Content::Box };
+                ui.leaf(mark, (0.0, 0.0), element);
             }
             ui.open(Style::row().h_fill().gap(4).items_stretch(), Content::Box);
             for (i, (_, label)) in tabs.iter().enumerate() {
@@ -212,7 +213,7 @@ fn tab(ui: &mut Ui<'_>, text: Range<u32>, (active, line, slides): (bool, bool, b
             .h(LINE)
             .bg(t.foreground.alpha(shown))
             .rounded(LINE / 2.0);
-        ui.leaf(mark, (0.0, 0.0), Content::Box);
+        ui.leaf(mark, (0.0, 0.0), Content::Rule);
     } else {
         ui.text_leaf_range(text.clone(), t.font_size, color, false);
     }

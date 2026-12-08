@@ -170,15 +170,17 @@ fn paint_rounded_clip<A: App>(
 ) {
     let node = &ctx.tree.nodes[i];
     let style = &node.style;
+    let scale = frame.scale();
     if style.shadow.is_some() || style.ring.is_some() {
         in_place(ctx, frame, i, |frame, rect, clip| {
-            decorate_outer(frame, style, rect, clip, false)
+            decorate_outer(frame, style, boxed(style, rect, scale), clip, false)
         });
     }
     let ((x, y), shift) = ctx.tree.drawn[i];
     let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
-    frame.within_rounded(unscrolled, style.radius, shift, ctx.clips_px[i], |frame| {
+    let outer = boxed(style, unscrolled, scale);
+    frame.within_rounded(outer, style.radius, shift, ctx.clips_px[i], |frame| {
         let filled = style.background.is_some() || style.gradient.is_some();
         if filled || !matches!(ctx.elements[i], Content::Box) {
             in_place(ctx, frame, i, |frame, rect, clip| {
@@ -186,7 +188,7 @@ fn paint_rounded_clip<A: App>(
                     frame.rect_clipped(rect, 0.0, bg, clip);
                 }
                 if let Some(gradient) = style.gradient {
-                    let w = solid_width(style);
+                    let w = solid_width(style, scale);
                     let (stops, n) = gradient.stops();
                     let inner = rect.inset(w, w);
                     frame.fill_gradient(inner, 0.0, gradient.shape, &stops[..n], clip);
@@ -196,7 +198,9 @@ fn paint_rounded_clip<A: App>(
         }
         paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
         if let Some((w, color)) = border {
+            let w = line_width(w, scale);
             in_place(ctx, frame, i, |frame, rect, clip| {
+                let rect = boxed(style, rect, scale);
                 match style.border_style {
                     BorderStyle::Solid => {
                         paint_clipped_border(frame, rect, style.radius, w, color, clip)
@@ -227,12 +231,16 @@ fn paint_node<A: App>(
     let decorated = decorated && !ctx.based[i];
     let inside = decorated && ring_inside(ctx, i);
     if decorated {
-        decorate(frame, style, rect, clip, inside);
+        let drawn = match ctx.elements[i] {
+            Content::Rule => rule(rect, frame.scale()),
+            _ => rect,
+        };
+        decorate(frame, style, drawn, clip, inside);
     }
 
     let inner = ctx.tree.nodes[i].content_in(rect);
     match &ctx.elements[i] {
-        Content::Box => {}
+        Content::Box | Content::Rule => {}
         content @ Content::Rich { pieces, .. } => {
             let parts = crate::rich::Paint {
                 theme,
@@ -411,6 +419,7 @@ fn paint_node<A: App>(
                     let (bands, n) = spans(frame, face, &composed, dir, at.0..at.1);
                     for &(x1, x2) in &bands[..n] {
                         let underline = Rect::new(x0 + x1, baseline + 2.0, x2 - x1, 1.0);
+                        let underline = rule(underline, frame.scale());
                         frame.rect_clipped(underline, 0.0, theme.foreground, area);
                     }
                     // Thicker underline on the segment being converted; the caret ends it.
@@ -420,6 +429,7 @@ fn paint_node<A: App>(
                         let (bands, n) = spans(frame, face, &composed, dir, segment);
                         for &(x1, x2) in &bands[..n] {
                             let underline = Rect::new(x0 + x1, baseline + 2.0, x2 - x1, 2.0);
+                            let underline = rule(underline, frame.scale());
                             frame.rect_clipped(underline, 0.0, theme.foreground, area);
                         }
                     }
@@ -431,7 +441,7 @@ fn paint_node<A: App>(
             if *focused {
                 let y = inner.y + caret_at.1;
                 let bar = Rect::new(caret_x, y + (line - m.ascent - m.descent) / 2.0, 1.5, line);
-                frame.rect_clipped(bar, 0.0, theme.accent, area);
+                frame.rect_clipped(rule(bar, frame.scale()), 0.0, theme.accent, area);
             }
         }
         Content::Check {
@@ -462,7 +472,7 @@ fn paint_node<A: App>(
     }
     // Over what the node draws, such as a canvas's own hover fill.
     if let Some((w, color)) = style.ring.filter(|_| inside) {
-        let middle = rect.inset(w / 2.0, w / 2.0);
+        let middle = boxed(style, rect, frame.scale()).inset(w / 2.0, w / 2.0);
         let path = Stroke::rounded_rect(middle, style.radius.map(|r| (r - w / 2.0).max(0.0)));
         frame.stroke(&path, w, color, clip);
     }
@@ -537,8 +547,11 @@ fn paint_clipped_border(
 fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside: bool) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
+    let scale = frame.scale();
+    let rect = boxed(style, rect, scale);
+    let border = style.border.map(|(w, color)| (line_width(w, scale), color));
     decorate_outer(frame, style, rect, clip, inside);
-    let solid = style.border.filter(|_| style.border_style == BorderStyle::Solid);
+    let solid = border.filter(|_| style.border_style == BorderStyle::Solid);
     match (solid, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
         (Some((w, border)), Some(bg)) if opaque => {
@@ -560,20 +573,20 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside
         (None, None) => {}
     }
     if let Some(gradient) = style.gradient {
-        let w = solid_width(style);
+        let w = solid_width(style, scale);
         let inner = radius.map(|r| (r - w).max(0.0));
         let (stops, n) = gradient.stops();
         frame.fill_gradient(rect.inset(w, w), inner, gradient.shape, &stops[..n], clip);
     }
-    if let Some((w, color)) = style.border.filter(|_| solid.is_none()) {
+    if let Some((w, color)) = border.filter(|_| solid.is_none()) {
         paint_broken_border(frame, rect, radius, (w, color, style.border_style), clip);
     }
 }
 
 /// The width of a solid border, which a gradient stays inside; dashes and dots are drawn over it.
-fn solid_width(style: &Style) -> f32 {
+fn solid_width(style: &Style, scale: f32) -> f32 {
     match (style.border, style.border_style) {
-        (Some((w, _)), BorderStyle::Solid) => w,
+        (Some((w, _)), BorderStyle::Solid) => line_width(w, scale),
         _ => 0.0,
     }
 }
@@ -851,7 +864,7 @@ fn replay(
             let scale = frame.scale();
             let snap = |v: f32| round_half_up(v * scale) / scale;
             let rect = Rect::new(snap(rect.x + ox), snap(rect.y + oy), rect.w, rect.h);
-            let shapes = Shapes::of(name, rect);
+            let shapes = Shapes::of(name, rect, scale);
             frame.stroke(shapes.as_slice(), shapes.width(), color, clip);
         }
         Cmd::Path { index, .. } => {
@@ -903,6 +916,45 @@ pub(crate) fn round_half_up(v: f32) -> f32 {
 
 /// Physical pixel edges `(x0, y0, x1, y1)`.
 pub(crate) type Pixels = (i32, i32, i32, i32);
+
+/// The thickness of a line `width` logical pixels thick at `scale`, in logical pixels: whole
+/// physical pixels, so that lines of one width look alike wherever they are. At least one, and
+/// else rounded down, as borders are on the web.
+pub(crate) fn line_width(width: f32, scale: f32) -> f32 {
+    if width > 0.0 {
+        // Not one less for a product a hair under a whole number.
+        (width * scale + 0.001).floor().max(1.0) / scale
+    } else {
+        width
+    }
+}
+
+/// A line as thick as the shorter side of `rect`, on whole physical pixels at `scale`.
+pub(crate) fn rule(rect: Rect, scale: f32) -> Rect {
+    let mut line = snap(rect, scale);
+    if rect.w > rect.h {
+        line.h = line_width(rect.h, scale);
+    } else {
+        line.w = line_width(rect.w, scale);
+    }
+    line
+}
+
+/// Where a box in `rect` is drawn: one with a border on whole physical pixels, so that its border
+/// is as thick on every side. Layout and input keep `rect`.
+fn boxed(style: &Style, rect: Rect, scale: f32) -> Rect {
+    match style.border {
+        Some(_) => snap(rect, scale),
+        None => rect,
+    }
+}
+
+/// `rect` on the physical pixels it fills at `scale`.
+fn snap(rect: Rect, scale: f32) -> Rect {
+    let (x0, y0, x1, y1) = pixels(rect, scale);
+    let logical = |v: i32| v as f32 / scale;
+    Rect::new(logical(x0), logical(y0), logical(x1 - x0), logical(y1 - y0))
+}
 
 /// The physical pixels `rect` fills, each edge rounded as the renderer rounds them.
 pub(crate) fn pixels(rect: Rect, scale: f32) -> Pixels {

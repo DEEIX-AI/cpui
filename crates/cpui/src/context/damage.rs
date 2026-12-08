@@ -85,7 +85,7 @@ impl Context {
                 continue;
             }
             let style = &node.style;
-            let has_content = !matches!(self.elements[i], Content::Box);
+            let has_content = !matches!(self.elements[i], Content::Box | Content::Rule);
             let empty = style.background.is_none_or(|c| c.a <= 0.0)
                 && style.gradient.is_none()
                 && style.border.is_none()
@@ -98,11 +98,16 @@ impl Context {
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
             let parent_ok = node.parent == NONE || self.chain[node.parent as usize];
+            let drawn = |r: Rect| match self.elements[i] {
+                Content::Rule => crate::paint::rule(r, scale),
+                _ => r,
+            };
             // Only the visible part in scroll areas, and where scrolled content draws.
             let rect = match self.tree.drawn[i] {
-                (_, (0, 0)) => node.rect.intersect(self.clips[i]),
+                (_, (0, 0)) => drawn(node.rect).intersect(self.clips[i]),
                 ((x, y), (dx, dy)) => {
-                    let (x0, y0, x1, y1) = pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
+                    let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
+                    let (x0, y0, x1, y1) = pixels(drawn(unscrolled), scale);
                     let c = self.clips_px[i];
                     let (x0, y0) = ((x0 + dx).max(c.0), (y0 + dy).max(c.1));
                     let (x1, y1) = ((x1 + dx).min(c.2), (y1 + dy).min(c.3));
@@ -482,6 +487,7 @@ impl Context {
         let text = |r: &std::ops::Range<u32>| &self.strings[r.start as usize..r.end as usize];
         match &self.elements[i] {
             Content::Box => 0u8.hash(&mut h),
+            Content::Rule => 9u8.hash(&mut h),
             Content::Text {
                 text: t,
                 font,

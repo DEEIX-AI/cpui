@@ -830,7 +830,11 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                     let guide =
                         Style::row().w(INDENT).self_stretch().items_stretch().pl(ARROW / 2.0);
                     ui.open(guide, Content::Box);
-                    ui.leaf(Style::default().w(1).bg(t.border), (0.0, 0.0), Content::Box);
+                    ui.leaf(
+                        Style::default().w(1).bg(t.border),
+                        (0.0, 0.0),
+                        Content::Rule,
+                    );
                     ui.ctx.tree.close();
                 }
                 if branch {

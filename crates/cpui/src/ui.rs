@@ -1149,7 +1149,7 @@ impl<'a> Ui<'a> {
         self.leaf(
             Style::default().w_fill().h(1).bg(color),
             (0.0, 0.0),
-            Content::Box,
+            Content::Rule,
         );
     }
 

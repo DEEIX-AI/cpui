@@ -1,4 +1,4 @@
-//! Icons stay in bounds, take no pointer in buttons, and icon-only buttons keep names.
+//! Icons stay in bounds and sharp, take no pointer in buttons, and icon-only buttons keep names.
 
 use cpui::accesskit::Role;
 use cpui::{App, Color, Context, IconName, Offscreen, Rect, Theme, Ui};
@@ -66,14 +66,12 @@ impl Driver {
 }
 
 #[test]
-fn an_icon_draws_inside_its_square_in_its_color() {
+fn an_icon_is_sized_by_the_text_and_takes_its_color() {
     let d = Driver::new();
     // Two pixels larger than the text by default.
     let side = Theme::light().font_size + 2.0;
     assert_eq!((d.app.icon.w, d.app.icon.h), (side, side));
     assert!(d.count(d.app.icon, 0xff0000) > 20, "the icon was not drawn");
-    let beside = Rect::new(d.app.icon.right() + 1.0, 0.0, 30.0, 40.0);
-    assert_eq!(d.count(beside, 0xff0000), 0);
 }
 
 #[test]
@@ -113,21 +111,53 @@ fn an_icon_only_button_is_square_and_keeps_its_name() {
 }
 
 #[test]
-fn every_icon_draws_something_at_every_size() {
+fn every_icon_draws_within_its_square_at_every_size() {
     for &name in IconName::ALL {
         struct One(IconName, f32);
         impl App for One {
             fn ui(&mut self, ui: &mut Ui<'_>) {
-                ui.icon(self.0).size(self.1).text_color(Color::hex(0x000000));
+                ui.column().p(4).children(|ui| {
+                    ui.icon(self.0).size(self.1).text_color(Color::hex(0x000000));
+                });
             }
         }
-        for size in [12.0, 16.0, 24.0] {
-            let mut target = Offscreen::new(40.0, 40.0, 2.0).unwrap();
+        for (size, scale) in [(12.0, 1.0), (14.0, 1.0), (16.0, 2.0), (24.0, 2.0)] {
+            let mut target = Offscreen::new(40.0, 40.0, scale).unwrap();
             let mut ctx = Context::new(Theme::light());
             ctx.frame(&mut target, &mut One(name, size));
             let image = target.snapshot();
-            let inked = image.pixels.iter().filter(|&&p| p & 0xff < 0x80).count();
-            assert!(inked > 8, "{name:?} barely draws at {size}");
+            let square = (4.0 * scale) as u32..((4.0 + size) * scale) as u32;
+            let (mut inked, mut outside) = (0, 0);
+            for (i, &p) in image.pixels.iter().enumerate() {
+                let (x, y) = (i as u32 % image.width, i as u32 / image.width);
+                inked += 0xff - (p & 0xff);
+                let within = square.contains(&x) && square.contains(&y);
+                outside += usize::from(!within && p & 0xff < 0xff);
+            }
+            // The three dots of "more" have little over a pixel's worth of ink at the smallest.
+            assert!(inked > 0xff, "{name:?} barely draws at {size}");
+            assert_eq!(outside, 0, "{name:?} leaves its square at {size} ×{scale}");
         }
+    }
+}
+
+#[test]
+fn a_straight_line_of_an_icon_falls_on_whole_pixels() {
+    struct Dash;
+    impl App for Dash {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.icon(IconName::Minus).size(16).text_color(Color::hex(0x000000));
+        }
+    }
+    for scale in [1.0, 1.25] {
+        let mut target = Offscreen::new(24.0, 24.0, scale).unwrap();
+        Context::new(Theme::light()).frame(&mut target, &mut Dash);
+        let image = target.snapshot();
+        // Down the middle, across the one line: a full pixel and at most one in part, rather
+        // than two grey ones.
+        let x = (8.0 * scale) as u32;
+        let column = (0..image.height).map(|y| image.pixels[(y * image.width + x) as usize] & 0xff);
+        let ink: Vec<u32> = column.filter(|&v| v < 0xf0).collect();
+        assert!(ink.contains(&0) && ink.len() <= 2, "×{scale}: {ink:?}");
     }
 }
