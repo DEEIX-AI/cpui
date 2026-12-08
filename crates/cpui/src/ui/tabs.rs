@@ -24,6 +24,7 @@ pub struct Tabs<'v, V, T> {
     value: &'v mut V,
     tabs: &'v [(V, T)],
     line: bool,
+    off: (u32, u32),
 }
 
 impl<'a> Ui<'a> {
@@ -59,12 +60,34 @@ impl<'a> Ui<'a> {
             value,
             tabs,
             line: false,
+            off: (0, 0),
         };
         Element::new(self, tabs)
     }
 }
 
 impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Tabs<'_, V, T>> {
+    /// Disables the tabs of these values: they are dimmed, cannot be pressed, and the arrow
+    /// keys pass over them. The app may still show one of them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut page = 0;
+    /// # let signed_out = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// let tabs = [(0, "General"), (1, "Sync")];
+    /// let locked: &[i32] = if signed_out { &[1] } else { &[] };
+    /// ui.tabs(&mut page, &tabs).disabled_tabs(locked);
+    /// # });
+    /// ```
+    pub fn disabled_tabs(mut self, values: &[V]) -> Self {
+        let mut tabs: &[(V, T)] = &[];
+        self = self.with(|t| tabs = t.tabs);
+        let off = self.ui.note_off(tabs, values);
+        self.with(|t| t.off = off)
+    }
+
     /// The line variant, suited to page headers: no background, a line under the selected tab.
     ///
     /// The default is a raised card.
@@ -84,7 +107,12 @@ impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Tabs<'_, V, T>> {
 
 impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
-        let Tabs { value, tabs, line } = self;
+        let Tabs {
+            value,
+            tabs,
+            line,
+            off,
+        } = self;
         let id = ui.next_id(Kind::Tabs);
         let disabled = ui.disabled;
         let mut response = ui.respond(id);
@@ -95,8 +123,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
         if focused && !tabs.is_empty() {
             let changed;
             let ends = Some((Key::Home, Key::End));
-            (current, changed) =
-                ui.arrow_choice((Key::Left, Key::Right), ends, current, tabs.len());
+            let keys = (Key::Left, Key::Right);
+            (current, changed) = ui.arrow_choice(keys, ends, current, tabs.len(), off);
             response.changed |= changed;
         }
         // The tabs lie over one mark, which slides to the selected tab.
@@ -132,9 +160,13 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
             for (i, (_, label)) in tabs.iter().enumerate() {
                 let text = ui.push_text(label);
                 let look = (Some(i) == current, line, slides);
-                if ui.key(i, |ui| tab(ui, text, look)).clicked {
+                let (outer, locked) = (ui.disabled, ui.is_off(off, i));
+                ui.disabled |= locked;
+                // Dimmed on its own only where the whole list is not.
+                if ui.key(i, |ui| tab(ui, text, look, locked && !outer)).clicked {
                     chosen = Some(i);
                 }
+                ui.disabled = outer;
             }
             ui.ctx.tree.close();
         });
@@ -181,7 +213,12 @@ pub(super) fn card(t: &Theme) -> Style {
 
 /// One tab. Its own fill or line shows only until the list's mark `slides`: in the first frame,
 /// before the tabs are laid out.
-fn tab(ui: &mut Ui<'_>, text: Range<u32>, (active, line, slides): (bool, bool, bool)) -> Response {
+fn tab(
+    ui: &mut Ui<'_>,
+    text: Range<u32>,
+    (active, line, slides): (bool, bool, bool),
+    dim: bool,
+) -> Response {
     let id = ui.next_id(Kind::Button);
     let disabled = ui.disabled;
     let response = ui.respond(id);
@@ -198,7 +235,7 @@ fn tab(ui: &mut Ui<'_>, text: Range<u32>, (active, line, slides): (bool, bool, b
             style = style.shadow(4, 1, t.shadow.alpha(t.shadow.a * on));
         }
     }
-    let node = ui.open(style, Content::Box);
+    let node = ui.open(style.dimmed(&t, dim), Content::Box);
     if !disabled {
         ui.ctx.widgets.push((id, node));
     }
@@ -219,6 +256,6 @@ fn tab(ui: &mut Ui<'_>, text: Range<u32>, (active, line, slides): (bool, bool, b
     }
     ui.ctx.tree.close();
     let access = ui.describe(id, node, accesskit::Role::Tab);
-    (access.label, access.selected) = (text, Some(active));
+    (access.label, access.selected, access.disabled) = (text, Some(active), disabled);
     response
 }

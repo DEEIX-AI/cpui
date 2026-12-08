@@ -1174,13 +1174,31 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn separator(&mut self) {
+        self.rule(Style::default().w_fill().h(1));
+    }
+
+    /// A line down a row, as tall as the row, between groups of buttons in a toolbar.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().children(|ui| {
+    ///     ui.button("Undo");
+    ///     ui.button("Redo");
+    ///     ui.vertical_separator();
+    ///     ui.button("Find");
+    /// });
+    /// # });
+    /// ```
+    pub fn vertical_separator(&mut self) {
+        self.rule(Style::default().w(1).h_fill());
+    }
+
+    fn rule(&mut self, style: Style) {
         self.next_id(Kind::Separator);
         let color = self.ctx.theme.border;
-        self.leaf(
-            Style::default().w_fill().h(1).bg(color),
-            (0.0, 0.0),
-            Content::Rule,
-        );
+        self.leaf(style.bg(color), (0.0, 0.0), Content::Rule);
     }
 
     /// Returns a value easing towards `target` (0–1) over the theme's motion duration, per `key`.
@@ -1418,20 +1436,42 @@ impl<'a> Ui<'a> {
         ends: Option<(Key, Key)>,
         mut current: Option<usize>,
         len: usize,
+        off: (u32, u32),
     ) -> (Option<usize>, bool) {
+        let on = |&i: &usize| !self.is_off(off, i);
         let mut changed = false;
         for &key in &self.ctx.input.keys {
             let next = match key {
-                _ if ends.is_some_and(|(first, _)| key == first) => 0,
-                _ if ends.is_some_and(|(_, last)| key == last) => len - 1,
-                _ if key == back => current.unwrap_or(0).saturating_sub(1),
-                _ if key == forward => current.map_or(0, |i| (i + 1).min(len - 1)),
+                _ if ends.is_some_and(|(first, _)| key == first) => (0..len).find(on),
+                _ if ends.is_some_and(|(_, last)| key == last) => (0..len).rfind(on),
+                _ if key == back => match current {
+                    Some(i) => (0..i).rfind(on),
+                    None => (0..len).find(on),
+                },
+                _ if key == forward => (current.map_or(0, |i| i + 1)..len).find(on),
                 _ => continue,
             };
-            changed |= Some(next) != current;
-            current = Some(next);
+            if next.is_some() {
+                changed |= next != current;
+                current = next;
+            }
         }
         (current, changed)
+    }
+
+    /// Notes which of `options` have a value among `values`, for [`Self::is_off`].
+    fn note_off<V: PartialEq, T>(&mut self, options: &[(V, T)], values: &[V]) -> (u32, u32) {
+        let items = &mut self.ctx.disabled_items;
+        let start = items.len() as u32;
+        let off = (options.iter().enumerate()).filter(|(_, (value, _))| values.contains(value));
+        items.extend(off.map(|(i, _)| i as u32));
+        (start, items.len() as u32)
+    }
+
+    /// Whether the option at `index` is among those noted as `off`.
+    fn is_off(&self, off: (u32, u32), index: usize) -> bool {
+        let items = &self.ctx.disabled_items[off.0 as usize..off.1 as usize];
+        items.binary_search(&(index as u32)).is_ok()
     }
 
     /// Returns whether `key` was pressed while the widget of `response` had focus. For a

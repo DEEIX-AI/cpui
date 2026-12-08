@@ -6,6 +6,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `disabled_options` on selects and comboboxes and `disabled_tabs` on tabs disable single choices, which the arrow keys then pass over. (#349)
+- `disabled_dates` and `disabled_weekdays` on calendars and date pickers keep days, as holidays and weekends, from being chosen. (#349)
+- `Ui::vertical_separator` draws a line down a row, between groups of buttons. (#349)
+- `max_rows` on a multiline text input lets it grow with its text up to that many rows before it scrolls. (#349)
 - `Response::lost_focus` and `Response::released` tell when the keyboard leaves a widget and when a press on it ends, as to keep what was typed or to apply a slider's value once. (#348)
 - `Collapsible::open` and `Tree::expanded` keep what is expanded in the app's own state, so that the app can expand and collapse it. (#348)
 - A table whose columns are wider than it scrolls them across, header and rows together, and a column that fills keeps at least 40 logical pixels. (#347)

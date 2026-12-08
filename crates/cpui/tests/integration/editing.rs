@@ -893,3 +893,53 @@ fn highlights_paint_behind_their_bytes_but_not_behind_a_passwords_dots() {
     app.password = true;
     assert_eq!(runs(&mut app), 0);
 }
+
+/// A message box that grows to three rows, near the bottom of a page.
+#[derive(Default)]
+struct Message {
+    text: String,
+    scrolled: f32,
+}
+
+impl App for Message {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.scroll().fill().children(|ui| {
+            ui.column().h(250).children(|_| {});
+            let area = ui.textarea(&mut self.text).multiline(1).max_rows(3);
+            let area = area.aria_label("信息").response();
+            self.scrolled = ui.scroll_offset(&area);
+        });
+    }
+}
+
+#[test]
+fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
+    let mut d = crate::common::Driver::new(Message::default());
+    let bounds = |d: &crate::common::Driver<Message>| {
+        let node = d.node(cpui::accesskit::Role::MultilineTextInput, "信息");
+        node.bounds().unwrap()
+    };
+    let height = |d: &crate::common::Driver<Message>| bounds(d).y1 - bounds(d).y0;
+    let one = height(&d);
+    d.key(Key::Tab);
+    d.key(Key::Enter);
+    let row = height(&d) - one;
+    d.key(Key::Enter);
+    d.frame();
+    assert_eq!(
+        (height(&d) - one, d.app.scrolled),
+        (2.0 * row, 0.0),
+        "all shows"
+    );
+    d.key(Key::Enter);
+    d.frame();
+    assert_eq!(height(&d) - one, 2.0 * row, "no taller than three");
+    assert!(d.app.scrolled > 0.0);
+    assert!(
+        bounds(&d).y1 <= 300.0,
+        "the page follows the caret as the box grows"
+    );
+    d.app.text.clear();
+    d.frame();
+    assert_eq!(height(&d), one);
+}

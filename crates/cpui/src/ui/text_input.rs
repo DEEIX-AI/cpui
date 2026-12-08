@@ -35,6 +35,7 @@ pub struct TextInput<'v> {
     placeholder: Range<u32>,
     width: Sizing,
     rows: Option<u32>,
+    max_rows: Option<u32>,
     autofocus: bool,
     /// The editable part of a combobox, which draws the frame: described as the combobox.
     bare: bool,
@@ -205,6 +206,7 @@ impl<'a> Ui<'a> {
             placeholder: 0..0,
             width: Sizing::FILL,
             rows: None,
+            max_rows: None,
             autofocus: false,
             bare: false,
             unframed: false,
@@ -324,6 +326,21 @@ impl Element<'_, '_, TextInput<'_>> {
     /// ```
     pub fn multiline(self, rows: u32) -> Self {
         self.with(|i| i.rows = Some(rows.max(1)))
+    }
+
+    /// Lets a [multiline](Self::multiline) input grow with its text, up to `rows` rows, before it
+    /// scrolls, as the box for a message does. A single-line input ignores it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut message = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.textarea(&mut message).multiline(1).max_rows(6).placeholder("Message");
+    /// # });
+    /// ```
+    pub fn max_rows(self, rows: u32) -> Self {
+        self.with(|i| i.max_rows = Some(rows))
     }
 
     /// Takes the focus when first shown.
@@ -516,6 +533,7 @@ impl Widget for TextInput<'_> {
             placeholder,
             width,
             rows,
+            max_rows,
             autofocus,
             bare,
             unframed,
@@ -692,9 +710,23 @@ impl Widget for TextInput<'_> {
 
         let caret_point = editor.caret_point();
         let cursor = editor.cursor;
-        // Only moving the caret or changing the text brings the caret into view, so that the
-        // wheel and the scrollbar can take the text elsewhere.
-        if response.changed || kept.is_some() && cursor != before {
+        // A growing input is as tall as its text, up to its limit, and does not scroll until then.
+        let advance = editor.layout.advance;
+        let (rows, view, fits) = match (rows, max_rows) {
+            (Some(least), Some(most)) => {
+                let lines = editor.lines.len() as u32;
+                let shown = lines.clamp(least, most.max(least));
+                let height = line + advance * (shown - 1) as f32;
+                (shown, (view.0, height), lines <= shown)
+            }
+            _ => (rows.unwrap_or(1), view, false),
+        };
+        if fits {
+            scroll.1 = 0.0;
+            ctx.scroll.entry(id).or_default().offset = 0.0;
+        } else if response.changed || kept.is_some() && cursor != before {
+            // Only moving the caret or changing the text brings the caret into view, so that the
+            // wheel and the scrollbar can take the text elsewhere.
             scroll = editor.scroll_to(caret_point, scroll, view, line);
             let offset = if multiline { scroll.1 } else { scroll.0 };
             ctx.scroll.entry(id).or_default().offset = offset;
@@ -706,6 +738,11 @@ impl Widget for TextInput<'_> {
             line,
         );
         ctx.carets.insert(id, (cursor, caret_rect, ctx.frames));
+        // Growing, it may take the caret out of view in the area around it, which follows.
+        let keyed = !ctx.input.keys.is_empty() && cursor != before;
+        if multiline && max_rows.is_some() && (response.changed || keyed) {
+            ctx.reveal_caret = Some((id, caret_rect));
+        }
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
         // long press on no text leaves only a caret, until typing or a key press.
         let typed = !ctx.input.text.is_empty() || !ctx.input.keys.is_empty();
@@ -738,8 +775,7 @@ impl Widget for TextInput<'_> {
         let hover = ui.ctx.animate(id, 0, if response.hovered { 1.0 } else { 0.0 });
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
         let invalid = ui.invalid;
-        let advance = editor.layout.advance;
-        let height = line + advance * (rows.unwrap_or(1) - 1) as f32;
+        let height = line + advance * (rows - 1) as f32;
         // With the caret after the text.
         let min_width = match min_text > 0.0 {
             true => min_text + 2.0 * pad.0 + 2.0,

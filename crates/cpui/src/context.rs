@@ -561,6 +561,10 @@ pub struct Context {
     pub(crate) input_lines: Vec<(u32, u32)>,
     /// Byte ranges of inputs' values highlighted in a color, see `Content::Input`.
     pub(crate) input_highlights: Vec<(std::ops::Range<u32>, Color)>,
+    /// The options and tabs disabled, by position, and the days of calendars, as noted while the
+    /// widgets that name them are set up.
+    pub(crate) disabled_items: Vec<u32>,
+    pub(crate) disabled_days: Vec<crate::date::Date>,
     /// Scratch: byte ranges of lines in an input's text.
     pub(crate) scratch_lines: Vec<(usize, usize)>,
 
@@ -589,6 +593,8 @@ pub struct Context {
     pub(crate) reveal_focus: bool,
     /// A widget to scroll into view after layout, with `Ui::scroll_into_view`.
     pub(crate) reveal: Option<Id>,
+    /// The caret of a growing text input to scroll into view after layout: the input and where.
+    pub(crate) reveal_caret: Option<(Id, Rect)>,
     /// Rows to scroll lists to, with `Ui::scroll_to_row` and `Ui::set_top_row`.
     pub(crate) row_requests: Vec<RowRequest>,
     /// Focus came from the keyboard: show the focus ring.
@@ -831,6 +837,8 @@ impl Context {
             edits: IdMap::default(),
             input_lines: Vec::new(),
             input_highlights: Vec::new(),
+            disabled_items: Vec::new(),
+            disabled_days: Vec::new(),
             scratch_lines: Vec::new(),
             hot: None,
             hot_decoration: None,
@@ -847,6 +855,7 @@ impl Context {
             focus_claimed: false,
             reveal_focus: false,
             reveal: None,
+            reveal_caret: None,
             row_requests: Vec::new(),
             focus_visible: false,
             tabbed: None,
@@ -1274,6 +1283,8 @@ impl Context {
         self.links.clear();
         self.input_lines.clear();
         self.input_highlights.clear();
+        self.disabled_items.clear();
+        self.disabled_days.clear();
         self.focusables.clear();
         self.tab_skipped.clear();
         self.context_menu_targets.clear();
@@ -1595,6 +1606,11 @@ impl Context {
         }
         if let Some(id) = self.reveal.take() {
             self.reveal_widget(id);
+        }
+        if let Some((id, caret)) = self.reveal_caret.take()
+            && let Some(&(_, node)) = self.widgets.iter().find(|&&(widget, _)| widget == id)
+        {
+            self.reveal_rect(node, caret);
         }
 
         let ImeTarget { node, caret, .. } = self.ime?;

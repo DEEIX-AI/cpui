@@ -44,6 +44,7 @@ pub struct Combobox<'v, V, T> {
     placeholder: Range<u32>,
     width: Option<Sizing>,
     size: Size,
+    off: (u32, u32),
 }
 
 /// What the application keeps: one value, or several in the order they were chosen.
@@ -204,12 +205,33 @@ impl<'a> Ui<'a> {
             placeholder: 0..0,
             width: None,
             size: Size::Medium,
+            off: (0, 0),
         };
         Element::new(self, combobox)
     }
 }
 
 impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Combobox<'_, V, T>> {
+    /// Disables the options of these values: they are dimmed, cannot be chosen, and the arrow
+    /// keys pass over them. A multiple combobox keeps one the app has chosen: it cannot be
+    /// removed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut roles = vec!["owner"];
+    /// # cpui::doctest::show(move |ui| {
+    /// let all = [("owner", "Owner"), ("editor", "Editor")];
+    /// ui.multi_combobox(&mut roles, &all).disabled_options(&["owner"]);
+    /// # });
+    /// ```
+    pub fn disabled_options(mut self, values: &[V]) -> Self {
+        let mut options: &[(V, T)] = &[];
+        self = self.with(|c| options = c.options);
+        let off = self.ui.note_off(options, values);
+        self.with(|c| c.off = off)
+    }
+
     /// The text shown while nothing is chosen and nothing is typed.
     ///
     /// # Examples
@@ -297,6 +319,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             placeholder,
             width,
             size,
+            off,
         } = self;
         let id = ui.next_id(Kind::Select);
         let (t, disabled, frame) = (ui.ctx.theme, ui.disabled, ui.ctx.frames);
@@ -356,8 +379,11 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         } else {
             matches.len()
         };
-        let last = count.saturating_sub(1);
-        state.active = state.active.min(last);
+        state.active = state.active.min(count.saturating_sub(1));
+        // Whether the option in the `n`th row can be chosen.
+        let on = |ui: &Ui<'_>, matches: &[(usize, Range<u32>)], filtered: bool, n: usize| {
+            !ui.is_off(off, if filtered { matches[n].0 } else { n })
+        };
 
         // Arrows and Enter are handled here: the input would move its caret on Up and Down.
         let mut chosen = None;
@@ -367,19 +393,34 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             for &key in &ui.ctx.input.keys {
                 match key {
                     Key::Up | Key::Down if !open => (open, opened) = (true, true),
-                    Key::Down => state.active = (state.active + 1).min(last),
-                    Key::Up => state.active = state.active.saturating_sub(1),
+                    Key::Down => {
+                        let next =
+                            (state.active + 1..count).find(|&n| on(ui, &matches, filtered, n));
+                        state.active = next.unwrap_or(state.active);
+                    }
+                    Key::Up => {
+                        let next = (0..state.active).rfind(|&n| on(ui, &matches, filtered, n));
+                        state.active = next.unwrap_or(state.active);
+                    }
                     Key::Enter if open => {
-                        chosen = if filtered {
+                        let i = if filtered {
                             matches.get(state.active).map(|m| m.0)
                         } else {
                             (state.active < options.len()).then_some(state.active)
                         };
+                        chosen = i.filter(|&i| !ui.is_off(off, i));
                     }
-                    // Backspace with nothing typed removes the last chosen option.
+                    // Backspace with nothing typed removes the last chosen option that can be.
                     Key::Backspace if state.query.is_empty() => {
                         if let Chosen::Many(values) = &mut value {
-                            response.changed |= values.pop().is_some();
+                            let removable = |v: &V| {
+                                let at = options.iter().position(|(o, _)| o == v);
+                                at.is_none_or(|i| !ui.is_off(off, i))
+                            };
+                            if let Some(at) = values.iter().rposition(removable) {
+                                values.remove(at);
+                                response.changed = true;
+                            }
                         }
                         continue;
                     }
@@ -466,9 +507,10 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                     ui.ctx.widgets.push((chosen_box, wrap));
                 }
                 for (n, v) in values.iter().enumerate() {
-                    if let Some((_, label)) = options.iter().find(|(o, _)| o == v) {
-                        let label = ui.push_text(label);
-                        if chip_of(ui, chip_id(id, n), label, (chip, font)) {
+                    if let Some(i) = options.iter().position(|(o, _)| o == v) {
+                        let label = ui.push_text(&options[i].1);
+                        let locked = ui.is_off(off, i) && !ui.disabled;
+                        if chip_of(ui, chip_id(id, n), label, (chip, font), locked) {
                             removed = Some(n);
                         }
                     }
@@ -523,6 +565,17 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             let (pointer, moved);
             (pointer, moved) = (ui.ctx.input.pointer, ui.ctx.input.pointer != state.pointer);
             state.pointer = pointer;
+            // The highlight rests on an option that can be chosen.
+            let count = if filtered {
+                matches.len()
+            } else {
+                options.len()
+            };
+            if state.active < count && !on(ui, &matches, filtered, state.active) {
+                let mut after = (state.active..count).chain(0..state.active);
+                let next = after.find(|&n| on(ui, &matches, filtered, n));
+                state.active = next.unwrap_or(state.active);
+            }
             let is_chosen = |i: usize| match &value {
                 Chosen::One(v) => options[i].0 == **v,
                 Chosen::Many(values) => values.contains(&options[i].0),
@@ -533,7 +586,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                 filtered.then_some(matches.as_slice()),
                 options,
                 &mut state,
-                (moved, open, shown),
+                (moved, open, shown, off),
                 is_chosen,
             );
             chosen = chosen.or(clicked);
@@ -580,14 +633,24 @@ fn chip_id(id: Id, n: usize) -> Id {
     id.with(("chip", n))
 }
 
-/// A chosen option in the field, `height` tall, with the button `id` to remove it. Returns
-/// whether the button was clicked.
-fn chip_of(ui: &mut Ui<'_>, id: Id, label: Range<u32>, (height, font): (f32, f32)) -> bool {
+/// A chosen option in the field, `height` tall, with the button `id` to remove it unless it is
+/// `locked`. Returns whether the button was clicked.
+fn chip_of(
+    ui: &mut Ui<'_>,
+    id: Id,
+    label: Range<u32>,
+    (height, font): (f32, f32),
+    locked: bool,
+) -> bool {
     let response = ui.respond(id);
     let (t, disabled) = (ui.ctx.theme, ui.disabled);
     let style = Style::row().h(height).pl(6).pr(4).gap(2).bg(t.muted).rounded(t.radius_sm);
-    ui.open(style, Content::Box);
+    ui.open(if locked { style.pr(6) } else { style }, Content::Box);
     ui.text_leaf_range(label.clone(), font - 1.0, t.foreground, false);
+    if locked {
+        ui.ctx.tree.close();
+        return false;
+    }
     let color = if response.hovered {
         t.foreground
     } else {
@@ -616,7 +679,7 @@ fn panel<V, T: Display>(
     matches: Option<&[(usize, Range<u32>)]>,
     options: &[(V, T)],
     state: &mut State,
-    (moved, open, shown): (bool, bool, f32),
+    (moved, open, shown, off): (bool, bool, f32, (u32, u32)),
     is_chosen: impl Fn(usize) -> bool,
 ) -> Option<usize> {
     let t = ui.ctx.theme;
@@ -660,7 +723,11 @@ fn panel<V, T: Display>(
                         Some(matches) => matches[n].clone(),
                         None => (n, ui.push_text(&options[n].1)),
                     };
-                    let row = ui.key(i, |ui| option(ui, text, is_chosen(i), n == state.active));
+                    let (outer, locked) = (ui.disabled, ui.is_off(off, i));
+                    ui.disabled |= locked;
+                    let lit = n == state.active && !locked;
+                    let row = ui.key(i, |ui| option(ui, text, is_chosen(i), lit));
+                    ui.disabled = outer;
                     ui.set_position(n);
                     if row.clicked {
                         chosen = Some(i);
@@ -687,9 +754,12 @@ fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool, active: bool) -> Re
     let response = ui.respond(id);
     let t = ui.ctx.theme;
     let lit = ui.ctx.animate(id, 0, if active { 1.0 } else { 0.0 });
-    let style = Style::item(&t, lit);
+    let disabled = ui.disabled;
+    let style = Style::item(&t, lit).dimmed(&t, disabled);
     let node = ui.open(style, Content::Box);
-    ui.ctx.widgets.push((id, node));
+    if !disabled {
+        ui.ctx.widgets.push((id, node));
+    }
     ui.text_leaf_range(text.clone(), t.font_size, t.foreground, false);
     ui.nested(id, |ui| {
         ui.spacer();
@@ -699,7 +769,7 @@ fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool, active: bool) -> Re
     });
     ui.ctx.tree.close();
     let access = ui.describe(id, node, accesskit::Role::ListBoxOption);
-    (access.label, access.selected) = (text, Some(selected));
+    (access.label, access.selected, access.disabled) = (text, Some(selected), disabled);
     response
 }
 

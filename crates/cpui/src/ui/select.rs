@@ -30,6 +30,7 @@ pub struct Select<'v, V, T> {
     options: &'v [(V, T)],
     width: Option<Sizing>,
     size: Size,
+    off: (u32, u32),
 }
 
 impl<'a> Ui<'a> {
@@ -64,12 +65,32 @@ impl<'a> Ui<'a> {
             options,
             width: None,
             size: Size::Medium,
+            off: (0, 0),
         };
         Element::new(self, select)
     }
 }
 
 impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Select<'_, V, T>> {
+    /// Disables the options of these values: they are dimmed, cannot be chosen, and the arrow
+    /// keys pass over them. The app may still choose one of them.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut format = "png";
+    /// # cpui::doctest::show(move |ui| {
+    /// let formats = [("png", "PNG"), ("webp", "WebP")];
+    /// ui.select(&mut format, &formats).disabled_options(&["webp"]);
+    /// # });
+    /// ```
+    pub fn disabled_options(mut self, values: &[V]) -> Self {
+        let mut options: &[(V, T)] = &[];
+        self = self.with(|s| options = s.options);
+        let off = self.ui.note_off(options, values);
+        self.with(|s| s.off = off)
+    }
+
     /// The width; a plain length is a fixed width.
     ///
     /// # Examples
@@ -138,6 +159,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
             options,
             width,
             size,
+            off,
         } = self;
         let arrows = KeySet::of(&[Key::Up, Key::Down]);
         let mut button = ui.popup_button(KeySet::ACTIVATE.union(arrows));
@@ -146,8 +168,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
         // Closed, the arrows step through the options.
         if button.focused && !button.open && !options.is_empty() {
             let changed;
-            (current, changed) =
-                ui.arrow_choice((Key::Up, Key::Down), None, current, options.len());
+            let keys = (Key::Up, Key::Down);
+            (current, changed) = ui.arrow_choice(keys, None, current, options.len(), off);
             button.response.changed |= changed;
             if let Some(i) = current
                 && changed
@@ -198,10 +220,19 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
             ui.inert_unless(open, |ui| {
                 ui.menu_panel(place, style, accesskit::Role::ListBox, |ui| {
                     let mut rows = ui.begin_culled(list, height);
+                    let on = |&i: &usize| !ui.is_off(off, i);
+                    let len = options.len();
+                    // The first and last the arrows reach, and the ones beside the focused one.
+                    let kept = [
+                        (0..len).find(on),
+                        (0..len).rfind(on),
+                        near,
+                        near.and_then(|f| (0..f).rfind(on)),
+                        near.and_then(|f| (f + 1..len).find(on)),
+                    ];
                     for (i, (_, label)) in options.iter().enumerate() {
-                        let ends = i == 0 || i + 1 == options.len();
-                        let by_focus = near.is_some_and(|f| f.abs_diff(i) <= 1);
-                        if !ui.culled_row(&mut rows, ends || by_focus || Some(i) == current) {
+                        let needed = kept.contains(&Some(i)) || Some(i) == current;
+                        if !ui.culled_row(&mut rows, needed) {
                             continue;
                         }
                         let text = ui.push_text(label);
@@ -210,7 +241,10 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
                             checked: Some(Some(i) == current),
                             ..MenuRow::default()
                         };
+                        let outer = ui.disabled;
+                        ui.disabled |= ui.is_off(off, i);
                         let row = ui.key(i, |ui| ui.menu_row(row));
+                        ui.disabled = outer;
                         ui.set_position(i);
                         if row.clicked {
                             chosen = Some(i);

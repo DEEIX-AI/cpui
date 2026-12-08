@@ -209,7 +209,8 @@ impl App for Everything {
                 .clicked_key();
             self.saved += u32::from(opened.is_some());
             self.input = ui.text_input(&mut self.name).placeholder("输入文字").response().rect();
-            ui.combobox(&mut self.city, &CITIES).placeholder("城市");
+            let cities = ui.combobox(&mut self.city, &CITIES).placeholder("城市");
+            cities.disabled_options(&[CITIES[1].0]);
         });
         ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
         ui.scroll().style(Style::column().w_fill().h(120.0)).children(|ui| {

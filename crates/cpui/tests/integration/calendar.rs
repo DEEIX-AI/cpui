@@ -14,6 +14,8 @@ struct Month {
     day: Option<Date>,
     min: Option<Date>,
     max: Option<Date>,
+    /// Disables weekends and the 10th of March.
+    closed: bool,
     changes: u32,
 }
 
@@ -23,6 +25,7 @@ impl Month {
             day,
             min: None,
             max: None,
+            closed: false,
             changes: 0,
         }
     }
@@ -33,6 +36,10 @@ impl App for Month {
         let calendar = ui.calendar(&mut self.day);
         let calendar = calendar.when_some(self.min, |c, min| c.min(min));
         let calendar = calendar.when_some(self.max, |c, max| c.max(max));
+        let calendar = calendar.when(self.closed, |c| {
+            let holiday = date(2026, 3, 10).unwrap();
+            c.disabled_weekdays(&[5, 6]).disabled_dates(&[holiday])
+        });
         self.changes += u32::from(calendar.changed());
     }
 }
@@ -170,6 +177,25 @@ fn days_outside_the_limits_cannot_be_chosen() {
     assert_eq!(d.app.day, date(2026, 3, 20));
     d.key(Key::PageUp);
     assert_eq!(d.app.day, date(2026, 3, 5));
+}
+
+#[test]
+fn disabled_dates_and_weekdays_are_passed_over() {
+    let mut d = Driver::new(Month {
+        closed: true,
+        ..Month::on(date(2026, 3, 9))
+    });
+    // The 7th is a Saturday.
+    assert!(d.node(Role::Button, "2026-03-07").is_disabled());
+    d.click(Role::Button, "2026-03-07");
+    assert_eq!(d.app.changes, 0);
+    d.click(Role::Button, "2026-03-06");
+    d.key(Key::Right);
+    d.key(Key::Right);
+    assert_eq!(d.app.day, date(2026, 3, 11));
+    d.key(Key::Left);
+    d.key(Key::Left);
+    assert_eq!(d.app.day, date(2026, 3, 6));
 }
 
 #[test]
