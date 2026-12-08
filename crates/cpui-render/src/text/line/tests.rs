@@ -19,6 +19,10 @@ fn only_text_that_needs_it_is_complex() {
     for letters in ["Hello", "中文和English", "Привет", "γειά", "é"] {
         assert!(is_complex(letters), "{letters}");
     }
+    // Marks on characters that are not shaped alone, as the voicing mark of decomposed kana.
+    for marked in ["か\u{3099}", "1\u{301}", "葛\u{E0100}"] {
+        assert!(is_complex(marked), "{marked:?}");
+    }
     for complex in ["שלום", "مرحبا", "1\u{200F}2", "नमस्ते", "١٢٣", "ที่", "ດີ"]
     {
         assert!(is_complex(complex), "{complex}");
@@ -195,6 +199,61 @@ fn word_renderer(scale: f32) -> Renderer {
     Renderer::offscreen_with(400.0, 40.0, scale, Color::hex(0xffffff), &fonts).unwrap()
 }
 
+/// Only text with letters is shaped: it has to be as wide as text that is not.
+#[test]
+fn a_character_is_as_wide_shaped_as_alone_in_a_font_with_tracking() {
+    use std::sync::OnceLock;
+
+    use crate::text::test_font::tracked_font;
+    use crate::{FontSet, FontSpec};
+
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    let font = FontSpec::Bytes(BYTES.get_or_init(|| tracked_font("TestTracking", " a中")));
+    let fonts = FontSet {
+        ui: vec![font],
+        ..FontSet::default()
+    };
+    let r = Renderer::offscreen_with(100.0, 40.0, 1.0, Color::hex(0xffffff), &fonts).unwrap();
+    let measure = |s| r.font_system().measure(Font::ui(20.0), s);
+    assert_eq!(
+        (measure("中"), measure("中a"), measure("a")),
+        (10.0, 20.0, 10.0)
+    );
+}
+
+/// A letter elsewhere in the line must not move a number, by kerning, or a symbol, by drawing it
+/// in the font of the one before.
+#[test]
+fn numbers_and_symbols_are_as_wide_in_a_line_with_letters_as_alone() {
+    use std::sync::OnceLock;
+
+    use crate::text::test_font::{font_with_glyphs, font_with_kerning};
+    use crate::{FontSet, FontSpec};
+
+    static FIRST: OnceLock<Vec<u8>> = OnceLock::new();
+    static FALLBACK: OnceLock<Vec<u8>> = OnceLock::new();
+    let first = FIRST.get_or_init(|| font_with_kerning("TestFirst", " a17é─", &[('1', '7', -100)]));
+    let wide = [0, 0, 900, 700];
+    let fallback = FALLBACK.get_or_init(|| {
+        let glyphs = [' ', '┌', '─', 'б', '1', '7'].map(|c| (c, 1000, wide));
+        font_with_glyphs("TestFallback", &glyphs)
+    });
+    let fonts = FontSet {
+        ui: vec![FontSpec::Bytes(first), FontSpec::Bytes(fallback)],
+        ..FontSet::default()
+    };
+    let r = Renderer::offscreen_with(100.0, 40.0, 1.0, Color::hex(0xffffff), &fonts).unwrap();
+    let measure = |s: &str| r.font_system().measure(Font::ui(20.0), s);
+    for sample in ["17", "┌─"] {
+        for letters in [" a", " é"] {
+            let joined = measure(&format!("{sample}{letters}")) - measure(letters);
+            assert_eq!(joined, measure(sample), "{sample}{letters}");
+        }
+    }
+    // After a letter only the fallback has, a number stays in the first font.
+    assert_eq!(measure("б 17") - measure("б "), measure("17"));
+}
+
 /// Keeps kerning inside a word and gives an ASCII space its own advance.
 #[test]
 fn word_shaping_stops_kerning_at_spaces() {
@@ -295,6 +354,7 @@ fn word_shaping_preserves_context_sensitive_pieces() {
             rtl,
             ligatures: true,
             tabular: false,
+            kerning: true,
         };
         let whole = shape_clusters(&mut reference, face, settings, 20.0, text);
         cache.place_clusters(&mut expected, &whole, (0, *slot, rtl), (1.0, 0.0));

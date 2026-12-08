@@ -76,6 +76,7 @@ impl GlyphCache {
             rtl: false,
             ligatures: true,
             tabular: false,
+            kerning: true,
         };
         let mut glyphs = Vec::with_capacity(plain.len());
         let scale = 1.0 / face.units_per_em();

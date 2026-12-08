@@ -4,6 +4,7 @@ use std::ops::Range;
 
 use harfrust::{Buffer, Direction, Feature, Script, ShapeOptions, ShapePlan, ShaperFont, Tag};
 use skrifa::Font;
+use skrifa::raw::TableProvider as _;
 
 use crate::cache::FastMap;
 
@@ -23,6 +24,8 @@ pub(crate) struct Settings {
     pub(crate) ligatures: bool,
     /// Whether the `tnum` feature is on.
     pub(crate) tabular: bool,
+    /// Whether the `kern` feature is on.
+    pub(crate) kerning: bool,
 }
 
 /// Maximum plans kept; cleared when full.
@@ -32,7 +35,8 @@ const PLANS: usize = 256;
 pub(crate) struct Shaper {
     /// Reused between calls, as are the two below.
     buffer: Buffer,
-    plans: FastMap<Settings, ShapePlan>,
+    /// With each plan, the tracking to take out again: see [`tracking`].
+    plans: FastMap<Settings, (ShapePlan, i32)>,
     /// The glyphs of the last call, in the order shaped.
     glyphs: Vec<ShapedGlyph>,
     /// Its clusters in that order: the first byte and the glyphs of each.
@@ -58,16 +62,21 @@ impl Shaper {
         let features = [
             Feature::new(Tag::new(b"liga"), value, ..),
             Feature::new(Tag::new(b"calt"), value, ..),
+            Feature::new(Tag::new(b"kern"), u32::from(settings.kerning), ..),
             Feature::new(Tag::new(b"tnum"), 1, ..),
         ];
-        let features = &features[..if settings.tabular { 3 } else { 2 }];
+        let features = &features[..if settings.tabular { 4 } else { 3 }];
         if self.plans.len() >= PLANS && !self.plans.contains_key(&settings) {
             self.plans.clear();
         }
-        let plan = self.plans.entry(settings).or_insert_with(|| {
-            ShapePlan::new(font, direction, Some(settings.script), None, features)
-        });
+        // Positions in 64ths of a font unit keep the fractions of variable fonts.
+        let shaper = ShaperFont::new(font).with_scale(i32::from(font.units_per_em()) * 64);
         let buffer = &mut self.buffer;
+        let (plan, tracked) = self.plans.entry(settings).or_insert_with(|| {
+            let plan = ShapePlan::new(font, direction, Some(settings.script), None, features);
+            let tracked = tracking(font, &shaper, buffer, (&plan, direction, settings.script));
+            (plan, tracked)
+        });
         buffer.clear();
         buffer.push_str(text);
         buffer.set_direction(direction);
@@ -75,19 +84,20 @@ impl Shaper {
         let options = ShapeOptions::new().plan(Some(plan)).features(features);
         self.glyphs.clear();
         self.clusters.clear();
-        // Positions in 64ths of a font unit keep the fractions of variable fonts.
-        let shaper = ShaperFont::new(font).with_scale(i32::from(font.units_per_em()) * 64);
         if harfrust::shape(&shaper, buffer, options).is_err() {
             return;
         }
         let scale = scale / 64.0;
         let infos = buffer.glyph_infos();
         for (at, (info, position)) in infos.iter().zip(buffer.glyph_positions()).enumerate() {
+            // Tracking is on the first glyph of each cluster.
+            let first = self.clusters.last().is_none_or(|(cluster, _)| *cluster != info.cluster);
+            let advance = position.x_advance - if first { *tracked } else { 0 };
             self.glyphs.push((
                 info.glyph_id as u16,
                 position.x_offset as f32 * scale,
                 position.y_offset as f32 * scale,
-                position.x_advance as f32 * scale,
+                advance as f32 * scale,
             ));
             // Glyphs of a cluster are adjacent.
             match self.clusters.last_mut() {
@@ -106,4 +116,34 @@ impl Shaper {
             each(*start..end, &self.glyphs[glyphs.clone()]);
         }
     }
+}
+
+/// The tracking shaping adds to every cluster of a font with a `trak` table, in the units shaped.
+///
+/// Given no size, the shaper takes it to be 12 points, and has no way to leave tracking out. Text
+/// that needs no shaping has none, so a Chinese character would widen as soon as a Latin letter
+/// joined its line.
+fn tracking(
+    font: &Font,
+    shaper: &ShaperFont<'_, '_>,
+    buffer: &mut Buffer,
+    (plan, direction, script): (&ShapePlan, Direction, Script),
+) -> i32 {
+    if font.tables().trak().is_err() {
+        return 0;
+    }
+    // A lone space, which nothing kerns, is as wide as its glyph and the tracking.
+    buffer.clear();
+    buffer.push_str(" ");
+    buffer.set_direction(direction);
+    buffer.set_script(Some(script));
+    let options = ShapeOptions::new().plan(Some(plan));
+    if harfrust::shape(shaper, buffer, options).is_err() {
+        return 0;
+    }
+    let shaped = buffer.glyph_infos().first().zip(buffer.glyph_positions().first());
+    shaped.map_or(0, |(info, position)| {
+        let own = font.glyph_metrics().h_advance(info.glyph_id.into());
+        position.x_advance - (own * 64.0).round() as i32
+    })
 }

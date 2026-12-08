@@ -55,6 +55,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Numbers and punctuation such as `12:30` and `->` look the same in a line with letters as alone, without kerning or the font's contextual forms. (#355)
 - Tabbing into a multiline text input keeps its caret instead of selecting all its text. (#354)
 - **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
 - **Breaking:** `icon` and `icon_end` of buttons, toggles, segmented controls, menus, text inputs, sidebar and tree items, badges, alerts, empty states and toasts take `impl Into<IconSource>` instead of `IconName`, so that a `Bitmap` loaded while the app runs works there too, keeping its aspect ratio in the icon's square. Calls with an `IconName` stay as they are; an argument typed by the parameter, as `.icon(value.into())`, now names its type: `.icon(IconName::from(value))`. (#314)
@@ -76,6 +77,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- The voicing marks of decomposed Japanese kana, as in some file names, are drawn instead of dropped from text without Latin letters. (#355)
+- Text no longer shifts when a letter joins its line, as Chinese did on macOS, and numbers and symbols everywhere. (#355)
 - The spacing in a scrolled text input, as between Chinese and English, no longer shifts while typing. (#354)
 - A multiline text input's scrollbar can be dragged, and pressing any scrollbar keeps the keyboard focus. (#354)
 - An input method's composition wraps and scrolls with a text input's text instead of running out of sight, and a password shows it as dots. (#354)

@@ -78,6 +78,9 @@ pub(crate) fn is_complex(text: &str) -> bool {
 fn complex_char(c: char) -> bool {
     match c as u32 {
         0..0x80 => false,
+        // Combining marks and variation selectors, which shaping joins to the character before:
+        // accents, the tone and voicing marks among CJK, and those picking a form of a Han one.
+        0x0300..0x0370 | 0x302A..0x3030 | 0x3099..0x309B | 0xE0100..0xE01F0 => true,
         // Accented Latin, Greek, Cyrillic and other alphabets.
         0x80..0x590 => c.is_alphabetic(),
         // CJK, kana, Hangul syllables, full-width forms and emoji.
@@ -476,11 +479,6 @@ fn shape_clusters(
     shape
 }
 
-/// Whether a character needs to be shaped with its neighbours.
-fn needs_whole_piece(c: char) -> bool {
-    complex_char(c) || attaches(c)
-}
-
 /// Yields spaces separately. Han, Hiragana and Katakana pieces yield individual characters.
 fn words(text: &str, individual: bool) -> impl Iterator<Item = (usize, &str)> {
     let mut at = 0;
@@ -792,8 +790,9 @@ impl GlyphCache {
     ///
     /// Marks and format characters follow the preceding one. Ambiguous-width punctuation uses
     /// the same bounded quote and neighbour rules as unshaped text. Other script-neutral
-    /// characters stay in the current piece if its font has them, except after CJK text, where
-    /// they take the first font that has them.
+    /// characters take the first font that has them, as unshaped text does. They stay in the
+    /// current piece instead, if its font has them, in a script whose shaping spans them, and
+    /// ASCII ones in the word of another script's letters, except CJK's.
     fn pieces(
         &mut self,
         (kind, style): (FontKind, FontStyle),
@@ -824,12 +823,13 @@ impl GlyphCache {
                     && !contextual
                     && !cjk_piece
                     && widen.is_none()
+                    && (unicode::is_complex(*piece_script)
+                        || c.is_ascii() && !is_shared(*piece_script))
+                    // After a space, ASCII starts a word of its own.
+                    && !(c.is_ascii() && placement.text[..at].ends_with(' '))
                     && !self.fonts.is_emoji_slot(*slot)
                     && self.fonts.face(*slot).is_some_and(|f| f.glyph(c) != 0);
                 if attached || kept {
-                    if kept && !c.is_ascii() && is_shared(*piece_script) {
-                        cjk_piece = is_cjk(c);
-                    }
                     range.end = end;
                     continue;
                 }
@@ -934,11 +934,14 @@ impl GlyphCache {
             rtl,
             ligatures,
             tabular: style.tabular,
+            kerning: true,
         };
         let wider = size * widening(widen);
+        // Complex scripts and combining marks shape with their neighbours; other letters, accented
+        // ones too, word by word.
         if rtl
             || unicode::is_complex(*script)
-            || (!source.is_ascii() && source.chars().any(needs_whole_piece))
+            || (!source.is_ascii() && source.chars().any(attaches))
         {
             let fragment = shape_clusters(&mut self.shaper, face, settings, size, source);
             self.place_clusters(placement, &fragment, (range.start, slot, rtl), (1.0, wider));
@@ -950,6 +953,13 @@ impl GlyphCache {
             };
             let individual = [Script::HAN, Script::HIRAGANA, Script::KATAKANA].contains(script);
             for (at, word) in words(source, individual) {
+                // A word that would not be shaped alone, such as a number, is laid out as it is alone.
+                let shaped = needs_shaping(word, style);
+                let settings = Settings {
+                    ligatures: ligatures && shaped,
+                    kerning: shaped,
+                    ..settings
+                };
                 let face = self.fonts.face(slot).expect("the selected slot is loaded");
                 let fragment = self.lines.words.get(&mut self.shaper, face, settings, word);
                 let at = (range.start + at, slot, false);

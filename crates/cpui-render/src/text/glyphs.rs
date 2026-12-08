@@ -284,6 +284,7 @@ impl GlyphCache {
             rtl: false,
             ligatures: true,
             tabular: false,
+            kerning: true,
         };
         // In units of the font size.
         let scale = 1.0 / face.units_per_em();
