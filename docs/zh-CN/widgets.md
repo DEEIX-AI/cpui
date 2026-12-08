@@ -255,7 +255,7 @@ fn review(ui: &mut Ui<'_>, stars: &mut u32) {
 - 绘制时，`p.ime()` 返回输入法正在组字的内容 `ime.preedit()`。把它画在光标处，通常带下划线；提交之前它不属于文字。
 - `p.ime_caret(矩形)` 告诉输入法光标的位置，候选窗口会在它旁边打开。
 
-只有拥有焦点的组件会收到文字和组字内容。焦点移走后，`ui.ime_on` 返回 `None`，组字内容被丢弃。应用自己用 `ui.input()` 读取输入时（例如在界面上再画一层自己的 UI），调用 `ui.clear_focus()` 让没有组件占用键盘和文字。
+只有拥有焦点的组件会收到文字和组字内容。焦点移走后，`ui.ime_on` 返回 `None`，组字内容被丢弃。
 
 ```rust
 use cpui::{Font, Key, Rect, Response, Sizing, Ui};

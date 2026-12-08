@@ -295,9 +295,7 @@ A canvas can also take text, for an editor that lays out and draws its text itse
   next to it.
 
 Only the focused widget receives text and composition. When focus moves away, `ui.ime_on` returns
-`None` and the composition is discarded. An app that reads the input itself with `ui.input()`, such
-as one drawing another UI stack over the interface, calls `ui.clear_focus()` so that no widget keeps
-the keys and text.
+`None` and the composition is discarded.
 
 ```rust
 use cpui::{Font, Key, Rect, Response, Sizing, Ui};

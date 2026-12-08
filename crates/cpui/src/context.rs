@@ -478,6 +478,8 @@ pub struct Context {
     pub(crate) context_menu_targets: IdSet<Id>,
     /// In declaration order.
     pub(crate) menu_items: Vec<(Id, u32)>,
+    /// `menu_items` of the previous pass.
+    pub(crate) menu_items_before: Vec<(Id, u32)>,
     /// Tree rows in display order. Arrow keys use the previous pass's.
     pub(crate) tree_lines: Vec<TreeLine>,
     pub(crate) last_tree_lines: Vec<TreeLine>,
@@ -774,6 +776,7 @@ impl Context {
             context_menu_targets: IdSet::default(),
             touch: touch::TouchSelection::default(),
             menu_items: Vec::new(),
+            menu_items_before: Vec::new(),
             tree_lines: Vec::new(),
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
@@ -1219,6 +1222,7 @@ impl Context {
         self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
+        std::mem::swap(&mut self.menu_items, &mut self.menu_items_before);
         self.menu_items.clear();
         self.measured.clear();
         self.culled.clear();

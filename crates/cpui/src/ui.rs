@@ -609,36 +609,29 @@ impl<'a> Ui<'a> {
         self.ctx.request_widget_focus(response.id);
     }
 
-    /// Takes the keyboard focus away from whichever widget has it, so that keys and text reach the
-    /// app again and the input method closes.
+    /// Takes the keyboard focus from the widget that has it, for an app that reads the keys and
+    /// text itself with [`Self::input`], as for an editor drawn outside the widgets.
     ///
-    /// Takes effect this frame. Call it when the app reads the keyboard itself with
-    /// [`Self::input`], as for an editor or another UI stack drawn outside the widgets: a focused
-    /// text input would otherwise keep the typed text and the editing keys. A canvas or custom
-    /// area of the framework takes the keys and text it handles by being focused instead, with
-    /// [`Self::focus`].
+    /// A focus request still waiting for a modal dialog is dropped, and the input method closes.
+    /// The widget keeps its text, caret and selection. An open menu, or a select's list, keeps
+    /// the keyboard while one of its items has it.
     ///
-    /// It does not keep the keyboard for the app: a press, `autofocus`, Tab, assistive technology
-    /// or a dialog closing focus a widget again, so call it every frame while the app holds the
-    /// keyboard. Keys that an open popup claims stay with it. The focused widget's text, caret and
-    /// selection stay for the next [`Self::focus`].
+    /// Widgets can still be focused: a press, `autofocus`, Tab, assistive technology or a closing
+    /// dialog does so, so call it every frame while the app has the keyboard.
     ///
-    /// Focus saved by an open dialog stays saved, so closing it still returns focus to the widget
-    /// that had it. A focus request still waiting for a modal layer is dropped.
+    /// No input method composes without a focused widget. An editor that needs composition draws
+    /// on a [canvas](Self::canvas) that takes text, and is focused with [`Self::focus`].
     ///
     /// # Examples
     ///
     /// ```
-    /// # use cpui::Shortcut;
-    /// # let mut query = String::new();
+    /// # let (mut query, editing, mut document) = (String::new(), true, String::new());
     /// # cpui::doctest::show(move |ui| {
-    /// let search = ui.text_input(&mut query).placeholder("Search").response();
-    /// if ui.shortcut_pressed(Shortcut::command('f')) {
-    ///     ui.focus(&search);
-    /// }
-    /// // The app's own editor takes the keyboard back and reads it from `ui.input()`.
-    /// if ui.shortcut_pressed(Shortcut::command('e')) {
+    /// ui.text_input(&mut query).placeholder("Search");
+    /// // While the app's own editor has the keyboard.
+    /// if editing {
     ///     ui.clear_focus();
+    ///     document.push_str(&ui.input().text);
     /// }
     /// # });
     /// ```

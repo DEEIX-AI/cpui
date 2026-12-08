@@ -42,25 +42,20 @@ impl Context {
         }
     }
 
-    /// Drops the keyboard focus from the widget that has it, so that keys and text reach the app
-    /// again and the input method closes this frame.
-    ///
-    /// A focus request still waiting for a modal layer is dropped too: the app asks for the
-    /// keyboard with this, after the request, so it must not take the focus back when the modal
-    /// closes. The focus saved by open dialogs stays saved, so closing one still restores the
-    /// focus it took.
+    /// Takes the keyboard focus from the widget that has it, except an item of an open menu or
+    /// select, whose arrows are claimed from the app either way.
     pub(crate) fn clear_focus(&mut self) {
-        // A focused widget takes focus again next pass only through a new press or request, both
-        // past: declaring it again does not bring focus back.
-        let focused = self.focus.take().is_some();
-        (self.focus_visible, self.reveal_focus, self.tabbed) = (false, false, None);
-        // A request waiting for its modal is stale: applied after this, it would undo it.
+        // A request waiting for a modal would take the focus back once the modal closes.
         self.deferred_focus = None;
-        // The widget may have registered its caret before this call; the frame's output must
-        // already report no text focus.
-        self.ime = None;
-        // Build again so that the rest of this frame sees no focused widget either.
-        self.settle |= focused;
+        // The menu may be declared after this call: then the last pass knows its items.
+        let mut items = self.menu_items.iter().chain(&self.menu_items_before);
+        if self.focus.is_some_and(|focus| items.any(|&(id, _)| id == focus)) {
+            return;
+        }
+        // Built again, widgets declared before this show no focus, and no input method opens.
+        self.settle |= self.focus.take().is_some();
+        // A widget Tab just reached would still select its text.
+        self.tabbed = None;
     }
 
     pub(super) fn apply_deferred_focus(&mut self) {
