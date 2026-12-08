@@ -234,6 +234,8 @@ Like a built-in widget, a canvas can support the keyboard and describe itself to
 - `.aria_role(Role::Slider)`, `.aria_label(…)`, `.aria_value(…)` and `.aria_range(value, min,
   max)` describe its role and value to assistive technology. Screen readers adjust a slider with
   the arrow keys, so handle them with `.keys`.
+- `.aria_description(…)`, on a canvas or a built-in control, adds what the name does not say.
+  Without it, screen readers take a control's tooltip for its description.
 - `ui.tooltip(&response, text)` shows a tooltip whose text can depend on the pointer position,
   such as the value under the pointer in a chart.
 - `Style::focus_ring`, `Style::item` and `Style::dimmed` apply the focus ring, row style and

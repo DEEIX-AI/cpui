@@ -47,6 +47,7 @@ pub struct Segmented<'u, 'a, V> {
     size: Size,
     fill: bool,
     label: Option<Range<u32>>,
+    aria_description: Option<Range<u32>>,
 }
 
 /// Declares the segments of a [`Segmented`] control, passed to the closure of
@@ -139,6 +140,7 @@ impl<'a> Ui<'a> {
             size: Size::Medium,
             fill: false,
             label: None,
+            aria_description: None,
         }
     }
 }
@@ -218,6 +220,24 @@ impl<'a, V: PartialEq> Segmented<'_, 'a, V> {
         self
     }
 
+    /// Tells assistive technology more than the name does, without drawing anything.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut theme = 0;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.segmented(&mut theme).aria_description("Applies to every window").children(|group| {
+    ///     group.item(0, "Light");
+    ///     group.item(1, "Dark");
+    /// });
+    /// # });
+    /// ```
+    pub fn aria_description(mut self, text: impl Display) -> Self {
+        self.aria_description = Some(self.ui.push_text(text));
+        self
+    }
+
     /// Declares the segments with `f`, and returns whether the choice changed this frame.
     ///
     /// # Examples
@@ -282,6 +302,7 @@ impl<'a, V: PartialEq> Segmented<'_, 'a, V> {
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::RadioGroup);
         access.label = self.label.unwrap_or_default();
+        access.description = self.aria_description.unwrap_or_default();
         changed
     }
 }

@@ -566,7 +566,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         }
         // The input is the combobox to assistive technology.
         if let Some(access) = ui.ctx.access.iter_mut().rev().find(|a| a.id == input) {
-            access.expanded = Some(open);
+            (access.expanded, access.owner) = (Some(open), Some(id));
         }
         state.matches = matches;
         ui.local_mut((id, "combobox"), State::default, |kept| *kept = state);

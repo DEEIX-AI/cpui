@@ -47,6 +47,7 @@ impl<'a> Ui<'a> {
             decoration: false,
             role: None,
             label: None,
+            aria_description: None,
             value: None,
             range: None,
         }
@@ -377,6 +378,7 @@ pub struct Canvas<'u, 'a> {
     /// How it is described to assistive technology; not at all unless one of these is set.
     role: Option<accesskit::Role>,
     label: Option<Range<u32>>,
+    aria_description: Option<Range<u32>>,
     value: Option<Range<u32>>,
     range: Option<(f64, f64, f64)>,
 }
@@ -501,6 +503,20 @@ impl Canvas<'_, '_> {
     /// ```
     pub fn aria_label(mut self, text: impl Display) -> Self {
         self.label = Some(self.ui.push_text(text));
+        self
+    }
+
+    /// Tells assistive technology more than the name does, without drawing anything.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.canvas(120, 40).aria_label("Sales").aria_description("Up since Monday").paint(|_| {});
+    /// # });
+    /// ```
+    pub fn aria_description(mut self, text: impl Display) -> Self {
+        self.aria_description = Some(self.ui.push_text(text));
         self
     }
 
@@ -654,6 +670,7 @@ impl Canvas<'_, '_> {
         }
         let described = self.role.is_some()
             || self.label.is_some()
+            || self.aria_description.is_some()
             || self.value.is_some()
             || self.range.is_some();
         if described {
@@ -661,6 +678,7 @@ impl Canvas<'_, '_> {
             let disabled = ui.disabled;
             let access = ui.describe(id, node, role);
             access.label = self.label.unwrap_or(0..0);
+            access.description = self.aria_description.unwrap_or(0..0);
             access.value = self.value.unwrap_or(0..0);
             access.numeric = self.range.map(|(value, min, max)| (value, min, max, None));
             access.disabled = disabled;

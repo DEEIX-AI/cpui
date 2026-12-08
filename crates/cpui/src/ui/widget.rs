@@ -372,6 +372,7 @@ pub struct Element<'u, 'a, W: Widget> {
     pub(super) tooltip_key: Option<Shortcut>,
     /// The accessible name, a range of `strings`.
     label: Option<Range<u32>>,
+    aria_description: Option<Range<u32>>,
     /// What assistive technology is told the widget is and holds, where set.
     role: Option<accesskit::Role>,
     value: Option<Range<u32>>,
@@ -427,6 +428,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             tooltip: None,
             tooltip_key: None,
             label: None,
+            aria_description: None,
             role: None,
             value: None,
             range: None,
@@ -584,6 +586,23 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
     /// ```
     pub fn aria_label(mut self, text: impl Display) -> Self {
         self.label = Some(self.ui.push_text(text));
+        self
+    }
+
+    /// Tells assistive technology more about the widget than its name does, such as what a
+    /// setting changes, without drawing anything. It takes the place of the tooltip there, and
+    /// the error of a [field](Ui::field) takes its place.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut sync = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.switch(&mut sync, "Sync").aria_description("Keeps this folder up to date");
+    /// # });
+    /// ```
+    pub fn aria_description(mut self, text: impl Display) -> Self {
+        self.aria_description = Some(self.ui.push_text(text));
         self
     }
 
@@ -1081,6 +1100,7 @@ impl<W: Widget> Element<'_, '_, W> {
     /// of this frame's. A widget without one, such as a canvas, gets one for its first node.
     fn describe(&mut self, id: Id, described: usize, first: usize) {
         let asked = self.label.is_some()
+            || self.aria_description.is_some()
             || self.role.is_some()
             || self.value.is_some()
             || self.range.is_some();
@@ -1088,7 +1108,7 @@ impl<W: Widget> Element<'_, '_, W> {
             return;
         }
         let ctx = &mut *self.ui.ctx;
-        let found = ctx.access[described..].iter().rposition(|a| a.id == id);
+        let found = ctx.access[described..].iter().rposition(|a| a.is_of(id));
         let at = match found {
             Some(at) => described + at,
             None if first < ctx.tree.nodes.len() => {
@@ -1106,6 +1126,9 @@ impl<W: Widget> Element<'_, '_, W> {
         }
         if let Some(label) = self.label.take() {
             access.label = label;
+        }
+        if let Some(description) = self.aria_description.take() {
+            access.description = description;
         }
         if let Some(value) = self.value.take() {
             access.value = value;

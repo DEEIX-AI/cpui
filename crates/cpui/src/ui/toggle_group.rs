@@ -50,6 +50,7 @@ pub struct ToggleGroup<'u, 'a, V> {
     outline: bool,
     size: Size,
     label: Option<Range<u32>>,
+    aria_description: Option<Range<u32>>,
 }
 
 /// Declares the toggles of a [`ToggleGroup`], passed to the closure of
@@ -125,6 +126,7 @@ impl<'a> Ui<'a> {
             outline: false,
             size: Size::Medium,
             label: None,
+            aria_description: None,
         }
     }
 
@@ -155,6 +157,7 @@ impl<'a> Ui<'a> {
             outline: false,
             size: Size::Medium,
             label: None,
+            aria_description: None,
         }
     }
 }
@@ -232,6 +235,23 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
         self
     }
 
+    /// Tells assistive technology more than the name does, without drawing anything.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut align = Some(0);
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.toggle_group(&mut align).aria_description("Applies to the paragraph").children(|group| {
+    ///     group.item(0, "Left");
+    /// });
+    /// # });
+    /// ```
+    pub fn aria_description(mut self, text: impl Display) -> Self {
+        self.aria_description = Some(self.ui.push_text(text));
+        self
+    }
+
     /// Declares the toggles with `f`, and returns whether one was pressed or released this
     /// frame.
     ///
@@ -293,7 +313,9 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
         let frame = ui.ctx.frames;
         ui.ctx.locals.insert(key, (roving as Box<dyn std::any::Any>, frame));
         ui.ctx.tree.close();
-        ui.describe(id, node, accesskit::Role::Group).label = self.label.unwrap_or_default();
+        let access = ui.describe(id, node, accesskit::Role::Group);
+        access.label = self.label.unwrap_or_default();
+        access.description = self.aria_description.unwrap_or_default();
         changed
     }
 }

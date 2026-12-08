@@ -64,6 +64,9 @@ impl<'a> Ui<'a> {
         key: Option<Shortcut>,
     ) {
         let ctx = &mut *self.ctx;
+        if let Some(access) = ctx.access.iter_mut().rev().find(|a| a.is_of(target.id)) {
+            access.tooltip = text.clone();
+        }
         let now = ctx.now();
         let closer = target.id.with("tooltip");
         let keyboard = ctx.focus == Some(target.id) && ctx.focus_visible;

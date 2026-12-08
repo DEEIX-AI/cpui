@@ -282,7 +282,9 @@ impl<'a> Field<'_, 'a> {
                 if access.label.is_empty() {
                     access.label = label.clone();
                 }
-                if let Some(text) = error.clone().or(description.clone()) {
+                // An error is heard before what the control says of itself.
+                let help = description.clone().filter(|_| access.description.is_empty());
+                if let Some(text) = error.clone().or(help) {
                     access.description = text;
                 }
                 access.invalid = error.is_some();
