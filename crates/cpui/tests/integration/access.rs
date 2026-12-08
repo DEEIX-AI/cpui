@@ -204,6 +204,29 @@ fn keys_and_alerts_are_read_once() {
     );
 }
 
+#[test]
+fn a_dismissible_alert_exposes_a_close_button() {
+    #[derive(Default)]
+    struct Page {
+        visible: bool,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if self.visible && ui.alert("已保存").dismissible().clicked() {
+                self.visible = false;
+            }
+        }
+    }
+
+    let mut d = crate::common::Driver::new(Page { visible: true });
+    assert_eq!(d.first(Role::Alert).value(), Some("已保存"));
+    assert!(d.node(Role::Button, "Close").bounds().is_some());
+    d.click(Role::Button, "Close");
+    assert!(!d.app.visible);
+    assert!(d.nodes().iter().all(|(_, node)| node.role() != Role::Alert));
+}
+
 /// A widget in a field is named by it unless it has its own name.
 #[test]
 fn controls_are_named_by_their_aria_label() {

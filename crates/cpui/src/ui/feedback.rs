@@ -7,6 +7,7 @@ use cpui_render::Color;
 
 use super::{Element, IconName, IconSource, Kind, Response, Ui, Widget};
 use crate::element::Content;
+use crate::input::KeySet;
 use crate::style::{Align, Style};
 use crate::theme::Theme;
 
@@ -222,6 +223,9 @@ impl Widget for Badge {
 /// ```
 /// # cpui::doctest::show(move |ui| {
 /// ui.alert("3 files could not be read.").warning();
+/// if ui.alert("The upload finished.").dismissible().clicked() {
+///     // Remove the alert from the app's state.
+/// }
 /// # });
 /// ```
 #[derive(Debug, Clone)]
@@ -230,6 +234,7 @@ pub struct Alert {
     title: Option<Range<u32>>,
     tone: Tone,
     icon: Option<IconSource>,
+    dismissible: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -250,6 +255,7 @@ impl<'a> Ui<'a> {
             title: None,
             tone: Tone::Neutral,
             icon: None,
+            dismissible: false,
         };
         Element::new(self, alert)
     }
@@ -272,12 +278,29 @@ impl Element<'_, '_, Alert> {
         self.spec().title = Some(range);
         self
     }
+
+    /// Adds a button for dismissing the alert. The returned response is clicked when that button
+    /// is activated, so the application can remove the alert from its own state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut visible = true;
+    /// # cpui::doctest::show(move |ui| {
+    /// if visible && ui.alert("The upload finished.").dismissible().clicked() {
+    ///     visible = false;
+    /// }
+    /// # });
+    /// ```
+    pub fn dismissible(self) -> Self {
+        self.with(|alert| alert.dismissible = true)
+    }
 }
 
 impl Widget for Alert {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let id = ui.next_id(Kind::Badge);
-        let response = ui.respond(id);
+        let mut response = ui.respond(id);
         let t = ui.ctx.theme;
         let (bg, fg) = self.tone.colors(&t);
         let style = Style::row()
@@ -304,6 +327,31 @@ impl Widget for Alert {
                 ui.text_from(self.text.clone());
             });
         });
+        if self.dismissible {
+            let close_id = id.with("close");
+            let close = ui.respond(close_id);
+            let (focused, ring) = ui.take_focus(close_id, KeySet::ACTIVATE);
+            let hover = ui.ctx.animate(close_id, 0, f32::from(close.hovered));
+            let style = Style::row()
+                .size(t.control_height_sm, t.control_height_sm)
+                .center()
+                .rounded(t.radius)
+                .bg(t.muted.alpha(hover * 0.4))
+                .focus_ring(&t, ring);
+            let button = ui.open(style, Content::Box);
+            ui.interactive(close_id, button);
+            let color = t.muted_foreground.mix(fg, hover);
+            ui.icon_leaf(IconName::Close, t.font_size_sm + 2.0, color);
+            ui.ctx.tree.close();
+            let close_label = ui.ctx.locale().close;
+            let label = ui.push_text(close_label);
+            ui.describe(close_id, button, accesskit::Role::Button).label = label;
+            let mut close = close;
+            if ui.activated(focused) {
+                close.activate();
+            }
+            response.merge_clicks(&close);
+        }
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::Alert);
         access.value = self.text;

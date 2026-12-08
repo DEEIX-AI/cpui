@@ -139,6 +139,12 @@ fn speaks_for_children(role: Role) -> bool {
     )
 }
 
+/// An alert may contain an explicit close control whose action must stay available to assistive
+/// technology even though its text is spoken by the alert itself.
+fn parent_speaks_for_child(parent: Role, child: Role) -> bool {
+    speaks_for_children(parent) && !(parent == Role::Alert && child == Role::Button)
+}
+
 impl Context {
     /// Whether `a` is a link inside text that nothing shows, such as one an ellipsis cuts off.
     /// It is left out: its text stays in the paragraph's, and nobody can act on what is unseen.
@@ -221,7 +227,9 @@ impl Context {
                 }
                 let mut ancestor = parents[i];
                 while let Some(p) = ancestor {
-                    if hidden[p] || speaks_for_children(self.access[p].role) {
+                    if hidden[p]
+                        || parent_speaks_for_child(self.access[p].role, self.access[i].role)
+                    {
                         return false;
                     }
                     ancestor = parents[p];
