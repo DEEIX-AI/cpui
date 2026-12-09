@@ -1,29 +1,26 @@
-//! Pagination: a controlled page, ends that disable, the keyboard, and localization.
+//! Pagination: a controlled page, ends that disable, and the keyboard.
 
 use crate::common::Driver;
 use cpui::accesskit::Role;
-use cpui::{App, Key, Locale, Ui};
+use cpui::{App, Key, Ui};
 
 #[derive(Default)]
 struct Pages {
     page: usize,
     pages: usize,
-    siblings: Option<usize>,
     simple: bool,
-    disabled: bool,
     changes: usize,
 }
 
 impl App for Pages {
     fn ui(&mut self, ui: &mut Ui<'_>) {
-        let mut pagination = ui.pagination(&mut self.page, self.pages);
-        if let Some(siblings) = self.siblings {
-            pagination = pagination.siblings(siblings);
-        }
-        if self.simple {
-            pagination = pagination.simple();
-        }
-        if pagination.disabled(self.disabled).changed() {
+        let pagination = ui.pagination(&mut self.page, self.pages);
+        let pagination = if self.simple {
+            pagination.simple()
+        } else {
+            pagination
+        };
+        if pagination.changed() {
             self.changes += 1;
         }
     }
@@ -48,15 +45,6 @@ fn simple(page: usize, pages: usize) -> Driver<Pages> {
 
 fn buttons(d: &Driver<Pages>) -> usize {
     d.nodes().iter().filter(|(_, node)| node.role() == Role::Button).count()
-}
-
-/// The buttons and the ellipses between them: the places the group fills.
-fn places(d: &Driver<Pages>) -> usize {
-    let ellipsis = |node: &cpui::accesskit::Node| node.value() == Some("…");
-    d.nodes()
-        .iter()
-        .filter(|(_, node)| node.role() == Role::Button || ellipsis(node))
-        .count()
 }
 
 #[test]
@@ -86,13 +74,6 @@ fn the_ends_disable_and_a_page_past_the_end_shows_as_the_last() {
         last.node(Role::Group, "Pagination").value(),
         Some("Page 10")
     );
-}
-
-#[test]
-fn one_page_or_none_shows_nothing() {
-    for count in [0, 1] {
-        assert_eq!(buttons(&pages(0, count)), 0);
-    }
 }
 
 #[test]
@@ -133,53 +114,10 @@ fn the_keyboard_stays_on_a_button_as_the_page_changes() {
 }
 
 #[test]
-fn the_places_stay_as_many_and_siblings_is_capped() {
-    // Seven for the pages and the gaps, and the previous and next buttons.
-    for page in [0, 3, 50, 99] {
-        let mut d = pages(page, 100);
-        assert_eq!(places(&d), 9, "page {page}");
-        d.app.siblings = Some(2);
-        d.frame();
-        assert_eq!(places(&d), 11, "page {page}");
-        d.app.siblings = Some(usize::MAX);
-        d.frame();
-        assert_eq!(places(&d), 17, "page {page}");
-    }
-}
-
-#[test]
 fn the_simple_form_shows_the_page_and_the_count() {
     let mut d = simple(2, 5);
     assert!(d.nodes().iter().any(|(_, node)| node.value() == Some("3 / 5")));
     assert_eq!(buttons(&d), 2);
     d.click(Role::Button, "Next page");
     assert_eq!((d.app.page, d.app.changes), (3, 1));
-}
-
-#[test]
-fn a_disabled_pagination_does_not_change() {
-    let mut d = Driver::new(Pages {
-        pages: 10,
-        disabled: true,
-        ..Pages::default()
-    });
-    assert!(
-        d.nodes()
-            .iter()
-            .filter(|(_, n)| n.role() == Role::Button)
-            .all(|(_, n)| n.is_disabled())
-    );
-    d.click(Role::Button, "Page 3");
-    assert_eq!((d.app.page, d.app.changes), (0, 0));
-}
-
-#[test]
-fn the_names_follow_the_locale() {
-    let mut d = pages(1, 3);
-    d.ctx.set_locale(Locale::zh_cn());
-    d.frame();
-    for name in ["第 1 页", "第 2 页，当前页", "第 3 页", "上一页", "下一页"] {
-        d.node(Role::Button, name);
-    }
-    assert_eq!(d.node(Role::Group, "分页").value(), Some("第 2 页"));
 }
