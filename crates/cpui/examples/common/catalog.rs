@@ -81,6 +81,8 @@ pub struct Catalog {
     pub beta: bool,
     pub theme: u8,
     pub tier: u8,
+    pub density: u8,
+    pub alignment: u8,
     pub sync: bool,
     pub offline: bool,
     pub backups: bool,
@@ -197,6 +199,8 @@ impl Catalog {
             beta: false,
             theme: 0,
             tier: 1,
+            density: 0,
+            alignment: 1,
             sync: true,
             offline: false,
             backups: true,
@@ -928,6 +932,20 @@ impl Catalog {
                 ui.radio(&mut self.theme, 0, "System");
                 ui.radio(&mut self.theme, 1, "Light");
                 ui.radio(&mut self.theme, 2, "Dark");
+            });
+        });
+        row(ui, "ui.radio_group", "Radio group", |ui| {
+            ui.radio_group(&mut self.density).aria_label("Density").children(|group| {
+                group.item(0, "Comfortable");
+                group.item(1, "Compact");
+            });
+        });
+        row(ui, "ui.radio_group", "Horizontal", |ui| {
+            let group = ui.radio_group(&mut self.alignment).horizontal();
+            group.aria_label("Alignment").children(|group| {
+                group.item(0, "Left");
+                group.item(1, "Center");
+                group.item(2, "Right");
             });
         });
         row(ui, "ui.radio", "Disabled", |ui| {
