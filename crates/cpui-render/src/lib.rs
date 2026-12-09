@@ -43,6 +43,9 @@ pub use text::font::{FontKind, FontSet, FontStack, FontWeights};
 pub use text::font_list::{FontFamily, installed_fonts};
 pub use text::font_path::{FontError, FontSpec};
 pub use text::generic::GenericFamily;
+/// Where a tab ends, for text layout that places a line in pieces.
+#[doc(hidden)]
+pub use text::line::tab_stop;
 pub use text::line::{Direction, TextCluster};
 pub use text::outline::{OutlineFont, OutlineFonts, OutlineGlyph, OutlineMetrics};
 /// Whether `c` is punctuation that may be squeezed against its neighbour, so that text layout

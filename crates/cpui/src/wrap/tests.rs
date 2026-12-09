@@ -25,6 +25,32 @@ fn units_without_trailing_spaces_are_measured_once() {
 }
 
 #[test]
+fn a_tab_is_measured_from_the_start_of_its_line() {
+    // Tab stops 40 pixels apart.
+    let tabbed = |s: &str| {
+        let past = |x: f32, c| match c {
+            '\t' => ((x / 40.0).floor() + 1.0) * 40.0,
+            _ => x + 10.0,
+        };
+        s.chars().fold(0.0, past)
+    };
+    let text = "x \ty";
+    assert_eq!(measure(text, tabbed).0, 50.0);
+    let mut out = Vec::new();
+    break_lines(text, 50.0, tabbed, |r| out.push(&text[r]));
+    assert_eq!(out, [text]);
+    assert_eq!(
+        truncate(text, 0..text.len(), 50.0, &mut { tabbed }),
+        text.len()
+    );
+    // Tabs at the end of a line do not count toward its width, as spaces do not.
+    let text = "x y\t\tz";
+    out.clear();
+    break_lines(text, 30.0, tabbed, |r| out.push(&text[r]));
+    assert_eq!(out, ["x y", "z"]);
+}
+
+#[test]
 fn latin_breaks_at_spaces_and_trims_trailing_space() {
     assert_eq!(lines("hello world foo", 120.0), ["hello world", "foo"]);
     assert_eq!(lines("hello world foo", 50.0), ["hello", "world", "foo"]);
@@ -186,6 +212,7 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
         "é",
         "x y z ",
         "🙂",
+        "\t",
     ];
     let piece = |next: &mut dyn FnMut(usize) -> usize| pieces[next(pieces.len())];
     for _ in 0..200 {

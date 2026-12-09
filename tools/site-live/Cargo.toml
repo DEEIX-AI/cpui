@@ -11,10 +11,8 @@ license.workspace = true
 name = "cpui_site"
 crate-type = ["cdylib"]
 
-[dependencies]
-cpui.workspace = true
-
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+cpui.workspace = true
 wasm-bindgen.workspace = true
 js-sys.workspace = true
 

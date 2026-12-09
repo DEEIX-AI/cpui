@@ -1,5 +1,6 @@
 //! Icons stay in bounds and sharp, take no pointer in buttons, and icon-only buttons keep names.
 
+use crate::common::Driver;
 use cpui::accesskit::Role;
 use cpui::{App, Color, Context, IconName, Offscreen, Rect, Theme, Ui};
 
@@ -28,55 +29,41 @@ impl App for Page {
     }
 }
 
-struct Driver {
-    target: Offscreen,
-    ctx: Context,
-    app: Page,
+fn page() -> Driver<Page> {
+    let mut d = Driver::with_size(Page::default(), 400.0, 100.0);
+    d.frame();
+    d
 }
 
-impl Driver {
-    fn new() -> Driver {
-        let mut d = Driver {
-            target: Offscreen::new(400.0, 100.0, 1.0).unwrap(),
-            ctx: Context::new(Theme::light()),
-            app: Page::default(),
-        };
-        d.frame();
-        d.frame();
-        d
-    }
-
-    fn frame(&mut self) {
-        self.ctx.frame(&mut self.target, &mut self.app);
-    }
-
-    fn count(&self, rect: Rect, color: u32) -> usize {
-        let image = self.target.snapshot();
-        let near =
-            |p: u32, shift: u32| ((p >> shift) & 0xff).abs_diff((color >> shift) & 0xff) < 60;
-        let mut n = 0;
-        for y in rect.y as u32..rect.bottom() as u32 {
-            for x in rect.x as u32..rect.right() as u32 {
-                let p = image.pixels[(y * image.width + x) as usize];
-                n += usize::from(near(p, 16) && near(p, 8) && near(p, 0));
-            }
+/// How many pixels of `rect` are close to `color`.
+fn count(d: &Driver<Page>, rect: Rect, color: u32) -> usize {
+    let image = d.r.snapshot();
+    let near = |p: u32, shift: u32| ((p >> shift) & 0xff).abs_diff((color >> shift) & 0xff) < 60;
+    let mut n = 0;
+    for y in rect.y as u32..rect.bottom() as u32 {
+        for x in rect.x as u32..rect.right() as u32 {
+            let p = image.pixels[(y * image.width + x) as usize];
+            n += usize::from(near(p, 16) && near(p, 8) && near(p, 0));
         }
-        n
     }
+    n
 }
 
 #[test]
 fn an_icon_is_sized_by_the_text_and_takes_its_color() {
-    let d = Driver::new();
+    let d = page();
     // Two pixels larger than the text by default.
     let side = Theme::light().font_size + 2.0;
     assert_eq!((d.app.icon.w, d.app.icon.h), (side, side));
-    assert!(d.count(d.app.icon, 0xff0000) > 20, "the icon was not drawn");
+    assert!(
+        count(&d, d.app.icon, 0xff0000) > 20,
+        "the icon was not drawn"
+    );
 }
 
 #[test]
 fn an_icon_reports_hover_for_tooltips() {
-    let mut d = Driver::new();
+    let mut d = page();
     let r = d.app.icon;
     d.ctx.input.pointer = Some((r.x + 8.0, r.y + 8.0));
     d.frame();
@@ -85,7 +72,7 @@ fn an_icon_reports_hover_for_tooltips() {
 
 #[test]
 fn clicking_the_icon_inside_a_button_clicks_the_button() {
-    let mut d = Driver::new();
+    let mut d = page();
     let r = d.app.button;
     // The icon follows the button's left padding.
     d.ctx.input.pointer = Some((r.x + 14.0 + 8.0, r.y + r.h / 2.0));
@@ -98,7 +85,7 @@ fn clicking_the_icon_inside_a_button_clicks_the_button() {
 
 #[test]
 fn an_icon_only_button_is_square_and_keeps_its_name() {
-    let d = Driver::new();
+    let d = page();
     let (square, text) = (d.app.square, d.app.text_button);
     assert_eq!(square.w, square.h);
     assert_eq!(square.h, text.h, "as tall as a text button");

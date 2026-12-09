@@ -270,9 +270,7 @@ impl Ui<'_> {
     ) -> Option<&mut crate::access::Access> {
         let &(_, node) = self.ctx.widgets.last()?;
         let disabled = self.disabled;
-        if !disabled {
-            self.focus_order(id, node);
-        }
+        self.focus_order(id, node);
         let label = self.push_text(label);
         let access = self.describe(id, node, accesskit::Role::Slider);
         (access.label, access.disabled) = (label, disabled);
@@ -533,9 +531,7 @@ impl Widget for ColorPicker<'_> {
                                 });
                                 ui.ctx.tree.close();
                                 if let Some(&(_, node)) = ui.ctx.widgets.last() {
-                                    if !ui.disabled {
-                                        ui.focus_order(id, node);
-                                    }
+                                    ui.focus_order(id, node);
                                     let name = match alpha {
                                         true => ui.push_text(format_args!(
                                             "#{:06X}{:02X}",

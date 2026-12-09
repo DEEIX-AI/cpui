@@ -254,6 +254,20 @@ fn numbers_and_symbols_are_as_wide_in_a_line_with_letters_as_alone() {
     assert_eq!(measure("б 17") - measure("б "), measure("17"));
 }
 
+#[test]
+fn a_tab_reaches_the_next_stop_four_digits_apart() {
+    let renderer = word_renderer(1.0);
+    let fonts = renderer.font_system();
+    let face = Font::ui(20.0);
+    let (digit, a) = (fonts.measure(face, "0"), fonts.measure(face, "a"));
+    let stop = 4.0 * digit;
+    assert_eq!(fonts.measure(face, "\t"), stop);
+    assert_eq!(fonts.measure(face, "a\t"), stop);
+    assert_eq!(fonts.measure(face, "aaaaa\t"), 2.0 * stop);
+    assert_eq!(fonts.measure(face, "\t\ta"), 2.0 * stop + a);
+    assert_eq!(fonts.caret_x(face, "a\ta", Direction::Ltr, 2), stop);
+}
+
 /// Keeps kerning inside a word and gives an ASCII space its own advance.
 #[test]
 fn word_shaping_stops_kerning_at_spaces() {
@@ -323,6 +337,7 @@ fn word_shaping_preserves_context_sensitive_pieces() {
     ] {
         let actual = cache.line(kind, style, 20.0, text, Some(dir));
         let mut expected = Placement {
+            digit: 0.0,
             text,
             context: PunctuationContext::new(text),
             start: 0,

@@ -2,7 +2,9 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-08
+
+Margins and absolute position, gradients and per-corner radii, time inputs, lists with rows of any height, scrollbar modes and snapping, text editing from the app, windows that hide, minimize and open over others, closable tabs and alerts, bitmap icons, and sharper icons and lines.
 
 ### Added
 
@@ -77,19 +79,29 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - `Frame::rect_corners` is deprecated in favor of `Frame::rect_clipped`, which takes per-corner radii too. (#257)
 
+### Removed
+
+- **Breaking:** `Ui::custom` and `CustomOptions`, deprecated since 0.1.3, are removed: write `ui.custom(tag, w, h, CustomOptions::new().opaque().revision(v))` as `ui.custom_area(tag, w, h).opaque().revision(v)`. (#362)
+
 ### Fixed
 
+- A tab character reaches the next tab stop, four digits apart, instead of showing narrower than a space. (#363)
 - A word too long for an alert, as in a path, breaks within it instead of running past its edge. (#353)
 - `App::paint` runs only for the custom areas being redrawn, not for every change elsewhere in the window. (#344)
 - Han characters take the forms of the app's or the user's language on Windows, macOS, iOS and Android, so Japanese, Korean and Traditional Chinese no longer show in Simplified Chinese fonts, nor Chinese in Japanese ones on Android. (#341)
 - macOS draws kana in a Japanese font instead of a Korean one when the language is neither. (#341)
+- The thumbs of a range slider are named for assistive technology, as `Locale::minimum` and `Locale::maximum`, and its label names the slider as a whole. (#361)
+- A field names its control for assistive technology when that is disabled too, and names a segmented control or toggle group as a whole. (#361)
+- `Ui::focus` reaches a combobox, and any item of a radio group, toggle group or tree, from inside a dialog too, and scrolls it into view. (#361)
+- The pointer on a part of a widget, as on a day of a calendar, hovers and right clicks the widget, so that its tooltip and context menu show. (#361)
+- `Ui::key_pressed_on` is true while a part of the widget has the keyboard, as the input of a combobox. (#361)
+- Escape that closes a combobox's list or another popup under a text input leaves the keyboard in the input. (#361)
 - The voicing marks of decomposed Japanese kana, as in some file names, are drawn instead of dropped from text without Latin letters. (#355)
 - Text no longer shifts when a letter joins its line, as Chinese did on macOS, and numbers and symbols everywhere. (#355)
 - The spacing in a scrolled text input, as between Chinese and English, no longer shifts while typing. (#354)
-- A multiline text input's scrollbar can be dragged, and pressing any scrollbar keeps the keyboard focus. (#354)
+- Pressing a scrollbar no longer takes the keyboard from the focused widget. (#354)
 - An input method's composition wraps and scrolls with a text input's text instead of running out of sight, and a password shows it as dots. (#354)
 - A text input scrolls to its caret on autofocus, on focus from the app and on any caret key. (#354)
-- Escape on a text input's edit menu closes the menu and leaves the keyboard in the input. (#348)
 - `Response::focused` is true while a part of the widget has the keyboard, as the input of a combobox, a number input's buttons or a range slider's second thumb. (#348)
 - A resizable table column's header has the column's whole width, so its title is no longer cut short and lines up with the cells below. (#347)
 - Pressing a resizable column's edge without dragging it no longer fixes the column's width, so a column that fills keeps filling. (#347)
@@ -108,7 +120,6 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A `Context` that goes on to another offscreen target, as a host does when its surface changes size, draws the theme's background there instead of white. (#314)
 - `App::update` runs again after it closes windows itself, so that closing the last one there, as a tray menu's Quit does, quits the application instead of leaving it running with no window. (#315)
 - On Windows and macOS, a window whose first frame changes its size shows once drawn at that size, not with a frame laid out for the old one. (#315)
-- A scrollbar widens, and one shown only while scrolling appears, as soon as the pointer comes to its edge of the area, not only once it is on the bar or something else redraws. (#329)
 - On Windows, a resizable window without decorations is resized from just outside its sides and bottom, so that a scrollbar or button at those edges takes presses, and it has the system's shadow and, on Windows 11, rounded corners. (#329)
 - On Windows and X11, a precision touchpad scrolls with the fingers instead of with the easing meant for the notches of a mouse wheel, which left the content far behind on a flick. (#330)
 - Icons and outlines are sharp again at low display scales: where their strokes overlap, at joints and corners, they no longer darken into blots. (#333)
@@ -423,7 +434,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...HEAD
+[0.2.0]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/DEEIX-AI/cpui/compare/v0.1.1...v0.1.2

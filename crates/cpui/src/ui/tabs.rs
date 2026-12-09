@@ -134,6 +134,7 @@ impl<'v, V: PartialEq + Clone, T: Display> Element<'_, '_, Tabs<'v, V, T>> {
 
 impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
+        ui.ctx.composite = true;
         let Tabs {
             value,
             tabs,
