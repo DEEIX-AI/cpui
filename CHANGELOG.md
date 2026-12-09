@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#359)
+- A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#366)
 
 ## [0.2.0] - 2026-12-08
 
