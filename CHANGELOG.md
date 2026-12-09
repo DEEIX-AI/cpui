@@ -82,6 +82,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A tab character reaches the next tab stop, four digits apart, instead of showing narrower than a space. (#363)
 - A word too long for an alert, as in a path, breaks within it instead of running past its edge. (#353)
 - `App::paint` runs only for the custom areas being redrawn, not for every change elsewhere in the window. (#344)
 - Han characters take the forms of the app's or the user's language on Windows, macOS, iOS and Android, so Japanese, Korean and Traditional Chinese no longer show in Simplified Chinese fonts, nor Chinese in Japanese ones on Android. (#341)
