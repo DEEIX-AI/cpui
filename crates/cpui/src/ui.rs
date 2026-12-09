@@ -1762,6 +1762,7 @@ impl<'a> Ui<'a> {
             hovered: live && (ctx.hovered() == Some(id) || ctx.hovered_decoration() == Some(id)),
             pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             clicked,
+            press_started: live && ctx.press_started == Some(id),
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
             middle_clicked: live && ctx.middle_clicked == Some(id),

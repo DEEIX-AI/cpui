@@ -33,6 +33,8 @@ pub struct Response {
     pub(crate) hovered: bool,
     pub(crate) pressed: bool,
     pub(crate) clicked: bool,
+    /// A mouse press began on the widget in this pass.
+    pub(crate) press_started: bool,
     pub(crate) clicks: u32,
     pub(crate) secondary_clicked: bool,
     pub(crate) middle_clicked: bool,
@@ -228,7 +230,8 @@ impl Response {
         self.clicks
     }
 
-    /// Counts an activation by keyboard as a single click, unless the pointer clicked.
+    /// Counts an activation as a single click, unless the pointer clicked: by keyboard, or by
+    /// letting go on a menu row after the press that opened the menu.
     pub(crate) fn activate(&mut self) {
         self.clicked = true;
         self.clicks = self.clicks.max(1);
