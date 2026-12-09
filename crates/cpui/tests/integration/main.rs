@@ -36,6 +36,7 @@ mod menu_bar;
 mod modal_focus;
 mod nesting;
 mod number;
+mod pagination;
 mod parallel;
 mod partial;
 mod password;
