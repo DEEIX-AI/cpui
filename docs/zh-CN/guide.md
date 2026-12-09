@@ -363,7 +363,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
-弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。
+弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。它默认显示在组件下方，指针停留 100 毫秒后出现；`ui.tooltip(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))` 可以改到其他方位，并让它等得更久。
 
 提示消息显示在窗口边缘。事件发生时调用一次 `ui.toast`，框架会使消息保持显示数秒。提示消息可以带一个触发动作的按钮（见第 10 节）：
 

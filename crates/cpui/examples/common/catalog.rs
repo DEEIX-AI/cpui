@@ -1940,9 +1940,13 @@ impl Catalog {
         row(
             ui,
             "tooltip (any widget)",
-            "Appears after hovering for a moment",
+            "Placed on a side, after a delay",
             |ui| {
-                ui.button("Hover me").outline().tooltip("This is a tooltip");
+                let hover = ui.button("Hover me").outline().response();
+                ui.tooltip(&hover, "On top, centered, after 600 ms")
+                    .side(Side::Top)
+                    .align(Align::Center)
+                    .delay(std::time::Duration::from_millis(600));
             },
         );
         row(

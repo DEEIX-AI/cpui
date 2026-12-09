@@ -3,7 +3,7 @@
 use crate::common::rect_center;
 use std::time::{Duration, Instant};
 
-use cpui::{App, Context, Key, Offscreen, Rect, Response, Style, Theme, Ui};
+use cpui::{Align, App, Context, Key, Offscreen, Rect, Response, Side, Style, Theme, Ui};
 
 struct Driver<A> {
     r: Offscreen,
@@ -72,6 +72,73 @@ impl App for Tip {
     }
 }
 
+struct Configured {
+    side: Side,
+    align: Align,
+    delay: Option<Duration>,
+    pad: f32,
+    button: Rect,
+}
+
+impl Default for Configured {
+    fn default() -> Self {
+        Configured {
+            side: Side::Bottom,
+            align: Align::Start,
+            delay: None,
+            pad: 20.0,
+            button: Rect::default(),
+        }
+    }
+}
+
+impl App for Configured {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(self.pad)).children(|ui| {
+            let r = ui.button("保存").response();
+            self.button = r.rect();
+            let tip = ui.tooltip(&r, "保存到磁盘").side(self.side).align(self.align);
+            match self.delay {
+                Some(delay) => drop(tip.delay(delay)),
+                None => drop(tip),
+            }
+        });
+    }
+}
+
+struct Pair {
+    first: Rect,
+    second: Rect,
+}
+
+impl App for Pair {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(20)).children(|ui| {
+            ui.row().gap(8).children(|ui| {
+                let first = ui.button("保存").response();
+                self.first = first.rect();
+                ui.tooltip(&first, "保存到磁盘");
+                let second = ui.button("关闭").response();
+                self.second = second.rect();
+                ui.tooltip(&second, "关闭窗口").delay(Duration::from_millis(600));
+            });
+        });
+    }
+}
+
+/// The bounds of the tooltip, when one is shown.
+fn tip_rect<A>(d: &Driver<A>) -> Option<Rect> {
+    let nodes = d.ctx.accessibility().nodes;
+    let (_, tip) = nodes.iter().find(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)?;
+    let b = tip.bounds()?;
+    Some(Rect::new(
+        b.x0 as f32,
+        b.y0 as f32,
+        (b.x1 - b.x0) as f32,
+        (b.y1 - b.y0) as f32,
+    ))
+}
+
 #[test]
 fn tooltips_wait_before_appearing() {
     let mut d = Driver::new(Tip::default());
@@ -91,6 +158,82 @@ fn tooltips_wait_before_appearing() {
     d.wait(400);
     d.frame();
     assert!(shown(&d), "after the delay");
+    let button = d.app.button;
+    let tip = tip_rect(&d).expect("shown after the delay");
+    assert!(
+        tip.y > button.bottom(),
+        "below the button: {tip:?}, {button:?}"
+    );
+    assert!(
+        (tip.x - button.x).abs() < 0.5,
+        "starts where the button starts: {tip:?}, {button:?}"
+    );
+}
+
+#[test]
+fn a_tooltip_goes_on_the_side_and_alignment_asked_for() {
+    let mut d = Driver::new(Configured {
+        side: Side::Top,
+        align: Align::End,
+        pad: 160.0,
+        ..Configured::default()
+    });
+    d.hover(rect_center(d.app.button));
+    d.wait(400);
+    d.frame();
+    let button = d.app.button;
+    let tip = tip_rect(&d).expect("shown after the delay");
+    assert!(
+        tip.bottom() < button.y,
+        "above the button: {tip:?}, {button:?}"
+    );
+    assert!(
+        (tip.right() - button.right()).abs() < 0.5,
+        "ends where the button ends: {tip:?}, {button:?}"
+    );
+}
+
+#[test]
+fn a_tooltip_waits_for_the_delay_it_is_given() {
+    let mut d = Driver::new(Configured {
+        delay: Some(Duration::from_millis(600)),
+        ..Configured::default()
+    });
+    d.hover(rect_center(d.app.button));
+    let hover_at = d.start + Duration::from_millis(d.ms);
+    d.wait(300);
+    let out = d.frame();
+    assert!(tip_rect(&d).is_none(), "not at the default delay");
+    assert_eq!(
+        out.wake,
+        Some(hover_at + Duration::from_millis(600)),
+        "wakes when its own delay is due"
+    );
+    d.wait(350);
+    d.frame();
+    assert!(tip_rect(&d).is_some(), "after its own delay");
+}
+
+#[test]
+fn a_tooltip_with_a_delay_does_not_skip_the_wait_after_another() {
+    let mut d = Driver::new(Pair {
+        first: Rect::default(),
+        second: Rect::default(),
+    });
+    d.hover(rect_center(d.app.first));
+    d.wait(400);
+    d.frame();
+    assert!(
+        tip_rect(&d).is_some(),
+        "the default one shows after its wait"
+    );
+    d.hover(rect_center(d.app.second));
+    d.wait(300);
+    d.frame();
+    assert!(tip_rect(&d).is_none(), "the fixed delay is not skipped");
+    d.wait(400);
+    d.frame();
+    assert!(tip_rect(&d).is_some(), "shown once its delay has passed");
 }
 
 #[test]

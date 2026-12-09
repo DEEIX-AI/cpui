@@ -423,7 +423,10 @@ them. `ui.is_dialog_open(key)` reports whether a dialog is open, and `ui.dialog_
 whether the user closed it this frame, with Escape, a click on the scrim or a cancel, as opposed to
 the app's own `close_dialog`. A tooltip is a setting available
 on every widget: `.tooltip("…")`. It shows while the pointer rests on the widget or the keyboard
-focus is on it, and Escape closes it.
+focus is on it, and Escape closes it. By default it appears below the widget once the pointer has
+rested on it for a tenth of a second;
+`ui.tooltip(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))`
+places it elsewhere and has it wait longer.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that

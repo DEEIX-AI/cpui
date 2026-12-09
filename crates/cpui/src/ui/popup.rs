@@ -53,15 +53,120 @@ fn dialog_id(key: impl Hash) -> Id {
     Id::ROOT.with(("dialog", key))
 }
 
+/// A tooltip being set up, created by [`Ui::tooltip`] and shown when dropped, after its settings
+/// are chained. It holds the [`Ui`] until then, so finish the statement before drawing more.
+///
+/// # Examples
+///
+/// ```
+/// # use cpui::Side;
+/// # cpui::doctest::show(move |ui| {
+/// let save = ui.button("Save").response();
+/// ui.tooltip(&save, "Writes the file").side(Side::Top);
+/// # });
+/// ```
+pub struct Tooltip<'u, 'a> {
+    ui: &'u mut Ui<'a>,
+    target: Response,
+    text: Range<u32>,
+    side: Side,
+    align: Align,
+    delay: Option<Duration>,
+}
+
+impl<'u, 'a> Tooltip<'u, 'a> {
+    pub(super) fn new(ui: &'u mut Ui<'a>, target: Response, text: Range<u32>) -> Self {
+        Tooltip {
+            ui,
+            target,
+            text,
+            side: Side::Bottom,
+            align: Align::Start,
+            delay: None,
+        }
+    }
+
+    /// The side of the widget to appear on, below by default. Without room there, it appears
+    /// on the opposite side.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Side;
+    /// # cpui::doctest::show(move |ui| {
+    /// let save = ui.button("Save").response();
+    /// ui.tooltip(&save, "Writes the file").side(Side::Top);
+    /// # });
+    /// ```
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// Where along that side: [`Align::Start`] lines it up with the start of the widget, the
+    /// default, [`Align::Center`] centers it on it and [`Align::End`] lines up the ends.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Align;
+    /// # cpui::doctest::show(move |ui| {
+    /// let save = ui.button("Save").response();
+    /// ui.tooltip(&save, "Writes the file").align(Align::Center);
+    /// # });
+    /// ```
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// How long the pointer rests on the widget before the tooltip shows, 100 ms by default.
+    /// A set delay applies to every showing; only the default keeps the quicker repeat after
+    /// another tooltip.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::time::Duration;
+    /// # cpui::doctest::show(move |ui| {
+    /// let save = ui.button("Save").response();
+    /// ui.tooltip(&save, "Writes the file").delay(Duration::from_millis(600));
+    /// # });
+    /// ```
+    pub fn delay(mut self, delay: Duration) -> Self {
+        self.delay = Some(delay);
+        self
+    }
+}
+
+impl Drop for Tooltip<'_, '_> {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let Tooltip {
+                ui,
+                target,
+                text,
+                side,
+                align,
+                delay,
+            } = self;
+            ui.tooltip_range(target, text.clone(), None, *side, *align, *delay);
+        }
+    }
+}
+
 impl<'a> Ui<'a> {
-    /// Shows the tooltip `text` (a range of `strings`) below `target` once the pointer rests on it,
-    /// or while it has the keyboard focus. Escape and activating `target` close it until both
-    /// leave.
+    /// Shows the tooltip `text` (a range of `strings`) on `side` of `target` once the pointer
+    /// rests on it, or while it has the keyboard focus. Escape and activating `target` close it
+    /// until both leave.
     pub(super) fn tooltip_range(
         &mut self,
         target: &Response,
         text: Range<u32>,
         key: Option<Shortcut>,
+        side: Side,
+        align: Align,
+        delay: Option<Duration>,
     ) {
         let ctx = &mut *self.ctx;
         if let Some(access) = ctx.access.iter_mut().rev().find(|a| a.is_of(target.id)) {
@@ -79,14 +184,19 @@ impl<'a> Ui<'a> {
         }
         let hidden = ctx.tooltip_hidden == Some(target.id);
         let resting = target.hovered && !ctx.input.down && !ctx.tooltip_pressed;
+        let wait = delay.unwrap_or(TOOLTIP_DELAY);
         let rested = resting
             && ctx.hot_since.is_some_and(|since| {
-                let at = since + TOOLTIP_DELAY;
-                let warm = ctx.tooltip_at.is_some_and(|shown| now < shown + TOOLTIP_WARM);
-                if now < at && !warm {
+                // A delay too long for the clock never comes due.
+                let at = since.checked_add(wait);
+                // Moving along a toolbar after another tooltip skips the default wait.
+                let warm = delay.is_none()
+                    && ctx.tooltip_at.is_some_and(|shown| now < shown + TOOLTIP_WARM);
+                let due = at.is_some_and(|at| now >= at);
+                if let Some(at) = at.filter(|at| now < *at && !warm) {
                     ctx.wake_at(at);
                 }
-                now >= at || warm
+                due || warm
             });
         let open = !hidden && (keyboard || rested);
         if open {
@@ -103,7 +213,12 @@ impl<'a> Ui<'a> {
             .bg(t.tooltip)
             .rounded(t.radius_sm)
             .opacity(shown);
-        let (_, id, node) = self.float_layer(Place::Below(target.last_rect), style, false, |ui| {
+        let place = Place::Anchored {
+            anchor: target.last_rect,
+            side,
+            align,
+        };
+        let (_, id, node) = self.float_layer(place, style, false, |ui| {
             ui.text_from(text).text_sm().text_color(t.tooltip_foreground);
             if let Some(key) = key {
                 let color = t.tooltip_foreground.alpha(0.6);

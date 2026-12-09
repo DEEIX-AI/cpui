@@ -206,7 +206,8 @@ pub use ui::{
     ScrollMetrics, Scrollbar, Segmented, SegmentedItem, SegmentedUi, Select, Sheet, SidebarItem,
     Slider, Sort, SortDirection, Spinner, Submenu, Switch, Table, TableColumn, TableResponse,
     TableRow, Tabs, Text, TextInput, TextRun, TextSelection, TimeInput, Toast, ToastPosition,
-    Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tree, TreeItem, TreeUi, Ui, Widget,
+    Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tooltip, Tree, TreeItem, TreeUi, Ui,
+    Widget,
 };
 pub use window::{Attention, Monitor, TitleBarInsets, Window};
 pub use winit::raw_window_handle;

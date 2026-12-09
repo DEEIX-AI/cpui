@@ -76,7 +76,7 @@ pub use number::{Num, NumberInput};
 pub use pagination::Pagination;
 pub use painter::Painter;
 pub use popup::{
-    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet,
+    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet, Tooltip,
 };
 pub use radio::{Radio, RadioGroup, RadioGroupUi, RadioItem};
 pub use reorderable::Reorderable;
@@ -1682,6 +1682,9 @@ impl<'a> Ui<'a> {
     /// [`Element::tooltip`] does. Use it when the text depends on where the pointer is, such as
     /// the value under it in a chart.
     ///
+    /// The returned [`Tooltip`] shows when dropped; [`side`](Tooltip::side),
+    /// [`align`](Tooltip::align) and [`delay`](Tooltip::delay) place it and set when it appears.
+    ///
     /// # Examples
     ///
     /// ```
@@ -1693,9 +1696,9 @@ impl<'a> Ui<'a> {
     /// }
     /// # });
     /// ```
-    pub fn tooltip(&mut self, response: &Response, text: impl Display) {
+    pub fn tooltip(&mut self, response: &Response, text: impl Display) -> Tooltip<'_, 'a> {
         let text = self.push_text(text);
-        self.tooltip_range(response, text, None);
+        Tooltip::new(self, *response, text)
     }
 
     /// Returns whether `key` was pressed and not handled by the focused widget or an open popup.
