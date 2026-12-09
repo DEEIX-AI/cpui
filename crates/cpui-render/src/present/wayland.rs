@@ -3,12 +3,16 @@
 //! `softbuffer` presents `Xrgb8888` buffers on Wayland, which carry no alpha. When a window keeps
 //! per-pixel alpha, this presenter attaches premultiplied `Argb8888` `wl_shm` buffers directly to
 //! the window's `wl_surface` on a private Wayland event queue.
+//!
+//! `softbuffer` does the same in its development version, with an alpha mode, but no release has it
+//! yet. Once one does, this module goes and `softbuffer` presents alpha as it does on the other
+//! platforms.
 
 // Scope: this module. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)]
 
 use std::fs::File;
-use std::os::fd::{AsFd, FromRawFd};
+use std::os::fd::{AsFd, AsRawFd, FromRawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -273,16 +277,31 @@ impl Drop for WaylandAlpha {
     }
 }
 
-/// Creates a private anonymous shared-memory file of `size` bytes via `memfd_create`.
+/// Creates a private anonymous shared-memory file of `size` bytes via `memfd_create`, sealed
+/// against shrinking: a compositor that maps it is not left to fault on a file the client cut short.
 fn create_shm_file(size: u64) -> Option<File> {
-    // SAFETY: valid NUL-terminated static C string and `MFD_CLOEXEC` flag.
-    let fd = unsafe { libc::memfd_create(c"cpui-wayland-shm".as_ptr(), libc::MFD_CLOEXEC) };
+    // SAFETY: valid NUL-terminated static C string and flags.
+    let fd = unsafe {
+        libc::memfd_create(
+            c"cpui-wayland-shm".as_ptr(),
+            libc::MFD_CLOEXEC | libc::MFD_ALLOW_SEALING,
+        )
+    };
     if fd < 0 {
         return None;
     }
     // SAFETY: `fd` is a newly created owned file descriptor from `memfd_create`.
     let file = unsafe { File::from_raw_fd(fd) };
     file.set_len(size).ok()?;
+    // SAFETY: `file` owns the valid descriptor. Sealing only hardens the file, so a failure is
+    // ignored.
+    unsafe {
+        libc::fcntl(
+            file.as_raw_fd(),
+            libc::F_ADD_SEALS,
+            libc::F_SEAL_SHRINK | libc::F_SEAL_SEAL,
+        )
+    };
     Some(file)
 }
 

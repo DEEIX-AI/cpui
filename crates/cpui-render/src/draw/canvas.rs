@@ -829,36 +829,6 @@ impl Canvas<'_> {
         }
     }
 
-    /// Masks pixels outside the corners of `area` rounded by `radii` to transparent (premultiplied
-    /// alpha). Does nothing on opaque canvases.
-    pub(crate) fn mask_corners(&mut self, area: IRect, radii: [f32; 4], clip: IRect) {
-        if !self.alpha {
-            return;
-        }
-        let Some((radii, corners)) = corner_tiles(area, radii) else {
-            return;
-        };
-
-        for (corner, r) in corners.into_iter().zip(radii) {
-            let Some(v) = self.visible(corner, clip) else {
-                continue;
-            };
-
-            for y in v.y0..v.y1 {
-                let py = y as f32 + 0.5;
-                for (i, p) in self.span(y, v.x0, v.x1).iter_mut().enumerate() {
-                    let px = (v.x0 + i as i32) as f32 + 0.5;
-                    let d = rounded_distance(area, r, px, py);
-                    match ((0.5 - d).clamp(0.0, 1.0) * 255.0) as u32 {
-                        0 => *p = 0,
-                        255 => {}
-                        cov => *p = mix_premul(0, *p, cov),
-                    }
-                }
-            }
-        }
-    }
-
     /// Puts the pixels `saved` from `tiles` back outside the corners of `area` rounded by `radii`,
     /// blended with what is drawn there along the arcs.
     pub(crate) fn restore_rounded_corners(

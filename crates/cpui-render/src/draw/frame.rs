@@ -681,39 +681,6 @@ impl Frame<'_> {
         self.trim_corners(rect, radius.into(), color, true);
     }
 
-    /// Masks the corners of `rect` rounded by `radius` to transparent on a frame that keeps
-    /// per-pixel alpha. Does nothing on opaque frames.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cpui_render::{Color, Rect, Renderer};
-    ///
-    /// # fn main() -> Result<(), cpui_render::Error> {
-    /// let mut renderer = Renderer::offscreen(16.0, 16.0, 1.0, Color::hex(0xffffff))?;
-    /// renderer.set_transparent(true);
-    /// renderer.draw(|frame| {
-    ///     let rect = Rect::new(0.0, 0.0, 16.0, 16.0);
-    ///     frame.rect(rect, Color::hex(0x2563eb));
-    ///     frame.mask_corners(rect, 4.0);
-    /// });
-    /// let pixels = &renderer.snapshot().unwrap().pixels;
-    /// assert_eq!(pixels[0] >> 24, 0);
-    /// assert_eq!(pixels[8 * 16 + 8] >> 24, 255);
-    /// # Ok(())
-    /// # }
-    /// ```
-    pub fn mask_corners(&mut self, rect: Rect, radius: impl Into<Corners>) {
-        if !self.canvas.alpha || rect.w <= 0.0 || rect.h <= 0.0 {
-            return;
-        }
-        let area = self.area(rect);
-        let clip = self.limit;
-        self.settle(area.intersect(clip));
-        let radii = self.physical(radius.into());
-        self.canvas.mask_corners(area, radii, clip);
-    }
-
     fn trim_corners(&mut self, rect: Rect, radius: Corners, color: Color, surface: bool) {
         let color = self.faded(color);
         if rect.w <= 0.0 || rect.h <= 0.0 || color.a <= 0.0 {

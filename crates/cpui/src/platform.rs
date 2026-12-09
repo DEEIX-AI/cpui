@@ -337,9 +337,9 @@ pub(crate) fn focus_window(window: &Window) {
     }
 }
 
-/// Whether a window created transparent shows what is behind it: on macOS, Windows, Linux
-/// Wayland, and X11 with a compositing manager; not on X11 without a compositor, other Wayland
-/// targets, the web, or mobile.
+/// Whether a window created transparent shows what is behind it: on macOS, Windows, Wayland on
+/// Linux, and X11 with a compositing manager; not on X11 without one, on Wayland elsewhere, on
+/// the web or on mobile.
 #[cfg_attr(
     not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
     allow(unused_variables)
