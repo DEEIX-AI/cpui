@@ -37,6 +37,9 @@ impl<'a> Ui<'a> {
     /// where pages are left out. Nothing is shown when there is one page or none. Picking
     /// another page reports [`changed`](Element::changed).
     ///
+    /// Once the pages no longer fit, the buttons stay as many as the page changes, so the next
+    /// button keeps its place under a pointer that clicks it again and again.
+    ///
     /// The app keeps `page` below `pages`: a page past the end shows as the last.
     ///
     /// # Examples
@@ -66,7 +69,7 @@ impl<'a> Ui<'a> {
 
 impl Element<'_, '_, Pagination<'_>> {
     /// How many pages to show on each side of the current one, 1 by default and at most 5. The
-    /// first and last pages always show.
+    /// first and last pages always show, and an ellipsis never stands for fewer than two pages.
     ///
     /// # Examples
     ///
@@ -274,28 +277,41 @@ enum Item {
     Gap,
 }
 
-/// The pages to show around `current`: the first and last always, and `siblings` either side of
-/// the current one, with gaps where pages are left out. Yields without allocating.
+/// The buttons for `current` of `pages`: all the pages when they fit, else the first and last
+/// with `siblings` either side of the current one between them. Gaps stand for the rest, and the
+/// window gives way at an end, so that there are always `2 * siblings + 5` buttons and a gap never
+/// stands for a single page. Yields without allocating.
 fn page_items(current: usize, pages: usize, siblings: usize) -> impl Iterator<Item = Item> {
-    let window = siblings.saturating_mul(2).saturating_add(1);
-    // Few enough to show all, with the first and last and an ellipsis either side.
-    let (start, end) = if pages <= window.saturating_add(4) {
-        (0, pages)
-    } else {
-        let start = current.saturating_sub(siblings);
-        let end = start.saturating_add(window - 1).min(pages - 1) + 1;
-        (end.saturating_sub(window), end)
-    };
-    let first = (start > 0).then_some(Item::Page(0));
-    let before = (start > 1).then_some(Item::Gap);
-    let after = (end < pages && end.saturating_add(1) < pages).then_some(Item::Gap);
-    let last = (end < pages).then_some(Item::Page(pages.saturating_sub(1)));
-    first
-        .into_iter()
-        .chain(before)
-        .chain((start..end).map(Item::Page))
-        .chain(after)
-        .chain(last)
+    let slots = siblings.saturating_mul(2).saturating_add(5);
+    let last = pages.saturating_sub(1);
+    // The window would touch the first page, or the last, and the end takes its place.
+    let near_start = current < siblings.saturating_add(3);
+    let near_end = current.saturating_add(siblings).saturating_add(3) >= pages;
+    (0..pages.min(slots)).map(move |slot| {
+        if pages <= slots {
+            Item::Page(slot)
+        } else if near_start {
+            // The first pages, a gap, the last page.
+            match slot {
+                s if s < slots - 2 => Item::Page(s),
+                s if s == slots - 2 => Item::Gap,
+                _ => Item::Page(last),
+            }
+        } else if slot == 0 {
+            Item::Page(0)
+        } else if slot == 1 {
+            Item::Gap
+        } else if near_end {
+            // The first page, a gap, the last pages.
+            Item::Page(pages - slots + slot)
+        } else if slot == slots - 2 {
+            Item::Gap
+        } else if slot == slots - 1 {
+            Item::Page(last)
+        } else {
+            Item::Page(current - siblings + slot - 2)
+        }
+    })
 }
 
 #[cfg(test)]
