@@ -7,7 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - On Wayland, `Options::transparent(true)` shows what is behind the window wherever the interface draws nothing, as it does on macOS, Windows and X11 with a compositing manager. (#358)
-- `Ui::line_break` ends the line in a wrapping row such as `flow`, so the next child starts a new one. (#369)
+- `Ui::line_break` ends the line in a wrapping row such as `flow`, so the next child starts a new one. (#370)
 
 ### Changed
 
