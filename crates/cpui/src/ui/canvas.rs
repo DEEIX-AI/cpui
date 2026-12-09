@@ -333,7 +333,7 @@ impl Widget for CustomArea {
         };
         let node = ui.leaf(style, (0.0, 0.0), content);
         ui.widget(id, node, self.passive);
-        if self.focusable && !ui.disabled {
+        if self.focusable {
             ui.focus_order(id, node);
         }
         if self.ime && response.focused {
@@ -661,7 +661,7 @@ impl Canvas<'_, '_> {
             true => ui.decoration(id, node),
             false => ui.widget(id, node, self.passive),
         }
-        if self.focusable && !ui.disabled {
+        if self.focusable {
             ui.focus_order(id, node);
         }
         if ime {

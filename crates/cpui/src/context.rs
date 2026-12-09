@@ -608,6 +608,14 @@ pub struct Context {
     pub(crate) focusables: Vec<(Id, u32)>,
     /// Those of them that Tab passes over, focused only by the pointer or the app.
     pub(crate) tab_skipped: IdSet<Id>,
+    /// The deferred focus target last given another pass to be built.
+    pub(crate) sought_focus: Option<Id>,
+    /// The Tab stops of each widget made of parts, as (widget, stop), the one that stands for it
+    /// first; and those of the pass before, for what is asked ahead of a widget.
+    pub(crate) parts: Vec<(Id, Id)>,
+    pub(crate) parts_before: Vec<(Id, Id)>,
+    /// The first control declared since a field cleared this, enabled or not, for it to name.
+    pub(crate) first_control: Option<Id>,
     /// Modal backdrop node. Focus stays in its layer and above.
     pub(crate) modal: Option<u32>,
     /// See [`Context::accessibility`].
@@ -866,6 +874,10 @@ impl Context {
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
+            sought_focus: None,
+            parts: Vec::new(),
+            parts_before: Vec::new(),
+            first_control: None,
             tab_skipped: IdSet::default(),
             modal: None,
             access: Vec::new(),
@@ -1095,6 +1107,8 @@ impl Context {
         self.built_size = Some(size);
         std::mem::swap(&mut self.focus_held, &mut self.focus_holders);
         self.focus_holders.clear();
+        std::mem::swap(&mut self.parts, &mut self.parts_before);
+        self.parts.clear();
         let focus = self.focus;
         self.build(renderer, app);
         self.tree.layout_widths();
@@ -1604,6 +1618,7 @@ impl Context {
             kept
         });
 
+        self.focus_parts();
         self.contain_modal_focus();
         self.apply_deferred_focus();
         if self.input.keys.contains(&Key::Tab) {

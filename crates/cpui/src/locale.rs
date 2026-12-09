@@ -79,6 +79,10 @@ pub struct Locale {
     pub pick_date: &'static str,
     /// Empty date range picker placeholder.
     pub pick_date_range: &'static str,
+    /// The low thumb of a range slider.
+    pub minimum: &'static str,
+    /// The high thumb of a range slider.
+    pub maximum: &'static str,
     /// Color picker: the saturation and brightness area.
     pub saturation_brightness: &'static str,
     /// Color picker: the hue bar.
@@ -148,6 +152,8 @@ impl Locale {
             day_period: "AM/PM",
             pick_date: "Pick a date",
             pick_date_range: "Pick a date range",
+            minimum: "Minimum",
+            maximum: "Maximum",
             saturation_brightness: "Saturation and brightness",
             hue: "Hue",
             opacity: "Opacity",
@@ -200,6 +206,8 @@ impl Locale {
             day_period: "上午/下午",
             pick_date: "选择日期",
             pick_date_range: "选择日期范围",
+            minimum: "最小值",
+            maximum: "最大值",
             saturation_brightness: "饱和度和亮度",
             hue: "色相",
             opacity: "不透明度",
@@ -254,6 +262,8 @@ impl Locale {
             day_period: "上午/下午",
             pick_date: "選擇日期",
             pick_date_range: "選擇日期範圍",
+            minimum: "最小值",
+            maximum: "最大值",
             saturation_brightness: "飽和度與亮度",
             hue: "色相",
             opacity: "不透明度",
@@ -306,6 +316,8 @@ impl Locale {
             day_period: "午前/午後",
             pick_date: "日付を選択",
             pick_date_range: "期間を選択",
+            minimum: "最小値",
+            maximum: "最大値",
             saturation_brightness: "彩度と明度",
             hue: "色相",
             opacity: "不透明度",
@@ -358,6 +370,8 @@ impl Locale {
             day_period: "오전/오후",
             pick_date: "날짜 선택",
             pick_date_range: "기간 선택",
+            minimum: "최솟값",
+            maximum: "최댓값",
             saturation_brightness: "채도 및 밝기",
             hue: "색상",
             opacity: "불투명도",

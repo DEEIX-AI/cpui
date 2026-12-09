@@ -24,12 +24,41 @@ impl Context {
     /// Focuses a widget and builds again to apply it this frame. Key-driven focus shows the ring.
     pub(crate) fn request_focus(&mut self, id: Id) {
         // Skip if focused, else per-frame callers never idle or scroll away.
-        if self.focus == Some(id) {
+        if self.has_focus(id) {
             return;
         }
         (self.focus, self.reveal_focus) = (Some(id), true);
         self.focus_visible = !self.input.shortcuts.is_empty() || !self.input.keys.is_empty();
         self.settle = true;
+    }
+
+    /// Whether widget `id` has the keyboard, itself or in one of its parts.
+    pub(crate) fn has_focus(&self, id: Id) -> bool {
+        let mut parts = self.parts.iter().chain(&self.parts_before);
+        self.focus == Some(id)
+            || parts.any(|&(whole, part)| whole == id && self.focus == Some(part))
+    }
+
+    /// Whether `id` has the focus or is about to, so that a widget keeps it built.
+    pub(crate) fn wants_focus(&self, id: Id) -> bool {
+        self.focus == Some(id) || self.deferred_focus == Some(id)
+    }
+
+    /// Hands what was asked of a widget made of parts, which is no Tab stop itself, to the part
+    /// that stands for it.
+    pub(super) fn focus_parts(&mut self) {
+        let part_of = |asked: Option<Id>| {
+            let whole = asked?;
+            if self.focusables.iter().any(|&(id, _)| id == whole) {
+                return None;
+            }
+            self.parts.iter().find(|&&(of, _)| of == whole).map(|&(_, part)| part)
+        };
+        let (focus, deferred) = (part_of(self.focus), part_of(self.deferred_focus));
+        if focus.is_some() {
+            (self.focus, self.settle) = (focus, true);
+        }
+        self.deferred_focus = deferred.or(self.deferred_focus);
     }
 
     /// Waits for layout to establish which widgets are inside an open or just closing modal.
@@ -69,9 +98,16 @@ impl Context {
             .find(|&&(target, _)| target == id)
             .map(|&(_, node)| node);
         let Some(node) = node else {
-            self.deferred_focus = None;
+            // A row far from view is built only once asked for: look once more after the next
+            // pass. Once, or asking each frame for what cannot take focus would never rest.
+            if self.sought_focus.replace(id) == Some(id) {
+                self.deferred_focus = None;
+            } else {
+                self.settle = true;
+            }
             return;
         };
+        self.sought_focus = None;
         if self.layers[node as usize] >= self.modal_floor() {
             self.deferred_focus = None;
             self.request_focus(id);
@@ -97,6 +133,11 @@ impl Context {
     pub(crate) fn register_closer_at(&mut self, closer: Id, node: u32) {
         self.closers.push((closer, Some(node)));
         self.claim_keys(crate::input::KeySet::of(&[Key::Escape]));
+    }
+
+    /// Returns whether the previous pass had anything for Escape to close.
+    pub(crate) fn has_closer(&self) -> bool {
+        self.escape_target.is_some()
     }
 
     /// Returns whether `closer` was the topmost closable popup in the previous pass.
@@ -156,30 +197,26 @@ impl Context {
                 && (seen.w > 0.0 && seen.h > 0.0 || panned(n))
                 && self.link_shown(id, node)
         };
-        let count = self.focusables.iter().filter(reachable).count();
+        let all = || self.focusables.iter().filter(reachable).map(|&(id, _)| id);
+        let stops = || all().filter(|id| !self.tab_skipped.contains(id));
+        // From where the focus is, even on one Tab passes over, as after a click; around the
+        // ends, or from them without one.
+        let current = self.focus;
+        let other = |id: &Id| Some(*id) != current;
+        let next = match self.input.shift {
+            false => (all().skip_while(other).skip(1))
+                .find(|id| !self.tab_skipped.contains(id))
+                .or_else(|| stops().next()),
+            true => (all().take_while(other).filter(|id| !self.tab_skipped.contains(id)))
+                .last()
+                .or_else(|| stops().last()),
+        };
         // None reachable, or Tab passes over them all.
-        if (self.focusables.iter().filter(reachable)).all(|(id, _)| self.tab_skipped.contains(id)) {
+        if next.is_none() {
             return;
         }
-        let at = |i: usize| self.focusables.iter().filter(reachable).nth(i).map(|&(id, _)| id);
-        let current =
-            (self.focusables.iter().filter(reachable)).position(|&(id, _)| Some(id) == self.focus);
-        // From a widget Tab passes over, as one focused by a click, on to its neighbor.
-        let step = |i: usize| match self.input.shift {
-            false => (i + 1) % count,
-            true => (i + count - 1) % count,
-        };
-        let mut next = match (current, self.input.shift) {
-            (Some(i), _) => step(i),
-            (None, false) => 0,
-            (None, true) => count - 1,
-        };
-        while at(next).is_some_and(|id| self.tab_skipped.contains(&id)) {
-            next = step(next);
-        }
-        let id = at(next);
-        self.focus = id;
-        (self.focus_visible, self.tabbed, self.reveal_focus) = (true, id, true);
+        self.focus = next;
+        (self.focus_visible, self.tabbed, self.reveal_focus) = (true, next, true);
     }
 
     /// Up and Down: cycles through the topmost menu, starting at an end if focus is outside.
@@ -223,6 +260,9 @@ impl Context {
         let mut candidates = self.focusables.iter().chain(&self.menu_items);
         if let Some(&(_, node)) = candidates.find(|&&(id, _)| id == focus) {
             self.reveal_link_or_node(focus, node);
+        } else {
+            // A row far from view is built only once it has the focus, as the next pass does.
+            self.reveal_focus = self.settle;
         }
     }
 

@@ -751,7 +751,8 @@ impl<'v> Editor<'v, '_> {
             }
             // A multiline Enter that could not insert a newline submits nothing.
             Key::Enter => response.submitted |= !self.multiline,
-            Key::Escape => ctx.focus = None,
+            // With something open to close, such as a list under the text, Escape is for that.
+            Key::Escape if !ctx.has_closer() => ctx.focus = None,
             _ => {}
         }
     }

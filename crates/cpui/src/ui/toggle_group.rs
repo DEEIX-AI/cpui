@@ -295,6 +295,7 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
         let focus = ui.ctx.focus.filter(|f| roving.last.contains(f));
         // Entering the group lands on the first pressed toggle, or the first.
         roving.stop = focus.or(roving.was_pressed).or(roving.last.first().copied());
+        let items = ui.ctx.access.len();
         let mut group = ToggleGroupUi {
             ui,
             chosen: &mut self.chosen,
@@ -313,6 +314,10 @@ impl<'a, V: PartialEq> ToggleGroup<'_, 'a, V> {
         let frame = ui.ctx.frames;
         ui.ctx.locals.insert(key, (roving as Box<dyn std::any::Any>, frame));
         ui.ctx.tree.close();
+        // The toggles are its parts, so that a field names the whole.
+        for access in &mut ui.ctx.access[items..] {
+            access.owner.get_or_insert(id);
+        }
         let access = ui.describe(id, node, accesskit::Role::Group);
         access.label = self.label.unwrap_or_default();
         access.description = self.aria_description.unwrap_or_default();

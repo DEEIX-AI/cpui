@@ -188,6 +188,23 @@ fn each_thumb_of_a_range_slider_takes_the_keyboard() {
     assert_eq!((d.app.low, d.app.high), (0, 0));
 }
 
+#[test]
+fn a_range_slider_names_its_thumbs_and_takes_its_own_name_as_a_whole() {
+    struct Priced;
+    impl App for Priced {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let (mut low, mut high) = (1, 9);
+            ui.field("Price").children(|ui| {
+                ui.range_slider(&mut low, &mut high, 0..=10);
+            });
+        }
+    }
+    let d = Driver::new(Priced);
+    let whole = d.node(Role::Group, "Price");
+    let thumbs = [d.id(Role::Slider, "Minimum"), d.id(Role::Slider, "Maximum")];
+    assert_eq!(whole.children(), thumbs);
+}
+
 #[derive(Default)]
 struct Nav {
     page: u8,

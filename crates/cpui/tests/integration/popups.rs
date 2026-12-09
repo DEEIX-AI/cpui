@@ -119,6 +119,7 @@ fn keyboard_focus_shows_the_tooltip_and_escape_closes_it_before_the_dialog() {
         open: bool,
         opened: bool,
         focused: bool,
+        at: Option<cpui::Time>,
     }
     impl App for InDialog {
         fn ui(&mut self, ui: &mut Ui<'_>) {
@@ -126,7 +127,9 @@ fn keyboard_focus_shows_the_tooltip_and_escape_closes_it_before_the_dialog() {
                 ui.open_dialog("d");
             }
             ui.dialog("d").title("对话框").children(|ui| {
-                self.focused = ui.button("保存").tooltip("保存到磁盘").response().focused();
+                // The keyboard goes to a part of it, not to the widget's own id.
+                let time = ui.time_input(&mut self.at).tooltip("保存到磁盘");
+                self.focused = time.response().focused();
             });
             self.open = ui.is_dialog_open("d");
         }
