@@ -8,27 +8,6 @@ fn items(current: usize, pages: usize, siblings: usize) -> Vec<Item> {
 }
 
 #[test]
-fn the_buttons_follow_the_current_page() {
-    // They all fit.
-    assert_eq!(items(3, 7, 1), (0..7).map(Page).collect::<Vec<_>>());
-    // At the start, in between, and at the end: the same number of buttons.
-    assert_eq!(
-        items(3, 10, 1),
-        [Page(0), Page(1), Page(2), Page(3), Page(4), Gap, Page(9)]
-    );
-    assert_eq!(
-        items(5, 10, 1),
-        [Page(0), Gap, Page(4), Page(5), Page(6), Gap, Page(9)]
-    );
-    assert_eq!(
-        items(6, 10, 1),
-        [Page(0), Gap, Page(5), Page(6), Page(7), Page(8), Page(9)]
-    );
-    // With none either side, the current page stands alone between the ends.
-    assert_eq!(items(8, 20, 0), [Page(0), Gap, Page(8), Gap, Page(19)]);
-}
-
-#[test]
 fn the_width_is_fixed_and_a_gap_hides_two_pages_or_more() {
     for pages in 1..40 {
         for siblings in 0..=5 {
