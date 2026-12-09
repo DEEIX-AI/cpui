@@ -2,6 +2,12 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Changed
+
+- A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#359)
+
 ## [0.2.0] - 2026-12-08
 
 Margins and absolute position, gradients and per-corner radii, time inputs, lists with rows of any height, scrollbar modes and snapping, text editing from the app, windows that hide, minimize and open over others, closable tabs and alerts, bitmap icons, and sharper icons and lines.

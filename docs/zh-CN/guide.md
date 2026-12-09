@@ -330,7 +330,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 |---|---|---|
 | `popover(&trigger)`，用 `.side(Side::Top)` 和 `.align(Align::Center)` 设置位置 | 点击触发组件 | 在外部按下、Esc、选中菜单项、`close_popover()` |
 | `hover_card(&trigger)`，位置设置同弹出框 | 指针停留在触发组件上，或键盘焦点移到触发组件 | 指针离开触发组件和卡片、Esc、在外部按下 |
-| `dropdown_menu(&trigger)` | 点击触发组件 | 选中一项、再次点击触发组件、在外部按下、Esc |
+| `dropdown_menu(&trigger)` | 按下触发组件；按住后在某一项上松开即选中 | 选中一项、再次按下触发组件、在外部按下、Esc |
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
