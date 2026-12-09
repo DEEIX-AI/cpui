@@ -335,12 +335,16 @@ impl Widget for TimeInput<'_> {
             (true, false) => &[Segment::Hour, Segment::Minute, Segment::Period],
         };
         let part = |segment: Segment| id.with(segment as u8);
-        // A press on the field, or focus asked of the widget, goes to the hour.
+        // The hour stands for the widget, whichever segment comes first, and takes a press on the
+        // field.
+        if !disabled {
+            ui.ctx.parts.push((id, part(Segment::Hour)));
+        }
         let pressed = ui.ctx.input.pressed && ui.ctx.hot == Some(id);
-        if !disabled && (pressed || ui.ctx.focus == Some(id)) {
+        if !disabled && pressed {
             ui.ctx.focus = Some(part(Segment::Hour));
-            ui.ctx.focus_claimed |= pressed;
-            ui.ctx.focus_visible &= !pressed;
+            ui.ctx.focus_claimed = true;
+            ui.ctx.focus_visible = false;
         }
         let before = *value;
         let mut at =

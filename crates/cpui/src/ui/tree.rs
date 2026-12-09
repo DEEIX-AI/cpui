@@ -838,7 +838,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
             selected || (first && !tree.has_selected)
         };
         tree.y += t.row_height;
-        if !(near || tab_stop || tree.focus == Some(id)) {
+        if !(near || tab_stop || tree.focus == Some(id) || tree.ui.ctx.wants_focus(id)) {
             tree.skipped += t.row_height;
         } else {
             tree.flush();
@@ -856,9 +856,7 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
             let node = ui.open(style, Content::Box);
             if !disabled {
                 ui.ctx.widgets.push((id, node));
-                if tab_stop {
-                    ui.focus_order(id, node);
-                }
+                ui.focus_item(id, node, tab_stop);
             }
             let pill = Style::default()
                 .w_fill()

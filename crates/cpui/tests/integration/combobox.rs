@@ -364,10 +364,13 @@ fn closing_without_choosing_puts_the_chosen_option_back() {
     d.type_text("gr");
     d.frame();
     assert_eq!(d.first(Role::ComboBox).value(), Some("gr"));
+    let field = d.first_of(Role::ComboBox).0;
     d.key(Key::Escape);
     d.frame();
     assert_eq!(d.first(Role::ComboBox).value(), Some("Banana"));
     assert_eq!((d.app.fruit, d.app.changes), (3, 0));
+    // Closing the list leaves the keyboard in the field.
+    assert_eq!(d.ctx.accessibility().focus, field);
 }
 
 #[derive(Default)]

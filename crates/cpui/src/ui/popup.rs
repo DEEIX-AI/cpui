@@ -69,7 +69,7 @@ impl<'a> Ui<'a> {
         }
         let now = ctx.now();
         let closer = target.id.with("tooltip");
-        let keyboard = ctx.focus == Some(target.id) && ctx.focus_visible;
+        let keyboard = ctx.has_focus(target.id) && ctx.focus_visible;
         if ctx.tooltip_hidden == Some(target.id) && !target.hovered && !keyboard {
             ctx.tooltip_hidden = None;
         }
@@ -929,7 +929,7 @@ impl<'a> HoverCard<'_, 'a> {
         let now = ctx.now();
         let on_trigger = trigger.hovered;
         let on_card = open && !ctx.input.touch && ctx.pointer_inside(panel);
-        let keyboard = ctx.focus == Some(trigger.id) && ctx.focus_visible;
+        let keyboard = ctx.has_focus(trigger.id) && ctx.focus_visible;
         if !on_trigger && !on_card && !keyboard {
             state.dismissed = false;
         }

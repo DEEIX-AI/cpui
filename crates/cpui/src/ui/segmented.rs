@@ -274,6 +274,7 @@ impl<'a, V: PartialEq> Segmented<'_, 'a, V> {
         if let Some((x, w, h)) = at {
             ui.leaf(card(&t).w(w).h(h).offset(x, 0), (0.0, 0.0), Content::Box);
         }
+        let items = ui.ctx.access.len();
         // Each segment keeps the gap before it, so that one hiding takes its gap along.
         let row = Style::row().h_fill().items_stretch();
         ui.open(if self.fill { row.w_fill() } else { row }, Content::Box);
@@ -300,6 +301,10 @@ impl<'a, V: PartialEq> Segmented<'_, 'a, V> {
         let frame = ui.ctx.frames;
         ui.ctx.locals.insert(key, (segments as Box<dyn std::any::Any>, frame));
         ui.ctx.tree.close();
+        // The segments are its parts, so that a field names the whole.
+        for access in &mut ui.ctx.access[items..] {
+            access.owner.get_or_insert(id);
+        }
         let access = ui.describe(id, node, accesskit::Role::RadioGroup);
         access.label = self.label.unwrap_or_default();
         access.description = self.aria_description.unwrap_or_default();
@@ -536,10 +541,10 @@ impl<V: PartialEq> Widget for SegmentedItem<'_, '_, V> {
             let kept = segments.was_selected.filter(|id| segments.last.contains(id));
             let stop = kept.or(segments.last.first().copied());
             let first = stop.is_none() && segments.items.is_empty();
-            if focused || stop == Some(id) || first {
-                ui.focus_order(id, node);
-            }
+            ui.focus_item(id, node, focused || stop == Some(id) || first);
             segments.items.push(id);
+        } else if !hidden {
+            ui.focus_order(id, node);
         }
         let color = t.muted_foreground.mix(t.foreground, hover.max(on));
         if let Some(icon) = icon {
