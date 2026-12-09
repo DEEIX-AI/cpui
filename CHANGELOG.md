@@ -13,7 +13,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- **Breaking:** `Ui::tooltip` returns a `Tooltip` instead of `()`, whose `side` and `align` place it around the widget and whose `delay` sets how long the pointer waits. A call in a statement stays `ui.tooltip(&save, "…");`, while one whose result was used now takes the tooltip, as `ui.tooltip(&save, "…").side(Side::Top);`.
+- **Breaking:** `Ui::tooltip` returns a `Tooltip` instead of `()`, whose `side` and `align` place it around the widget and whose `delay` sets how long the pointer waits. A call in a statement stays `ui.tooltip(&save, "…");`, while one whose result was used now takes the tooltip, as `ui.tooltip(&save, "…").side(Side::Top);`. (#375)
 - A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#366)
 
 ## [0.2.0] - 2026-12-08
