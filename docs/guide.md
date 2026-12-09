@@ -199,7 +199,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 |---|---|
 | Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
-| Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
+| Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `radio_group(&mut V)` for a named set of them, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `no_wrap` keeps its lines whole and `mono` sets the monospace font, for code and logs |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64` |
 | Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
@@ -270,6 +270,34 @@ fn tags(ui: &mut Ui<'_>) {
         ui.add(Tag("Draft")).tooltip("Not published yet");
         ui.add(Tag("Archived"));
     });
+}
+```
+
+### Checking a form
+
+The value is the app's own, and so is the check: compute a field's problem from it every frame and
+hand it to `Field::error`. Show the problem only once the user has tried to submit. A message that
+appears when the user leaves a field moves what is below it, which can take the submit button from
+under the pointer and lose the click. `Ui::focus` sends the keyboard to the field with the problem.
+
+```rust
+use cpui::Ui;
+
+fn rename(ui: &mut Ui<'_>, name: &mut String, tried: &mut bool) {
+    let problem = name.trim().is_empty().then_some("Enter a name.");
+    let field = ui
+        .field("Name")
+        .required()
+        .when_some(problem.filter(|_| *tried), |f, p| f.error(p))
+        .children(|ui| ui.text_input(name).response());
+    if ui.button("Save").primary().clicked() {
+        *tried = true;
+        if problem.is_some() {
+            ui.focus(&field);
+        } else {
+            // Save the name.
+        }
+    }
 }
 ```
 
@@ -391,7 +419,9 @@ choosing an item closes every menu it is in. Crossing other rows on the way to a
 keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
-them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
+them. `ui.is_dialog_open(key)` reports whether a dialog is open, and `ui.dialog_dismissed(key)`
+whether the user closed it this frame, with Escape, a click on the scrim or a cancel, as opposed to
+the app's own `close_dialog`. A tooltip is a setting available
 on every widget: `.tooltip("…")`. It shows while the pointer rests on the widget or the keyboard
 focus is on it, and Escape closes it.
 

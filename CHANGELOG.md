@@ -8,6 +8,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - On Wayland, `Options::transparent(true)` shows what is behind the window wherever the interface draws nothing, as it does on macOS, Windows and X11 with a compositing manager. (#358)
 - `Ui::line_break` ends the line in a wrapping row such as `flow`, so the next child starts a new one. (#370)
+- `Ui::dialog_dismissed` tells that the user closed a dialog, sheet, drawer or alert dialog this frame, with Escape, a click on the scrim, a drag or a cancel, not the app's own `close_dialog`, so that a draft can be discarded or a state reset. (#371)
+- `Ui::radio_group` lays out radio buttons in a column, or a row with `horizontal`, and screen readers read them as one named group, as a `field` around it names it; each `item` is a `radio`, which also stands alone. (#371)
 
 ### Changed
 

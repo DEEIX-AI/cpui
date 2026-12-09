@@ -168,7 +168,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 |---|---|
 | 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
 | 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
-| 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
+| 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、把一组单选框作为带名称整体的 `radio_group(&mut V)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`no_wrap` 让每行不折行，`mono` 使用等宽字体，适合代码和日志 |
 | 数字框、滑块 | `number_input(&mut N, 范围)`、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`，`N` 可以是任意整数类型、`f32` 或 `f64` |
 | 选择框、标签页 | `select(&mut V, &[(值, 文字)])`、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`tabs(&mut V, &[(值, 文字)])`，打开的文件可用 `closable`，放不下时横向滚动 |
@@ -234,6 +234,31 @@ fn tags(ui: &mut Ui<'_>) {
         ui.add(Tag("草稿")).tooltip("尚未发布");
         ui.add(Tag("已归档"));
     });
+}
+```
+
+### 校验表单
+
+值是应用自己的，校验也是：每一帧根据值算出字段的问题，交给 `Field::error`。等用户尝试提交后再显示问题。用户离开字段时冒出的提示会把下面的内容推开，可能把提交按钮从指针下挪走而丢掉这次点击。`Ui::focus` 把键盘送到有问题的字段。
+
+```rust
+use cpui::Ui;
+
+fn rename(ui: &mut Ui<'_>, name: &mut String, tried: &mut bool) {
+    let problem = name.trim().is_empty().then_some("请输入名称。");
+    let field = ui
+        .field("名称")
+        .required()
+        .when_some(problem.filter(|_| *tried), |f, p| f.error(p))
+        .children(|ui| ui.text_input(name).response());
+    if ui.button("保存").primary().clicked() {
+        *tried = true;
+        if problem.is_some() {
+            ui.focus(&field);
+        } else {
+            // 保存名称。
+        }
+    }
 }
 ```
 
@@ -338,7 +363,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
-弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。
+弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。
 
 提示消息显示在窗口边缘。事件发生时调用一次 `ui.toast`，框架会使消息保持显示数秒。提示消息可以带一个触发动作的按钮（见第 10 节）：
 

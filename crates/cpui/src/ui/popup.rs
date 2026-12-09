@@ -296,6 +296,29 @@ impl<'a> Ui<'a> {
         self.end_dialog(dialog_id(key));
     }
 
+    /// Whether the user closed the dialog `key` in this frame, with Escape, a click on the scrim,
+    /// by dragging a drawer down, or with the cancel button of an alert dialog. It is not true
+    /// for [`close_dialog`](Self::close_dialog), nor for confirming an alert dialog, which the
+    /// app does itself. Ask after the dialog is declared, as for `confirmed`: it is for what
+    /// should follow a dismissal, such as discarding a draft.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut draft = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("rename").title("Rename").children(|ui| {
+    ///     ui.text_input(&mut draft);
+    /// });
+    /// if ui.dialog_dismissed("rename") {
+    ///     draft.clear();
+    /// }
+    /// # });
+    /// ```
+    pub fn dialog_dismissed(&self, key: impl Hash) -> bool {
+        self.ctx.dismissed.contains(&dialog_id(key))
+    }
+
     /// Whether the dialog `key` is open.
     ///
     /// # Examples
@@ -314,7 +337,8 @@ impl<'a> Ui<'a> {
 
     /// A modal dialog over the window, shown while the dialog `key` is open.
     ///
-    /// Open it with [`Ui::open_dialog`]. Escape or a click on the scrim closes it.
+    /// Open it with [`Ui::open_dialog`]. Escape or a click on the scrim closes it, which
+    /// [`Ui::dialog_dismissed`] tells.
     ///
     /// # Examples
     ///
@@ -344,7 +368,7 @@ impl<'a> Ui<'a> {
     /// the dialog `key` is open. It is for more than a dialog holds, such as settings or details.
     ///
     /// Open it with [`Ui::open_dialog`] and close it with [`Ui::close_dialog`]. Escape or a click
-    /// on the scrim closes it too.
+    /// on the scrim closes it too, which [`Ui::dialog_dismissed`] tells.
     ///
     /// The content is a column as tall as the sheet. [`Ui::spacer`] pushes what follows it to
     /// the bottom, where the buttons go; a long part scrolls inside [`Ui::scroll`] with `fill`.
@@ -383,7 +407,7 @@ impl<'a> Ui<'a> {
     ///
     /// [`open_dialog`](Ui::open_dialog) and [`close_dialog`](Ui::close_dialog) open and close
     /// it by `key`. Escape, a click on the scrim, and dragging it down by its handle close it
-    /// too.
+    /// too, which [`dialog_dismissed`](Ui::dialog_dismissed) tells.
     ///
     /// # Examples
     ///
@@ -538,13 +562,19 @@ impl<'a> Ui<'a> {
         *seen = frame;
         let scrim = self.peek_id(Kind::Overlay);
         if self.ctx.escape_closes(scrim) || (scrim_closes && self.ctx.clicked == Some(scrim)) {
-            self.end_dialog(id);
+            self.dismiss_dialog(id);
             return false;
         }
         // Nothing in the dialog can have taken focus before its first declaration.
         let before = (self.ctx.focus, self.ctx.focus_visible);
         self.ctx.dialog_focus.entry(id).or_insert(before);
         true
+    }
+
+    /// Closes the dialog `id` as the user's doing: see [`dialog_dismissed`](Self::dialog_dismissed).
+    fn dismiss_dialog(&mut self, id: Id) {
+        self.ctx.dismissed.push(id);
+        self.end_dialog(id);
     }
 
     /// Closes the dialog `id` and gives focus back to the widget that had it before the dialog
@@ -1545,7 +1575,7 @@ impl<'a> Drawer<'_, 'a> {
         } else {
             let released = drag.from.take().is_some() && input.released && !input.cancel;
             if open && released && drag.down > DRAWER_DISMISS.min(height / 3.0) {
-                ui.end_dialog(self.id);
+                ui.dismiss_dialog(self.id);
                 open = false;
             } else if open && drag.down > 0.0 {
                 drag.down = if drag.down < 0.5 {
@@ -1756,7 +1786,9 @@ impl AlertDialog<'_, '_> {
             // Presses on the backdrop or panel padding keep the chosen button focused.
             ui.ctx.focus_claimed = true;
         }
-        if cancel.clicked || confirm.clicked {
+        if cancel.clicked {
+            ui.dismiss_dialog(id);
+        } else if confirm.clicked {
             ui.end_dialog(id);
         }
         confirm.clicked

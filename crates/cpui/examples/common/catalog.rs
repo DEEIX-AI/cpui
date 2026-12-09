@@ -5,7 +5,7 @@ mod picture;
 
 use cpui::{
     Align, App, Bitmap, Color, Date, Font, Frame, Gradient, IconName, Place, Rect, Shortcut, Side,
-    Sort, SortDirection, Style, TableColumn, ToastPosition, Ui,
+    Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Ui,
 };
 
 cpui::actions! {
@@ -81,6 +81,8 @@ pub struct Catalog {
     pub beta: bool,
     pub theme: u8,
     pub tier: u8,
+    pub density: u8,
+    pub alignment: u8,
     pub sync: bool,
     pub offline: bool,
     pub backups: bool,
@@ -118,6 +120,9 @@ pub struct Catalog {
     pub start: Option<Date>,
     pub end: Option<Date>,
     pub expiry: Option<Date>,
+    pub alarm: Option<Time>,
+    pub shift: Option<Time>,
+    pub frozen: Option<Time>,
     pub visit: Option<Date>,
     pub stay: Option<(Date, Date)>,
     pub period: Option<(Date, Date)>,
@@ -194,6 +199,8 @@ impl Catalog {
             beta: false,
             theme: 0,
             tier: 1,
+            density: 0,
+            alignment: 1,
             sync: true,
             offline: false,
             backups: true,
@@ -233,6 +240,9 @@ impl Catalog {
             start: Date::new(2026, 3, 12),
             end: Date::new(2026, 3, 12),
             expiry: Date::new(2026, 3, 9),
+            alarm: Time::new(7, 30),
+            shift: Time::new(9, 0),
+            frozen: Time::new(12, 0),
             visit: Date::new(2026, 3, 9),
             stay: Date::new(2026, 3, 9).zip(Date::new(2026, 3, 13)),
             period: None,
@@ -924,6 +934,20 @@ impl Catalog {
                 ui.radio(&mut self.theme, 2, "Dark");
             });
         });
+        row(ui, "ui.radio_group", "Radio group", |ui| {
+            ui.radio_group(&mut self.density).aria_label("Density").children(|group| {
+                group.item(0, "Comfortable");
+                group.item(1, "Compact");
+            });
+        });
+        row(ui, "ui.radio_group", "Horizontal", |ui| {
+            let group = ui.radio_group(&mut self.alignment).horizontal();
+            group.aria_label("Alignment").children(|group| {
+                group.item(0, "Left");
+                group.item(1, "Center");
+                group.item(2, "Right");
+            });
+        });
         row(ui, "ui.radio", "Disabled", |ui| {
             // Disabling a container disables everything in it.
             ui.row().gap(16).disabled(true).children(|ui| {
@@ -1189,6 +1213,18 @@ impl Catalog {
         });
         row(ui, "ui.date_range_picker", "Range of days", |ui| {
             ui.date_range_picker(&mut self.period);
+        });
+        row(ui, "ui.time_input", "Time input", |ui| {
+            ui.time_input(&mut self.alarm);
+        });
+        row(ui, "ui.time_input", "Earliest and latest time", |ui| {
+            // Times outside working hours become the nearest one inside.
+            ui.time_input(&mut self.shift)
+                .min(Time::new(9, 0).expect("a real time"))
+                .max(Time::new(17, 0).expect("a real time"));
+        });
+        row(ui, "ui.time_input", "Disabled", |ui| {
+            ui.time_input(&mut self.frozen).disabled(true);
         });
         row(ui, "ui.tabs", "Tabs, two styles", |ui| {
             let tabs = [(0, "Overview"), (1, "Settings"), (2, "About")];
@@ -2249,6 +2285,19 @@ impl Catalog {
                 ui.text("Below").text_sm();
             });
         });
+        row(
+            ui,
+            "ui.vertical_separator",
+            "Between groups of buttons",
+            |ui| {
+                ui.row().h(32).gap(8).children(|ui| {
+                    ui.button("Undo");
+                    ui.button("Redo");
+                    ui.vertical_separator();
+                    ui.button("Find");
+                });
+            },
+        );
         row(ui, "ui.spacer", "Fills the remaining space", |ui| {
             ui.row().w_fill().children(|ui| {
                 ui.text("3 files selected").muted();
