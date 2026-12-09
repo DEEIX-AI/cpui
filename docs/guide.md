@@ -391,7 +391,9 @@ choosing an item closes every menu it is in. Crossing other rows on the way to a
 keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
-them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
+them. `ui.is_dialog_open(key)` reports whether a dialog is open, and `ui.dialog_dismissed(key)`
+whether the user closed it this frame, with Escape, a click on the scrim or a cancel, as opposed to
+the app's own `close_dialog`. A tooltip is a setting available
 on every widget: `.tooltip("…")`. It shows while the pointer rests on the widget or the keyboard
 focus is on it, and Escape closes it.
 

@@ -335,6 +335,8 @@ struct Modal {
     base: Rect,
     inside: Rect,
     inside_clicks: u32,
+    close: bool,
+    dismissed: u32,
 }
 
 impl App for Modal {
@@ -351,6 +353,10 @@ impl App for Modal {
                 self.inside = r.rect();
                 self.inside_clicks += u32::from(r.clicked());
             });
+            if std::mem::take(&mut self.close) {
+                ui.close_dialog("modal");
+            }
+            self.dismissed += u32::from(ui.dialog_dismissed("modal"));
             self.open = ui.is_dialog_open("modal");
         });
     }
@@ -364,14 +370,24 @@ fn dialogs_block_the_window_and_close_on_escape_or_scrim() {
     });
     d.frame();
     d.click(rect_center(d.app.base));
-    assert_eq!((d.app.base_clicks, d.app.open), (0, false));
+    assert_eq!(
+        (d.app.base_clicks, d.app.open, d.app.dismissed),
+        (0, false, 1)
+    );
     d.app.open = true;
     d.frame();
     d.frame();
     d.click(rect_center(d.app.inside));
     assert_eq!((d.app.inside_clicks, d.app.open), (1, true));
     d.key(Key::Escape);
-    assert!(!d.app.open);
+    assert_eq!((d.app.open, d.app.dismissed), (false, 2));
+    // The app's own close is not a dismissal.
+    d.app.open = true;
+    d.frame();
+    d.app.close = true;
+    d.frame();
+    d.frame();
+    assert_eq!((d.app.open, d.app.dismissed), (false, 2));
     d.click(rect_center(d.app.base));
     assert_eq!(d.app.base_clicks, 1);
 }

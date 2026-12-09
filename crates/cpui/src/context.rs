@@ -390,6 +390,8 @@ pub struct Context {
     pub(crate) menus: IdMap<Id, ((f32, f32), u64)>,
     /// Open dialogs and the frame last declared.
     pub(crate) dialogs: IdMap<Id, u64>,
+    /// Dialogs the user closed in this pass: Escape, the scrim, a drag or a cancel.
+    pub(crate) dismissed: Vec<Id>,
     /// Of each open dialog: the focus before it showed, and whether its ring was visible.
     pub(crate) dialog_focus: IdMap<Id, (Option<Id>, bool)>,
     pub(crate) toggles: IdMap<Id, (bool, u64)>,
@@ -755,6 +757,7 @@ impl Context {
             row_scopes: Vec::new(),
             widths: IdMap::default(),
             dialogs: IdMap::default(),
+            dismissed: Vec::new(),
             dialog_focus: IdMap::default(),
             toggles: IdMap::default(),
             forms: IdMap::default(),
@@ -1154,6 +1157,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
+        self.dismissed.clear();
         self.press_started = None;
         self.access_value = None;
         self.secondary = None;
@@ -1201,6 +1205,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
+        self.dismissed.clear();
         self.press_started = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
