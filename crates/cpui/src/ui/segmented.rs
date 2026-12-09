@@ -7,7 +7,7 @@ use std::ops::Range;
 use super::collapsible::REVEAL;
 use super::tabs::{card, slide};
 use super::toggle::INSET;
-use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use super::{Element, IconSource, Kind, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::KeySet;
@@ -47,6 +47,7 @@ pub struct Segmented<'u, 'a, V> {
     size: Size,
     fill: bool,
     label: Option<Range<u32>>,
+    aria_description: Option<Range<u32>>,
 }
 
 /// Declares the segments of a [`Segmented`] control, passed to the closure of
@@ -74,7 +75,7 @@ pub struct SegmentedItem<'g, 'v, V> {
     segments: &'g mut Segments,
     choice: V,
     text: Range<u32>,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
     icon_only: bool,
     badge: Range<u32>,
     hidden: bool,
@@ -139,6 +140,7 @@ impl<'a> Ui<'a> {
             size: Size::Medium,
             fill: false,
             label: None,
+            aria_description: None,
         }
     }
 }
@@ -218,6 +220,24 @@ impl<'a, V: PartialEq> Segmented<'_, 'a, V> {
         self
     }
 
+    /// Tells assistive technology more than the name does, without drawing anything.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut theme = 0;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.segmented(&mut theme).aria_description("Applies to every window").children(|group| {
+    ///     group.item(0, "Light");
+    ///     group.item(1, "Dark");
+    /// });
+    /// # });
+    /// ```
+    pub fn aria_description(mut self, text: impl Display) -> Self {
+        self.aria_description = Some(self.ui.push_text(text));
+        self
+    }
+
     /// Declares the segments with `f`, and returns whether the choice changed this frame.
     ///
     /// # Examples
@@ -254,6 +274,7 @@ impl<'a, V: PartialEq> Segmented<'_, 'a, V> {
         if let Some((x, w, h)) = at {
             ui.leaf(card(&t).w(w).h(h).offset(x, 0), (0.0, 0.0), Content::Box);
         }
+        let items = ui.ctx.access.len();
         // Each segment keeps the gap before it, so that one hiding takes its gap along.
         let row = Style::row().h_fill().items_stretch();
         ui.open(if self.fill { row.w_fill() } else { row }, Content::Box);
@@ -280,8 +301,13 @@ impl<'a, V: PartialEq> Segmented<'_, 'a, V> {
         let frame = ui.ctx.frames;
         ui.ctx.locals.insert(key, (segments as Box<dyn std::any::Any>, frame));
         ui.ctx.tree.close();
+        // The segments are its parts, so that a field names the whole.
+        for access in &mut ui.ctx.access[items..] {
+            access.owner.get_or_insert(id);
+        }
         let access = ui.describe(id, node, accesskit::Role::RadioGroup);
         access.label = self.label.unwrap_or_default();
+        access.description = self.aria_description.unwrap_or_default();
         changed
     }
 }
@@ -342,8 +368,8 @@ impl<V: PartialEq> Element<'_, '_, SegmentedItem<'_, '_, V>> {
     /// });
     /// # });
     /// ```
-    pub fn icon(self, icon: IconName) -> Self {
-        self.with(|segment| segment.icon = Some(icon))
+    pub fn icon(self, icon: impl Into<IconSource>) -> Self {
+        self.with(|segment| segment.icon = Some(icon.into()))
     }
 
     /// Shows only the icon, in a square. The text still names the segment to screen readers; add
@@ -483,7 +509,7 @@ impl<V: PartialEq> Widget for SegmentedItem<'_, '_, V> {
                 let full = if square {
                     side
                 } else {
-                    let icon = icon.map_or(0.0, |_| font + 2.0);
+                    let icon = icon.as_ref().map_or(0.0, |_| font + 2.0);
                     let label = if icon_only {
                         0.0
                     } else {
@@ -515,14 +541,14 @@ impl<V: PartialEq> Widget for SegmentedItem<'_, '_, V> {
             let kept = segments.was_selected.filter(|id| segments.last.contains(id));
             let stop = kept.or(segments.last.first().copied());
             let first = stop.is_none() && segments.items.is_empty();
-            if focused || stop == Some(id) || first {
-                ui.focus_order(id, node);
-            }
+            ui.focus_item(id, node, focused || stop == Some(id) || first);
             segments.items.push(id);
+        } else if !hidden {
+            ui.focus_order(id, node);
         }
         let color = t.muted_foreground.mix(t.foreground, hover.max(on));
         if let Some(icon) = icon {
-            ui.icon_leaf(icon, font + 2.0, color);
+            ui.icon_slot(&icon, font + 2.0, color);
         }
         if !icon_only {
             ui.text_leaf_range(text.clone(), font, color, false);

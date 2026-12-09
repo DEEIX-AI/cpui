@@ -25,7 +25,7 @@ const TOOLTIP_DELAY: Duration = Duration::from_millis(100);
 const TOOLTIP_WARM: Duration = Duration::from_millis(500);
 /// How long the pointer rests on the trigger of a hover card before the card opens: longer than
 /// for a tooltip, so that passing over the trigger does not open it.
-const HOVER_CARD_OPEN: Duration = Duration::from_millis(700);
+const HOVER_CARD_OPEN: Duration = Duration::from_millis(500);
 /// How long a hover card stays open once the pointer has left it and its trigger, so that the
 /// pointer can cross the gap between them.
 const HOVER_CARD_CLOSE: Duration = Duration::from_millis(300);
@@ -54,7 +54,9 @@ fn dialog_id(key: impl Hash) -> Id {
 }
 
 impl<'a> Ui<'a> {
-    /// Shows the tooltip `text` (a range of `strings`) below `target` once the pointer rests on it.
+    /// Shows the tooltip `text` (a range of `strings`) below `target` once the pointer rests on it,
+    /// or while it has the keyboard focus. Escape and activating `target` close it until both
+    /// leave.
     pub(super) fn tooltip_range(
         &mut self,
         target: &Response,
@@ -62,23 +64,45 @@ impl<'a> Ui<'a> {
         key: Option<Shortcut>,
     ) {
         let ctx = &mut *self.ctx;
-        if !target.hovered || ctx.input.down || ctx.tooltip_pressed {
+        if let Some(access) = ctx.access.iter_mut().rev().find(|a| a.is_of(target.id)) {
+            access.tooltip = text.clone();
+        }
+        let now = ctx.now();
+        let closer = target.id.with("tooltip");
+        let keyboard = ctx.has_focus(target.id) && ctx.focus_visible;
+        if ctx.tooltip_hidden == Some(target.id) && !target.hovered && !keyboard {
+            ctx.tooltip_hidden = None;
+        }
+        let escaped = ctx.is_top_closer(closer) && ctx.input.keys.contains(&Key::Escape);
+        if escaped || target.clicked {
+            ctx.tooltip_hidden = Some(target.id);
+        }
+        let hidden = ctx.tooltip_hidden == Some(target.id);
+        let resting = target.hovered && !ctx.input.down && !ctx.tooltip_pressed;
+        let rested = resting
+            && ctx.hot_since.is_some_and(|since| {
+                let at = since + TOOLTIP_DELAY;
+                let warm = ctx.tooltip_at.is_some_and(|shown| now < shown + TOOLTIP_WARM);
+                if now < at && !warm {
+                    ctx.wake_at(at);
+                }
+                now >= at || warm
+            });
+        let open = !hidden && (keyboard || rested);
+        if open {
+            ctx.tooltip_at = Some(now);
+        }
+        let shown = self.float_shown(closer, open);
+        if shown <= 0.0 {
             return;
         }
-        let Some(since) = ctx.hot_since else { return };
-        let (now, at) = (ctx.now(), since + TOOLTIP_DELAY);
-        let warm = ctx.tooltip_at.is_some_and(|shown| now < shown + TOOLTIP_WARM);
-        if now < at && !warm {
-            ctx.wake_at(at);
-            return;
-        }
-        ctx.tooltip_at = Some(now);
-        let t = ctx.theme;
+        let t = self.ctx.theme;
         let style = Style::row()
             .gap(8)
             .padding(Edges::xy(8.0, 4.0))
             .bg(t.tooltip)
-            .rounded(t.radius_sm);
+            .rounded(t.radius_sm)
+            .opacity(shown);
         let (_, id, node) = self.float_layer(Place::Below(target.last_rect), style, false, |ui| {
             ui.text_from(text).text_sm().text_color(t.tooltip_foreground);
             if let Some(key) = key {
@@ -86,7 +110,11 @@ impl<'a> Ui<'a> {
                 ui.widget_text(key).text_sm().text_color(color);
             }
         });
-        self.describe(id, node, accesskit::Role::Tooltip);
+        if open {
+            // Over everything, it takes Escape first, as in a dialog.
+            self.ctx.register_closer_at(closer, node);
+            self.describe(id, node, accesskit::Role::Tooltip);
+        }
     }
 
     /// A popover below `trigger`, toggled by clicking it. [`side`](Popover::side) and
@@ -201,7 +229,9 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// A menu opened at the pointer by a secondary (right) button press on `target`.
+    /// A menu opened at the pointer by a secondary (right) button press on `target`. Given to a
+    /// text input or selectable text, it replaces their edit menu; a press on one inside `target`
+    /// opens that edit menu instead.
     ///
     /// Up and down move between items; Enter chooses. A choice, Escape or outside press closes it.
     ///
@@ -533,6 +563,30 @@ impl<'a> Ui<'a> {
         self.ctx.fade(id, 0, open, REVEAL)
     }
 
+    /// How far the floating panel of `key` is shown, from 0 to 1: it fades in as it opens and
+    /// out once closed. At 0 it is not drawn.
+    pub(crate) fn float_shown(&mut self, key: Id, open: bool) -> f32 {
+        self.ctx.fade(key.with("shown"), 0, open, 1.0)
+    }
+
+    /// Runs `f`, which declares a panel. Once closed, while it fades out, nothing in it takes
+    /// input or focus or is told to assistive technology, and focus left in it is gone.
+    pub(crate) fn inert_unless<R>(&mut self, open: bool, f: impl FnOnce(&mut Ui<'a>) -> R) -> R {
+        let ctx = &mut *self.ctx;
+        let before = (ctx.widgets.len(), ctx.focusables.len(), ctx.access.len());
+        let focus = if open { ctx.focus } else { ctx.focus.take() };
+        let result = f(self);
+        if !open {
+            let ctx = &mut *self.ctx;
+            let inside = ctx.widgets[before.0..].iter().any(|&(id, _)| Some(id) == focus);
+            ctx.widgets.truncate(before.0);
+            ctx.focusables.truncate(before.1);
+            ctx.access.truncate(before.2);
+            ctx.focus = if inside { None } else { focus };
+        }
+        result
+    }
+
     /// The panel of a dialog `width` wide: in the middle of the window, fading and rising in
     /// with `shown`.
     fn dialog_panel(&self, width: f32, shown: f32) -> (Place, Style, Option<f32>) {
@@ -595,30 +649,17 @@ impl<'a> Ui<'a> {
         if open {
             self.ctx.modal = self.ctx.widgets.last().map(|&(_, node)| node);
         }
-        let before = (self.ctx.widgets.len(), self.ctx.focusables.len());
-        let focus = if open {
-            self.ctx.focus
-        } else {
-            self.ctx.focus.take()
-        };
         let outer = std::mem::replace(&mut self.in_modal, true);
         let body = |ui: &mut Ui<'a>| {
             ui.modal_header(title.clone(), description);
             f(ui)
         };
         // With a margin the panel scrolls what does not fit; without, it is a plain column.
-        let (result, id, node) = match margin {
-            Some(margin) => self.panel_layer(place, style, margin, body),
-            None => self.float_layer(place, style, true, body),
-        };
+        let (result, id, node) = self.inert_unless(open, |ui| match margin {
+            Some(margin) => ui.panel_layer(place, style, margin, body),
+            None => ui.float_layer(place, style, true, body),
+        });
         self.in_modal = outer;
-        if !open {
-            // Closing: nothing in it can be pointed at or focused, and focus left in it is gone.
-            let inside = self.ctx.widgets[before.0..].iter().any(|&(id, _)| Some(id) == focus);
-            self.ctx.widgets.truncate(before.0);
-            self.ctx.focusables.truncate(before.1);
-            self.ctx.focus = if inside { None } else { focus };
-        }
         let access = self.describe(id, node, accesskit::Role::Dialog);
         access.modal = true;
         if let Some(title) = title {
@@ -710,7 +751,8 @@ impl<'a> Popover<'_, 'a> {
 
     /// Declares the content with `f` while open.
     ///
-    /// Returns the result of `f`, or `None` when closed.
+    /// Returns the result of `f`, or `None` when closed. Once closed, it fades out: `f` still
+    /// runs for those frames to draw it, but nothing in it takes input.
     ///
     /// # Examples
     ///
@@ -728,12 +770,14 @@ impl<'a> Popover<'_, 'a> {
         let ui = self.ui;
         let (id, clicked) = (self.trigger.id, self.trigger.clicked);
         let (open, _) = ui.popup_toggle(id, clicked);
-        if !open || (!clicked && ui.popup_dismissed(id, self.trigger.last_rect)) {
+        let open = open && (clicked || !ui.popup_dismissed(id, self.trigger.last_rect));
+        let shown = ui.float_shown(id.with("popover"), open);
+        if shown <= 0.0 {
             return None;
         }
         // Room for a short form: more inside and between its parts than a menu has.
         let spacing = ui.ctx.theme.spacing;
-        let mut style = ui.panel_style(spacing * 2.0).gap(spacing * 1.5);
+        let mut style = ui.panel_style(spacing * 2.0).gap(spacing * 1.5).opacity(shown);
         if let Some(width) = self.width {
             style = style.w(width);
         }
@@ -745,12 +789,16 @@ impl<'a> Popover<'_, 'a> {
         };
         // Menu items in it can open submenus.
         let panel = ui.peek_id(Kind::Overlay);
-        let ((result, panel, node), _) =
-            ui.menu_scope(panel, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
-        if ui.chosen {
+        let ((result, panel, node), _) = ui.inert_unless(open, |ui| {
+            ui.menu_scope(panel, |ui| ui.panel_layer(place, style, FLOAT_GAP, f))
+        });
+        if ui.chosen && open {
             ui.ctx.popups.remove(&id);
         }
         (ui.popover, ui.chosen) = outer;
+        if !open {
+            return None;
+        }
         ui.describe(panel, node, accesskit::Role::Group);
         Some(result)
     }
@@ -849,7 +897,8 @@ impl<'a> HoverCard<'_, 'a> {
 
     /// Declares the content with `f` while open.
     ///
-    /// Returns the result of `f`, or `None` when closed.
+    /// Returns the result of `f`, or `None` when closed. Once closed, it fades out: `f` still
+    /// runs for those frames to draw it, but nothing in it takes input.
     ///
     /// # Examples
     ///
@@ -880,7 +929,7 @@ impl<'a> HoverCard<'_, 'a> {
         let now = ctx.now();
         let on_trigger = trigger.hovered;
         let on_card = open && !ctx.input.touch && ctx.pointer_inside(panel);
-        let keyboard = ctx.focus == Some(trigger.id) && ctx.focus_visible;
+        let keyboard = ctx.has_focus(trigger.id) && ctx.focus_visible;
         if !on_trigger && !on_card && !keyboard {
             state.dismissed = false;
         }
@@ -911,18 +960,22 @@ impl<'a> HoverCard<'_, 'a> {
         } else {
             false
         };
-        if !open {
+        if open {
+            ctx.popups.insert(id, ctx.frames);
+        } else {
             ctx.popups.remove(&id);
             state = HoverCardState {
                 dismissed: state.dismissed,
                 ..Default::default()
             };
+        }
+        let shown = ui.float_shown(id, open);
+        if shown <= 0.0 {
             ui.local_mut(id, HoverCardState::default, |kept| *kept = state);
             return None;
         }
-        ctx.popups.insert(id, ctx.frames);
-        let spacing = ctx.theme.spacing;
-        let mut style = ui.panel_style(spacing * 2.0).gap(spacing);
+        let spacing = ui.ctx.theme.spacing;
+        let mut style = ui.panel_style(spacing * 2.0).gap(spacing).opacity(shown);
         if let Some(width) = self.width {
             style = style.w(width);
         }
@@ -932,9 +985,15 @@ impl<'a> HoverCard<'_, 'a> {
             align: self.align,
         };
         let widgets = ui.ctx.widgets.len();
-        let (result, panel, node) = ui.panel_layer(place, style, FLOAT_GAP, f);
-        state.focused = ui.within(panel, widgets, ui.ctx.focus) && ui.ctx.focus_visible;
+        let (result, panel, node) =
+            ui.inert_unless(open, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
+        if open {
+            state.focused = ui.within(panel, widgets, ui.ctx.focus) && ui.ctx.focus_visible;
+        }
         ui.local_mut(id, HoverCardState::default, |kept| *kept = state);
+        if !open {
+            return None;
+        }
         ui.describe(panel, node, accesskit::Role::Group);
         Some(result)
     }
@@ -961,7 +1020,8 @@ pub struct ContextMenu<'u, 'a> {
 impl<'a> ContextMenu<'_, 'a> {
     /// Declares the items with `f` while open.
     ///
-    /// Returns the result of `f`, or `None` when closed.
+    /// Returns the result of `f`, or `None` when closed. Once closed, it fades out: `f` still
+    /// runs for those frames to draw it, but nothing in it takes input.
     ///
     /// # Examples
     ///
@@ -982,24 +1042,46 @@ impl<'a> ContextMenu<'_, 'a> {
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
         let ui = self.ui;
         let target = self.target;
+        ui.ctx.context_menu_targets.insert(target.id);
         let frame = ui.ctx.frames;
-        let opening = target.secondary_clicked;
+        // Text inside that the click was on opens its own edit menu instead.
+        let ctx = &*ui.ctx;
+        let text = ctx.text_menu.is_some_and(|m| ctx.secondary == Some(m.target));
+        let opening = target.secondary_clicked && !(text && ctx.secondary != Some(target.id));
         if opening && let Some(at) = ui.ctx.input.pointer {
             ui.ctx.menus.insert(target.id, (at, frame));
         }
-        let entry = ui.ctx.menus.get_mut(&target.id)?;
-        entry.1 = frame;
-        let at = entry.0;
-        (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
+        let key = target.id.with("context menu");
+        // Kept while it fades out, where it was.
+        let mut open = false;
+        if let Some(entry) = ui.ctx.menus.get_mut(&target.id) {
+            entry.1 = frame;
+            open = true;
+            let at = entry.0;
+            ui.local_mut(key, || at, |kept| *kept = at);
+        }
         let panel = ui.peek_id(Kind::Overlay);
         let outside = Rect::new(0.0, 0.0, 0.0, 0.0);
-        if !opening && (ui.ctx.input.secondary || ui.dismissed(panel, outside)) {
+        if open && !opening && (ui.ctx.input.secondary || ui.dismissed(panel, outside)) {
             ui.ctx.menus.remove(&target.id);
+            open = false;
+        }
+        let shown = ui.float_shown(key, open);
+        if shown <= 0.0 {
             return None;
         }
+        if open {
+            (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
+        }
+        let at = ui.local(key, || (0.0, 0.0));
         let place = Place::At(at.0, at.1);
-        let (result, outcome) =
-            ui.menu_panel(place, |s| s.min_w(MENU_MIN_WIDTH), accesskit::Role::Menu, f);
+        let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
+        let (result, outcome) = ui.inert_unless(open, |ui| {
+            ui.menu_panel(place, style, accesskit::Role::Menu, f)
+        });
+        if !open {
+            return None;
+        }
         if outcome.chosen {
             ui.ctx.menus.remove(&target.id);
             ui.ctx.focus = None;
@@ -1069,7 +1151,8 @@ impl<'a> DropdownMenu<'_, 'a> {
 
     /// Declares the items with `f` while open.
     ///
-    /// Returns the result of `f`, or `None` when closed.
+    /// Returns the result of `f`, or `None` when closed. Once closed, it fades out: `f` still
+    /// runs for those frames to draw it, but nothing in it takes input.
     ///
     /// # Examples
     ///
@@ -1089,11 +1172,13 @@ impl<'a> DropdownMenu<'_, 'a> {
             self.trigger.last_rect,
             self.trigger.clicked,
         );
-        if !ui.popup_toggle(id, clicked).0 {
-            return None;
+        let mut open = ui.popup_toggle(id, clicked).0;
+        if open {
+            (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
+            open = clicked || !ui.popup_dismissed(id, anchor);
         }
-        (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
-        if !clicked && ui.popup_dismissed(id, anchor) {
+        let shown = ui.float_shown(id.with("dropdown menu"), open);
+        if shown <= 0.0 {
             return None;
         }
         let place = Place::Anchored {
@@ -1101,8 +1186,13 @@ impl<'a> DropdownMenu<'_, 'a> {
             side: self.side,
             align: self.align,
         };
-        let (result, outcome) =
-            ui.menu_panel(place, |s| s.min_w(MENU_MIN_WIDTH), accesskit::Role::Menu, f);
+        let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
+        let (result, outcome) = ui.inert_unless(open, |ui| {
+            ui.menu_panel(place, style, accesskit::Role::Menu, f)
+        });
+        if !open {
+            return None;
+        }
         if outcome.chosen {
             ui.ctx.popups.remove(&id);
             ui.ctx.focus = Some(id);

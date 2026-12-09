@@ -21,6 +21,8 @@ use cpui::{
 const FRAMES: usize = 240;
 /// Warm-up frames that fill the glyph cache and buffers.
 const WARMUP: usize = 20;
+/// The time between frames, as on a 60 Hz screen, so that transitions end as they do in a window.
+const REFRESH: Duration = Duration::from_micros(16_667);
 
 /// Logical window sizes: ordinary, and full screen on a 6K display at 2×.
 const SMALL: (f32, f32) = (800.0, 600.0);
@@ -243,7 +245,9 @@ fn measure<A: App>(
     let mut renderer = Offscreen::new(size.0, size.1, 2.0).unwrap();
     let mut ctx = Context::new(Theme::light());
     let mut times = Vec::with_capacity(FRAMES);
+    let first = Instant::now();
     for i in 0..WARMUP + FRAMES {
+        ctx.input.time = Some(first + REFRESH * i as u32);
         step(&mut ctx, &app, i);
         if full {
             renderer.invalidate();

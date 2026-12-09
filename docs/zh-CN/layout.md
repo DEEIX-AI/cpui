@@ -99,6 +99,7 @@ fn search(ui: &mut Ui<'_>, query: &mut String) {
 ## 3. 内边距、间距和对齐
 
 - `.p(16)` 设置四边的内边距，`.px(16)` 设置左右，`.py(8)` 设置上下，`.pt`、`.pr`、`.pb`、`.pl` 各设置一边。四边各不相同时用 `.padding(Edges { … })`，横向、纵向各一个值时用 `Edges::xy(16, 8)`。
+- `.m(8)`、`.mx`、`.my`、`.mt`、`.mr`、`.mb`、`.ml` 设置外边距：元素外侧与相邻元素、容器边缘保持的距离，填满的元素也会留出。负外边距使它们更靠近。所有子组件之间等距时优先用 `gap`。
 - `.gap(8)` 设置相邻子组件之间的距离，换行时也是行与行之间的距离。`.gap_x(…)` 和 `.gap_y(…)` 分别设置横向和纵向的距离。
 - `.justify_start()`、`.justify_center()`、`.justify_end()`、`.justify_between()` 决定子组件沿方向的位置。`.justify_around()`、`.justify_evenly()` 把空余空间分布在子组件周围。
 - `.items_start()`、`.items_center()`、`.items_end()`、`.items_stretch()` 决定子组件在垂直于方向上的位置。`.center()` 使子组件在两个方向上都居中。
@@ -154,6 +155,24 @@ fn avatar(ui: &mut Ui<'_>, unread: u32) {
 
 叠放容器与其他容器一样在布局中占用空间。浮于窗口内容之上、不占空间的层（例如菜单）应使用[浮层](#7-浮层)。
 
+### 绝对定位
+
+`.absolute()` 使元素脱离所在容器的布局：其他子组件按它不存在时的位置排列，容器的尺寸也只按它们计算。`.top(…)`、`.right(…)`、`.bottom(…)`、`.left(…)` 设置它与容器各边的距离，负值伸出容器。同时设置相对的两边，或使用 `.inset(0)`、`.inset_x(…)`、`.inset_y(…)` 时，它在两边之间伸展；两边都不设置时，按 `.justify_self_*()` 和 `.self_*()` 对齐。后声明的子组件绘制在先声明的之上；在滚动区中，它随内容滚动，但不增加可滚动的距离。
+
+```rust
+use cpui::Ui;
+
+/// 右上角伸出计数、底部贴一条线的卡片。
+fn card(ui: &mut Ui<'_>, unread: u32) {
+    ui.column().w(240).p(16).rounded(8).bg_muted().children(|ui| {
+        ui.text("收件箱");
+        ui.badge(unread).absolute().top(-6).right(-6);
+        let border = ui.theme().border;
+        ui.row().absolute().inset_x(0).bottom(0).h(2).bg(border).children(|_| {});
+    });
+}
+```
+
 ## 4. 文字
 
 文字按所在容器的宽度折行，断行遵循 Unicode 的断行规则：中日韩文字在字与字之间断开，其他文字在空格处和连字符后断开。`\n` 强制换行。没有固定宽度的容器随文字变窄，但不会窄于最长的词。
@@ -161,13 +180,14 @@ fn avatar(ui: &mut Ui<'_>, unread: u32) {
 泰文、老挝文、高棉文和缅甸文的词与词之间没有空格。`word-break` 功能使这些文字在词的边界处折行。该功能默认关闭，因为所需的词典会使程序增大约 1.1 MB。关闭时，这些文字在任意两个字符之间断开。
 
 ```toml
-cpui = { version = "0.1.4", features = ["word-break"] }
+cpui = { version = "0.2.0", features = ["word-break"] }
 ```
 
-- `ui.text(…).truncate()` 使文字保持单行，放不下时以“…”截短。`ui.list` 和表格行中的文字默认截短。
+- `ui.text(…).truncate()` 使文字保持单行，放不下时以“…”截短。表格行和定高的 `ui.list` 行中的文字默认截短。
 - `ui.text(…).line_clamp(3)` 使文字最多换成 3 行，文字未完时最后一行以“…”结尾，适合消息预览。`rich_text` 同样可以设置。与 `truncate` 不同，文字最窄仍不小于其中最长的词。
 - `ui.text(…).text_align(Align::Center)` 使每一行在文字组件内居中或右对齐。只有组件宽于文字时才有可见效果。
 - `ui.text(…).line_height(24)` 使每一行高 24 逻辑像素，字形在行内居中：一行高 24，换成三行高 72。不设时，行高等于字体本身的高度，换行的各行之间留有间距。`rich_text` 同样可以设置。
+- `ui.text(…).tabular_nums(true)` 使数字等宽，即字体的等宽数字，数字因此在一列中对齐，计时器走动时也不左右晃动。`rich_text`、其中的片段和容器同样可以设置；在设置了等宽数字的容器里，传 `false` 可保留字体原本的数字宽度。
 - 容器上的 `.text_sm()`、`.muted()`、`.text_color(…)`、`.text_size(…)` 作用于其中声明的文字和图标，除非它们另行设置。`.line_height(…)` 作用于其中的文字和富文本，标题和内置组件里的文字保留自己的行高：
 
 ```rust
@@ -271,9 +291,9 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 }
 ```
 
-行数多且行高相同时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。滚动区或列表嵌套时，内层先滚动：一次手势滚到内层边界就停在那里，下一次手势才滚动外层。弹出框和对话框内的滚动不会带动下面的页面。
+行数多时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。各行高度不同时（例如消息），改用 `estimated_row_height(估计行高)`，每行按内容撑高，尚未量过的行按估计值计算。视口上方会增删行时，用 `row_key` 为每行指定标识，视口中的行就留在原处。使用估计行高的列表，在各行显示过之前，滚动偏移只是近似值；记录阅读位置请用 `ui.top_row(&list)`，回到该处用 `ui.set_top_row`。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。列宽超过表格时，表头和各行一起横向滚动，表格获得键盘焦点时可用左右方向键；自动填充的列至少保留 40 逻辑像素。放在本身可以横向滚动的滚动区里时，表格与各列总宽一致，由外层滚动。滚动区或列表嵌套时，内层先滚动：一次手势滚到内层边界就停在那里，下一次手势才滚动外层。弹出框和对话框内的滚动不会带动下面的页面。鼠标滚轮按行滚动：macOS 上每行与系统自带的滚动视图相同，其他平台为主题正文的行距；每格的行数跟随系统设置，连续滚动时速度保持均匀。
 
-需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。`ui.scroll_offset(&area)` 返回滚动区或列表已经滚动的距离，`ui.set_scroll_offset(&area, 距离)` 滚动到指定距离，例如下次打开时回到用户上次看到的位置。对同时纵横滚动的区域，这两个方法作用于纵向，横向用 `ui.scroll_offset_x` 和 `ui.set_scroll_offset_x`。
+需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。`ui.scroll_offset(&area)` 返回滚动区、列表、表格或输入框已经滚动的距离，`ui.set_scroll_offset(&area, 距离)` 滚动到指定距离，例如下次打开时回到用户上次看到的位置。`ui.scroll_metrics(&area)` 还给出可见部分和内容的总长度，用它的 `progress()` 可以让预览滚动到与旁边文字相同的比例位置。对表格和同时纵横滚动的区域，这些方法作用于纵向，横向用 `ui.scroll_offset_x`、`ui.set_scroll_offset_x` 和 `ui.scroll_metrics_x`。多行输入框和滚动区一样，可以用滚轮、触摸和滚动条滚动，光标移动时会回到光标处；设置 `no_wrap` 后还能横向滚动。
 
 聊天记录或日志的最新内容在末尾。在滚动区或列表上加 `.stick_to_end()`，它在末尾时就保持在末尾：末尾新增的内容始终可见；用户往回翻阅时停止跟随，翻回末尾后继续跟随。`ui.is_scrolled_to_end(&area)` 返回末尾是否可见，`ui.scroll_to_end(&area)` 滚动到末尾，例如做一个跳到最新内容的按钮。
 
@@ -287,6 +307,26 @@ fn messages(ui: &mut Ui<'_>, lines: &[String]) {
     if !ui.is_scrolled_to_end(&log) && ui.button("最新").clicked() {
         ui.scroll_to_end(&log);
     }
+}
+```
+
+### 滚动条与吸附
+
+滚动区、列表和表格的滚动条叠在内容上，指针在区域内或正在滚动时显示，停止后稍等片刻再淡出；指针移到滚动条上时，滚动条会变宽。`.scrollbar(Scrollbar::Scroll)` 只在滚动时显示，或指针移到边缘、可以抓取时显示；`Scrollbar::Auto` 在内容溢出时一直显示；`Scrollbar::Never` 从不显示，但仍可用滚轮、触摸和键盘滚动。`.scrollbar_gutter()` 为滚动条预留一条位置，使它不遮挡内容，显示与否也不改变布局，适用于右侧有按钮的行。
+
+`.snap_start()`、`.snap_center()`、`.snap_end()` 让滚动区、列表或表格停在某个子项或某一行上，使其起点、中心或终点与滚动区的对齐，用于轮播或翻页列表。用户停止滚动后，区域会平滑滑到最近的位置；甩动时则直接停到最接近它原本停止处的位置；代码滚动到的位置保持不变。
+
+```rust
+use cpui::Ui;
+
+fn gallery(ui: &mut Ui<'_>, photos: &[&str]) {
+    ui.scroll().flex_row().w_fill().h(160).gap(8).snap_start().children(|ui| {
+        for photo in photos {
+            ui.column().size(240, 160).bg_muted().rounded_lg().children(|ui| {
+                ui.text(photo);
+            });
+        }
+    });
 }
 ```
 
@@ -324,8 +364,11 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | 方法 | 作用 |
 |---|---|
 | `.bg(颜色)`、`.bg_muted()`、`.bg_surface()` | 底色；具名方法使用主题的 `muted` 和 `surface` 色 |
+| `.bg_gradient(Gradient::linear(角度, 起始色, 结束色))`、`Gradient::radial(起始色, 结束色)`、`.via(颜色)`、`.from_at(0.2)`、`.via_at(…)`、`.to_at(…)` | 叠在底色之上、实线边框以内的渐变：沿某个角度的直线（单位为度，90 为从左到右），或从中心向外 |
 | `.rounded(半径)`、`.rounded_sm()`、`.rounded_md()`、`.rounded_lg()`、`.rounded_full()` | 圆角；具名方法使用主题的圆角半径 |
+| `.rounded_t_md()`、`.rounded_t(半径)`，以及 `r`、`b`、`l`、`tl`、`tr`、`br`、`bl` 的同名方法 | 一侧（上、右、下、左）两个角或单个角，用上面的尺寸（`_sm`、`_md`、`_lg`、`_full`）或半径：标签页用 `.rounded_t_md()`，对话气泡用 `.rounded_lg().rounded_bl(0)` |
 | `.border(宽度, 颜色)`、`.bordered()` | 边框；`.bordered()` 为 1 像素宽、主题边框色 |
+| `.border_dashed()`、`.border_dotted()`、`.border_solid()` | 用虚线或圆点绘制边框，沿四边均匀分布，例如拖放区域的边框；或恢复为实线 |
 | `.shadow(模糊, 偏移, 颜色)`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 阴影；具名方法使用主题的阴影色 |
 | `.ring(宽度, 颜色)` | 边框外的一圈，用作焦点环 |
 | `.opacity(0–1)` | 容器及其全部内容的不透明度 |
@@ -426,7 +469,35 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 }
 ```
 
-`.vertical()` 使两个面板上下排列，此时 `size` 为第一个面板的高度。分栏占满分配给它的空间，因此应放在有尺寸的容器中，或放在窗口的最外层。
+`.vertical()` 使两个面板上下排列，此时 `size` 是高度。分栏占满分配给它的空间，因此应放在有尺寸的容器中，或放在窗口的最外层。
+
+窗口变化时，带尺寸的面板保持不变，增减的空间归另一个面板。`.size_second()` 让 `size` 指第二个面板，用于右侧的检查器或下方的终端。`min` 和 `max` 限制带尺寸的面板；另一个面板至少保留 `min`，或 `.min_rest(…)` 指定的值。分栏可以嵌套，组成更多面板：
+
+```rust
+use cpui::Ui;
+
+fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
+    // 右侧要放得下文档、检查器，以及两者之间 5 px 的分隔条。
+    ui.resizable(sidebar)
+        .min(140)
+        .min_rest(485)
+        .first(|ui| {
+            ui.text("文件");
+        })
+        .second(|ui| {
+            ui.resizable(inspector)
+                .size_second()
+                .min(160)
+                .min_rest(320)
+                .first(|ui| {
+                    ui.text("文档");
+                })
+                .second(|ui| {
+                    ui.text("检查器");
+                });
+        });
+}
+```
 
 ## 10. 常见问题
 
@@ -435,5 +506,5 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 | `w_fill()` 没有变宽 | 父容器适应内容，没有剩余空间。为父容器也设置 `w_fill()` 或固定宽度 |
 | 滚动容器或设置了 `.overflow_hidden()` 的容器不占空间 | 它沿排列方向的尺寸不由内容决定。纵向容器使用 `h_fill()`、固定高度或 `max_h()`，横向容器使用 `w_fill()`、固定宽度或 `max_w()` |
 | 焦点跳到相邻的列表项 | 列表会增删或重新排序，但列表项没有键。用 `ui.key` 包住每一项 |
-| 文字不折行 | 所在容器没有宽度限制，或文字位于 `ui.list`、表格行中。为容器设置宽度 |
+| 文字不折行 | 所在容器没有宽度限制，或文字位于表格行、定高的 `ui.list` 行中。为容器设置宽度，或为列表设置 `estimated_row_height` |
 | 行中的子组件未撑满行高 | 行默认使子组件居中。在行上设置 `.items_stretch()` |

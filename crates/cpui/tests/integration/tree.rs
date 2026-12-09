@@ -414,3 +414,45 @@ fn multi_select_reaches_culled_rows_in_a_long_tree() {
     d.key(Key::SelectAll);
     assert_eq!(d.app.picked.len(), 40);
 }
+
+/// The app keeps what is expanded, in a tree and in a collapsible section.
+#[derive(Default)]
+struct Kept {
+    selected: Option<u8>,
+    folders: BTreeSet<u8>,
+    section: bool,
+}
+
+impl App for Kept {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let tree = ui.tree(&mut self.selected).expanded(&mut self.folders);
+        tree.children(|tree| {
+            tree.item(1, "src").children(|tree| {
+                tree.item(2, "main.rs").show();
+            });
+        });
+        ui.collapsible("Advanced").open(&mut self.section).children(|ui| {
+            ui.text("Port");
+        });
+    }
+}
+
+#[test]
+fn the_app_keeps_and_changes_what_is_expanded() {
+    let mut d = Driver::new(Kept::default());
+    let shows = |d: &Driver<Kept>, label: &str| {
+        let nodes = d.nodes();
+        nodes.iter().any(|(_, n)| n.label() == Some(label) || n.value() == Some(label))
+    };
+    // Right opens the folder, and a click the section.
+    d.key(Key::Tab);
+    d.key(Key::Right);
+    d.click(Role::Button, "Advanced");
+    assert_eq!((d.app.folders.contains(&1), d.app.section), (true, true));
+    assert!(shows(&d, "main.rs") && shows(&d, "Port"));
+    d.app.folders.clear();
+    d.app.section = false;
+    d.frame();
+    d.frame();
+    assert!(!shows(&d, "main.rs") && !shows(&d, "Port"));
+}

@@ -1,44 +1,36 @@
 name: Bug report
-description: Something does not work as documented.
-labels: ["bug"]
+description: Report something that does not work as documented.
+type: Bug
 body:
-  - type: markdown
-    attributes:
-      value: Search the existing issues first. For a security problem, use the private report linked on the previous page instead.
   - type: textarea
     id: what
     attributes:
-      label: What happened
-      description: What you did, what you expected, and what happened instead.
+      label: Bug description
+      placeholder: What happens, and what you expected instead.
     validations:
       required: true
   - type: textarea
     id: repro
     attributes:
-      label: Code to reproduce
-      description: The smallest `App::ui` that shows the problem.
-      render: rust
+      label: Reproduction
+      placeholder: Steps, or the smallest code that shows the problem.
   - type: input
     id: version
     attributes:
-      label: CPUI version or commit
-      placeholder: 0.1.0
+      label: Version
+      placeholder: A release such as 0.1.4, or a commit.
     validations:
       required: true
   - type: dropdown
-    id: platform
+    id: platforms
     attributes:
-      label: Platform
-      options: [macOS, Windows, Linux (X11), Linux (Wayland), iOS, Android, Other]
+      label: Platforms
+      multiple: true
+      options: [All platforms, Windows, macOS, Linux (X11), Linux (Wayland), Android, iOS, Web]
     validations:
       required: true
-  - type: input
-    id: system
-    attributes:
-      label: System version and display scale
-      placeholder: macOS 15.1, 2x
   - type: textarea
-    id: log
+    id: environment
     attributes:
-      label: Logs or screenshots
-      description: Output with `CPUI_TRACE=1`, a panic message or a screenshot, if any.
+      label: Environment
+      placeholder: System version, display scale, logs or screenshots.

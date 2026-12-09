@@ -6,8 +6,11 @@ mod images;
 mod labels;
 mod pointer;
 mod settings;
+mod snap;
 mod text;
 pub(crate) mod touch;
+
+pub(crate) use text::EditCommand;
 
 pub(crate) use settings::zoom_within;
 
@@ -31,10 +34,12 @@ use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
-use crate::style::Style;
+use crate::style::{Align, Style};
 use crate::theme::Theme;
-use crate::ui::Ui;
+use crate::ui::list::{ListRows, RowRequest};
+use crate::ui::text_input::{Followed, TextRequest};
 use crate::ui::tree::TreeLine;
+use crate::ui::{ScrollMetrics, Ui};
 use crate::window::{Attention, Window};
 use crate::wrap::Wrapped;
 
@@ -115,7 +120,7 @@ pub(crate) struct ScrollState {
     /// While dragging the scrollbar: press position relative to the thumb start.
     pub(crate) grab: f32,
     pub(crate) horizontal: bool,
-    /// The row height of a virtual list, 0 for another area.
+    /// The row height of a virtual list with rows of one height, else 0.
     pub(crate) row: f32,
     /// Enclosing scroll area on the same layer and axis, if any.
     pub(crate) parent: Option<Id>,
@@ -125,14 +130,36 @@ pub(crate) struct ScrollState {
     detached: bool,
     /// The last pass that declared it.
     seen: u64,
+    /// When input or its momentum last scrolled it, and when its scrollbar was last wanted: it
+    /// shows a moment after both. Code scrolling it does not show it.
+    pub(crate) moved_at: Option<Instant>,
+    pub(crate) wanted_at: Option<Instant>,
+    /// When a snapping area last came to rest on a snap point: it snaps again only once input has
+    /// moved it since, not when code or new content does.
+    pub(crate) settled_at: Option<Instant>,
 }
 
 impl ScrollState {
+    /// Whether a layout has measured it.
+    pub(crate) fn laid_out(&self) -> bool {
+        self.seen > 0
+    }
+
+    /// Its offset within what its content allows, its viewport and its extent.
+    pub(crate) fn metrics(&self) -> ScrollMetrics {
+        let max = (self.extent - self.viewport).max(0.0);
+        ScrollMetrics {
+            offset: self.offset.clamp(0.0, max),
+            viewport: self.viewport,
+            extent: self.extent,
+        }
+    }
+
     /// Whether the end of the content is in view, or all of it; an area not laid out yet is. One
     /// scrolled away from the end is not, even while it is still within `END_SLACK` of it.
     pub(crate) fn at_end(&self) -> bool {
-        let max = (self.extent - self.viewport).max(0.0);
-        let offset = self.offset.clamp(0.0, max);
+        let metrics = self.metrics();
+        let (offset, max) = (metrics.offset, metrics.max_offset());
         let backed_up = self.seen != 0 && self.offset < self.laid && offset < max;
         !self.detached && !backed_up && offset >= max - END_SLACK
     }
@@ -142,9 +169,16 @@ impl ScrollState {
         self.viewport > 0.0 && self.extent > self.viewport
     }
 
+    /// Moves the content and the view together, as when what is above the view changes height.
+    pub(crate) fn shift(&mut self, by: f32) {
+        self.offset += by;
+        self.laid += by;
+        self.extent += by;
+    }
+
     /// Distance left to scroll in `delta`'s direction, in logical pixels.
     pub(crate) fn room(&self, delta: f32) -> f32 {
-        let max = (self.extent - self.viewport).max(0.0);
+        let max = self.metrics().max_offset();
         if delta > 0.0 {
             (max - self.offset).max(0.0)
         } else if delta < 0.0 {
@@ -223,6 +257,9 @@ pub struct FrameOutput {
     pub attention: Option<Option<Attention>>,
     /// New application badge, sent only when it changes; `Some(None)` removes it.
     pub badge: Option<Option<String>>,
+    /// Show the window menu here, in logical pixels in the window (Windows): restore, move, size,
+    /// minimize, maximize and close.
+    pub window_menu: Option<(f32, f32)>,
     /// Move the window with the pointer, which is held down, until it is released.
     pub drag_window: bool,
     /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
@@ -239,6 +276,11 @@ pub struct FrameOutput {
     pub open_windows: Vec<(Window, Options)>,
     /// Close this window.
     pub close_window: bool,
+    /// Close this window if the app agrees, as its title bar's close button does: ask
+    /// [`App::close_requested`](crate::App::close_requested) first.
+    pub request_close: bool,
+    /// Hide this window without closing it.
+    pub hide_window: bool,
 }
 
 /// Interface state kept between frames.
@@ -313,8 +355,9 @@ pub struct Context {
     pub(crate) top_layer: u16,
     /// The layer each layer was declared in (the base maps to itself).
     layer_parents: Vec<u16>,
-    /// Open popups closable with Escape (panel or dialog backdrop), this pass.
-    closers: Vec<Id>,
+    /// Open popups closable with Escape (panel or dialog backdrop), this pass, with the node of
+    /// one the pointer passes through, which is not hit.
+    closers: Vec<(Id, Option<u32>)>,
     /// Topmost closable popup of the previous pass, the only one that gets Escape.
     escape_target: Option<Id>,
     /// Since when the pointer has hovered the current widget.
@@ -327,6 +370,9 @@ pub struct Context {
     /// Whether the hovered widget was pressed: its tooltip stays hidden until the pointer
     /// leaves it, so that it does not cover the popup the press opened.
     pub(crate) tooltip_pressed: bool,
+    /// The widget whose tooltip Escape or activating it closed: hidden until both the pointer and
+    /// the keyboard focus leave it.
+    pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
     /// Widgets with an open menu or panel, and the frame last seen.
@@ -336,6 +382,8 @@ pub struct Context {
     /// Containers that build only the rows near their visible part: id, node, and the range of
     /// their height built. A pass whose visible part leaves that range is rebuilt.
     pub(crate) culled: Vec<(Id, u32, f32, f32)>,
+    /// The scopes of the rows of keyed lists, read before the rows are declared.
+    pub(crate) row_scopes: Vec<Id>,
     /// Their content width after the last layout, and the frame last queried.
     pub(crate) widths: IdMap<Id, (f32, u64)>,
     /// Context menus: position and frame last seen.
@@ -385,22 +433,32 @@ pub struct Context {
     pub(crate) window_focused: bool,
     /// Whether the last frame read the position, so that a move is worth a frame.
     pub(crate) position_read: std::cell::Cell<bool>,
+    /// The native window, while a frame of it is drawn.
+    pub(crate) native: Option<Arc<winit::window::Window>>,
+    /// The screens and their bounds in physical pixels, read on first use; forgotten when they
+    /// change.
+    pub(crate) monitors: std::cell::OnceCell<(Vec<crate::window::Monitor>, Vec<Rect>)>,
     pub(crate) focus_window: bool,
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
+    pub(crate) window_menu: Option<(f32, f32)>,
     pub(crate) title_bar_double_click: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
     pub(crate) window: Window,
     pub(crate) windows: Vec<Window>,
     pub(crate) open_windows: Vec<(Window, Options)>,
     pub(crate) close_window: bool,
+    pub(crate) request_close: bool,
+    pub(crate) hide_window: bool,
     pub(crate) waker: Waker,
     /// Interactive widgets of this frame.
     pub(crate) widgets: Vec<(Id, u32)>,
     /// Those of them that only show something, such as images and icons, whose presses go to a
     /// widget they are in.
     pub(crate) decorations: Vec<(Id, u32)>,
+    /// Those of them the pointer passes through: laid out, but never hit.
+    pub(crate) passive: IdSet<Id>,
     /// By the last layout: the widget each decoration's presses go to.
     pressed_through: IdMap<Id, Id>,
     /// Scratch: the widget of each node.
@@ -412,16 +470,34 @@ pub struct Context {
     pub(crate) editables: Vec<Id>,
     /// Touch selection handles and edit menu.
     pub(crate) touch: touch::TouchSelection,
+    /// A command of an edit menu, this frame, and the text input or selectable text it is for.
+    pub(crate) edit_command: Option<(Id, text::EditCommand)>,
+    /// The edit menu a right click opened on a text input or selectable text.
+    pub(crate) text_menu: Option<crate::ui::TextMenu>,
+    /// Widgets the app gives a context menu of its own, this pass.
+    pub(crate) context_menu_targets: IdSet<Id>,
     /// In declaration order.
     pub(crate) menu_items: Vec<(Id, u32)>,
+    /// `menu_items` of the previous pass.
+    pub(crate) menu_items_before: Vec<(Id, u32)>,
     /// Tree rows in display order. Arrow keys use the previous pass's.
     pub(crate) tree_lines: Vec<TreeLine>,
     pub(crate) last_tree_lines: Vec<TreeLine>,
     /// Widgets that handle drags themselves: dragging on them does not scroll.
     pub(crate) grabbers: Vec<Id>,
+    /// Widgets in a title bar, such as its window buttons, which keep the pointer over the edges
+    /// that resize a window without decorations.
+    pub(crate) title_bar_widgets: IdSet<Id>,
+    /// The widget marked as the window's maximize button, this frame.
+    pub(crate) maximize_button: Option<Id>,
     /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
     /// scrolls both ways has a state for each.
     pub(crate) scrollers: Vec<(Id, u32, bool)>,
+    /// Nodes above a scroll area that scroll across with it, as a table's header does: the
+    /// area's id and the node. Wheel and touch over one scroll the area too.
+    pub(crate) followers: Vec<(Id, u32)>,
+    /// Scroll areas that come to rest on a child, and the part of it: start, center or end.
+    pub(crate) snaps: Vec<(Id, Align)>,
     /// The scroll area of each node, down and across, while more than one is declared.
     scroll_nodes: Vec<[Option<Id>; 2]>,
     /// Scroll areas that keep to their end while there, this pass.
@@ -430,6 +506,8 @@ pub struct Context {
     pub(crate) end_requests: Vec<Id>,
     /// Offsets asked for through `Ui::set_scroll_offset` this frame.
     pub(crate) offset_requests: Vec<(Id, f32)>,
+    /// Edits asked for through `Ui::replace_text` and `Ui::select_text` this frame, in order.
+    pub(crate) text_requests: Vec<(Id, TextRequest)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
@@ -460,6 +538,8 @@ pub struct Context {
     /// Previous frame: horizontal scroll areas.
     scroll_hits_x: Vec<(Id, Rect, u16)>,
     pub(crate) scroll: IdMap<Id, ScrollState>,
+    /// Virtual lists whose rows differ in height or have keys.
+    pub(crate) lists: IdMap<Id, ListRows>,
     /// Down and across.
     inertia: [Inertia; 2],
     /// The area each wheel or trackpad gesture scrolls, down and across, and when it last did.
@@ -468,7 +548,7 @@ pub struct Context {
     pub(crate) pinchers: Vec<Id>,
     pub(crate) pinched: Option<Id>,
     /// Input selection, scroll offset and frame last used.
-    pub(crate) carets: IdMap<Id, (Cursor, (f32, f32), u64)>,
+    pub(crate) carets: IdMap<Id, (Cursor, Rect, u64)>,
     /// Input undo histories, made by the first edit, and frame last used.
     pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
@@ -479,31 +559,63 @@ pub struct Context {
     pub(crate) edits: IdMap<Id, (String, u64)>,
     /// Byte ranges of input lines in `strings`, see `Content::Input`.
     pub(crate) input_lines: Vec<(u32, u32)>,
+    /// Byte ranges of inputs' values highlighted in a color, see `Content::Input`.
+    pub(crate) input_highlights: Vec<(std::ops::Range<u32>, Color)>,
+    /// The options and tabs disabled, by position, and the days of calendars, as noted while the
+    /// widgets that name them are set up.
+    pub(crate) disabled_items: Vec<u32>,
+    pub(crate) disabled_days: Vec<crate::date::Date>,
     /// Scratch: byte ranges of lines in an input's text.
     pub(crate) scratch_lines: Vec<(usize, usize)>,
+    /// The text of an input while an input method composes in it, kept to reuse its memory.
+    pub(crate) composed: String,
+    /// What the focused text input last brought its caret into view for.
+    pub(crate) followed: Followed,
 
     pub(crate) hot: Option<Id>,
     /// The decoration the pointer hovers in `hot`, which takes its presses.
     pub(crate) hot_decoration: Option<Id>,
     /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
+    /// Those of them at whose scrollbar's edge the pointer is.
+    pub(crate) hot_edge: [Option<Id>; 2],
     pub(crate) active: Option<Id>,
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
+    /// The widget whose press ended this pass.
+    pub(crate) released: Option<Id>,
+    /// The widgets that reported the keyboard in this pass, and those that did in the one
+    /// before: one of those missing from these has lost it.
+    pub(crate) focus_holders: Vec<Id>,
+    pub(crate) focus_held: Vec<Id>,
+    /// Whether the widget being placed is made of parts, as a combobox is.
+    pub(crate) composite: bool,
     pub(crate) focus: Option<Id>,
     pub(crate) focus_claimed: bool,
     /// Focus did not come from the pointer, or the usable area changed: scroll it into view.
     pub(crate) reveal_focus: bool,
     /// A widget to scroll into view after layout, with `Ui::scroll_into_view`.
     pub(crate) reveal: Option<Id>,
-    /// Rows to scroll lists to when they are next declared, with `Ui::scroll_to_row`.
-    pub(crate) row_requests: Vec<(Id, usize)>,
+    /// The caret of a growing text input to scroll into view after layout: the input and where.
+    pub(crate) reveal_caret: Option<(Id, Rect)>,
+    /// Rows to scroll lists to, with `Ui::scroll_to_row` and `Ui::set_top_row`.
+    pub(crate) row_requests: Vec<RowRequest>,
     /// Focus came from the keyboard: show the focus ring.
     pub(crate) focus_visible: bool,
     /// Widget just focused with Tab; an input selects all.
     pub(crate) tabbed: Option<Id>,
     pub(crate) focusables: Vec<(Id, u32)>,
+    /// Those of them that Tab passes over, focused only by the pointer or the app.
+    pub(crate) tab_skipped: IdSet<Id>,
+    /// The deferred focus target last given another pass to be built.
+    pub(crate) sought_focus: Option<Id>,
+    /// The Tab stops of each widget made of parts, as (widget, stop), the one that stands for it
+    /// first; and those of the pass before, for what is asked ahead of a widget.
+    pub(crate) parts: Vec<(Id, Id)>,
+    pub(crate) parts_before: Vec<(Id, Id)>,
+    /// The first control declared since a field cleared this, enabled or not, for it to name.
+    pub(crate) first_control: Option<Id>,
     /// Modal backdrop node. Focus stays in its layer and above.
     pub(crate) modal: Option<u32>,
     /// See [`Context::accessibility`].
@@ -536,7 +648,6 @@ pub struct Context {
     chain: Vec<bool>,
     /// Layer-0 non-base paint rects seen so far in `declare_hints`, to block overlapping bases.
     non_base: Vec<Rect>,
-    background: Option<Color>,
 
     /// What each node paints, compared with the last frame to find damage.
     paints: Vec<damage::Paint>,
@@ -629,11 +740,13 @@ impl Context {
             #[cfg(feature = "i18n")]
             translations_seen: 0,
             tooltip_pressed: false,
+            tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
             popups: IdMap::default(),
             measured: Vec::new(),
             culled: Vec::new(),
+            row_scopes: Vec::new(),
             widths: IdMap::default(),
             dialogs: IdMap::default(),
             dialog_focus: IdMap::default(),
@@ -665,34 +778,49 @@ impl Context {
             window_maximized: false,
             window_focused: true,
             position_read: std::cell::Cell::new(false),
+            native: None,
+            monitors: std::cell::OnceCell::new(),
             focus_window: false,
             attention: None,
             badge: Shown::default(),
             drag_window: false,
+            window_menu: None,
             title_bar_double_click: false,
             file_dialog: None,
             window: Window::MAIN,
             windows: vec![Window::MAIN],
             open_windows: Vec::new(),
             close_window: false,
+            request_close: false,
+            hide_window: false,
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
             decorations: Vec::new(),
+            passive: IdSet::default(),
             pressed_through: IdMap::default(),
             node_widgets: Vec::new(),
             selectables: Vec::new(),
             text_selection: None,
             editables: Vec::new(),
+            edit_command: None,
+            text_menu: None,
+            context_menu_targets: IdSet::default(),
             touch: touch::TouchSelection::default(),
             menu_items: Vec::new(),
+            menu_items_before: Vec::new(),
             tree_lines: Vec::new(),
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
+            title_bar_widgets: IdSet::default(),
+            maximize_button: None,
             scrollers: Vec::new(),
+            followers: Vec::new(),
+            snaps: Vec::new(),
             scroll_nodes: Vec::new(),
             sticky: Vec::new(),
             end_requests: Vec::new(),
             offset_requests: Vec::new(),
+            text_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
             paths: cpui_render::PathList::default(),
@@ -709,6 +837,7 @@ impl Context {
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
             scroll: IdMap::default(),
+            lists: IdMap::default(),
             inertia: Default::default(),
             scroll_gesture: [None; 2],
             pinchers: Vec::new(),
@@ -719,21 +848,37 @@ impl Context {
             labels: labels::Labels::default(),
             edits: IdMap::default(),
             input_lines: Vec::new(),
+            input_highlights: Vec::new(),
+            disabled_items: Vec::new(),
+            disabled_days: Vec::new(),
             scratch_lines: Vec::new(),
+            composed: String::new(),
+            followed: Default::default(),
             hot: None,
             hot_decoration: None,
             hot_scroll: [None; 2],
+            hot_edge: [None; 2],
             active: None,
             touched: None,
             clicked: None,
+            released: None,
+            focus_holders: Vec::new(),
+            focus_held: Vec::new(),
+            composite: false,
             focus: None,
             focus_claimed: false,
             reveal_focus: false,
             reveal: None,
+            reveal_caret: None,
             row_requests: Vec::new(),
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
+            sought_focus: None,
+            parts: Vec::new(),
+            parts_before: Vec::new(),
+            first_control: None,
+            tab_skipped: IdSet::default(),
             modal: None,
             access: Vec::new(),
             scale: 1.0,
@@ -751,7 +896,6 @@ impl Context {
             based: Vec::new(),
             chain: Vec::new(),
             non_base: Vec::with_capacity(damage::NON_BASE_LIMIT),
-            background: None,
             paints: Vec::new(),
             painted: Vec::new(),
             scrolled: Vec::new(),
@@ -842,11 +986,8 @@ impl Context {
 
     /// Passes the theme's background, which text is also tuned for, and the text antialiasing to
     /// `renderer`.
-    fn sync_renderer(&mut self, renderer: &mut Renderer) {
-        if self.background != Some(self.theme.background) {
-            renderer.set_background(self.theme.background);
-            self.background = Some(self.theme.background);
-        }
+    fn sync_renderer(&self, renderer: &mut Renderer) {
+        renderer.set_background(self.theme.background);
         if let Some(antialias) = self.text_antialias {
             renderer.set_text_antialias(antialias);
         }
@@ -894,6 +1035,7 @@ impl Context {
         self.row_requests.clear();
         self.end_requests.clear();
         self.offset_requests.clear();
+        self.text_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
         self.repaint |= held
@@ -932,11 +1074,14 @@ impl Context {
             attention: self.attention.take(),
             badge: self.badge.take_change(),
             drag_window: std::mem::take(&mut self.drag_window),
+            window_menu: self.window_menu.take(),
             title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
             quit: std::mem::take(&mut self.quit),
             file_dialog: self.file_dialog.take(),
             open_windows: std::mem::take(&mut self.open_windows),
             close_window: std::mem::take(&mut self.close_window),
+            request_close: std::mem::take(&mut self.request_close),
+            hide_window: std::mem::take(&mut self.hide_window),
         };
         self.drag_end_frame();
         self.input.end_frame();
@@ -960,6 +1105,11 @@ impl Context {
         let size = renderer.logical_size();
         self.relayout |= self.built_size != Some(size);
         self.built_size = Some(size);
+        std::mem::swap(&mut self.focus_held, &mut self.focus_holders);
+        self.focus_holders.clear();
+        std::mem::swap(&mut self.parts, &mut self.parts_before);
+        self.parts.clear();
+        let focus = self.focus;
         self.build(renderer, app);
         self.tree.layout_widths();
         self.wrap_texts(renderer);
@@ -967,6 +1117,10 @@ impl Context {
         let ime_area = self.after_layout();
         self.select_text(renderer);
         self.touch_end_pass();
+        // Another pass tells a widget that it lost the keyboard, and what follows from that.
+        let holders = &self.focus_holders;
+        self.settle |=
+            self.focus != focus || self.focus_held.iter().any(|id| !holders.contains(id));
         ime_area
     }
 
@@ -976,16 +1130,17 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let (hot, decoration, hot_scroll) = self.under_pointer();
+        let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
         if (hot, decoration) != (self.hot, self.hot_decoration) {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
+        (self.hot, self.hot_decoration) = (hot, decoration);
+        (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.dt = 0.0;
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.clicked = None;
+        (self.clicked, self.released) = (None, None);
         self.access_value = None;
         self.secondary = None;
         self.middle_clicked = None;
@@ -1018,7 +1173,7 @@ impl Context {
         self.touch_scrolling = self.input.touch_scroll
             || (self.input.down && self.inertia.iter().any(|i| i.dragging().is_some()));
         let top = self.topmost(&self.hits);
-        let (hot, decoration, hot_scroll) = self.under_pointer();
+        let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
         let moved = (hot, decoration) != (self.hot, self.hot_decoration);
         if moved || self.hot_since.is_none() {
             self.hot_since = Some(now);
@@ -1027,10 +1182,11 @@ impl Context {
             self.tooltip_pressed = false;
         }
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        (self.hot, self.hot_decoration, self.hot_scroll) = (hot, decoration, hot_scroll);
+        (self.hot, self.hot_decoration) = (hot, decoration);
+        (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.wake = None;
         self.cursor = CursorIcon::Default;
-        self.clicked = None;
+        (self.clicked, self.released) = (None, None);
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.middle_clicked = None;
@@ -1075,6 +1231,7 @@ impl Context {
             self.active = self.hot.filter(|_| !caught);
         }
         if self.input.cancel {
+            self.released = self.active;
             (self.active, self.touched, self.middle_active) = (None, None, None);
         }
         if self.input.released && !release_first {
@@ -1103,7 +1260,10 @@ impl Context {
             let steps = [inertia.step(self.dt), inertia.glide(self.dt)];
             for (id, delta) in steps.into_iter().flatten() {
                 match self.scroll.get_mut(&id) {
-                    Some(state) => state.offset += delta,
+                    Some(state) => {
+                        state.offset += delta;
+                        state.moved_at = Some(now);
+                    }
                     None => inertia.stop(id),
                 }
             }
@@ -1117,17 +1277,24 @@ impl Context {
         self.strings.clear();
         self.widgets.clear();
         self.decorations.clear();
+        self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
+        std::mem::swap(&mut self.menu_items, &mut self.menu_items_before);
         self.menu_items.clear();
         self.measured.clear();
         self.culled.clear();
+        self.row_scopes.clear();
         self.closers.clear();
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
         self.grabbers.clear();
+        self.title_bar_widgets.clear();
+        self.maximize_button = None;
         self.pinchers.clear();
         self.scrollers.clear();
+        self.followers.clear();
+        self.snaps.clear();
         self.sticky.clear();
         self.opaque.clear();
         self.cmds.clear();
@@ -1135,7 +1302,12 @@ impl Context {
         self.runs.clear();
         self.links.clear();
         self.input_lines.clear();
+        self.input_highlights.clear();
+        self.disabled_items.clear();
+        self.disabled_days.clear();
         self.focusables.clear();
+        self.tab_skipped.clear();
+        self.context_menu_targets.clear();
         self.modal_before = self.modal.is_some();
         self.modal = None;
         self.access.clear();
@@ -1151,6 +1323,7 @@ impl Context {
         app.ui(&mut Ui::new(self, renderer));
         Ui::new(self, renderer).toasts();
         Ui::new(self, renderer).touch_selection();
+        Ui::new(self, renderer).text_menu();
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
         }
@@ -1248,6 +1421,9 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        // Gone or without the focus, an input shows its caret again when it next has it.
+        let held = |id: &Id| self.focus == Some(*id) && self.carets.contains_key(id);
+        self.followed.input = self.followed.input.filter(held);
         self.histories.retain(|_, (_, seen)| *seen == frame);
         self.wraps.retain(|_, &mut (_, _, seen)| seen == frame);
         self.edits.retain(|_, &mut (_, seen)| seen == frame);
@@ -1283,7 +1459,9 @@ impl Context {
             }
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
-            self.hits.push((id, visible, self.layers[node as usize]));
+            if !self.passive.contains(&id) {
+                self.hits.push((id, visible, self.layers[node as usize]));
+            }
             self.rects.insert(id, (visible, full));
             // Canvas commands depend on the size known at build time.
             if let Content::Drawing { size, .. } = self.elements[node as usize]
@@ -1304,7 +1482,10 @@ impl Context {
         self.drop_focus_from_cut_links();
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
-            .filter_map(|id| Some((layer_of(id)?, id)))
+            .filter_map(|(id, node)| {
+                let layer = node.map(|node| self.layers[node as usize]).or_else(|| layer_of(id));
+                Some((layer?, id))
+            })
             .max_by_key(|&(layer, _)| layer)
             .map(|(_, id)| id);
         self.scroll_hits.clear();
@@ -1318,6 +1499,7 @@ impl Context {
                 areas[node as usize][usize::from(horizontal)] = Some(id);
             }
         }
+        self.measure_rows();
         for &(id, node, horizontal) in &self.scrollers {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;
@@ -1327,6 +1509,12 @@ impl Context {
                 (n.rect.h - p.top - p.bottom, n.extent.1, n.scroll.1)
             };
             let viewport = viewport.max(0.0);
+            // Rounding in the layout can leave content a hair longer than its area.
+            let extent = if extent < viewport + 0.01 {
+                extent.min(viewport)
+            } else {
+                extent
+            };
             let max = (extent - viewport).max(0.0);
             let layer = self.layers[node as usize];
             // The nearest area around it on its layer that scrolls the same way.
@@ -1340,7 +1528,17 @@ impl Context {
                 parent = self.scroll_nodes[at as usize][usize::from(horizontal)];
                 at = self.tree.nodes[at as usize].parent;
             }
-            let visible = self.clips[node as usize].intersect(n.rect);
+            let mut visible = self.clips[node as usize].intersect(n.rect);
+            // A header and the area under it are one place to the wheel and touch.
+            let head = (self.followers.iter()).find(|f| f.0 == id || across(f.0) == id);
+            if let Some(&(_, head)) = head {
+                let rect = self.tree.nodes[head as usize].rect;
+                let head = self.clips[head as usize].intersect(rect);
+                if head.w > 0.0 && head.h > 0.0 {
+                    let bottom = visible.bottom().max(head.bottom());
+                    visible = Rect::new(head.x, head.y, head.w, bottom - head.y);
+                }
+            }
             let scale = self.scale;
             let state = self.scroll.entry(id).or_default();
             let asked = (self.offset_requests.iter())
@@ -1379,6 +1577,8 @@ impl Context {
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
                 != (viewport, extent, n.rect.w, n.rect.h)
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
+            // What was built for an overflow that is gone, as its bar, goes with another pass.
+            let overflowed = state.overflows();
             *state = ScrollState {
                 offset,
                 viewport,
@@ -1391,12 +1591,15 @@ impl Context {
                 laid: offset,
                 detached,
                 seen: self.frames,
+                moved_at: state.moved_at,
+                settled_at: state.settled_at,
+                wanted_at: state.wanted_at,
             };
             if stops {
                 self.inertia.iter_mut().for_each(|i| i.stop(id));
             }
             let drawn = scroll_px(offset, scale) != drawn;
-            self.relayout |= drawn || (resized && max > 0.0) || detached_changed;
+            self.relayout |= drawn || (resized && (max > 0.0 || overflowed)) || detached_changed;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {
@@ -1404,6 +1607,8 @@ impl Context {
             };
             hits.push((id, visible, layer));
         }
+        self.settle_snaps();
+        self.lists.retain(|_, list| list.seen == frame);
         let inertia = &mut self.inertia;
         self.scroll.retain(|&id, state| {
             let kept = state.seen == frame;
@@ -1413,6 +1618,7 @@ impl Context {
             kept
         });
 
+        self.focus_parts();
         self.contain_modal_focus();
         self.apply_deferred_focus();
         if self.input.keys.contains(&Key::Tab) {
@@ -1424,6 +1630,11 @@ impl Context {
         }
         if let Some(id) = self.reveal.take() {
             self.reveal_widget(id);
+        }
+        if let Some((id, caret)) = self.reveal_caret.take()
+            && let Some(&(_, node)) = self.widgets.iter().find(|&&(widget, _)| widget == id)
+        {
+            self.reveal_rect(node, caret);
         }
 
         let ImeTarget { node, caret, .. } = self.ime?;

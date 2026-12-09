@@ -1,21 +1,27 @@
 name: Feature request
-description: A widget, an option or a capability that is missing.
-labels: ["enhancement"]
+description: Suggest a widget, an option or a capability.
+type: Feature
 body:
   - type: textarea
     id: need
     attributes:
-      label: What you are building
-      description: The interface or behavior you need, rather than a particular API.
+      label: Use case
+      placeholder: What you are building, and what is missing for it.
     validations:
       required: true
   - type: textarea
-    id: api
+    id: proposal
     attributes:
-      label: How it might look in code
-      description: Optional. A sketch of the API you would expect.
-      render: rust
+      label: Proposed solution
+      placeholder: How you would like it to behave, with code if it helps.
   - type: textarea
     id: alternatives
     attributes:
-      label: What you do today instead
+      label: Alternatives
+      placeholder: What you do today instead.
+  - type: dropdown
+    id: platforms
+    attributes:
+      label: Platforms
+      multiple: true
+      options: [All platforms, Windows, macOS, Linux (X11), Linux (Wayland), Android, iOS, Web]

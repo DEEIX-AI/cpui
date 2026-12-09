@@ -3,7 +3,7 @@
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
-use cpui_render::{Color, Font, Rect, Renderer};
+use cpui_render::{Color, Font, GradientShape, Rect, Renderer};
 
 use super::text::union;
 use super::{Context, exact_scale};
@@ -85,22 +85,29 @@ impl Context {
                 continue;
             }
             let style = &node.style;
-            let has_content = !matches!(self.elements[i], Content::Box);
+            let has_content = !matches!(self.elements[i], Content::Box | Content::Rule);
             let empty = style.background.is_none_or(|c| c.a <= 0.0)
+                && style.gradient.is_none()
                 && style.border.is_none()
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
             let plain = style.background.is_some_and(|c| c.a >= 1.0)
-                && style.radius == 0.0
+                && style.gradient.is_none()
+                && style.radius.max() == 0.0
                 && style.border.is_none()
                 && style.outset() == 0.0
                 && self.opacities[i] >= 1.0;
             let parent_ok = node.parent == NONE || self.chain[node.parent as usize];
+            let drawn = |r: Rect| match self.elements[i] {
+                Content::Rule => crate::paint::rule(r, scale),
+                _ => r,
+            };
             // Only the visible part in scroll areas, and where scrolled content draws.
             let rect = match self.tree.drawn[i] {
-                (_, (0, 0)) => node.rect.intersect(self.clips[i]),
+                (_, (0, 0)) => drawn(node.rect).intersect(self.clips[i]),
                 ((x, y), (dx, dy)) => {
-                    let (x0, y0, x1, y1) = pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
+                    let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
+                    let (x0, y0, x1, y1) = pixels(drawn(unscrolled), scale);
                     let c = self.clips_px[i];
                     let (x0, y0) = ((x0 + dx).max(c.0), (y0 + dy).max(c.1));
                     let (x1, y1) = ((x1 + dx).min(c.2), (y1 + dy).min(c.3));
@@ -116,7 +123,7 @@ impl Context {
             let blocked = visible_rect
                 && (non_base_overflow.is_some_and(over) || self.non_base.iter().any(|&r| over(r)));
             let take = parent_ok && plain && i != 0 && !blocked;
-            let rounded_clip = style.clip && style.radius > 0.0;
+            let rounded_clip = style.clip && style.radius.max() > 0.0;
             self.chain.push(parent_ok && !has_content && !rounded_clip && (empty || take));
             self.based.push(take);
             if take
@@ -244,7 +251,8 @@ impl Context {
         let style = &self.tree.nodes[start].style;
         // Its own background and edges stay in place.
         let plain = matches!(self.elements[start], Content::Box)
-            && style.radius == 0.0
+            && style.gradient.is_none()
+            && style.radius.max() == 0.0
             && style.border.is_none()
             && style.outset() == 0.0
             && self.opacities[start] >= 1.0;
@@ -276,7 +284,8 @@ impl Context {
                     && r.bottom() >= clip.bottom();
                 around
                     && matches!(self.elements[k], Content::Box)
-                    && node.style.radius == 0.0
+                    && node.style.gradient.is_none()
+                    && node.style.radius.max() == 0.0
                     && node.style.border.is_none()
                     && node.style.outset() == 0.0
             };
@@ -442,7 +451,7 @@ impl Context {
         // Shadows and focus rings draw outside; 2 more pixels cover text antialiasing.
         let ink = self.reach(i, 2.0);
         let mut h = FxHasher(0);
-        for v in [node.rect.w, node.rect.h, style.radius] {
+        for v in [node.rect.w, node.rect.h].into_iter().chain(style.radius.to_array()) {
             v.to_bits().hash(&mut h);
         }
         style.clip.hash(&mut h);
@@ -455,6 +464,14 @@ impl Context {
             e.to_bits().hash(&mut h);
         }
         hash_color(style.background, &mut h);
+        if let Some(g) = style.gradient {
+            match g.shape {
+                GradientShape::Linear(angle) => angle.to_bits().hash(&mut h),
+                _ => u32::MAX.hash(&mut h),
+            }
+            (g.colors, g.at, g.via).hash(&mut h);
+        }
+        style.border_style.hash(&mut h);
         for (width, color) in [style.border, style.ring].into_iter().flatten() {
             width.to_bits().hash(&mut h);
             hash_color(Some(color), &mut h);
@@ -470,6 +487,7 @@ impl Context {
         let text = |r: &std::ops::Range<u32>| &self.strings[r.start as usize..r.end as usize];
         match &self.elements[i] {
             Content::Box => 0u8.hash(&mut h),
+            Content::Rule => 9u8.hash(&mut h),
             Content::Text {
                 text: t,
                 font,
@@ -498,28 +516,33 @@ impl Context {
             Content::Input {
                 text: t,
                 preedit,
-                preedit_cursor,
-                caret,
+                converting,
                 selection,
                 lines,
+                highlights,
                 caret_at,
                 scroll,
                 advance,
                 placeholder,
                 focused,
                 size,
+                mono,
             } => {
-                2u8.hash(&mut h);
+                (2u8, mono).hash(&mut h);
                 (
                     text(t),
-                    text(preedit),
-                    preedit_cursor,
-                    caret,
+                    preedit.clone(),
+                    converting.clone(),
                     selection.clone(),
                 )
                     .hash(&mut h);
                 for &(a, b) in &self.input_lines[lines.start as usize..lines.end as usize] {
                     (a - t.start, b - t.start).hash(&mut h);
+                }
+                let highlights = highlights.start as usize..highlights.end as usize;
+                for (range, color) in &self.input_highlights[highlights] {
+                    range.hash(&mut h);
+                    hash_color(Some(*color), &mut h);
                 }
                 let floats = [caret_at.0, caret_at.1, scroll.0, scroll.1, *advance, *size];
                 floats.map(f32::to_bits).hash(&mut h);
@@ -599,7 +622,7 @@ impl Context {
     fn under_rounded_clip(&self, mut i: usize) -> bool {
         loop {
             let node = &self.tree.nodes[i];
-            if node.style.clip && node.style.radius > 0.0 {
+            if node.style.clip && node.style.radius.max() > 0.0 {
                 return true;
             }
             if node.parent == NONE || node.float.is_some() {
@@ -687,5 +710,6 @@ fn hash_cmd(cmd: &Cmd, strings: &str, h: &mut FxHasher) {
 }
 
 fn hash_font(font: Font, h: &mut impl Hasher) {
-    (font.kind, font.size.to_bits(), font.weight, font.italic).hash(h);
+    let style = (font.weight, font.italic, font.tabular_nums);
+    (font.kind, font.size.to_bits(), style).hash(h);
 }

@@ -57,6 +57,10 @@ pub trait App: 'static {
     fn ui(&mut self, ui: &mut Ui<'_>);
 
     /// Paints an area declared with [`Ui::custom_area`].
+    ///
+    /// It runs only while some of the area is redrawn, which a change elsewhere in the window need
+    /// not cause, and may run more than once in a frame. So only draw here, the same each time, and
+    /// leave changes of state to [`ui`](Self::ui).
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
         let _ = (tag, frame, rect);
     }
@@ -141,29 +145,48 @@ pub trait App: 'static {
 /// ```
 pub struct AppControl<'a> {
     windows: &'a [Window],
+    /// The open windows that are hidden.
+    hidden: &'a [Window],
+    /// Asked of the system only when the app asks.
+    minimized: &'a (dyn Fn(Window) -> bool + Sync),
     waker: &'a Waker,
     reopened: bool,
     requests: &'a mut Requests,
 }
+
+// It crosses threads, as in a scope an update spawns.
+const _: fn() = || {
+    fn shared<T: Send + Sync>() {}
+    shared::<AppControl<'_>>();
+};
 
 /// What [`App::update`] or a frame asked for, carried out after it returns.
 #[derive(Default)]
 pub(crate) struct Requests {
     pub(crate) open: Vec<(Window, Options)>,
     pub(crate) close: Vec<Window>,
+    /// Windows to close if the app agrees.
+    pub(crate) request_close: Vec<Window>,
     pub(crate) focus: Vec<Window>,
+    pub(crate) minimize: Vec<Window>,
+    /// Windows to hide or, with `true`, show.
+    pub(crate) show: Vec<(Window, bool)>,
     pub(crate) quit: bool,
 }
 
 impl<'a> AppControl<'a> {
     pub(crate) fn new(
         windows: &'a [Window],
+        hidden: &'a [Window],
+        minimized: &'a (dyn Fn(Window) -> bool + Sync),
         waker: &'a Waker,
         reopened: bool,
         requests: &'a mut Requests,
     ) -> AppControl<'a> {
         AppControl {
             windows,
+            hidden,
+            minimized,
             waker,
             reopened,
             requests,
@@ -187,6 +210,66 @@ impl<'a> AppControl<'a> {
         self.windows
     }
 
+    /// Returns whether `window` is open and shown: not hidden with [`Self::hide_window`], nor
+    /// over a window that is. A minimized window counts as shown.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// // The tray icon was clicked.
+    /// match app.is_window_visible(Window::MAIN) {
+    ///     true => app.hide_window(Window::MAIN),
+    ///     false => app.focus_window(Window::MAIN),
+    /// }
+    /// # });
+    /// ```
+    pub fn is_window_visible(&self, window: Window) -> bool {
+        self.windows.contains(&window) && !self.hidden.contains(&window)
+    }
+
+    /// Whether `window` is minimized, as by its minimize button or [`minimize_window`]. Where the
+    /// system does not say, as on Wayland, it is false.
+    ///
+    /// Ask here: on Windows, [`ui`](App::ui) does not run for a minimized window.
+    ///
+    /// [`minimize_window`]: AppControl::minimize_window
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{App, AppControl, Ui, Window};
+    ///
+    /// /// A hotkey that puts the window away and brings it back. The thread that hears it sets
+    /// /// the flag and calls `Waker::wake`, which runs `update`.
+    /// struct Notes {
+    ///     hotkey_pressed: bool,
+    /// }
+    ///
+    /// impl App for Notes {
+    ///     fn ui(&mut self, ui: &mut Ui<'_>) {
+    ///         ui.text("Notes");
+    ///     }
+    ///
+    ///     fn update(&mut self, app: &mut AppControl<'_>) {
+    ///         if std::mem::take(&mut self.hotkey_pressed) {
+    ///             if app.is_window_minimized(Window::MAIN) {
+    ///                 app.focus_window(Window::MAIN);
+    ///             } else {
+    ///                 app.minimize_window(Window::MAIN);
+    ///             }
+    ///         }
+    ///         if app.windows().is_empty() {
+    ///             app.quit();
+    ///         }
+    ///     }
+    /// }
+    /// ```
+    pub fn is_window_minimized(&self, window: Window) -> bool {
+        (self.minimized)(window)
+    }
+
     /// Returns whether the user opened the app again while it runs, by clicking its Dock icon on
     /// macOS; an app without a window usually opens one then. Always false elsewhere.
     ///
@@ -204,7 +287,8 @@ impl<'a> AppControl<'a> {
         self.reopened
     }
 
-    /// Opens `window` after `update` returns, or raises it if open, as [`Ui::open_window`] does.
+    /// Opens `window` after `update` returns, or raises it if open, showing it if hidden, as
+    /// [`Ui::open_window`] does.
     /// The main window can open again as [`Window::MAIN`].
     ///
     /// # Examples
@@ -234,8 +318,62 @@ impl<'a> AppControl<'a> {
         self.requests.close.push(window);
     }
 
-    /// Brings `window` to the front with the keyboard after `update` returns, restoring it if
-    /// minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for the current window. A
+    /// Closes `window` after `update` returns if the app agrees, as
+    /// [`Ui::request_close`](crate::Ui::request_close) does for the current window. A window that
+    /// is not open is ignored.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// // Picked "Close window" in the tray menu.
+    /// app.request_close(Window::MAIN);
+    /// # });
+    /// ```
+    pub fn request_close(&mut self, window: Window) {
+        self.requests.request_close.push(window);
+    }
+
+    /// Hides `window` after `update` returns without closing it, as
+    /// [`Ui::hide_window`](crate::Ui::hide_window) does for the current window. A window that is
+    /// not open is ignored, as are Wayland once the window has shown, the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// app.hide_window(Window::named("palette"));
+    /// # });
+    /// ```
+    pub fn hide_window(&mut self, window: Window) {
+        self.requests.show.push((window, false));
+    }
+
+    /// Shows `window` after `update` returns, hidden with [`Self::hide_window`] or opened with
+    /// [`Options::visible`] off, with the windows over it that hid with it. It takes the keyboard
+    /// as when it opened, as set with [`Options::focused`]; [`Self::focus_window`] shows it and
+    /// gives it the keyboard. A window over a hidden window shows once that one does, and a
+    /// window that is not open is ignored, as are the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Window;
+    /// # cpui::doctest::update(|app| {
+    /// // On macOS, the user clicked the Dock icon.
+    /// if app.reopened() {
+    ///     app.show_window(Window::MAIN);
+    /// }
+    /// # });
+    /// ```
+    pub fn show_window(&mut self, window: Window) {
+        self.requests.show.push((window, true));
+    }
+
+    /// Brings `window` to the front with the keyboard after `update` returns, showing it if hidden
+    /// and restoring it if minimized, as [`Ui::focus_window`](crate::Ui::focus_window) does for the current window. A
     /// window that is not open is ignored. On Wayland it asks for attention instead, and on the
     /// web and mobile it is ignored.
     ///
@@ -252,6 +390,26 @@ impl<'a> AppControl<'a> {
     /// ```
     pub fn focus_window(&mut self, window: Window) {
         self.requests.focus.push(window);
+    }
+
+    /// Minimizes `window`; [`focus_window`](AppControl::focus_window) brings it back. A hidden
+    /// window, or one not yet on screen, is left as it is, and a window that stays over another
+    /// minimizes only with it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{App, AppControl, Ui, Window};
+    /// # struct Notes;
+    /// # impl App for Notes {
+    /// #     fn ui(&mut self, _: &mut Ui<'_>) {}
+    /// fn update(&mut self, app: &mut AppControl<'_>) {
+    ///     app.minimize_window(Window::MAIN);
+    /// }
+    /// # }
+    /// ```
+    pub fn minimize_window(&mut self, window: Window) {
+        self.requests.minimize.push(window);
     }
 
     /// Closes all windows and returns from [`run`] or [`run_in_background`] after `update`
@@ -425,6 +583,8 @@ pub struct Options {
     pub size: (f32, f32),
     /// Position in logical pixels, `None` for the system default.
     pub position: Option<(f32, f32)>,
+    /// Open in the middle of the screen, or of the parent. See [`Options::centered`].
+    pub centered: bool,
     /// Minimum content size in logical pixels.
     pub min_size: Option<(f32, f32)>,
     /// Maximum content size in logical pixels.
@@ -443,8 +603,12 @@ pub struct Options {
     pub click_through: bool,
     /// Take the keyboard focus when opening. See [`Options::focused`].
     pub focused: bool,
+    /// Show the window when it opens. See [`Options::visible`].
+    pub visible: bool,
     /// Leave the window out of the taskbar. See [`Options::skip_taskbar`].
     pub skip_taskbar: bool,
+    /// The window it stays over and closes with. See [`Options::parent`].
+    pub parent: Option<Window>,
     /// Extend the content into the title bar. See [`Options::integrated_title_bar`].
     pub integrated_title_bar: bool,
     /// Title bar and taskbar icon (Windows, Linux). macOS uses the app bundle's.
@@ -476,6 +640,7 @@ impl Default for Options {
             title: "CPUI".into(),
             size: (800.0, 600.0),
             position: None,
+            centered: false,
             min_size: None,
             max_size: None,
             resizable: true,
@@ -485,7 +650,9 @@ impl Default for Options {
             transparent: false,
             click_through: false,
             focused: true,
+            visible: true,
             skip_taskbar: false,
+            parent: None,
             integrated_title_bar: false,
             icon: None,
             app_id: None,
@@ -558,7 +725,8 @@ impl Options {
         self
     }
 
-    /// Sets the window position in logical pixels.
+    /// Sets the window position in logical pixels: where its top left corner is on the screen,
+    /// with the title bar. It replaces [`Options::centered`].
     ///
     /// # Examples
     ///
@@ -571,6 +739,29 @@ impl Options {
     #[must_use]
     pub fn position(mut self, x: impl Length, y: impl Length) -> Options {
         self.position = Some((x.px(), y.px()));
+        self.centered = false;
+        self
+    }
+
+    /// Opens the window in the middle of the main screen's work area, the part that the taskbar,
+    /// the Dock and the menu bar leave, with its title bar and border; a window opened over a
+    /// [`parent`](Options::parent) opens in the middle of that instead. A window too large for
+    /// the work area keeps its top left corner in it. It replaces [`Options::position`].
+    ///
+    /// Ignored on Wayland, where the compositor places windows, on mobile and on the web.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Notes").size(860, 580).centered();
+    /// assert!(options.centered);
+    /// ```
+    #[must_use]
+    pub fn centered(mut self) -> Options {
+        self.centered = true;
+        self.position = None;
         self
     }
 
@@ -667,6 +858,11 @@ impl Options {
     /// still resized by its edges, and [`Options::integrated_title_bar`] has nothing to extend
     /// into. Ignored on the web and mobile.
     ///
+    /// On Windows, a resizable window has the system's shadow, and on Windows 11 its rounded
+    /// corners, and is resized from just outside its sides and bottom, so content there takes
+    /// presses. A [transparent](Self::transparent) one has neither and is resized from inside
+    /// its edges.
+    ///
     /// # Examples
     ///
     /// ```
@@ -745,6 +941,27 @@ impl Options {
         self
     }
 
+    /// Sets whether the window shows when it opens. One that does not opens hidden, as
+    /// [`Ui::hide_window`](crate::Ui::hide_window) leaves it, until
+    /// [`AppControl::show_window`] or [`AppControl::focus_window`] shows it: for an app that
+    /// starts in the tray, or a window kept ready to show at once. It draws nothing until then.
+    ///
+    /// Ignored on the web and mobile.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Clipboard history").visible(false);
+    /// assert!(!options.visible);
+    /// ```
+    #[must_use]
+    pub fn visible(mut self, visible: bool) -> Options {
+        self.visible = visible;
+        self
+    }
+
     /// Sets whether the window is left out of the taskbar, as suits an overlay or a notification
     /// that belongs to another window (Windows). Ignored elsewhere.
     ///
@@ -759,6 +976,30 @@ impl Options {
     #[must_use]
     pub fn skip_taskbar(mut self, skip_taskbar: bool) -> Options {
         self.skip_taskbar = skip_taskbar;
+        self
+    }
+
+    /// Opens the window over `parent`, an open window: it stays above it, minimizes with it rather
+    /// than on its own, and closes before it. When the user closes `parent`, [`App::close_requested`]
+    /// is asked for this window first, and either both close or neither does. Use it for a
+    /// window that belongs to another, such as its settings or a tool palette; to keep the user
+    /// in one window until they answer, use a [dialog](crate::Ui::dialog) in it instead.
+    ///
+    /// On macOS it moves with `parent`, as the system's child windows do, and on Windows it has no
+    /// taskbar button of its own. Ignored on mobile and the web, and when `parent` is not open or
+    /// is the window itself.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, Window};
+    ///
+    /// let options = Options::new("Find").size(320, 120).parent(Window::MAIN);
+    /// assert_eq!(options.parent, Some(Window::MAIN));
+    /// ```
+    #[must_use]
+    pub fn parent(mut self, parent: Window) -> Options {
+        self.parent = Some(parent);
         self
     }
 
@@ -1165,7 +1406,7 @@ fn run_loop<A: App>(
     mut runner: Runner<A>,
 ) -> Result<(), Error> {
     event_loop.run_app(&mut runner).map_err(|e| Error(e.to_string()))?;
-    runner.error.map_or(Ok(()), Err)
+    runner.error.take().map_or(Ok(()), Err)
 }
 
 /// The browser owns the event loop, so this returns once the app is scheduled.
@@ -1197,10 +1438,57 @@ mod tests {
         let waker = Waker::new(|| {});
         let quits = |windows: &[Window]| {
             let mut requests = Requests::default();
-            Plain.update(&mut AppControl::new(windows, &waker, false, &mut requests));
+            Plain.update(&mut AppControl::new(
+                windows,
+                &[],
+                &|_| false,
+                &waker,
+                false,
+                &mut requests,
+            ));
             requests.quit
         };
         assert!(!quits(&[Window::MAIN]));
         assert!(quits(&[]));
+    }
+
+    #[test]
+    fn a_window_closes_after_the_windows_over_it() {
+        let (settings, find, palette) = (
+            Window::named("settings"),
+            Window::named("find"),
+            Window::named("palette"),
+        );
+        // Find is over settings, which is over the main window; the palette is on its own.
+        let windows = [
+            (Window::MAIN, None),
+            (settings, Some(Window::MAIN)),
+            (find, Some(settings)),
+            (palette, None),
+        ];
+        assert_eq!(
+            runner::closing(&windows, Window::MAIN),
+            [find, settings, Window::MAIN]
+        );
+        assert_eq!(runner::closing(&windows, palette), [palette]);
+    }
+
+    #[test]
+    fn a_window_over_a_hidden_one_hides_with_it() {
+        let (settings, find) = (Window::named("settings"), Window::named("find"));
+        let windows = |main_hidden, find_hidden| {
+            runner::visible(&[
+                (Window::MAIN, None, main_hidden),
+                (settings, Some(Window::MAIN), false),
+                (find, Some(settings), find_hidden),
+            ])
+        };
+        assert_eq!(windows(false, false), [true, true, true]);
+        assert_eq!(windows(true, false), [false, false, false]);
+        assert_eq!(
+            windows(false, true),
+            [true, true, false],
+            "hidden on its own"
+        );
     }
 }

@@ -80,7 +80,7 @@ fn filters(ui: &mut Ui<'_>, selected: &mut usize) {
 
 所需外观无法由内置组件组合实现时，用 `ui.canvas` 绘制：
 
-- **输入**：画布返回的 `Response` 包含点击、悬停和按下状态。绘制期间，`Painter::response` 提供相同的状态。
+- **输入**：画布返回的 `Response` 包含点击、悬停和按下状态。绘制期间，`Painter::response` 提供相同的状态。只用于展示的画布，例如可点击行里的状态圆点，加上 `pointer_events_none`，按下和悬停交给它下面的元素。`custom_area` 同样可用。
 - **颜色**：颜色和圆角从 `Painter::theme` 获取，深浅色和自定义主题因此无需额外处理。
 - **值**：组件修改的值以 `&mut` 传入。值发生变化时，对返回的 `Response` 调用 `mark_changed`。
 - **指针**：悬停时用 `ui.set_cursor` 设置指针形状。组件可拖动时，用 `ui.grab` 声明，避免在其上的触摸拖动被识别为滚动，并让手指一按下就触发按下。其他组件在手指轻点抬起时才触发按下，手指停留在上面时显示为按下状态。
@@ -201,6 +201,7 @@ fn two_counters(ui: &mut Ui<'_>) {
 - `.focusable()` 使其成为 Tab 停靠点。按下时获得焦点；由键盘获得焦点时显示主题的焦点环，圆角由 `.rounded(半径)` 设置。`response.focused()` 返回它是否拥有焦点。
 - `.keys(&[…])` 列出它在聚焦时处理的按键，用 `ui.key_pressed_on(&response, 按键)` 读取。它拥有焦点期间，窗口其他位置的 `ui.key_pressed` 不会收到这些按键。`ui.input().shift` 返回 Shift 是否按下。
 - `.aria_role(Role::Slider)`、`.aria_label(…)`、`.aria_value(…)` 和 `.aria_range(值, 最小, 最大)` 向辅助技术描述它的角色和当前值。屏幕阅读器通过方向键调节滑块，因此需用 `.keys` 处理方向键。
+- `.aria_description(…)` 可用于画布和内置控件，补充名称没有说明的内容。没有设置时，屏幕阅读器把控件的提示文字当作它的说明。
 - `ui.tooltip(&response, 文字)` 显示内容可随指针位置变化的提示，例如图表中指针所在处的数值。
 - `Style::focus_ring`、`Style::item` 和 `Style::dimmed` 为盒子应用内置组件的焦点环、行样式和停用样式。
 

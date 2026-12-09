@@ -25,13 +25,13 @@ pub struct Locale {
     pub ok: &'static str,
     /// Alert dialog cancel button.
     pub cancel: &'static str,
-    /// Touch menu: cut.
+    /// Edit menu: cut.
     pub cut: &'static str,
-    /// Touch menu: copy.
+    /// Edit menu: copy.
     pub copy: &'static str,
-    /// Touch menu: paste.
+    /// Edit menu: paste.
     pub paste: &'static str,
-    /// Touch menu: select all.
+    /// Edit menu: select all.
     pub select_all: &'static str,
     /// Number input step-down button.
     pub decrease: &'static str,
@@ -61,10 +61,28 @@ pub struct Locale {
     pub previous_month: &'static str,
     /// Calendar next-month button.
     pub next_month: &'static str,
+    /// Whether a time input counts to 12 with a morning and afternoon, not to 24.
+    pub twelve_hour_clock: bool,
+    /// Whether the morning or afternoon comes before the time, not after it.
+    pub day_period_first: bool,
+    /// Morning on the 12-hour clock.
+    pub am: &'static str,
+    /// Afternoon on the 12-hour clock.
+    pub pm: &'static str,
+    /// Name of a time input's hours.
+    pub hour: &'static str,
+    /// Name of a time input's minutes.
+    pub minute: &'static str,
+    /// Name of a time input's choice between morning and afternoon.
+    pub day_period: &'static str,
     /// Empty date picker placeholder.
     pub pick_date: &'static str,
     /// Empty date range picker placeholder.
     pub pick_date_range: &'static str,
+    /// The low thumb of a range slider.
+    pub minimum: &'static str,
+    /// The high thumb of a range slider.
+    pub maximum: &'static str,
     /// Color picker: the saturation and brightness area.
     pub saturation_brightness: &'static str,
     /// Color picker: the hue bar.
@@ -125,8 +143,17 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "Previous month",
             next_month: "Next month",
+            twelve_hour_clock: true,
+            day_period_first: false,
+            am: "AM",
+            pm: "PM",
+            hour: "Hour",
+            minute: "Minute",
+            day_period: "AM/PM",
             pick_date: "Pick a date",
             pick_date_range: "Pick a date range",
+            minimum: "Minimum",
+            maximum: "Maximum",
             saturation_brightness: "Saturation and brightness",
             hue: "Hue",
             opacity: "Opacity",
@@ -170,8 +197,17 @@ impl Locale {
             week_starts_on_sunday: false,
             previous_month: "上个月",
             next_month: "下个月",
+            twelve_hour_clock: false,
+            day_period_first: true,
+            am: "上午",
+            pm: "下午",
+            hour: "小时",
+            minute: "分钟",
+            day_period: "上午/下午",
             pick_date: "选择日期",
             pick_date_range: "选择日期范围",
+            minimum: "最小值",
+            maximum: "最大值",
             saturation_brightness: "饱和度和亮度",
             hue: "色相",
             opacity: "不透明度",
@@ -217,8 +253,17 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "上個月",
             next_month: "下個月",
+            twelve_hour_clock: true,
+            day_period_first: true,
+            am: "上午",
+            pm: "下午",
+            hour: "小時",
+            minute: "分鐘",
+            day_period: "上午/下午",
             pick_date: "選擇日期",
             pick_date_range: "選擇日期範圍",
+            minimum: "最小值",
+            maximum: "最大值",
             saturation_brightness: "飽和度與亮度",
             hue: "色相",
             opacity: "不透明度",
@@ -262,8 +307,17 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "前の月",
             next_month: "次の月",
+            twelve_hour_clock: false,
+            day_period_first: true,
+            am: "午前",
+            pm: "午後",
+            hour: "時",
+            minute: "分",
+            day_period: "午前/午後",
             pick_date: "日付を選択",
             pick_date_range: "期間を選択",
+            minimum: "最小値",
+            maximum: "最大値",
             saturation_brightness: "彩度と明度",
             hue: "色相",
             opacity: "不透明度",
@@ -307,8 +361,17 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "이전 달",
             next_month: "다음 달",
+            twelve_hour_clock: true,
+            day_period_first: true,
+            am: "오전",
+            pm: "오후",
+            hour: "시",
+            minute: "분",
+            day_period: "오전/오후",
             pick_date: "날짜 선택",
             pick_date_range: "기간 선택",
+            minimum: "최솟값",
+            maximum: "최댓값",
             saturation_brightness: "채도 및 밝기",
             hue: "색상",
             opacity: "불투명도",

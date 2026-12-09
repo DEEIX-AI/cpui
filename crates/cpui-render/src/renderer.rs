@@ -759,10 +759,13 @@ impl Renderer {
 
     /// Sets the background color and the matching coverage table.
     pub fn set_background(&mut self, background: Color) {
-        self.stale |= self.background != background.argb();
-        self.background = background.argb();
-        self.gamma = gamma_for(background);
-        self.dark = is_dark(background);
+        // Cheap when unchanged, so it may be set every frame.
+        if self.background != background.argb() {
+            self.stale = true;
+            self.background = background.argb();
+            self.gamma = gamma_for(background);
+            self.dark = is_dark(background);
+        }
     }
 
     /// Sets how text is antialiased. A window follows the system by default, and an offscreen
@@ -1101,7 +1104,7 @@ impl Renderer {
             let mut area = rect.to_pixels(scale);
             (area.x0, area.y0, area.x1, area.y1) =
                 (area.x0 + 1, area.y0 + 1, area.x1 - 1, area.y1 - 1);
-            Covered::new(area, 0.0)
+            Covered::new(area, [0.0; 4])
         });
         let declared = self.damage.take();
         let moved = self.moved.take().filter(|_| !self.stale);

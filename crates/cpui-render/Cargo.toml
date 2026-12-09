@@ -26,6 +26,11 @@ unicode-bidi.workspace = true
 unicode-segmentation.workspace = true
 memmap2.workspace = true
 
+# The user's languages, which pick the glyph forms of Han characters; fontconfig knows them on
+# Linux.
+[target.'cfg(any(windows, target_vendor = "apple", target_os = "android"))'.dependencies]
+sys-locale.workspace = true
+
 # `geteuid`, to check who owns a font file.
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true

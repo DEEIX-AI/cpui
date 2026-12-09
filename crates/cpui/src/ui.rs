@@ -19,7 +19,7 @@ mod feedback;
 mod form;
 mod icon;
 mod image;
-mod list;
+pub(crate) mod list;
 mod menu;
 mod menu_bar;
 mod number;
@@ -39,7 +39,9 @@ mod switch;
 mod table;
 mod tabs;
 mod text;
-mod text_input;
+pub(crate) mod text_input;
+mod text_menu;
+mod time_input;
 pub(crate) mod toast;
 mod toggle;
 mod toggle_group;
@@ -61,17 +63,15 @@ pub use drag::DropTarget;
 pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
-pub use icon::{Icon, IconCategory, IconName};
+pub use icon::{Icon, IconCategory, IconName, IconSource};
 pub use image::ImageError;
 #[cfg(windows)]
 pub(crate) use image::png_rgba;
 pub use image::{Bitmap, Image};
-pub use list::List;
+pub use list::{KeyedList, List};
 pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
-#[allow(deprecated)]
-pub use painter::CustomOptions;
 pub use painter::Painter;
 pub use popup::{
     AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet,
@@ -80,6 +80,8 @@ pub use radio::Radio;
 pub use reorderable::Reorderable;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
+use scroll::ScrollSetup;
+pub use scroll::{ScrollMetrics, Scrollbar};
 pub use segmented::{Segmented, SegmentedItem, SegmentedUi};
 pub use select::Select;
 pub use sidebar::SidebarItem;
@@ -88,7 +90,9 @@ pub use switch::Switch;
 pub use table::{Sort, SortDirection, Table, TableColumn, TableResponse, TableRow};
 pub use tabs::Tabs;
 pub use text::Text;
-pub use text_input::TextInput;
+pub use text_input::{TextInput, TextSelection};
+pub(crate) use text_menu::TextMenu;
+pub use time_input::TimeInput;
 pub use toast::{Toast, ToastPosition};
 pub use toggle::Toggle;
 pub use toggle_group::{ToggleGroup, ToggleGroupUi, ToggleItem};
@@ -110,7 +114,7 @@ use crate::clipboard::ClipboardImage;
 use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
-use crate::input::{CursorIcon, Key, KeySet, Shortcut};
+use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
 use crate::layout::{NONE, Place};
 use crate::motion::Motion;
 use crate::paint::Ink;
@@ -240,6 +244,8 @@ pub struct Ui<'a> {
     text_color: Option<Color>,
     text_size: Option<f32>,
     line_height: Option<f32>,
+    /// Digits of one width in text inside.
+    tabular_nums: bool,
     /// Form label column: last frame's width and this frame's widest so far.
     form: Option<(f32, f32)>,
     /// The popover being built, by trigger id.
@@ -270,6 +276,7 @@ impl<'a> Ui<'a> {
             text_color: None,
             text_size: None,
             line_height: None,
+            tabular_nums: false,
             form: None,
             popover: None,
             tooltip_pending: false,
@@ -600,6 +607,36 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn focus(&mut self, response: &Response) {
         self.ctx.request_widget_focus(response.id);
+    }
+
+    /// Takes the keyboard focus from the widget that has it, for an app that reads the keys and
+    /// text itself with [`Self::input`], as for an editor drawn outside the widgets.
+    ///
+    /// A focus request still waiting for a modal dialog is dropped, and the input method closes.
+    /// The widget keeps its text, caret and selection. An open menu, or a select's list, keeps
+    /// the keyboard while one of its items has it.
+    ///
+    /// Widgets can still be focused: a press, `autofocus`, Tab, assistive technology or a closing
+    /// dialog does so, so call it every frame while the app has the keyboard.
+    ///
+    /// No input method composes without a focused widget. An editor that needs composition draws
+    /// on a [canvas](Self::canvas) that takes text, and is focused with [`Self::focus`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let (mut query, editing, mut document) = (String::new(), true, String::new());
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut query).placeholder("Search");
+    /// // While the app's own editor has the keyboard.
+    /// if editing {
+    ///     ui.clear_focus();
+    ///     document.push_str(&ui.input().text);
+    /// }
+    /// # });
+    /// ```
+    pub fn clear_focus(&mut self) {
+        self.ctx.clear_focus();
     }
 
     /// Scrolls the enclosing scroll areas just enough to show the widget of `response`, this or
@@ -1038,6 +1075,7 @@ impl<'a> Ui<'a> {
             self.text_color.take(),
             self.text_size.take(),
             self.line_height.take(),
+            std::mem::take(&mut self.tabular_nums),
             std::mem::take(&mut self.single_line),
         );
         let result = self.nested(id, f);
@@ -1045,6 +1083,7 @@ impl<'a> Ui<'a> {
             self.text_color,
             self.text_size,
             self.line_height,
+            self.tabular_nums,
             self.single_line,
         ) = inherited;
         self.ctx.tree.close();
@@ -1072,7 +1111,9 @@ impl<'a> Ui<'a> {
             padding: Default::default(),
             ..style
         };
-        self.float_layer(place, panel, true, |ui| ui.scroll_area(body, false, f))
+        self.float_layer(place, panel, true, |ui| {
+            ui.scroll_area(body, false, ScrollSetup::default(), f)
+        })
     }
 
     /// Returns the content width of the current container, to choose a layout by available space.
@@ -1133,13 +1174,31 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn separator(&mut self) {
+        self.rule(Style::default().w_fill().h(1));
+    }
+
+    /// A line down a row, as tall as the row, between groups of buttons in a toolbar.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().children(|ui| {
+    ///     ui.button("Undo");
+    ///     ui.button("Redo");
+    ///     ui.vertical_separator();
+    ///     ui.button("Find");
+    /// });
+    /// # });
+    /// ```
+    pub fn vertical_separator(&mut self) {
+        self.rule(Style::default().w(1).h_fill());
+    }
+
+    fn rule(&mut self, style: Style) {
         self.next_id(Kind::Separator);
         let color = self.ctx.theme.border;
-        self.leaf(
-            Style::default().w_fill().h(1).bg(color),
-            (0.0, 0.0),
-            Content::Box,
-        );
+        self.leaf(style.bg(color), (0.0, 0.0), Content::Rule);
     }
 
     /// Returns a value easing towards `target` (0–1) over the theme's motion duration, per `key`.
@@ -1309,8 +1368,8 @@ impl<'a> Ui<'a> {
     fn interactive(&mut self, id: Id, node: u32) {
         if !self.disabled {
             self.ctx.widgets.push((id, node));
-            self.focus_order(id, node);
         }
+        self.focus_order(id, node);
     }
 
     fn describe(&mut self, id: Id, node: u32, role: Role) -> &mut Access {
@@ -1327,13 +1386,67 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// Gives a composite widget the keyboard, the pointer and the press that one of its parts
+    /// has. Its parts start at `widgets` and `tab_stops` of this frame's: the second thumb of a
+    /// range slider is only the latter. A disabled one has none of them, though the keyboard may
+    /// still rest on it.
+    fn take_from_parts(
+        &mut self,
+        response: &mut Response,
+        (widgets, tab_stops): (usize, usize),
+        disabled: bool,
+    ) {
+        let live = !(disabled || self.disabled);
+        let id = response.id;
+        // Kept apart from the parts, one of which may have the whole's id.
+        let whole = id.with("composite");
+        let stops = &self.ctx.focusables[tab_stops..];
+        let on_stop = stops.iter().any(|&(stop, _)| Some(stop) == self.ctx.focus);
+        self.ctx.parts.extend(stops.iter().map(|&(stop, _)| (id, stop)));
+        // The edit menu of a part is declared apart from it, at the end of the frame.
+        let in_menu = (self.ctx.text_menu)
+            .is_some_and(|menu| self.within(id, widgets, Some(menu.target)))
+            && self.ctx.focus_held.contains(&whole);
+        let within = on_stop || self.within(id, widgets, self.ctx.focus);
+        response.focused = live && (within || in_menu);
+        response.lost_focus = !response.focused && self.ctx.focus_held.contains(&whole);
+        response.released |= live && self.within(id, widgets, self.ctx.released);
+        // For the pointer, only what lies in the widget's box: not its popup, declared with it.
+        let area = response.last_rect;
+        let on = |target: Option<Id>| {
+            let inside = target.and_then(|t| self.ctx.rects_of(t));
+            let inside =
+                inside.is_some_and(|(_, r)| area.contains(r.x + r.w / 2.0, r.y + r.h / 2.0));
+            live && inside && self.within(id, widgets, target)
+        };
+        response.hovered |= on(self.ctx.hovered());
+        response.secondary_clicked |= on(self.ctx.secondary);
+        response.middle_clicked |= on(self.ctx.middle_clicked);
+        if response.focused {
+            self.ctx.focus_holders.push(whole);
+        }
+    }
+
     /// Whether `target` is `id` or an inner widget from index `widgets`.
     fn within(&self, id: Id, widgets: usize, target: Option<Id>) -> bool {
         target.is_some_and(|t| t == id || self.ctx.widgets[widgets..].iter().any(|&(w, _)| w == t))
     }
 
+    /// Adds a Tab stop. A disabled widget is none, though a [field](Ui::field) still names it.
     fn focus_order(&mut self, id: Id, node: u32) {
-        self.ctx.focusables.push((id, node));
+        self.ctx.first_control.get_or_insert(id);
+        if !self.disabled {
+            self.ctx.focusables.push((id, node));
+        }
+    }
+
+    /// As [`focus_order`](Self::focus_order), for an item of a group that Tab enters once: where
+    /// not its `stop`, Tab passes over it, though the app, a click and the arrows focus it.
+    fn focus_item(&mut self, id: Id, node: u32, stop: bool) {
+        self.focus_order(id, node);
+        if !stop && !self.disabled {
+            self.ctx.tab_skipped.insert(id);
+        }
     }
 
     fn activated(&self, focused: bool) -> bool {
@@ -1349,20 +1462,42 @@ impl<'a> Ui<'a> {
         ends: Option<(Key, Key)>,
         mut current: Option<usize>,
         len: usize,
+        off: (u32, u32),
     ) -> (Option<usize>, bool) {
+        let on = |&i: &usize| !self.is_off(off, i);
         let mut changed = false;
         for &key in &self.ctx.input.keys {
             let next = match key {
-                _ if ends.is_some_and(|(first, _)| key == first) => 0,
-                _ if ends.is_some_and(|(_, last)| key == last) => len - 1,
-                _ if key == back => current.unwrap_or(0).saturating_sub(1),
-                _ if key == forward => current.map_or(0, |i| (i + 1).min(len - 1)),
+                _ if ends.is_some_and(|(first, _)| key == first) => (0..len).find(on),
+                _ if ends.is_some_and(|(_, last)| key == last) => (0..len).rfind(on),
+                _ if key == back => match current {
+                    Some(i) => (0..i).rfind(on),
+                    None => (0..len).find(on),
+                },
+                _ if key == forward => (current.map_or(0, |i| i + 1)..len).find(on),
                 _ => continue,
             };
-            changed |= Some(next) != current;
-            current = Some(next);
+            if next.is_some() {
+                changed |= next != current;
+                current = next;
+            }
         }
         (current, changed)
+    }
+
+    /// Notes which of `options` have a value among `values`, for [`Self::is_off`].
+    fn note_off<V: PartialEq, T>(&mut self, options: &[(V, T)], values: &[V]) -> (u32, u32) {
+        let items = &mut self.ctx.disabled_items;
+        let start = items.len() as u32;
+        let off = (options.iter().enumerate()).filter(|(_, (value, _))| values.contains(value));
+        items.extend(off.map(|(i, _)| i as u32));
+        (start, items.len() as u32)
+    }
+
+    /// Whether the option at `index` is among those noted as `off`.
+    fn is_off(&self, off: (u32, u32), index: usize) -> bool {
+        let items = &self.ctx.disabled_items[off.0 as usize..off.1 as usize];
+        items.binary_search(&(index as u32)).is_ok()
     }
 
     /// Returns whether `key` was pressed while the widget of `response` had focus. For a
@@ -1385,9 +1520,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn key_pressed_on(&self, response: &Response, key: Key) -> bool {
-        response.focused
-            && self.ctx.focus == Some(response.id)
-            && self.ctx.input.keys.contains(&key)
+        response.focused && self.ctx.has_focus(response.id) && self.ctx.input.keys.contains(&key)
     }
 
     /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.
@@ -1558,6 +1691,40 @@ impl<'a> Ui<'a> {
         self.ctx.input.keys.contains(&key) && !self.ctx.key_claimed(key)
     }
 
+    /// Returns whether `key` was pressed, and takes it, even from the focused widget: widgets
+    /// declared after this call in the pass, and [`Self::key_pressed`], no longer see it.
+    /// Widgets declared before it already handled it.
+    ///
+    /// For a menu of completions that keeps Enter, Tab and the arrows while the text input under
+    /// it keeps the focus and the typing, or an overlay that closes on Escape before what is
+    /// under it does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Key;
+    /// # let (mut text, mut picked, completing) = (String::new(), 0usize, true);
+    /// # cpui::doctest::show(move |ui| {
+    /// // Before the input: while completing, the arrows move the pick and Enter does not reach it.
+    /// if completing {
+    ///     if ui.take_key(Key::Down) {
+    ///         picked += 1;
+    ///     }
+    ///     if ui.take_key(Key::Enter) {
+    ///         // Accept the pick.
+    ///     }
+    /// }
+    /// ui.textarea(&mut text);
+    /// # });
+    /// ```
+    pub fn take_key(&mut self, key: Key) -> bool {
+        let input = &mut self.ctx.input;
+        let pressed = input.keys.contains(&key);
+        input.keys.retain(|&k| k != key);
+        input.shortcuts.retain(|s| s.key != KeyCode::Named(key));
+        pressed
+    }
+
     /// Returns whether `shortcut` was pressed and not handled by the focused widget or a popup.
     ///
     /// Excludes Command + A and plain characters in a text input and Enter on a button. Prefer
@@ -1578,9 +1745,13 @@ impl<'a> Ui<'a> {
     }
 
     /// Interaction from the previous frame's position and the input so far; disabled gets none.
-    fn respond(&self, id: Id) -> Response {
-        let ctx = &*self.ctx;
+    fn respond(&mut self, id: Id) -> Response {
         let live = !self.disabled;
+        let focused = live && self.ctx.focus == Some(id);
+        if focused {
+            self.ctx.focus_holders.push(id);
+        }
+        let ctx = &*self.ctx;
         let clicked = live && ctx.clicked == Some(id);
         Response {
             id,
@@ -1591,11 +1762,22 @@ impl<'a> Ui<'a> {
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
             middle_clicked: live && ctx.middle_clicked == Some(id),
-            focused: live && ctx.focus == Some(id),
+            focused,
+            lost_focus: !focused && ctx.focus_held.contains(&id),
+            released: live && ctx.released == Some(id),
             ring: 0.0,
             changed: false,
             submitted: false,
             pasted: false,
+            closed: false,
+        }
+    }
+
+    /// Registers a widget, which the pointer passes through when `passive`.
+    fn widget(&mut self, id: Id, node: u32, passive: bool) {
+        self.ctx.widgets.push((id, node));
+        if passive {
+            self.ctx.passive.insert(id);
         }
     }
 

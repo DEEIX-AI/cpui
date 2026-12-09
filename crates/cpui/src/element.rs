@@ -12,6 +12,8 @@ use crate::wrap::LineBox;
 #[derive(Debug, Clone)]
 pub(crate) enum Content {
     Box,
+    /// A line between things, one side of it thin: drawn whole physical pixels thick.
+    Rule,
     Text {
         text: Range<u32>,
         font: Font,
@@ -54,14 +56,15 @@ pub(crate) enum Content {
     },
     Input {
         text: Range<u32>,
+        /// The input method's composition in the text, and its segment being converted.
         preedit: Range<u32>,
-        /// IME caret bytes in the preedit text; non-empty marks the segment being converted.
-        preedit_cursor: (u32, u32),
-        caret: u32,
+        converting: Range<u32>,
         /// Selected bytes of `text`; empty without a selection.
         selection: Range<u32>,
         /// Lines in `Context::input_lines`; one for a single-line input.
         lines: Range<u32>,
+        /// Highlights in `Context::input_highlights`, drawn behind the text.
+        highlights: Range<u32>,
         /// Caret top left in the text area, in logical pixels, after scrolling.
         caret_at: (f32, f32),
         /// Left and up scroll, in logical pixels.
@@ -71,6 +74,8 @@ pub(crate) enum Content {
         placeholder: bool,
         focused: bool,
         size: f32,
+        /// In the monospace font.
+        mono: bool,
     },
     /// `checked` is the fill progress, `mixed` the check-to-dash progress and `hover` the
     /// pointer's (0–1).

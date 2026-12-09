@@ -1,18 +1,19 @@
 name: Documentation
-description: A mistake, a gap or an unclear passage in the guides, the API reference or the website.
+description: Report a mistake or a gap in the documentation.
+type: Task
 labels: ["documentation"]
 body:
   - type: input
     id: where
     attributes:
       label: Page or item
-      description: A link to the page, or the name of the type or method.
-      placeholder: https://cpui.io/guides/layout/
+      placeholder: A link, or the name of a type or method.
     validations:
       required: true
   - type: textarea
     id: what
     attributes:
-      label: What is wrong or missing
+      label: Problem
+      placeholder: What is wrong or missing.
     validations:
       required: true

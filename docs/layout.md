@@ -113,6 +113,9 @@ Buttons, selects and text fit their content. Set `.w(…)` or `.w_fill()` for a 
 - `.p(16)` pads all four sides, `.px(16)` the left and right, `.py(8)` the top and bottom, and
   `.pt`, `.pr`, `.pb` and `.pl` one side each. When every side differs, use
   `.padding(Edges { … })`. For one horizontal and one vertical value, use `Edges::xy(16, 8)`.
+- `.m(8)`, `.mx`, `.my`, `.mt`, `.mr`, `.mb` and `.ml` set margins: space outside one element,
+  kept from its neighbors and from its container's edges, which a filling element also leaves.
+  Negative margins pull them closer. Prefer `gap` for even space between all children.
 - `.gap(8)` sets the space between neighboring children, and between lines when a row wraps.
   `.gap_x(…)` and `.gap_y(…)` set the horizontal and vertical space separately.
 - `.justify_start()`, `.justify_center()`, `.justify_end()` and `.justify_between()` position
@@ -184,6 +187,30 @@ fn avatar(ui: &mut Ui<'_>, unread: u32) {
 A stack occupies space in the layout like any other container. For a layer that floats above
 the window's content and takes no space, such as a menu, use an [overlay](#7-overlays).
 
+### Absolute position
+
+`.absolute()` takes an element out of its container's layout: the other children are placed as
+if it were not there, and the container fits only them. `.top(…)`, `.right(…)`, `.bottom(…)` and
+`.left(…)` place it at a distance from the container's edges, negative ones outside. Set against
+two opposite edges, or with `.inset(0)`, `.inset_x(…)` and `.inset_y(…)`, it stretches between
+them; against neither, it is aligned by `.justify_self_*()` and `.self_*()`. Later children draw
+over earlier ones, and in a scroll area it scrolls with the content without extending how far
+it scrolls.
+
+```rust
+use cpui::Ui;
+
+/// A card with a count over its top right corner and a strip along its bottom.
+fn card(ui: &mut Ui<'_>, unread: u32) {
+    ui.column().w(240).p(16).rounded(8).bg_muted().children(|ui| {
+        ui.text("Inbox");
+        ui.badge(unread).absolute().top(-6).right(-6);
+        let border = ui.theme().border;
+        ui.row().absolute().inset_x(0).bottom(0).h(2).bg(border).children(|_| {});
+    });
+}
+```
+
 ## 4. Text
 
 Text wraps to the width of its container according to the Unicode line-breaking rules: CJK text
@@ -195,11 +222,11 @@ breaks their lines at word boundaries. It is off by default because its dictiona
 1.1 MB to the program. Without it, such text breaks between any two characters.
 
 ```toml
-cpui = { version = "0.1.4", features = ["word-break"] }
+cpui = { version = "0.2.0", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
-  fit. Text in `ui.list` and table rows truncates by default.
+  fit. Text in table rows truncates by default, and so does text in `ui.list` rows of one height.
 - `ui.text(…).line_clamp(3)` wraps the text to at most 3 lines, the last ending with "…" when the
   text goes on, as in a message preview. `rich_text` takes it too. Unlike `truncate`, the text
   still narrows only to its longest word.
@@ -208,6 +235,9 @@ cpui = { version = "0.1.4", features = ["word-break"] }
 - `ui.text(…).line_height(24)` makes each line 24 logical pixels tall, with the glyphs centered
   in it: one line is 24 tall, and three wrapped lines 72. Without it, a line is as tall as the
   font, and wrapped lines leave room between them. `rich_text` takes it too.
+- `ui.text(…).tabular_nums(true)` gives digits one width, the font's tabular figures, so that
+  numbers line up in a column and a timer keeps still as it counts. `rich_text`, its runs and
+  containers take it too, and `false` keeps the font's own digits inside a container that sets it.
 - `.text_sm()`, `.muted()`, `.text_color(…)` and `.text_size(…)` on a container apply to the
   text and icons declared inside it, unless they set their own. `.line_height(…)` applies to the
   text and rich text; headings, titles and the text of built-in widgets keep their own:
@@ -325,18 +355,31 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 }
 ```
 
-For many rows of equal height, use `ui.list(rows).row_height(h).show(|ui, row| …)`, which
-builds only the visible rows. For data with a header, use `ui.table`; its body also builds only
-the visible rows. A scroll area or list inside another scrolls first: a gesture that reaches its
-edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
-moves the page under it.
+For many rows, use `ui.list(rows).row_height(h).show(|ui, row| …)`, which builds only the
+visible rows. Where rows differ in height, as messages do, `estimated_row_height(h)` instead
+lets each be as tall as its content, with `h` for those not measured yet. Where rows are added or
+removed above the view, `row_key` names each row, so that the rows in view stay where they are.
+Scroll offsets of a list with estimated heights are approximate until its rows have been seen, so
+keep a place in one with `ui.top_row(&list)` and go back with `ui.set_top_row`. For data with a
+header, use `ui.table`; its body also builds only the visible rows. Columns wider than the table
+scroll across, the header with the rows, and Left and Right scroll them while the table has the
+keyboard; a column that fills keeps at least 40 logical pixels. In a scroll area that itself
+scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list inside
+another scrolls first: a gesture that reaches its edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
+moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
+them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
+glides on at an even pace while it keeps turning.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
-`ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not
-built yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offset(&area)`
-tells how far a scroll area or list is scrolled, and `ui.set_scroll_offset(&area, offset)`
-scrolls it there, for example to open it where the user left off. For an area scrolling both
-ways they work down, and `ui.scroll_offset_x` and `ui.set_scroll_offset_x` across.
+`ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not built
+yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offset(&area)` tells how
+far a scroll area, list, table or text input is scrolled, and `ui.set_scroll_offset(&area, offset)`
+scrolls it there, for example to open it where the user left off. `ui.scroll_metrics(&area)` adds
+how much of the content shows and how long it is: its `progress()` keeps a preview as far through
+its content as the text beside it. For a table or an area scrolling both ways they work down, and
+`ui.scroll_offset_x`, `ui.set_scroll_offset_x` and `ui.scroll_metrics_x` across. A multiline text
+input scrolls as an area does, by wheel, touch and its scrollbar, and back to the caret when it
+moves; with `no_wrap` it scrolls across too.
 
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user
@@ -354,6 +397,35 @@ fn messages(ui: &mut Ui<'_>, lines: &[String]) {
     if !ui.is_scrolled_to_end(&log) && ui.button("Newest").clicked() {
         ui.scroll_to_end(&log);
     }
+}
+```
+
+### Scrollbars and snapping
+
+A scroll area, list or table shows its scrollbar over its content while the pointer is over it and
+while it scrolls, and fades a moment after; the bar widens under the pointer.
+`.scrollbar(Scrollbar::Scroll)` shows it only while scrolling, or when the pointer reaches the edge
+to grab it, `Scrollbar::Auto` whenever the content overflows, and `Scrollbar::Never` never, while
+the area still scrolls by wheel, touch and keyboard. `.scrollbar_gutter()` keeps a strip for the
+bar, so that it covers no content and showing it moves nothing: for rows with a button at their far
+edge.
+
+`.snap_start()`, `.snap_center()` and `.snap_end()` bring a scroll area, list or table to rest on a
+child or a row, its start, center or end at the area's own, as a carousel or a paged list does. The
+area glides to the nearest once the user stops scrolling it, and a fling aims at the one nearest
+where it would have stopped; scrolling from code leaves it where it puts it.
+
+```rust
+use cpui::Ui;
+
+fn gallery(ui: &mut Ui<'_>, photos: &[&str]) {
+    ui.scroll().flex_row().w_fill().h(160).gap(8).snap_start().children(|ui| {
+        for photo in photos {
+            ui.column().size(240, 160).bg_muted().rounded_lg().children(|ui| {
+                ui.text(photo);
+            });
+        }
+    });
 }
 ```
 
@@ -395,8 +467,11 @@ Containers also set their own appearance:
 | Method | Effect |
 |---|---|
 | `.bg(color)`, `.bg_muted()`, `.bg_surface()` | Background color; the named ones use the theme's muted and surface colors |
+| `.bg_gradient(Gradient::linear(angle, from, to))`, `Gradient::radial(from, to)`, `.via(color)`, `.from_at(0.2)`, `.via_at(…)`, `.to_at(…)` | A gradient over the background color, inside a solid border: along a line at an angle in degrees (90 runs left to right), or out from the center |
 | `.rounded(radius)`, `.rounded_sm()`, `.rounded_md()`, `.rounded_lg()`, `.rounded_full()` | Rounded corners; the named sizes are the theme's radii |
+| `.rounded_t_md()`, `.rounded_t(radius)`, and the same for `r`, `b`, `l`, `tl`, `tr`, `br` and `bl` | The corners of one side (top, right, bottom, left) or one corner, with the sizes above (`_sm`, `_md`, `_lg`, `_full`) or a radius: `.rounded_t_md()` for a tab, `.rounded_lg().rounded_bl(0)` for a speech bubble |
 | `.border(width, color)`, `.bordered()` | Border; `.bordered()` is 1 pixel wide in the theme's border color |
+| `.border_dashed()`, `.border_dotted()`, `.border_solid()` | Draws the border in dashes or round dots, spaced evenly around the edges, for example around a drop zone, or as one line again |
 | `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Shadow; the named sizes use the theme's shadow color |
 | `.ring(width, color)` | A ring outside the border, used as a focus ring |
 | `.opacity(0–1)` | Opacity of the container and everything inside it |
@@ -510,9 +585,39 @@ fn page(ui: &mut Ui<'_>, sidebar: &mut f32, section: &mut usize) {
 }
 ```
 
-`.vertical()` arranges the panes from top to bottom; `size` is then the height of the first
-pane. A split fills the space it is given, so place it in a container that has a size, or at the
-top level of the window.
+`.vertical()` arranges the panes from top to bottom; `size` is then a height. A split fills the
+space it is given, so place it in a container that has a size, or at the top level of the window.
+
+The pane with the size keeps it as the window changes, and the other takes what is gained or
+lost. `.size_second()` gives the size to the second pane, for an inspector on the right or a
+terminal below. `min` and `max` limit the sized pane; the other keeps at least `min`, or what
+`.min_rest(…)` says. Splits nest, for more panes:
+
+```rust
+use cpui::Ui;
+
+fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
+    // The right side needs room for the document, the inspector and the 5 px divider between.
+    ui.resizable(sidebar)
+        .min(140)
+        .min_rest(485)
+        .first(|ui| {
+            ui.text("Files");
+        })
+        .second(|ui| {
+            ui.resizable(inspector)
+                .size_second()
+                .min(160)
+                .min_rest(320)
+                .first(|ui| {
+                    ui.text("Document");
+                })
+                .second(|ui| {
+                    ui.text("Inspector");
+                });
+        });
+}
+```
 
 ## 10. Troubleshooting
 
@@ -521,5 +626,5 @@ top level of the window.
 | `w_fill()` does not widen | The parent fits its content, so it has no remaining space. Give the parent `w_fill()` or a fixed width as well |
 | A scroll container, or a container with `.overflow_hidden()`, takes no space | Its content does not determine its size along its direction. Use `h_fill()`, a fixed height or `max_h()` on a column, and `w_fill()`, a fixed width or `max_w()` on a row |
 | Focus jumps to a neighboring list item | The list grows, shrinks or reorders, and its items have no keys. Wrap each item in `ui.key` |
-| Text does not wrap | Its container has no width limit, or the text is in a `ui.list` or table row. Give the container a width |
+| Text does not wrap | Its container has no width limit, or the text is in a table row or in a `ui.list` row of one height. Give the container a width, or the list an `estimated_row_height` |
 | A child of a row is not as tall as the row | Rows center their children. Set `.items_stretch()` on the row |

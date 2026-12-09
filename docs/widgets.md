@@ -93,6 +93,8 @@ When the required look cannot be composed from built-in widgets, draw it with `u
 
 - **Input.** The canvas returns a `Response` with clicks, hover and presses. During drawing,
   `Painter::response` provides the same state.
+  A canvas that only shows something, such as a status dot in a clickable row, takes
+  `pointer_events_none`: presses and hover go to what is under it. `custom_area` takes it too.
 - **Colors.** Take colors and radii from `Painter::theme`, so that light and dark mode and custom
   themes work without extra code.
 - **Value.** Pass the value the widget edits as `&mut`. When the value changes, call
@@ -232,6 +234,8 @@ Like a built-in widget, a canvas can support the keyboard and describe itself to
 - `.aria_role(Role::Slider)`, `.aria_label(…)`, `.aria_value(…)` and `.aria_range(value, min,
   max)` describe its role and value to assistive technology. Screen readers adjust a slider with
   the arrow keys, so handle them with `.keys`.
+- `.aria_description(…)`, on a canvas or a built-in control, adds what the name does not say.
+  Without it, screen readers take a control's tooltip for its description.
 - `ui.tooltip(&response, text)` shows a tooltip whose text can depend on the pointer position,
   such as the value under the pointer in a chart.
 - `Style::focus_ring`, `Style::item` and `Style::dimmed` apply the focus ring, row style and

@@ -13,7 +13,7 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.1.4"
+cpui = "0.2.0"
 ```
 
 Optional features add capabilities that not every application needs:
@@ -27,7 +27,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.4", features = ["jpeg", "i18n"] }
+cpui = { version = "0.2.0", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. A first window
@@ -114,6 +114,8 @@ The following results are available on the widget and on its `Response`:
 | `hovered()`, `pressed()` | The mouse pointer is over the widget, which a touch never makes true; the primary button is held on it, or a finger rests on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
 | `submitted()` | Enter was pressed in a single-line text input |
+| `lost_focus()` | The keyboard left the widget this frame: the moment to check or keep what was typed |
+| `released()` | A press on the widget ended this frame, wherever the pointer was, as at the end of dragging a slider |
 | `response()` | Places the widget and returns its `Response`, for reading several results or `rect()`, the widget's position after the previous frame's layout |
 
 This placement model has three consequences:
@@ -198,23 +200,25 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
 | Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
-| Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus` |
+| Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `no_wrap` keeps its lines whole and `mono` sets the monospace font, for code and logs |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64` |
-| Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])` |
-| Dates | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)` |
+| Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
+| Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`; `time_input(&mut Option<Time>)`, with `min`, `max` and `step` in minutes, on the 12-hour clock where the locale uses it |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
-| Status | `progress`, `badge`, `alert`, `spinner`, `kbd`, `empty`, `toast` |
+| Status | `progress`, `badge`, `alert` (`closable` adds a close button, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
-| Groups | `card`, `collapsible`, `accordion`, `separator` |
-| Image, icon | `image`, `icon` |
+| Groups | `card`, `collapsible`, `accordion`, `separator`, `vertical_separator` |
+| Image, icon | `image`, `icon`; the `icon` of a button, menu item or other widget takes an `IconName` or a `&Bitmap` |
 | Custom drawing | `canvas`, `custom_area` |
 | Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |
 
-`disabled(true)` disables a widget. On a container, it disables all of its contents.
+`disabled(true)` disables a widget. On a container, it disables all of its contents. Single
+choices are disabled with `disabled_options` on selects and comboboxes, `disabled_tabs` on tabs,
+and `disabled_dates` and `disabled_weekdays` on calendars and date pickers.
 
 If the bound value is borrowed elsewhere at the same time, bind a local copy and write it back
 afterwards:
@@ -305,8 +309,9 @@ fn todos(ui: &mut Ui<'_>, todos: &mut Vec<Todo>) {
 }
 ```
 
-For many rows of equal height, use `ui.list`. It builds, lays out and draws only the visible
-rows, so 100,000 rows cost the same as 100.
+For many rows, use `ui.list`. It builds, lays out and draws only the visible rows, so 100,000
+rows cost the same as 100. Rows have one height unless `estimated_row_height` lets each take its
+own.
 
 ```rust
 use cpui::Ui;
@@ -386,7 +391,8 @@ keeps it open; resting on one for a moment gives way to that row.
 
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open. A tooltip is a setting available
-on every widget: `.tooltip("…")`.
+on every widget: `.tooltip("…")`. It shows while the pointer rests on the widget or the keyboard
+focus is on it, and Escape closes it.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that
@@ -467,7 +473,8 @@ impl App for Loader {
 ## 9. Custom drawing
 
 `ui.canvas` provides a `Painter` for drawing rectangles, lines, circles, icons, text and paths
-(`Path`, filled or stroked). The closure runs immediately and records the drawing commands. If they match the previous frame's
+(`Path`, filled or stroked). Rectangles take one radius or one per corner, and rectangles and paths
+fill with gradients of any number of `ColorStop`s. The closure runs immediately and records the drawing commands. If they match the previous frame's
 commands, the canvas is not redrawn.
 
 ```rust
@@ -490,6 +497,8 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 Use `ui.custom_area` for the full drawing API (bitmaps, polygons, clipping) or for large content.
 Its content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom_area` for an
 example.
+It is called only while some of the area is redrawn, possibly more than once in a frame, so keep
+it to drawing.
 
 Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
 Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
@@ -520,10 +529,17 @@ are drawn.
   system title bar.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
   a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
-  window; a resizable one is still resized by its edges. The bar's buttons call
-  `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.close_window()`;
-  `ui.window_maximized()` tells the maximize button to show itself as restore, and
-  `ui.window_focused()` whether the window is active, for a bar that dims as the system's does.
+  window; a resizable one is still resized by its edges, except where a widget in that part is,
+  so that its close button is pressed even in its corner. On Windows, unless transparent, it is
+  resized from just outside its sides and bottom, so that a scrollbar there takes presses, and
+  it has the system's shadow and, on Windows 11, rounded corners. The bar's buttons call
+  `ui.minimize_window()`, `ui.set_window_maximized(…)` and `ui.request_close()`, which asks
+  `App::close_requested` as the system's close button does; `ui.window_maximized()` tells the
+  maximize button to show itself as restore, and `ui.window_focused()` whether the window is
+  active, for a bar that dims as the system's does. On Windows, a right click on the bar's empty
+  space and Alt + Space show the window menu, and `ui.show_window_menu(x, y)` shows it from an
+  app icon in the bar. Mark the maximize button with `.maximize_button()`, and Windows 11 shows
+  Snap Layouts while the pointer rests on it.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws
@@ -537,8 +553,16 @@ are drawn.
 - `ui.window_size()` returns the size of the content area, which can be used to switch layouts
   in a narrow window. `ui.window_position()` returns where the window is on the screen, and
   `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
-  example to open a window where it was last. Wayland tells no position and lets no window
-  place itself.
+  example to open a window where it was last. Asked for in the first frame, the window opens
+  there. `Options::centered()` opens it in the middle of the main screen's work area, or of its
+  parent. Wayland tells no position and lets no window place itself.
+- `ui.monitors()` lists the screens and `ui.window_monitor()` returns the one the window is on,
+  each with its bounds, its work area without the menu bar, Dock or taskbar, and its scale, in
+  the same logical pixels as the window position: keep a restored window on a connected screen,
+  or place a panel at a screen's edge. On Wayland the work area is the whole screen.
+- `Ui` gives the native window and display handles of the `raw-window-handle` crate, re-exported
+  as `cpui::raw_window_handle`, for platform APIs and libraries that take a window: to parent a
+  system dialog, for example.
 - `ui.dropped_files()` returns the files dropped onto the window this frame.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.
@@ -566,10 +590,20 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.key_pressed(Key::Escape)` and `ui.shortcut_pressed(Shortcut::command('s'))` detect keys.
   Keys handled by the focused widget or by an open popup are not reported. For example,
   Backspace in a text input deletes a character and does not also trigger the app's own
-  Backspace handling. For commands, prefer actions (below).
+  Backspace handling. For commands, prefer actions (below). `ui.take_key(Key::Enter)` takes a key
+  before the widgets declared after it, the focused one among them: a menu of completions keeps
+  Enter and the arrows while the text input under it keeps typing.
+- `ui.text_selection(&input)` reads a text input's caret, selection and the caret's place on the
+  screen. `ui.replace_text(&input, range, text)` and `ui.select_text(&input, range)` edit it from
+  the app, for a toolbar, a completion or an upload, each replacement an undo step of its own.
 - `ui.back_pressed()` and `ui.forward_pressed()` report the Back and Forward buttons of a mouse or
   a keyboard, for moving through a history.
 - `ui.focus(&response)` moves keyboard focus to a widget, such as a search box on Command + F.
+  `.tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar
+  of the app's own: a press or `ui.focus` still focuses it, and Tab goes on from it.
+  `ui.clear_focus()` takes the keyboard from the focused widget, for an app that reads it itself
+  with `ui.input()`; a press, Tab or a closing dialog focuses a widget again, so call it every
+  frame while the app has the keyboard. No input method composes then.
   `ui.copy_text(text)` writes text to the system clipboard, and `ui.clipboard_text()` reads it.
   Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
   reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes
@@ -711,6 +745,16 @@ impl App for Viewer {
 - `ui.close_window()` closes the window being built. The program exits when the last window
   closes, unless `App::update` keeps it running (see below). The main window may close before the
   others.
+- `Options::parent(window)` opens a window that belongs to another, such as its settings or a tool
+  palette: it stays above that window, minimizes and hides with it rather than on its own, and
+  closes before it. When the user closes the parent, `App::close_requested` is asked for the
+  windows over it first. To keep the user in one window until they answer, use a dialog in it
+  instead.
+- `ui.hide_window()` hides the window without closing it, as for an app in the tray: it keeps its
+  state, such as scroll positions and text being edited, and draws nothing while hidden.
+  `Options::visible(false)` opens a window hidden. Opening it again, `app.show_window(window)`
+  and `app.focus_window(window)` show it, and `app.is_window_visible(window)` tells whether it
+  shows. Wayland cannot hide a window once it has shown.
 - Fonts and the glyph cache are shared by all windows, so the cost of an additional window is
   mainly its own presentation buffers.
 - iOS and Android support a single window; requests to open more are ignored. The `windows`
@@ -776,8 +820,10 @@ fn main() -> Result<(), cpui::Error> {
 - By default, `update` quits when no window is open, which is why closing the last window ends
   an app. An app that overrides it keeps running until it calls `app.quit()` or `ui.quit()`.
 - `app.open_window(window, options)` opens a window or brings it to the front, and can open
-  `Window::MAIN` again. `app.close_window(window)` closes one, and `app.focus_window(window)`
-  brings an open window to the front, restoring it if minimized.
+  `Window::MAIN` again. `app.close_window(window)` closes one, `app.request_close(window)` asks
+  `App::close_requested` first, `app.hide_window(window)` and `app.show_window(window)` hide and
+  show one, and `app.focus_window(window)` brings an open window to the front, showing it if
+  hidden and restoring it if minimized.
 - Closing a window frees its window, renderer and buffers, and closing the last one also frees
   the glyph cache. What the first window learned about the system's fonts stays for later
   windows.
@@ -827,6 +873,11 @@ name.
 per-pixel alpha, for a host that composites the interface itself, such as a texture over a game
 scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
 drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
+
+`Offscreen::new` draws with the platform's fonts. `Offscreen::with_fonts` takes others, such as
+the app's own embedded in the program, the same on every machine; a browser has no fonts of its
+own, so a target there is created this way, followed by `transparent(true)` to keep alpha. To
+change fonts later, create a new target; the interface's state stays in the `Context`.
 
 ## 12. Next steps
 

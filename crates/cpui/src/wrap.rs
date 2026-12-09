@@ -146,17 +146,21 @@ pub(crate) fn truncate(
     let mut used = 0.0;
     let mut end = range.start;
     let mut prev = None;
+    let tabbed = text[range.clone()].contains('\t');
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let here = range.start + at..range.start + at + g.len();
         let seam = prev.map_or(0.0, |prev| joint(text, prev, here.clone(), width_of));
-        used += width_of.width(text, here.clone()) + seam;
+        used = match tabbed {
+            true => width_of.width(text, range.start..here.end),
+            false => used + width_of.width(text, here.clone()) + seam,
+        };
         if used > width {
             break;
         }
         end = here.end;
         prev = Some(here);
     }
-    range.start + text[range.start..end].trim_end_matches(' ').len()
+    range.start + text[range.start..end].trim_end_matches(BLANK).len()
 }
 
 /// Returns how much wider (usually negative) `a` and `b` are joined than measured apart.
@@ -211,15 +215,21 @@ pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
             }
             line += full;
         }
+        if paragraph.contains('\t') {
+            line = width_of.width(text, base..base + paragraph.len());
+        }
         widest_line = widest_line.max(line);
         base += paragraph.len() + 1;
     }
     (widest_line, widest_unit)
 }
 
-/// `range` without its trailing spaces.
+/// What a line may end in without counting toward its width.
+const BLANK: [char; 2] = [' ', '\t'];
+
+/// `range` without its trailing spaces and tabs.
 fn trim_end(text: &str, range: Range<usize>) -> Range<usize> {
-    range.start..range.start + text[range].trim_end_matches(' ').len()
+    range.start..range.start + text[range].trim_end_matches(BLANK).len()
 }
 
 /// Extends `unit` over the units after it that `measure` keeps on its line.
@@ -306,18 +316,30 @@ fn wrap_lines(
         // `ink`: the line has visible text. `prev`: its last unit.
         let (mut start, mut used, mut ink) = (base, 0.0f32, false);
         let mut prev: Option<Range<usize>> = None;
+        // A tab reaches a stop from the start of its line, so with one, text is not measured unit
+        // by unit but from `anchor`, `anchored` from that start: the line's own, or past a tab,
+        // where a stop is.
+        let tabbed = width.is_finite() && paragraph.contains('\t');
+        let (mut anchor, mut anchored) = (base, 0.0f32);
         let mut units = units(paragraph, base).peekable();
         while let Some(unit) = units.next() {
             let unit = glue(unit, &mut units, &*width_of);
             let trimmed = trim_end(text, unit.clone());
-            let visible = width_of.width(text, trimmed.clone());
+            let alone = width_of.width(text, trimmed.clone());
+            let mut visible = alone;
             let mut seam = (prev.replace(unit.clone()))
                 .map_or(0.0, |prev| joint(text, prev, unit.clone(), width_of));
-            if ink && used + seam + visible > width {
+            if tabbed && !trimmed.is_empty() {
+                let end = anchored + width_of.width(text, anchor..trimmed.end);
+                (visible, seam) = (end - used, 0.0);
+            }
+            // Blanks alone, as a tab after another, hang at the end of the line.
+            if ink && !trimmed.is_empty() && used + seam + visible > width {
                 if emit(start..unit.start) {
                     return lines;
                 }
-                (start, used, ink, seam) = (unit.start, 0.0, false, 0.0);
+                (start, used, ink, seam, visible) = (unit.start, 0.0, false, 0.0, alone);
+                (anchor, anchored) = (start, 0.0);
             }
             if !ink && visible > 0.0 && used + visible > width {
                 // Too wide alone: split by grapheme, keeping the indent with the first character.
@@ -334,15 +356,21 @@ fn wrap_lines(
                     used += w;
                     ink |= visible;
                 }
+                (anchor, anchored) = (start, 0.0);
                 continue;
             }
-            let full = if trimmed == unit {
+            let full = if tabbed {
+                anchored + width_of.width(text, anchor..unit.end) - used
+            } else if trimmed == unit {
                 visible
             } else {
-                width_of.width(text, unit)
+                width_of.width(text, unit.clone())
             };
             used += full + seam;
             ink |= visible > 0.0;
+            if tabbed && text[..unit.end].ends_with('\t') {
+                (anchor, anchored) = (unit.end, used);
+            }
         }
         if emit(start..base + paragraph.len()) {
             return lines;
@@ -361,6 +389,10 @@ pub(crate) struct Wrapped {
     key: Option<(u32, u32, u64)>,
     /// Lines of the paragraphs wrapped again, kept to reuse its memory.
     redone: Vec<(usize, usize)>,
+    /// Whether lines are measured too, as text that scrolls across needs.
+    pub(crate) measured: bool,
+    /// The width of each line, where measured.
+    widths: Vec<f32>,
 }
 
 impl Wrapped {
@@ -376,9 +408,14 @@ impl Wrapped {
         lines: &mut Vec<(usize, usize)>,
     ) {
         let key = Some((width.to_bits(), measure.0, measure.1));
-        if self.key != key || lines.is_empty() {
+        if self.key != key || lines.is_empty() || self.measured == self.widths.is_empty() {
             lines.clear();
-            break_editable_lines(text, width, width_of, |r| lines.push((r.start, r.end)));
+            break_editable_lines(text, width, &mut width_of, |r| lines.push((r.start, r.end)));
+            self.widths.clear();
+            if self.measured {
+                let widths = lines.iter().map(|&(a, b)| width_of(&text[a..b]));
+                self.widths.extend(widths);
+            }
         } else if self.text != text {
             let old = self.text.as_str();
             let mut prefix = common_prefix(old.as_bytes(), text.as_bytes());
@@ -406,6 +443,10 @@ impl Wrapped {
                 line.0 = line.0 + text.len() - old.len();
                 line.1 = line.1 + text.len() - old.len();
             }
+            if self.measured {
+                let widths = redone.iter().map(|&(a, b)| width_of(&text[a..b]));
+                self.widths.splice(from..to, widths);
+            }
             lines.splice(from..to, redone.drain(..));
         }
         self.key = key;
@@ -413,6 +454,11 @@ impl Wrapped {
             self.text.clear();
             self.text.push_str(text);
         }
+    }
+
+    /// The widest line, where measured.
+    pub(crate) fn widest(&self) -> f32 {
+        self.widths.iter().fold(0.0, |widest, &w| widest.max(w))
     }
 }
 

@@ -6,7 +6,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use super::collapsible::REVEAL;
-use super::{IconName, Tone, Ui};
+use super::{IconName, IconSource, Tone, Ui};
 use crate::action::{Action, ActionKey};
 use crate::id::Id;
 use crate::input::{Key, KeySet};
@@ -73,7 +73,7 @@ pub(crate) struct Entry {
     title: String,
     description: String,
     tone: Tone,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
     action: Option<(String, ActionKey)>,
     /// `None` stays until closed.
     duration: Option<Duration>,
@@ -126,7 +126,7 @@ pub struct Toast<'u, 'a> {
     title: Range<u32>,
     description: Option<Range<u32>>,
     tone: Tone,
-    icon: Option<IconName>,
+    icon: Option<IconSource>,
     action: Option<(Range<u32>, ActionKey)>,
     key: Option<Id>,
     duration: Option<Option<Duration>>,
@@ -316,8 +316,8 @@ impl Toast<'_, '_> {
     /// ui.toast("Starred").icon(IconName::Star);
     /// # });
     /// ```
-    pub fn icon(mut self, icon: IconName) -> Self {
-        self.icon = Some(icon);
+    pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
+        self.icon = Some(icon.into());
         self
     }
 
@@ -447,7 +447,7 @@ impl Drop for Toast<'_, '_> {
             (text, key)
         });
         ctx.strings = strings;
-        (t.tone, t.icon, t.duration, t.closing) = (self.tone, self.icon, duration, false);
+        (t.tone, t.icon, t.duration, t.closing) = (self.tone, self.icon.take(), duration, false);
         t.left = duration.unwrap_or_default();
         t.deadline = duration.map(|d| now + d);
     }
@@ -649,9 +649,9 @@ impl Ui<'_> {
         let content = self.open(style, crate::element::Content::Box);
         self.ctx.widgets.push((inside, content));
         let within = (self.ctx.widgets.len(), self.ctx.focusables.len());
-        let icon = entry.icon.or(match entry.tone {
+        let icon = entry.icon.clone().or(match entry.tone {
             Tone::Neutral => None,
-            tone => Some(tone.icon()),
+            tone => Some(tone.icon().into()),
         });
         let title = self.push_text(&entry.title);
         let description =
@@ -661,7 +661,7 @@ impl Ui<'_> {
         entry.buttons = [None; 2];
         self.nested(entry.id, |ui| {
             if let Some(icon) = icon {
-                ui.icon_leaf(icon, t.font_size + 2.0, fg);
+                ui.icon_slot(&icon, t.font_size + 2.0, fg);
             }
             ui.column().w_fill().gap(2).children(|ui| {
                 ui.text_from(title.clone());

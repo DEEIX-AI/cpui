@@ -1,16 +1,30 @@
 //! Windows features winit lacks: clipboard text and images, file dialogs, the system appearance,
-//! the taskbar badge and showing a window the pointer goes through.
+//! the taskbar badge, showing a window the pointer goes through, frames in step with the
+//! desktop's composition, a touchpad's pans and pinches, and, for a window without decorations,
+//! Snap Layouts on a maximize button of the app's own and a sizing frame outside its content.
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
-#![allow(unsafe_code)] // Win32 clipboard, dialog, registry and taskbar APIs
+#![allow(unsafe_code)] // Win32 clipboard, dialog, registry, taskbar and DWM APIs
 
 pub(crate) mod appearance;
 pub(crate) mod badge;
+mod caption;
 mod file_dialog;
+mod frame;
+mod frame_clock;
+mod screens;
+mod touchpad;
 
+pub(crate) use caption::set_maximize_button;
 pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialog};
+pub(crate) use frame::{keep_sizing_frame, request_inner_size};
+pub(crate) use frame_clock::FrameClock;
+pub(crate) use screens::{watch as watch_screens, work_area};
+pub(crate) use touchpad::Touchpad;
+#[cfg(test)]
+pub(crate) use touchpad::Tracker;
 
-use windows_sys::Win32::Foundation::GlobalFree;
+use windows_sys::Win32::Foundation::{GlobalFree, HWND};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
     SetClipboardData,
@@ -20,11 +34,20 @@ use windows_sys::Win32::System::Memory::{
 };
 use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    LWA_ALPHA, MSG, SetLayeredWindowAttributes, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+    LWA_ALPHA, MSG, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
+    SYSTEM_PARAMETERS_INFO_ACTION, SetLayeredWindowAttributes, SystemParametersInfoW,
+    WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use crate::clipboard::{ClipboardImage, dib_rgba, rgba_dib};
+
+fn hwnd(window: &winit::window::Window) -> Option<HWND> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Win32(handle) => Some(handle.hwnd.get() as HWND),
+        _ => None,
+    }
+}
 
 /// Sets the process's `AppUserModelID`, by which the taskbar groups its windows.
 pub(crate) fn set_app_id(id: &str) {
@@ -67,6 +90,19 @@ pub(crate) fn show_layered(window: &winit::window::Window) {
     };
     // SAFETY: the handle is the live window's; full opacity for the whole window has no key.
     unsafe { SetLayeredWindowAttributes(handle.hwnd.get() as _, 0, 255, LWA_ALPHA) };
+}
+
+/// Makes `parent` the owner of a window about to be created: the window stays above it, hides
+/// while it is minimized, and is destroyed with it.
+pub(crate) fn owned_by(
+    attributes: winit::window::WindowAttributes,
+    parent: &winit::window::Window,
+) -> winit::window::WindowAttributes {
+    use winit::platform::windows::WindowAttributesExtWindows;
+    match parent.window_handle().map(|h| h.as_raw()) {
+        Ok(RawWindowHandle::Win32(handle)) => attributes.with_owner_window(handle.hwnd.get()),
+        _ => attributes,
+    }
 }
 
 /// NUL-terminated UTF-16 text.
@@ -218,4 +254,20 @@ fn data(format: u32) -> Option<Vec<u8>> {
         GlobalUnlock(handle);
         Some(copy)
     }
+}
+
+/// Characters a wheel notch scrolls across and lines it scrolls down, as the user set them, read
+/// at each notch so that a change applies at once; `None` for a page.
+pub(crate) fn wheel_scroll() -> (Option<f32>, Option<f32>) {
+    /// What the setting is to scroll a page.
+    const PAGE: u32 = u32::MAX;
+    let get = |action: SYSTEM_PARAMETERS_INFO_ACTION| {
+        let mut value: u32 = 3;
+        // SAFETY: these actions write one UINT to `value`; on failure it keeps the default.
+        if unsafe { SystemParametersInfoW(action, 0, (&raw mut value).cast(), 0) } == 0 {
+            value = 3;
+        }
+        (value != PAGE).then_some(value as f32)
+    };
+    (get(SPI_GETWHEELSCROLLCHARS), get(SPI_GETWHEELSCROLLLINES))
 }

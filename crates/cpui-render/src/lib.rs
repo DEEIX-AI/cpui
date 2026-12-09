@@ -11,6 +11,7 @@ pub mod doctest;
 mod draw;
 mod error;
 mod geometry;
+mod gradient;
 mod parallel;
 #[doc(hidden)]
 pub mod png;
@@ -32,7 +33,8 @@ pub use color::Color;
 pub use draw::canvas::{Covered, Stroke};
 pub use draw::frame::{Capture, Frame};
 pub use error::Error;
-pub use geometry::Rect;
+pub use geometry::{Corners, Rect};
+pub use gradient::{ColorStop, GradientShape};
 pub use renderer::{FontSystem, Renderer, Snapshot};
 #[doc(hidden)]
 pub use scale::scale_rgba;
@@ -41,6 +43,9 @@ pub use text::font::{FontKind, FontSet, FontStack, FontWeights};
 pub use text::font_list::{FontFamily, installed_fonts};
 pub use text::font_path::{FontError, FontSpec};
 pub use text::generic::GenericFamily;
+/// Where a tab ends, for text layout that places a line in pieces.
+#[doc(hidden)]
+pub use text::line::tab_stop;
 pub use text::line::{Direction, TextCluster};
 pub use text::outline::{OutlineFont, OutlineFonts, OutlineGlyph, OutlineMetrics};
 /// Whether `c` is punctuation that may be squeezed against its neighbour, so that text layout

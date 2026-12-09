@@ -2,6 +2,128 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [0.2.0] - 2026-12-08
+
+Margins and absolute position, gradients and per-corner radii, time inputs, lists with rows of any height, scrollbar modes and snapping, text editing from the app, windows that hide, minimize and open over others, closable tabs and alerts, bitmap icons, and sharper icons and lines.
+
+### Added
+
+- `mono` sets a text input in the monospace font, and `no_wrap` keeps the lines of a multiline one whole, scrolling across. (#354)
+- `Ui::time_input` edits a `Time` in segments for the hour and the minute, typed or stepped, within `min` and `max`; `Locale::twelve_hour_clock` and its names add the morning or afternoon. (#351)
+- `closable` on tabs gives each a button that asks to close it, as a middle click and Delete do, and selects the neighbor once the app has removed the selected one. (#350)
+- Tabs too wide for their place scroll across instead of pushing past it, and keep the selected one in view. (#350)
+- `disabled_options` on selects and comboboxes and `disabled_tabs` on tabs disable single choices, which the arrow keys then pass over. (#349)
+- `disabled_dates` and `disabled_weekdays` on calendars and date pickers keep days, as holidays and weekends, from being chosen. (#349)
+- `Ui::vertical_separator` draws a line down a row, between groups of buttons. (#349)
+- `max_rows` on a multiline text input lets it grow with its text up to that many rows before it scrolls. (#349)
+- `Response::lost_focus` and `Response::released` tell when the keyboard leaves a widget and when a press on it ends, as to keep what was typed or to apply a slider's value once. (#348)
+- `Collapsible::open` and `Tree::expanded` keep what is expanded in the app's own state, so that the app can expand and collapse it. (#348)
+- A table whose columns are wider than it scrolls them across, header and rows together, and a column that fills keeps at least 40 logical pixels. (#347)
+- `closable` gives an alert a close button, and `closed` tells when it was pressed. (#353)
+- `aria_description` tells assistive technology what a control does, and a control's tooltip does so too, unless it only repeats its name. (#345)
+- Margins with `m`, `mx`, `my`, `mt`, `mr`, `mb` and `ml`, and absolute position with `absolute` and `top`, `right`, `bottom`, `left` and `inset`, on `Style`, containers and widgets, place an element apart from its neighbors or at a distance from its container's edges without taking space in it. (#253)
+- `Style::bg_gradient` paints a linear or radial `Gradient` over a container's background, from one color through an optional middle one to another, without gray fringes or visible bands. (#257)
+- `AppControl::is_window_minimized` and `AppControl::minimize_window` let `App::update` tell a minimized window apart and minimize one, as a global hotkey that puts the window away and back needs. (#346)
+- `Painter::fill_gradient`, `Painter::fill_path_gradient`, `Frame::fill_gradient` and `Frame::fill_path_gradient` fill rounded rectangles and paths with gradients of any number of `ColorStop`s. (#257)
+- `border_dashed` and `border_dotted` draw a container's border in dashes or round dots, spaced evenly around its edges and corners. (#257)
+- `rounded_t`, `rounded_tl` and the methods for the other sides and corners, also with the theme's sizes as `rounded_t_md` and the like, round some corners of a container, and its background, border, shadow, focus ring and clipping follow them. (#257)
+- `Painter::rounded` takes a radius per corner, `Path::rounded_rect` adds a rounded rectangle to a path, and `Frame::stroke_rounded` strokes one with dashes that run on around its corners. (#257)
+- `Scrollbar` and `scrollbar` on scroll areas, lists and tables show a scrollbar while hovered, only while scrolling or at the edge, whenever the content overflows, or never. (#268)
+- `scrollbar_gutter` on scroll areas, lists and tables keeps a strip for the scrollbar, so that it covers no content and showing it moves nothing. (#268)
+- `snap_start`, `snap_center` and `snap_end` on scroll areas, lists and tables bring them to rest on a child or a row once the user stops scrolling, as a carousel or a paged list does. (#268)
+- `Input::scroll_at` tells when a frame's first scroll arrived, so that a wheel's glide starts from it. (#268)
+- `Ui::take_key` takes a key before the widgets declared after it, the focused one among them, so that a menu of completions keeps Enter and the arrows while the text input under it keeps the typing. (#269)
+- `Ui::text_selection` reads a text input's caret, selection and caret rectangle, and `Ui::replace_text` and `Ui::select_text` edit it from the app, each replacement an undo step of its own. (#269)
+- `Ui::scroll_metrics` and `Ui::scroll_metrics_x` read how far a scroll area, list, table or text input is scrolled, how much of its content shows and how long it is. (#269)
+- `pointer_events_none` on a canvas or custom area lets presses and hover pass through to what is under it, so a status dot or art drawn in a clickable row or title bar no longer takes its clicks. (#270)
+- `Ui::monitors` and `Ui::window_monitor` give the screens and the one the window is on, with their bounds, work areas and scales, in the window position's logical pixels. (#271)
+- `Ui` gives the native window and display handles through `raw-window-handle`, re-exported as `cpui::raw_window_handle`, for platform APIs and libraries that take a window. (#271)
+- `Options::parent` opens a window over another, such as its settings or a tool palette: it stays above that window, minimizes with it rather than on its own, and closes with it. (#273)
+- `Ui::hide_window`, `AppControl::hide_window` and `AppControl::show_window` hide and show a window without closing it, keeping its state, and `Options::visible(false)` opens one hidden, as for an app in the tray; windows over it hide with it. (#303)
+- `Ui::request_close` and `AppControl::request_close` close a window as the system's close button does, asking `App::close_requested` first, for the close button of a title bar of the app's own. (#303)
+- `Options::centered` opens a window in the middle of the main screen's work area, or of its parent. (#303)
+- On Windows, Alt + Space shows the window menu in every window, a right click on the empty space of a title bar of the app's own shows it too, and `Ui::show_window_menu` shows it from an app icon. (#310)
+- `maximize_button` marks the maximize button of a title bar of the app's own, which Windows 11 then shows Snap Layouts on. (#310)
+- `tab_stop(false)` leaves a widget out of the Tab order, such as a window button of a title bar of the app's own, while a press or `Ui::focus` still focuses it. (#310)
+- `tabular_nums(true)` on text, rich text, their runs and containers gives digits one width, the font's tabular figures, so that numbers line up in columns and timers and counters keep still as they change; `false` keeps the font's own digits inside a container that sets it. (#311)
+- `unframed` on a text input drops its frame, background and padding, for a box of the app's own that frames it along with more, as a message composer's toolbar and status line. (#311)
+- A right click on a text input opens its edit menu, with cut, copy, paste and select all and their shortcuts, and on selectable text one with copy and select all; a context menu the app gives either replaces it. On Apple platforms, the click selects the word under it first, as there. (#311)
+- `highlight` on a text input paints a color behind ranges of its value, as the matches of a search, across wrapped lines. (#311)
+- `Offscreen::with_fonts` creates an offscreen target with fonts of its own, as a browser needs, which has none, and `Offscreen::transparent` keeps its alpha. (#314)
+- `estimated_row_height` lets the rows of a list be as tall as their content, with text that wraps, as in a chat or a feed, while only the rows in view are built. (#323)
+- `row_key` on a list names each row, so that the rows in view stay where they are, with their focus and state, as rows are added or removed above them. (#323)
+- `Ui::top_row` and `Ui::set_top_row` read which row is at the top of a list and put a row there, to open a list where the user left off or to jump to a row. (#323)
+- `Ui::clear_focus` takes the keyboard from the focused widget, for an app that reads the keys and text itself with `Ui::input`. (#325)
+- `size_second` on `ui.resizable` gives the size to the second pane, as for an inspector on the right or a terminal below, and `min_rest` gives the other pane a minimum of its own, so that nested splits make editor layouts. (#339)
+
+### Changed
+
+- Numbers and punctuation such as `12:30` and `->` look the same in a line with letters as alone, without kerning or the font's contextual forms. (#355)
+- Tabbing into a multiline text input keeps its caret instead of selecting all its text. (#354)
+- **Breaking:** `Style::radius` is a `Corners` with a radius per corner, while `Style::rounded` and the `Frame` methods that take a radius still accept one `f32`. (#257)
+- **Breaking:** `icon` and `icon_end` of buttons, toggles, segmented controls, menus, text inputs, sidebar and tree items, badges, alerts, empty states and toasts take `impl Into<IconSource>` instead of `IconName`, so that a `Bitmap` loaded while the app runs works there too, keeping its aspect ratio in the icon's square. Calls with an `IconName` stay as they are; an argument typed by the parameter, as `.icon(value.into())`, now names its type: `.icon(IconName::from(value))`. (#314)
+- Scrollbars widen under the pointer, so that they are easier to grab. (#268)
+- A wheel notch's glide no longer brakes the moment it starts, so frames jump less. (#268)
+- Menus, popovers, hover cards, tooltips, selects and the other floating panels fade in as they open and out once closed, over the theme's `motion`, as dialogs do. (#276)
+- A hover card opens after the pointer rests on its trigger for 500 ms instead of 700 ms. (#276)
+- Tooltips show while their widget has the keyboard focus, not only under the pointer, and Escape closes them, before the dialog they are in. (#310)
+- Holding the − or + button of a number input steps as it is pressed, then again and again until let go, as the system's steppers do; a finger still steps once, as it lifts. (#277)
+- A progress bar eases to a new value, and a slider's thumb eases as the pointer comes and goes. (#277)
+- A mouse wheel scrolls by lines instead of a fixed distance: on Windows as many lines, characters across, or a page, as the mouse settings say, on macOS lines as tall as its own scroll views make them, and on Linux and Android three lines of the theme's body text a notch. (#268, #272)
+- On Windows, a precision touchpad scrolls with the system's own momentum and pinches smoothly, so `Ui::pinch_on` zooms continuously instead of in steps, and a pinch over something that does not zoom no longer scrolls it. (#332)
+- Icons are sharper, most of all on screens at 100% scale: each is placed, within half a pixel and 2% of its size, so that more of its straight lines fall on whole pixels, its shape unchanged. (#338)
+- Borders, separators, underlines and the text cursor are whole physical pixels thick, the same wherever they are, rounded down as on the web: at 150% or 175% a 1 px line is one pixel, not one or two by where it falls. (#338)
+
+### Deprecated
+
+- `Frame::rect_corners` is deprecated in favor of `Frame::rect_clipped`, which takes per-corner radii too. (#257)
+
+### Removed
+
+- **Breaking:** `Ui::custom` and `CustomOptions`, deprecated since 0.1.3, are removed: write `ui.custom(tag, w, h, CustomOptions::new().opaque().revision(v))` as `ui.custom_area(tag, w, h).opaque().revision(v)`. (#362)
+
+### Fixed
+
+- A tab character reaches the next tab stop, four digits apart, instead of showing narrower than a space. (#363)
+- A word too long for an alert, as in a path, breaks within it instead of running past its edge. (#353)
+- `App::paint` runs only for the custom areas being redrawn, not for every change elsewhere in the window. (#344)
+- Han characters take the forms of the app's or the user's language on Windows, macOS, iOS and Android, so Japanese, Korean and Traditional Chinese no longer show in Simplified Chinese fonts, nor Chinese in Japanese ones on Android. (#341)
+- macOS draws kana in a Japanese font instead of a Korean one when the language is neither. (#341)
+- The thumbs of a range slider are named for assistive technology, as `Locale::minimum` and `Locale::maximum`, and its label names the slider as a whole. (#361)
+- A field names its control for assistive technology when that is disabled too, and names a segmented control or toggle group as a whole. (#361)
+- `Ui::focus` reaches a combobox, and any item of a radio group, toggle group or tree, from inside a dialog too, and scrolls it into view. (#361)
+- The pointer on a part of a widget, as on a day of a calendar, hovers and right clicks the widget, so that its tooltip and context menu show. (#361)
+- `Ui::key_pressed_on` is true while a part of the widget has the keyboard, as the input of a combobox. (#361)
+- Escape that closes a combobox's list or another popup under a text input leaves the keyboard in the input. (#361)
+- The voicing marks of decomposed Japanese kana, as in some file names, are drawn instead of dropped from text without Latin letters. (#355)
+- Text no longer shifts when a letter joins its line, as Chinese did on macOS, and numbers and symbols everywhere. (#355)
+- The spacing in a scrolled text input, as between Chinese and English, no longer shifts while typing. (#354)
+- Pressing a scrollbar no longer takes the keyboard from the focused widget. (#354)
+- An input method's composition wraps and scrolls with a text input's text instead of running out of sight, and a password shows it as dots. (#354)
+- A text input scrolls to its caret on autofocus, on focus from the app and on any caret key. (#354)
+- `Response::focused` is true while a part of the widget has the keyboard, as the input of a combobox, a number input's buttons or a range slider's second thumb. (#348)
+- A resizable table column's header has the column's whole width, so its title is no longer cut short and lines up with the cells below. (#347)
+- Pressing a resizable column's edge without dragging it no longer fixes the column's width, so a column that fills keeps filling. (#347)
+- Narrowing a table column after one that fills follows the pointer, instead of shrinking on while the pointer holds still. (#347)
+- `Ui::scroll_offset`, `Ui::scroll_metrics` and `Ui::set_scroll_offset` work with a table's response, as documented. (#347)
+- `aria_label` and a tooltip on a combobox name and describe the combobox itself, instead of leaving it unnamed beside a stray image. (#345)
+- A window moved in its first frame opens there instead of showing first where the system put it. (#303)
+- A focus ring the window's edge would cut, as around a window button in its corner, shows inside the widget instead. (#310)
+- In a window without decorations, buttons in a title bar of the app's own take presses on the window's edges, so that the close button is pressed in its corner instead of resizing the window; `Context::title_bar_widget_at` tells a host of its own where. (#303)
+- A progress bar or a spinner in a clickable row or card no longer takes the clicks on it. (#277)
+- On Windows and X11, `Ui::window_position`, `Ui::set_window_position` and `Options::position` count screens of different scales side by side, so a window goes where it was or where asked on any of them. (#271)
+- Multiline text inputs scroll by wheel, touch and their scrollbar, not only to follow the caret. (#269)
+- A wheel notch no longer jumps half its way in its first frame, and notches in a run glide on at an even pace, each at the speed of the glide before, even when the wheel turns slowly. (#268, #272)
+- On Windows, animations and scrolling draw in step with the desktop's composition instead of a timer, so frames are no longer skipped. (#268)
+- Translucent rounded borders no longer show darker dots or lighter gaps where the corners meet the sides. (#257)
+- A `Context` that goes on to another offscreen target, as a host does when its surface changes size, draws the theme's background there instead of white. (#314)
+- `App::update` runs again after it closes windows itself, so that closing the last one there, as a tray menu's Quit does, quits the application instead of leaving it running with no window. (#315)
+- On Windows and macOS, a window whose first frame changes its size shows once drawn at that size, not with a frame laid out for the old one. (#315)
+- On Windows, a resizable window without decorations is resized from just outside its sides and bottom, so that a scrollbar or button at those edges takes presses, and it has the system's shadow and, on Windows 11, rounded corners. (#329)
+- On Windows and X11, a precision touchpad scrolls with the fingers instead of with the easing meant for the notches of a mouse wheel, which left the content far behind on a flick. (#330)
+- Icons and outlines are sharp again at low display scales: where their strokes overlap, at joints and corners, they no longer darken into blots. (#333)
+- Lines of no length and circles too small to see draw as dots again, so `Icon::More` shows at every display scale, and a stroked path of no length draws its round or square caps. (#333)
+
 ## [0.1.4] - 2026-12-06
 
 Text shaped by the full OpenType rules, segmented controls, reorderable lists, undo in text inputs, 2D vector paths, pinch to zoom, rounded clipping, desktop portal file dialogs on Linux, system font smoothing on Windows, and frameless, transparent and background-running apps.
@@ -311,6 +433,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[0.2.0]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/DEEIX-AI/cpui/compare/v0.1.1...v0.1.2

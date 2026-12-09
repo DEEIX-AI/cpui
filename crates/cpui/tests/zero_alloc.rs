@@ -99,6 +99,7 @@ struct Everything {
     city: usize,
     card: cpui_render::Capture,
     path: Path,
+    time: Option<cpui::Time>,
 }
 
 const CITIES: [(usize, &str); 4] = [(0, "北京"), (1, "Berlin"), (2, "Lisbon"), (3, "Oslo")];
@@ -141,7 +142,7 @@ impl App for Everything {
             });
             let columns = [
                 cpui::TableColumn::new("名称").sortable(),
-                cpui::TableColumn::new("大小").w(80).sortable(),
+                cpui::TableColumn::new("大小").w(600).sortable().resizable(),
             ];
             let table = ui.table(&columns, 50).h(100).sort(&mut self.sort);
             table.show(|row, i| {
@@ -209,13 +210,21 @@ impl App for Everything {
                 .clicked_key();
             self.saved += u32::from(opened.is_some());
             self.input = ui.text_input(&mut self.name).placeholder("输入文字").response().rect();
-            ui.combobox(&mut self.city, &CITIES).placeholder("城市");
+            let cities = ui.combobox(&mut self.city, &CITIES).placeholder("城市");
+            cities.disabled_options(&[CITIES[1].0]);
+            let mut closed = None;
+            ui.tabs(&mut self.city, &CITIES).closable(&mut closed);
+            ui.time_input(&mut self.time);
         });
         ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
         ui.scroll().style(Style::column().w_fill().h(120.0)).children(|ui| {
             for i in 0..20 {
                 ui.text(format_args!("滚动区域第 {i} 行"));
             }
+        });
+        let list = ui.list(1000).estimated_row_height(16).h(32);
+        list.row_key(|i| i).show(|ui, i| {
+            ui.text(i);
         });
         ui.list(1000).row_height(24.0).style(Style::column().fill()).show(|ui, i| {
             ui.button(format_args!("第 {i} 行"));

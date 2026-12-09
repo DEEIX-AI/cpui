@@ -8,6 +8,7 @@ mod apple;
 mod badge_icon;
 #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
 mod linux;
+pub(crate) mod screens;
 mod time;
 #[cfg(target_arch = "wasm32")]
 pub(crate) mod web;
@@ -63,15 +64,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use cpui_render::{Color, DesktopTextSettings, Rect};
+use winit::dpi::LogicalSize;
 #[cfg(not(target_os = "macos"))]
 use winit::event::KeyEvent;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
-use winit::window::Window;
+use winit::monitor::MonitorHandle;
+use winit::window::{Window, WindowAttributes, WindowButtons};
 
 use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
 use crate::input::Input;
-use crate::window::Attention;
+use crate::window::{Attention, Monitor};
 
 /// Clipboard text with `\n` newlines; a pasted `\r` would stay invisible in inputs.
 pub(crate) fn clipboard_text() -> Option<String> {
@@ -281,6 +284,25 @@ pub(crate) fn desktop_text(window: &Window) -> DesktopTextSettings {
     }
 }
 
+/// Calls `changed` when screens are connected, removed or rearranged, or their work areas change:
+/// on macOS, Windows and X11. Call once, on the main thread.
+#[cfg_attr(
+    not(any(
+        windows,
+        target_os = "macos",
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )),
+    allow(unused_variables)
+)]
+pub(crate) fn watch_screens(changed: impl Fn() + Send + Sync + 'static) {
+    #[cfg(target_os = "macos")]
+    apple::watch_screens(changed);
+    #[cfg(windows)]
+    windows::watch_screens(changed);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::watch_screens(changed);
+}
+
 /// Follows the X11 text settings once an X11 `window` exists; the portal's come with the
 /// appearance. Connecting to X from Wayland could start `XWayland` for nothing.
 #[cfg_attr(
@@ -410,14 +432,126 @@ pub(crate) fn handle_app_events(
     apple::handle_app_events(quit, reopen);
 }
 
-/// Shows `window`, created hidden. One opened without taking the keyboard leaves it where it is.
-#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
-pub(crate) fn show_window(window: &Window, focused: bool) {
-    #[cfg(target_os = "macos")]
-    if !focused {
-        return apple::order_front(window);
+/// Makes a window about to be created stay over `parent`, as its owner on Windows. It minimizes
+/// with `parent`, not on its own: a macOS child window minimized alone takes its parent's group
+/// off the screen.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn parent_attributes(attributes: WindowAttributes, parent: &Window) -> WindowAttributes {
+    let buttons = WindowButtons::all().difference(WindowButtons::MINIMIZE);
+    let attributes = attributes.with_enabled_buttons(buttons);
+    #[cfg(windows)]
+    return windows::owned_by(attributes, parent);
+    #[cfg(not(windows))]
+    attributes
+}
+
+/// Minimizes `window` unless it minimizes only with its parent.
+pub(crate) fn minimize(window: &Window) {
+    if window.enabled_buttons().contains(WindowButtons::MINIMIZE) {
+        window.set_minimized(true);
     }
+}
+
+/// Makes `window`, created hidden, stay over `parent` (X11, Wayland).
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn set_parent(window: &Window, parent: &Window) {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    linux::set_parent(window, parent);
+}
+
+/// Shows `window`, created or [hidden](hide_window), over `parent` if any. One opened without
+/// taking the keyboard leaves it where it is.
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn show_window(window: &Window, focused: bool, parent: Option<&Window>) {
+    #[cfg(target_os = "macos")]
+    {
+        match focused {
+            true => window.set_visible(true),
+            false => apple::order_front(window),
+        }
+        // A child window shows as soon as it is added, so it is added once shown.
+        if let Some(parent) = parent {
+            apple::add_child(parent, window);
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
     window.set_visible(true);
+}
+
+/// Moves `window` to `position`; one not yet shown shows there.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn move_window(window: &Window, position: winit::dpi::Position, shown: bool) {
+    window.set_outer_position(position);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    if !shown && !linux::is_wayland(window) {
+        let at = position.to_physical::<i32>(window.scale_factor()).into();
+        let _ = linux::hint_position(window, at);
+    }
+}
+
+/// Gives `window`, which has no decorations, the system's sizing frame outside its content
+/// (Windows). Ignored elsewhere.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn keep_sizing_frame(window: &Window) {
+    #[cfg(windows)]
+    windows::keep_sizing_frame(window);
+}
+
+/// Asks for `window`'s content to be `size`. Returns `true` where that applies at once with no
+/// resize event to follow.
+pub(crate) fn request_inner_size(window: &Window, size: LogicalSize<f32>) -> bool {
+    #[cfg(windows)]
+    return windows::request_inner_size(window, size);
+    #[cfg(not(windows))]
+    window.request_inner_size(size).is_some()
+}
+
+/// Whether `window` can hide once shown: not on Wayland, where a window shows until it closes,
+/// nor on the web and mobile.
+#[cfg_attr(
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
+    allow(unused_variables)
+)]
+pub(crate) fn can_hide(window: &Window) -> bool {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    return !linux::is_wayland(window);
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    return !MOBILE && !cfg!(target_arch = "wasm32");
+}
+
+/// Hides `window` without closing it. A macOS child window leaves its parent first, which would
+/// otherwise show it again with itself; [`show_window`] adds it back. Returns where to
+/// [move](move_window) it before showing it again, where the window manager would place it anew
+/// (X11).
+pub(crate) fn hide_window(window: &Window) -> Option<winit::dpi::Position> {
+    #[cfg(target_os = "macos")]
+    apple::remove_from_parent(window);
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let place = window.outer_position().ok().map(Into::into);
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    let place = None;
+    window.set_visible(false);
+    place
+}
+
+/// Shows the window menu of `window` at `(x, y)` in it, in logical pixels (Windows; winit shows
+/// it nowhere else).
+pub(crate) fn show_window_menu(window: &Window, (x, y): (f32, f32)) {
+    window.show_window_menu(winit::dpi::LogicalPosition::new(x, y));
+}
+
+/// Marks `button`, in physical pixels of the window's content, as its maximize button, which
+/// Windows 11 shows Snap Layouts on; `None` no longer. Ignored elsewhere.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn set_maximize_button(window: &Window, button: Option<Rect>) {
+    #[cfg(windows)]
+    windows::set_maximize_button(window, button);
 }
 
 /// Where the window buttons of an integrated title bar are (macOS); zero elsewhere.
@@ -435,7 +569,7 @@ pub(crate) fn title_bar_double_click(window: &Window) {
     #[cfg(target_os = "macos")]
     match apple::title_bar_double_click() {
         apple::DoubleClick::Zoom => {}
-        apple::DoubleClick::Minimize => return window.set_minimized(true),
+        apple::DoubleClick::Minimize => return minimize(window),
         apple::DoubleClick::Nothing => return,
     }
     window.set_maximized(!is_maximized(window));
@@ -548,10 +682,117 @@ pub(crate) const DRAW_ON_CREATE: bool = cfg!(any(target_os = "macos", target_os 
 /// Windows fill the screen and need safe area insets.
 pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
+/// The screens `window` can be on, and the bounds of each in physical pixels; none on the web and
+/// mobile.
+pub(crate) fn monitors(window: &Window) -> (Vec<Monitor>, Vec<Rect>) {
+    if MOBILE || cfg!(target_arch = "wasm32") {
+        return (Vec::new(), Vec::new());
+    }
+    // Where the system does not tell, the work area is the whole screen.
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let x11 = (!linux::is_wayland(window)).then(linux::work_areas).flatten();
+    let work_area = |_monitor: &MonitorHandle, _bounds: Rect| -> Option<Rect> {
+        #[cfg(windows)]
+        return windows::work_area(_monitor);
+        #[cfg(target_os = "macos")]
+        return apple::work_area(_monitor);
+        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        return x11.as_ref().and_then(|areas| areas.within(_bounds));
+        #[allow(unreachable_code)]
+        None
+    };
+    let (handles, screens) = screens::read(window.available_monitors(), window.primary_monitor());
+    let monitors = handles.iter().zip(&screens).map(|(monitor, screen)| {
+        let bounds = screen.physical;
+        let work = work_area(monitor, bounds).map(|area| area.intersect(bounds));
+        let work = work.filter(|area| area.w > 0.0 && area.h > 0.0);
+        Monitor {
+            bounds: screen.logical,
+            work_area: screen.logical_area(work.unwrap_or(bounds)),
+            scale: screen.scale,
+            primary: screen.primary,
+        }
+    });
+    (
+        monitors.collect(),
+        screens.iter().map(|s| s.physical).collect(),
+    )
+}
+
+/// Whether a wheel delta of `x` and `y` lines is whole notches of a mouse wheel, which glide.
+/// On Windows and Linux a notch is a whole line, and a precision touchpad or a finer wheel sends
+/// parts of one, which scroll as they come. macOS and browsers also count a wheel in parts.
+pub(crate) fn wheel_notches(x: f32, y: f32) -> bool {
+    let whole = cfg!(any(
+        windows,
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android"))
+        )
+    ));
+    !whole || (x.fract() == 0.0 && y.fract() == 0.0)
+}
+
+/// Logical pixels a wheel delta of one scrolls across and down, given the width of a character
+/// and the height of a `line` of text, and a `page`. It stands for lines, or characters across:
+/// as many as the user sets for a notch on Windows, or a page; the lines macOS and browsers count,
+/// already sped up as the wheel turns faster, macOS's as tall as its own scroll views make them;
+/// three for a notch elsewhere, as on Windows by default.
+pub(crate) fn wheel_step(char: f32, line: f32, page: (f32, f32)) -> (f32, f32) {
+    #[cfg(windows)]
+    {
+        let (across, down) = windows::wheel_scroll();
+        (
+            across.map_or(page.0, |n| n * char),
+            down.map_or(page.1, |n| n * line),
+        )
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = (char, line, page);
+        let line = apple::wheel_line();
+        (line, line)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let _ = (char, page);
+        let lines = if cfg!(any(target_os = "ios", target_arch = "wasm32")) {
+            1.0
+        } else {
+            3.0
+        };
+        (lines * line, lines * line)
+    }
+}
+
+/// What a touchpad did between two frames, where the system follows its gestures itself.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) struct TouchpadMotion {
+    /// How far a pan moved what is under the fingers, in physical pixels right and down.
+    pub(crate) pan: (f32, f32),
+    /// The factor a pinch zoomed by, 1 for none.
+    pub(crate) zoom: f32,
+    /// A pan began.
+    pub(crate) began: bool,
+}
+
+impl Default for TouchpadMotion {
+    fn default() -> TouchpadMotion {
+        TouchpadMotion {
+            pan: (0.0, 0.0),
+            zoom: 1.0,
+            began: false,
+        }
+    }
+}
+
 /// Platform features of one window.
 pub(crate) struct Native {
+    /// Pans and pinches of a precision touchpad. `None` where the system does not offer them.
+    #[cfg(windows)]
+    touchpad: Option<windows::Touchpad>,
     /// Requests a redraw on each display refresh while running. `None` if creation failed.
-    #[cfg(any(target_vendor = "apple", target_os = "android"))]
+    #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
     clock: Option<FrameClock>,
 }
 
@@ -559,11 +800,13 @@ pub(crate) struct Native {
 use android::FrameClock;
 #[cfg(target_vendor = "apple")]
 use apple::DisplayLink as FrameClock;
+#[cfg(windows)]
+use windows::FrameClock;
 
 impl Native {
-    /// The frame clock requests a redraw on each refresh (Apple platforms and Android).
+    /// The frame clock requests a redraw on each refresh (Apple platforms, Android and Windows).
     #[cfg_attr(
-        not(any(target_vendor = "apple", target_os = "android")),
+        not(any(target_vendor = "apple", target_os = "android", windows)),
         allow(unused_variables)
     )]
     pub(crate) fn attach(window: &Arc<Window>) -> Native {
@@ -573,30 +816,50 @@ impl Native {
             apple::keep_window_drags(window);
         }
         Native {
+            #[cfg(windows)]
+            touchpad: windows::Touchpad::attach(window),
             #[cfg(target_vendor = "apple")]
             clock: {
                 let tick = Arc::clone(window);
                 FrameClock::new(window, move || tick.request_redraw())
             },
-            #[cfg(target_os = "android")]
+            #[cfg(any(target_os = "android", windows))]
             clock: FrameClock::new(window),
         }
+    }
+
+    /// What a touchpad did since the last call (Windows; elsewhere it comes as window events).
+    pub(crate) fn touchpad_motion(&self) -> Option<TouchpadMotion> {
+        #[cfg(windows)]
+        return self.touchpad.as_ref()?.take();
+        #[cfg(not(windows))]
+        None
+    }
+
+    /// Whether a touchpad gesture runs, which takes a frame at a time to follow.
+    pub(crate) fn touchpad_running(&self) -> bool {
+        #[cfg(windows)]
+        return self.touchpad.as_ref().is_some_and(windows::Touchpad::running);
+        #[cfg(not(windows))]
+        false
     }
 
     /// Without it the caller animates on a timer.
     pub(crate) fn has_frame_clock(&self) -> bool {
         #[cfg(any(target_vendor = "apple", target_os = "android"))]
         return self.clock.is_some();
-        #[cfg(not(any(target_vendor = "apple", target_os = "android")))]
+        #[cfg(windows)]
+        return self.clock.as_ref().is_some_and(FrameClock::works);
+        #[cfg(not(any(target_vendor = "apple", target_os = "android", windows)))]
         false
     }
 
     #[cfg_attr(
-        not(any(target_vendor = "apple", target_os = "android")),
+        not(any(target_vendor = "apple", target_os = "android", windows)),
         allow(unused_variables)
     )]
     pub(crate) fn set_animating(&mut self, animating: bool) {
-        #[cfg(any(target_vendor = "apple", target_os = "android"))]
+        #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
         if let Some(clock) = &mut self.clock {
             clock.set_running(animating);
         }

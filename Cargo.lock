@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "cpui"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -586,6 +586,8 @@ dependencies = [
  "wayland-protocols",
  "web-sys",
  "web-time",
+ "windows",
+ "windows-core",
  "windows-sys 0.59.0",
  "winit",
  "x11rb",
@@ -594,25 +596,25 @@ dependencies = [
 
 [[package]]
 name = "cpui-bench"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "cpui",
 ]
 
 [[package]]
 name = "cpui-icons"
-version = "0.1.4"
+version = "0.2.0"
 
 [[package]]
 name = "cpui-mobile-gallery"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "cpui",
 ]
 
 [[package]]
 name = "cpui-notify"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "async-channel",
  "block2 0.6.2",
@@ -625,7 +627,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-render"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "fontconfig",
  "harfrust",
@@ -641,6 +643,7 @@ dependencies = [
  "objc2-quartz-core 0.3.2",
  "skrifa",
  "softbuffer",
+ "sys-locale",
  "unicode-bidi",
  "unicode-properties",
  "unicode-segmentation",
@@ -655,7 +658,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-site-live"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "cpui",
  "js-sys",
@@ -664,7 +667,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-snapshots"
-version = "0.1.4"
+version = "0.2.0"
 dependencies = [
  "cpui",
  "cpui-render",

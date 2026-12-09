@@ -24,6 +24,9 @@ const GESTURE: Duration = Duration::from_millis(300);
 /// Logical pixels of wheel scroll that zoom by a factor of e, with Command over a pinch target.
 const WHEEL_ZOOM: f32 = 200.0;
 
+/// What [`Context::under_pointer`] returns.
+type Hovered = (Option<Id>, Option<Id>, [Option<Id>; 2], [Option<Id>; 2]);
+
 impl Context {
     /// Returns whether pointer motion changed the hover, requiring a redraw.
     ///
@@ -49,25 +52,32 @@ impl Context {
     /// # }
     /// ```
     pub fn hover_changed(&self) -> bool {
-        self.under_pointer() != (self.hot, self.hot_decoration, self.hot_scroll)
+        let hot = (
+            self.hot,
+            self.hot_decoration,
+            self.hot_scroll,
+            self.hot_edge,
+        );
+        self.under_pointer() != hot
     }
 
-    /// The widget under the pointer, the decoration in it the pointer is on, and the vertical and
-    /// horizontal scroll areas it hovers, which a touch does not. A finger that scrolls is over
-    /// nothing.
-    pub(super) fn under_pointer(&self) -> (Option<Id>, Option<Id>, [Option<Id>; 2]) {
+    /// The widget under the pointer, the decoration in it the pointer is on, the vertical and
+    /// horizontal scroll areas it hovers, which a touch does not, and those of them whose
+    /// scrollbar's edge it is at. A finger that scrolls is over nothing.
+    pub(super) fn under_pointer(&self) -> Hovered {
         if self.touch_scrolling {
-            return (None, None, [None; 2]);
+            return (None, None, [None; 2], [None; 2]);
         }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
         let scrollers = match self.input.touch {
             true => [None; 2],
             false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
         };
+        let edges = scrollers.map(|area| area.filter(|&id| self.on_scrollbar_edge(id)));
         let widget = top(&self.hits);
         match widget.and_then(|id| self.pressed_through.get(&id)) {
-            Some(&owner) => (Some(owner), widget, scrollers),
-            None => (widget, None, scrollers),
+            Some(&owner) => (Some(owner), widget, scrollers, edges),
+            None => (widget, None, scrollers, edges),
         }
     }
 
@@ -243,8 +253,10 @@ impl Context {
         };
         let hits = [&self.scroll_hits, &self.scroll_hits_x].map(|h| reachable(h).map(|(id, _)| id));
         let touch = self.input.touch_scroll;
-        if !touch && hits[0].is_none() && dx == 0.0 {
-            // Only a horizontal area: the vertical wheel scrolls it.
+        let input = hits[1].is_some_and(|id| self.editables.contains(&id));
+        if !touch && hits[0].is_none() && dx == 0.0 && !input {
+            // Only a horizontal area: the vertical wheel scrolls it, unless it is a text input,
+            // whose text a wheel does not move.
             (dx, dy) = (dy, 0.0);
         }
         let deltas = [dy, dx];
@@ -268,11 +280,13 @@ impl Context {
                 self.scroll_gesture[axis] = Some((id, now));
             }
             if glides {
-                self.inertia[axis].notch(id, delta);
+                let at = self.input.scroll_at.unwrap_or(now);
+                self.inertia[axis].notch(id, delta, at, now, self.dt);
                 continue;
             }
             if let Some(state) = self.scroll.get_mut(&id) {
                 state.offset += delta;
+                state.moved_at = Some(now);
             }
             if touch {
                 self.inertia[axis].drag(id, delta, now);
@@ -283,7 +297,7 @@ impl Context {
     /// Releasing on the pressed widget clicks it.
     pub(super) fn release(&mut self) {
         self.clicked = self.active.filter(|&a| self.hot == Some(a));
-        self.active = None;
+        self.released = self.active.take().or(self.released);
     }
 
     /// The widget the mouse pointer hovers. A touch does not hover.
@@ -316,14 +330,71 @@ impl Context {
 
     /// Higher layers win, then later declarations.
     pub(super) fn topmost(&self, hits: &[(Id, Rect, u16)]) -> Option<(Id, u16)> {
-        let (x, y) = self.input.pointer?;
-        let mut best: Option<(Id, u16)> = None;
-        for &(id, rect, layer) in hits {
-            if rect.contains(x, y) && best.is_none_or(|(_, top)| layer >= top) {
-                best = Some((id, layer));
-            }
-        }
-        best
+        topmost_at(hits, self.input.pointer?)
+    }
+
+    /// Returns whether a widget in a [title bar](crate::Container::drag_window), such as its close
+    /// button, is at `(x, y)` by the last layout. A host that resizes a window without decorations
+    /// by its edges leaves the pointer to the interface there, so that the button is pressed in
+    /// all of itself, its corner too.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # struct Bar;
+    /// # impl cpui::App for Bar {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.row().w_fill().drag_window().children(|ui| {
+    /// #             ui.button("Close");
+    /// #         });
+    /// #     }
+    /// # }
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # let mut target = cpui::Offscreen::new(200.0, 100.0, 1.0)?;
+    /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// # let mut app = Bar;
+    /// # ctx.frame(&mut target, &mut app);
+    /// let (x, y) = (2.0, 2.0);
+    /// if (x < 5.0 || y < 5.0) && !ctx.title_bar_widget_at(x, y) {
+    ///     // Resize the window by its top left corner.
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn title_bar_widget_at(&self, x: f32, y: f32) -> bool {
+        let widget = topmost_at(&self.hits, (x, y)).map(|(id, _)| id);
+        let widget = widget.map(|id| self.pressed_through.get(&id).copied().unwrap_or(id));
+        widget.is_some_and(|id| self.title_bar_widgets.contains(&id))
+    }
+
+    /// Returns where the widget marked as the window's
+    /// [maximize button](crate::Element::maximize_button) is shown, by the last layout, in logical
+    /// pixels. A host on Windows answers hit testing there as over the system's maximize button,
+    /// for Snap Layouts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # struct Bar;
+    /// # impl cpui::App for Bar {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.button("Maximize").maximize_button();
+    /// #     }
+    /// # }
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # let mut target = cpui::Offscreen::new(200.0, 100.0, 1.0)?;
+    /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// # let mut app = Bar;
+    /// ctx.frame(&mut target, &mut app);
+    /// if let Some(button) = ctx.maximize_button() {
+    ///     // Answer `HTMAXBUTTON` over `button`.
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn maximize_button(&self) -> Option<Rect> {
+        let id = self.maximize_button?;
+        self.rects.get(&id).map(|&(visible, _)| visible)
     }
 
     /// Returns whether the pointer is in `panel` or a popup opened from it, by the last layout.
@@ -400,7 +471,7 @@ impl Context {
             let Some(state) = self.scroll.get_mut(&id) else {
                 continue;
             };
-            let end = (state.extent - state.viewport).max(0.0);
+            let end = state.metrics().max_offset();
             state.offset = (state.offset + toward * SCROLL_SPEED * self.dt).clamp(0.0, end);
             more |= if toward < 0.0 {
                 state.offset > 0.0
@@ -410,4 +481,15 @@ impl Context {
         }
         more
     }
+}
+
+/// The hit at `(x, y)`: higher layers win, then later declarations.
+fn topmost_at(hits: &[(Id, Rect, u16)], (x, y): (f32, f32)) -> Option<(Id, u16)> {
+    let mut best: Option<(Id, u16)> = None;
+    for &(id, rect, layer) in hits {
+        if rect.contains(x, y) && best.is_none_or(|(_, top)| layer >= top) {
+            best = Some((id, layer));
+        }
+    }
+    best
 }
