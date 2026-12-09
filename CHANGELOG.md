@@ -4,6 +4,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- On Wayland, `Options::transparent(true)` shows what is behind the window wherever the interface draws nothing, as it does on macOS, Windows and X11 with a compositing manager. (#358)
+
 ### Changed
 
 - A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#366)
