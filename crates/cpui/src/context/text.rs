@@ -126,6 +126,7 @@ impl Context {
             fonts,
             runs: own,
             base: range.start,
+            font: face,
         };
         let first_line = self.lines.len();
         let room = || fonts.measure(face, crate::wrap::ELLIPSIS);

@@ -887,7 +887,7 @@ pub(crate) fn spans(
 }
 
 /// More direction changes in one line are very rare.
-const SPANS: usize = 16;
+pub(crate) const SPANS: usize = 16;
 
 /// Returns the baseline of text in a line box `line` tall that starts at `top`, on a physical
 /// pixel; see [`baseline_in`].

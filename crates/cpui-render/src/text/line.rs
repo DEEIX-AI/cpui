@@ -479,16 +479,31 @@ fn shape_clusters(
     shape
 }
 
-/// Yields spaces separately. Han, Hiragana and Katakana pieces yield individual characters.
+/// Digits from one tab stop to the next.
+const TAB_SIZE: f32 = 4.0;
+
+/// Where a tab at `x` from the start of its line ends, `digit` being the advance of `0`: at the
+/// next stop, past any closer than half a digit. Stops go by digits, as a space is too narrow to
+/// make columns of in a proportional font.
+pub fn tab_stop(x: f32, digit: f32) -> f32 {
+    let tab = TAB_SIZE * digit;
+    match tab > 0.0 {
+        true => (((x + digit / 2.0) / tab).floor() + 1.0) * tab,
+        false => x,
+    }
+}
+
+/// Yields spaces and tabs separately. Han, Hiragana and Katakana pieces yield individual
+/// characters.
 fn words(text: &str, individual: bool) -> impl Iterator<Item = (usize, &str)> {
     let mut at = 0;
     std::iter::from_fn(move || {
         let rest = &text[at..];
         let first = rest.chars().next()?;
-        let len = if individual || first == ' ' {
+        let len = if individual || matches!(first, ' ' | '\t') {
             first.len_utf8()
         } else {
-            rest.find(' ').unwrap_or(rest.len())
+            rest.find([' ', '\t']).unwrap_or(rest.len())
         };
         let start = at;
         at += len;
@@ -506,6 +521,8 @@ struct Placement<'a> {
     size: f32,
     /// Current horizontal position.
     pen: f32,
+    /// The advance of `0`, which sets the tab stops; 0 in text without tabs.
+    digit: f32,
     /// Last punctuation glyph in left-to-right order.
     prev: Option<Mark>,
     /// Fonts chosen from the surrounding text, for [`ShapedLine::context`].
@@ -616,7 +633,12 @@ impl GlyphCache {
         (context, start): (&str, usize),
         dir: Option<Direction>,
     ) -> ShapedLine {
+        let digit = match text.contains('\t') {
+            true => self.lookup_styled(kind, style, size, '0').advance,
+            false => 0.0,
+        };
         let mut placement = Placement {
+            digit,
             text,
             context: PunctuationContext::new(context),
             start,
@@ -982,6 +1004,7 @@ impl GlyphCache {
             pen,
             prev,
             line,
+            digit,
             ..
         } = placement;
         let offset = offset as u32;
@@ -1023,6 +1046,9 @@ impl GlyphCache {
             }
             if !base.is_whitespace() {
                 *pen += wider;
+            }
+            if base == '\t' {
+                *pen = tab_stop(start, *digit);
             }
             line.clusters.push(LineCluster {
                 range: source,
@@ -1143,9 +1169,12 @@ pub(crate) fn needs_line(text: &str, style: FontStyle, dir: Direction) -> bool {
     !text.is_empty() && (dir.is_rtl() || needs_shaping(text, style))
 }
 
-/// Returns whether `text` in `style` needs shaping: it is complex, or has digits to make tabular.
+/// Returns whether `text` in `style` needs shaping: it is complex, has digits to make tabular, or
+/// tabs, whose width depends on where they are.
 pub(crate) fn needs_shaping(text: &str, style: FontStyle) -> bool {
-    is_complex(text) || (style.tabular && text.bytes().any(|b| b.is_ascii_digit()))
+    is_complex(text)
+        || (style.tabular && text.bytes().any(|b| b.is_ascii_digit()))
+        || text.contains('\t')
 }
 
 #[cfg(test)]
