@@ -78,7 +78,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Removed
 
-- **Breaking:** `Ui::custom` and `CustomOptions`, deprecated since 0.1.3, are removed: write `ui.custom(tag, w, h, CustomOptions::new().opaque().revision(v))` as `ui.custom_area(tag, w, h).opaque().revision(v)`. (#361)
+- **Breaking:** `Ui::custom` and `CustomOptions`, deprecated since 0.1.3, are removed: write `ui.custom(tag, w, h, CustomOptions::new().opaque().revision(v))` as `ui.custom_area(tag, w, h).opaque().revision(v)`. (#362)
 
 ### Fixed
 
