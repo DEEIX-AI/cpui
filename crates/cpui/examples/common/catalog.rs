@@ -5,7 +5,7 @@ mod picture;
 
 use cpui::{
     Align, App, Bitmap, Color, Date, Font, Frame, Gradient, IconName, Place, Rect, Shortcut, Side,
-    Sort, SortDirection, Style, TableColumn, ToastPosition, Ui,
+    Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Ui,
 };
 
 cpui::actions! {
@@ -118,6 +118,9 @@ pub struct Catalog {
     pub start: Option<Date>,
     pub end: Option<Date>,
     pub expiry: Option<Date>,
+    pub alarm: Option<Time>,
+    pub shift: Option<Time>,
+    pub frozen: Option<Time>,
     pub visit: Option<Date>,
     pub stay: Option<(Date, Date)>,
     pub period: Option<(Date, Date)>,
@@ -233,6 +236,9 @@ impl Catalog {
             start: Date::new(2026, 3, 12),
             end: Date::new(2026, 3, 12),
             expiry: Date::new(2026, 3, 9),
+            alarm: Time::new(7, 30),
+            shift: Time::new(9, 0),
+            frozen: Time::new(12, 0),
             visit: Date::new(2026, 3, 9),
             stay: Date::new(2026, 3, 9).zip(Date::new(2026, 3, 13)),
             period: None,
@@ -1189,6 +1195,18 @@ impl Catalog {
         });
         row(ui, "ui.date_range_picker", "Range of days", |ui| {
             ui.date_range_picker(&mut self.period);
+        });
+        row(ui, "ui.time_input", "Time input", |ui| {
+            ui.time_input(&mut self.alarm);
+        });
+        row(ui, "ui.time_input", "Earliest and latest time", |ui| {
+            // Times outside working hours become the nearest one inside.
+            ui.time_input(&mut self.shift)
+                .min(Time::new(9, 0).expect("a real time"))
+                .max(Time::new(17, 0).expect("a real time"));
+        });
+        row(ui, "ui.time_input", "Disabled", |ui| {
+            ui.time_input(&mut self.frozen).disabled(true);
         });
         row(ui, "ui.tabs", "Tabs, two styles", |ui| {
             let tabs = [(0, "Overview"), (1, "Settings"), (2, "About")];
@@ -2249,6 +2267,19 @@ impl Catalog {
                 ui.text("Below").text_sm();
             });
         });
+        row(
+            ui,
+            "ui.vertical_separator",
+            "Between groups of buttons",
+            |ui| {
+                ui.row().h(32).gap(8).children(|ui| {
+                    ui.button("Undo");
+                    ui.button("Redo");
+                    ui.vertical_separator();
+                    ui.button("Find");
+                });
+            },
+        );
         row(ui, "ui.spacer", "Fills the remaining space", |ui| {
             ui.row().w_fill().children(|ui| {
                 ui.text("3 files selected").muted();
