@@ -12,7 +12,7 @@ name = "cpui_gallery"
 # A shared library for Android, which loads it by name; a static one for iOS, which Xcode links.
 crate-type = ["cdylib", "staticlib"]
 
-[dependencies]
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 cpui.workspace = true
 
 [lints]

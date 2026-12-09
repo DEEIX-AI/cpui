@@ -5,8 +5,6 @@ use std::ops::Range;
 
 use cpui_render::Rect;
 
-#[allow(deprecated)]
-use super::CustomOptions;
 use super::{Element, Kind, Painter, Response, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::element::Content;
@@ -51,55 +49,6 @@ impl<'a> Ui<'a> {
             value: None,
             range: None,
         }
-    }
-
-    /// Use [`custom_area`](Self::custom_area) instead, with [`opaque`](Element::opaque) and
-    /// [`revision`](Element::revision) in place of `options`.
-    ///
-    /// An area that [`crate::App::paint`] draws directly with a [`cpui_render::Frame`]. `tag` is
-    /// passed back when painting to tell the areas apart. It is redrawn every frame by default.
-    /// With [`CustomOptions::revision`] it is redrawn only when the revision or its position
-    /// changes.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # #![allow(deprecated)]
-    /// use cpui::{App, Color, CustomOptions, Frame, Rect, Sizing, Ui};
-    ///
-    /// struct Chart {
-    ///     version: u64,
-    /// }
-    ///
-    /// impl App for Chart {
-    ///     fn ui(&mut self, ui: &mut Ui<'_>) {
-    ///         let options = CustomOptions::new().revision(self.version);
-    ///         ui.custom(0, Sizing::FILL, 120, options);
-    ///     }
-    ///
-    ///     fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, rect: Rect) {
-    ///         frame.rounded(rect, 6.0, Color::hex(0x2563eb));
-    ///     }
-    /// }
-    /// # cpui::doctest::run(Chart { version: 1 });
-    /// ```
-    #[deprecated(since = "0.1.3", note = "use `custom_area` instead")]
-    #[allow(deprecated)]
-    pub fn custom(
-        &mut self,
-        tag: u32,
-        width: impl Into<Sizing>,
-        height: impl Into<Sizing>,
-        options: CustomOptions,
-    ) -> Response {
-        let mut area = self.custom_area(tag, width, height);
-        if options.opaque {
-            area = area.opaque();
-        }
-        if let Some(revision) = options.revision {
-            area = area.revision(revision);
-        }
-        area.response()
     }
 
     /// An area that [`crate::App::paint`] draws directly with a [`cpui_render::Frame`]. Use it

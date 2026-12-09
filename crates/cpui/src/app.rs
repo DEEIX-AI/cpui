@@ -148,11 +148,17 @@ pub struct AppControl<'a> {
     /// The open windows that are hidden.
     hidden: &'a [Window],
     /// Asked of the system only when the app asks.
-    minimized: &'a dyn Fn(Window) -> bool,
+    minimized: &'a (dyn Fn(Window) -> bool + Sync),
     waker: &'a Waker,
     reopened: bool,
     requests: &'a mut Requests,
 }
+
+// It crosses threads, as in a scope an update spawns.
+const _: fn() = || {
+    fn shared<T: Send + Sync>() {}
+    shared::<AppControl<'_>>();
+};
 
 /// What [`App::update`] or a frame asked for, carried out after it returns.
 #[derive(Default)]
@@ -172,7 +178,7 @@ impl<'a> AppControl<'a> {
     pub(crate) fn new(
         windows: &'a [Window],
         hidden: &'a [Window],
-        minimized: &'a dyn Fn(Window) -> bool,
+        minimized: &'a (dyn Fn(Window) -> bool + Sync),
         waker: &'a Waker,
         reopened: bool,
         requests: &'a mut Requests,

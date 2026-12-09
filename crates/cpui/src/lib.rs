@@ -194,8 +194,6 @@ pub use style::{
     Align, BorderStyle, Direction, Edges, Gradient, Inset, Length, Shadow, Sizing, Style,
 };
 pub use theme::{BaseColor, Theme};
-#[allow(deprecated)]
-pub use ui::CustomOptions;
 pub use ui::ImageError;
 pub use ui::{
     Accordion, AccordionItem, AccordionUi, Alert, AlertDialog, Avatar, AvatarGroup, Badge, Bitmap,

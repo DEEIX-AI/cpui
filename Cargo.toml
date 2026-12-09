@@ -17,7 +17,6 @@ authors = ["Chenyme", "DEEIX AI"]
 cpui = { path = "crates/cpui", version = "0.1.4" }
 cpui-render = { path = "crates/cpui-render", version = "0.1.4" }
 cpui-icons = { path = "crates/cpui-icons", version = "0.1.4", default-features = false }
-cpui-notify = { path = "crates/cpui-notify", version = "0.1.4" }
 winit = { version = "0.30", features = ["android-native-activity"] }
 # Text shaping.
 harfrust = "0.16.2"

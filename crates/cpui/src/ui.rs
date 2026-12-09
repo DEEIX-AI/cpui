@@ -72,8 +72,6 @@ pub use list::{KeyedList, List};
 pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
-#[allow(deprecated)]
-pub use painter::CustomOptions;
 pub use painter::Painter;
 pub use popup::{
     AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet,
