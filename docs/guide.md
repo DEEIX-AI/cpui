@@ -273,6 +273,34 @@ fn tags(ui: &mut Ui<'_>) {
 }
 ```
 
+### Checking a form
+
+The value is the app's own, and so is the check: compute a field's problem from it every frame and
+hand it to `Field::error`. Show the problem only once the user has tried to submit. A message that
+appears when the user leaves a field moves what is below it, which can take the submit button from
+under the pointer and lose the click. `Ui::focus` sends the keyboard to the field with the problem.
+
+```rust
+use cpui::Ui;
+
+fn rename(ui: &mut Ui<'_>, name: &mut String, tried: &mut bool) {
+    let problem = name.trim().is_empty().then_some("Enter a name.");
+    let field = ui
+        .field("Name")
+        .required()
+        .when_some(problem.filter(|_| *tried), |f, p| f.error(p))
+        .children(|ui| ui.text_input(name).response());
+    if ui.button("Save").primary().clicked() {
+        *tried = true;
+        if problem.is_some() {
+            ui.focus(&field);
+        } else {
+            // Save the name.
+        }
+    }
+}
+```
+
 ## 6. Lists and ids
 
 Every widget has an id. The framework uses it to match a widget with the same widget in the

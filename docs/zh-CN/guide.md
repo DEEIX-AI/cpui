@@ -237,6 +237,31 @@ fn tags(ui: &mut Ui<'_>) {
 }
 ```
 
+### 校验表单
+
+值是应用自己的，校验也是：每一帧根据值算出字段的问题，交给 `Field::error`。等用户尝试提交后再显示问题。用户离开字段时冒出的提示会把下面的内容推开，可能把提交按钮从指针下挪走而丢掉这次点击。`Ui::focus` 把键盘送到有问题的字段。
+
+```rust
+use cpui::Ui;
+
+fn rename(ui: &mut Ui<'_>, name: &mut String, tried: &mut bool) {
+    let problem = name.trim().is_empty().then_some("请输入名称。");
+    let field = ui
+        .field("名称")
+        .required()
+        .when_some(problem.filter(|_| *tried), |f, p| f.error(p))
+        .children(|ui| ui.text_input(name).response());
+    if ui.button("保存").primary().clicked() {
+        *tried = true;
+        if problem.is_some() {
+            ui.focus(&field);
+        } else {
+            // 保存名称。
+        }
+    }
+}
+```
+
 ## 6. 列表和标识
 
 每个组件都有一个标识。框架据此将组件与上一帧中的同一组件对应起来，并按标识保存焦点、光标和滚动位置。标识由组件的种类及其在同级同类组件中的位置决定，因此按条件显示一段文字不会影响其后的输入框。
