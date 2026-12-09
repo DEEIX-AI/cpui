@@ -259,6 +259,8 @@ fn footer(ui: &mut Ui<'_>, seconds: f32) {
 `ui.flow()` wraps to the next line when a row is full, and each child keeps its own width. Use
 it for tags and button groups. `.flex_wrap()` makes any row wrap. `.flex_row()` and
 `.flex_col()` set a container's direction, for example based on the window width.
+`ui.line_break()` ends the line in a wrapping row, so the next child starts a new one; a `w_fill()`
+child takes only the rest of its own line.
 
 `ui.grid(min_column_width)` places its children in order into equal-width columns, as many as
 fit. As the window narrows, the number of columns decreases, down to a single column.
