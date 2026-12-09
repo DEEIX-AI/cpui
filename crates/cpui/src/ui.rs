@@ -1165,6 +1165,29 @@ impl<'a> Ui<'a> {
         self.leaf(Style::default().fill(), (0.0, 0.0), Content::Box);
     }
 
+    /// Starts a new line in a wrapping row, such as [`flow`](Self::flow): what follows goes to the
+    /// next line, which the row's gap sets apart from the one above, as a line break does in text.
+    /// A break where a line begins adds no empty line, and in a [`grid`](Self::grid) or a container
+    /// that does not wrap it does nothing. A child that fills with `w_fill` takes only the rest of
+    /// its own line.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.flow().w_fill().gap(8).children(|ui| {
+    ///     ui.text("First line");
+    ///     ui.line_break();
+    ///     ui.text("Second line");
+    /// });
+    /// # });
+    /// ```
+    pub fn line_break(&mut self) {
+        self.next_id(Kind::Spacer);
+        let node = self.leaf(Style::default().absolute(), (0.0, 0.0), Content::Box);
+        self.ctx.tree.nodes[node as usize].breaks = true;
+    }
+
     /// Adds a full-width horizontal divider.
     ///
     /// # Examples
