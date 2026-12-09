@@ -1,5 +1,4 @@
-//! The painter of [`Ui::canvas`](crate::Ui::canvas), and the options of the deprecated
-//! [`Ui::custom`](crate::Ui::custom).
+//! The painter of [`Ui::canvas`](crate::Ui::canvas).
 
 use std::fmt::{Display, Write as _};
 
@@ -12,84 +11,6 @@ use super::{IconName, Ime, Response};
 use crate::element::{Cmd, ReplayPath};
 use crate::input::Input;
 use crate::theme::Theme;
-
-/// Use [`Ui::custom_area`](crate::Ui::custom_area) instead, whose
-/// [`opaque`](crate::Element::opaque) and [`revision`](crate::Element::revision) take these
-/// settings.
-///
-/// Options for [`Ui::custom`](crate::Ui::custom).
-///
-/// # Examples
-///
-/// ```
-/// # #![allow(deprecated)]
-/// # use cpui::CustomOptions;
-/// # let version = 1;
-/// # cpui::doctest::show(move |ui| {
-/// ui.custom(0, 200, 120, CustomOptions::new().opaque().revision(version));
-/// # });
-/// ```
-#[deprecated(since = "0.1.3", note = "use `Ui::custom_area` instead")]
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct CustomOptions {
-    /// Whether painting fills the whole area opaquely, so the background fill is skipped.
-    pub opaque: bool,
-    /// The content revision; redraw is skipped while unchanged. `None` redraws every frame.
-    pub revision: Option<u64>,
-}
-
-#[allow(deprecated)]
-impl CustomOptions {
-    /// Not opaque, redrawn every frame.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # #![allow(deprecated)]
-    /// # use cpui::CustomOptions;
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.custom(0, 200, 100, CustomOptions::new());
-    /// # });
-    /// ```
-    pub fn new() -> CustomOptions {
-        CustomOptions::default()
-    }
-
-    /// Declares that painting fills the whole area opaquely.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # #![allow(deprecated)]
-    /// # use cpui::CustomOptions;
-    /// # cpui::doctest::show(move |ui| {
-    /// // The painted area is fully opaque, which saves a background fill.
-    /// ui.custom(0, 200, 100, CustomOptions::new().opaque());
-    /// # });
-    /// ```
-    pub fn opaque(mut self) -> CustomOptions {
-        self.opaque = true;
-        self
-    }
-
-    /// The content's revision.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # #![allow(deprecated)]
-    /// # use cpui::CustomOptions;
-    /// # let data_version = 7;
-    /// # cpui::doctest::show(move |ui| {
-    /// // Not redrawn while the data stays the same.
-    /// ui.custom(0, 200, 100, CustomOptions::new().revision(data_version));
-    /// # });
-    /// ```
-    pub fn revision(mut self, revision: u64) -> CustomOptions {
-        self.revision = Some(revision);
-        self
-    }
-}
 
 /// The painter of [`Ui::canvas`](crate::Ui::canvas).
 ///

@@ -49,6 +49,8 @@ pub(super) struct Runner<A: App> {
     windows: Vec<Window>,
     /// The keys of the hidden ones.
     hidden: Vec<Window>,
+    /// The windows `App::update` may ask the system about.
+    handles: Vec<(Window, Arc<winit::window::Window>)>,
     /// Wakes the event loop, which runs `App::update` and draws the windows.
     waker: Waker,
     /// `App::update` ran at startup.
@@ -112,6 +114,7 @@ impl<A: App> Runner<A> {
             app,
             windows: views.iter().map(|v| v.key).collect(),
             hidden: Vec::new(),
+            handles: Vec::new(),
             views,
             waker,
             started: false,
@@ -165,10 +168,13 @@ impl<A: App> Runner<A> {
         let hidden = self.views.iter().filter(|v| !v.visible).map(|v| v.key);
         self.hidden.extend(hidden);
         let mut requests = Requests::default();
-        let views = &self.views;
+        self.handles.clear();
+        let handles = self.views.iter().filter_map(|v| Some((v.key, Arc::clone(v.window()?))));
+        self.handles.extend(handles);
+        let handles = &self.handles;
         let minimized = |key| {
-            let view = views.iter().find(|v| v.key == key);
-            view.and_then(|v| v.window()?.is_minimized()) == Some(true)
+            let window = handles.iter().find(|(known, _)| *known == key);
+            window.and_then(|(_, window)| window.is_minimized()) == Some(true)
         };
         let mut app = AppControl::new(
             &self.windows,
@@ -180,6 +186,8 @@ impl<A: App> Runner<A> {
         );
         let open = self.views.len();
         self.app.update(&mut app);
+        // Not kept past the update, where a window may close.
+        self.handles.clear();
         self.apply(event_loop, requests);
         // Again after it closed windows, as after one closes from its own frame: by default this
         // is where the application quits once none is open. Only while fewer are, so it ends.

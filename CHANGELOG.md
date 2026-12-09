@@ -76,6 +76,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - `Frame::rect_corners` is deprecated in favor of `Frame::rect_clipped`, which takes per-corner radii too. (#257)
 
+### Removed
+
+- **Breaking:** `Ui::custom` and `CustomOptions`, deprecated since 0.1.3, are removed: write `ui.custom(tag, w, h, CustomOptions::new().opaque().revision(v))` as `ui.custom_area(tag, w, h).opaque().revision(v)`. (#362)
+
 ### Fixed
 
 - A word too long for an alert, as in a path, breaks within it instead of running past its edge. (#353)
@@ -91,10 +95,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - The voicing marks of decomposed Japanese kana, as in some file names, are drawn instead of dropped from text without Latin letters. (#355)
 - Text no longer shifts when a letter joins its line, as Chinese did on macOS, and numbers and symbols everywhere. (#355)
 - The spacing in a scrolled text input, as between Chinese and English, no longer shifts while typing. (#354)
-- A multiline text input's scrollbar can be dragged, and pressing any scrollbar keeps the keyboard focus. (#354)
+- Pressing a scrollbar no longer takes the keyboard from the focused widget. (#354)
 - An input method's composition wraps and scrolls with a text input's text instead of running out of sight, and a password shows it as dots. (#354)
 - A text input scrolls to its caret on autofocus, on focus from the app and on any caret key. (#354)
-- Escape on a text input's edit menu closes the menu and leaves the keyboard in the input. (#348)
 - `Response::focused` is true while a part of the widget has the keyboard, as the input of a combobox, a number input's buttons or a range slider's second thumb. (#348)
 - A resizable table column's header has the column's whole width, so its title is no longer cut short and lines up with the cells below. (#347)
 - Pressing a resizable column's edge without dragging it no longer fixes the column's width, so a column that fills keeps filling. (#347)
@@ -113,7 +116,6 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A `Context` that goes on to another offscreen target, as a host does when its surface changes size, draws the theme's background there instead of white. (#314)
 - `App::update` runs again after it closes windows itself, so that closing the last one there, as a tray menu's Quit does, quits the application instead of leaving it running with no window. (#315)
 - On Windows and macOS, a window whose first frame changes its size shows once drawn at that size, not with a frame laid out for the old one. (#315)
-- A scrollbar widens, and one shown only while scrolling appears, as soon as the pointer comes to its edge of the area, not only once it is on the bar or something else redraws. (#329)
 - On Windows, a resizable window without decorations is resized from just outside its sides and bottom, so that a scrollbar or button at those edges takes presses, and it has the system's shadow and, on Windows 11, rounded corners. (#329)
 - On Windows and X11, a precision touchpad scrolls with the fingers instead of with the easing meant for the notches of a mouse wheel, which left the content far behind on a flick. (#330)
 - Icons and outlines are sharp again at low display scales: where their strokes overlap, at joints and corners, they no longer darken into blots. (#333)
