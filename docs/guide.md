@@ -13,7 +13,7 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.1.4"
+cpui = "0.2.0"
 ```
 
 Optional features add capabilities that not every application needs:
@@ -27,7 +27,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.1.4", features = ["jpeg", "i18n"] }
+cpui = { version = "0.2.0", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. A first window
@@ -206,6 +206,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`; `time_input(&mut Option<Time>)`, with `min`, `max` and `step` in minutes, on the 12-hour clock where the locale uses it |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
+| Pagination | `pagination(&mut page, pages)`, with `siblings(n)` for the pages either side and `simple()` for just the page and count |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
 | Status | `progress`, `badge`, `alert` (`closable` adds a close button, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
@@ -379,7 +380,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 |---|---|---|
 | `popover(&trigger)`, placed with `.side(Side::Top)` and `.align(Align::Center)` | A click on the trigger | A press outside, Escape, a chosen menu item, `close_popover()` |
 | `hover_card(&trigger)`, placed as a popover is | The pointer resting on the trigger, or keyboard focus on it | The pointer leaving the trigger and the card, Escape, a press outside |
-| `dropdown_menu(&trigger)` | A click on the trigger | A chosen item, a click on the trigger, a press outside, Escape |
+| `dropdown_menu(&trigger)` | A press on the trigger; letting go on an item chooses it | A chosen item, a press on the trigger, a press outside, Escape |
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |

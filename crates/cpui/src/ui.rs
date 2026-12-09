@@ -23,6 +23,7 @@ pub(crate) mod list;
 mod menu;
 mod menu_bar;
 mod number;
+mod pagination;
 mod painter;
 mod popup;
 mod popup_button;
@@ -72,8 +73,7 @@ pub use list::{KeyedList, List};
 pub use menu::{MenuItem, Submenu};
 pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
-#[allow(deprecated)]
-pub use painter::CustomOptions;
+pub use pagination::Pagination;
 pub use painter::Painter;
 pub use popup::{
     AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet,
@@ -153,9 +153,10 @@ enum Kind {
     Field,
     Widget,
     Accordion,
+    Pagination,
 }
 
-const KINDS: usize = 26;
+const KINDS: usize = 27;
 
 /// The animation slot of the focus ring, apart from those widgets use for themselves.
 const RING_SLOT: u8 = u8::MAX;
@@ -1370,8 +1371,8 @@ impl<'a> Ui<'a> {
     fn interactive(&mut self, id: Id, node: u32) {
         if !self.disabled {
             self.ctx.widgets.push((id, node));
-            self.focus_order(id, node);
         }
+        self.focus_order(id, node);
     }
 
     fn describe(&mut self, id: Id, node: u32, role: Role) -> &mut Access {
@@ -1388,9 +1389,10 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// Gives a composite widget the keyboard and the press that one of its parts has. Its parts
-    /// start at `widgets` and `tab_stops` of this frame's: the second thumb of a range slider is
-    /// only the latter. A disabled one has neither, though the keyboard may still rest on it.
+    /// Gives a composite widget the keyboard, the pointer and the press that one of its parts
+    /// has. Its parts start at `widgets` and `tab_stops` of this frame's: the second thumb of a
+    /// range slider is only the latter. A disabled one has none of them, though the keyboard may
+    /// still rest on it.
     fn take_from_parts(
         &mut self,
         response: &mut Response,
@@ -1403,6 +1405,7 @@ impl<'a> Ui<'a> {
         let whole = id.with("composite");
         let stops = &self.ctx.focusables[tab_stops..];
         let on_stop = stops.iter().any(|&(stop, _)| Some(stop) == self.ctx.focus);
+        self.ctx.parts.extend(stops.iter().map(|&(stop, _)| (id, stop)));
         // The edit menu of a part is declared apart from it, at the end of the frame.
         let in_menu = (self.ctx.text_menu)
             .is_some_and(|menu| self.within(id, widgets, Some(menu.target)))
@@ -1411,6 +1414,17 @@ impl<'a> Ui<'a> {
         response.focused = live && (within || in_menu);
         response.lost_focus = !response.focused && self.ctx.focus_held.contains(&whole);
         response.released |= live && self.within(id, widgets, self.ctx.released);
+        // For the pointer, only what lies in the widget's box: not its popup, declared with it.
+        let area = response.last_rect;
+        let on = |target: Option<Id>| {
+            let inside = target.and_then(|t| self.ctx.rects_of(t));
+            let inside =
+                inside.is_some_and(|(_, r)| area.contains(r.x + r.w / 2.0, r.y + r.h / 2.0));
+            live && inside && self.within(id, widgets, target)
+        };
+        response.hovered |= on(self.ctx.hovered());
+        response.secondary_clicked |= on(self.ctx.secondary);
+        response.middle_clicked |= on(self.ctx.middle_clicked);
         if response.focused {
             self.ctx.focus_holders.push(whole);
         }
@@ -1421,8 +1435,21 @@ impl<'a> Ui<'a> {
         target.is_some_and(|t| t == id || self.ctx.widgets[widgets..].iter().any(|&(w, _)| w == t))
     }
 
+    /// Adds a Tab stop. A disabled widget is none, though a [field](Ui::field) still names it.
     fn focus_order(&mut self, id: Id, node: u32) {
-        self.ctx.focusables.push((id, node));
+        self.ctx.first_control.get_or_insert(id);
+        if !self.disabled {
+            self.ctx.focusables.push((id, node));
+        }
+    }
+
+    /// As [`focus_order`](Self::focus_order), for an item of a group that Tab enters once: where
+    /// not its `stop`, Tab passes over it, though the app, a click and the arrows focus it.
+    fn focus_item(&mut self, id: Id, node: u32, stop: bool) {
+        self.focus_order(id, node);
+        if !stop && !self.disabled {
+            self.ctx.tab_skipped.insert(id);
+        }
     }
 
     fn activated(&self, focused: bool) -> bool {
@@ -1496,9 +1523,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn key_pressed_on(&self, response: &Response, key: Key) -> bool {
-        response.focused
-            && self.ctx.focus == Some(response.id)
-            && self.ctx.input.keys.contains(&key)
+        response.focused && self.ctx.has_focus(response.id) && self.ctx.input.keys.contains(&key)
     }
 
     /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.
@@ -1737,6 +1762,7 @@ impl<'a> Ui<'a> {
             hovered: live && (ctx.hovered() == Some(id) || ctx.hovered_decoration() == Some(id)),
             pressed: live && (ctx.active == Some(id) || ctx.touched == Some(id)),
             clicked,
+            press_started: live && ctx.press_started == Some(id),
             clicks: if clicked { ctx.clicks.max(1) } else { 0 },
             secondary_clicked: live && ctx.secondary == Some(id),
             middle_clicked: live && ctx.middle_clicked == Some(id),

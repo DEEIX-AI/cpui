@@ -583,6 +583,12 @@ pub struct Context {
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
+    /// The widget a mouse press began on, in the first pass of the frame; a touch sets none.
+    pub(crate) press_started: Option<Id>,
+    /// The trigger of a menu that the press of the primary button has just opened or closed,
+    /// until the button is let go. Rows of the menu are chosen by letting go on them, and the
+    /// release on the trigger is not a click that toggles the menu again.
+    pub(crate) menu_held: Option<Id>,
     /// The widget whose press ended this pass.
     pub(crate) released: Option<Id>,
     /// The widgets that reported the keyboard in this pass, and those that did in the one
@@ -608,6 +614,14 @@ pub struct Context {
     pub(crate) focusables: Vec<(Id, u32)>,
     /// Those of them that Tab passes over, focused only by the pointer or the app.
     pub(crate) tab_skipped: IdSet<Id>,
+    /// The deferred focus target last given another pass to be built.
+    pub(crate) sought_focus: Option<Id>,
+    /// The Tab stops of each widget made of parts, as (widget, stop), the one that stands for it
+    /// first; and those of the pass before, for what is asked ahead of a widget.
+    pub(crate) parts: Vec<(Id, Id)>,
+    pub(crate) parts_before: Vec<(Id, Id)>,
+    /// The first control declared since a field cleared this, enabled or not, for it to name.
+    pub(crate) first_control: Option<Id>,
     /// Modal backdrop node. Focus stays in its layer and above.
     pub(crate) modal: Option<u32>,
     /// See [`Context::accessibility`].
@@ -853,6 +867,8 @@ impl Context {
             active: None,
             touched: None,
             clicked: None,
+            press_started: None,
+            menu_held: None,
             released: None,
             focus_holders: Vec::new(),
             focus_held: Vec::new(),
@@ -866,6 +882,10 @@ impl Context {
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
+            sought_focus: None,
+            parts: Vec::new(),
+            parts_before: Vec::new(),
+            first_control: None,
             tab_skipped: IdSet::default(),
             modal: None,
             access: Vec::new(),
@@ -993,6 +1013,8 @@ impl Context {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         let mut held = self.input.hold_later();
+        // The input that ends a press is gone after the first pass; the menu it held is not.
+        let ends_press = self.input.released || self.input.cancel;
         self.begin();
         self.drag_begin(renderer.logical_size());
         let mut ime_area = self.pass(renderer, app);
@@ -1018,6 +1040,9 @@ impl Context {
             renderer.set_zoom(self.zoom);
             self.scale = renderer.scale();
             self.repaint = true;
+        }
+        if ends_press {
+            self.menu_held = None;
         }
         // A row, end or offset request for an area that was not declared expires with the frame.
         self.row_requests.clear();
@@ -1095,6 +1120,8 @@ impl Context {
         self.built_size = Some(size);
         std::mem::swap(&mut self.focus_held, &mut self.focus_holders);
         self.focus_holders.clear();
+        std::mem::swap(&mut self.parts, &mut self.parts_before);
+        self.parts.clear();
         let focus = self.focus;
         self.build(renderer, app);
         self.tree.layout_widths();
@@ -1127,6 +1154,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
+        self.press_started = None;
         self.access_value = None;
         self.secondary = None;
         self.middle_clicked = None;
@@ -1173,6 +1201,7 @@ impl Context {
         self.wake = None;
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
+        self.press_started = None;
         self.access_value = None;
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.middle_clicked = None;
@@ -1215,6 +1244,7 @@ impl Context {
             // A press that stops a fling is not a click.
             let caught = self.catch_fling();
             self.active = self.hot.filter(|_| !caught);
+            self.press_started = self.active.filter(|_| !self.input.touch);
         }
         if self.input.cancel {
             self.released = self.active;
@@ -1604,6 +1634,7 @@ impl Context {
             kept
         });
 
+        self.focus_parts();
         self.contain_modal_focus();
         self.apply_deferred_focus();
         if self.input.keys.contains(&Key::Tab) {

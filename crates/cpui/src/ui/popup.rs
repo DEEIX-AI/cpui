@@ -69,7 +69,7 @@ impl<'a> Ui<'a> {
         }
         let now = ctx.now();
         let closer = target.id.with("tooltip");
-        let keyboard = ctx.focus == Some(target.id) && ctx.focus_visible;
+        let keyboard = ctx.has_focus(target.id) && ctx.focus_visible;
         if ctx.tooltip_hidden == Some(target.id) && !target.hovered && !keyboard {
             ctx.tooltip_hidden = None;
         }
@@ -198,11 +198,13 @@ impl<'a> Ui<'a> {
         }
     }
 
-    /// A menu below `trigger`, toggled by clicking it: the actions behind a "More" button.
+    /// A menu below `trigger`, toggled by pressing it: the actions behind a "More" button.
     /// [`side`](DropdownMenu::side) and [`align`](DropdownMenu::align) place it elsewhere around
     /// the trigger.
     ///
-    /// Up and down move between items; Enter chooses. A choice, Escape or outside press closes
+    /// With the mouse button held down since the press, letting go on an item chooses it, and
+    /// letting go away from the menu closes it; a click leaves it open. A touch and the keyboard
+    /// toggle it as a click does. Up and down move between items; Enter chooses. A choice, Escape or outside press closes
     /// it, and a choice or Escape returns focus to the trigger. For other content, such as a
     /// form, use [`Ui::popover`].
     ///
@@ -468,10 +470,35 @@ impl<'a> Ui<'a> {
             return true;
         }
         let input = &self.ctx.input;
-        let Some((x, y)) = input.pointer.filter(|_| input.pressed) else {
+        // Also the release of a press that opened a menu, where the pointer was taken off it.
+        let held = input.released && self.ctx.menu_held.is_some();
+        let Some((x, y)) = input.pointer.filter(|_| input.pressed || held) else {
             return false;
         };
         !self.ctx.pointer_inside(panel) && !anchor.contains(x, y)
+    }
+
+    /// Whether a menu's trigger toggles its menu now. The press of the mouse's primary button
+    /// does, so that the button can stay down while the pointer moves to a row and lets go on it
+    /// (see [`menu_released_on`](Self::menu_released_on)); the click that follows is not a second
+    /// toggle. A touch, an assistive technology and the keyboard (`activated`) toggle by click.
+    pub(super) fn menu_toggle(&mut self, trigger: &Response, activated: bool) -> bool {
+        if trigger.press_started {
+            self.ctx.menu_held = Some(trigger.id);
+            return true;
+        }
+        if trigger.clicked {
+            return self.ctx.menu_held != Some(trigger.id);
+        }
+        activated
+    }
+
+    /// Whether the primary button, pressed on a menu's trigger, is let go on `row` after the
+    /// pointer moved: the row is chosen, as when it is pressed and released. A release where the
+    /// button was pressed, as in a click, only leaves the menu open.
+    pub(super) fn menu_released_on(&self, row: &Response) -> bool {
+        let ctx = &*self.ctx;
+        ctx.menu_held.is_some() && ctx.input.released && row.hovered && ctx.moved_from_press()
     }
 
     /// Shows or hides the popup `id` when `toggle`, and keeps it for this frame: a popup whose
@@ -929,7 +956,7 @@ impl<'a> HoverCard<'_, 'a> {
         let now = ctx.now();
         let on_trigger = trigger.hovered;
         let on_card = open && !ctx.input.touch && ctx.pointer_inside(panel);
-        let keyboard = ctx.focus == Some(trigger.id) && ctx.focus_visible;
+        let keyboard = ctx.has_focus(trigger.id) && ctx.focus_visible;
         if !on_trigger && !on_card && !keyboard {
             state.dismissed = false;
         }
@@ -1167,15 +1194,12 @@ impl<'a> DropdownMenu<'_, 'a> {
     /// ```
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
         let ui = self.ui;
-        let (id, anchor, clicked) = (
-            self.trigger.id,
-            self.trigger.last_rect,
-            self.trigger.clicked,
-        );
-        let mut open = ui.popup_toggle(id, clicked).0;
+        let (id, anchor) = (self.trigger.id, self.trigger.last_rect);
+        let toggle = ui.menu_toggle(&self.trigger, false);
+        let mut open = ui.popup_toggle(id, toggle).0;
         if open {
             (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
-            open = clicked || !ui.popup_dismissed(id, anchor);
+            open = toggle || !ui.popup_dismissed(id, anchor);
         }
         let shown = ui.float_shown(id.with("dropdown menu"), open);
         if shown <= 0.0 {

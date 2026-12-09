@@ -50,6 +50,10 @@ pub struct Catalog {
     pub day: Option<Date>,
     pub due: Option<Date>,
     pub page: u8,
+    pub pager: usize,
+    pub pager_many: usize,
+    pub pager_simple: usize,
+    pub pager_off: usize,
     pub view: usize,
     // One value per row that edits something, so rows do not share state.
     pub project: String,
@@ -160,6 +164,10 @@ impl Catalog {
             day: Date::new(2026, 3, 9),
             due: None,
             page: 0,
+            pager: 3,
+            pager_many: 3,
+            pager_simple: 2,
+            pager_off: 2,
             view: 0,
             project: String::new(),
             search: String::new(),
@@ -1472,6 +1480,17 @@ impl Catalog {
                 row.cell(|ui| {
                     ui.badge("Synced").success();
                 });
+            });
+        });
+        row(ui, "ui.pagination", "Pages, gaps, simple, disabled", |ui| {
+            ui.column().w_fill().gap(10).children(|ui| {
+                ui.row().gap(12).children(|ui| {
+                    ui.pagination(&mut self.pager, 10);
+                    ui.text(format_args!("Page {}", self.pager + 1)).text_sm().muted();
+                });
+                ui.pagination(&mut self.pager_many, 42).siblings(2);
+                ui.pagination(&mut self.pager_simple, 5).simple();
+                ui.pagination(&mut self.pager_off, 5).simple().disabled(true);
             });
         });
         row(ui, "ui.tree", "Tree: expanding, arrow keys", |ui| {

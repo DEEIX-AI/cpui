@@ -215,11 +215,10 @@ impl Face {
         }
         style = style.focus_ring(&t, ring).dimmed(&t, disabled);
         let node = ui.open(style, Content::Box);
-        match self.tab_stop {
-            true => ui.interactive(id, node),
-            false if !disabled => ui.ctx.widgets.push((id, node)),
-            false => {}
+        if !disabled {
+            ui.ctx.widgets.push((id, node));
         }
+        ui.focus_item(id, node, self.tab_stop);
         if let Some(icon) = self.icon {
             ui.icon_slot(&icon, font + 2.0, color);
         }
