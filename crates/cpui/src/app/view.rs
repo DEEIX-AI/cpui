@@ -1386,6 +1386,10 @@ impl View {
         if platform::android::text_pending() {
             self.redraw();
         }
+        #[cfg(target_os = "android")]
+        if platform::android::take_insets_dirty() && self.sync_insets() {
+            self.redraw();
+        }
         // A resting finger, a long press and the end of a tap.
         let (changed, check) = self.touch.poll(now, &mut self.ctx);
         if changed {
@@ -1394,10 +1398,10 @@ impl View {
         if let Some(time) = check {
             at(time);
         }
-        // Android does not report keyboard show or hide: poll the insets while an input is focused
-        // and briefly after.
+        // Android does not report keyboard show or hide without `CpuiActivity`: fall back to
+        // polling insets when callbacks are unavailable.
         #[cfg(target_os = "android")]
-        {
+        if !platform::android::has_insets_callback() {
             let (changed, polled) = self.insets_polled;
             if self.ime == Some(true) || now < changed + INSETS_SETTLE {
                 let next = polled + INSETS_POLL;
