@@ -8,6 +8,7 @@ use cpui_render::Rect;
 use super::{Kind, Ui};
 use crate::id::Id;
 use crate::input::Shortcut;
+use crate::layout::Side;
 use crate::style::{Align, Edges, Inset, Length, Style};
 
 /// A widget's interaction result.
@@ -619,7 +620,8 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
 
     /// Shows `text` in a tooltip when the pointer rests on the widget, or while it has the
     /// keyboard focus. Escape closes it, before an open dialog, and so does activating the widget,
-    /// until both the pointer and the focus have left it.
+    /// until both the pointer and the focus have left it. For another side, alignment or delay,
+    /// use [`Ui::tooltip`].
     ///
     /// # Examples
     ///
@@ -1193,7 +1195,14 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
         }
         self.describe(response.id, described, first);
         if let Some(text) = self.tooltip.take() {
-            self.ui.tooltip_range(&response, text, self.tooltip_key);
+            self.ui.tooltip_range(
+                &response,
+                text,
+                self.tooltip_key,
+                Side::Bottom,
+                Align::Start,
+                None,
+            );
         }
         response
     }
