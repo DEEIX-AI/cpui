@@ -50,11 +50,23 @@ pub(crate) struct GlyphKey {
     pub(crate) oblique: bool,
     /// Synthesized weight: strokes widened by this many hundreds of weight units.
     pub(crate) widen: u8,
+    /// Synthesized narrowing: this many sixteenths taken off the width, at most [`MAX_SQUEEZE`].
+    pub(crate) squeeze: u8,
     /// Coverage mapped for a dark background (see [`GlyphCache::get`]).
     pub(crate) dark: bool,
     pub(crate) raster: Raster,
     /// Whether outlines are hinted. Only vertical positions move, so layout is unaffected.
     pub(crate) hinted: bool,
+}
+
+/// The most a glyph is narrowed to fit a cell before it is scaled down, in sixteenths: to 11/16.
+pub(crate) const MAX_SQUEEZE: u8 = 5;
+
+/// The sixteenths to narrow a glyph by so that `room` of `width` is enough, rounded up and at most
+/// [`MAX_SQUEEZE`]; `width` must exceed `room`.
+pub(crate) fn squeeze_for(room: i32, width: i32) -> u8 {
+    let missing = 1.0 - room as f32 / width as f32;
+    ((missing * 16.0).ceil() as u8).clamp(1, MAX_SQUEEZE)
 }
 
 /// What the bytes of a glyph hold.
@@ -900,7 +912,7 @@ fn outline(scaler: &ScalerFont, glyph: u16) -> Option<GlyphPath> {
 }
 
 /// Rasterizes the glyph of `key`; `None` without a usable outline or bitmap. System outlines are
-/// never hinted or subpixel, and color glyphs are never subpixel or monochrome.
+/// never hinted or subpixel, and color glyphs are never subpixel, monochrome or narrowed.
 fn rasterize(
     face: &Face,
     scalers: &mut Scalers,
@@ -932,8 +944,9 @@ fn rasterize_mask(
         true => OBLIQUE_DEGREES.to_radians().tan(),
         false => 0.0,
     };
+    let squeeze = 1.0 - f32::from(key.squeeze) / 16.0;
     if let Some(system) = &face.system {
-        let mask = system.fill(key.glyph, size_px, dx, slant, widen)?;
+        let mask = system.fill(key.glyph, size_px, dx, (slant, squeeze), widen)?;
         return Some(Glyph {
             width: mask.width as u16,
             height: mask.height as u16,
@@ -949,10 +962,10 @@ fn rasterize_mask(
     }
     let scaler = scalers.get(&font, (key.slot, optical), size_px, key.hinted);
     let mut path = outline(scaler, key.glyph)?;
-    // Slanted before widening, so strokes keep their width.
-    if slant != 0.0 {
+    // Narrowed, then slanted, so the lean stays; both before widening, so strokes keep their width.
+    if slant != 0.0 || squeeze != 1.0 {
         for point in &mut path.points {
-            point.x += point.y * slant;
+            point.x = point.x * squeeze + point.y * slant;
         }
     }
     if let Raster::Subpixel(order, filter) = key.raster {
