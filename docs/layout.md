@@ -222,7 +222,7 @@ breaks their lines at word boundaries. It is off by default because its dictiona
 1.1 MB to the program. Without it, such text breaks between any two characters.
 
 ```toml
-cpui = { version = "0.2.0", features = ["word-break"] }
+cpui = { version = "0.2.1", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
@@ -259,6 +259,8 @@ fn footer(ui: &mut Ui<'_>, seconds: f32) {
 `ui.flow()` wraps to the next line when a row is full, and each child keeps its own width. Use
 it for tags and button groups. `.flex_wrap()` makes any row wrap. `.flex_row()` and
 `.flex_col()` set a container's direction, for example based on the window width.
+`ui.line_break()` ends the line in a wrapping row, so the next child starts a new one; a `w_fill()`
+child takes only the rest of its own line.
 
 `ui.grid(min_column_width)` places its children in order into equal-width columns, as many as
 fit. As the window narrows, the number of columns decreases, down to a single column.
@@ -379,7 +381,8 @@ how much of the content shows and how long it is: its `progress()` keeps a previ
 its content as the text beside it. For a table or an area scrolling both ways they work down, and
 `ui.scroll_offset_x`, `ui.set_scroll_offset_x` and `ui.scroll_metrics_x` across. A multiline text
 input scrolls as an area does, by wheel, touch and its scrollbar, and back to the caret when it
-moves; with `no_wrap` it scrolls across too.
+moves; with `no_wrap` it scrolls across too. Give it `h_fill()` or `h(240)` to set its height
+instead of rows.
 
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user

@@ -707,10 +707,10 @@ impl Renderer {
     /// how text is drawn, and a [wallpaper](Self::set_wallpaper) does not show. Canvases keep
     /// alpha, so a frame is drawn once, whatever it changes.
     ///
-    /// A window shows the alpha only if it was created for it: transparent on macOS, with a
-    /// visual that has alpha, under a compositing manager, on X11, and without decorations on
-    /// Windows, where the frames cover the whole window. Where the window system cannot show
-    /// it, as on Wayland and the web, the renderer stays opaque; see [`Self::is_transparent`].
+    /// A window shows the alpha only if it was created for it: transparent on macOS and Wayland,
+    /// with a visual that has alpha, under a compositing manager, on X11, and without decorations
+    /// on Windows, where the frames cover the whole window. Where the window system cannot show
+    /// it, as on the web, the renderer stays opaque; see [`Self::is_transparent`].
     ///
     /// # Examples
     ///

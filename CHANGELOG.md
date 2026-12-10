@@ -2,6 +2,30 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [0.2.1] - 2026-12-10
+
+Breadcrumbs, radio groups, tooltips on any side and after any delay, text inputs that fill a window's height, line breaks in wrapping rows, dialog dismissal, icon placement on whole pixels, Wayland windows with transparency, and letters that keep their height in cells and focus rings that stay whole in scroll areas.
+
+### Added
+
+- On Wayland, `Options::transparent(true)` shows what is behind the window wherever the interface draws nothing, as it does on macOS, Windows and X11 with a compositing manager. (#358)
+- `Ui::line_break` ends the line in a wrapping row such as `flow`, so the next child starts a new one. (#370)
+- `Ui::dialog_dismissed` tells that the user closed a dialog, sheet, drawer or alert dialog this frame, with Escape, a click on the scrim, a drag or a cancel, not the app's own `close_dialog`, so that a draft can be discarded or a state reset. (#371)
+- `h` and `h_fill` on a multiline text input set its height, or make it take the remaining height of its parent, as an editor does in a window. (#376)
+- `Ui::radio_group` lays out radio buttons in a column, or a row with `horizontal`, and screen readers read them as one named group, as a `field` around it names it; each `item` is a `radio`, which also stands alone. (#371)
+- `IconName::placement` gives where and how large to draw an icon from a whole physical pixel, so that its straight lines fall on whole pixels, as `Ui::icon` draws them, for apps that draw icons themselves. (#372)
+- `Ui::breadcrumb` shows the path to the current page as links back up it, divided by chevrons, with the page itself last, which screen readers read as a navigation landmark and the current page. (#378)
+- `Ui::tooltip_with` shows a tooltip whose `side` and `align` place it around the widget and whose `delay` sets how long the pointer waits, as `ui.tooltip_with(&save, "…").side(Side::Top);`. (#382)
+
+### Changed
+
+- A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#366)
+
+### Fixed
+
+- `Frame::cell_char` narrows a letter or digit wider than its cell, as the `m` and `W` of a proportional font, by up to a third before it scales it down, so that it keeps its height. (#380)
+- A focus ring that a scroll area's edge would cut, as around the rows of a sidebar or a tree that fill its width, shows inside the widget, as it does at the window's edge, instead of losing its cut sides. (#381)
+
 ## [0.2.0] - 2026-12-08
 
 Margins and absolute position, gradients and per-corner radii, time inputs, lists with rows of any height, scrollbar modes and snapping, text editing from the app, windows that hide, minimize and open over others, closable tabs and alerts, bitmap icons, and sharper icons and lines.
@@ -55,6 +79,7 @@ Margins and absolute position, gradients and per-corner radii, time inputs, list
 - `Ui::top_row` and `Ui::set_top_row` read which row is at the top of a list and put a row there, to open a list where the user left off or to jump to a row. (#323)
 - `Ui::clear_focus` takes the keyboard from the focused widget, for an app that reads the keys and text itself with `Ui::input`. (#325)
 - `size_second` on `ui.resizable` gives the size to the second pane, as for an inspector on the right or a terminal below, and `min_rest` gives the other pane a minimum of its own, so that nested splits make editor layouts. (#339)
+- `ui.pagination` chooses a page of data shown a page at a time, with previous and next buttons, the pages around the current one and an ellipsis where pages are left out, or `simple()` for just the current page and the count; the app keeps the page in its own state. (#357)
 
 ### Changed
 
@@ -433,6 +458,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[0.2.1]: https://github.com/DEEIX-AI/cpui/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...v0.1.3

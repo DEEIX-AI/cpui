@@ -1,6 +1,6 @@
 # Roadmap
 
-Platform support in CPUI 0.1.0 and the work planned after it. For the changes in each version,
+Platform support in CPUI and the work planned after it. For the changes in each version,
 see the [changelog](../CHANGELOG.md).
 
 ## Platforms
@@ -16,13 +16,7 @@ see the [changelog](../CHANGELOG.md).
 iOS and Android come with an Xcode project and a Gradle project for packaging an app; see
 [Distribution](distribution.md).
 
-## Version 0.1.0
-
-The first release settles the public API. An application can be written from the documentation
-alone: the guides in English and Chinese, a runnable example for every public type and method,
-the [versioning policy](versioning.md) and the distribution guide.
-
-## After 0.1.0
+## Planned
 
 The items are listed in order of priority.
 
@@ -43,7 +37,6 @@ These items are independent of each other and are scheduled as needed:
 - blur effects beyond shadows;
 - an inspector laid over the window during development: layout bounds, widget identities, frame
   times, redrawn areas, and theme tokens that can be changed while running;
-- margins, absolute positioning with anchors, and gradients;
 - unstyled base widgets that provide only focus, keyboard and accessibility behavior;
 - embedding GPU content such as video as a child layer;
 - native integration as optional crates: system menus, tray icons, global shortcuts, single

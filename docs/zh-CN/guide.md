@@ -10,7 +10,7 @@ CPUI 需要 Rust 1.89 或更高版本。在项目的依赖中加入 CPUI：
 
 ```toml
 [dependencies]
-cpui = "0.2.0"
+cpui = "0.2.1"
 ```
 
 可选功能提供并非每个应用都需要的能力：
@@ -24,7 +24,7 @@ cpui = "0.2.0"
 
 ```toml
 [dependencies]
-cpui = { version = "0.2.0", features = ["jpeg", "i18n"] }
+cpui = { version = "0.2.1", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. 第一个窗口
@@ -168,13 +168,15 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 |---|---|
 | 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
 | 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
-| 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
-| 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`no_wrap` 让每行不折行，`mono` 使用等宽字体，适合代码和日志 |
+| 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、把一组单选框作为带名称整体的 `radio_group(&mut V)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
+| 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`h_fill` 让它占满剩余高度（编辑器就这样用），`no_wrap` 让每行不折行，`mono` 使用等宽字体，适合代码和日志 |
 | 数字框、滑块 | `number_input(&mut N, 范围)`、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`，`N` 可以是任意整数类型、`f32` 或 `f64` |
 | 选择框、标签页 | `select(&mut V, &[(值, 文字)])`、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`tabs(&mut V, &[(值, 文字)])`，打开的文件可用 `closable`，放不下时横向滚动 |
 | 日期和时间 | `calendar(&mut Option<Date>)`、`date_picker(&mut Option<Date>)`；选择日期范围用 `calendar_range(&mut Option<(Date, Date)>)`、`date_range_picker(&mut Option<(Date, Date)>)`；时间用 `time_input(&mut Option<Time>)`，支持 `min`、`max` 和以分钟计的 `step`，语言使用 12 小时制时按 12 小时输入 |
 | 导航 | `sidebar_item(&mut V, 值, …)`、`sidebar_label` |
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明 |
+| 分页 | `pagination(&mut page, 页数)`，`siblings(n)` 设置当前页两侧显示几页，`simple()` 只显示当前页和总数 |
+| 面包屑 | `breadcrumb().children(…)` 里用 `item("主页")` 声明返回上级的链接（用 `.clicked()` 读取点击），用 `current("收件箱")` 声明当前页面，放在最后 |
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
 | 状态 | `progress`、`badge`、`alert`（`closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
@@ -233,6 +235,31 @@ fn tags(ui: &mut Ui<'_>) {
         ui.add(Tag("草稿")).tooltip("尚未发布");
         ui.add(Tag("已归档"));
     });
+}
+```
+
+### 校验表单
+
+值是应用自己的，校验也是：每一帧根据值算出字段的问题，交给 `Field::error`。等用户尝试提交后再显示问题。用户离开字段时冒出的提示会把下面的内容推开，可能把提交按钮从指针下挪走而丢掉这次点击。`Ui::focus` 把键盘送到有问题的字段。
+
+```rust
+use cpui::Ui;
+
+fn rename(ui: &mut Ui<'_>, name: &mut String, tried: &mut bool) {
+    let problem = name.trim().is_empty().then_some("请输入名称。");
+    let field = ui
+        .field("名称")
+        .required()
+        .when_some(problem.filter(|_| *tried), |f, p| f.error(p))
+        .children(|ui| ui.text_input(name).response());
+    if ui.button("保存").primary().clicked() {
+        *tried = true;
+        if problem.is_some() {
+            ui.focus(&field);
+        } else {
+            // 保存名称。
+        }
+    }
 }
 ```
 
@@ -330,14 +357,14 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 |---|---|---|
 | `popover(&trigger)`，用 `.side(Side::Top)` 和 `.align(Align::Center)` 设置位置 | 点击触发组件 | 在外部按下、Esc、选中菜单项、`close_popover()` |
 | `hover_card(&trigger)`，位置设置同弹出框 | 指针停留在触发组件上，或键盘焦点移到触发组件 | 指针离开触发组件和卡片、Esc、在外部按下 |
-| `dropdown_menu(&trigger)` | 点击触发组件 | 选中一项、再次点击触发组件、在外部按下、Esc |
+| `dropdown_menu(&trigger)` | 按下触发组件；按住后在某一项上松开即选中 | 选中一项、再次按下触发组件、在外部按下、Esc |
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
 
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
-弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。
+弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。它默认显示在组件下方，指针停留 100 毫秒后出现；`ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))` 可以改到其他方位，并让它等得更久。
 
 提示消息显示在窗口边缘。事件发生时调用一次 `ui.toast`，框架会使消息保持显示数秒。提示消息可以带一个触发动作的按钮（见第 10 节）：
 
@@ -440,7 +467,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 - 系统通知由可选的 `cpui-notify` crate 提供，见[系统通知](notifications.md)。
 - `Options::integrated_title_bar(true)` 在 macOS 上让内容延伸到标题栏，标题栏只保留窗口按钮。用 `ui.title_bar_insets()` 让自己的顶栏避开这些按钮，并给顶栏加上 `.drag_window()`：拖动其中的空白处会移动窗口，双击空白处的效果与双击标题栏相同。其他平台保留系统标题栏。
 - `Options::decorations(false)` 打开没有系统标题栏和边框的窗口，用于自绘顶栏或浮层。给界面的某一部分加上 `.drag_window()` 来移动窗口；可缩放的窗口仍然可以拖动边缘来缩放，但这部分里控件所在的地方除外，所以关闭按钮连角落也能按到。在 Windows 上，除透明窗口外，左、右、下边的缩放区在窗口外侧，贴边的滚动条可以正常点按；窗口带系统阴影，Windows 11 上还有圆角。顶栏上的按钮调用 `ui.minimize_window()`、`ui.set_window_maximized(…)` 和 `ui.request_close()`，后者像系统的关闭按钮一样先询问 `App::close_requested`；`ui.window_maximized()` 告诉最大化按钮是否该显示为还原，`ui.window_focused()` 告诉窗口是否处于激活状态，顶栏可以像系统标题栏一样在窗口未激活时变淡。在 Windows 上，右键顶栏空白处或按 Alt + 空格会弹出窗口菜单，`ui.show_window_menu(x, y)` 可以从顶栏里的应用图标弹出它。给最大化按钮加上 `.maximize_button()`，指针停留在它上面时 Windows 11 会显示贴靠布局。
-- `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。和不透明窗口一样，它只重绘有变化的部分，开销也基本相同。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时以及在 Wayland 上，窗口保持不透明。
+- `Options::transparent(true)` 让窗口在界面没有绘制的地方露出后面的内容，例如圆角浮层的四周。这样的窗口没有自己的背景，需要背景的部分要自己加，例如 `.bg_surface()`。和不透明窗口一样，它只重绘有变化的部分，开销也基本相同。在 Windows 上这样的窗口没有标题栏和边框。X11 需要合成管理器；没有合成管理器时，窗口保持不透明。
 - `Options::click_through(true)` 让指针穿过窗口，落到后面的内容上，之后可以用 `ui.set_click_through(…)` 切换。这样的窗口收不到点击，所以要在别的窗口里通过共用的状态把它关掉。`Options::focused(false)` 打开窗口时不抢键盘焦点（Windows、macOS），`Options::skip_taskbar(true)` 让窗口不出现在任务栏上（Windows）。`overlay` 示例把这些组合在一起。
 - `ui.window_size()` 返回内容区的大小，可用于在窄窗口中切换布局。`ui.window_position()` 返回窗口在屏幕上的位置，`ui.set_window_position(x, y)` 和 `ui.set_window_size(宽, 高)` 移动窗口和改变窗口大小，例如让窗口在上次的位置打开。在第一帧里请求时，窗口直接在那里出现。`Options::centered()` 让窗口在主屏幕工作区的中间打开，有父窗口时在父窗口的中间打开。Wayland 不提供窗口位置，也不允许窗口自己定位。
 - `ui.monitors()` 列出各块屏幕，`ui.window_monitor()` 返回窗口所在的屏幕，包含屏幕范围、去掉菜单栏、Dock 或任务栏后的可用区域和缩放比，坐标与窗口位置相同，都是逻辑像素：可用于让恢复的窗口落在已连接的屏幕上，或把面板贴着屏幕边缘放。Wayland 上可用区域就是整块屏幕。

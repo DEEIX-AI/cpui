@@ -1372,7 +1372,7 @@ impl Frame<'_> {
             let at = (pen + dx * size, baseline - dy * size);
             let found = (shaped.slot, glyph);
             self.draw_glyph_at_size(
-                (false, 0),
+                (false, 0, 0),
                 (size, optical_size),
                 at,
                 base,
@@ -1525,6 +1525,7 @@ impl Frame<'_> {
             subpixel: 0,
             oblique: self.slanted(style, resolved.slot),
             widen: resolved.widen,
+            squeeze: 0,
             dark: self.dark,
             raster: Raster::Grayscale,
             hinted: self.hinted(resolved.slot, quarters),
@@ -1573,7 +1574,7 @@ impl Frame<'_> {
         clip: Rect,
     ) {
         self.draw_glyph_at_size(
-            (oblique, widen),
+            (oblique, widen, 0),
             (size, size),
             (x, baseline),
             c,
@@ -1583,11 +1584,12 @@ impl Frame<'_> {
         );
     }
 
-    /// Allows fitting ink into a cell while retaining the glyph design selected during layout.
+    /// Allows fitting ink into a cell while retaining the glyph design selected during layout:
+    /// narrowed by `squeeze` sixteenths, scaled to `size` and designed for `optical_size`.
     #[allow(clippy::too_many_arguments)]
     fn draw_glyph_at_size(
         &mut self,
-        (oblique, widen): (bool, u8),
+        (oblique, widen, squeeze): (bool, u8, u8),
         (size, optical_size): (f32, f32),
         (x, baseline): (f32, f32),
         c: char,
@@ -1623,6 +1625,7 @@ impl Frame<'_> {
             subpixel,
             oblique,
             widen,
+            squeeze,
             dark: self.dark,
             raster,
             hinted,

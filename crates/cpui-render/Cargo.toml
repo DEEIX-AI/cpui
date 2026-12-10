@@ -48,6 +48,9 @@ ndk.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 fontconfig.workspace = true
 yeslogic-fontconfig-sys.workspace = true
+# Wayland `wl_shm` `Argb8888` presentation for windows that keep per-pixel alpha.
+wayland-backend.workspace = true
+wayland-client.workspace = true
 
 # `GdiFlush` after presenting.
 [target.'cfg(windows)'.dependencies]
