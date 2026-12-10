@@ -95,7 +95,7 @@ impl App for Configured {
         ui.container(Style::column().p(self.pad)).children(|ui| {
             let r = ui.button("保存").response();
             self.button = r.rect();
-            ui.tooltip(&r, "保存到磁盘").side(self.side).align(self.align);
+            ui.tooltip_with(&r, "保存到磁盘").side(self.side).align(self.align);
         });
     }
 }
@@ -115,7 +115,7 @@ impl App for Pair {
                 ui.tooltip(&first, "保存到磁盘");
                 let second = ui.button("关闭").response();
                 self.second = second.rect();
-                ui.tooltip(&second, "关闭窗口").delay(Duration::from_millis(600));
+                ui.tooltip_with(&second, "关闭窗口").delay(Duration::from_millis(600));
             });
         });
     }

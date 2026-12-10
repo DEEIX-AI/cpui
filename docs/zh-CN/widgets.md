@@ -202,7 +202,7 @@ fn two_counters(ui: &mut Ui<'_>) {
 - `.keys(&[…])` 列出它在聚焦时处理的按键，用 `ui.key_pressed_on(&response, 按键)` 读取。它拥有焦点期间，窗口其他位置的 `ui.key_pressed` 不会收到这些按键。`ui.input().shift` 返回 Shift 是否按下。
 - `.aria_role(Role::Slider)`、`.aria_label(…)`、`.aria_value(…)` 和 `.aria_range(值, 最小, 最大)` 向辅助技术描述它的角色和当前值。屏幕阅读器通过方向键调节滑块，因此需用 `.keys` 处理方向键。
 - `.aria_description(…)` 可用于画布和内置控件，补充名称没有说明的内容。没有设置时，屏幕阅读器把控件的提示文字当作它的说明。
-- `ui.tooltip(&response, 文字)` 显示内容可随指针位置变化的提示，例如图表中指针所在处的数值。它的 `side`、`align` 和 `delay` 设置方位与指针等待时间。
+- `ui.tooltip(&response, 文字)` 显示内容可随指针位置变化的提示，例如图表中指针所在处的数值。`ui.tooltip_with` 返回的提示可以用 `side`、`align` 和 `delay` 设置方位与指针等待时间。
 - `Style::focus_ring`、`Style::item` 和 `Style::dimmed` 为盒子应用内置组件的焦点环、行样式和停用样式。
 
 ```rust

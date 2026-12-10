@@ -1958,13 +1958,18 @@ impl Catalog {
                 ui.button("Hover me").outline().tooltip("This is a tooltip");
             },
         );
-        row(ui, "ui.tooltip", "Placed on a side, after a delay", |ui| {
-            let hover = ui.button("Hover me").outline().response();
-            ui.tooltip(&hover, "On top, centered, after 600 ms")
-                .side(Side::Top)
-                .align(Align::Center)
-                .delay(std::time::Duration::from_millis(600));
-        });
+        row(
+            ui,
+            "ui.tooltip_with",
+            "Placed on a side, after a delay",
+            |ui| {
+                let hover = ui.button("Hover me").outline().response();
+                ui.tooltip_with(&hover, "On top, centered, after 600 ms")
+                    .side(Side::Top)
+                    .align(Align::Center)
+                    .delay(std::time::Duration::from_millis(600));
+            },
+        );
         row(
             ui,
             "ui.hover_card",
