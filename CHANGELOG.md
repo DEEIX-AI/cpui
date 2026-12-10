@@ -19,6 +19,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - **Breaking:** `Ui::tooltip` returns a `Tooltip` instead of `()`, whose `side` and `align` place it around the widget and whose `delay` sets how long the pointer waits, as `ui.tooltip(&save, "…").side(Side::Top);`. A call that ends in `;` stays as it is; one that is the value of a block, as `if hovered { ui.tooltip(&chart, "…") }`, now needs the `;`. (#375)
 - A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#366)
 
+### Fixed
+
+- `Frame::cell_char` narrows a letter or digit wider than its cell, as the `m` and `W` of a proportional font, by up to a third before it scales it down, so that it keeps its height. (#380)
+
 ## [0.2.0] - 2026-12-08
 
 Margins and absolute position, gradients and per-corner radii, time inputs, lists with rows of any height, scrollbar modes and snapping, text editing from the app, windows that hide, minimize and open over others, closable tabs and alerts, bitmap icons, and sharper icons and lines.
