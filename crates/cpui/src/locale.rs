@@ -49,6 +49,8 @@ pub struct Locale {
     pub search: &'static str,
     /// Combobox without matches.
     pub no_results: &'static str,
+    /// Combobox: the row that creates the typed text as a new option, with `{text}`.
+    pub create: &'static str,
     /// Month names, January first.
     pub months: [&'static str; 12],
     /// Short weekday names, Monday first.
@@ -136,6 +138,7 @@ impl Locale {
             hide_password: "Hide password",
             search: "Search…",
             no_results: "No results",
+            create: "Create “{text}”",
             months: [
                 "January",
                 "February",
@@ -206,6 +209,7 @@ impl Locale {
             hide_password: "隐藏密码",
             search: "搜索…",
             no_results: "没有匹配的选项",
+            create: "创建“{text}”",
             months: [
                 "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月",
                 "12月",
@@ -268,6 +272,7 @@ impl Locale {
             hide_password: "隱藏密碼",
             search: "搜尋…",
             no_results: "沒有符合的選項",
+            create: "建立「{text}」",
             months: [
                 "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月",
                 "12月",
@@ -328,6 +333,7 @@ impl Locale {
             hide_password: "パスワードを隠す",
             search: "検索…",
             no_results: "一致する項目はありません",
+            create: "「{text}」を作成",
             months: [
                 "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月",
                 "12月",
@@ -388,6 +394,7 @@ impl Locale {
             hide_password: "암호 숨기기",
             search: "검색…",
             no_results: "일치하는 항목 없음",
+            create: "“{text}” 만들기",
             months: [
                 "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월",
                 "12월",

@@ -114,6 +114,9 @@ pub struct Catalog {
     pub appearance: u8,
     pub browse: u8,
     pub stops: Vec<&'static str>,
+    pub labels: Vec<(String, String)>,
+    pub label_values: Vec<String>,
+    pub new_label: Option<String>,
     pub width: String,
     pub height: String,
     pub region: &'static str,
@@ -234,6 +237,9 @@ impl Catalog {
             appearance: 2,
             browse: 0,
             stops: vec!["sh", "hz"],
+            labels: ["Bug", "Docs", "Performance"].map(|l| (l.to_lowercase(), l.to_owned())).into(),
+            label_values: vec!["bug".to_owned()],
+            new_label: None,
             width: "320".to_owned(),
             height: "200".to_owned(),
             region: "gz",
@@ -1168,6 +1174,16 @@ impl Catalog {
                 ("hz", "Hangzhou"),
             ];
             ui.multi_combobox(&mut self.stops, &cities).placeholder("Add cities").w(280);
+        });
+        row(ui, "ui.multi_combobox", "Creating options", |ui| {
+            ui.multi_combobox(&mut self.label_values, &self.labels)
+                .placeholder("Add labels")
+                .creatable(&mut self.new_label)
+                .w(280);
+            if let Some(label) = self.new_label.take() {
+                self.labels.push((label.to_lowercase(), label.clone()));
+                self.label_values.push(label.to_lowercase());
+            }
         });
         row(ui, "ui.combobox", "Sizes", |ui| {
             let cities = [("bj", "Beijing"), ("sh", "Shanghai"), ("gz", "Guangzhou")];
