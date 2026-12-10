@@ -85,6 +85,8 @@ pub struct Locale {
     pub page: &'static str,
     /// Pagination: the current page's button name, with `{page}`.
     pub current_page: &'static str,
+    /// Breadcrumb: the path's name.
+    pub breadcrumb: &'static str,
     /// Empty date picker placeholder.
     pub pick_date: &'static str,
     /// Empty date range picker placeholder.
@@ -165,6 +167,7 @@ impl Locale {
             next_page: "Next page",
             page: "Page {page}",
             current_page: "Page {page}, current",
+            breadcrumb: "Breadcrumb",
             pick_date: "Pick a date",
             pick_date_range: "Pick a date range",
             minimum: "Minimum",
@@ -224,6 +227,7 @@ impl Locale {
             next_page: "下一页",
             page: "第 {page} 页",
             current_page: "第 {page} 页，当前页",
+            breadcrumb: "面包屑导航",
             pick_date: "选择日期",
             pick_date_range: "选择日期范围",
             minimum: "最小值",
@@ -285,6 +289,7 @@ impl Locale {
             next_page: "下一頁",
             page: "第 {page} 頁",
             current_page: "第 {page} 頁，目前頁",
+            breadcrumb: "麵包屑導覽",
             pick_date: "選擇日期",
             pick_date_range: "選擇日期範圍",
             minimum: "最小值",
@@ -344,6 +349,7 @@ impl Locale {
             next_page: "次のページ",
             page: "{page} ページ",
             current_page: "{page} ページ（現在）",
+            breadcrumb: "パンくずリスト",
             pick_date: "日付を選択",
             pick_date_range: "期間を選択",
             minimum: "最小値",
@@ -403,6 +409,7 @@ impl Locale {
             next_page: "다음 페이지",
             page: "{page} 페이지",
             current_page: "{page} 페이지(현재)",
+            breadcrumb: "이동 경로",
             pick_date: "날짜 선택",
             pick_date_range: "기간 선택",
             minimum: "최솟값",

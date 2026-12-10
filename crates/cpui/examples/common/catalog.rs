@@ -1529,6 +1529,19 @@ impl Catalog {
                 ui.pagination(&mut self.pager_off, 5).simple().disabled(true);
             });
         });
+        row(
+            ui,
+            "ui.breadcrumb",
+            "Links back up the path, the page last",
+            |ui| {
+                ui.breadcrumb().children(|path| {
+                    path.item("Home").icon(IconName::Home);
+                    path.item("Projects");
+                    path.item("CPUI");
+                    path.current("Docs");
+                });
+            },
+        );
         row(ui, "ui.tree", "Tree: expanding, arrow keys", |ui| {
             ui.tree(&mut self.folder).children(|tree| {
                 tree.item(1, "src").icon(IconName::Folder).default_open(true).children(|tree| {

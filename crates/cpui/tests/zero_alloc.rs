@@ -183,6 +183,10 @@ impl App for Everything {
                 ui.button("保存").action(Command::Save);
                 ui.button("重新扫描").action(Command::Rescan);
                 ui.pagination(&mut self.page, 10);
+                ui.breadcrumb().children(|path| {
+                    path.item("主页");
+                    path.current("设置");
+                });
                 ui.spacer();
             });
             let t = ui.theme();
