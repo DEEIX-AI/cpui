@@ -2,7 +2,9 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.2.1] - 2026-12-10
+
+Breadcrumbs, radio groups, tooltips on any side and after any delay, text inputs that fill a window's height, line breaks in wrapping rows, dialog dismissal, icon placement on whole pixels, Wayland windows with transparency, and letters that keep their height in cells and focus rings that stay whole in scroll areas.
 
 ### Added
 
@@ -456,6 +458,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[0.2.1]: https://github.com/DEEIX-AI/cpui/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...v0.1.4
 [0.1.3]: https://github.com/DEEIX-AI/cpui/compare/v0.1.2...v0.1.3
