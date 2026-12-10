@@ -136,7 +136,11 @@ pub struct Catalog {
     pub widths: Vec<f32>,
     pub split: f32,
     pub alert_open: bool,
+    pub tags: Vec<&'static str>,
 }
+
+/// The tags the closable badges start with.
+const TAGS: [&str; 3] = ["Design", "Urgent", "Q3"];
 
 impl Catalog {
     pub fn new() -> Catalog {
@@ -259,6 +263,7 @@ impl Catalog {
             widths: Vec::new(),
             split: 48.0,
             alert_open: true,
+            tags: TAGS.to_vec(),
         }
     }
 }
@@ -642,6 +647,14 @@ impl Catalog {
                 ui.badge("Starred").icon(IconName::Star);
                 ui.badge("Passed").success().icon(IconName::Check);
                 ui.badge("Conflict").danger().icon(IconName::Warning);
+            });
+        });
+        row(ui, "ui.badge", "Closable", |ui| {
+            ui.row().gap(6).children(|ui| {
+                self.tags.retain(|tag| !ui.badge(tag).closable().closed());
+                if self.tags.is_empty() && ui.button("Show again").clicked() {
+                    self.tags = TAGS.to_vec();
+                }
             });
         });
         row(ui, "ui.alert", "Alert", |ui| {

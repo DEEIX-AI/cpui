@@ -222,6 +222,66 @@ fn a_closable_alert_reports_its_button_apart_from_a_press_on_it() {
     assert!(d.app.closed);
 }
 
+#[test]
+fn a_closable_badge_lists_its_button_described_by_the_badge() {
+    struct Page {
+        tags: Vec<&'static str>,
+        locked: bool,
+        clicked: bool,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            // In a card clicked as a whole, as the tags of an item in a list are.
+            let card = ui.row().gap(6).p(8).children_with_response(|ui| {
+                ui.badge("Plain");
+                self.tags.retain(|tag| !ui.badge(tag).closable().closed());
+                self.locked |= ui.badge("Locked").closable().disabled(true).closed();
+            });
+            self.clicked |= card.1.clicked();
+        }
+    }
+
+    let tags = vec!["Rust", "Design", "Docs"];
+    let mut d = Driver::new(Page {
+        tags,
+        locked: false,
+        clicked: false,
+    });
+    let badge = |d: &Driver<Page>, text: &str| {
+        let found = |node: &Node| node.role() == Role::Label && node.value() == Some(text);
+        d.nodes().into_iter().map(|(_, node)| node).find(found).unwrap()
+    };
+    let close = |d: &Driver<Page>, text: &str| {
+        let found = |node: &Node| node.role() == Role::Button && node.description() == Some(text);
+        d.nodes().into_iter().map(|(_, node)| node).find(found).unwrap()
+    };
+    let (plain, rust) = (badge(&d, "Plain").bounds(), badge(&d, "Rust").bounds());
+    let (plain, rust) = (plain.unwrap(), rust.unwrap());
+    assert_eq!(rust.height(), plain.height(), "the button adds no height");
+    let button = close(&d, "Rust").bounds().unwrap();
+    assert_eq!(rust.union(button), rust, "the button is inside the badge");
+    // Every button has the same name, and the text of its badge tells them apart.
+    assert_eq!(close(&d, "Docs").label(), Some("Close"));
+    // It takes the keyboard; the first Tab is the first badge's.
+    d.key(Key::Tab);
+    d.key(Key::Enter);
+    assert_eq!(d.app.tags, ["Design", "Docs"]);
+    d.click_node(&close(&d, "Docs"));
+    assert_eq!(d.app.tags, ["Design"]);
+    assert!(!d.app.clicked, "the button takes its presses from the card");
+    d.click_node(&badge(&d, "Design"));
+    assert!(
+        d.app.clicked,
+        "the rest of the badge leaves them to the card"
+    );
+    // A disabled one is listed as such and ignores presses.
+    let locked = close(&d, "Locked");
+    assert!(locked.is_disabled());
+    d.click_node(&locked);
+    assert!(!d.app.locked);
+}
+
 /// A widget in a field is named by it unless it has its own name.
 #[test]
 fn controls_are_named_by_their_aria_label() {
