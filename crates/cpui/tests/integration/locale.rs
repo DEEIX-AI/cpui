@@ -138,6 +138,7 @@ fn every_built_in_locale_is_complete() {
         assert!(
             locale.month_heading.contains("{month}") && locale.month_heading.contains("{year}")
         );
+        assert!(locale.create.contains("{text}"), "{locale:?}");
     }
     // The system's choice is always one of them.
     let system = Locale::system();

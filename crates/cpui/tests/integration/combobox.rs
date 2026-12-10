@@ -426,6 +426,68 @@ fn several_options_are_chosen_and_removed() {
     assert_eq!(d.app.changes, 6);
 }
 
+/// Tags the user may create: the app adds each one to its options and chooses it.
+#[derive(Default)]
+struct Tags {
+    known: Vec<(String, String)>,
+    chosen: Vec<String>,
+    created: Option<String>,
+    made: Vec<String>,
+}
+
+impl App for Tags {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.button("Other");
+        ui.multi_combobox(&mut self.chosen, &self.known)
+            .creatable(&mut self.created)
+            .changed();
+        if let Some(name) = self.created.take() {
+            self.known.push((name.clone(), name.clone()));
+            self.chosen.push(name.clone());
+            self.made.push(name);
+        }
+    }
+}
+
+#[test]
+fn a_typed_text_that_matches_no_option_is_offered_as_a_new_one() {
+    let known = ["Apple", "Apricot"].map(|name| (name.to_owned(), name.to_owned()));
+    let mut d = Driver::new(Tags {
+        known: known.into(),
+        ..Tags::default()
+    });
+    open(&mut d);
+    // Text that names an option, whatever its case, offers nothing: Enter chooses the option.
+    d.type_text("APPLE");
+    d.frame();
+    assert_eq!(options(&d), ["Apple"]);
+    d.key(Key::Enter);
+    assert_eq!((d.app.chosen.len(), d.app.made.len()), (1, 0));
+    // Text some options contain adds a row after them, reached with the arrow keys.
+    d.type_text("ap");
+    d.frame();
+    assert_eq!(options(&d), ["Apple", "Apricot", "Create “ap”"]);
+    d.key(Key::Down);
+    d.key(Key::Down);
+    d.key(Key::Enter);
+    d.frame();
+    assert_eq!(d.app.made, ["ap"]);
+    // The field is cleared and the list stays open with the new option in it.
+    assert_eq!(d.first(Role::ComboBox).value(), None);
+    assert_eq!(options(&d), ["Apple", "Apricot", "ap"]);
+    // With no match the row is the only one, the spaces around the text are left out, and a
+    // click is as good as Enter.
+    d.type_text(" Fig ");
+    d.frame();
+    assert_eq!(options(&d), ["Create “Fig”"]);
+    d.key(Key::Enter);
+    d.type_text("Kiwi");
+    d.frame();
+    d.click(Role::ListBoxOption, "Create “Kiwi”");
+    d.frame();
+    assert_eq!(d.app.made, ["ap", "Fig", "Kiwi"]);
+}
+
 #[test]
 fn a_click_on_the_arrow_or_a_check_is_on_the_field_or_its_option() {
     let mut d = Driver::new(Many::default());
