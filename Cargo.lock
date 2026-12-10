@@ -602,6 +602,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpui-desktop"
+version = "0.2.1"
+dependencies = [
+ "cpui",
+ "libc",
+ "windows",
+]
+
+[[package]]
 name = "cpui-icons"
 version = "0.2.1"
 
