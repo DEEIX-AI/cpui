@@ -10,6 +10,7 @@ mod actions;
 mod api;
 mod avatar;
 mod bidi;
+mod breadcrumb;
 mod calendar;
 mod color_picker;
 mod combobox;

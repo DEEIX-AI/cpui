@@ -6,6 +6,7 @@
 
 mod accordion;
 mod avatar;
+mod breadcrumb;
 mod button;
 mod calendar;
 mod canvas;
@@ -52,6 +53,7 @@ mod widget;
 
 pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};
+pub use breadcrumb::{Breadcrumb, BreadcrumbItem, BreadcrumbUi};
 pub use button::{Button, ButtonVariant};
 pub use calendar::{Calendar, CalendarRange, DatePicker, DateRangePicker};
 pub use canvas::{Canvas, CustomArea, Ime};
