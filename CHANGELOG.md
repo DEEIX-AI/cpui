@@ -9,6 +9,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `cpui-desktop`, an optional crate for what the system offers a desktop program beyond a window, with `SingleInstance`: a launch that finds the application already running hands it the arguments and directory it was started with and exits, and the running one reads them to open a file or come forward, on macOS, Windows and Linux. (#387)
 - `creatable` on a combobox and a multiple combobox ends the list with a row that creates an option from the typed text when no option has it, and writes the text to an `Option<String>` for the app to add and choose, as the first tag of a kind. (#386)
 
+### Fixed
+
+- On Android, pressing system Back while a dialog or popup is open dismisses it instead of closing the activity. (#395)
+
 ## [0.2.1] - 2026-12-10
 
 Breadcrumbs, radio groups, tooltips on any side and after any delay, text inputs that fill a window's height, line breaks in wrapping rows, dialog dismissal, icon placement on whole pixels, Wayland windows with transparency, and letters that keep their height in cells and focus rings that stay whole in scroll areas.
