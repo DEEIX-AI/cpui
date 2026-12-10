@@ -41,29 +41,44 @@ const TEXT_EVENT: NativeMethod = native_method! {
 /// Stores the activity and registers the native method for `CpuiActivity`.
 pub(crate) fn set_app(app: &AndroidApp) {
     let _ = APP.set(app.clone());
-    TEXT_INPUT.store(register_text_input().is_some(), Ordering::Relaxed);
+    TEXT_INPUT.store(register_text_input(), Ordering::Relaxed);
 }
 
-/// Finds `dev.cpui.CpuiInputConnection` through the activity's class loader.
-fn register_text_input() -> Option<()> {
+/// Registers native methods on `CpuiInputConnection` when the activity is `CpuiActivity`.
+fn register_text_input() -> bool {
     with_activity(|env, activity| {
-        let loader = env.call_method(
-            activity,
-            jni_str!("getClassLoader"),
-            jni_sig!("()Ljava/lang/ClassLoader;"),
-            &[],
+        let loader = env
+            .call_method(
+                activity,
+                jni_str!("getClassLoader"),
+                jni_sig!("()Ljava/lang/ClassLoader;"),
+                &[],
+            )?
+            .l()?;
+        let activity_name = JObject::from(env.new_string("dev.cpui.CpuiActivity")?);
+        let activity_class = env.call_method(
+            &loader,
+            jni_str!("loadClass"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+            &[JValue::Object(&activity_name)],
         )?;
+        let activity_class = env.cast_local::<JClass>(activity_class.l()?)?;
+        if !env.is_instance_of(activity, &activity_class)? {
+            return Ok(false);
+        }
         let name = JObject::from(env.new_string("dev.cpui.CpuiInputConnection")?);
         let class = env.call_method(
-            &loader.l()?,
+            &loader,
             jni_str!("loadClass"),
             jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
             &[JValue::Object(&name)],
         )?;
         let class = env.cast_local::<JClass>(class.l()?)?;
         // SAFETY: `native_method!` matches the signature; Java declares it static.
-        unsafe { env.register_native_methods(&class, &[TEXT_EVENT]) }
+        unsafe { env.register_native_methods(&class, &[TEXT_EVENT]) }?;
+        Ok(true)
     })
+    .unwrap_or(false)
 }
 
 /// Queues an event and wakes the event loop.
@@ -363,6 +378,18 @@ pub(crate) fn insets() -> Option<[i32; 4]> {
 
 /// Light themes get dark system bar icons. Requires Android 11 (API 30).
 pub(crate) fn set_bar_appearance(dark: bool) {
+    if TEXT_INPUT.load(Ordering::Relaxed) {
+        with_activity(|env, activity| {
+            env.call_method(
+                activity,
+                jni_str!("setBarAppearance"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(dark)],
+            )?;
+            Ok(())
+        });
+        return;
+    }
     with_window(|env, window| {
         let controller = env
             .call_method(
