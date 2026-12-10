@@ -75,7 +75,6 @@ impl App for Tip {
 struct Configured {
     side: Side,
     align: Align,
-    delay: Option<Duration>,
     pad: f32,
     button: Rect,
 }
@@ -85,7 +84,6 @@ impl Default for Configured {
         Configured {
             side: Side::Bottom,
             align: Align::Start,
-            delay: None,
             pad: 20.0,
             button: Rect::default(),
         }
@@ -97,15 +95,12 @@ impl App for Configured {
         ui.container(Style::column().p(self.pad)).children(|ui| {
             let r = ui.button("保存").response();
             self.button = r.rect();
-            let tip = ui.tooltip(&r, "保存到磁盘").side(self.side).align(self.align);
-            match self.delay {
-                Some(delay) => drop(tip.delay(delay)),
-                None => drop(tip),
-            }
+            ui.tooltip(&r, "保存到磁盘").side(self.side).align(self.align);
         });
     }
 }
 
+#[derive(Default)]
 struct Pair {
     first: Rect,
     second: Rect,
@@ -194,32 +189,8 @@ fn a_tooltip_goes_on_the_side_and_alignment_asked_for() {
 }
 
 #[test]
-fn a_tooltip_waits_for_the_delay_it_is_given() {
-    let mut d = Driver::new(Configured {
-        delay: Some(Duration::from_millis(600)),
-        ..Configured::default()
-    });
-    d.hover(rect_center(d.app.button));
-    let hover_at = d.start + Duration::from_millis(d.ms);
-    d.wait(300);
-    let out = d.frame();
-    assert!(tip_rect(&d).is_none(), "not at the default delay");
-    assert_eq!(
-        out.wake,
-        Some(hover_at + Duration::from_millis(600)),
-        "wakes when its own delay is due"
-    );
-    d.wait(350);
-    d.frame();
-    assert!(tip_rect(&d).is_some(), "after its own delay");
-}
-
-#[test]
-fn a_tooltip_with_a_delay_does_not_skip_the_wait_after_another() {
-    let mut d = Driver::new(Pair {
-        first: Rect::default(),
-        second: Rect::default(),
-    });
+fn a_tooltip_waits_for_its_own_delay_even_after_another_tooltip() {
+    let mut d = Driver::new(Pair::default());
     d.hover(rect_center(d.app.first));
     d.wait(400);
     d.frame();
@@ -228,10 +199,19 @@ fn a_tooltip_with_a_delay_does_not_skip_the_wait_after_another() {
         "the default one shows after its wait"
     );
     d.hover(rect_center(d.app.second));
+    let hover_at = d.start + Duration::from_millis(d.ms);
     d.wait(300);
-    d.frame();
-    assert!(tip_rect(&d).is_none(), "the fixed delay is not skipped");
-    d.wait(400);
+    let out = d.frame();
+    assert!(
+        tip_rect(&d).is_none(),
+        "not at the default delay, nor quickly after another"
+    );
+    assert_eq!(
+        out.wake,
+        Some(hover_at + Duration::from_millis(600)),
+        "wakes when due"
+    );
+    d.wait(350);
     d.frame();
     assert!(tip_rect(&d).is_some(), "shown once its delay has passed");
 }
