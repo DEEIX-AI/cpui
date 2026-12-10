@@ -3,7 +3,7 @@
 #   scripts/x11-test.sh            # screenshots go to target/tmp/x11-test/
 # Needs Xvfb, openbox, xdotool, xclip, xrdb, ImageMagick (import, convert), dbus
 # (dbus-run-session), python3-dbus and python3-gi. Checks presenting, input, clipboard, resizing,
-# no idle frames, the X resources' font settings and the portal's appearance.
+# no idle frames, the X resources' font settings, the portal's appearance and global shortcuts.
 set -eu
 cd "$(dirname "$0")/.."
 out=target/tmp/x11-test
@@ -97,4 +97,7 @@ dark=$(convert "$out/dark.png" -crop 1x1+500+400 -colorspace Gray -format '%[fx:
 light=$(convert "$out/light.png" -crop 1x1+500+400 -colorspace Gray -format '%[fx:int(255*u)]' info:)
 [ "$dark" -lt 60 ] || fail "the window is not dark while the portal reports dark ($dark)"
 [ "$light" -gt 200 ] || fail "the window did not turn light with the portal ($light)"
+# Global shortcuts: keys grabbed on the root window, pressed with xdotool.
+cargo test -p cpui-desktop --lib -- --ignored x11
+
 echo "x11 test passed; screenshots in $out"

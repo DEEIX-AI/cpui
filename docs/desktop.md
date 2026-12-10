@@ -9,12 +9,21 @@ second file in the window already there, or a tool that comes forward when start
 | Feature | What it does |
 |---|---|
 | `SingleInstance` | Keeps an application to one running process, and hands the arguments of a later launch to it |
+| `GlobalShortcuts` | Registers keys that work whichever application has the keyboard |
 
 | Platform | How the running instance is found | Requirements |
 |---|---|---|
 | macOS, Linux and BSD | A lock on a file and a Unix socket, in the user's own directory | None |
 | Windows | A named pipe that other users cannot write to | None |
 | Android, iOS, the web | Not needed: the system runs one instance, and `acquire` always holds it | None |
+
+| Platform | How a shortcut is registered | Requirements |
+|---|---|---|
+| macOS | Carbon hot keys | None; made on the main thread |
+| Windows | `RegisterHotKey` | An interactive desktop session |
+| Linux and BSD, X11 | A grab of the key on the X server | None |
+| Linux and BSD, Wayland | The desktop portal's global shortcuts | A desktop whose portal has them |
+| Android, iOS, the web | Not available: `GlobalShortcuts::new` gives `Error::Unavailable` | |
 
 ## 1. Setup
 
@@ -132,7 +141,76 @@ the user's last input.
 Running on loses the guarantee of one instance, which is better for most applications than not
 starting. Show the error in the window, or in the log.
 
-## 5. Platforms
+## 5. Global shortcuts
+
+`GlobalShortcuts` registers keys that work whichever application has the keyboard, such as one
+that brings a window forward from the tray. Make it once, keep it for as long as the program
+runs, and read what it reports in `App::update`, as for a single instance:
+
+```rust,no_run
+use cpui::{App, AppControl, Options, Shortcut, Ui, Window};
+use cpui_desktop::{Event, GlobalShortcuts};
+
+struct Launcher(GlobalShortcuts);
+
+impl App for Launcher {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Press Ctrl+Shift+Space in any application.");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        self.0.wake_with(app.waker());
+        for event in self.0.events() {
+            if let Event::Pressed(_) = event {
+                app.focus_window(Window::MAIN);
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let shortcuts = GlobalShortcuts::new("com.example.Launcher")?;
+    let summon = Shortcut::parse("mod-shift-space").unwrap();
+    shortcuts.register(summon, "Bring the launcher forward")?;
+    cpui::run(Options::new("Launcher").app_id("com.example.Launcher"), Launcher(shortcuts))?;
+    Ok(())
+}
+```
+
+- A shortcut is the `Shortcut` that `cpui` uses for menus, as in `Shortcut::parse("mod-shift-space")`.
+  `mod` is Command on macOS and Control elsewhere; `cmd` is for macOS only.
+- The key is a letter, a digit, one of `` `-=[]\;',./ ``, or Backspace, Delete, Insert, an arrow,
+  Home, End, Enter, Tab, Space, Escape, PageUp, PageDown or F1 to F12. A letter or digit is the one
+  the keyboard layout in use types without a modifier. Any other key gives `Error::Unsupported`.
+- `register(shortcut, description)` gives `Error::Taken` when another application, or this one,
+  holds the shortcut. `description` says what it does, and only Wayland shows it to the user.
+- `events()` gives an `Event::Pressed(shortcut)` for each press, whichever application had the
+  keyboard. Holding the keys does not repeat it, and there is no event for the release, since
+  Windows has none.
+- `unregister(shortcut)` frees one shortcut, and dropping the `GlobalShortcuts` frees all.
+- The system handles some shortcuts before any application sees them, and `register` may accept
+  those without them ever arriving, such as Ctrl+Alt+F1 to F12 on Linux, which switch to a console.
+
+`GlobalShortcuts::new` gives `Error::Unavailable` with the reason where the system has no way to
+register a shortcut: a Wayland desktop whose portal has no global shortcuts, no display server,
+a thread that is not the main one on macOS, and Android, iOS and the web.
+
+### On Wayland
+
+The desktop owns the keys there. It binds the shortcuts through the portal, may ask the user, who
+can choose another key or none, and does not say so before `register` returns. A shortcut it turns
+down comes as `Event::Rejected(shortcut)`, and is free to register again. The key the user chose
+may not be the one the application asked for, so an application that shows its shortcut should
+send the user to the desktop's settings to see it.
+
+The portal knows an application by its id, which is the `app_id` given to `GlobalShortcuts::new`
+and to `Options::app_id`, and which must be the name of the application's desktop file without
+`.desktop`, such as `com.example.Launcher.desktop`. The file has to be installed where the desktop
+finds it, in `~/.local/share/applications` or `/usr/share/applications` for a program that is not
+in a sandbox. Without it, newer portals refuse the application, and each shortcut comes as
+`Event::Rejected`.
+
+## 6. Platforms
 
 ### macOS
 
@@ -141,6 +219,11 @@ starting a second process, so `SingleInstance` matters for programs started from
 script or a file manager that runs the executable. Files opened with "Open With" or dropped on
 the Dock icon reach the application as system events, not as arguments, and are not reported
 here.
+
+Shortcuts are the system's hot keys, which need no permission from the user. A shortcut belongs
+to the layout in use: the letter a key types changes with the layout, and the key is looked up
+again for each `register`. `GlobalShortcuts::new` must be called from the main thread, as
+`cpui::run` must.
 
 ### Windows
 
@@ -158,6 +241,10 @@ another user can open the pipe, which holds up a launch for a few seconds, or ma
 same name before the application starts, which a launch then hands its arguments to. The
 single instance guards against starting twice, not against another user of the same machine.
 
+Shortcuts are hot keys, which the system keeps for the user's desktop. `GlobalShortcuts::new`
+gives `Error::Unavailable` in a process that has none, such as a service, which has no
+interactive window station.
+
 ### Linux and BSD
 
 The files are in `$XDG_RUNTIME_DIR`, which the system makes for each user, or else in a
@@ -167,3 +254,8 @@ after the process ends; it is empty, and the next launch uses it again.
 
 On Wayland a window takes focus only from the user's own action, so `app.focus_window` there asks
 for attention, as a flash in the task bar, and does not bring the window forward.
+
+Shortcuts are grabbed from the X server on X11, so they work on a desktop that runs it, and
+through the portal on Wayland, as above, where they work only if the desktop's portal has global
+shortcuts, which the wlroots portal does not. A grab ignores
+Caps Lock, Num Lock and Scroll Lock, so the shortcut works with them on.

@@ -605,9 +605,13 @@ dependencies = [
 name = "cpui-desktop"
 version = "0.2.1"
 dependencies = [
+ "async-channel",
  "cpui",
+ "futures-lite",
  "libc",
  "windows",
+ "x11rb",
+ "zbus",
 ]
 
 [[package]]
