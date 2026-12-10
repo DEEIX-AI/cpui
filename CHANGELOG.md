@@ -22,6 +22,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - `Frame::cell_char` narrows a letter or digit wider than its cell, as the `m` and `W` of a proportional font, by up to a third before it scales it down, so that it keeps its height. (#380)
+- A focus ring that a scroll area's edge would cut, as around the rows of a sidebar or a tree that fill its width, shows inside the widget, as it does at the window's edge, instead of losing its cut sides. (#381)
 
 ## [0.2.0] - 2026-12-08
 
