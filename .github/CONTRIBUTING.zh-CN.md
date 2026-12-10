@@ -30,6 +30,7 @@ scripts/check.sh
 | 改动 | 命令 |
 |---|---|
 | 平台相关代码 | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
+| 桌面集成（`cpui-desktop`） | `cargo clippy -p cpui-desktop --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-desktop --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-desktop --all-targets --target aarch64-apple-ios-sim -- -D warnings` |
 | 系统通知（`cpui-notify`） | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
 | Linux 上的深浅色外观、字体设置和文件对话框 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
 | Linux 上的窗口、输入或剪贴板 | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip、xrdb 和 ImageMagick |
@@ -84,7 +85,7 @@ scripts/check.sh
 1. 在 `dev` 上修改 `Cargo.toml` 中 `[workspace.package]` 的 `version`，把 `CHANGELOG.md` 中的 `[Unreleased]` 改为该版本的章节，写上日期和一句话概述，并更新文末的链接。通过标题为 `chore: release <version>` 的 pull request 合并。
 2. 从 `dev` 向 `main` 提交 pull request。检查会确认它来自 `dev`，且该版本尚未发布。
 3. 合并后，提交被打上 `v<version>` 标签，并自动创建一个草稿 GitHub Release，说明取自改动记录中的对应章节。
-4. 发布草稿后，`cpui-icons`、`cpui-render`、`cpui` 和 `cpui-notify` 会按此顺序上传到 crates.io。新 crate 的第一个版本需要手动发布，因为 crates.io 只信任已存在的 crate 的发布工作流：工作流会跳过它并给出警告，维护者等它依赖的 crate 上传后运行 `cargo publish -p <crate>`，再在 crates.io 上该 crate 的设置里把本仓库和 `publish.yml` 设为受信任的发布者。
+4. 发布草稿后，`cpui-icons`、`cpui-render`、`cpui`、`cpui-notify` 和 `cpui-desktop` 会按此顺序上传到 crates.io。新 crate 的第一个版本需要手动发布，因为 crates.io 只信任已存在的 crate 的发布工作流：工作流会跳过它并给出警告，维护者等它依赖的 crate 上传后运行 `cargo publish -p <crate>`，再在 crates.io 上该 crate 的设置里把本仓库和 `publish.yml` 设为受信任的发布者。
 
 ## 许可
 

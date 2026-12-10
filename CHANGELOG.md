@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `cpui-desktop`, an optional crate for what the system offers a desktop program beyond a window, with `SingleInstance`: a launch that finds the application already running hands it the arguments and directory it was started with and exits, and the running one reads them to open a file or come forward, on macOS, Windows and Linux. (#387)
 - `creatable` on a combobox and a multiple combobox ends the list with a row that creates an option from the typed text when no option has it, and writes the text to an `Option<String>` for the app to add and choose, as the first tag of a kind. (#386)
 
 ## [0.2.1] - 2026-12-10

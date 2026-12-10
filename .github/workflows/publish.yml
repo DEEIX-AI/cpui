@@ -1,6 +1,6 @@
 # Publishing a release uploads its crates to crates.io, in dependency order: cpui-icons,
-# cpui-render, cpui, then cpui-notify. Crates whose version is on crates.io already are skipped,
-# so a failed run can be repeated.
+# cpui-render, cpui, cpui-notify, then cpui-desktop. Crates whose version is on crates.io already
+# are skipped, so a failed run can be repeated.
 #
 # Authentication uses crates.io trusted publishing: the job exchanges its GitHub OIDC token for a
 # short-lived crates.io token, and the repository stores no secret. Each crate must list this
@@ -65,7 +65,7 @@ jobs:
               "https://crates.io/api/v1/crates/$1"
           }
           pending=""
-          for crate in cpui-icons cpui-render cpui cpui-notify; do
+          for crate in cpui-icons cpui-render cpui cpui-notify cpui-desktop; do
             if [ "$(status "$crate/$VERSION")" = 200 ]; then
               echo "$crate $VERSION is published already"
             elif [ "$(status "$crate")" = 404 ]; then

@@ -556,7 +556,8 @@ are drawn.
   unchanged badge or request costs nothing. The web and mobile ignore all three, and Linux the
   badge.
 - System notifications come from the optional `cpui-notify` crate; see
-  [Notifications](notifications.md).
+  [Notifications](notifications.md). Keeping an application to one running instance comes from
+  the optional `cpui-desktop` crate; see [Desktop integration](desktop.md).
 - `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
   then shows only the window buttons. Keep a bar of your own clear of them with
   `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
