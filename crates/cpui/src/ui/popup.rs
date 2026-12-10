@@ -53,7 +53,7 @@ fn dialog_id(key: impl Hash) -> Id {
     Id::ROOT.with(("dialog", key))
 }
 
-/// A tooltip being set up, created by [`Ui::tooltip`] and shown when dropped, after its settings
+/// A tooltip being set up, created by [`Ui::tooltip_with`] and shown when dropped, after its settings
 /// are chained. It holds the [`Ui`] until then, so finish the statement before drawing more.
 ///
 /// # Examples
@@ -62,7 +62,7 @@ fn dialog_id(key: impl Hash) -> Id {
 /// # use cpui::Side;
 /// # cpui::doctest::show(move |ui| {
 /// let save = ui.button("Save").response();
-/// ui.tooltip(&save, "Writes the file").side(Side::Top);
+/// ui.tooltip_with(&save, "Writes the file").side(Side::Top);
 /// # });
 /// ```
 pub struct Tooltip<'u, 'a> {
@@ -95,7 +95,7 @@ impl<'u, 'a> Tooltip<'u, 'a> {
     /// # use cpui::Side;
     /// # cpui::doctest::show(move |ui| {
     /// let save = ui.button("Save").response();
-    /// ui.tooltip(&save, "Writes the file").side(Side::Top);
+    /// ui.tooltip_with(&save, "Writes the file").side(Side::Top);
     /// # });
     /// ```
     pub fn side(mut self, side: Side) -> Self {
@@ -112,7 +112,7 @@ impl<'u, 'a> Tooltip<'u, 'a> {
     /// # use cpui::Align;
     /// # cpui::doctest::show(move |ui| {
     /// let save = ui.button("Save").response();
-    /// ui.tooltip(&save, "Writes the file").align(Align::Center);
+    /// ui.tooltip_with(&save, "Writes the file").align(Align::Center);
     /// # });
     /// ```
     pub fn align(mut self, align: Align) -> Self {
@@ -130,7 +130,7 @@ impl<'u, 'a> Tooltip<'u, 'a> {
     /// # use std::time::Duration;
     /// # cpui::doctest::show(move |ui| {
     /// let save = ui.button("Save").response();
-    /// ui.tooltip(&save, "Writes the file").delay(Duration::from_millis(600));
+    /// ui.tooltip_with(&save, "Writes the file").delay(Duration::from_millis(600));
     /// # });
     /// ```
     pub fn delay(mut self, delay: Duration) -> Self {

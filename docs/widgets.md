@@ -237,8 +237,8 @@ Like a built-in widget, a canvas can support the keyboard and describe itself to
 - `.aria_description(…)`, on a canvas or a built-in control, adds what the name does not say.
   Without it, screen readers take a control's tooltip for its description.
 - `ui.tooltip(&response, text)` shows a tooltip whose text can depend on the pointer position,
-  such as the value under the pointer in a chart. `side`, `align` and `delay` on it place it and
-  set how long the pointer waits.
+  such as the value under the pointer in a chart. `ui.tooltip_with` returns a tooltip whose `side`,
+  `align` and `delay` place it and set how long the pointer waits.
 - `Style::focus_ring`, `Style::item` and `Style::dimmed` apply the focus ring, row style and
   disabled style of the built-in widgets to a box.
 

@@ -119,7 +119,7 @@ use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
-use crate::layout::{NONE, Place};
+use crate::layout::{NONE, Place, Side};
 use crate::motion::Motion;
 use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
@@ -1682,10 +1682,8 @@ impl<'a> Ui<'a> {
 
     /// Shows the tooltip `text` once the pointer rests on the widget of `response`, as
     /// [`Element::tooltip`] does. Use it when the text depends on where the pointer is, such as
-    /// the value under it in a chart.
-    ///
-    /// The returned [`Tooltip`] shows when dropped; [`side`](Tooltip::side),
-    /// [`align`](Tooltip::align) and [`delay`](Tooltip::delay) place it and set when it appears.
+    /// the value under it in a chart. For another side, alignment or delay, use
+    /// [`tooltip_with`](Ui::tooltip_with).
     ///
     /// # Examples
     ///
@@ -1698,7 +1696,28 @@ impl<'a> Ui<'a> {
     /// }
     /// # });
     /// ```
-    pub fn tooltip(&mut self, response: &Response, text: impl Display) -> Tooltip<'_, 'a> {
+    pub fn tooltip(&mut self, response: &Response, text: impl Display) {
+        let text = self.push_text(text);
+        self.tooltip_range(response, text, None, Side::Bottom, Align::Start, None);
+    }
+
+    /// Shows the tooltip `text` as [`tooltip`](Ui::tooltip) does, on the side of the widget, with
+    /// the alignment and after the delay that the returned [`Tooltip`] is given.
+    ///
+    /// The tooltip shows when the returned value is dropped, so chain the settings in one
+    /// statement: [`side`](Tooltip::side), [`align`](Tooltip::align) and
+    /// [`delay`](Tooltip::delay).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Side;
+    /// # cpui::doctest::show(move |ui| {
+    /// let save = ui.button("Save").response();
+    /// ui.tooltip_with(&save, "Writes the file").side(Side::Top);
+    /// # });
+    /// ```
+    pub fn tooltip_with(&mut self, response: &Response, text: impl Display) -> Tooltip<'_, 'a> {
         let text = self.push_text(text);
         Tooltip::new(self, *response, text)
     }

@@ -13,10 +13,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::radio_group` lays out radio buttons in a column, or a row with `horizontal`, and screen readers read them as one named group, as a `field` around it names it; each `item` is a `radio`, which also stands alone. (#371)
 - `IconName::placement` gives where and how large to draw an icon from a whole physical pixel, so that its straight lines fall on whole pixels, as `Ui::icon` draws them, for apps that draw icons themselves. (#372)
 - `Ui::breadcrumb` shows the path to the current page as links back up it, divided by chevrons, with the page itself last, which screen readers read as a navigation landmark and the current page. (#378)
+- `Ui::tooltip_with` shows a tooltip whose `side` and `align` place it around the widget and whose `delay` sets how long the pointer waits, as `ui.tooltip_with(&save, "…").side(Side::Top);`. (#382)
 
 ### Changed
 
-- **Breaking:** `Ui::tooltip` returns a `Tooltip` instead of `()`, whose `side` and `align` place it around the widget and whose `delay` sets how long the pointer waits, as `ui.tooltip(&save, "…").side(Side::Top);`. A call that ends in `;` stays as it is; one that is the value of a block, as `if hovered { ui.tooltip(&chart, "…") }`, now needs the `;`. (#375)
 - A select and a dropdown menu open when the mouse button is pressed on them, so that moving to an item with the button held and letting go chooses it, and letting go away from them closes them; a click still leaves them open, and a touch and the keyboard work as before. (#366)
 
 ### Fixed
