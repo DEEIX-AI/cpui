@@ -56,13 +56,13 @@ struct Wish {
     trigger: String,
 }
 
-/// What the thread waits for.
 /// What ends the wait for the desktop's answer.
 enum Interrupt {
     Command(Command),
     Stop,
 }
 
+/// What the thread waits for.
 enum Input {
     Command(Command),
     /// Every sender is gone.
