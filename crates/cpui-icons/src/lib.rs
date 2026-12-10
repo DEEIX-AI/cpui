@@ -25,8 +25,11 @@
 #[cfg(feature = "std")]
 extern crate std;
 
+mod place;
 #[cfg(feature = "std")]
 mod svg;
+
+pub use place::Placement;
 
 /// The side length of the grid the icons are drawn on.
 pub const GRID: f32 = 24.0;
