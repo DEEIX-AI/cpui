@@ -800,6 +800,13 @@ pub struct Input {
     pub dropped: Vec<std::path::PathBuf>,
     /// Files are being dragged over the window.
     pub file_hover: bool,
+    /// Text, such as a selection or a link, dropped onto the window from another program.
+    pub dropped_text: Option<String>,
+    /// Text is being dragged over the window.
+    pub text_hover: bool,
+    /// How a drag out of the window to another program ended, from
+    /// [`FrameOutput::drag_out`](crate::FrameOutput::drag_out).
+    pub drag_ended: Option<crate::DragEnd>,
     /// The [`FrameOutput::file_dialog`](crate::FrameOutput::file_dialog) id and chosen paths of a
     /// closed file dialog. The paths are empty if it was cancelled.
     pub file_dialog: Option<(crate::Id, Vec<std::path::PathBuf>)>,
@@ -929,7 +936,9 @@ impl Input {
         self.keys.clear();
         self.key_text.clear();
         self.dropped.clear();
+        self.dropped_text = None;
         (self.file_dialog, self.file_dialog_unavailable) = (None, None);
+        self.drag_ended = None;
         self.shortcuts.clear();
         self.text.clear();
     }

@@ -594,6 +594,25 @@ impl<'v> Editor<'v, '_> {
         }
     }
 
+    /// Text dropped from another program goes in at `at`, as an undo step of its own, and the
+    /// input takes focus. Returns whether the text changed.
+    pub(super) fn drop_text(
+        &mut self,
+        ctx: &mut Context,
+        id: Id,
+        at: (f32, f32),
+        text: &str,
+    ) -> bool {
+        (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
+        let (pos, side) = self.offset(at);
+        self.cursor.move_to_side(pos, side, false);
+        let inserted = self.insert(ctx, &flatten(text, self.multiline), Join::Never);
+        if inserted {
+            self.relayout();
+        }
+        inserted
+    }
+
     /// Follows a dragged selection handle. `to_text` maps a window position into the text area.
     pub(super) fn touch(&mut self, ctx: &Context, to_text: impl Fn((f32, f32)) -> (f32, f32)) {
         if let Some((end, at)) = ctx.touch.drag {

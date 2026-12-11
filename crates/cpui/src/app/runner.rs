@@ -27,6 +27,8 @@ pub(super) enum Event {
     Settings,
     /// A file dialog closed: window, the request that opened it, and the selected paths.
     FileDialog(Window, Arc<Id>, Option<Vec<PathBuf>>),
+    /// A drag out of a window ended.
+    DragOut(Window, crate::DragEnd),
     /// The user quit the application (macOS).
     Quit,
     /// The user opened the application again while it runs (macOS).
@@ -654,6 +656,11 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                     view.file_dialog_closed(&request, paths, trace);
                 }
             }
+            Event::DragOut(key, end) => {
+                if let Some(view) = self.views.iter_mut().find(|v| v.key == key) {
+                    view.drag_out_ended(end);
+                }
+            }
             Event::Access(event) => {
                 if let Some(index) = self.find(event.window_id) {
                     self.views[index].access_event(event.window_event, trace);
@@ -745,6 +752,8 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             WindowEvent::RedrawRequested => {
                 platform::take_text(&mut view.ctx.input, trace);
                 view.read_touchpad();
+                #[cfg(any(windows, target_os = "macos"))]
+                view.read_drops();
                 self.frame(event_loop, index);
             }
             event => {

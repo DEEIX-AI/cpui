@@ -10,6 +10,8 @@
 pub(crate) mod appearance;
 pub(crate) mod badge;
 mod caption;
+mod drag;
+mod drop;
 mod file_dialog;
 mod frame;
 mod frame_clock;
@@ -18,6 +20,8 @@ mod screens;
 mod touchpad;
 
 pub(crate) use caption::set_maximize_button;
+pub(crate) use drag::drag_out;
+pub(crate) use drop::DropTarget;
 pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialog};
 pub(crate) use frame::{keep_sizing_frame, request_inner_size};
 pub(crate) use frame_clock::FrameClock;

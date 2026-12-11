@@ -647,9 +647,10 @@ are drawn.
 - `Ui` gives the native window and display handles of the `raw-window-handle` crate, re-exported
   as `cpui::raw_window_handle`, for platform APIs and libraries that take a window: to parent a
   system dialog, for example.
-- `ui.dropped_files()` returns the files dropped onto the window this frame.
+- `ui.dropped_files()` returns the files dropped onto the window this frame, and `ui.files_hovering()` tells whether files are being dragged over it, for a drop hint. On Windows and macOS, text and links dragged in from other programs arrive in `ui.dropped_text()`, with `ui.text_hovering()` for the hint; the pointer is where they are, so `response.hovered()` of a widget tells which one they were dropped on, and a `text_input` takes the text at that place. Linux reports files only. A program running as administrator on Windows takes no drops from programs that do not, which is how Windows keeps them apart.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.
+- `ui.drag_out(&response, || DragOut::text(..))` makes a widget a source of text or files for other programs, on Windows and macOS. It starts as `drag_source` does, the system carries the drag with a small picture of its label, and the call returns `DragEnd::Dropped` or `DragEnd::Cancelled` on the frame after. Programs get a copy, and the drag can be dropped on this window too. `DragOut::files` drags files by their paths.
 - File dialogs do not block the interface. `ui.show_file_dialog(key, dialog)` opens a dialog after
   this frame. After the user chooses, `ui.file_dialog_result(key)` returns the paths in a later
   frame. A cancelled dialog produces no result; `ui.file_dialog_outcome(key)` also tells a cancel

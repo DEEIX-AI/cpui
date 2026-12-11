@@ -116,6 +116,7 @@ mod context;
 mod date;
 #[doc(hidden)]
 pub mod doctest;
+mod drag_out;
 mod edit;
 mod element;
 mod file_dialog;
@@ -153,6 +154,7 @@ pub use cpui_render::{
     StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
 };
 pub use date::{Date, Time};
+pub use drag_out::{DragEnd, DragOut};
 pub use file_dialog::{FileDialog, FileDialogKind, FileDialogOutcome, FileFilter};
 pub use id::Id;
 pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Pinch, Shortcut};

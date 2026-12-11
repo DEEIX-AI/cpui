@@ -769,6 +769,16 @@ impl Widget for TextInput<'_> {
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| response.secondary_clicked) {
             editor.secondary(ctx, id, at);
         }
+        if !disabled
+            && !read_only
+            && response.hovered
+            && let (Some(text), Some(at)) = (
+                ctx.input.dropped_text.clone(),
+                ctx.input.pointer.map(to_text),
+            )
+        {
+            response.changed |= editor.drop_text(ctx, id, at, &text);
+        }
         if !disabled {
             ctx.editables.push(id);
         }
