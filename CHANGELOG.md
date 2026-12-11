@@ -22,6 +22,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- `Theme::with_accent` gives the text on the accent the color, white or black, that has the higher contrast, so that a mid-tone accent such as green or orange gets black text where it got white text at 3:1. (#416)
 - A tooltip grows no wider than 320 pixels and wraps longer text, where it spread across the window. (#413)
 - **Breaking:** `Ui::progress` takes `impl Into<Option<f64>>`, and with `None` shows a part of the bar moving along it, for work whose length is not known yet, such as a download before its size arrives. Calls with a fraction stay as they are; an argument typed by the parameter, as `ui.progress(value.into())`, now names its type: `ui.progress(f64::from(value))`. (#413)
 - An executable is about 30 KB smaller and an icon costs less to paint: the shapes of the icons are worked out when CPUI is built, and where an icon falls on the pixel grid is remembered between frames. (#402)
@@ -30,6 +31,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Text in the default themes reaches the 4.5:1 contrast of WCAG where it was between 3.2:1 and 4.4:1: muted text on a muted background and the text of success and warning in the light theme, and the text of primary and danger buttons in the dark theme, which is black. (#416)
 - A spinner, a progress bar of unknown length and `Ui::elapsed` count time from the first frame, so that a test with a clock of its own draws them the same in every run. (#414)
 - On Windows, a window moved to a screen of another scale goes where the system places it, takes its new size once and is drawn at it as it takes it, where it showed its old picture in a corner and nothing in the rest until the next frame, a window without decorations changed size twice, and a dragged window could be placed back on the screen it came from. (#403)
 - On Android with `CpuiActivity`, the interface follows the keyboard, the system bars and the display cutout as soon as they change, without polling for them while a text input has focus. (#396)

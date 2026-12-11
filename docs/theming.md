@@ -157,8 +157,7 @@ Each common adjustment has a dedicated method:
   muted fills. The options are `Neutral`, `Stone`, `Zinc` (default), `Gray` and `Slate`; a dark
   theme uses the dark shades of the chosen palette.
 - `with_accent(color)` changes the accent color. The hover, pressed, focus ring and selection
-  colors are derived from it. Text on the accent is black or white, depending on the accent's
-  brightness.
+  colors are derived from it. Text on the accent is white or black, whichever reads better.
 - `with_font_size(size)` sets the body font size, the same on every platform. The note, heading
   and title sizes scale by the same ratio, to whole pixels. Control and row heights are made for
   text up to 14 px: they grow with larger text and stay with smaller.

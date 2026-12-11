@@ -133,7 +133,7 @@ impl Theme {
             foreground: Color::hex(0x18181b),
             surface: Color::hex(0xffffff),
             muted: Color::hex(0xf4f4f5),
-            muted_foreground: Color::hex(0x71717a),
+            muted_foreground: Color::hex(0x6d6d76),
             border: Color::hex(0xe4e4e7),
             border_strong: Color::hex(0xc4c4cc),
             accent: Color::hex(0x2563eb),
@@ -147,9 +147,9 @@ impl Theme {
             danger_active: Color::hex(0x991b1b),
             danger_foreground: Color::hex(0xffffff),
             success: Color::hex(0x16a34a),
-            success_foreground: Color::hex(0xffffff),
+            success_foreground: Color::hex(0x052e16),
             warning: Color::hex(0xd97706),
-            warning_foreground: Color::hex(0xffffff),
+            warning_foreground: Color::hex(0x451a03),
             ring: Color::hex(0x2563eb).alpha(0.28),
             shadow: Color::hex(0x000000).alpha(0.07),
             scrim: Color::hex(0x000000).alpha(0.32),
@@ -182,13 +182,13 @@ impl Theme {
             accent: Color::hex(0x3b82f6),
             accent_hover: Color::hex(0x5b95f7),
             accent_active: Color::hex(0x2563eb),
-            accent_foreground: Color::hex(0xffffff),
+            accent_foreground: Color::hex(0x000000),
             secondary: Color::hex(0x333337),
             secondary_foreground: Color::hex(0xf4f4f5),
             danger: Color::hex(0xef4444),
             danger_hover: Color::hex(0xf26363),
             danger_active: Color::hex(0xdc2626),
-            danger_foreground: Color::hex(0xffffff),
+            danger_foreground: Color::hex(0x000000),
             success: Color::hex(0x22c55e),
             success_foreground: Color::hex(0x052e16),
             warning: Color::hex(0xf59e0b),
@@ -376,7 +376,8 @@ impl Theme {
         }
     }
 
-    /// Sets the accent and derives its state, ring, selection and black or white text colors.
+    /// Sets the accent and derives its states, ring and selection, and the color of text on it:
+    /// white or black, whichever reads better, so that it reaches the 4.5:1 contrast of WCAG.
     ///
     /// # Examples
     ///
@@ -385,7 +386,7 @@ impl Theme {
     ///
     /// let green = Theme::light().with_accent(Color::hex(0x16a34a));
     /// assert_eq!(green.accent, Color::hex(0x16a34a));
-    /// assert_eq!(green.accent_foreground, Color::hex(0xffffff));
+    /// assert_eq!(green.accent_foreground, Color::hex(0x000000));
     /// assert_ne!(green.accent_hover, green.accent);
     /// ```
     #[must_use]
@@ -396,10 +397,10 @@ impl Theme {
         } else {
             (accent.mix(black, 0.14), accent.mix(black, 0.28))
         };
-        let accent_foreground = if luminance(accent) > 0.6 {
-            black
-        } else {
+        let accent_foreground = if contrast(accent, white) >= contrast(accent, black) {
             white
+        } else {
+            black
         };
         Theme {
             accent,
@@ -815,3 +816,6 @@ impl BaseColor {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
