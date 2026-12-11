@@ -2,8 +2,8 @@
 
 use crate::common::sized;
 use cpui::accesskit::Role;
-use cpui::{App, Color, Context, IconName, Offscreen, Rect, Theme, Ui};
-use cpui_test::Harness;
+use cpui::{App, Color, IconName, Rect, Theme, Ui};
+use cpui_test::{Harness, Setup};
 
 #[derive(Default)]
 struct Page {
@@ -110,10 +110,9 @@ fn every_icon_draws_within_its_square_at_every_size() {
             }
         }
         for (size, scale) in [(12.0, 1.0), (14.0, 1.0), (16.0, 2.0), (24.0, 2.0)] {
-            let mut target = Offscreen::new(40.0, 40.0, scale).unwrap();
-            let mut ctx = Context::new(Theme::light());
-            ctx.frame(&mut target, &mut One(name, size));
-            let image = target.snapshot();
+            let setup = Setup::new().size(40, 40).scale(scale);
+            let d = Harness::with(setup, One(name, size));
+            let image = d.snapshot();
             let square = (4.0 * scale) as u32..((4.0 + size) * scale) as u32;
             let (mut inked, mut outside) = (0, 0);
             for (i, &p) in image.pixels.iter().enumerate() {
@@ -138,9 +137,8 @@ fn a_straight_line_of_an_icon_falls_on_whole_pixels() {
         }
     }
     for scale in [1.0, 1.25] {
-        let mut target = Offscreen::new(24.0, 24.0, scale).unwrap();
-        Context::new(Theme::light()).frame(&mut target, &mut Dash);
-        let image = target.snapshot();
+        let d = Harness::with(Setup::new().size(24, 24).scale(scale), Dash);
+        let image = d.snapshot();
         // Down the middle, across the one line: a full pixel and at most one in part, rather
         // than two grey ones.
         let x = (8.0 * scale) as u32;

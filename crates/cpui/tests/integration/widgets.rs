@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use cpui::accesskit::Role;
-use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
-use cpui_test::Harness;
+use cpui::{App, Bitmap, Key, Rect, Style, Theme, Ui};
+use cpui_test::{Harness, Setup};
 
 use crate::common::{harness, sized};
 
@@ -42,52 +42,45 @@ impl App for Controls {
     }
 }
 
-fn setup(app: Controls) -> (Offscreen, Context, Controls) {
-    let (mut r, mut ctx, mut app) = (
-        Offscreen::new(400.0, 300.0, 1.0).unwrap(),
-        Context::new(Theme::light()),
-        app,
-    );
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    (r, ctx, app)
+fn window(app: Controls) -> Harness<Controls> {
+    sized(app, 400.0, 300.0)
 }
 
 #[test]
 fn sliders_follow_the_pointer_and_snap_to_steps() {
-    let (mut r, mut ctx, mut app) = setup(Controls::default());
-    let s = app.slider;
-    ctx.input.pointer = Some((s.right() - 1.0, s.y + 8.0));
-    ctx.input.pressed = true;
-    ctx.input.down = true;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.value, 10.0);
+    let mut d = window(Controls::default());
+    let s = d.app.slider;
+    d.ctx.input.pointer = Some((s.right() - 1.0, s.y + 8.0));
+    d.ctx.input.pressed = true;
+    d.ctx.input.down = true;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.value, 10.0);
     // About 0.43, rounded by the step to 4.
-    ctx.input.pointer = Some((s.x + 8.0 + (s.w - 16.0) * 0.43, s.y + 8.0));
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.value, 4.0);
-    ctx.input.released = true;
-    ctx.input.down = false;
-    ctx.frame(&mut r, &mut app);
-    ctx.input.pointer = Some((s.x + 1.0, s.y + 8.0));
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.value, 4.0);
-    assert_eq!(app.changed, 2);
+    d.ctx.input.pointer = Some((s.x + 8.0 + (s.w - 16.0) * 0.43, s.y + 8.0));
+    d.frame();
+    assert_eq!(d.app.value, 4.0);
+    d.ctx.input.released = true;
+    d.ctx.input.down = false;
+    d.frame();
+    d.ctx.input.pointer = Some((s.x + 1.0, s.y + 8.0));
+    d.frame();
+    assert_eq!(d.app.value, 4.0);
+    assert_eq!(d.app.changed, 2);
 }
 
 #[test]
 fn tabs_select_the_clicked_label() {
-    let (mut r, mut ctx, mut app) = setup(Controls::default());
-    let t = app.tabs;
+    let mut d = window(Controls::default());
+    let t = d.app.tabs;
     // Click inside the third of three similar tabs.
     let at = (t.x + t.w * 0.85, t.y + t.h / 2.0);
-    ctx.input.pointer = Some(at);
-    ctx.input.pressed = true;
-    ctx.frame(&mut r, &mut app);
-    ctx.input.released = true;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!((app.tab, app.tab_changes), (2, 1));
+    d.ctx.input.pointer = Some(at);
+    d.ctx.input.pressed = true;
+    d.frame();
+    d.ctx.input.released = true;
+    d.frame();
+    assert_eq!((d.app.tab, d.app.tab_changes), (2, 1));
 }
 
 #[test]
@@ -99,44 +92,47 @@ fn tabs_apply_navigation_keys_in_order_within_one_frame() {
         ([Key::Left, Key::End], 2),
     ] {
         for split in [true, false] {
-            let (mut r, mut ctx, mut app) = setup(Controls {
+            let mut d = window(Controls {
                 tab: 1,
                 ..Controls::default()
             });
             // Tab once to the slider, then to the tabs.
             for _ in 0..2 {
-                ctx.input.keys.push(Key::Tab);
-                ctx.frame(&mut r, &mut app);
+                d.ctx.input.keys.push(Key::Tab);
+                d.frame();
             }
             for key in keys {
-                ctx.input.keys.push(key);
+                d.ctx.input.keys.push(key);
                 if split {
-                    ctx.frame(&mut r, &mut app);
+                    d.frame();
                 }
             }
-            ctx.frame(&mut r, &mut app);
-            assert_eq!(app.tab, expected, "keys {keys:?}, separate frames: {split}");
+            d.frame();
+            assert_eq!(
+                d.app.tab, expected,
+                "keys {keys:?}, separate frames: {split}"
+            );
         }
     }
 }
 
 #[test]
 fn progress_fills_its_fraction() {
-    let (r, _, app) = setup(Controls {
+    let d = window(Controls {
         progress: 0.5,
         ..Controls::default()
     });
-    let image = r.snapshot();
+    let image = d.snapshot();
     let w = image.width as usize;
-    let y = (app.bar.y + app.bar.h / 2.0) as usize;
+    let y = (d.app.bar.y + d.app.bar.h / 2.0) as usize;
     let px = |x: f32| image.pixels[y * w + x as usize];
-    let (start, end) = (px(app.bar.x + 10.0), px(app.bar.right() - 10.0));
+    let (start, end) = (px(d.app.bar.x + 10.0), px(d.app.bar.right() - 10.0));
     assert_ne!(
         start, end,
         "left half is the accent color, right half the track color"
     );
-    assert_eq!(px(app.bar.x + app.bar.w * 0.45), start);
-    assert_eq!(px(app.bar.x + app.bar.w * 0.55), end);
+    assert_eq!(px(d.app.bar.x + d.app.bar.w * 0.45), start);
+    assert_eq!(px(d.app.bar.x + d.app.bar.w * 0.55), end);
 }
 
 #[test]
@@ -164,14 +160,14 @@ fn bitmaps_check_their_size_and_draw_without_redrawing_when_unchanged() {
     let red_green: Vec<u8> = [[255, 0, 0, 255], [0, 255, 0, 255]].concat();
     let bitmap = Bitmap::from_rgba(2, 1, red_green).unwrap();
     assert_eq!(bitmap.size(), (2, 1));
-    let (mut r, mut ctx, mut app) = setup(Controls {
+    let mut d = window(Controls {
         bitmap: Some(bitmap),
         ..Controls::default()
     });
-    let out = ctx.frame(&mut r, &mut app);
+    let out = d.frame();
     assert_eq!(out.damaged, 0.0, "the same bitmap is not redrawn");
     // Scaled to 4×2: left red, right green.
-    let image = r.snapshot();
+    let image = d.snapshot();
     let reds = image.pixels.iter().filter(|&&p| p & 0xffffff == 0xff0000).count();
     let greens = image.pixels.iter().filter(|&&p| p & 0xffffff == 0x00ff00).count();
     assert_eq!((reds, greens), (4, 4));
@@ -239,18 +235,16 @@ fn bitmaps_drawn_smaller_stay_averaged_as_they_scroll() {
     // A 1-pixel checkerboard, drawn smaller: averaged, it has neither black nor white.
     let board = (0..36).flat_map(|i| gray(if (i + i / 6) % 2 == 0 { 255 } else { 0 }));
     let board = Bitmap::from_rgba(6, 6, board.collect::<Vec<u8>>()).unwrap();
-    let mut target = Offscreen::new(40.0, 60.0, 1.5).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Board(board, Rect::default());
-    ctx.frame(&mut target, &mut app);
+    let setup = Setup::new().size(40, 60).scale(1.5);
+    let mut d = Harness::with(setup, Board(board, Rect::default()));
     for step in 0..24 {
-        (ctx.input.pointer, ctx.input.scroll) = (Some((20.0, 30.0)), 0.25);
-        (ctx.input.touch_scroll, ctx.input.down) = (true, true);
-        ctx.frame(&mut target, &mut app);
-        let image = target.snapshot();
+        (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((20.0, 30.0)), 0.25);
+        (d.ctx.input.touch_scroll, d.ctx.input.down) = (true, true);
+        d.frame();
+        let image = d.snapshot();
         // Its rect is from before this step: look a pixel inside it.
         let px = |v: f32| (v * 1.5) as u32;
-        let r = app.1;
+        let r = d.app.1;
         let (xs, ys) = (
             px(r.x) + 1..px(r.right()) - 1,
             px(r.y) + 1..px(r.bottom()) - 1,
@@ -276,9 +270,8 @@ fn a_bitmap_icon_is_scaled_into_the_icon_square_without_stretching() {
     // Four times an icon's size, twice as wide as tall.
     let red = Bitmap::from_rgba(64, 32, [255, 0, 0, 255].repeat(64 * 32)).unwrap();
     let theme = Theme::light();
-    let mut r = Offscreen::new(200.0, 60.0, 1.0).unwrap();
-    Context::new(theme).frame(&mut r, &mut Service(red));
-    let image = r.snapshot();
+    let d = sized(Service(red), 200.0, 60.0);
+    let image = d.snapshot();
     let (xs, ys): (Vec<u32>, Vec<u32>) = (0..image.width * image.height)
         .filter(|&i| image.pixels[i as usize] & 0xffffff == 0xff0000)
         .map(|i| (i % image.width, i / image.width))

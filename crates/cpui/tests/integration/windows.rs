@@ -3,11 +3,9 @@
 
 use std::time::Duration;
 
-use crate::common::{harness, rect_center};
+use crate::common::{harness, rect_center, sized};
 use cpui::accesskit::Role;
-use cpui::{
-    App, Context, FrameOutput, Offscreen, Options, Rect, Theme, TitleBarInsets, Ui, Window,
-};
+use cpui::{App, FrameOutput, Options, Rect, TitleBarInsets, Ui, Window};
 use cpui_test::Harness;
 
 #[derive(Default)]
@@ -41,24 +39,13 @@ impl App for Page {
     }
 }
 
-fn click(ctx: &mut Context, target: &mut Offscreen, app: &mut Page, r: Rect) -> cpui::FrameOutput {
-    ctx.input.pointer = Some((r.x + 4.0, r.y + 4.0));
-    ctx.input.pressed = true;
-    ctx.frame(target, app);
-    ctx.input.released = true;
-    ctx.frame(target, app)
-}
-
 #[test]
 fn a_click_requests_a_window_with_its_options() {
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let (mut ctx, mut app) = (Context::new(Theme::light()), Page::default());
-    ctx.frame(&mut target, &mut app);
-    assert_eq!(app.built_for.last(), Some(&Window::MAIN));
-    assert!(!app.settings_open);
+    let mut d = sized(Page::default(), 300.0, 200.0);
+    assert_eq!(d.app.built_for.last(), Some(&Window::MAIN));
+    assert!(!d.app.settings_open);
 
-    let open = app.open;
-    let output = click(&mut ctx, &mut target, &mut app, open);
+    let output = d.click_at((d.app.open.x + 4.0, d.app.open.y + 4.0));
     let (window, options) = &output.open_windows[0];
     assert_eq!(*window, Window::named("settings"));
     assert_eq!(
@@ -67,21 +54,19 @@ fn a_click_requests_a_window_with_its_options() {
     );
     assert!(!output.close_window);
     // Reported once.
-    assert!(ctx.frame(&mut target, &mut app).open_windows.is_empty());
+    assert!(d.frame().open_windows.is_empty());
 }
 
 #[test]
 fn a_window_builds_its_own_interface_and_can_close_itself() {
     let settings = Window::named("settings");
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let (mut ctx, mut app) = (Context::new(Theme::light()), Page::default());
-    ctx.set_windows(settings, &[Window::MAIN, settings]);
-    ctx.frame(&mut target, &mut app);
-    assert_eq!(app.built_for.last(), Some(&settings));
-    assert!(app.settings_open);
+    let mut d = sized(Page::default(), 300.0, 200.0);
+    d.ctx.set_windows(settings, &[Window::MAIN, settings]);
+    d.frame();
+    assert_eq!(d.app.built_for.last(), Some(&settings));
+    assert!(d.app.settings_open);
 
-    let done = app.done;
-    let output = click(&mut ctx, &mut target, &mut app, done);
+    let output = d.click_at((d.app.done.x + 4.0, d.app.done.y + 4.0));
     assert!(output.close_window);
     assert!(output.open_windows.is_empty());
 }
@@ -104,10 +89,9 @@ fn a_window_reads_where_it_is_and_asks_to_move_resize_and_let_the_pointer_throug
         }
     }
 
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let (mut ctx, mut app) = (Context::new(Theme::light()), Overlay::default());
-    let output = ctx.frame(&mut target, &mut app);
-    assert_eq!(app.seen, None, "unknown until the host tells");
+    let mut d = sized(Overlay::default(), 300.0, 200.0);
+    let output = d.frame();
+    assert_eq!(d.app.seen, None, "unknown until the host tells");
     let asked = (
         output.click_through,
         output.window_position,
@@ -115,10 +99,10 @@ fn a_window_reads_where_it_is_and_asks_to_move_resize_and_let_the_pointer_throug
     );
     assert_eq!(asked, (None, None, None));
 
-    ctx.set_window_position(Some((120.0, 80.0)));
-    app.locked = true;
-    let output = ctx.frame(&mut target, &mut app);
-    assert_eq!(app.seen, Some((120.0, 80.0)));
+    d.ctx.set_window_position(Some((120.0, 80.0)));
+    d.app.locked = true;
+    let output = d.frame();
+    assert_eq!(d.app.seen, Some((120.0, 80.0)));
     let asked = (
         output.click_through,
         output.window_position,

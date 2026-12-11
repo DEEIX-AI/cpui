@@ -1,10 +1,7 @@
 //! Actions and keymaps: triggering, what blocks keys, and reading and writing key text.
 
 use crate::common::{rect_center, sized};
-use cpui::{
-    Action, App, Context, Key, KeyCode, Keymap, KeymapProblem, Mods, Offscreen, Rect, Shortcut,
-    Theme, Ui,
-};
+use cpui::{Action, App, Key, KeyCode, Keymap, KeymapProblem, Mods, Rect, Shortcut, Ui};
 use cpui_test::Harness;
 
 cpui::actions! {
@@ -214,28 +211,19 @@ fn ui_shortcut_skips_keys_the_focused_widget_handles() {
             self.input = ui.text_input(&mut self.text).response().rect();
         }
     }
-    let mut target = Offscreen::new(300.0, 100.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Probe {
+    let probe = Probe {
         text: String::new(),
         input: Rect::default(),
         seen: 0,
     };
-    ctx.frame(&mut target, &mut app);
-    ctx.input.shortcuts.push(Shortcut::command('a'));
-    ctx.frame(&mut target, &mut app);
-    assert_eq!(app.seen, 1);
-    let r = app.input;
-    ctx.input.pointer = Some((r.x + 4.0, r.y + r.h / 2.0));
-    (ctx.input.pressed, ctx.input.down) = (true, true);
-    ctx.frame(&mut target, &mut app);
-    (ctx.input.released, ctx.input.down) = (true, false);
-    ctx.frame(&mut target, &mut app);
-    ctx.input.shortcuts.push(Shortcut::command('a'));
-    ctx.input.keys.push(Key::SelectAll);
-    ctx.frame(&mut target, &mut app);
+    let mut d = sized(probe, 300.0, 100.0);
+    d.shortcut(Shortcut::command('a'));
+    assert_eq!(d.app.seen, 1);
+    let r = d.app.input;
+    d.click_at((r.x + 4.0, r.y + r.h / 2.0));
+    d.shortcut(Shortcut::command('a'));
     assert_eq!(
-        app.seen, 1,
+        d.app.seen, 1,
         "select-all goes to the input while it has focus"
     );
 }
@@ -426,28 +414,19 @@ fn state_changed_by_a_clicked_action_shows_in_the_same_frame() {
             self.button = ui.button("Save").action(Command::Save).response().rect();
         }
     }
-    let mut target = Offscreen::new(300.0, 100.0, 1.0).unwrap();
-    // Hover motion would request redraws itself.
-    let mut ctx = Context::new(Theme {
-        motion: 0.0,
-        ..Theme::light()
-    });
-    let mut app = Counter {
+    let counter = Counter {
         saves: 0,
         shown: Vec::new(),
         button: Rect::default(),
     };
-    ctx.frame(&mut target, &mut app);
-    let r = app.button;
-    ctx.input.pointer = Some(rect_center(r));
-    (ctx.input.pressed, ctx.input.down) = (true, true);
-    ctx.frame(&mut target, &mut app);
-    (ctx.input.released, ctx.input.down) = (true, false);
-    app.shown.clear();
-    let output = ctx.frame(&mut target, &mut app);
-    assert_eq!(app.saves, 1);
+    let mut d = sized(counter, 300.0, 100.0);
+    let at = rect_center(d.app.button);
+    d.press_at(at);
+    d.app.shown.clear();
+    let output = d.release_at(at);
+    assert_eq!(d.app.saves, 1);
     assert_eq!(
-        app.shown.last(),
+        d.app.shown.last(),
         Some(&1),
         "the last build pass shows the new value"
     );

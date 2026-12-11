@@ -1,7 +1,9 @@
 //! Built-in text: English by default, replaceable by preset or entry.
 
 use cpui::accesskit::Role;
-use cpui::{App, Context, Locale, Offscreen, Theme, Ui};
+use cpui::{App, Context, Locale, Ui};
+
+use crate::common::sized;
 
 struct Confirm {
     locale: Option<Locale>,
@@ -30,30 +32,24 @@ fn buttons(ctx: &Context) -> Vec<String> {
 
 #[test]
 fn alert_dialog_buttons_follow_the_locale() {
-    let mut r = Offscreen::new(500.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Confirm { locale: None };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(buttons(&ctx), ["Cancel", "OK"]);
-    app.locale = Some(Locale::zh_cn());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(buttons(&ctx), ["取消", "确定"]);
-    assert_eq!(ctx.locale(), Locale::zh_cn());
+    let mut d = sized(Confirm { locale: None }, 500.0, 300.0);
+    d.frame();
+    assert_eq!(buttons(&d.ctx), ["Cancel", "OK"]);
+    d.app.locale = Some(Locale::zh_cn());
+    d.frame();
+    d.frame();
+    assert_eq!(buttons(&d.ctx), ["取消", "确定"]);
+    assert_eq!(d.ctx.locale(), Locale::zh_cn());
 }
 
 #[test]
 fn single_texts_can_be_replaced() {
     let mut locale = Locale::zh_cn();
     locale.ok = "好";
-    let mut r = Offscreen::new(500.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.set_locale(locale);
-    let mut app = Confirm { locale: None };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(buttons(&ctx), ["取消", "好"]);
+    let mut d = sized(Confirm { locale: None }, 500.0, 300.0);
+    d.ctx.set_locale(locale);
+    d.frame();
+    assert_eq!(buttons(&d.ctx), ["取消", "好"]);
 }
 
 struct Saved;
@@ -66,13 +62,11 @@ impl App for Saved {
 
 #[test]
 fn the_toast_close_button_is_named_by_the_locale() {
-    let mut r = Offscreen::new(500.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut r, &mut Saved);
-    assert_eq!(buttons(&ctx), ["Close"]);
-    ctx.set_locale(Locale::zh_cn());
-    ctx.frame(&mut r, &mut Saved);
-    assert_eq!(buttons(&ctx), ["关闭"]);
+    let mut d = sized(Saved, 500.0, 300.0);
+    assert_eq!(buttons(&d.ctx), ["Close"]);
+    d.ctx.set_locale(Locale::zh_cn());
+    d.frame();
+    assert_eq!(buttons(&d.ctx), ["关闭"]);
 }
 
 #[test]

@@ -2,9 +2,9 @@
 
 use std::path::PathBuf;
 
-use cpui::{
-    App, Context, FileDialog, FileDialogKind, FileDialogOutcome, Offscreen, Rect, Theme, Ui,
-};
+use cpui::{App, FileDialog, FileDialogKind, FileDialogOutcome, Rect, Ui};
+
+use crate::common::sized;
 
 #[derive(Default)]
 struct Page {
@@ -37,16 +37,10 @@ impl App for Page {
 
 #[test]
 fn a_click_requests_the_dialog_once_and_the_result_comes_back_by_key() {
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let (mut ctx, mut app) = (Context::new(Theme::light()), Page::default());
-    assert_eq!(ctx.frame(&mut target, &mut app).file_dialog, None);
-
-    let center = (app.open.x + 4.0, app.open.y + 4.0);
-    ctx.input.pointer = Some(center);
-    ctx.input.pressed = true;
-    assert_eq!(ctx.frame(&mut target, &mut app).file_dialog, None);
-    ctx.input.released = true;
-    let (id, dialog) = ctx.frame(&mut target, &mut app).file_dialog.unwrap();
+    let mut d = sized(Page::default(), 300.0, 200.0);
+    let at = (d.app.open.x + 4.0, d.app.open.y + 4.0);
+    assert_eq!(d.press_at(at).file_dialog, None);
+    let (id, dialog) = d.release_at(at).file_dialog.unwrap();
     assert_eq!(dialog.kind, FileDialogKind::OpenFiles);
     assert_eq!(dialog.filters[0].extensions, ["txt"]);
     // Linux dialogs have no titles of their own.
@@ -55,26 +49,26 @@ fn a_click_requests_the_dialog_once_and_the_result_comes_back_by_key() {
         not(any(target_vendor = "apple", target_os = "android"))
     ));
     assert_eq!(dialog.title.as_deref(), linux.then_some("Open File"));
-    assert_eq!(ctx.frame(&mut target, &mut app).file_dialog, None);
+    assert_eq!(d.frame().file_dialog, None);
 
     let paths = vec![PathBuf::from("/a.txt"), PathBuf::from("/b.txt")];
-    ctx.input.file_dialog = Some((id, paths.clone()));
-    ctx.frame(&mut target, &mut app);
-    ctx.frame(&mut target, &mut app);
+    d.ctx.input.file_dialog = Some((id, paths.clone()));
+    d.frame();
+    d.frame();
     assert_eq!(
-        app.opened, paths,
+        d.app.opened, paths,
         "the result goes only to the same key, and only once"
     );
-    assert_eq!(app.other, 0);
+    assert_eq!(d.app.other, 0);
 
     // A cancel comes with no paths, and a dialog the system could not show apart.
-    ctx.input.file_dialog = Some((id, Vec::new()));
-    ctx.frame(&mut target, &mut app);
-    ctx.input.file_dialog_unavailable = Some(id);
-    ctx.frame(&mut target, &mut app);
+    d.ctx.input.file_dialog = Some((id, Vec::new()));
+    d.frame();
+    d.ctx.input.file_dialog_unavailable = Some(id);
+    d.frame();
     assert_eq!(
-        app.empty,
+        d.app.empty,
         [FileDialogOutcome::Cancelled, FileDialogOutcome::Unavailable]
     );
-    assert_eq!(app.opened, paths);
+    assert_eq!(d.app.opened, paths);
 }

@@ -9,10 +9,10 @@ use std::time::Duration;
 use crate::common::harness;
 use cpui::accesskit::Role;
 use cpui::{
-    App, Context, Element, Font, Frame, Key, Offscreen, Rect, Response, Sizing, Style, TextCluster,
-    TextDirection, Theme, Ui, Widget,
+    App, Element, Font, Frame, Key, Rect, Response, Sizing, Style, TextCluster, TextDirection, Ui,
+    Widget,
 };
-use cpui_test::Harness;
+use cpui_test::{Harness, Setup};
 
 /// Stars from 0 to `max`, set with the arrow keys.
 struct Stars<'v> {
@@ -261,9 +261,8 @@ impl App for Editor {
 #[test]
 fn layout_measures_text_as_the_frame_draws_it_at_any_scale() {
     for scale in [1.0, 2.0] {
-        let mut window = Offscreen::new(300.0, 120.0, scale).unwrap();
-        let mut editor = Editor::default();
-        Context::new(Theme::light()).frame(&mut window, &mut editor);
+        let setup = Setup::new().size(300, 120).scale(scale);
+        let editor = Harness::with(setup, Editor::default()).app;
         let layout = &editor.layout;
         assert_eq!(layout.scale, scale);
         assert_eq!(layout.index, part().start);

@@ -4,8 +4,8 @@
 
 use crate::common::sized;
 use cpui::accesskit::Role;
-use cpui::{App, Color, Context, Offscreen, Style, TableColumn, Theme, Ui};
-use cpui_test::Harness;
+use cpui::{App, Color, Style, TableColumn, Theme, Ui};
+use cpui_test::{Harness, Setup};
 
 #[derive(Default)]
 struct Page {
@@ -79,9 +79,9 @@ fn lines_of_one_width_are_as_thick_wherever_they_are() {
     let mut theme = Theme::light();
     theme.border = Color::hex(0x000000);
     for (scale, thick) in [(1.0, 1), (1.25, 1), (1.5, 1), (1.75, 1), (2.0, 2)] {
-        let mut target = Offscreen::new(100.0, 120.0, scale).unwrap();
-        Context::new(theme).frame(&mut target, &mut Lines);
-        let image = target.snapshot();
+        let setup = Setup::new().size(100, 120).scale(scale).theme(theme);
+        let d = Harness::with(setup, Lines);
+        let image = d.snapshot();
         let x = (30.0 * scale) as u32;
         let column = (0..image.height).map(|y| image.pixels[(y * image.width + x) as usize]);
         let dark: Vec<bool> = column.map(|p| p & 0xff < 0x80).collect();

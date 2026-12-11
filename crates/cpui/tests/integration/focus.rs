@@ -2,7 +2,7 @@
 
 use crate::common::{harness, rect_center, sized};
 use cpui::accesskit::Role;
-use cpui::{App, Context, Key, Offscreen, Response, Shortcut, Style, Theme, Ui, Widget};
+use cpui::{App, Key, Response, Shortcut, Style, Ui, Widget};
 use cpui_test::Harness;
 
 #[derive(Default)]
@@ -260,29 +260,20 @@ fn a_focus_ring_the_window_edge_would_cut_goes_inside() {
         }
     }
 
-    let theme = Theme {
-        motion: 0.0,
-        ..Theme::light()
-    };
-    let mut r = Offscreen::new(200.0, 100.0, 1.0).unwrap();
-    let mut ctx = Context::new(theme);
-    let mut app = Corner(cpui::Rect::default());
-    ctx.frame(&mut r, &mut app);
+    let mut d = sized(Corner(cpui::Rect::default()), 200.0, 100.0);
     // The button's last column, at its middle.
     let (x, y) = (
-        (app.0.right() - 1.0) as u32,
-        (app.0.y + app.0.h / 2.0) as u32,
+        (d.app.0.right() - 1.0) as u32,
+        (d.app.0.y + d.app.0.h / 2.0) as u32,
     );
-    let at = |r: &Offscreen| {
-        let image = r.snapshot();
+    let at = |d: &Harness<Corner>| {
+        let image = d.snapshot();
         image.pixels[(y * image.width + x) as usize]
     };
-    let before = at(&r);
-    ctx.input.keys.push(Key::Tab);
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
+    let before = at(&d);
+    d.key(Key::Tab);
     assert_ne!(
-        at(&r),
+        at(&d),
         before,
         "the ring shows inside the button, over its fill"
     );

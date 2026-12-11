@@ -1,6 +1,9 @@
 //! Paths a canvas fills and strokes.
 
-use cpui::{App, Color, Context, FillRule, Offscreen, Path, StrokeStyle, Theme, Ui};
+use cpui::{App, Color, FillRule, Path, StrokeStyle, Ui};
+use cpui_test::Harness;
+
+use crate::common::sized;
 
 struct Shapes {
     rule: FillRule,
@@ -29,29 +32,27 @@ impl App for Shapes {
 
 #[test]
 fn canvas_paths_fill_by_rule_and_stroke_dashed() {
-    let mut target = Offscreen::new(120.0, 60.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Shapes {
+    let shapes = Shapes {
         rule: FillRule::NonZero,
         dash_offset: 0.0,
         path: Path::new(),
     };
+    let mut d = sized(shapes, 120.0, 60.0);
     let (blue, red) = (0xff25_63eb, 0xffdc_2626);
-    let at = |target: &Offscreen, x: u32, y: u32| {
-        let snap = target.snapshot();
+    let at = |d: &Harness<Shapes>, x: u32, y: u32| {
+        let snap = d.snapshot();
         snap.pixels[(y * snap.width + x) as usize]
     };
-    ctx.frame(&mut target, &mut app);
-    let background = at(&target, 1, 1);
+    let background = at(&d, 1, 1);
     // The inner square is filled; the first dash covers x 70–82, the first gap x 82–94.
     let probes = [(10, 30), (30, 30), (76, 30), (88, 30)];
-    let drawn = probes.map(|(x, y)| at(&target, x, y));
+    let drawn = probes.map(|(x, y)| at(&d, x, y));
     assert_eq!(drawn, [blue, blue, red, background]);
-    assert_eq!(ctx.frame(&mut target, &mut app).damaged, 0.0);
+    assert_eq!(d.frame().damaged, 0.0);
 
     // Even-odd leaves a hole, and moved dashes trade places with their gaps.
-    (app.rule, app.dash_offset) = (FillRule::EvenOdd, 12.0);
-    assert!(ctx.frame(&mut target, &mut app).damaged > 0.0);
-    let drawn = probes.map(|(x, y)| at(&target, x, y));
+    (d.app.rule, d.app.dash_offset) = (FillRule::EvenOdd, 12.0);
+    assert!(d.frame().damaged > 0.0);
+    let drawn = probes.map(|(x, y)| at(&d, x, y));
     assert_eq!(drawn, [blue, background, background, red]);
 }

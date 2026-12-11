@@ -1,12 +1,13 @@
 //! Accordions: one section open at a time, several with `multiple`, the open one kept by the
 //! application with `value`, the arrow keys between titles, and switching sections in step.
 
-use crate::common::sized;
-use cpui::accesskit::Role;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use cpui::{App, Context, Key, Offscreen, Style, Theme, Ui};
-use cpui_test::Harness;
+use cpui::accesskit::Role;
+use cpui::{App, Key, Style, Ui};
+use cpui_test::{Harness, Setup};
+
+use crate::common::sized;
 
 #[derive(Default)]
 struct Page {
@@ -122,38 +123,21 @@ fn arrows_move_between_titles_and_space_opens() {
 #[test]
 fn switching_sections_keeps_what_is_below_still() {
     // Sections of the same height: one closing as the other opens leaves the last title in place.
-    let mut r = Offscreen::new(400.0, 400.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
     // The first section is open, and the second, declared after it, opens.
-    let mut app = Page {
+    let page = Page {
         bound: Some(Some(0)),
         ..Page::default()
     };
-    let mut now = Instant::now();
-    let mut frame = |ctx: &mut Context, r: &mut Offscreen, after: u64| {
-        now += Duration::from_millis(after);
-        ctx.input.time = Some(now);
-        ctx.frame(r, &mut app);
-    };
-    frame(&mut ctx, &mut r, 0);
-    let title = |ctx: &Context, label| {
-        let nodes = ctx.accessibility().nodes;
-        let found = nodes
-            .into_iter()
-            .find(|(_, n)| n.role() == Role::Button && n.label() == Some(label));
-        found.unwrap().1.bounds().unwrap()
-    };
-    let (returns, last) = (title(&ctx, "Returns").y0, title(&ctx, "Warranty").y0);
-    let at = title(&ctx, "Returns");
-    ctx.input.pointer = Some(((at.x0 + 10.0) as f32, ((at.y0 + at.y1) / 2.0) as f32));
-    (ctx.input.pressed, ctx.input.down) = (true, true);
-    frame(&mut ctx, &mut r, 2000);
-    (ctx.input.released, ctx.input.down) = (true, false);
+    let mut d = Harness::with(Setup::new().size(400, 400).motion(true), page);
+    let top = |d: &Harness<Page>, label| d.get(Role::Button, label).rect().y;
+    let (returns, last) = (top(&d, "Returns"), top(&d, "Warranty"));
+    let title = d.get(Role::Button, "Returns").rect();
+    d.click_at((title.x + 10.0, title.y + title.h / 2.0));
     let mut moved = false;
     for _ in 0..20 {
-        frame(&mut ctx, &mut r, 16);
-        moved |= title(&ctx, "Returns").y0 != returns;
-        let y = title(&ctx, "Warranty").y0;
+        d.advance(Duration::from_millis(16));
+        moved |= top(&d, "Returns") != returns;
+        let y = top(&d, "Warranty");
         assert!(
             (y - last).abs() < 0.01,
             "the last title moved to {y} from {last}"

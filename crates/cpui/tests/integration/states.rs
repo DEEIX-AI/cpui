@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use cpui::{App, Color, Context, IconName, Offscreen, Rect, Response, Sizing, Theme, Ui};
+use cpui::{App, Color, IconName, Rect, Response, Sizing, Ui};
 use cpui_test::{Harness, Setup};
 
 use crate::common::{rect_center, sized};
@@ -157,25 +157,12 @@ impl App for Drawn {
 
 #[test]
 fn drawings_the_pointer_passes_through_leave_their_clicks_to_what_is_under_them() {
-    let (mut target, mut ctx, mut app) = (
-        Offscreen::new(300.0, 200.0, 1.0).unwrap(),
-        Context::new(Theme::light()),
-        Drawn::default(),
-    );
-    ctx.frame(&mut target, &mut app);
-    let mut click = |at: Rect, ctx: &mut Context, app: &mut Drawn| {
-        ctx.input.pointer = Some(rect_center(at));
-        ctx.frame(&mut target, app);
-        ctx.input.pressed = true;
-        ctx.frame(&mut target, app);
-        ctx.input.released = true;
-        ctx.frame(&mut target, app);
-    };
-    click(app.canvas, &mut ctx, &mut app);
-    assert!(app.card.unwrap().hovered());
-    assert_eq!(app.card_clicks, 1);
-    click(app.button, &mut ctx, &mut app);
-    assert_eq!(app.button_clicks, 1);
+    let mut d = sized(Drawn::default(), 300.0, 200.0);
+    d.click_at(rect_center(d.app.canvas));
+    assert!(d.app.card.unwrap().hovered());
+    assert_eq!(d.app.card_clicks, 1);
+    d.click_at(rect_center(d.app.button));
+    assert_eq!(d.app.button_clicks, 1);
 }
 
 #[test]

@@ -1,8 +1,8 @@
 //! The accessibility tree and actions from assistive technology.
 
-use crate::common::{center, harness};
+use crate::common::{center, harness, sized};
 use cpui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId};
-use cpui::{App, Bitmap, Context, Key, Offscreen, Response, Style, Theme, Ui, Widget};
+use cpui::{App, Bitmap, Context, Key, Response, Style, Ui, Widget};
 use cpui_test::{Harness, Setup};
 
 #[derive(Default)]
@@ -168,10 +168,8 @@ fn keys_and_alerts_are_read_once() {
             ui.alert("已保存").title("完成");
         }
     }
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut target, &mut Page);
-    let update = ctx.accessibility();
+    let d = sized(Page, 300.0, 200.0);
+    let update = d.ctx.accessibility();
     let spoken: Vec<_> = (update.nodes.iter())
         .filter(|(_, n)| n.role() != Role::Window)
         .map(|(_, n)| (n.role(), n.label(), n.value()))
@@ -314,10 +312,8 @@ fn controls_are_named_by_their_aria_label() {
             });
         }
     }
-    let mut target = Offscreen::new(300.0, 400.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut target, &mut Page::default());
-    let update = ctx.accessibility();
+    let d = sized(Page::default(), 300.0, 400.0);
+    let update = d.ctx.accessibility();
     let name = |role: Role| {
         let node = update.nodes.iter().find(|(_, n)| n.role() == role);
         node.and_then(|(_, n)| n.label().map(str::to_owned))
@@ -340,10 +336,8 @@ fn images_are_named_by_their_alt_text() {
         }
     }
     let bitmap = Bitmap::from_rgba(4, 4, vec![0x80; 4 * 4 * 4]).unwrap();
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut target, &mut Page(bitmap));
-    let update = ctx.accessibility();
+    let d = sized(Page(bitmap), 300.0, 200.0);
+    let update = d.ctx.accessibility();
     let images: Vec<_> = (update.nodes.iter())
         .filter(|(_, n)| n.role() == Role::Image)
         .map(|(_, n)| n.label())
@@ -424,11 +418,9 @@ fn duplicate_keys_keep_the_tree_valid() {
             });
         }
     }
-    let mut r = Offscreen::new(300.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut r, &mut Duplicates);
-    ctx.frame(&mut r, &mut Duplicates);
-    let update = ctx.accessibility();
+    let mut d = sized(Duplicates, 300.0, 300.0);
+    d.frame();
+    let update = d.ctx.accessibility();
     let buttons = (update.nodes.iter()).filter(|(_, n)| n.role() == Role::Button);
     assert_eq!(buttons.count(), 2);
     let tree = accesskit_consumer::Tree::new(update, true);
@@ -453,13 +445,11 @@ fn focus_on_a_control_the_tree_leaves_out_falls_on_the_window() {
             ui.add(Card).aria_role(Role::Button).aria_label("Card");
         }
     }
-    let mut r = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut r, &mut Form);
-    ctx.input.keys.push(Key::Tab);
-    ctx.frame(&mut r, &mut Form);
-    ctx.frame(&mut r, &mut Form);
-    let update = ctx.accessibility();
+    let mut d = sized(Form, 300.0, 200.0);
+    d.ctx.input.keys.push(Key::Tab);
+    d.frame();
+    d.frame();
+    let update = d.ctx.accessibility();
     assert!(update.nodes.iter().all(|(_, n)| n.role() != Role::TextInput));
     assert_eq!(update.focus, update.tree.as_ref().unwrap().root);
     accesskit_consumer::Tree::new(update, true);
@@ -513,16 +503,13 @@ impl App for Pair {
     }
 }
 
-fn pair() -> (Offscreen, Context, Pair) {
-    let mut r = Offscreen::new(400.0, 320.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Pair {
+fn pair() -> Harness<Pair> {
+    let pair = Pair {
         sliders: [2.0, 6.0],
         text: ["old 0".into(), "old 1".into()],
         clicks: [0, 0],
     };
-    ctx.frame(&mut r, &mut app);
-    (r, ctx, app)
+    sized(pair, 400.0, 320.0)
 }
 
 /// Sends `action` to the node labeled `label`.
@@ -552,74 +539,65 @@ fn node_of(ctx: &Context, label: &str) -> NodeId {
 
 #[test]
 fn requests_queued_before_a_frame_each_reach_their_target() {
-    let (mut r, mut ctx, mut app) = pair();
-    request(&mut ctx, "Slider 0", Action::Increment, None);
-    request(&mut ctx, "Slider 1", Action::Increment, None);
+    let mut d = pair();
+    request(&mut d.ctx, "Slider 0", Action::Increment, None);
+    request(&mut d.ctx, "Slider 1", Action::Increment, None);
     for i in 0..2 {
         let value = Some(ActionData::Value(format!("new {i}").into()));
-        request(&mut ctx, &format!("Text {i}"), Action::SetValue, value);
+        request(&mut d.ctx, &format!("Text {i}"), Action::SetValue, value);
     }
-    request(&mut ctx, "Button 0", Action::Click, None);
-    request(&mut ctx, "Button 1", Action::Click, None);
+    request(&mut d.ctx, "Button 0", Action::Click, None);
+    request(&mut d.ctx, "Button 1", Action::Click, None);
     // Six requests, one per pass: they may take a second frame.
-    assert!(ctx.frame(&mut r, &mut app).repaint);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.sliders, [3.0, 7.0]);
-    assert_eq!(app.text, ["new 0", "new 1"]);
-    assert_eq!(app.clicks, [1, 1]);
+    assert!(d.frame().repaint);
+    d.frame();
+    assert_eq!(d.app.sliders, [3.0, 7.0]);
+    assert_eq!(d.app.text, ["new 0", "new 1"]);
+    assert_eq!(d.app.clicks, [1, 1]);
 }
 
 #[test]
 fn a_step_then_a_focus_elsewhere_steps_the_first_control() {
-    let (mut r, mut ctx, mut app) = pair();
-    request(&mut ctx, "Slider 0", Action::Increment, None);
-    request(&mut ctx, "Text 1", Action::Focus, None);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.sliders, [3.0, 6.0]);
-    assert_eq!(ctx.accessibility().focus, node_of(&ctx, "Text 1"));
+    let mut d = pair();
+    request(&mut d.ctx, "Slider 0", Action::Increment, None);
+    request(&mut d.ctx, "Text 1", Action::Focus, None);
+    d.frame();
+    assert_eq!(d.app.sliders, [3.0, 6.0]);
+    assert_eq!(d.ctx.accessibility().focus, node_of(&d.ctx, "Text 1"));
 }
 
 #[test]
 fn requests_beyond_a_frame_carry_over_in_order() {
-    let (mut r, mut ctx, mut app) = pair();
+    let mut d = pair();
     for _ in 0..4 {
-        request(&mut ctx, "Slider 0", Action::Increment, None);
-        request(&mut ctx, "Slider 1", Action::Decrement, None);
+        request(&mut d.ctx, "Slider 0", Action::Increment, None);
+        request(&mut d.ctx, "Slider 1", Action::Decrement, None);
     }
-    let mut frames = 0;
-    while ctx.frame(&mut r, &mut app).repaint {
-        frames += 1;
-        assert!(frames < 10, "settles");
-    }
-    assert_eq!(app.sliders, [6.0, 2.0]);
-    assert_eq!(ctx.accessibility().focus, node_of(&ctx, "Slider 1"));
+    d.settle();
+    assert_eq!(d.app.sliders, [6.0, 2.0]);
+    assert_eq!(d.ctx.accessibility().focus, node_of(&d.ctx, "Slider 1"));
 }
 
 #[test]
 fn typed_text_reaches_the_focused_field_before_a_request_moves_focus() {
-    let (mut r, mut ctx, mut app) = pair();
-    request(&mut ctx, "Text 0", Action::Focus, None);
-    ctx.frame(&mut r, &mut app);
-    ctx.input.text.push('!');
-    request(&mut ctx, "Text 1", Action::Focus, None);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.text, ["old 0!", "old 1"]);
-    assert_eq!(ctx.accessibility().focus, node_of(&ctx, "Text 1"));
+    let mut d = pair();
+    request(&mut d.ctx, "Text 0", Action::Focus, None);
+    d.frame();
+    d.ctx.input.text.push('!');
+    request(&mut d.ctx, "Text 1", Action::Focus, None);
+    d.frame();
+    assert_eq!(d.app.text, ["old 0!", "old 1"]);
+    assert_eq!(d.ctx.accessibility().focus, node_of(&d.ctx, "Text 1"));
 }
 
 #[test]
 fn a_pointer_click_and_a_requested_click_in_one_frame_both_count() {
-    let (mut r, mut ctx, mut app) = pair();
-    let nodes = ctx.accessibility().nodes;
-    let (_, button) = nodes.iter().find(|(_, n)| n.label() == Some("Button 0")).unwrap();
-    let b = button.bounds().unwrap();
-    ctx.input.pointer = Some((((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
-    ctx.input.pressed = true;
-    ctx.frame(&mut r, &mut app);
-    request(&mut ctx, "Button 1", Action::Click, None);
-    ctx.input.released = true;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.clicks, [1, 1]);
+    let mut d = pair();
+    d.press_at(d.get(Role::Button, "Button 0").center());
+    request(&mut d.ctx, "Button 1", Action::Click, None);
+    d.ctx.input.released = true;
+    d.frame();
+    assert_eq!(d.app.clicks, [1, 1]);
 }
 
 #[test]
@@ -639,17 +617,14 @@ fn a_request_behind_a_dialog_an_earlier_one_opened_is_dropped() {
             });
         }
     }
-    let mut r = Offscreen::new(400.0, 320.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Confirm::default();
-    ctx.frame(&mut r, &mut app);
-    request(&mut ctx, "Delete", Action::Click, None);
-    request(&mut ctx, "Behind", Action::Click, None);
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let nodes = ctx.accessibility().nodes;
+    let mut d = sized(Confirm::default(), 400.0, 320.0);
+    request(&mut d.ctx, "Delete", Action::Click, None);
+    request(&mut d.ctx, "Behind", Action::Click, None);
+    d.frame();
+    d.frame();
+    let nodes = d.ctx.accessibility().nodes;
     assert!(nodes.iter().any(|(_, n)| n.role() == Role::Dialog), "open");
-    assert_eq!(app.behind, 0);
+    assert_eq!(d.app.behind, 0);
 }
 
 #[test]

@@ -377,19 +377,16 @@ impl App for Strip {
 
 #[test]
 fn rows_scroll_sideways_with_either_wheel_axis() {
-    let mut r = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Strip::default();
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.first, 20.0);
-    ctx.input.pointer = Some((100.0, 30.0));
-    ctx.input.scroll_x = 150.0;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.first, -130.0);
+    let mut d = sized(Strip::default(), 300.0, 200.0);
+    assert_eq!(d.app.first, 20.0);
+    d.ctx.input.pointer = Some((100.0, 30.0));
+    d.ctx.input.scroll_x = 150.0;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.first, -130.0);
     // With no vertical scroll area, the wheel scrolls it, up to 890 - 200.
-    ctx.input.scroll = 1000.0;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.first, 20.0 - 690.0);
+    d.ctx.input.scroll = 1000.0;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.first, 20.0 - 690.0);
 }

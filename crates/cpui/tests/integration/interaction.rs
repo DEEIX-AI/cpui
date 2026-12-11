@@ -2,13 +2,35 @@
 
 use std::time::Duration;
 
-use cpui::{App, Context, Edges, Key, Offscreen, Place, Rect, Style, TableColumn, Theme, Ui};
+use cpui::accesskit::Role;
+use cpui::{App, Edges, Key, Place, Rect, Style, TableColumn, Theme, Ui};
 use cpui_test::{Harness, Setup};
 
-use crate::common::{harness, rect_center};
+use crate::common::{harness, rect_center, sized};
 
-fn renderer() -> Offscreen {
-    Offscreen::new(600.0, 400.0, 1.0).unwrap()
+/// Runs `app` in the 600 × 400 window these tests are written for.
+fn window<A: App>(app: A) -> Harness<A> {
+    sized(app, 600.0, 400.0)
+}
+
+/// The same with transitions on, for scrolling that glides.
+fn gliding<A: App>(app: A) -> Harness<A> {
+    Harness::with(Setup::new().size(600, 400).motion(true), app)
+}
+
+/// Draws the frame `ms` after the one `since` stood for, with the input set by `input`.
+fn frame_at<A: App>(
+    d: &mut Harness<A>,
+    since: &mut u64,
+    ms: u64,
+    input: impl FnOnce(&mut cpui::Input),
+) {
+    // The frames before it come first, so that the input arrives with the one at `ms`.
+    let step = (ms - *since).min(16);
+    d.advance(Duration::from_millis(ms - *since - step));
+    input(&mut d.ctx.input);
+    d.advance(Duration::from_millis(step));
+    *since = ms;
 }
 
 #[derive(Default)]
@@ -33,98 +55,84 @@ impl App for Form {
     }
 }
 
-fn click(
-    ctx: &mut Context,
-    r: &mut Offscreen,
-    app: &mut impl App,
-    at: (f32, f32),
-    release: (f32, f32),
-) {
-    ctx.input.pointer = Some(at);
-    ctx.input.pressed = true;
-    ctx.frame(r, app);
-    ctx.input.pointer = Some(release);
-    ctx.input.released = true;
-    ctx.frame(r, app);
-}
-
 #[test]
 fn click_counts_once_and_needs_release_on_target() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.button);
-    click(&mut ctx, &mut r, &mut app, at, at);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.clicks, 1);
+    let mut d = window(Form::default());
+    d.frame();
+    d.frame();
+    let at = rect_center(d.app.button);
+    d.click_at(at);
+    d.frame();
+    assert_eq!(d.app.clicks, 1);
 
-    click(&mut ctx, &mut r, &mut app, at, (590.0, 390.0));
-    assert_eq!(app.clicks, 1);
+    d.press_at(at);
+    d.release_at((590.0, 390.0));
+    assert_eq!(d.app.clicks, 1);
 }
 
 #[test]
 fn input_takes_focus_and_edits_by_grapheme() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.input);
-    click(&mut ctx, &mut r, &mut app, at, at);
+    let mut d = window(Form::default());
+    d.frame();
+    d.frame();
+    let at = rect_center(d.app.input);
+    d.click_at(at);
 
-    ctx.input.text.push_str("ab👍🏽c");
-    let out = ctx.frame(&mut r, &mut app);
+    d.ctx.input.text.push_str("ab👍🏽c");
+    let out = d.frame();
     assert!(out.ime, "ime is enabled while focused");
     assert!(out.ime_area.is_some());
-    assert_eq!(app.name, "ab👍🏽c");
+    assert_eq!(d.app.name, "ab👍🏽c");
 
     // Backspace deletes a whole grapheme cluster.
-    ctx.input.keys.extend([Key::Left, Key::Backspace]);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.name, "abc");
-    ctx.input.text.push('中');
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.name, "ab中c");
+    d.ctx.input.keys.extend([Key::Left, Key::Backspace]);
+    d.frame();
+    assert_eq!(d.app.name, "abc");
+    d.ctx.input.text.push('中');
+    d.frame();
+    assert_eq!(d.app.name, "ab中c");
 
-    ctx.input.keys.push(Key::Enter);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.submitted, 1);
+    d.ctx.input.keys.push(Key::Enter);
+    d.frame();
+    assert_eq!(d.app.submitted, 1);
 
-    ctx.input.keys.push(Key::Escape);
-    ctx.frame(&mut r, &mut app);
-    assert!(!ctx.frame(&mut r, &mut app).ime, "escape releases focus");
+    d.ctx.input.keys.push(Key::Escape);
+    d.frame();
+    assert!(!d.frame().ime, "escape releases focus");
 }
 
 #[test]
 fn clicking_elsewhere_drops_focus() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.input);
-    click(&mut ctx, &mut r, &mut app, at, at);
-    assert!(ctx.frame(&mut r, &mut app).ime);
-    click(&mut ctx, &mut r, &mut app, (590.0, 390.0), (590.0, 390.0));
-    assert!(!ctx.frame(&mut r, &mut app).ime);
-    ctx.input.text.push('x');
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.name, "", "typing is ignored without focus");
+    let mut d = window(Form::default());
+    d.frame();
+    d.frame();
+    let at = rect_center(d.app.input);
+    d.click_at(at);
+    assert!(d.frame().ime);
+    d.click_at((590.0, 390.0));
+    assert!(!d.frame().ime);
+    d.ctx.input.text.push('x');
+    d.frame();
+    assert_eq!(d.app.name, "", "typing is ignored without focus");
 }
 
 /// A touch tap presses and releases in one frame, then the finger leaves.
-fn tap(ctx: &mut Context, r: &mut Offscreen, app: &mut impl App, at: (f32, f32)) -> bool {
-    ctx.input.pointer = Some(at);
-    (ctx.input.pressed, ctx.input.released) = (true, true);
-    ctx.frame(r, app);
-    ctx.input.pointer = None;
-    ctx.frame(r, app).ime
+fn tap(d: &mut Harness<Form>, at: (f32, f32)) -> bool {
+    d.ctx.input.pointer = Some(at);
+    (d.ctx.input.pressed, d.ctx.input.released) = (true, true);
+    d.frame();
+    d.ctx.input.pointer = None;
+    d.frame().ime
 }
 
 #[test]
 fn tapping_elsewhere_drops_focus() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.input);
-    assert!(tap(&mut ctx, &mut r, &mut app, at));
-    assert!(!tap(&mut ctx, &mut r, &mut app, (590.0, 390.0)));
+    let mut d = window(Form::default());
+    d.frame();
+    d.frame();
+    let at = rect_center(d.app.input);
+    assert!(tap(&mut d, at));
+    assert!(!tap(&mut d, (590.0, 390.0)));
 }
 
 struct Rows {
@@ -149,34 +157,33 @@ impl App for Rows {
 
 #[test]
 fn virtual_list_builds_only_visible_rows_and_clamps_scroll() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Rows {
+    let mut d = window(Rows {
         count: 100_000,
         built: Vec::new(),
         offset: 0.0,
-    };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
+    });
+    d.frame();
+    d.frame();
     // 20 rows fit; one more is partly visible.
-    assert_eq!(app.built.first(), Some(&0));
-    assert!(app.built.len() <= 22, "built {} rows", app.built.len());
+    assert_eq!(d.app.built.first(), Some(&0));
+    assert!(d.app.built.len() <= 22, "built {} rows", d.app.built.len());
 
-    ctx.input.pointer = Some((100.0, 100.0));
-    ctx.input.scroll = 20.0 * 50_000.0;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.built.first(), Some(&50_000));
+    d.ctx.input.pointer = Some((100.0, 100.0));
+    d.ctx.input.scroll = 20.0 * 50_000.0;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.built.first(), Some(&50_000));
 
-    ctx.input.scroll = 1.0e9;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.built.last(), Some(&99_999));
-    assert!(app.built.len() <= 22);
+    d.ctx.input.scroll = 1.0e9;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.built.last(), Some(&99_999));
+    assert!(d.app.built.len() <= 22);
 
-    ctx.input.scroll = -1.0e9;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.built.first(), Some(&0));
+    d.ctx.input.scroll = -1.0e9;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.built.first(), Some(&0));
 }
 
 /// A list of buttons that scrolls to `jump` when set, every pass while `keep` is.
@@ -201,54 +208,52 @@ impl App for Jump {
     }
 }
 
-/// The vertical extent of the button labelled `label`, if it was built.
-fn extent(ctx: &mut Context, label: &str) -> Option<(f64, f64)> {
-    let tree = ctx.accessibility();
-    let (_, node) = tree.nodes.iter().find(|(_, n)| n.label() == Some(label))?;
-    node.bounds().map(|b| (b.y0, b.y1))
+/// The top and bottom of the button labelled `label`.
+fn extent<A: App>(d: &Harness<A>, label: &str) -> (f32, f32) {
+    let rect = d.get(Role::Button, label).rect();
+    (rect.y, rect.bottom())
 }
 
 #[test]
 fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Jump {
+    let mut d = window(Jump {
         built: Vec::new(),
         jump: None,
         keep: false,
-    };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
+    });
+    d.frame();
+    d.frame();
 
     // Below the view: the row ends at the bottom, in the same frame.
-    app.jump = Some(90_000);
-    ctx.frame(&mut r, &mut app);
-    assert!(app.built.contains(&90_000), "built {:?}", app.built);
-    assert!(app.built.len() <= 15, "built {} rows", app.built.len());
-    let (top, bottom) = extent(&mut ctx, "Row 90000").unwrap();
+    d.app.jump = Some(90_000);
+    d.frame();
+    assert!(d.app.built.contains(&90_000), "built {:?}", d.app.built);
+    assert!(d.app.built.len() <= 15, "built {} rows", d.app.built.len());
+    let (top, bottom) = extent(&d, "Row 90000");
     assert!(
         top >= 0.0 && (bottom - 400.0).abs() < 0.5,
         "{top}..{bottom}"
     );
 
     // Already in view: nothing moves. Kept in view every pass, the window idles.
-    let first = app.built[0];
-    (app.jump, app.keep) = (Some(89_995), true);
-    ctx.frame(&mut r, &mut app);
-    assert!(!ctx.frame(&mut r, &mut app).repaint);
-    assert_eq!(app.built[0], first);
-    (app.jump, app.keep) = (None, false);
+    let first = d.app.built[0];
+    (d.app.jump, d.app.keep) = (Some(89_995), true);
+    d.frame();
+    assert!(!d.frame().repaint);
+    assert_eq!(d.app.built[0], first);
+    (d.app.jump, d.app.keep) = (None, false);
 
     // Above the view: the row starts at the top.
-    app.jump = Some(10);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.built.first(), Some(&10));
-    assert_eq!(extent(&mut ctx, "Row 10").map(|e| e.0), Some(0.0));
+    d.app.jump = Some(10);
+    d.frame();
+    assert_eq!(d.app.built.first(), Some(&10));
+    assert_eq!(extent(&d, "Row 10").0, 0.0);
 
     // Past the end: the last row.
-    app.jump = Some(usize::MAX);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.built.last(), Some(&99_999));
-    let (_, bottom) = extent(&mut ctx, "Row 99999").unwrap();
+    d.app.jump = Some(usize::MAX);
+    d.frame();
+    assert_eq!(d.app.built.last(), Some(&99_999));
+    let (_, bottom) = extent(&d, "Row 99999");
     assert!((bottom - 400.0).abs() < 0.5, "{bottom}");
 }
 
@@ -493,19 +498,16 @@ fn scroll_into_view_shows_a_widget_without_focusing_it() {
             self.reveal = None;
         }
     }
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Items { reveal: None };
-    ctx.frame(&mut r, &mut app);
-    let (top, _) = extent(&mut ctx, "Item 15").unwrap();
+    let mut d = window(Items { reveal: None });
+    d.frame();
+    let (top, _) = extent(&d, "Item 15");
     assert!(top > 100.0, "starts below the area: {top}");
 
-    app.reveal = Some(15);
-    ctx.frame(&mut r, &mut app);
-    let (top, bottom) = extent(&mut ctx, "Item 15").unwrap();
+    d.app.reveal = Some(15);
+    d.frame();
+    let (top, bottom) = extent(&d, "Item 15");
     assert!(top >= 0.0 && bottom <= 100.0, "{top}..{bottom}");
-    let tree = ctx.accessibility();
-    let item = tree.nodes.iter().find(|(_, n)| n.label() == Some("Item 15")).unwrap();
-    assert_ne!(item.0, tree.focus, "the item is not focused");
+    assert_eq!(d.focused(), None, "the item is not focused");
 }
 
 /// A long list under the pointer, scrolled by touch and wheel in frames 16 ms apart.
@@ -515,7 +517,7 @@ fn flick() -> Harness<Rows> {
         built: Vec::new(),
         offset: 0.0,
     };
-    let mut f = Harness::with(Setup::new().size(600, 400).motion(true), rows);
+    let mut f = gliding(rows);
     f.ctx.input.pointer = Some((100.0, 100.0));
     f
 }
@@ -655,36 +657,35 @@ impl App for Nested {
 
 #[test]
 fn a_gesture_keeps_to_its_area_and_the_next_one_at_its_edge_moves_the_area_around() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Nested::default());
-    let start = std::time::Instant::now();
-    let mut at = |ms: u64, scroll: f32, touch: bool, app: &mut Nested| {
-        ctx.input.time = Some(start + std::time::Duration::from_millis(ms));
-        ctx.input.pointer = Some((50.0, 30.0));
-        (ctx.input.scroll, ctx.input.touch_scroll, ctx.input.down) = (scroll, touch, touch);
-        // The finger lifts in the frame after it moved, and later touches the trackpad again.
-        ctx.input.released = !touch && ms == 64;
-        ctx.input.scroll_began = ms == 864;
-        ctx.frame(&mut r, app);
-        app.offsets
+    let (mut d, mut since) = (gliding(Nested::default()), 0);
+    let mut at = |ms: u64, scroll: f32, touch: bool| {
+        frame_at(&mut d, &mut since, ms, |input| {
+            input.pointer = Some((50.0, 30.0));
+            (input.scroll, input.touch_scroll, input.down) = (scroll, touch, touch);
+            // The finger lifts in the frame after it moved, and later touches the trackpad again.
+            input.released = !touch && ms == 64;
+            input.scroll_began = ms == 864;
+        });
+        d.app.offsets
     };
-    at(0, 0.0, false, &mut app);
+    at(0, 0.0, false);
     // A drag past the inner area's end stops there, and its fling does not carry on outside.
     for ms in [16, 32, 48] {
-        at(ms, 150.0, true, &mut app);
+        at(ms, 150.0, true);
     }
-    at(64, 0.0, false, &mut app);
-    let (page, inner) = at(400, 0.0, false, &mut app);
+    at(64, 0.0, false);
+    let (page, inner) = at(400, 0.0, false);
     assert!(page == 0.0 && inner > 200.0, "{page} {inner}");
     // After a pause, a new gesture moves the page, and keeps to it even back past where it
     // started.
-    at(800, 50.0, false, &mut app);
-    assert_eq!(at(816, 0.0, false, &mut app), (50.0, inner));
-    at(832, -400.0, false, &mut app);
-    assert_eq!(at(848, 0.0, false, &mut app), (0.0, inner));
+    at(800, 50.0, false);
+    assert_eq!(at(816, 0.0, false), (50.0, inner));
+    at(832, -400.0, false);
+    assert_eq!(at(848, 0.0, false), (0.0, inner));
     // A finger touching the trackpad starts the next one at once, in the innermost area with
     // room again.
-    at(864, -50.0, false, &mut app);
-    assert_eq!(at(880, 0.0, false, &mut app), (0.0, inner - 50.0));
+    at(864, -50.0, false);
+    assert_eq!(at(880, 0.0, false), (0.0, inner - 50.0));
 }
 
 /// A sheet larger than its area both ways, as offsets (across, down) after the last layout.
@@ -710,26 +711,25 @@ impl App for Sheet {
 
 #[test]
 fn an_area_scrolling_both_ways_moves_and_flings_diagonally() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Sheet::default());
-    let start = std::time::Instant::now();
-    let mut at = |ms: u64, (dx, dy): (f32, f32), touch: bool, app: &mut Sheet| {
-        ctx.input.time = Some(start + std::time::Duration::from_millis(ms));
-        ctx.input.pointer = Some((100.0, 50.0));
-        (ctx.input.scroll_x, ctx.input.scroll) = (dx, dy);
-        (ctx.input.touch_scroll, ctx.input.down) = (touch, touch);
-        ctx.input.released = !touch && ms == 112;
-        ctx.frame(&mut r, app);
-        app.offsets
+    let (mut d, mut since) = (gliding(Sheet::default()), 0);
+    let mut at = |ms: u64, (dx, dy): (f32, f32), touch: bool| {
+        frame_at(&mut d, &mut since, ms, |input| {
+            input.pointer = Some((100.0, 50.0));
+            (input.scroll_x, input.scroll) = (dx, dy);
+            (input.touch_scroll, input.down) = (touch, touch);
+            input.released = !touch && ms == 112;
+        });
+        d.app.offsets
     };
-    at(0, (0.0, 0.0), false, &mut app);
-    at(16, (40.0, 30.0), false, &mut app);
-    assert_eq!(at(32, (0.0, 0.0), false, &mut app), (40.0, 30.0));
+    at(0, (0.0, 0.0), false);
+    at(16, (40.0, 30.0), false);
+    assert_eq!(at(32, (0.0, 0.0), false), (40.0, 30.0));
     // A finger moves it both ways at once, and it glides on both ways after the lift.
     for ms in [48, 64, 80, 96] {
-        at(ms, (8.0, 6.0), true, &mut app);
+        at(ms, (8.0, 6.0), true);
     }
-    let lifted = at(112, (0.0, 0.0), false, &mut app);
-    let (x, y) = at(200, (0.0, 0.0), false, &mut app);
+    let lifted = at(112, (0.0, 0.0), false);
+    let (x, y) = at(200, (0.0, 0.0), false);
     assert!(
         lifted.0 >= 72.0 && x > lifted.0 && y > lifted.1,
         "{lifted:?} {x} {y}"
@@ -759,30 +759,26 @@ impl App for Zoomable {
 
 #[test]
 fn command_with_the_wheel_pinches_a_widget_taking_pinches_and_scrolls_elsewhere() {
-    let (mut r, mut ctx, mut app) = (
-        renderer(),
-        Context::new(Theme::light()),
-        Zoomable::default(),
-    );
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let mut wheel = |at: (f32, f32), scroll: f32, app: &mut Zoomable| {
-        (ctx.input.pointer, ctx.input.command, ctx.input.scroll) = (Some(at), true, scroll);
-        ctx.frame(&mut r, app);
+    let mut d = window(Zoomable::default());
+    d.frame();
+    d.frame();
+    let wheel = |d: &mut Harness<Zoomable>, at: (f32, f32), scroll: f32| {
+        (d.ctx.input.pointer, d.ctx.input.command, d.ctx.input.scroll) = (Some(at), true, scroll);
+        d.frame();
     };
     // Down over the canvas zooms out about the pointer, from the canvas's top left, and does not
     // scroll.
-    wheel((50.0, 40.0), 40.0, &mut app);
-    let pinch = app.pinch.unwrap();
+    wheel(&mut d, (50.0, 40.0), 40.0);
+    let pinch = d.app.pinch.unwrap();
     assert!(
         (pinch.factor - (-0.2f32).exp()).abs() < 1e-5,
         "{}",
         pinch.factor
     );
-    assert_eq!((pinch.center, app.page), ((50.0, 40.0), 0.0));
+    assert_eq!((pinch.center, d.app.page), ((50.0, 40.0), 0.0));
     // Away from it, the page scrolls.
-    wheel((300.0, 40.0), 40.0, &mut app);
-    assert_eq!((app.pinch, app.page), (None, 40.0));
+    wheel(&mut d, (300.0, 40.0), 40.0);
+    assert_eq!((d.app.pinch, d.app.page), (None, 40.0));
 }
 
 #[derive(Default)]
@@ -818,48 +814,47 @@ impl App for Layers {
 
 #[test]
 fn overlays_receive_the_pointer_before_the_base_layer() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Layers {
+    let mut d = window(Layers {
         menu_open: true,
         ..Layers::default()
-    };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.menu);
-    click(&mut ctx, &mut r, &mut app, at, at);
-    assert_eq!((app.menu_clicks, app.base_clicks), (1, 0));
+    });
+    d.frame();
+    d.frame();
+    let at = rect_center(d.app.menu);
+    d.click_at(at);
+    assert_eq!((d.app.menu_clicks, d.app.base_clicks), (1, 0));
 
     // An empty full-window overlay blocks everything below, like a dialog scrim.
-    app.scrim = true;
-    ctx.frame(&mut r, &mut app);
-    click(&mut ctx, &mut r, &mut app, at, at);
-    assert_eq!((app.menu_clicks, app.base_clicks), (1, 0));
+    d.app.scrim = true;
+    d.frame();
+    d.click_at(at);
+    assert_eq!((d.app.menu_clicks, d.app.base_clicks), (1, 0));
 }
 
 #[test]
 fn a_release_and_the_next_press_in_one_frame_count_as_two_clicks() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.button);
-    ctx.input.pointer = Some(at);
-    (ctx.input.pressed, ctx.input.down) = (true, true);
-    ctx.frame(&mut r, &mut app);
-    (ctx.input.released, ctx.input.pressed, ctx.input.down) = (true, true, true);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.clicks, 1);
-    (ctx.input.released, ctx.input.down) = (true, false);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.clicks, 2);
+    let mut d = window(Form::default());
+    d.frame();
+    let at = rect_center(d.app.button);
+    d.ctx.input.pointer = Some(at);
+    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+    d.frame();
+    (d.ctx.input.released, d.ctx.input.pressed, d.ctx.input.down) = (true, true, true);
+    d.frame();
+    assert_eq!(d.app.clicks, 1);
+    (d.ctx.input.released, d.ctx.input.down) = (true, false);
+    d.frame();
+    assert_eq!(d.app.clicks, 2);
 }
 
 #[test]
 fn a_press_and_release_in_one_frame_is_one_click() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Form::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.input.pointer = Some(rect_center(app.button));
-    (ctx.input.pressed, ctx.input.released) = (true, true);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.clicks, 1);
+    let mut d = window(Form::default());
+    d.frame();
+    d.ctx.input.pointer = Some(rect_center(d.app.button));
+    (d.ctx.input.pressed, d.ctx.input.released) = (true, true);
+    d.frame();
+    assert_eq!(d.app.clicks, 1);
 }
 
 #[test]
@@ -881,12 +876,11 @@ fn focusing_the_focused_widget_every_frame_lets_the_window_idle() {
         motion: 0.0,
         ..Theme::light()
     };
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(theme), Palette::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let before = app.passes;
-    let output = ctx.frame(&mut r, &mut app);
-    assert_eq!(app.passes, before + 1, "an idle frame builds once");
+    let mut d = Harness::with(Setup::new().size(600, 400).theme(theme), Palette::default());
+    d.frame();
+    let before = d.app.passes;
+    let output = d.frame();
+    assert_eq!(d.app.passes, before + 1, "an idle frame builds once");
     assert!(!output.repaint);
 }
 
@@ -911,24 +905,23 @@ fn a_scroll_area_that_disappears_forgets_its_offset() {
             }
         }
     }
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Pages {
+    let mut d = window(Pages {
         shown: true,
         first: Rect::default(),
-    };
-    ctx.frame(&mut r, &mut app);
-    let top = app.first.y;
-    ctx.input.pointer = Some((20.0, 50.0));
-    ctx.input.scroll = 300.0;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert!(app.first.y < top, "has scrolled");
-    app.shown = false;
-    ctx.frame(&mut r, &mut app);
-    app.shown = true;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.first.y, top, "starts from the top when it reappears");
+    });
+    d.frame();
+    let top = d.app.first.y;
+    d.ctx.input.pointer = Some((20.0, 50.0));
+    d.ctx.input.scroll = 300.0;
+    d.frame();
+    d.frame();
+    assert!(d.app.first.y < top, "has scrolled");
+    d.app.shown = false;
+    d.frame();
+    d.app.shown = true;
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.first.y, top, "starts from the top when it reappears");
 }
 
 #[test]
@@ -957,16 +950,16 @@ fn scrolling_a_page_with_a_nested_scroll_area_builds_once_per_frame() {
         }
     }
 
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Page::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let top = app.inner_y;
+    let mut d = window(Page::default());
+    d.frame();
+    d.frame();
+    let top = d.app.inner_y;
     // Moving the inner area is no layout change.
     for step in 0..3 {
-        let passes = app.passes;
-        (ctx.input.pointer, ctx.input.scroll) = (Some((20.0, 300.0)), 25.0);
-        ctx.frame(&mut r, &mut app);
-        assert_eq!(app.passes, passes + 1, "step {step}");
+        let passes = d.app.passes;
+        (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((20.0, 300.0)), 25.0);
+        d.frame();
+        assert_eq!(d.app.passes, passes + 1, "step {step}");
     }
-    assert!(app.inner_y < top, "the page scrolled");
+    assert!(d.app.inner_y < top, "the page scrolled");
 }

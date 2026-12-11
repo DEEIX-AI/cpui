@@ -3,13 +3,10 @@
 use std::ops::Range;
 use std::time::Duration;
 
-use cpui::{
-    App, Context, FrameOutput, Key, Offscreen, Rect, ScrollMetrics, Shortcut, Style, TextSelection,
-    Theme, Ui,
-};
+use cpui::{App, FrameOutput, Key, Rect, ScrollMetrics, Shortcut, Style, TextSelection, Theme, Ui};
 use cpui_test::Harness;
 
-use crate::common::sized;
+use crate::common::{harness, sized};
 
 #[derive(Default)]
 struct Form {
@@ -217,39 +214,28 @@ impl App for Chat {
     }
 }
 
-fn chat() -> (Offscreen, Context, Chat) {
-    let (mut r, mut ctx, mut app) = (
-        Offscreen::new(400.0, 300.0, 1.0).unwrap(),
-        Context::new(Theme::light()),
-        Chat::default(),
-    );
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    (r, ctx, app)
-}
-
 #[test]
 fn text_typed_after_tab_goes_to_the_next_input() {
-    let (mut r, mut ctx, mut app) = chat();
+    let mut d = harness(Chat::default());
     for (i, text) in ["a", "b", "c"].into_iter().enumerate() {
         if i > 0 {
-            ctx.input.push_key(Key::Tab);
+            d.ctx.input.push_key(Key::Tab);
         }
-        ctx.input.text.push_str(text);
+        d.ctx.input.text.push_str(text);
     }
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.inputs, ["a", "b", "c"]);
+    d.frame();
+    assert_eq!(d.app.inputs, ["a", "b", "c"]);
 }
 
 #[test]
 fn text_typed_after_enter_follows_what_enter_did() {
-    let (mut r, mut ctx, mut app) = chat();
-    ctx.input.text.push_str("hi");
-    ctx.input.push_key(Key::Enter);
-    ctx.input.text.push('x');
-    ctx.frame(&mut r, &mut app);
+    let mut d = harness(Chat::default());
+    d.ctx.input.text.push_str("hi");
+    d.ctx.input.push_key(Key::Enter);
+    d.ctx.input.text.push('x');
+    d.frame();
     assert_eq!(
-        (app.sent.as_slice(), app.inputs[0].as_str()),
+        (d.app.sent.as_slice(), d.app.inputs[0].as_str()),
         (&["hi".to_owned()][..], "x")
     );
 }
@@ -843,25 +829,24 @@ fn highlights_paint_behind_their_bytes_but_not_behind_a_passwords_dots() {
         }
     }
 
-    let mut r = Offscreen::new(320.0, 60.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Found {
+    let found = Found {
         value: "tent and tent".into(),
         password: false,
     };
+    let mut d = sized(found, 320.0, 60.0);
     // Runs of columns with the highlight in them.
-    let mut runs = |app: &mut Found| {
-        ctx.frame(&mut r, app);
-        let image = r.snapshot();
+    let runs = |d: &mut Harness<Found>| {
+        d.frame();
+        let image = d.snapshot();
         let green = |x: u32| {
             (0..image.height)
                 .any(|y| image.pixels[(y * image.width + x) as usize] & 0xffffff == 0x00ff00)
         };
         (0..image.width).filter(|&x| green(x) && (x == 0 || !green(x - 1))).count()
     };
-    assert_eq!(runs(&mut app), 2, "one behind each match");
-    app.password = true;
-    assert_eq!(runs(&mut app), 0);
+    assert_eq!(runs(&mut d), 2, "one behind each match");
+    d.app.password = true;
+    assert_eq!(runs(&mut d), 0);
 }
 
 /// A message box that grows to three rows, near the bottom of a page.

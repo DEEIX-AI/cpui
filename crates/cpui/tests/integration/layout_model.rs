@@ -1,7 +1,7 @@
 //! Stacks, which draw later children over earlier ones, baseline alignment, self alignment and
 //! aspect ratios.
 
-use crate::common::harness;
+use crate::common::{harness, sized};
 use cpui::accesskit::Role;
 use cpui::{App, Color, Context, Offscreen, Rect, Style, Theme, Ui};
 
@@ -283,9 +283,8 @@ fn a_stack_draws_a_plain_box_over_what_comes_before_it() {
             });
         }
     }
-    let mut target = Offscreen::new(200.0, 200.0, 1.0).unwrap();
-    Context::new(Theme::light()).frame(&mut target, &mut Overlap);
-    let image = target.snapshot();
+    let d = sized(Overlap, 200.0, 200.0);
+    let image = d.snapshot();
     let pixel = |x: u32, y: u32| image.pixels[(y * image.width + x) as usize] & 0xff_ffff;
     assert_eq!(pixel(50, 50), 0x33_7aeb);
     assert!((120..180).all(|y| (0..120).all(|x| pixel(x, y) == 0x33_7aeb)));

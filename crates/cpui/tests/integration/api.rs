@@ -1,18 +1,13 @@
 //! API ergonomics: stable ids, keys, canvas recording and widget sizes.
 
-use crate::common::{harness, rect_center};
 use cpui::{Align, App, Color, Context, Font, Offscreen, Rect, Sizing, Style, Theme, Ui};
+use cpui_test::Harness;
 
-fn renderer() -> Offscreen {
-    Offscreen::new(600.0, 400.0, 1.0).unwrap()
-}
+use crate::common::{harness, rect_center, sized};
 
-fn click(ctx: &mut Context, r: &mut Offscreen, app: &mut impl App, at: (f32, f32)) {
-    ctx.input.pointer = Some(at);
-    ctx.input.pressed = true;
-    ctx.frame(r, app);
-    ctx.input.released = true;
-    ctx.frame(r, app);
+/// Runs `app` in the 600 × 400 window these tests are written for.
+fn window<A: App>(app: A) -> Harness<A> {
+    sized(app, 600.0, 400.0)
 }
 
 #[derive(Default)]
@@ -34,20 +29,20 @@ impl App for Hint {
 
 #[test]
 fn conditional_label_does_not_move_focus_off_the_input() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Hint::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.input);
-    click(&mut ctx, &mut r, &mut app, at);
-    ctx.input.text.push('张');
-    ctx.frame(&mut r, &mut app);
+    let mut d = window(Hint::default());
+    d.frame();
+    d.frame();
+    let at = rect_center(d.app.input);
+    d.click_at(at);
+    d.ctx.input.text.push('张');
+    d.frame();
 
     // Ids counted per kind survive the extra text.
-    app.show_hint = true;
-    ctx.input.text.push('三');
-    let out = ctx.frame(&mut r, &mut app);
+    d.app.show_hint = true;
+    d.ctx.input.text.push('三');
+    let out = d.frame();
     assert!(out.ime);
-    assert_eq!(app.name, "张三");
+    assert_eq!(d.app.name, "张三");
 }
 
 struct Todos {
@@ -69,22 +64,21 @@ impl App for Todos {
 
 #[test]
 fn keyed_items_keep_focus_when_reordered() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Todos {
+    let mut d = window(Todos {
         items: vec![(1, "买菜".into()), (2, "写代码".into())],
         inputs: Vec::new(),
-    };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let second = app.inputs.iter().find(|(k, _)| *k == 2).unwrap().1;
-    click(&mut ctx, &mut r, &mut app, rect_center(second));
+    });
+    d.frame();
+    d.frame();
+    let second = d.app.inputs.iter().find(|(k, _)| *k == 2).unwrap().1;
+    d.click_at(rect_center(second));
 
     // Focus follows the keyed item.
-    app.items.swap(0, 1);
-    ctx.input.text.push('！');
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.items[0], (2, "写代码！".into()));
-    assert_eq!(app.items[1], (1, "买菜".into()));
+    d.app.items.swap(0, 1);
+    d.ctx.input.text.push('！');
+    d.frame();
+    assert_eq!(d.app.items[0], (2, "写代码！".into()));
+    assert_eq!(d.app.items[1], (1, "买菜".into()));
 }
 
 struct Chart {
@@ -116,7 +110,9 @@ impl App for Chart {
 
 #[test]
 fn canvas_records_draws_and_skips_unchanged_frames() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
+    // What the very first frame returns is read here, which a harness has drawn already.
+    let mut r = Offscreen::new(600.0, 400.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
     let mut app = Chart {
         value: 0.5,
         sizes: Vec::new(),
@@ -167,11 +163,8 @@ fn a_faded_opaque_canvas_blends_over_the_background() {
         }
     }
 
-    let draw = |opacity: f32, opaque: bool| {
-        let mut r = renderer();
-        Context::new(Theme::light()).frame(&mut r, &mut Faded { opacity, opaque });
-        r.snapshot().pixels.clone()
-    };
+    let draw =
+        |opacity: f32, opaque: bool| window(Faded { opacity, opaque }).snapshot().pixels.clone();
     // Faded or hidden, it draws as a canvas that is not opaque.
     for opacity in [0.0, 0.5] {
         assert!(
@@ -205,14 +198,13 @@ impl App for Paragraph {
 fn long_labels_wrap_to_their_container() {
     let mut y = [0.0; 2];
     for (k, wrap) in [false, true].into_iter().enumerate() {
-        let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-        let mut app = Paragraph {
+        let mut d = window(Paragraph {
             wrap,
             after: Rect::new(0.0, 0.0, 0.0, 0.0),
-        };
-        ctx.frame(&mut r, &mut app);
-        ctx.frame(&mut r, &mut app);
-        y[k] = app.after.y;
+        });
+        d.frame();
+        d.frame();
+        y[k] = d.app.after.y;
     }
     // Wraps to at least three lines.
     let line = Theme::light().font_size * 1.5;
@@ -240,23 +232,22 @@ impl App for LongRow {
 
 #[test]
 fn list_rows_keep_text_on_one_line_with_an_ellipsis() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = LongRow {
+    let mut d = window(LongRow {
         button: Rect::new(0.0, 0.0, 0.0, 0.0),
-    };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
+    });
+    d.frame();
+    d.frame();
     assert!(
-        app.button.x + app.button.w <= 200.5,
+        d.app.button.x + d.app.button.w <= 200.5,
         "button pushed out of the row: {:?}",
-        app.button
+        d.app.button
     );
-    let image = r.snapshot();
+    let image = d.snapshot();
     let px = |x: usize, y: usize| image.pixels[y * image.width as usize + x];
     let background = px(590, 390);
     let spilled = (32..120).any(|y| (0..200).any(|x| px(x, y) != background));
     assert!(!spilled, "text spilled out of the fixed-height row");
-    let text_right = app.button.x as usize;
+    let text_right = d.app.button.x as usize;
     let ends_near_button =
         (0..30).any(|y| (text_right - 20..text_right).any(|x| px(x, y) != background));
     assert!(
@@ -355,10 +346,9 @@ impl App for Aligned {
 fn wrapped_lines_follow_the_text_alignment() {
     // The leftmost inked x of the last line.
     let last_line_start = |align: Align| {
-        let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-        let mut app = Aligned(align);
-        ctx.frame(&mut r, &mut app);
-        let image = r.snapshot();
+        let mut d = window(Aligned(align));
+        d.frame();
+        let image = d.snapshot();
         let (w, bg) = (image.width as usize, image.pixels[0]);
         let inked = |y: usize| (0..w).find(|&x| image.pixels[y * w + x] != bg);
         let last = (0..image.height as usize).rev().find(|&y| inked(y).is_some());
