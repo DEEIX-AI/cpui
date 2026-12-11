@@ -456,3 +456,42 @@ fn the_app_keeps_and_changes_what_is_expanded() {
     d.frame();
     assert!(!shows(&d, "main.rs") && !shows(&d, "Port"));
 }
+
+/// A folder in a folder in a folder.
+#[derive(Default)]
+struct Deep(Option<&'static str>);
+
+impl App for Deep {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.tree(&mut self.0).children(|tree| {
+            tree.item("a", "a").children(|tree| {
+                tree.item("b", "b").children(|tree| {
+                    tree.item("c", "c").show();
+                });
+            });
+        });
+    }
+}
+
+#[test]
+fn a_branch_inside_a_closed_one_is_as_open_as_it_was() {
+    let mut d = Driver::new(Deep::default());
+    let shown = |d: &Driver<Deep>, label: &str| {
+        d.nodes()
+            .iter()
+            .any(|(_, n)| n.role() == Role::TreeItem && n.label() == Some(label))
+    };
+    let turn = |d: &mut Driver<Deep>, label: &str, key: Key| {
+        let item = d.node(Role::TreeItem, label);
+        d.click_node(&item);
+        d.key(key);
+        d.frame();
+    };
+    turn(&mut d, "a", Key::Right);
+    turn(&mut d, "b", Key::Right);
+    assert!(shown(&d, "c"));
+    turn(&mut d, "a", Key::Left);
+    assert!(!shown(&d, "b"));
+    turn(&mut d, "a", Key::Right);
+    assert!(shown(&d, "c"), "b is open as it was left");
+}

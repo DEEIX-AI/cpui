@@ -395,6 +395,8 @@ pub struct Context {
     /// Of each open dialog: the focus before it showed, and whether its ring was visible.
     pub(crate) dialog_focus: IdMap<Id, (Option<Id>, bool)>,
     pub(crate) toggles: IdMap<Id, (bool, u64)>,
+    /// Of a tree's branch declared inside another: that other.
+    pub(crate) inside: IdMap<Id, Id>,
     pub(crate) forms: IdMap<Id, (f32, u64)>,
     /// State of `Ui::local`.
     pub(crate) locals: IdMap<Id, (Box<dyn std::any::Any>, u64)>,
@@ -760,6 +762,7 @@ impl Context {
             dismissed: Vec::new(),
             dialog_focus: IdMap::default(),
             toggles: IdMap::default(),
+            inside: IdMap::default(),
             forms: IdMap::default(),
             locals: IdMap::default(),
             pending_drag: None,
@@ -1386,6 +1389,19 @@ impl Context {
         self.scope_of(i).map(|s| &s.ink)
     }
 
+    /// Whether the branch `id` of a tree was not declared because a branch around it is closed:
+    /// it then keeps whether it is open for when that one opens again.
+    fn inside_closed_branch(&self, mut id: Id, frame: u64) -> bool {
+        while let Some(&outer) = self.inside.get(&id) {
+            match self.toggles.get(&outer) {
+                Some(&(open, seen)) if seen == frame => return !open,
+                Some(_) => id = outer,
+                None => break,
+            }
+        }
+        false
+    }
+
     fn after_layout(&mut self) -> Option<Rect> {
         let n = self.tree.nodes.len();
         let scale = self.scale;
@@ -1453,7 +1469,17 @@ impl Context {
         // A dialog may not be declared on the frame it opens: keep it one more.
         self.dialogs.retain(|_, seen| *seen + 1 >= frame);
         self.dialog_focus.retain(|id, _| self.dialogs.contains_key(id));
-        self.toggles.retain(|_, &mut (_, seen)| seen == frame);
+        // Allocates only when something goes.
+        let mut gone = Vec::new();
+        for (&id, &(_, seen)) in &self.toggles {
+            if seen != frame && !self.inside_closed_branch(id, frame) {
+                gone.push(id);
+            }
+        }
+        for id in gone {
+            self.toggles.remove(&id);
+            self.inside.remove(&id);
+        }
         self.forms.retain(|_, &mut (_, seen)| seen == frame);
         // `Drop` does the cleanup.
         self.locals.retain(|_, (_, seen)| *seen == frame);
