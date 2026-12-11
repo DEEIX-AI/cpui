@@ -10,6 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{JClass, JObject, JString};
 use jni::refs::Reference;
+use jni::strings::JNIStr;
 use jni::sys::jint;
 use jni::{Env, JValue, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
@@ -48,6 +49,11 @@ const TEXT_EVENT: NativeMethod = native_method! {
 const BACK_EVENT: NativeMethod = native_method! {
     static fn back_event() -> (),
 };
+
+/// Returns whether the activity is `CpuiActivity`.
+pub(crate) fn cpui_activity() -> bool {
+    CPUI_ACTIVITY.load(Ordering::Relaxed)
+}
 
 /// Stores the activity and registers the native methods of `CpuiActivity`.
 pub(crate) fn set_app(app: &AndroidApp) {
@@ -108,7 +114,7 @@ fn wake() {
     }
 }
 
-/// Queues an event and wakes the event loop.
+/// Queues text input from the input method.
 fn text_event<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
@@ -132,19 +138,20 @@ fn text_event<'local>(
         _ => return Ok(()),
     };
     if TEXT_ACTIVE.load(Ordering::Relaxed) {
-        TEXT_EVENTS.lock().unwrap_or_else(|e| e.into_inner()).push(event);
-        wake();
+        queue_text_event(event);
     }
     Ok(())
 }
 
-/// Queues Escape for a system back press and wakes the event loop.
-fn back_event<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
-    TEXT_EVENTS
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push(TextEvent::Key(Key::Escape));
+/// Queues an event for the next frame and wakes the event loop.
+fn queue_text_event(event: TextEvent) {
+    TEXT_EVENTS.lock().unwrap_or_else(|e| e.into_inner()).push(event);
     wake();
+}
+
+/// Queues Escape for a system back press.
+fn back_event<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    queue_text_event(TextEvent::Key(Key::Escape));
     Ok(())
 }
 
@@ -159,7 +166,7 @@ pub(crate) fn take_text_events() -> Vec<TextEvent> {
 /// With `CpuiActivity`, starts or ends text input by focus (restarting if `switched`) and returns
 /// true.
 pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
-    if !CPUI_ACTIVITY.load(Ordering::Relaxed) {
+    if !cpui_activity() {
         return false;
     }
     if TEXT_ACTIVE.swap(focused, Ordering::Relaxed) != focused {
@@ -179,13 +186,13 @@ pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
 
 /// Starts input and shows the keyboard, or ends and hides it.
 fn set_text_input(on: bool) {
+    call_activity_flag(jni_str!("setTextInput"), on);
+}
+
+/// Calls a `CpuiActivity` method that takes a boolean.
+fn call_activity_flag(method: &JNIStr, on: bool) {
     with_activity(|env, activity| {
-        env.call_method(
-            activity,
-            jni_str!("setTextInput"),
-            jni_sig!("(Z)V"),
-            &[JValue::Bool(on)],
-        )?;
+        env.call_method(activity, method, jni_sig!("(Z)V"), &[JValue::Bool(on)])?;
         Ok(())
     });
 }
@@ -212,7 +219,7 @@ pub(crate) fn font_scale() -> f32 {
 }
 
 pub(crate) fn show_keyboard() {
-    if CPUI_ACTIVITY.load(Ordering::Relaxed) {
+    if cpui_activity() {
         set_text_input(true);
     } else if let Some(app) = APP.get() {
         app.show_soft_input(false);
@@ -414,16 +421,8 @@ pub(crate) fn insets() -> Option<[i32; 4]> {
 /// Light themes get dark system bar icons. Requires Android 11 (API 30).
 pub(crate) fn set_bar_appearance(dark: bool) {
     // `CpuiActivity` runs the call on the UI thread, where Android requires it.
-    if CPUI_ACTIVITY.load(Ordering::Relaxed) {
-        with_activity(|env, activity| {
-            env.call_method(
-                activity,
-                jni_str!("setBarAppearance"),
-                jni_sig!("(Z)V"),
-                &[JValue::Bool(dark)],
-            )?;
-            Ok(())
-        });
+    if cpui_activity() {
+        call_activity_flag(jni_str!("setBarAppearance"), dark);
         return;
     }
     with_window(|env, window| {
@@ -452,16 +451,7 @@ pub(crate) fn set_bar_appearance(dark: bool) {
 /// Has system back press Escape while CPUI has a popup or dialog that Escape closes; otherwise it
 /// goes on to the system, which leaves the app.
 pub(crate) fn set_back_handled(handled: bool) {
-    if !CPUI_ACTIVITY.load(Ordering::Relaxed) {
-        return;
+    if cpui_activity() {
+        call_activity_flag(jni_str!("setBackHandled"), handled);
     }
-    with_activity(|env, activity| {
-        env.call_method(
-            activity,
-            jni_str!("setBackHandled"),
-            jni_sig!("(Z)V"),
-            &[JValue::Bool(handled)],
-        )?;
-        Ok(())
-    });
 }
