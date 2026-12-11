@@ -44,10 +44,6 @@ fn simple(page: usize, pages: usize) -> Harness<Pages> {
     })
 }
 
-fn buttons(harness: &Harness<Pages>) -> usize {
-    harness.all(Role::Button).len()
-}
-
 #[test]
 fn a_pick_changes_the_page_once() {
     let mut harness = pages(0, 10);
@@ -118,7 +114,7 @@ fn the_keyboard_stays_on_a_button_as_the_page_changes() {
 fn the_simple_form_shows_the_page_and_the_count() {
     let mut harness = simple(2, 5);
     harness.get(Role::Label, "3 / 5");
-    assert_eq!(buttons(&harness), 2);
+    assert_eq!(harness.all(Role::Button).len(), 2);
     harness.click(Role::Button, "Next page");
     assert_eq!((harness.app.page, harness.app.changes), (3, 1));
 }

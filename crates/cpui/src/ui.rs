@@ -961,8 +961,8 @@ impl<'a> Ui<'a> {
         self.renderer.font_system()
     }
 
-    /// Returns the time since the first frame of the interface, as of this frame. A clock for animations
-    /// that also works in the browser, where `std::time::Instant` does not.
+    /// Returns the time since the first frame of the interface, as of this frame. A clock for
+    /// animations that also works in the browser, where `std::time::Instant` does not.
     ///
     /// # Examples
     ///

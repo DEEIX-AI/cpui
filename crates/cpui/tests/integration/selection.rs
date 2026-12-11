@@ -30,10 +30,6 @@ fn press(harness: &mut Harness<Page>, at: (f32, f32)) {
     harness.press_at(at);
 }
 
-fn release(harness: &mut Harness<Page>) {
-    harness.release();
-}
-
 fn copied(harness: &mut Harness<Page>) -> Option<String> {
     harness.key(Key::Copy).clipboard
 }
@@ -43,10 +39,10 @@ fn dragging_across_a_selectable_label_selects_its_text() {
     let mut harness = page();
     press(&mut harness, (20.0, 28.0));
     harness.move_to((370.0, 28.0));
-    release(&mut harness);
+    harness.release();
     assert_eq!(copied(&mut harness).as_deref(), Some("hello world 你好"));
     press(&mut harness, (200.0, 250.0));
-    release(&mut harness);
+    harness.release();
     assert_eq!(copied(&mut harness), None);
 }
 
@@ -55,11 +51,11 @@ fn double_click_selects_a_word_and_triple_click_everything() {
     let mut harness = page();
     for _ in 0..2 {
         press(&mut harness, (30.0, 28.0));
-        release(&mut harness);
+        harness.release();
     }
     assert_eq!(copied(&mut harness).as_deref(), Some("hello"));
     press(&mut harness, (30.0, 28.0));
-    release(&mut harness);
+    harness.release();
     assert_eq!(copied(&mut harness).as_deref(), Some("hello world 你好"));
 }
 
@@ -68,7 +64,7 @@ fn plain_labels_are_not_selectable() {
     let mut harness = page();
     press(&mut harness, (20.0, 55.0));
     harness.move_to((200.0, 55.0));
-    release(&mut harness);
+    harness.release();
     assert_eq!(copied(&mut harness), None);
 }
 
@@ -81,7 +77,7 @@ fn double_click_in_a_text_input_keeps_the_whole_word() {
     );
     for _ in 0..2 {
         press(&mut harness, at);
-        release(&mut harness);
+        harness.release();
     }
     assert_eq!(copied(&mut harness).as_deref(), Some("alpha"));
 }

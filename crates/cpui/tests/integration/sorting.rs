@@ -52,17 +52,12 @@ fn files() -> Harness<Files> {
 
 trait FilesExt {
     fn header(&self, label: &str) -> Node;
-    fn click_header(&mut self, label: &str);
     fn names(&self) -> Vec<&'static str>;
 }
 
 impl FilesExt for Harness<Files> {
     fn header(&self, label: &str) -> Node {
         self.get(Role::ColumnHeader, label).node
-    }
-
-    fn click_header(&mut self, label: &str) {
-        self.click(Role::ColumnHeader, label);
     }
 
     fn names(&self) -> Vec<&'static str> {
@@ -73,13 +68,13 @@ impl FilesExt for Harness<Files> {
 #[test]
 fn clicking_a_header_cycles_ascending_descending_and_off() {
     let mut harness = files();
-    harness.click_header("Name");
+    harness.click(Role::ColumnHeader, "Name");
     assert_eq!(harness.app.sort, Some(Sort::ascending(0)));
     assert_eq!(harness.names(), ["a.txt", "b.txt", "c.txt"]);
-    harness.click_header("Name");
+    harness.click(Role::ColumnHeader, "Name");
     assert_eq!(harness.app.sort, Some(Sort::descending(0)));
     assert_eq!(harness.names(), ["c.txt", "b.txt", "a.txt"]);
-    harness.click_header("Name");
+    harness.click(Role::ColumnHeader, "Name");
     assert_eq!(harness.app.sort, None);
     assert_eq!(harness.app.sort_changes, 3);
 }
@@ -87,9 +82,9 @@ fn clicking_a_header_cycles_ascending_descending_and_off() {
 #[test]
 fn another_column_starts_ascending() {
     let mut harness = files();
-    harness.click_header("Name");
-    harness.click_header("Name");
-    harness.click_header("Size");
+    harness.click(Role::ColumnHeader, "Name");
+    harness.click(Role::ColumnHeader, "Name");
+    harness.click(Role::ColumnHeader, "Size");
     assert_eq!(harness.app.sort, Some(Sort::ascending(1)));
     assert_eq!(harness.names(), ["c.txt", "a.txt", "b.txt"]);
 }
@@ -101,12 +96,12 @@ fn only_sortable_columns_are_headers_and_they_report_the_direction() {
     let headers: Vec<_> = headers.iter().filter_map(|header| header.name()).collect();
     assert_eq!(headers, ["Name", "Size"]);
     assert_eq!(harness.header("Name").sort_direction(), None);
-    harness.click_header("Size");
+    harness.click(Role::ColumnHeader, "Size");
     assert_eq!(
         harness.header("Size").sort_direction(),
         Some(AxSort::Ascending)
     );
-    harness.click_header("Size");
+    harness.click(Role::ColumnHeader, "Size");
     assert_eq!(
         harness.header("Size").sort_direction(),
         Some(AxSort::Descending)

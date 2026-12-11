@@ -284,10 +284,6 @@ fn click(harness: &mut Harness<MultiFiles>, label: &str, command: bool, shift: b
     harness.hold_shift(false);
 }
 
-fn secondary_click(harness: &mut Harness<MultiFiles>, label: &str) {
-    harness.secondary_click_at(harness.get(Role::TreeItem, label).center());
-}
-
 fn picked(harness: &Harness<MultiFiles>) -> Vec<&'static str> {
     harness.app.picked.iter().copied().collect()
 }
@@ -390,11 +386,11 @@ fn multi_select_secondary_click_preserves_existing_selection() {
     assert_eq!(picked(&harness), ["lib.rs", "main.rs", "src"]);
 
     // Right-clicking an item already inside the selection keeps all three selected.
-    secondary_click(&mut harness, "main.rs");
+    harness.secondary_click(Role::TreeItem, "main.rs");
     assert_eq!(picked(&harness), ["lib.rs", "main.rs", "src"]);
 
     // Right-clicking outside the selection selects only that item.
-    secondary_click(&mut harness, "README.md");
+    harness.secondary_click(Role::TreeItem, "README.md");
     assert_eq!(
         (picked(&harness), harness.app.last),
         (vec!["README.md"], Some("README.md"))

@@ -86,14 +86,10 @@ fn escape_closes_the_panel() {
     assert_eq!(harness.app.changes, 0);
 }
 
-fn tab(harness: &mut Harness<Page>) {
-    harness.key(Key::Tab);
-}
-
 #[test]
 fn the_area_and_the_hue_bar_are_sliders_moved_by_arrows() {
     let mut harness = open();
-    tab(&mut harness);
+    harness.key(Key::Tab);
     let area = "Saturation and brightness";
     assert_eq!(harness.focused(), Some(harness.get(Role::Slider, area)));
     // #2563EB: saturation 84%, brightness 92%.
@@ -117,7 +113,7 @@ fn the_area_and_the_hue_bar_are_sliders_moved_by_arrows() {
         "Shift steps by ten"
     );
 
-    tab(&mut harness);
+    harness.key(Key::Tab);
     assert_eq!(harness.focused(), Some(harness.get(Role::Slider, "Hue")));
     let hue =
         |harness: &Harness<Page>| harness.get(Role::Slider, "Hue").node.numeric_value().unwrap();
@@ -142,13 +138,13 @@ fn a_preset_is_a_button_chosen_with_the_keyboard() {
     let mut harness = open();
     // The area, the hue bar, the hex field, then the presets.
     for _ in 0..4 {
-        tab(&mut harness);
+        harness.key(Key::Tab);
     }
     assert_eq!(
         harness.focused(),
         Some(harness.get(Role::Button, "#DC2626"))
     );
-    tab(&mut harness);
+    harness.key(Key::Tab);
     assert_eq!(
         harness.focused(),
         Some(harness.get(Role::Button, "#16A34A"))
