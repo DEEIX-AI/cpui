@@ -42,10 +42,11 @@ fn a_drawer_closes_when_dragged_far_enough_down() {
         d.frame();
         d.frame();
     };
-    // A little way, and it stays.
+    // A little way, and it stays, back where it was: at once, as motion is off.
     hold(&mut d, 10.0);
     release(&mut d, false);
     assert!(d.app.shown);
+    assert_eq!(d.node(Role::Dialog, "Move goal").bounds(), Some(panel));
     // Most of its height, and it goes when let go, even outside the window, but not before.
     hold(&mut d, 200.0);
     d.ctx.input.pointer = None;

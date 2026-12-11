@@ -1687,18 +1687,14 @@ impl<'a> Drawer<'_, 'a> {
                 let from = *drag.from.get_or_insert(y - drag.down);
                 drag.down = (y - from).max(0.0);
             }
+            ui.ctx.hold_length(self.id, 1, drag.down);
         } else {
             let released = drag.from.take().is_some() && input.released && !input.cancel;
             if open && released && drag.down > DRAWER_DISMISS.min(height / 3.0) {
                 ui.dismiss_dialog(self.id);
                 open = false;
             } else if open && drag.down > 0.0 {
-                drag.down = if drag.down < 0.5 {
-                    0.0
-                } else {
-                    drag.down * 0.75
-                };
-                ui.ctx.repaint = true;
+                drag.down = ui.ctx.animate_length(self.id, 1, 0.0, REVEAL);
             }
         }
         let shown = ui.dialog_shown(self.id, open);
