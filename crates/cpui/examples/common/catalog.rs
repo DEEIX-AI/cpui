@@ -1576,6 +1576,13 @@ impl Catalog {
                 });
             },
         );
+        row(ui, "ui.steps", "Done, current and to come", |ui| {
+            ui.steps(1).children(|steps| {
+                steps.item("Account");
+                steps.item("Profile").description("Name and photo");
+                steps.item("Review");
+            });
+        });
         row(ui, "ui.tree", "Tree: expanding, arrow keys", |ui| {
             ui.tree(&mut self.folder).children(|tree| {
                 tree.item(1, "src").icon(IconName::Folder).default_open(true).children(|tree| {

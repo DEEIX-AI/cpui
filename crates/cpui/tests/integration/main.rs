@@ -59,6 +59,7 @@ mod sheet;
 mod skeleton;
 mod sorting;
 mod states;
+mod steps;
 mod stick_to_end;
 mod submenu;
 mod table_selection;
