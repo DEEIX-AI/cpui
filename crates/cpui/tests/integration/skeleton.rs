@@ -1,6 +1,10 @@
 //! Skeletons: a block the size it is given, which pulses only while the theme has motion.
 
-use cpui::{App, Context, Offscreen, Style, Theme, Ui};
+use cpui::accesskit::Role;
+use cpui::{App, Style, Theme, Ui};
+use cpui_test::{Harness, Setup};
+
+use crate::common::sized;
 
 struct Page;
 
@@ -18,12 +22,10 @@ fn frames(motion: f32) -> (bool, usize) {
         motion,
         ..Theme::light()
     };
-    let mut r = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(theme);
-    ctx.frame(&mut r, &mut Page);
-    let out = ctx.frame(&mut r, &mut Page);
-    let background = r.snapshot().pixels[0];
-    let drawn = r.snapshot().pixels.iter().filter(|&&p| p != background).count();
+    let mut harness = Harness::with(Setup::new().size(300, 200).theme(theme).motion(true), Page);
+    let out = harness.frame();
+    let background = harness.snapshot().pixels[0];
+    let drawn = harness.snapshot().pixels.iter().filter(|&&p| p != background).count();
     (out.repaint, drawn)
 }
 
@@ -49,15 +51,6 @@ fn it_is_one_line_of_text_high() {
             });
         }
     }
-    let mut r = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut r, &mut Lines);
-    let tree = ctx.accessibility();
-    let (_, text) = (tree.nodes.iter()).find(|(_, n)| n.value() == Some("Loaded")).unwrap();
-    let b = text.bounds().unwrap();
-    assert_eq!(
-        b.y0,
-        b.height(),
-        "the text starts one of its own lines down"
-    );
+    let text = sized(Lines, 300.0, 200.0).get(Role::Label, "Loaded").rect();
+    assert_eq!(text.y, text.h, "the text starts one of its own lines down");
 }

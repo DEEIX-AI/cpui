@@ -700,7 +700,7 @@ pub struct Context {
     /// A dismissing dialog restored focus before the next pass removes its scrim.
     pub(crate) modal_focus_restored: bool,
     last_time: Option<Instant>,
-    /// Origin of continuous animations.
+    /// Origin of continuous animations: the time of the first frame.
     pub(crate) epoch: Instant,
     /// Seconds since the previous frame, in the first pass; 0 in later passes.
     dt: f32,
@@ -1187,6 +1187,10 @@ impl Context {
             self.set_locale(locale);
         }
         let now = self.input.time.unwrap_or_else(Instant::now);
+        // From the first frame, whose time a host may give: the same in every run of a test.
+        if self.last_time.is_none() {
+            self.epoch = now;
+        }
         // While transitions run, they advance by the time between frames, at most a 15 Hz
         // frame. After an idle spell, such as before a click, by one 60 Hz frame, so that a
         // transition starts at its beginning.

@@ -916,8 +916,14 @@ fn main() -> Result<(), cpui::Error> {
 
 ## 11. Testing
 
-An interface can be driven frame by frame without opening a window. `Offscreen` is the drawing
-target, and `Context` holds the interface state and receives input.
+The optional `cpui-test` crate runs an app in a harness for tests: it finds widgets by role and
+name, clicks and types as a user does, keeps a clock of its own and compares what was drawn with
+reference images. See [Testing](testing.md).
+
+The harness is built on two types that are public themselves, for a test that needs more, or a
+host that draws the interface into something other than a window. An interface can be driven
+frame by frame without opening one: `Offscreen` is the drawing target, and `Context` holds the
+interface state and receives input.
 
 ```rust
 use cpui::{App, Context, Offscreen, Theme, Ui};

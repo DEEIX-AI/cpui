@@ -1,8 +1,9 @@
 //! Table sorting by header clicks and keys, arrows and accessibility.
 
-use crate::common::Driver;
+use crate::common::sized;
 use cpui::accesskit::{Node, Role, SortDirection as AxSort};
 use cpui::{Align, App, Key, Sort, SortDirection, TableColumn, Ui};
+use cpui_test::Harness;
 
 struct Files {
     rows: Vec<(&'static str, u64)>,
@@ -40,22 +41,23 @@ impl App for Files {
     }
 }
 
-fn files() -> Driver<Files> {
+fn files() -> Harness<Files> {
     let app = Files {
         rows: vec![("b.txt", 20), ("c.txt", 5), ("a.txt", 10)],
         sort: None,
         sort_changes: 0,
     };
-    Driver::with_size(app, 500.0, 300.0)
+    sized(app, 500.0, 300.0)
 }
 
-impl Driver<Files> {
-    fn header(&self, label: &str) -> Node {
-        self.node(Role::ColumnHeader, label)
-    }
+trait FilesExt {
+    fn header(&self, label: &str) -> Node;
+    fn names(&self) -> Vec<&'static str>;
+}
 
-    fn click_header(&mut self, label: &str) {
-        self.click(Role::ColumnHeader, label);
+impl FilesExt for Harness<Files> {
+    fn header(&self, label: &str) -> Node {
+        self.get(Role::ColumnHeader, label).node
     }
 
     fn names(&self) -> Vec<&'static str> {
@@ -65,54 +67,56 @@ impl Driver<Files> {
 
 #[test]
 fn clicking_a_header_cycles_ascending_descending_and_off() {
-    let mut d = files();
-    d.click_header("Name");
-    assert_eq!(d.app.sort, Some(Sort::ascending(0)));
-    assert_eq!(d.names(), ["a.txt", "b.txt", "c.txt"]);
-    d.click_header("Name");
-    assert_eq!(d.app.sort, Some(Sort::descending(0)));
-    assert_eq!(d.names(), ["c.txt", "b.txt", "a.txt"]);
-    d.click_header("Name");
-    assert_eq!(d.app.sort, None);
-    assert_eq!(d.app.sort_changes, 3);
+    let mut harness = files();
+    harness.click(Role::ColumnHeader, "Name");
+    assert_eq!(harness.app.sort, Some(Sort::ascending(0)));
+    assert_eq!(harness.names(), ["a.txt", "b.txt", "c.txt"]);
+    harness.click(Role::ColumnHeader, "Name");
+    assert_eq!(harness.app.sort, Some(Sort::descending(0)));
+    assert_eq!(harness.names(), ["c.txt", "b.txt", "a.txt"]);
+    harness.click(Role::ColumnHeader, "Name");
+    assert_eq!(harness.app.sort, None);
+    assert_eq!(harness.app.sort_changes, 3);
 }
 
 #[test]
 fn another_column_starts_ascending() {
-    let mut d = files();
-    d.click_header("Name");
-    d.click_header("Name");
-    d.click_header("Size");
-    assert_eq!(d.app.sort, Some(Sort::ascending(1)));
-    assert_eq!(d.names(), ["c.txt", "a.txt", "b.txt"]);
+    let mut harness = files();
+    harness.click(Role::ColumnHeader, "Name");
+    harness.click(Role::ColumnHeader, "Name");
+    harness.click(Role::ColumnHeader, "Size");
+    assert_eq!(harness.app.sort, Some(Sort::ascending(1)));
+    assert_eq!(harness.names(), ["c.txt", "a.txt", "b.txt"]);
 }
 
 #[test]
 fn only_sortable_columns_are_headers_and_they_report_the_direction() {
-    let mut d = files();
-    let nodes = d.ctx.accessibility().nodes;
-    let headers: Vec<_> = nodes
-        .iter()
-        .filter(|(_, n)| n.role() == Role::ColumnHeader)
-        .map(|(_, n)| n.label().unwrap().to_owned())
-        .collect();
+    let mut harness = files();
+    let headers = harness.all(Role::ColumnHeader);
+    let headers: Vec<_> = headers.iter().filter_map(|header| header.name()).collect();
     assert_eq!(headers, ["Name", "Size"]);
-    assert_eq!(d.header("Name").sort_direction(), None);
-    d.click_header("Size");
-    assert_eq!(d.header("Size").sort_direction(), Some(AxSort::Ascending));
-    d.click_header("Size");
-    assert_eq!(d.header("Size").sort_direction(), Some(AxSort::Descending));
+    assert_eq!(harness.header("Name").sort_direction(), None);
+    harness.click(Role::ColumnHeader, "Size");
+    assert_eq!(
+        harness.header("Size").sort_direction(),
+        Some(AxSort::Ascending)
+    );
+    harness.click(Role::ColumnHeader, "Size");
+    assert_eq!(
+        harness.header("Size").sort_direction(),
+        Some(AxSort::Descending)
+    );
 }
 
 #[test]
 fn the_keyboard_sorts_a_focused_header() {
-    let mut d = files();
-    d.key(Key::Tab);
-    d.key(Key::Enter);
-    assert_eq!(d.app.sort, Some(Sort::ascending(0)));
-    d.key(Key::Space);
+    let mut harness = files();
+    harness.key(Key::Tab);
+    harness.key(Key::Enter);
+    assert_eq!(harness.app.sort, Some(Sort::ascending(0)));
+    harness.key(Key::Space);
     assert_eq!(
-        d.app.sort.map(|s| s.direction),
+        harness.app.sort.map(|s| s.direction),
         Some(SortDirection::Descending)
     );
 }
@@ -128,6 +132,6 @@ fn without_a_binding_headers_stay_plain_text() {
             });
         }
     }
-    let d = Driver::with_size(Plain, 300.0, 200.0);
-    assert!(!d.nodes().iter().any(|(_, n)| n.role() == Role::ColumnHeader));
+    let harness = sized(Plain, 300.0, 200.0);
+    assert!(harness.all(Role::ColumnHeader).is_empty());
 }

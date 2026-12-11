@@ -1,10 +1,12 @@
 //! Sliders, tabs, progress bars, bitmaps and bitmap icons.
 
-use crate::common::Driver;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cpui::accesskit::Role;
-use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
+use cpui::{App, Bitmap, Key, Rect, Style, Theme, Ui};
+use cpui_test::{Harness, Setup};
+
+use crate::common::{sized, window};
 
 #[derive(Default)]
 struct Controls {
@@ -40,52 +42,31 @@ impl App for Controls {
     }
 }
 
-fn setup(app: Controls) -> (Offscreen, Context, Controls) {
-    let (mut r, mut ctx, mut app) = (
-        Offscreen::new(400.0, 300.0, 1.0).unwrap(),
-        Context::new(Theme::light()),
-        app,
-    );
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    (r, ctx, app)
-}
-
 #[test]
 fn sliders_follow_the_pointer_and_snap_to_steps() {
-    let (mut r, mut ctx, mut app) = setup(Controls::default());
-    let s = app.slider;
-    ctx.input.pointer = Some((s.right() - 1.0, s.y + 8.0));
-    ctx.input.pressed = true;
-    ctx.input.down = true;
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.value, 10.0);
+    let mut harness = window(Controls::default());
+    let s = harness.app.slider;
+    harness.press_at((s.right() - 1.0, s.y + 8.0));
+    harness.frame();
+    assert_eq!(harness.app.value, 10.0);
     // About 0.43, rounded by the step to 4.
-    ctx.input.pointer = Some((s.x + 8.0 + (s.w - 16.0) * 0.43, s.y + 8.0));
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.value, 4.0);
-    ctx.input.released = true;
-    ctx.input.down = false;
-    ctx.frame(&mut r, &mut app);
-    ctx.input.pointer = Some((s.x + 1.0, s.y + 8.0));
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.value, 4.0);
-    assert_eq!(app.changed, 2);
+    harness.move_to((s.x + 8.0 + (s.w - 16.0) * 0.43, s.y + 8.0));
+    assert_eq!(harness.app.value, 4.0);
+    harness.release();
+    harness.move_to((s.x + 1.0, s.y + 8.0));
+    assert_eq!(harness.app.value, 4.0);
+    assert_eq!(harness.app.changed, 2);
 }
 
 #[test]
 fn tabs_select_the_clicked_label() {
-    let (mut r, mut ctx, mut app) = setup(Controls::default());
-    let t = app.tabs;
+    let mut harness = window(Controls::default());
+    let t = harness.app.tabs;
     // Click inside the third of three similar tabs.
     let at = (t.x + t.w * 0.85, t.y + t.h / 2.0);
-    ctx.input.pointer = Some(at);
-    ctx.input.pressed = true;
-    ctx.frame(&mut r, &mut app);
-    ctx.input.released = true;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!((app.tab, app.tab_changes), (2, 1));
+    harness.press_at(at);
+    harness.release();
+    assert_eq!((harness.app.tab, harness.app.tab_changes), (2, 1));
 }
 
 #[test]
@@ -97,67 +78,71 @@ fn tabs_apply_navigation_keys_in_order_within_one_frame() {
         ([Key::Left, Key::End], 2),
     ] {
         for split in [true, false] {
-            let (mut r, mut ctx, mut app) = setup(Controls {
+            let mut harness = window(Controls {
                 tab: 1,
                 ..Controls::default()
             });
             // Tab once to the slider, then to the tabs.
             for _ in 0..2 {
-                ctx.input.keys.push(Key::Tab);
-                ctx.frame(&mut r, &mut app);
+                harness.key(Key::Tab);
             }
             for key in keys {
-                ctx.input.keys.push(key);
+                harness.ctx.input.keys.push(key);
                 if split {
-                    ctx.frame(&mut r, &mut app);
+                    harness.frame();
                 }
             }
-            ctx.frame(&mut r, &mut app);
-            assert_eq!(app.tab, expected, "keys {keys:?}, separate frames: {split}");
+            harness.frame();
+            assert_eq!(
+                harness.app.tab, expected,
+                "keys {keys:?}, separate frames: {split}"
+            );
         }
     }
 }
 
 #[test]
 fn progress_fills_its_fraction() {
-    let (r, _, app) = setup(Controls {
+    let harness = window(Controls {
         progress: 0.5,
         ..Controls::default()
     });
-    let image = r.snapshot();
+    let image = harness.snapshot();
     let w = image.width as usize;
-    let y = (app.bar.y + app.bar.h / 2.0) as usize;
+    let y = (harness.app.bar.y + harness.app.bar.h / 2.0) as usize;
     let px = |x: f32| image.pixels[y * w + x as usize];
-    let (start, end) = (px(app.bar.x + 10.0), px(app.bar.right() - 10.0));
+    let (start, end) = (
+        px(harness.app.bar.x + 10.0),
+        px(harness.app.bar.right() - 10.0),
+    );
     assert_ne!(
         start, end,
         "left half is the accent color, right half the track color"
     );
-    assert_eq!(px(app.bar.x + app.bar.w * 0.45), start);
-    assert_eq!(px(app.bar.x + app.bar.w * 0.55), end);
+    assert_eq!(px(harness.app.bar.x + harness.app.bar.w * 0.45), start);
+    assert_eq!(px(harness.app.bar.x + harness.app.bar.w * 0.55), end);
 }
 
 #[test]
 fn progress_of_unknown_length_moves_until_it_has_a_fraction() {
-    let mut d = Driver::new(Controls {
+    let mut harness = window(Controls {
         unknown: true,
         ..Controls::default()
     });
-    let start = Instant::now();
-    d.ctx.input.time = Some(start);
-    d.frame();
-    d.ctx.input.time = Some(start + Duration::from_millis(300));
-    let out = d.frame();
+    let out = harness.advance(Duration::from_millis(300));
     assert!(
         out.damaged > 0.0 && out.repaint,
         "a part of it keeps moving"
     );
-    let value = d.first(Role::ProgressIndicator).numeric_value();
+    let value = harness.only(Role::ProgressIndicator).node.numeric_value();
     assert_eq!(value, None, "and it tells no value");
 
-    d.app.unknown = false;
-    d.frame();
-    assert!(!d.frame().repaint, "with a fraction, it comes to rest");
+    harness.app.unknown = false;
+    harness.frame();
+    assert!(
+        !harness.frame().repaint,
+        "with a fraction, it comes to rest"
+    );
 }
 
 #[test]
@@ -166,14 +151,14 @@ fn bitmaps_check_their_size_and_draw_without_redrawing_when_unchanged() {
     let red_green: Vec<u8> = [[255, 0, 0, 255], [0, 255, 0, 255]].concat();
     let bitmap = Bitmap::from_rgba(2, 1, red_green).unwrap();
     assert_eq!(bitmap.size(), (2, 1));
-    let (mut r, mut ctx, mut app) = setup(Controls {
+    let mut harness = window(Controls {
         bitmap: Some(bitmap),
         ..Controls::default()
     });
-    let out = ctx.frame(&mut r, &mut app);
+    let out = harness.frame();
     assert_eq!(out.damaged, 0.0, "the same bitmap is not redrawn");
     // Scaled to 4×2: left red, right green.
-    let image = r.snapshot();
+    let image = harness.snapshot();
     let reds = image.pixels.iter().filter(|&&p| p & 0xffffff == 0xff0000).count();
     let greens = image.pixels.iter().filter(|&&p| p & 0xffffff == 0x00ff00).count();
     assert_eq!((reds, greens), (4, 4));
@@ -202,14 +187,14 @@ fn bitmaps_drawn_smaller_average_the_pixels_they_cover() {
         (Bitmap::from_rgba(4, 4, board).unwrap(), (2.0, 2.0)),
         (Bitmap::from_rgba(2, 1, edge).unwrap(), (1.0, 1.0)),
     ];
-    let mut d = Driver::new(Images(images, Vec::new()));
-    d.frame();
-    let image = d.r.snapshot();
+    let mut harness = window(Images(images, Vec::new()));
+    harness.frame();
+    let image = harness.snapshot();
     let at = |rect: Rect, x: f32, y: f32| {
         let (x, y) = ((rect.x + x) as usize, (rect.y + y) as usize);
         image.pixels[y * image.width as usize + x] & 0xff_ffff
     };
-    let [thirds, board, edge] = d.app.1[..] else {
+    let [thirds, board, edge] = harness.app.1[..] else {
         panic!("three images")
     };
     assert_eq!([at(thirds, 0.0, 0.0), at(thirds, 1.0, 0.0)], [0x55_5555; 2]);
@@ -241,18 +226,16 @@ fn bitmaps_drawn_smaller_stay_averaged_as_they_scroll() {
     // A 1-pixel checkerboard, drawn smaller: averaged, it has neither black nor white.
     let board = (0..36).flat_map(|i| gray(if (i + i / 6) % 2 == 0 { 255 } else { 0 }));
     let board = Bitmap::from_rgba(6, 6, board.collect::<Vec<u8>>()).unwrap();
-    let mut target = Offscreen::new(40.0, 60.0, 1.5).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Board(board, Rect::default());
-    ctx.frame(&mut target, &mut app);
+    let setup = Setup::new().size(40, 60).scale(1.5);
+    let mut harness = Harness::with(setup, Board(board, Rect::default()));
     for step in 0..24 {
-        (ctx.input.pointer, ctx.input.scroll) = (Some((20.0, 30.0)), 0.25);
-        (ctx.input.touch_scroll, ctx.input.down) = (true, true);
-        ctx.frame(&mut target, &mut app);
-        let image = target.snapshot();
+        (harness.ctx.input.pointer, harness.ctx.input.scroll) = (Some((20.0, 30.0)), 0.25);
+        (harness.ctx.input.touch_scroll, harness.ctx.input.down) = (true, true);
+        harness.frame();
+        let image = harness.snapshot();
         // Its rect is from before this step: look a pixel inside it.
         let px = |v: f32| (v * 1.5) as u32;
-        let r = app.1;
+        let r = harness.app.1;
         let (xs, ys) = (
             px(r.x) + 1..px(r.right()) - 1,
             px(r.y) + 1..px(r.bottom()) - 1,
@@ -278,9 +261,8 @@ fn a_bitmap_icon_is_scaled_into_the_icon_square_without_stretching() {
     // Four times an icon's size, twice as wide as tall.
     let red = Bitmap::from_rgba(64, 32, [255, 0, 0, 255].repeat(64 * 32)).unwrap();
     let theme = Theme::light();
-    let mut r = Offscreen::new(200.0, 60.0, 1.0).unwrap();
-    Context::new(theme).frame(&mut r, &mut Service(red));
-    let image = r.snapshot();
+    let harness = sized(Service(red), 200.0, 60.0);
+    let image = harness.snapshot();
     let (xs, ys): (Vec<u32>, Vec<u32>) = (0..image.width * image.height)
         .filter(|&i| image.pixels[i as usize] & 0xffffff == 0xff0000)
         .map(|i| (i % image.width, i / image.width))
@@ -315,26 +297,26 @@ fn closable_tabs_scroll_to_the_selection_and_close() {
         file: 1,
         asked: None,
     };
-    let mut d = Driver::with_size(files, 240.0, 100.0);
-    let tab = |d: &Driver<Files>, n: u8| {
-        let node = d.node(Role::Tab, &format!("文件 {n}"));
+    let mut harness = sized(files, 240.0, 100.0);
+    let tab = |harness: &Harness<Files>, n: u8| {
+        let node = harness.get(Role::Tab, &format!("文件 {n}")).node;
         node.bounds().unwrap()
     };
-    d.key(Key::Tab);
-    d.key(Key::End);
-    d.frame();
-    assert!(tab(&d, 8).x1 <= 240.0, "the selection is shown");
+    harness.key(Key::Tab);
+    harness.key(Key::End);
+    harness.frame();
+    assert!(tab(&harness, 8).x1 <= 240.0, "the selection is shown");
     // Delete asks to close the selected tab, which stays selected until the app removes it;
     // then the one before takes its place.
-    d.key(Key::Delete);
-    d.frame();
-    assert_eq!((d.app.asked, d.app.file), (Some(8), 8));
-    d.app.open.pop();
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.file, 7);
+    harness.key(Key::Delete);
+    harness.frame();
+    assert_eq!((harness.app.asked, harness.app.file), (Some(8), 8));
+    harness.app.open.pop();
+    harness.frame();
+    harness.frame();
+    assert_eq!(harness.app.file, 7);
     // A click on another tab's button asks for that one, and selects nothing.
-    let before = tab(&d, 6);
-    d.click_at((before.x1 as f32 - 14.0, before.y0 as f32 + 12.0));
-    assert_eq!((d.app.asked, d.app.file), (Some(6), 7));
+    let before = tab(&harness, 6);
+    harness.click_at((before.x1 as f32 - 14.0, before.y0 as f32 + 12.0));
+    assert_eq!((harness.app.asked, harness.app.file), (Some(6), 7));
 }

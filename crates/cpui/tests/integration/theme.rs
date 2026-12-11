@@ -1,10 +1,19 @@
 //! Themes: choice by appearance, changes during a build, interaction in custom widgets and
 //! transitions with their own motion.
 
-use cpui::{App, Appearance, Color, Context, Motion, Offscreen, Rect, TextScale, Theme, Ui};
+use std::time::Duration;
 
-fn target() -> Offscreen {
-    Offscreen::new(300.0, 200.0, 1.0).expect("offscreen target")
+use cpui::{App, Appearance, Color, Context, Motion, Rect, TextScale, Theme, Ui};
+use cpui_test::{Harness, Setup};
+
+/// Runs `app` in a 300 × 200 window with the light theme.
+fn light<A: App>(app: A) -> Harness<A> {
+    themed(Theme::light(), app)
+}
+
+/// Runs `app` in a 300 × 200 window with `theme` as it is, its transitions kept.
+fn themed<A: App>(theme: Theme, app: A) -> Harness<A> {
+    Harness::with(Setup::new().size(300, 200).theme(theme).motion(true), app)
 }
 
 /// The two themes without motion: a change shows at once.
@@ -17,14 +26,14 @@ fn still() -> (Theme, Theme) {
 }
 
 /// The pixel at `(x, y)`.
-fn pixel(target: &Offscreen, x: f32, y: f32) -> Color {
-    let image = target.snapshot();
+fn pixel<A: App>(harness: &Harness<A>, x: f32, y: f32) -> Color {
+    let image = harness.snapshot();
     Color::hex(image.pixels[(y as u32 * image.width + x as u32) as usize] & 0x00ff_ffff)
 }
 
 /// The bottom left pixel.
-fn corner(target: &Offscreen) -> Color {
-    pixel(target, 0.0, target.snapshot().height as f32 - 1.0)
+fn corner<A: App>(harness: &Harness<A>) -> Color {
+    pixel(harness, 0.0, harness.snapshot().height as f32 - 1.0)
 }
 
 #[test]
@@ -70,35 +79,31 @@ impl App for Toggle {
 
 #[test]
 fn appearance_set_by_a_click_applies_to_the_same_frame() {
-    let (mut r, mut ctx, mut app) = (target(), Context::new(Theme::light()), Toggle::default());
+    let mut harness = light(Toggle::default());
     let (light, dark) = still();
-    ctx.set_themes(light, dark);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(corner(&r), light.background);
+    harness.ctx.set_themes(light, dark);
+    harness.frame();
+    assert_eq!(corner(&harness), light.background);
 
-    let at = (app.button.x + 4.0, app.button.y + 4.0);
-    ctx.input.pointer = Some(at);
-    ctx.input.pressed = true;
-    ctx.frame(&mut r, &mut app);
-    ctx.input.released = true;
-    ctx.frame(&mut r, &mut app);
+    let at = (harness.app.button.x + 4.0, harness.app.button.y + 4.0);
+    harness.click_at(at);
     assert!(
-        app.dark_at_top,
+        harness.app.dark_at_top,
         "content before the button is still built with the old theme"
     );
-    assert_eq!(corner(&r), dark.background);
+    assert_eq!(corner(&harness), dark.background);
 }
 
 #[test]
 fn theme_set_without_input_rebuilds_within_the_frame() {
-    let (mut r, mut ctx, mut app) = (target(), Context::new(Theme::light()), Toggle::default());
+    let mut harness = light(Toggle::default());
     let (light, dark) = still();
-    ctx.set_themes(light, dark);
-    ctx.frame(&mut r, &mut app);
-    app.switch = true;
-    ctx.frame(&mut r, &mut app);
-    assert!(app.dark_at_top);
-    assert_eq!(corner(&r), dark.background);
+    harness.ctx.set_themes(light, dark);
+    harness.frame();
+    harness.app.switch = true;
+    harness.frame();
+    assert!(harness.app.dark_at_top);
+    assert_eq!(corner(&harness), dark.background);
 }
 
 #[derive(Default)]
@@ -115,22 +120,31 @@ impl App for Text {
 
 #[test]
 fn font_size_changes_the_layout() {
-    let (mut r, mut ctx, mut app) = (target(), Context::new(Theme::light()), Text::default());
-    ctx.frame(&mut r, &mut app);
-    let before = app.button.y;
-    ctx.set_theme(Theme::light().with_font_size(28.0));
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert!(app.button.y > before, "{} → {}", before, app.button.y);
+    let mut harness = light(Text::default());
+    harness.frame();
+    let before = harness.app.button.y;
+    harness.ctx.set_theme(Theme::light().with_font_size(28.0));
+    harness.frame();
+    harness.frame();
+    assert!(
+        harness.app.button.y > before,
+        "{} → {}",
+        before,
+        harness.app.button.y
+    );
 }
 
 #[test]
 fn accent_reaches_the_painted_button() {
-    let (mut r, mut ctx, mut app) = (target(), Context::new(Theme::light()), Text::default());
-    ctx.set_theme(Theme::light().with_accent(Color::hex(0x16a34a)));
-    ctx.frame(&mut r, &mut app);
-    let (x, y) = (app.button.x + 4.0, app.button.y + app.button.h / 2.0);
-    assert_eq!(pixel(&r, x, y), Color::hex(0x16a34a));
+    let harness = themed(
+        Theme::light().with_accent(Color::hex(0x16a34a)),
+        Text::default(),
+    );
+    let (x, y) = (
+        harness.app.button.x + 4.0,
+        harness.app.button.y + harness.app.button.h / 2.0,
+    );
+    assert_eq!(pixel(&harness, x, y), Color::hex(0x16a34a));
 }
 
 #[test]
@@ -172,12 +186,11 @@ impl App for Drawn {
 
 #[test]
 fn painter_reports_the_interaction_state() {
-    let (mut r, mut ctx, mut app) = (target(), Context::new(Theme::light()), Drawn::default());
-    ctx.frame(&mut r, &mut app);
-    assert!(!app.hovered);
-    ctx.input.pointer = Some((10.0, 10.0));
-    ctx.frame(&mut r, &mut app);
-    assert!(app.hovered);
+    let mut harness = light(Drawn::default());
+    harness.frame();
+    assert!(!harness.app.hovered);
+    harness.move_to((10.0, 10.0));
+    assert!(harness.app.hovered);
 }
 
 #[derive(Default)]
@@ -207,10 +220,7 @@ impl App for Sizes {
 }
 
 fn heights(theme: Theme) -> Vec<f32> {
-    let (mut r, mut ctx, mut app) = (target(), Context::new(theme), Sizes::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    app.heights
+    themed(theme, Sizes::default()).app.heights
 }
 
 #[test]
@@ -248,32 +258,27 @@ fn pressed_danger_differs_from_hovered_as_accent_does() {
 
 #[test]
 fn a_new_theme_fades_in_once_something_is_shown() {
-    use std::time::{Duration, Instant};
-    let (mut r, mut ctx, mut app) = (target(), Context::new(Theme::light()), Toggle::default());
-    ctx.set_themes(Theme::light(), Theme::dark());
-    let start = Instant::now();
-    let at = |ms: u64| Some(start + Duration::from_millis(ms));
-    ctx.input.time = at(0);
-    ctx.frame(&mut r, &mut app);
-    app.switch = true;
-    ctx.input.time = at(16);
-    let out = ctx.frame(&mut r, &mut app);
-    assert!(out.repaint, "asks for the next frames of the fade");
-    let mut ms = 16;
+    let mut harness = light(Toggle::default());
+    harness.ctx.set_themes(Theme::light(), Theme::dark());
+    harness.frame();
+    harness.app.switch = true;
+    let frame = Duration::from_millis(16);
+    assert!(
+        harness.advance(frame).repaint,
+        "asks for the next frames of the fade"
+    );
     let mut seen = Vec::new();
-    while ctx.frame(&mut r, &mut app).repaint {
-        ms += 16;
-        ctx.input.time = at(ms);
-        seen.push(corner(&r));
-        assert!(ms < 1000, "the fade ends");
+    while harness.advance(frame).repaint {
+        seen.push(corner(&harness));
+        assert!(seen.len() < 60, "the fade ends");
     }
     let (light, dark) = (Theme::light().background, Theme::dark().background);
     assert!(
         seen.iter().any(|&c| c != light && c != dark),
         "in between on the way: {seen:?}"
     );
-    assert_eq!(corner(&r), dark);
-    assert_eq!(*ctx.theme(), Theme::dark());
+    assert_eq!(corner(&harness), dark);
+    assert_eq!(*harness.ctx.theme(), Theme::dark());
 }
 
 #[test]
@@ -288,18 +293,11 @@ fn a_theme_set_every_frame_still_arrives() {
             ui.text("x");
         }
     }
-    use std::time::{Duration, Instant};
-    let (mut r, mut ctx) = (target(), Context::new(Theme::light()));
-    let start = Instant::now();
-    ctx.input.time = Some(start);
-    let mut app = Every(false);
-    ctx.frame(&mut r, &mut app);
-    app.0 = true;
-    for frame in 1..60 {
-        ctx.input.time = Some(start + Duration::from_millis(16 * frame));
-        ctx.frame(&mut r, &mut app);
-    }
-    assert_eq!(*ctx.theme(), Theme::dark());
+    let mut harness = light(Every(false));
+    harness.app.0 = true;
+    harness.frame();
+    harness.advance(Duration::from_secs(1));
+    assert_eq!(*harness.ctx.theme(), Theme::dark());
 }
 
 #[test]
@@ -348,24 +346,21 @@ impl App for Eased {
 
 /// The values shown from 0 toward 1 in frames 20 ms apart, with `theme`.
 fn eased(theme: Theme, motion: Motion, frames: u64) -> (Vec<f32>, bool) {
-    let mut target = target();
-    let mut ctx = Context::new(theme);
-    let start = std::time::Instant::now();
-    let mut app = Eased {
-        motion,
-        target: 0.0,
-        shown: Vec::new(),
-    };
-    ctx.input.time = Some(start);
-    ctx.frame(&mut target, &mut app);
-    app.target = 1.0;
+    let mut harness = themed(
+        theme,
+        Eased {
+            motion,
+            target: 0.0,
+            shown: Vec::new(),
+        },
+    );
+    harness.app.target = 1.0;
     let mut repaint = false;
-    for frame in 1..=frames {
-        ctx.input.time = Some(start + std::time::Duration::from_millis(20 * frame));
-        app.shown.clear();
-        repaint = ctx.frame(&mut target, &mut app).repaint;
+    for _ in 0..frames {
+        harness.app.shown.clear();
+        repaint = harness.advance(Duration::from_millis(20)).repaint;
     }
-    (app.shown, repaint)
+    (harness.app.shown, repaint)
 }
 
 #[test]
@@ -424,43 +419,43 @@ impl App for Scoped {
 #[test]
 fn a_scoped_theme_paints_its_part_without_another_pass() {
     let (light, dark) = still();
-    let (mut r, mut ctx) = (target(), Context::new(light));
-    let mut app = Scoped {
-        accent: Color::hex(0x16a34a),
-        dark: false,
-        panics: false,
-        builds: 0,
-        boxes: [Rect::new(0.0, 0.0, 0.0, 0.0); 2],
-    };
+    let mut harness = themed(
+        light,
+        Scoped {
+            accent: Color::hex(0x16a34a),
+            dark: false,
+            panics: false,
+            builds: 0,
+            boxes: [Rect::new(0.0, 0.0, 0.0, 0.0); 2],
+        },
+    );
     // Above the check mark.
-    let fill = |r: &Offscreen, b: Rect| pixel(r, b.x + 8.0, b.y + 2.0);
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(fill(&r, app.boxes[0]), light.accent);
-    assert_eq!(fill(&r, app.boxes[1]), Color::hex(0x16a34a));
+    let fill = |harness: &Harness<Scoped>, b: Rect| pixel(harness, b.x + 8.0, b.y + 2.0);
+    assert_eq!(fill(&harness, harness.app.boxes[0]), light.accent);
+    assert_eq!(fill(&harness, harness.app.boxes[1]), Color::hex(0x16a34a));
 
     // Only the scoped part changes, in a single pass.
-    app.accent = Color::hex(0x2563eb);
-    app.builds = 0;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.builds, 1);
-    assert_eq!(fill(&r, app.boxes[0]), light.accent);
-    assert_eq!(fill(&r, app.boxes[1]), Color::hex(0x2563eb));
+    harness.app.accent = Color::hex(0x2563eb);
+    harness.app.builds = 0;
+    harness.frame();
+    assert_eq!(harness.app.builds, 1);
+    assert_eq!(fill(&harness, harness.app.boxes[0]), light.accent);
+    assert_eq!(fill(&harness, harness.app.boxes[1]), Color::hex(0x2563eb));
 
-    // Setting the app's theme within the scope applies to the app.
-    app.dark = true;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(corner(&r), dark.background);
-    assert_eq!(fill(&r, app.boxes[0]), dark.accent);
+    // Setting the app's theme within the scope applies to the harness.app.
+    harness.app.dark = true;
+    harness.frame();
+    assert_eq!(corner(&harness), dark.background);
+    assert_eq!(fill(&harness, harness.app.boxes[0]), dark.accent);
 
     // A context kept after a panic within the scope builds with the app's theme again.
-    app.accent = Color::hex(0xdc2626);
-    app.panics = true;
-    let frame = std::panic::AssertUnwindSafe(|| ctx.frame(&mut r, &mut app));
+    harness.app.accent = Color::hex(0xdc2626);
+    harness.app.panics = true;
+    let frame = std::panic::AssertUnwindSafe(|| harness.frame());
     assert!(std::panic::catch_unwind(frame).is_err());
-    app.panics = false;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(fill(&r, app.boxes[0]), dark.accent);
+    harness.app.panics = false;
+    harness.frame();
+    assert_eq!(fill(&harness, harness.app.boxes[0]), dark.accent);
 }
 
 #[test]
@@ -519,26 +514,28 @@ impl App for Scaled {
 fn the_text_size_scales_each_theme_once() {
     let base = Theme::light().with_font_size(14);
     let run = |scale: f32, label: f32| {
-        let (mut ctx, mut target) = (Context::new(base), target());
-        ctx.set_system_text_scale(scale);
-        let mut app = Scaled {
-            label,
-            ..Scaled::default()
-        };
+        let mut harness = themed(
+            base,
+            Scaled {
+                label,
+                ..Scaled::default()
+            },
+        );
+        harness.ctx.set_system_text_scale(scale);
         for _ in 0..3 {
-            ctx.frame(&mut target, &mut app);
+            harness.frame();
         }
-        (ctx, app)
+        harness
     };
-    let (mut ctx, app) = run(1.5, 20.0);
-    let shown = app.shown.unwrap();
+    let mut harness = run(1.5, 20.0);
+    let shown = harness.app.shown.unwrap();
     assert_eq!((shown.font_size, shown.control_height), (21.0, 40.0));
     // A scoped theme is shown at the same scale.
-    let scoped = app.scoped.unwrap();
+    let scoped = harness.app.scoped.unwrap();
     assert_eq!((scoped.font_size, scoped.control_height), (21.0, 36.0));
     // 20 px of the app's grows as the theme's sizes do, to 27 px.
-    assert_eq!(app.height, run(1.0, 27.0).1.height);
+    assert_eq!(harness.app.height, run(1.0, 27.0).app.height);
     // A fixed scale of 1 ignores the system's.
-    ctx.set_text_scale(TextScale::Fixed(1.0));
-    assert_eq!(ctx.theme().font_size, 14.0);
+    harness.ctx.set_text_scale(TextScale::Fixed(1.0));
+    assert_eq!(harness.ctx.theme().font_size, 14.0);
 }

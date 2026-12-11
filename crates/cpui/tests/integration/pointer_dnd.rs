@@ -1,11 +1,10 @@
 //! Dragging and dropping in a window: the threshold that keeps clicks, drop targets, Escape,
 //! scrolling at an edge, and dropping outside the window.
 
-use std::time::{Duration, Instant};
-
-use crate::common::{Driver, center};
+use crate::common::{sized, window};
 use cpui::accesskit::Role;
 use cpui::{App, CursorIcon, Key, Shortcut, Style, Ui};
+use cpui_test::Harness;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DragTab(usize);
@@ -76,37 +75,29 @@ impl App for TabsApp {
 
 #[test]
 fn dragging_past_threshold_reorders_tabs_and_suppresses_click() {
-    let mut d = Driver::with_size(TabsApp::default(), 500.0, 200.0);
-    let from = center(&d.node(Role::Button, "main.rs"));
-    let to = center(&d.node(Role::Button, "Cargo.toml"));
+    let mut harness = sized(TabsApp::default(), 500.0, 200.0);
+    let from = harness.get(Role::Button, "main.rs").center();
+    let to = harness.get(Role::Button, "Cargo.toml").center();
 
     // A small movement still clicks.
-    d.ctx.input.pointer = Some(from);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((from.0 + 2.0, from.1));
-    d.frame();
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    assert_eq!(d.app.clicks, 1);
-    assert_eq!(d.app.tabs, ["main.rs", "lib.rs", "Cargo.toml"]);
+    harness.press_at(from);
+    harness.move_to((from.0 + 2.0, from.1));
+    harness.release();
+    assert_eq!(harness.app.clicks, 1);
+    assert_eq!(harness.app.tabs, ["main.rs", "lib.rs", "Cargo.toml"]);
 
     // Drag past threshold onto Cargo.toml: cursor becomes Grabbing, target hovers, drop reorders,
     // and source click is suppressed.
-    d.ctx.input.pointer = Some(from);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some(to);
-    let out = d.frame();
+    harness.press_at(from);
+    let out = harness.move_to(to);
     assert_eq!(out.cursor, CursorIcon::Grabbing);
-    assert_eq!(d.app.hovered_target, Some(2));
-    let (rx, ry) = d.app.last_relative.expect("normalized relative coords");
+    assert_eq!(harness.app.hovered_target, Some(2));
+    let (rx, ry) = harness.app.last_relative.expect("normalized relative coords");
     assert!((0.3..=0.7).contains(&rx) && (0.3..=0.7).contains(&ry));
 
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    assert_eq!(d.app.clicks, 1, "drag release does not fire click");
-    assert_eq!(d.app.tabs, ["lib.rs", "Cargo.toml", "main.rs"]);
+    harness.release();
+    assert_eq!(harness.app.clicks, 1, "drag release does not fire click");
+    assert_eq!(harness.app.tabs, ["lib.rs", "Cargo.toml", "main.rs"]);
 }
 
 #[derive(Default)]
@@ -133,45 +124,37 @@ impl App for InDialog {
 
 #[test]
 fn escape_cancels_a_drag_and_leaves_the_dialog_it_is_in() {
-    let mut d = Driver::new(InDialog::default());
+    let mut harness = window(InDialog::default());
     let (card, bin) = (
-        center(&d.node(Role::Button, "Card")),
-        center(&d.node(Role::Button, "Bin")),
+        harness.get(Role::Button, "Card").center(),
+        harness.get(Role::Button, "Bin").center(),
     );
-    d.ctx.input.pointer = Some(card);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some(center(&d.first(Role::TextInput)));
+    harness.press_at(card);
+    let field = harness.only(Role::TextInput).center();
     assert_eq!(
-        d.frame().cursor,
+        harness.move_to(field).cursor,
         CursorIcon::Grabbing,
         "over a text field too"
     );
-    d.key(Key::Escape);
-    d.ctx.input.pointer = Some(bin);
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    let open = d.nodes().iter().any(|(_, n)| n.role() == Role::Dialog);
-    assert!(open && !d.app.dropped);
+    harness.key(Key::Escape);
+    harness.release_at(bin);
+    let open = !harness.all(Role::Dialog).is_empty();
+    assert!(open && !harness.app.dropped);
 }
 
 #[test]
 fn releasing_outside_window_triggers_detach() {
-    let mut d = Driver::with_size(TabsApp::default(), 500.0, 200.0);
-    let from = center(&d.node(Role::Button, "lib.rs"));
+    let mut harness = sized(TabsApp::default(), 500.0, 200.0);
+    let from = harness.get(Role::Button, "lib.rs").center();
 
-    d.ctx.input.pointer = Some(from);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
+    harness.press_at(from);
     // Move past threshold, then outside the window bounds.
-    d.ctx.input.pointer = Some((-20.0, 50.0));
-    d.frame();
-    assert!(d.app.outside_dragging);
+    harness.move_to((-20.0, 50.0));
+    assert!(harness.app.outside_dragging);
 
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    assert_eq!(d.app.detached, Some("lib.rs"));
-    assert_eq!(d.app.tabs, ["main.rs", "Cargo.toml"]);
+    harness.release();
+    assert_eq!(harness.app.detached, Some("lib.rs"));
+    assert_eq!(harness.app.tabs, ["main.rs", "Cargo.toml"]);
 }
 
 #[derive(Default)]
@@ -197,29 +180,20 @@ impl App for Rows {
 
 #[test]
 fn a_drag_near_the_edge_of_a_scroll_area_scrolls_it_to_the_end() {
-    let mut d = Driver::new(Rows::default());
-    let mut now = Instant::now();
-    d.ctx.input.time = Some(now);
-    let row = center(&d.node(Role::Button, "Row 0"));
-    d.ctx.input.pointer = Some(row);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    let top = d.app.first;
-    d.ctx.input.pointer = Some((row.0, 95.0));
-    let mut frames = 0;
-    while d.frame().repaint && frames < 200 {
-        now += Duration::from_millis(16);
-        d.ctx.input.time = Some(now);
-        frames += 1;
-    }
-    let last = d.node(Role::Button, "Row 19").bounds().unwrap();
+    let mut harness = window(Rows::default());
+    let row = harness.get(Role::Button, "Row 0").center();
+    harness.press_at(row);
+    let top = harness.app.first;
     assert!(
-        d.app.first < top && last.y1 <= 100.5,
-        "scrolled to the end in {frames} frames"
+        harness.move_to((row.0, 95.0)).repaint,
+        "frames come while it scrolls"
     );
+    // And stop at the end.
+    harness.settle();
+    let last = harness.get(Role::Button, "Row 19").node.bounds().unwrap();
     assert!(
-        frames > 1 && frames < 200,
-        "frames come while it scrolls, and stop at the end"
+        harness.app.first < top && last.y1 <= 100.5,
+        "scrolled to the end"
     );
 }
 
@@ -240,13 +214,12 @@ impl App for Tasks {
 }
 
 /// The middle of the item showing `task`.
-fn task(d: &Driver<Tasks>, task: &str) -> (f32, f32) {
-    let found = d.nodes().into_iter().find(|(_, n)| n.value() == Some(task));
-    center(&found.expect("a task").1)
+fn task(harness: &Harness<Tasks>, task: &str) -> (f32, f32) {
+    harness.get(Role::Label, task).center()
 }
 
-fn tasks() -> Driver<Tasks> {
-    Driver::new(Tasks {
+fn tasks() -> Harness<Tasks> {
+    window(Tasks {
         tasks: vec!["A", "B", "C", "D"],
         moves: Vec::new(),
     })
@@ -256,59 +229,51 @@ fn tasks() -> Driver<Tasks> {
 /// before; Escape puts it back, and carrying ends if the item is removed.
 #[test]
 fn a_dragged_item_moves_past_the_middle_of_its_neighbors() {
-    let mut d = tasks();
-    let a = task(&d, "A");
-    d.ctx.input.pointer = Some(a);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
+    let mut harness = tasks();
+    let a = task(&harness, "A");
+    harness.press_at(a);
     // Its bottom passes the middles of B and C, not of D.
-    d.ctx.input.pointer = Some((a.0, a.1 + 50.0));
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.tasks, ["A", "B", "C", "D"], "moved only when let go");
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
+    harness.move_to((a.0, a.1 + 50.0));
+    harness.frame();
     assert_eq!(
-        (d.app.tasks.as_slice(), d.app.moves.as_slice()),
+        harness.app.tasks,
+        ["A", "B", "C", "D"],
+        "moved only when let go"
+    );
+    harness.release();
+    assert_eq!(
+        (harness.app.tasks.as_slice(), harness.app.moves.as_slice()),
         (&["B", "C", "A", "D"][..], &[(0, 2)][..])
     );
 
-    let a = task(&d, "A");
-    d.ctx.input.pointer = Some(a);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((a.0, a.1 - 60.0));
-    d.frame();
-    d.key(Key::Escape);
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    assert_eq!(d.app.tasks, ["B", "C", "A", "D"]);
+    let a = task(&harness, "A");
+    harness.press_at(a);
+    harness.move_to((a.0, a.1 - 60.0));
+    harness.key(Key::Escape);
+    harness.release();
+    assert_eq!(harness.app.tasks, ["B", "C", "A", "D"]);
 
     // The application may remove the item it carries.
-    let c = task(&d, "C");
-    d.ctx.input.pointer = Some(c);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((c.0, c.1 + 40.0));
-    d.frame();
-    d.app.tasks.retain(|&task| task != "C");
-    d.frame();
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    assert_eq!(d.app.tasks, ["B", "A", "D"]);
+    let c = task(&harness, "C");
+    harness.press_at(c);
+    harness.move_to((c.0, c.1 + 40.0));
+    harness.app.tasks.retain(|&task| task != "C");
+    harness.frame();
+    harness.release();
+    assert_eq!(harness.app.tasks, ["B", "A", "D"]);
 }
 
 /// Each item takes focus, Alt with an arrow moves it, and screen readers know its place.
 #[test]
 fn alt_and_an_arrow_move_the_focused_item() {
-    let mut d = tasks();
-    let c = task(&d, "C");
-    d.click_at(c);
-    d.ctx.input.shortcuts.push(Shortcut::new(Key::Up).alt());
-    d.key(Key::Up);
+    let mut harness = tasks();
+    let c = task(&harness, "C");
+    harness.click_at(c);
+    harness.ctx.input.shortcuts.push(Shortcut::new(Key::Up).alt());
+    harness.key(Key::Up);
     assert_eq!(
-        (d.app.tasks.as_slice(), d.app.moves.as_slice()),
+        (harness.app.tasks.as_slice(), harness.app.moves.as_slice()),
         (&["A", "C", "B", "D"][..], &[(2, 1)][..])
     );
-    assert_eq!(d.first(Role::List).size_of_set(), Some(4));
+    assert_eq!(harness.only(Role::List).node.size_of_set(), Some(4));
 }

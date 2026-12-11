@@ -567,6 +567,7 @@ dependencies = [
  "accesskit_winit",
  "cpui-icons",
  "cpui-render",
+ "cpui-test",
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
@@ -683,6 +684,14 @@ dependencies = [
 
 [[package]]
 name = "cpui-snapshots"
+version = "0.2.1"
+dependencies = [
+ "cpui",
+ "cpui-render",
+]
+
+[[package]]
+name = "cpui-test"
 version = "0.2.1"
 dependencies = [
  "cpui",

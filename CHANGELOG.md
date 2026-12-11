@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `cpui-test`, an optional crate for tests: a `Harness` runs an app without a window, finds widgets by role and name, clicks, types and presses shortcuts as a user does, lets time pass by its own clock, and compares what was drawn with reference images, the same on every machine. (#415)
+- `Input::push_shortcut` adds a key pressed with modifier keys as a window delivers it, the editing key it stands for included, for a host or a test that feeds input itself. (#415)
 - `Ui::floating_panel` shows a panel over the window that the user moves by its title bar and, with `resizable`, resizes by its edges, keeping its position and size in the app's own state. (#414)
 - `Options::maximized` opens a window maximized, with its size and position as where it returns to when restored, so that an application can open as it was left. (#414)
 - `Tooltip::children` shows content of its own in a tooltip made with `Ui::tooltip_with`, such as a title over a line that explains it, while the text stays what assistive technology reads. (#413)
@@ -27,6 +29,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A spinner, a progress bar of unknown length and `Ui::elapsed` count time from the first frame, so that a test with a clock of its own draws them the same in every run. (#414)
 - On Windows, a window moved to a screen of another scale goes where the system places it, takes its new size once and is drawn at it as it takes it, where it showed its old picture in a corner and nothing in the rest until the next frame, a window without decorations changed size twice, and a dragged window could be placed back on the screen it came from. (#403)
 - On Android with `CpuiActivity`, the interface follows the keyboard, the system bars and the display cutout as soon as they change, without polling for them while a text input has focus. (#396)
 - On Android with `CpuiActivity`, the back button or gesture closes the open dialog, menu or other popup, as Escape does, instead of leaving the app. (#395)

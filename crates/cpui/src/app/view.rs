@@ -1361,27 +1361,23 @@ impl View {
             }),
             _ => None,
         };
-        let mut editing = None;
         if let Some(key) = code {
             let shortcut = Shortcut {
                 mods: platform::mods(modifiers),
                 key,
             };
-            input.shortcuts.push(shortcut);
-            editing = shortcut.editing();
+            input.push_shortcut(shortcut);
             if shortcut.pastes() {
                 if let Some(text) = platform::clipboard_text() {
                     input.text.push_str(&text);
                 }
                 return;
             }
-        }
-        if let Some(key) = editing {
-            input.push_key(key);
-            if key == Key::Space {
-                input.text.push(' ');
+            if shortcut.editing().is_some() {
+                return;
             }
-        } else if code.is_none_or(|code| matches!(code, KeyCode::Char(_)))
+        }
+        if code.is_none_or(|code| matches!(code, KeyCode::Char(_)))
             && !(modifiers.control_key() || modifiers.super_key())
             && let Some(text) = &event.text
             && !text.chars().any(char::is_control)
