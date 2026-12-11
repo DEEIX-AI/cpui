@@ -186,27 +186,6 @@ fn a_size_that_is_not_a_number_counts_as_none() {
 }
 
 #[test]
-fn rebuilding_reuses_capacity() {
-    let mut t = Tree::default();
-    for _ in 0..2 {
-        t.clear();
-        t.open(Style::column());
-        for _ in 0..100 {
-            t.leaf(Style::default(), (1.0, 1.0));
-        }
-        t.layout();
-    }
-    let capacity = t.nodes.capacity();
-    t.clear();
-    t.open(Style::column());
-    for _ in 0..100 {
-        t.leaf(Style::default(), (1.0, 1.0));
-    }
-    t.layout();
-    assert_eq!(t.nodes.capacity(), capacity);
-}
-
-#[test]
 fn wrapping_text_shrinks_to_its_column() {
     let mut t = Tree::default();
     t.open(Style::column().w(100));

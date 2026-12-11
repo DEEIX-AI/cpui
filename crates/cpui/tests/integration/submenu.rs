@@ -87,14 +87,6 @@ fn hover_at<A: App>(d: &mut Driver<A>, at: (f32, f32)) {
     d.frame();
 }
 
-fn focused_label<A: App>(d: &Driver<A>) -> Option<String> {
-    let tree = d.ctx.accessibility();
-    tree.nodes
-        .iter()
-        .find(|(id, _)| *id == tree.focus)
-        .and_then(|(_, n)| n.label().map(str::to_owned))
-}
-
 #[test]
 fn hovering_opens_a_submenu_that_crossing_other_rows_keeps_open() {
     let mut d = menu_app();
@@ -154,29 +146,29 @@ fn right_opens_submenu_and_left_or_escape_closes_one_level_at_a_time() {
     // Move to "Open Recent" (second item).
     d.key(Key::Down);
     d.key(Key::Down);
-    assert_eq!(focused_label(&d).as_deref(), Some("Open Recent"));
+    assert_eq!(d.focused_label().as_deref(), Some("Open Recent"));
 
     // Right opens the submenu instead of switching to Edit, and focuses its first item.
     d.key(Key::Right);
     assert_eq!(d.app.open, ["Open Recent", "File"]);
-    assert_eq!(focused_label(&d).as_deref(), Some("main.rs"));
+    assert_eq!(d.focused_label().as_deref(), Some("main.rs"));
 
     // Navigate to nested "Older" and open it with Right.
     d.key(Key::Down);
-    assert_eq!(focused_label(&d).as_deref(), Some("Older"));
+    assert_eq!(d.focused_label().as_deref(), Some("Older"));
     d.key(Key::Right);
     assert_eq!(d.app.open, ["Older", "Open Recent", "File"]);
-    assert_eq!(focused_label(&d).as_deref(), Some("archive.rs"));
+    assert_eq!(d.focused_label().as_deref(), Some("archive.rs"));
 
     // Left closes only "Older" and returns focus to its trigger.
     d.key(Key::Left);
     assert_eq!(d.app.open, ["Open Recent", "File"]);
-    assert_eq!(focused_label(&d).as_deref(), Some("Older"));
+    assert_eq!(d.focused_label().as_deref(), Some("Older"));
 
     // Escape closes only "Open Recent" and returns focus to its trigger.
     d.key(Key::Escape);
     assert_eq!(d.app.open, ["File"]);
-    assert_eq!(focused_label(&d).as_deref(), Some("Open Recent"));
+    assert_eq!(d.focused_label().as_deref(), Some("Open Recent"));
 
     // With no submenu open, Left now cycles to Edit in the menu bar.
     d.key(Key::Left);

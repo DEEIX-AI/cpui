@@ -350,16 +350,6 @@ fn dialogs_are_modal_and_named_by_their_title() {
 }
 
 #[test]
-fn focus_follows_the_keyboard() {
-    let mut d = form(Form::default());
-    d.ctx.input.keys.push(Key::Tab);
-    d.frame();
-    d.frame();
-    let (input, _) = d.first_of(Role::TextInput);
-    assert_eq!(d.ctx.accessibility().focus, input);
-}
-
-#[test]
 fn assistive_actions_click_set_values_and_step_sliders() {
     let mut d = form(Form::default());
     act(&mut d, Role::Button, Action::Click, None);

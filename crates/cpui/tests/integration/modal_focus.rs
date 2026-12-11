@@ -76,21 +76,11 @@ impl App for InAccordion {
     }
 }
 
-#[test]
-fn dialog_inside_accordion_stays_in_access_tree() {
-    let mut d = Driver::with_size(InAccordion, 600.0, 400.0);
-    d.click(Role::Button, "Section");
-    d.frame();
-    d.click(Role::Button, "Open");
-    d.frame();
-    assert!(
-        d.nodes().iter().any(|(_, n)| n.role() == Role::Dialog),
-        "dialog missing"
-    );
-    assert!(
-        d.nodes().iter().any(|(_, n)| n.label() == Some("Inside")),
-        "inside button missing"
-    );
+/// Whether the dialog and the button inside it are described.
+fn dialog_described<A: App>(d: &Driver<A>) -> bool {
+    let nodes = d.nodes();
+    nodes.iter().any(|(_, n)| n.role() == Role::Dialog)
+        && nodes.iter().any(|(_, n)| n.label() == Some("Inside"))
 }
 
 struct InTable;
@@ -112,18 +102,18 @@ impl App for InTable {
 }
 
 #[test]
-fn dialog_inside_table_stays_in_access_tree() {
+fn a_dialog_inside_an_accordion_or_a_table_stays_in_the_access_tree() {
+    let mut d = Driver::with_size(InAccordion, 600.0, 400.0);
+    d.click(Role::Button, "Section");
+    d.frame();
+    d.click(Role::Button, "Open");
+    d.frame();
+    assert!(dialog_described(&d), "in an accordion");
+
     let mut d = Driver::with_size(InTable, 600.0, 400.0);
     d.click(Role::Button, "Del");
     d.frame();
-    assert!(
-        d.nodes().iter().any(|(_, n)| n.role() == Role::Dialog),
-        "dialog missing"
-    );
-    assert!(
-        d.nodes().iter().any(|(_, n)| n.label() == Some("Inside")),
-        "inside button missing"
-    );
+    assert!(dialog_described(&d), "in a table");
 }
 
 #[derive(Default)]

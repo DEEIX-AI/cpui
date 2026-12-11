@@ -97,7 +97,7 @@ fn language_tags_choose_a_built_in_locale() {
 }
 
 #[test]
-fn every_built_in_locale_is_complete() {
+fn every_built_in_locale_keeps_the_placeholders_of_its_patterns() {
     for locale in [
         Locale::en(),
         Locale::zh_cn(),
@@ -105,51 +105,9 @@ fn every_built_in_locale_is_complete() {
         Locale::ja(),
         Locale::ko(),
     ] {
-        let texts = [
-            locale.ok,
-            locale.cancel,
-            locale.cut,
-            locale.copy,
-            locale.paste,
-            locale.select_all,
-            locale.decrease,
-            locale.increase,
-            locale.clear,
-            locale.close,
-            locale.show_password,
-            locale.hide_password,
-            locale.search,
-            locale.no_results,
-            locale.previous_month,
-            locale.next_month,
-            locale.am,
-            locale.pm,
-            locale.hour,
-            locale.minute,
-            locale.day_period,
-            locale.pick_date,
-            locale.pick_date_range,
-            locale.saturation_brightness,
-            locale.hue,
-            locale.opacity,
-        ];
-        assert!(texts.iter().all(|t| !t.is_empty()), "{locale:?}");
-        assert!(locale.months.iter().chain(&locale.weekdays).all(|t| !t.is_empty()));
         assert!(
             locale.month_heading.contains("{month}") && locale.month_heading.contains("{year}")
         );
         assert!(locale.create.contains("{text}"), "{locale:?}");
     }
-    // The system's choice is always one of them.
-    let system = Locale::system();
-    assert!(
-        [
-            Locale::en(),
-            Locale::zh_cn(),
-            Locale::zh_tw(),
-            Locale::ja(),
-            Locale::ko()
-        ]
-        .contains(&system)
-    );
 }

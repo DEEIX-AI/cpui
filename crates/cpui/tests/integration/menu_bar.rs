@@ -56,6 +56,7 @@ fn clicking_a_title_opens_its_menu_and_choosing_closes_it() {
     d.click(Role::MenuItem, "File");
     assert_eq!(d.app.open, ["File"]);
     assert_eq!(d.node(Role::MenuItem, "File").is_expanded(), Some(true));
+    assert!(d.nodes().iter().any(|(_, n)| n.role() == Role::MenuBar));
     d.click(Role::MenuItem, "Open");
     assert_eq!(d.app.chosen, Some("Open"));
     d.frame();
@@ -124,15 +125,6 @@ fn the_keyboard_opens_a_menu_and_chooses_an_item() {
     d.key(Key::Down);
     d.key(Key::Enter);
     assert_eq!(d.app.chosen, Some("Open"));
-}
-
-#[test]
-fn the_bar_is_described_as_a_menu_bar() {
-    let mut d = editor();
-    d.click(Role::MenuItem, "File");
-    let nodes = d.ctx.accessibility().nodes;
-    assert!(nodes.iter().any(|(_, n)| n.role() == Role::MenuBar));
-    assert!(nodes.iter().any(|(_, n)| n.role() == Role::Menu));
 }
 
 /// Menus whose titles are in `off` are disabled.

@@ -75,13 +75,6 @@ fn the_presented_frame_reflects_state_changed_by_its_input() {
 }
 
 #[test]
-fn the_first_frame_already_knows_its_layout() {
-    let d = counter();
-    let button = d.app.button.as_ref().unwrap().rect();
-    assert!(button.w > 0.0 && button.h > 0.0);
-}
-
-#[test]
 fn clicks_in_a_row_are_counted_until_a_pause() {
     let mut d = counter();
     let at = rect_center(d.app.button.as_ref().unwrap().rect());

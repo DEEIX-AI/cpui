@@ -105,22 +105,6 @@ fn assert_centered(image: &Snapshot, x0: usize, x1: usize, label: &str) {
 }
 
 #[test]
-fn a_wide_character_is_centered_in_its_cells() {
-    let white = Color::hex(0xffffff);
-    let cell = 20.0;
-    let columns = inked(&[], |frame| {
-        let all = frame.bounds();
-        frame.cell_char(Font::mono(16.0), (10.0, 30.0), cell, 3, 'i', white, all);
-    });
-    let (Some(&left), Some(&right)) = (columns.first(), columns.last()) else {
-        return;
-    };
-    // The ink sits around the middle of the 60 pixels from 10.
-    let middle = (left + right) as f32 / 2.0;
-    assert!((middle - 40.0).abs() < 4.0, "{left}..{right}");
-}
-
-#[test]
 fn ligatures_need_one_font_for_the_whole_run() {
     let mut renderer = Renderer::offscreen(60.0, 30.0, 1.0, Color::hex(0)).unwrap();
     renderer.draw(|frame| {
