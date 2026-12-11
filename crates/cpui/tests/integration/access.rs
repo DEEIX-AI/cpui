@@ -242,24 +242,24 @@ fn a_closable_badge_lists_its_button_described_by_the_badge() {
         }
     }
 
-    let tags = vec!["Rust", "Design", "Docs"];
     let mut d = Driver::new(Page {
-        tags,
+        tags: vec!["Rust", "Design", "Docs"],
         locked: false,
         clicked: false,
     });
-    let badge = |d: &Driver<Page>, text: &str| {
-        let found = |node: &Node| node.role() == Role::Label && node.value() == Some(text);
+    // A badge is found by its text, and its button by the text of the badge it closes.
+    let find = |d: &Driver<Page>, role: Role, text: &str| {
+        let found = |node: &Node| {
+            node.role() == role && (node.value() == Some(text) || node.description() == Some(text))
+        };
         d.nodes().into_iter().map(|(_, node)| node).find(found).unwrap()
     };
-    let close = |d: &Driver<Page>, text: &str| {
-        let found = |node: &Node| node.role() == Role::Button && node.description() == Some(text);
-        d.nodes().into_iter().map(|(_, node)| node).find(found).unwrap()
-    };
-    let (plain, rust) = (badge(&d, "Plain").bounds(), badge(&d, "Rust").bounds());
-    let (plain, rust) = (plain.unwrap(), rust.unwrap());
+    let badge = |d: &Driver<Page>, text: &str| find(d, Role::Label, text);
+    let close = |d: &Driver<Page>, text: &str| find(d, Role::Button, text);
+    let rect = |node: Node| node.bounds().unwrap();
+    let (plain, rust) = (rect(badge(&d, "Plain")), rect(badge(&d, "Rust")));
     assert_eq!(rust.height(), plain.height(), "the button adds no height");
-    let button = close(&d, "Rust").bounds().unwrap();
+    let button = rect(close(&d, "Rust"));
     assert_eq!(rust.union(button), rust, "the button is inside the badge");
     // Every button has the same name, and the text of its badge tells them apart.
     assert_eq!(close(&d, "Docs").label(), Some("Close"));
