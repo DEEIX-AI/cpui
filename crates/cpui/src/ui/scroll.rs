@@ -465,7 +465,7 @@ impl<'a> Ui<'a> {
 
     /// Last frame's state of scroll area `id`, first applying a scrollbar drag.
     pub(super) fn scroll_state(&mut self, id: Id, corner: bool) -> ScrollState {
-        let thumb = id.with("thumb");
+        let thumb = thumb_id(id);
         let ctx = &mut *self.ctx;
         let now = ctx.now();
         let Some(state) = ctx.scroll.get_mut(&id) else {
