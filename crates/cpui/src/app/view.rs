@@ -1412,7 +1412,7 @@ impl View {
         // Without `CpuiActivity`, Android does not report keyboard show or hide: poll the insets
         // while an input is focused and briefly after.
         #[cfg(target_os = "android")]
-        if !platform::android::insets_pushed() {
+        if !platform::android::cpui_activity() {
             let (changed, polled) = self.insets_polled;
             if self.ime == Some(true) || now < changed + INSETS_SETTLE {
                 let next = polled + INSETS_POLL;
