@@ -421,8 +421,8 @@ impl Ui<'_> {
 
     /// Maximizes the window after the frame, or with `false` restores it, as the maximize button
     /// of the system's title bar does. On macOS the window zooms to fill the screen apart from
-    /// the menu bar and the Dock; full screen is [`Self::set_fullscreen`]. Ignored on the web and
-    /// mobile.
+    /// the menu bar and the Dock; full screen is [`Self::set_fullscreen`]. To open a window
+    /// maximized, use [`Options::maximized`]. Ignored on the web and mobile.
     ///
     /// # Examples
     ///

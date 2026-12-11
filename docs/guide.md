@@ -212,6 +212,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Status | `progress`, with `None` while the length of the work is unknown, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Floating panel | `floating_panel(&mut (x, y))`, a panel the user moves by its title bar; `resizable` adds resizing by its edges, `closable` a close button |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator`, `vertical_separator` |
 | Image, icon | `image`, `icon`; the `icon` of a button, menu item or other widget takes an `IconName` or a `&Bitmap` |
@@ -635,7 +636,9 @@ are drawn.
   `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
   example to open a window where it was last. Asked for in the first frame, the window opens
   there. `Options::centered()` opens it in the middle of the main screen's work area, or of its
-  parent. Wayland tells no position and lets no window place itself.
+  parent. `Options::maximized(true)` opens it maximized, with the size and position as the place
+  it returns to: keep `ui.window_maximized()` with them to open it as it was left. Wayland tells
+  no position and lets no window place itself.
 - `ui.monitors()` lists the screens and `ui.window_monitor()` returns the one the window is on,
   each with its bounds, its work area without the menu bar, Dock or taskbar, and its scale, in
   the same logical pixels as the window position: keep a restored window on a connected screen,

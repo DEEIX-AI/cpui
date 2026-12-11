@@ -507,7 +507,7 @@ fn actions(role: Role) -> &'static [Action] {
             Action::Decrement,
         ],
         // Splitters move with arrow keys, but the direction depends on orientation: no increment.
-        Role::TabList | Role::Splitter => &[Action::Focus],
+        Role::TabList | Role::Splitter | Role::TitleBar => &[Action::Focus],
         _ => &[],
     }
 }
