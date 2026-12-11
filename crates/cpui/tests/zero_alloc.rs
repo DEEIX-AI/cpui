@@ -101,6 +101,7 @@ struct Everything {
     card: cpui_render::Capture,
     path: Path,
     time: Option<cpui::Time>,
+    amount: i32,
 }
 
 const CITIES: [(usize, &str); 4] = [(0, "北京"), (1, "Berlin"), (2, "Lisbon"), (3, "Oslo")];
@@ -222,6 +223,7 @@ impl App for Everything {
             ui.tabs(&mut self.city, &CITIES).closable(&mut closed);
             ui.badge("Design").success().closable().closed();
             ui.time_input(&mut self.time);
+            ui.number_input(&mut self.amount, 0..=100);
         });
         ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
         ui.scroll().style(Style::column().w_fill().h(120.0)).children(|ui| {

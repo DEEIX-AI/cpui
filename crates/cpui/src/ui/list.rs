@@ -17,7 +17,7 @@ use crate::style::{Align, Length, Sizing, Style};
 
 /// The least scroll from `offset` that shows a row `height` tall at `top`, or its top if it is
 /// taller than `viewport`. The layout clamps it to the end.
-fn reveal(offset: f32, viewport: f32, top: f32, height: f32) -> f32 {
+pub(super) fn reveal(offset: f32, viewport: f32, top: f32, height: f32) -> f32 {
     offset.max(top + height - viewport).min(top).max(0.0)
 }
 
