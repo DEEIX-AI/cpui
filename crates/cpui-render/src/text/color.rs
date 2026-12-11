@@ -298,7 +298,10 @@ fn bitmap(font: &Font, glyph: u16, size: f32) -> Option<Glyph> {
     }
     let top = top.round();
     let scale = size / f32::from(bitmap.ppem().max(1));
-    let target = |pixels: u32| ((pixels as f32 * scale).round() as u32).max(1);
+    // An image is about an em across: one that claims far more, as a font that is not to be
+    // trusted may, is not given the memory.
+    let most = (size * 4.0).max(1.0);
+    let target = |pixels: u32| (pixels as f32 * scale).round().clamp(1.0, most) as u32;
     let (w, h) = (target(width), target(height));
     let data = crate::scale_rgba(&rgba, width, (0, 0, width, height), (w, h));
     Some(Glyph {
