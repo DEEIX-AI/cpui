@@ -307,7 +307,7 @@ fn a_float_moves_by_its_offset() {
 #[test]
 fn wrapping_row_breaks_lines_and_grows_in_height() {
     let mut t = Tree::default();
-    let root = t.open(Style::column().w(100.0));
+    t.open(Style::column().w(100.0));
     let row = t.open(Style::row().flex_wrap().gap(10.0).justify_start().items_start());
     let a = t.leaf(fixed(40.0, 10.0), (0.0, 0.0));
     let b = t.leaf(fixed(40.0, 20.0), (0.0, 0.0));
@@ -322,7 +322,6 @@ fn wrapping_row_breaks_lines_and_grows_in_height() {
     assert_eq!(rect(&t, c), (0.0, 30.0, 40.0, 10.0));
     assert_eq!(rect(&t, row), (0.0, 0.0, 100.0, 40.0));
     assert_eq!(rect(&t, after), (0.0, 40.0, 10.0, 10.0));
-    let _ = root;
 }
 
 #[test]

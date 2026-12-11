@@ -21,7 +21,7 @@ fn android_main(android: cpui::AndroidApp) {
     }
 }
 
-/// Called by `main` in `ios/main.m`; returns only if the app cannot start.
+/// Called by `main` in `ios/main.c`; returns only if the app cannot start.
 #[cfg(target_os = "ios")]
 #[allow(unsafe_code)] // The entry point is exported by name.
 #[unsafe(no_mangle)]
