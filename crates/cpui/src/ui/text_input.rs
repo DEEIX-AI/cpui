@@ -810,7 +810,7 @@ impl Widget for TextInput<'_> {
         let composition = (focused && !read_only && !ctx.input.preedit.is_empty()).then(|| {
             let from = ctx.strings.len() as u32;
             match editor.layout.password {
-                true => ctx.strings.push_str(&masked(editor.value)),
+                true => masked(editor.value, |dots| ctx.strings.push_str(dots)),
                 false => ctx.strings.push_str(editor.value),
             }
             committed = Some(from..ctx.strings.len() as u32);

@@ -102,6 +102,8 @@ struct Everything {
     path: Path,
     time: Option<cpui::Time>,
     amount: i32,
+    /// Longer than most: its dots are kept from frame to frame.
+    secret: String,
 }
 
 const CITIES: [(usize, &str); 4] = [(0, "北京"), (1, "Berlin"), (2, "Lisbon"), (3, "Oslo")];
@@ -224,6 +226,7 @@ impl App for Everything {
             ui.badge("Design").success().closable().closed();
             ui.time_input(&mut self.time);
             ui.number_input(&mut self.amount, 0..=100);
+            ui.text_input(&mut self.secret).password();
         });
         ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
         ui.scroll().style(Style::column().w_fill().h(120.0)).children(|ui| {
@@ -266,6 +269,7 @@ fn steady_frames_do_not_allocate() {
         selected: Some(2),
         picked: [2, 3].into_iter().collect(),
         sort: Some(cpui::Sort::descending(1)),
+        secret: "x".repeat(80),
         ..Everything::default()
     };
 
