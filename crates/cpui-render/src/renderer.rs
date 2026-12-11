@@ -1245,8 +1245,11 @@ impl Renderer {
             None
         };
 
+        // A presenter that finds no buffer returns without painting.
+        let mut ran = false;
         let drawn = match &mut self.target {
             Target::Window(window, presenter) => presenter.frame(|canvas, age| {
+                ran = true;
                 let painted = paint(canvas, age);
                 window.pre_present_notify();
                 painted
@@ -1257,6 +1260,7 @@ impl Renderer {
                 let age = (drawn != 0).then(|| (images.serial + 1 - drawn) as u32);
                 let image = &mut images.images[k];
                 let (w, h) = (image.width as usize, image.height as usize);
+                ran = true;
                 let _ = paint(Canvas::new(&mut image.pixels, w, h, w), age);
                 images.serial += 1;
                 (images.drawn[k], images.last) = (images.serial, k);
@@ -1264,10 +1268,13 @@ impl Renderer {
             }
         };
         self.base.clear();
-        if drawn {
+        if drawn && ran {
             self.history.rotate_right(1);
             self.history[0] = requested.map(|damage| Change { damage, moved });
             self.stale = false;
+        } else if drawn {
+            // Nothing of this frame reached a buffer: the next one draws everything.
+            self.stale = true;
         }
         drawn
     }
