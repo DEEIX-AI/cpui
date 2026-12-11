@@ -221,6 +221,44 @@ fn look(ui: &mut Ui<'_>, look: &mut Look) {
 
 `theme` 示例（`cargo run --release -p cpui --example theme`）是一个完整的程序。它可以切换外观、强调色、字号、圆角和密度，其中的色块是一个自绘组件。
 
+`Theme` 是一个普通结构体，主题文件的格式由应用自己决定：用应用已有的格式（例如 JSON 或 TOML）读取文件，用 `with_*` 方法或直接设置字段构建主题，再用 `ui.set_themes` 应用。要在应用运行时读取修改，可以每秒两次查看文件的修改时间（由 `request_repaint_after` 唤醒应用），只在文件变化后才读取文件：
+
+```rust
+use std::time::{Duration, SystemTime};
+
+use cpui::{Color, Theme, Ui};
+
+struct Skin {
+    path: &'static str,
+    loaded: Option<SystemTime>,
+}
+
+impl Skin {
+    /// 文件变化时，应用其中的强调色，格式为十六进制颜色，例如 `16a34a`。
+    fn update(&mut self, ui: &mut Ui<'_>) {
+        ui.request_repaint_after(Duration::from_millis(500));
+        let Ok(changed) = std::fs::metadata(self.path).and_then(|m| m.modified()) else {
+            return;
+        };
+        if self.loaded == Some(changed) {
+            return;
+        }
+        self.loaded = Some(changed);
+        let Ok(text) = std::fs::read_to_string(self.path) else {
+            return;
+        };
+        let Ok(rgb) = u32::from_str_radix(text.trim().trim_start_matches('#'), 16) else {
+            return;
+        };
+        let accent = Color::hex(rgb);
+        ui.set_themes(
+            Theme::light().with_accent(accent),
+            Theme::dark().with_accent(accent),
+        );
+    }
+}
+```
+
 ### 5.4 局部主题
 
 `ui.with_theme(theme, |ui| ...)` 让闭包里添加的内容用另一个主题构建和绘制，例如更紧凑的工具栏，或换一种强调色的面板。其中打开的菜单和提示也使用它。窗口的其余部分和应用的主题保持不变，也不需要多构建一遍。从 `ui.theme()` 派生的主题会随外观切换和渐变一起变化。
@@ -236,6 +274,19 @@ fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
             ui.text_input(query).placeholder("搜索");
             ui.button("筛选");
         });
+    });
+}
+```
+
+只改变一个控件的颜色，同样给它一个自己的主题。下面的按钮是绿色，窗口其余部分保持原来的强调色：
+
+```rust
+use cpui::{Color, Ui};
+
+fn save(ui: &mut Ui<'_>) {
+    let green = ui.theme().with_accent(Color::hex(0x16a34a));
+    ui.with_theme(green, |ui| {
+        ui.button("保存").primary();
     });
 }
 ```

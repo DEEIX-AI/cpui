@@ -252,6 +252,48 @@ The `theme` example (`cargo run --release -p cpui --example theme`) is a complet
 switches the appearance, accent color, font size, radius and density; its color swatches are a
 custom-drawn widget.
 
+A `Theme` is a plain struct, and CPUI leaves the format of a theme file to the app: read the file
+in a format the app already has, such as JSON or TOML, build the themes with the `with_*` methods
+or by setting fields, and apply them with `ui.set_themes`. To pick up edits while the app runs,
+look at the file's modification time twice a second, which `request_repaint_after` makes the app
+wake for, and read the file only when it has changed:
+
+```rust
+use std::time::{Duration, SystemTime};
+
+use cpui::{Color, Theme, Ui};
+
+struct Skin {
+    path: &'static str,
+    loaded: Option<SystemTime>,
+}
+
+impl Skin {
+    /// Applies the accent color in the file, a hex color such as `16a34a`, when the file changes.
+    fn update(&mut self, ui: &mut Ui<'_>) {
+        ui.request_repaint_after(Duration::from_millis(500));
+        let Ok(changed) = std::fs::metadata(self.path).and_then(|m| m.modified()) else {
+            return;
+        };
+        if self.loaded == Some(changed) {
+            return;
+        }
+        self.loaded = Some(changed);
+        let Ok(text) = std::fs::read_to_string(self.path) else {
+            return;
+        };
+        let Ok(rgb) = u32::from_str_radix(text.trim().trim_start_matches('#'), 16) else {
+            return;
+        };
+        let accent = Color::hex(rgb);
+        ui.set_themes(
+            Theme::light().with_accent(accent),
+            Theme::dark().with_accent(accent),
+        );
+    }
+}
+```
+
 ### 5.4 A theme for part of the window
 
 `ui.with_theme(theme, |ui| ...)` builds and paints what the closure adds with another theme, such
@@ -270,6 +312,20 @@ fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
             ui.text_input(query).placeholder("Search");
             ui.button("Filter");
         });
+    });
+}
+```
+
+To change the color of one widget, give it a theme of its own the same way. The button below is
+green, and the rest of the window keeps its accent color:
+
+```rust
+use cpui::{Color, Ui};
+
+fn save(ui: &mut Ui<'_>) {
+    let green = ui.theme().with_accent(Color::hex(0x16a34a));
+    ui.with_theme(green, |ui| {
+        ui.button("Save").primary();
     });
 }
 ```
