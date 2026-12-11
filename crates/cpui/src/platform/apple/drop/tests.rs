@@ -20,9 +20,9 @@ extern "C-unwind" fn mask(_: &AnyObject, _: Sel) -> usize {
     MASK.get()
 }
 
-extern "C-unwind" fn location(_: &AnyObject, _: Sel) -> Point {
+extern "C-unwind" fn location(_: &AnyObject, _: Sel) -> CGPoint {
     let (x, y) = PLACE.get();
-    Point { x, y }
+    CGPoint { x, y }
 }
 
 /// An object that answers as the system's dragging info does.
@@ -73,7 +73,13 @@ fn what_is_dragged_over_a_view_is_reported_where_it_is_and_taken_on_a_drop() {
         PLACE.set((10.0, 30.0));
         assert_eq!(dragging(view, sel!(draggingEntered:), info()), COPY);
         let hover = shared.state.take().and_then(|d| d.hover).expect("hovering");
-        assert!(hover.text && !hover.files);
+        assert_eq!(
+            hover.kinds,
+            Kinds {
+                text: true,
+                files: false
+            }
+        );
         assert_eq!(hover.at, (10.0, 70.0));
 
         assert!(perform_drag(view, sel!(performDragOperation:), info()).as_bool());
@@ -91,7 +97,13 @@ fn what_is_dragged_over_a_view_is_reported_where_it_is_and_taken_on_a_drop() {
         let _: Bool = msg_send![board_, setString: &*text, forType: NSPasteboardTypeString];
         assert_eq!(dragging(view, sel!(draggingEntered:), info()), COPY);
         let hover = shared.state.take().and_then(|d| d.hover).expect("hovering");
-        assert!(hover.files && !hover.text);
+        assert_eq!(
+            hover.kinds,
+            Kinds {
+                files: true,
+                text: false
+            }
+        );
         assert!(perform_drag(view, sel!(performDragOperation:), info()).as_bool());
         assert_eq!(
             shared.state.take().expect("a drop").files,

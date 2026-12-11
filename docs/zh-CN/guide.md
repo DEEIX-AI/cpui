@@ -510,6 +510,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 - `ui.monitors()` 列出各块屏幕，`ui.window_monitor()` 返回窗口所在的屏幕，包含屏幕范围、去掉菜单栏、Dock 或任务栏后的可用区域和缩放比，坐标与窗口位置相同，都是逻辑像素：可用于让恢复的窗口落在已连接的屏幕上，或把面板贴着屏幕边缘放。Wayland 上可用区域就是整块屏幕。
 - `Ui` 提供 `raw-window-handle` 中的原生窗口句柄和显示句柄（重新导出为 `cpui::raw_window_handle`），供需要窗口的平台接口和库使用，例如给系统对话框指定父窗口。
 - `ui.dropped_files()` 返回本帧拖放到窗口上的文件。`ui.files_hovering()` 返回是否有文件正被拖过窗口上方，可用于显示拖放提示。在 Windows 和 macOS 上，从其他程序拖入的文字和链接由 `ui.dropped_text()` 返回，`ui.text_hovering()` 用于拖放提示；此时指针就在拖放的位置，所以用控件的 `response.hovered()` 就能知道放在了哪个控件上，`text_input` 会把文字插入放下的位置。Linux 只报告文件。Windows 上以管理员身份运行的程序收不到普通权限程序拖来的内容，这是 Windows 对两者的隔离。
+- `ui.drag_out(&response, || DragOut::text(..))` 让控件成为其他程序的文字或文件来源（Windows 和 macOS）。它和 `drag_source` 一样在按住并移动几个像素后开始，之后由系统接管拖动，并在指针旁显示带标签的小图；放下或取消后的下一帧，调用返回 `DragEnd::Dropped` 或 `DragEnd::Cancelled`。对方拿到的是副本，也可以放回本窗口。`DragOut::files` 按路径拖出文件。
 - 文件对话框不阻塞界面。`ui.show_file_dialog(键, 对话框)` 在本帧结束后打开对话框。用户选择后，`ui.file_dialog_result(键)` 在之后的某一帧返回路径。用户取消时不返回结果；`ui.file_dialog_outcome(键)` 还能区分用户取消和系统无法显示对话框。
 
 ```rust

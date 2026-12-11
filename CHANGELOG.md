@@ -7,6 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - `List::scroll_smooth` makes a list glide to the row that `Ui::scroll_to_row` or `Ui::set_top_row` scrolls it to, where it jumped, and follow the row as rows of their own heights are measured on the way, so that it ends in place; a window without motion still jumps. (#418)
+- `Ui::drag_out` makes a widget a source of text or files for other programs, with a small picture of what is dragged beside the pointer, and says how the drag ended with `DragEnd`, on Windows and macOS. (#421)
 - Text and links dragged in from another program arrive in `Ui::dropped_text`, with `Ui::text_hovering` for a drop hint and the pointer where they are dropped, and a `text_input` takes dropped text at that place, on Windows and macOS; dropped files now come with the pointer too. (#421)
 - `cpui-test`, an optional crate for tests: a `Harness` runs an app without a window, finds widgets by role and name, clicks, types and presses shortcuts as a user does, lets time pass by its own clock, and compares what was drawn with reference images, the same on every machine. (#415)
 - `Input::push_shortcut` adds a key pressed with modifier keys as a window delivers it, the editing key it stands for included, for a host or a test that feeds input itself. (#415)

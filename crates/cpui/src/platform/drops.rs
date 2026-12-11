@@ -4,13 +4,28 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 
+/// What a drag carries that a window takes. A drag of files may carry their names as text too,
+/// which is not text to insert: files are not also text.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Kinds {
+    /// Files.
+    pub(crate) files: bool,
+    /// Text, such as a selection or a link.
+    pub(crate) text: bool,
+}
+
+impl Kinds {
+    /// Whether the drag carries anything a window takes.
+    pub(crate) fn any(self) -> bool {
+        self.files || self.text
+    }
+}
+
 /// What is dragged over a window now.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Hover {
-    /// Files are being dragged.
-    pub(crate) files: bool,
-    /// Text, such as a selection or a link, is being dragged.
-    pub(crate) text: bool,
+    /// What is being dragged.
+    pub(crate) kinds: Kinds,
     /// Where the pointer is in the window, in logical pixels.
     pub(crate) at: (f32, f32),
 }

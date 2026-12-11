@@ -25,19 +25,22 @@ use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use winit::window::Window;
 
 use super::hwnd;
-use crate::platform::drops::{DropState, Drops, Hover};
+use crate::platform::drops::{DropState, Drops, Hover, Kinds};
 
-/// What a drag carries that the window takes.
-#[derive(Clone, Copy, Default)]
-struct Kinds {
-    files: bool,
-    text: bool,
-}
-
-impl Kinds {
-    fn any(self) -> bool {
-        self.files || self.text
+/// Starts OLE on this thread, once: dragging needs it, and it is not started for a window whose
+/// drag and drop is off. `false` if the thread is set up for something that excludes it.
+pub(super) fn init_ole() -> bool {
+    thread_local! {
+        static STARTED: Cell<Option<bool>> = const { Cell::new(None) };
     }
+    STARTED.with(|started| {
+        let ok = started.get().unwrap_or_else(|| {
+            // SAFETY: the call has no preconditions beyond being made on the thread it is for.
+            unsafe { OleInitialize(None) }.is_ok()
+        });
+        started.set(Some(ok));
+        ok
+    })
 }
 
 struct Shared {
@@ -83,10 +86,12 @@ impl DropTarget {
             kinds: Cell::default(),
         });
         let target: IDropTarget = Target(Rc::clone(&shared)).into();
+        if !init_ole() {
+            return None;
+        }
         // SAFETY: on the thread of the window, whose drop target winit was told not to make; the
         // target lives as long as the registration, which `Drop` ends.
         unsafe {
-            OleInitialize(None).ok()?;
             RegisterDragDrop(ComWindow(handle), &target).ok()?;
         }
         Some(DropTarget { shared })
@@ -188,11 +193,7 @@ impl Target_Impl {
         };
         if takes {
             let at = self.0.at(pt);
-            self.0.state.over(Hover {
-                files: kinds.files,
-                text: kinds.text,
-                at,
-            });
+            self.0.state.over(Hover { kinds, at });
         } else {
             self.0.state.left();
         }
@@ -200,7 +201,7 @@ impl Target_Impl {
     }
 }
 
-fn format(clipboard: u16) -> FORMATETC {
+pub(super) fn format(clipboard: u16) -> FORMATETC {
     FORMATETC {
         cfFormat: clipboard,
         ptd: std::ptr::null_mut(),
@@ -211,14 +212,16 @@ fn format(clipboard: u16) -> FORMATETC {
 }
 
 /// What the data object carries that the window takes.
-fn kinds_of(data: &IDataObject) -> Kinds {
+pub(super) fn kinds_of(data: &IDataObject) -> Kinds {
     let has = |clipboard: u16| {
         // SAFETY: a valid data object and format.
         unsafe { data.QueryGetData(&format(clipboard)) }.is_ok()
     };
+    // A drag of files may carry their names as text too, which is not text to insert.
+    let files = has(CF_HDROP.0);
     Kinds {
-        files: has(CF_HDROP.0),
-        text: has(CF_UNICODETEXT.0),
+        files,
+        text: !files && has(CF_UNICODETEXT.0),
     }
 }
 
@@ -244,7 +247,7 @@ fn with_global<R>(
 }
 
 /// The files of a drag, by their paths.
-fn files_of(data: &IDataObject) -> Vec<PathBuf> {
+pub(super) fn files_of(data: &IDataObject) -> Vec<PathBuf> {
     use std::os::windows::ffi::OsStringExt;
     // SAFETY: `GetData` hands over the global memory of an HDROP, which `with_global` keeps
     // locked while the paths are read.
@@ -264,7 +267,7 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
 }
 
 /// The text of a drag, without the NUL that ends it, and with `\n` for line breaks.
-fn text_of(data: &IDataObject) -> Option<String> {
+pub(super) fn text_of(data: &IDataObject) -> Option<String> {
     with_global(data, CF_UNICODETEXT.0, |ptr, size| {
         // SAFETY: `size` bytes are locked at `ptr`, aligned for UTF-16 as global memory is.
         let units = unsafe { std::slice::from_raw_parts(ptr.cast::<u16>(), size / 2) };

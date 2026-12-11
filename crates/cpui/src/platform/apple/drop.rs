@@ -18,8 +18,8 @@ use objc2::{class, msg_send, sel};
 use winit::window::Window;
 
 use super::clipboard::ns_string;
-use super::{ns_view, rust_string};
-use crate::platform::drops::{DropState, Drops, Hover};
+use super::{CGPoint, ns_view, rust_string};
+use crate::platform::drops::{DropState, Drops, Hover, Kinds};
 
 #[link(name = "AppKit", kind = "framework")]
 // SAFETY: matches AppKit's symbols, global NSString pointers valid for the whole process.
@@ -35,26 +35,6 @@ unsafe extern "C" {
 const NONE: usize = 0;
 const COPY: usize = 1;
 const GENERIC: usize = 4;
-
-/// A point in 64-bit `CGFloat`s.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Point {
-    x: f64,
-    y: f64,
-}
-
-// SAFETY: matches CoreGraphics' 64-bit `CGPoint`: two `double`s, `#[repr(C)]`, same order.
-unsafe impl Encode for Point {
-    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
-}
-
-/// What a drag carries that the window takes.
-#[derive(Clone, Copy, Default, Debug, PartialEq)]
-struct Kinds {
-    files: bool,
-    text: bool,
-}
 
 struct Shared {
     state: DropState,
@@ -254,8 +234,8 @@ fn place(view: *mut AnyObject, info: *mut AnyObject) -> (f32, f32) {
     // SAFETY: public AppKit methods on live objects; the view is flipped or not, and its height
     // is read for the one that is not.
     unsafe {
-        let in_window: Point = msg_send![info, draggingLocation];
-        let at: Point =
+        let in_window: CGPoint = msg_send![info, draggingLocation];
+        let at: CGPoint =
             msg_send![view, convertPoint: in_window, fromView: std::ptr::null_mut::<AnyObject>()];
         let flipped: Bool = msg_send![view, isFlipped];
         let y = if flipped.as_bool() {
@@ -288,14 +268,13 @@ extern "C-unwind" fn dragging(view: *mut AnyObject, _: Sel, info: *mut AnyObject
     // SAFETY: the system passes a live dragging info.
     let board: *mut AnyObject = unsafe { msg_send![info, draggingPasteboard] };
     let (kinds, operation) = (kinds(board), operation(info));
-    if (!kinds.files && !kinds.text) || operation == NONE {
+    if !kinds.any() || operation == NONE {
         shared.state.left();
         (shared.redraw)();
         return NONE;
     }
     shared.state.over(Hover {
-        files: kinds.files,
-        text: kinds.text,
+        kinds,
         at: place(view, info),
     });
     (shared.redraw)();

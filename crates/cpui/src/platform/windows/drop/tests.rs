@@ -94,7 +94,7 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
     assert_eq!(effect, DROPEFFECT_COPY, "taken as a copy, never a move");
     let drops = shared.state.take().unwrap();
     let hover = drops.hover.unwrap();
-    assert_eq!((hover.files, hover.text), (false, true));
+    assert_eq!((hover.kinds.files, hover.kinds.text), (false, true));
     assert_eq!(hover.at, (10.0, 10.0));
     assert!(redraws.get() > 0);
 
@@ -115,7 +115,7 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
     // SAFETY: as above.
     unsafe { target.DragEnter(&files, keys, at, &mut effect) }.unwrap();
     assert_eq!(
-        shared.state.take().unwrap().hover.map(|h| (h.files, h.text)),
+        shared.state.take().unwrap().hover.map(|h| (h.kinds.files, h.kinds.text)),
         Some((true, false))
     );
     // SAFETY: as above.

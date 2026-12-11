@@ -263,6 +263,10 @@ pub struct FrameOutput {
     pub window_menu: Option<(f32, f32)>,
     /// Move the window with the pointer, which is held down, until it is released.
     pub drag_window: bool,
+    /// Hand the pointer, which is held down, to the system to drag this out of the window to
+    /// another program, until it is released. Report how it ended in
+    /// [`Input::drag_ended`](crate::Input::drag_ended).
+    pub drag_out: Option<crate::DragOut>,
     /// Do what a double click on the title bar does: zoom, minimize or nothing on macOS, as set in
     /// System Settings, and maximize or restore elsewhere.
     pub title_bar_double_click: bool,
@@ -447,6 +451,11 @@ pub struct Context {
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
+    pub(crate) drag_out: Option<crate::DragOut>,
+    /// The widget a drag out of the window started from, until it reports how it ended.
+    pub(crate) drag_out_source: Option<Id>,
+    /// A drag out ended before this frame, so the widget it started from has had its say.
+    pub(crate) drag_out_over: bool,
     /// The press that is held moves the window once the pointer goes further than a click moves.
     pub(crate) moves_window: bool,
     pub(crate) window_menu: Option<(f32, f32)>,
@@ -801,6 +810,9 @@ impl Context {
             attention: None,
             badge: Shown::default(),
             drag_window: false,
+            drag_out: None,
+            drag_out_source: None,
+            drag_out_over: false,
             moves_window: false,
             window_menu: None,
             title_bar_double_click: false,
@@ -1100,6 +1112,7 @@ impl Context {
             attention: self.attention.take(),
             badge: self.badge.take_change(),
             drag_window: std::mem::take(&mut self.drag_window),
+            drag_out: self.drag_out.take(),
             window_menu: self.window_menu.take(),
             title_bar_double_click: std::mem::take(&mut self.title_bar_double_click),
             quit: std::mem::take(&mut self.quit),
@@ -1243,6 +1256,7 @@ impl Context {
             || !input.shortcuts.is_empty()
             || !input.dropped.is_empty()
             || input.dropped_text.is_some()
+            || input.drag_ended.is_some()
             || input.file_dialog.is_some()
             || input.file_dialog_unavailable.is_some()
             || input.pinch.is_some();

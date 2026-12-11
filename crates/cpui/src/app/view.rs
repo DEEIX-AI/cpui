@@ -18,6 +18,9 @@ use super::runner::Event;
 use super::touch::Touch;
 use super::{App, Appearance, Options, TextScale, Waker};
 use crate::context::{Context, FrameOutput};
+#[cfg(any(windows, target_os = "macos"))]
+use crate::drag_out::drag_image;
+use crate::drag_out::{DragEnd, DragOut};
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
@@ -507,6 +510,46 @@ impl View {
         self.redraw();
     }
 
+    /// Hands the drag of `out`, which the pointer held down began, to the system.
+    fn start_drag_out(
+        &mut self,
+        window: &Arc<winit::window::Window>,
+        out: &DragOut,
+        shared: &Shared,
+    ) {
+        // The pointer is in the interface's pixels; the system takes those of the window.
+        let zoom = self.ctx.zoom();
+        let at = self.ctx.input.pointer.map_or((0.0, 0.0), |(x, y)| (x * zoom, y * zoom));
+        let (proxy, key) = (shared.proxy.clone(), self.key);
+        let done = move |end| {
+            let _ = proxy.send_event(Event::DragOut(key, end));
+        };
+        #[cfg(any(windows, target_os = "macos"))]
+        let started = {
+            let theme = *self.ctx.theme();
+            let scale = window.scale_factor() as f32;
+            let image = drag_image(&out.label(), theme, &self.options.fonts, scale, zoom);
+            platform::drag_out(window, out, image.as_ref(), at, Box::new(done))
+        };
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let started = {
+            let _ = (window, out, at, done);
+            false
+        };
+        // The release belongs to the system now, which keeps the pointer until it ends.
+        self.ctx.input.down = false;
+        if !started {
+            self.drag_out_ended(DragEnd::Cancelled);
+        }
+    }
+
+    /// A drag out of the window ended, which the interface reads in its next frame.
+    pub(super) fn drag_out_ended(&mut self, end: DragEnd) {
+        self.ctx.input.drag_ended = Some(end);
+        self.touched = true;
+        self.redraw();
+    }
+
     /// Draws and presents a frame and syncs the window, which shows once the window it is over, if
     /// any, has (`parent_shown`). `None` without a window.
     pub(super) fn frame<A: App>(
@@ -619,6 +662,9 @@ impl View {
             let _ = window.drag_window();
             // The system moves the window and keeps the release.
             self.ctx.input.down = false;
+        }
+        if let Some(out) = output.drag_out.take() {
+            self.start_drag_out(&window, &out, shared);
         }
         if output.title_bar_double_click {
             platform::title_bar_double_click(&window);
@@ -1071,8 +1117,8 @@ impl View {
         };
         let input = &mut self.ctx.input;
         let (hover, was_over) = (drops.hover, input.file_hover || input.text_hover);
-        input.file_hover = hover.is_some_and(|h| h.files);
-        input.text_hover = hover.is_some_and(|h| h.text);
+        input.file_hover = hover.is_some_and(|h| h.kinds.files);
+        input.text_hover = hover.is_some_and(|h| h.kinds.text);
         match hover.map(|h| h.at).or(drops.at) {
             Some(at) => input.pointer = Some(at),
             // What was over the window has left, and the pointer with it.
