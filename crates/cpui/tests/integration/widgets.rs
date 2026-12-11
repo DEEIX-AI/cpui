@@ -1,10 +1,12 @@
 //! Sliders, tabs, progress bars, bitmaps and bitmap icons.
 
-use crate::common::Driver;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cpui::accesskit::Role;
 use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
+use cpui_test::Harness;
+
+use crate::common::{harness, sized};
 
 #[derive(Default)]
 struct Controls {
@@ -139,20 +141,16 @@ fn progress_fills_its_fraction() {
 
 #[test]
 fn progress_of_unknown_length_moves_until_it_has_a_fraction() {
-    let mut d = Driver::new(Controls {
+    let mut d = harness(Controls {
         unknown: true,
         ..Controls::default()
     });
-    let start = Instant::now();
-    d.ctx.input.time = Some(start);
-    d.frame();
-    d.ctx.input.time = Some(start + Duration::from_millis(300));
-    let out = d.frame();
+    let out = d.advance(Duration::from_millis(300));
     assert!(
         out.damaged > 0.0 && out.repaint,
         "a part of it keeps moving"
     );
-    let value = d.first(Role::ProgressIndicator).numeric_value();
+    let value = d.only(Role::ProgressIndicator).node.numeric_value();
     assert_eq!(value, None, "and it tells no value");
 
     d.app.unknown = false;
@@ -202,9 +200,9 @@ fn bitmaps_drawn_smaller_average_the_pixels_they_cover() {
         (Bitmap::from_rgba(4, 4, board).unwrap(), (2.0, 2.0)),
         (Bitmap::from_rgba(2, 1, edge).unwrap(), (1.0, 1.0)),
     ];
-    let mut d = Driver::new(Images(images, Vec::new()));
+    let mut d = harness(Images(images, Vec::new()));
     d.frame();
-    let image = d.r.snapshot();
+    let image = d.snapshot();
     let at = |rect: Rect, x: f32, y: f32| {
         let (x, y) = ((rect.x + x) as usize, (rect.y + y) as usize);
         image.pixels[y * image.width as usize + x] & 0xff_ffff
@@ -315,9 +313,9 @@ fn closable_tabs_scroll_to_the_selection_and_close() {
         file: 1,
         asked: None,
     };
-    let mut d = Driver::with_size(files, 240.0, 100.0);
-    let tab = |d: &Driver<Files>, n: u8| {
-        let node = d.node(Role::Tab, &format!("文件 {n}"));
+    let mut d = sized(files, 240.0, 100.0);
+    let tab = |d: &Harness<Files>, n: u8| {
+        let node = d.get(Role::Tab, &format!("文件 {n}")).node;
         node.bounds().unwrap()
     };
     d.key(Key::Tab);

@@ -2,9 +2,10 @@
 //! theme's row height. Control heights are checked in `theme`. Lines of one width are as thick
 //! wherever they are.
 
-use crate::common::Driver;
+use crate::common::sized;
 use cpui::accesskit::Role;
 use cpui::{App, Color, Context, Offscreen, Style, TableColumn, Theme, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -37,13 +38,13 @@ impl App for Page {
     }
 }
 
-fn height(d: &Driver<Page>, role: Role, label: &str) -> f64 {
-    d.node(role, label).bounds().unwrap().height()
+fn height(d: &Harness<Page>, role: Role, label: &str) -> f64 {
+    d.get(role, label).node.bounds().unwrap().height()
 }
 
 #[test]
 fn rows_take_the_row_height() {
-    let mut d = Driver::with_size(Page::default(), 400.0, 700.0);
+    let mut d = sized(Page::default(), 400.0, 700.0);
     // A table lays out its rows once it knows its height.
     d.frame();
     let row = f64::from(d.ctx.theme().row_height);
@@ -51,7 +52,7 @@ fn rows_take_the_row_height() {
     assert_eq!(height(&d, Role::TreeItem, "src"), row);
     assert_eq!(height(&d, Role::Button, "More"), row);
     assert_eq!(height(&d, Role::Button, "Shipping"), row);
-    let rows = d.nodes().into_iter().filter(|(_, n)| n.role() == Role::Row);
+    let rows = d.ctx.accessibility().nodes.into_iter().filter(|(_, n)| n.role() == Role::Row);
     let rows: Vec<f64> = rows.map(|(_, n)| n.bounds().unwrap().height()).collect();
     assert_eq!(rows, [row]);
     // The options of an open select.

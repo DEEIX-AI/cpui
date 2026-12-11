@@ -1,8 +1,9 @@
 //! Menu bar.
 
-use crate::common::{Driver, center};
+use crate::common::sized;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Editor {
@@ -37,16 +38,8 @@ impl App for Editor {
     }
 }
 
-fn editor() -> Driver<Editor> {
-    Driver::with_size(Editor::default(), 500.0, 300.0)
-}
-
-impl Driver<Editor> {
-    fn hover(&mut self, label: &str) {
-        self.ctx.input.pointer = Some(center(&self.node(Role::MenuItem, label)));
-        self.frame();
-        self.frame();
-    }
+fn editor() -> Harness<Editor> {
+    sized(Editor::default(), 500.0, 300.0)
 }
 
 #[test]
@@ -55,8 +48,8 @@ fn clicking_a_title_opens_its_menu_and_choosing_closes_it() {
     assert!(d.app.open.is_empty());
     d.click(Role::MenuItem, "File");
     assert_eq!(d.app.open, ["File"]);
-    assert_eq!(d.node(Role::MenuItem, "File").is_expanded(), Some(true));
-    assert!(d.nodes().iter().any(|(_, n)| n.role() == Role::MenuBar));
+    assert_eq!(d.get(Role::MenuItem, "File").node.is_expanded(), Some(true));
+    assert!(!d.all(Role::MenuBar).is_empty());
     d.click(Role::MenuItem, "Open");
     assert_eq!(d.app.chosen, Some("Open"));
     d.frame();
@@ -66,15 +59,18 @@ fn clicking_a_title_opens_its_menu_and_choosing_closes_it() {
 #[test]
 fn hovering_another_title_switches_only_while_a_menu_is_open() {
     let mut d = editor();
-    d.hover("Edit");
+    d.hover(Role::MenuItem, "Edit");
+    d.frame();
     assert!(
         d.app.open.is_empty(),
         "hover opens nothing while no menu is open"
     );
     d.click(Role::MenuItem, "File");
-    d.hover("Edit");
+    d.hover(Role::MenuItem, "Edit");
+    d.frame();
     assert_eq!(d.app.open, ["Edit"]);
-    d.hover("Help");
+    d.hover(Role::MenuItem, "Help");
+    d.frame();
     assert_eq!(d.app.open, ["Help"]);
     d.click(Role::MenuItem, "Help");
     assert!(d.app.open.is_empty());
@@ -85,7 +81,7 @@ fn clicking_another_title_directly_opens_it() {
     let mut d = editor();
     d.click(Role::MenuItem, "File");
     // A click without prior hover (touch, fast click) switches menus.
-    let at = center(&d.node(Role::MenuItem, "Help"));
+    let at = d.get(Role::MenuItem, "Help").center();
     d.click_at(at);
     assert_eq!(d.app.open, ["Help"]);
 }
@@ -158,7 +154,7 @@ fn left_and_right_skip_disabled_menus() {
         off: &["Edit", "View"],
         open: Vec::new(),
     };
-    let mut d = Driver::with_size(partly, 500.0, 300.0);
+    let mut d = sized(partly, 500.0, 300.0);
     d.click(Role::MenuItem, "File");
     d.key(Key::Right);
     assert_eq!(d.app.open, ["Help"]);

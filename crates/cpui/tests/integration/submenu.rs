@@ -1,10 +1,11 @@
 //! Nested submenus in menu bars, context menus, dropdown menus and popovers.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::common::{Driver, center};
+use crate::common::sized;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Style, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct MenuApp {
@@ -73,15 +74,15 @@ impl App for MenuApp {
     }
 }
 
-fn menu_app() -> Driver<MenuApp> {
-    Driver::with_size(MenuApp::default(), 700.0, 400.0)
+fn menu_app() -> Harness<MenuApp> {
+    sized(MenuApp::default(), 700.0, 400.0)
 }
 
-fn hover<A: App>(d: &mut Driver<A>, label: &str) {
-    hover_at(d, center(&d.node(Role::MenuItem, label)));
+fn hover<A: App>(d: &mut Harness<A>, label: &str) {
+    hover_at(d, d.get(Role::MenuItem, label).center());
 }
 
-fn hover_at<A: App>(d: &mut Driver<A>, at: (f32, f32)) {
+fn hover_at<A: App>(d: &mut Harness<A>, at: (f32, f32)) {
     d.ctx.input.pointer = Some(at);
     d.frame();
     d.frame();
@@ -90,13 +91,11 @@ fn hover_at<A: App>(d: &mut Driver<A>, at: (f32, f32)) {
 #[test]
 fn hovering_opens_a_submenu_that_crossing_other_rows_keeps_open() {
     let mut d = menu_app();
-    let mut now = Instant::now();
-    d.ctx.input.time = Some(now);
     d.click(Role::MenuItem, "File");
     hover(&mut d, "Locked");
     assert_eq!(d.app.open, ["File"], "a disabled submenu does not open");
     // The arrow is at the end of the row.
-    let row = d.node(Role::MenuItem, "Open Recent").bounds().unwrap();
+    let row = d.get(Role::MenuItem, "Open Recent").node.bounds().unwrap();
     hover_at(
         &mut d,
         (row.x1 as f32 - 13.0, (row.y0 + row.y1) as f32 / 2.0),
@@ -106,14 +105,10 @@ fn hovering_opens_a_submenu_that_crossing_other_rows_keeps_open() {
     for (row, after) in [("Export", &["Export", "File"][..]), ("New", &["File"][..])] {
         hover(&mut d, row);
         assert_ne!(d.app.open, after, "{row} only crossed");
-        now += Duration::from_millis(300);
-        assert_eq!(
-            d.frame().wake,
-            Some(now),
-            "a frame is due when {row} takes over"
-        );
-        d.ctx.input.time = Some(now);
-        d.frame();
+        let rest = Duration::from_millis(300);
+        let due = d.ctx.input.time.map(|now| now + rest);
+        assert_eq!(d.frame().wake, due, "a frame is due when {row} takes over");
+        d.advance(rest);
         assert_eq!(d.app.open, after, "{row} rested on");
     }
 }
@@ -146,29 +141,29 @@ fn right_opens_submenu_and_left_or_escape_closes_one_level_at_a_time() {
     // Move to "Open Recent" (second item).
     d.key(Key::Down);
     d.key(Key::Down);
-    assert_eq!(d.focused_label().as_deref(), Some("Open Recent"));
+    assert_eq!(d.focused().unwrap().name(), Some("Open Recent"));
 
     // Right opens the submenu instead of switching to Edit, and focuses its first item.
     d.key(Key::Right);
     assert_eq!(d.app.open, ["Open Recent", "File"]);
-    assert_eq!(d.focused_label().as_deref(), Some("main.rs"));
+    assert_eq!(d.focused().unwrap().name(), Some("main.rs"));
 
     // Navigate to nested "Older" and open it with Right.
     d.key(Key::Down);
-    assert_eq!(d.focused_label().as_deref(), Some("Older"));
+    assert_eq!(d.focused().unwrap().name(), Some("Older"));
     d.key(Key::Right);
     assert_eq!(d.app.open, ["Older", "Open Recent", "File"]);
-    assert_eq!(d.focused_label().as_deref(), Some("archive.rs"));
+    assert_eq!(d.focused().unwrap().name(), Some("archive.rs"));
 
     // Left closes only "Older" and returns focus to its trigger.
     d.key(Key::Left);
     assert_eq!(d.app.open, ["Open Recent", "File"]);
-    assert_eq!(d.focused_label().as_deref(), Some("Older"));
+    assert_eq!(d.focused().unwrap().name(), Some("Older"));
 
     // Escape closes only "Open Recent" and returns focus to its trigger.
     d.key(Key::Escape);
     assert_eq!(d.app.open, ["File"]);
-    assert_eq!(d.focused_label().as_deref(), Some("Open Recent"));
+    assert_eq!(d.focused().unwrap().name(), Some("Open Recent"));
 
     // With no submenu open, Left now cycles to Edit in the menu bar.
     d.key(Key::Left);
@@ -197,7 +192,7 @@ impl App for PopoverSubmenu {
 
 #[test]
 fn submenu_works_inside_popover() {
-    let mut d = Driver::with_size(PopoverSubmenu::default(), 600.0, 300.0);
+    let mut d = sized(PopoverSubmenu::default(), 600.0, 300.0);
     d.click(Role::Button, "Actions");
     d.frame();
     hover(&mut d, "Export");
@@ -205,7 +200,7 @@ fn submenu_works_inside_popover() {
     d.frame();
     assert_eq!(d.app.chosen, Some("SVG"));
     assert!(
-        !d.nodes().iter().any(|(_, n)| n.role() == Role::Menu),
+        d.all(Role::Menu).is_empty(),
         "popover and submenu closed after choosing"
     );
 }

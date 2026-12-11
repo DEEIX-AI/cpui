@@ -1,11 +1,15 @@
 //! Input editing.
 
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cpui::{
-    App, Context, Key, Offscreen, Rect, ScrollMetrics, Shortcut, Style, TextSelection, Theme, Ui,
+    App, Context, FrameOutput, Key, Offscreen, Rect, ScrollMetrics, Shortcut, Style, TextSelection,
+    Theme, Ui,
 };
+use cpui_test::Harness;
+
+use crate::common::sized;
 
 #[derive(Default)]
 struct Form {
@@ -57,74 +61,46 @@ impl App for Form {
     }
 }
 
-/// Presses are spaced too far apart to double-click unless asked.
-struct Driver {
-    r: Offscreen,
-    ctx: Context,
-    app: Form,
-    start: Instant,
-    ms: u64,
-    clipboard: Option<String>,
+/// Runs a form holding `value` in a 600 × 400 window.
+fn form(value: &str, multiline: bool) -> Harness<Form> {
+    let form = Form {
+        value: value.into(),
+        multiline,
+        ..Form::default()
+    };
+    sized(form, 600.0, 400.0)
 }
 
-impl Driver {
-    fn new(value: &str, multiline: bool) -> Driver {
-        let mut d = Driver {
-            r: Offscreen::new(600.0, 400.0, 1.0).unwrap(),
-            ctx: Context::new(Theme::light()),
-            app: Form {
-                value: value.into(),
-                multiline,
-                ..Form::default()
-            },
-            start: Instant::now(),
-            ms: 0,
-            clipboard: None,
-        };
-        d.frame();
-        d.frame();
-        d
-    }
+trait FormExt {
+    fn single_click(&mut self, at: (f32, f32));
+    fn focus(&mut self);
+    fn keys(&mut self, keys: &[Key]) -> FrameOutput;
+    fn shift_keys(&mut self, keys: &[Key]) -> FrameOutput;
+    fn compose(&mut self, preedit: &str, text: &str);
+}
 
-    fn frame(&mut self) {
-        self.ms += 16;
-        self.ctx.input.time = Some(self.start + Duration::from_millis(self.ms));
-        self.clipboard = self.ctx.frame(&mut self.r, &mut self.app).clipboard;
-    }
-
-    /// Waits `gap` milliseconds, then presses and releases at `at`.
-    fn click_after(&mut self, at: (f32, f32), gap: u64) {
-        self.ms += gap;
-        self.ctx.input.pointer = Some(at);
-        self.ctx.input.pressed = true;
-        self.frame();
-        self.ctx.input.released = true;
-        self.frame();
-    }
-
-    fn click(&mut self, at: (f32, f32)) {
-        self.click_after(at, 1000);
+impl FormExt for Harness<Form> {
+    /// Clicks at `at` a second after anything before, so that it starts no double click.
+    fn single_click(&mut self, at: (f32, f32)) {
+        self.advance(Duration::from_secs(1));
+        self.click_at(at);
     }
 
     fn focus(&mut self) {
         let r = self.app.input;
-        self.click((r.right() - 4.0, r.y + 12.0));
+        self.single_click((r.right() - 4.0, r.y + 12.0));
     }
 
-    fn keys(&mut self, keys: &[Key]) {
+    fn keys(&mut self, keys: &[Key]) -> FrameOutput {
         self.ctx.input.keys.extend_from_slice(keys);
-        self.frame();
+        self.frame()
     }
 
-    fn shift_keys(&mut self, keys: &[Key]) {
+    fn shift_keys(&mut self, keys: &[Key]) -> FrameOutput {
         self.ctx.input.shift = true;
-        self.keys(keys);
+        let output = self.keys(keys);
         self.ctx.input.shift = false;
-    }
-
-    fn type_text(&mut self, text: &str) {
-        self.ctx.input.text.push_str(text);
-        self.frame();
+        output
     }
 
     /// Composes `preedit` with an input method, which draws it at the caret, then commits `text`.
@@ -138,7 +114,7 @@ impl Driver {
 
 #[test]
 fn select_all_then_typing_replaces_everything() {
-    let mut d = Driver::new("旧的内容", false);
+    let mut d = form("旧的内容", false);
     d.focus();
     d.keys(&[Key::SelectAll]);
     d.type_text("新");
@@ -174,7 +150,7 @@ fn keys_and_text_apply_in_the_order_they_arrived() {
         (&[K(Key::Backspace), K(Key::Space), T(" "), T("x")], "A x"),
     ] {
         for split in [false, true] {
-            let mut d = Driver::new("AB", false);
+            let mut d = form("AB", false);
             d.focus();
             d.keys(&[Key::End]);
             for step in steps {
@@ -194,7 +170,7 @@ fn keys_and_text_apply_in_the_order_they_arrived() {
 
 #[test]
 fn input_beyond_the_passes_of_a_frame_waits_for_the_next() {
-    let mut d = Driver::new("AB", false);
+    let mut d = form("AB", false);
     d.focus();
     d.keys(&[Key::End]);
     for c in ['a', 'b', 'c', 'd', 'e'] {
@@ -202,7 +178,7 @@ fn input_beyond_the_passes_of_a_frame_waits_for_the_next() {
         d.ctx.input.push_key(Key::Backspace);
     }
     d.ctx.input.text.push('f');
-    let out = d.ctx.frame(&mut d.r, &mut d.app);
+    let out = d.frame();
     assert!(out.repaint, "the rest is drawn right away");
     assert_ne!(d.app.value, "ABf");
     d.frame();
@@ -212,7 +188,7 @@ fn input_beyond_the_passes_of_a_frame_waits_for_the_next() {
 
 #[test]
 fn keys_pushed_directly_come_after_the_frames_text() {
-    let mut d = Driver::new("AB", false);
+    let mut d = form("AB", false);
     d.focus();
     d.keys(&[Key::End]);
     d.ctx.input.keys.push(Key::Backspace);
@@ -280,7 +256,7 @@ fn text_typed_after_enter_follows_what_enter_did() {
 
 #[test]
 fn shift_arrows_select_and_words_move_by_word() {
-    let mut d = Driver::new("hello big world", false);
+    let mut d = form("hello big world", false);
     d.focus();
     // Select the last word and type over it.
     d.shift_keys(&[Key::WordLeft]);
@@ -295,21 +271,20 @@ fn shift_arrows_select_and_words_move_by_word() {
 
 #[test]
 fn copy_and_cut_fill_the_clipboard_and_paste_flattens_newlines() {
-    let mut d = Driver::new("剪切这几个字", false);
+    let mut d = form("剪切这几个字", false);
     d.focus();
     d.shift_keys(&[Key::Left, Key::Left, Key::Left]);
-    d.keys(&[Key::Copy]);
-    assert_eq!(d.clipboard.as_deref(), Some("几个字"));
+    let copied = d.keys(&[Key::Copy]).clipboard;
+    assert_eq!(copied.as_deref(), Some("几个字"));
     assert_eq!(
         d.app.value, "剪切这几个字",
         "copying leaves the text unchanged"
     );
-    d.keys(&[Key::Cut]);
-    assert_eq!(d.clipboard.as_deref(), Some("几个字"));
+    let cut = d.keys(&[Key::Cut]).clipboard;
+    assert_eq!(cut.as_deref(), Some("几个字"));
     assert_eq!(d.app.value, "剪切这");
     // Without a selection, Copy and Cut do nothing.
-    d.keys(&[Key::Copy, Key::Cut]);
-    assert_eq!(d.clipboard, None);
+    assert_eq!(d.keys(&[Key::Copy, Key::Cut]).clipboard, None);
     // Pasted newlines become spaces in a single-line input.
     d.type_text("第一行\n第二行");
     assert_eq!(d.app.value, "剪切这第一行 第二行");
@@ -317,35 +292,36 @@ fn copy_and_cut_fill_the_clipboard_and_paste_flattens_newlines() {
 
 #[test]
 fn clicking_places_the_caret_and_double_click_selects_a_word() {
-    let mut d = Driver::new("alpha beta", false);
+    let mut d = form("alpha beta", false);
     let r = d.app.input;
-    d.click((r.x + 11.0, r.y + 12.0));
+    d.single_click((r.x + 11.0, r.y + 12.0));
     d.type_text(">");
     assert_eq!(d.app.value, ">alpha beta");
     let at = (r.x + 10.0 + 60.0, r.y + 12.0);
-    d.click(at);
-    d.click_after(at, 100);
+    d.single_click(at);
+    d.advance(Duration::from_millis(100));
+    d.click_at(at);
     d.type_text("gamma");
     assert_eq!(d.app.value, ">alpha gamma");
 }
 
 #[test]
 fn long_text_scrolls_to_keep_the_caret_visible() {
-    let mut d = Driver::new("", false);
+    let mut d = form("", false);
     d.focus();
     d.type_text(&"很长的一行文字".repeat(10));
     d.frame();
-    let ime = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
+    let ime = d.frame().ime_area.unwrap();
     let r = d.app.input;
     assert!(ime.x > r.x && ime.x < r.right(), "{ime:?} {r:?}");
     d.keys(&[Key::Home]);
-    let ime = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
+    let ime = d.frame().ime_area.unwrap();
     assert!(ime.x < r.x + 20.0, "{ime:?}");
 }
 
 #[test]
 fn multiline_inputs_insert_newlines_and_move_between_lines() {
-    let mut d = Driver::new("", true);
+    let mut d = form("", true);
     assert!(d.app.input.h > 60.0, "three lines tall: {:?}", d.app.input);
     d.focus();
     d.type_text("第一行");
@@ -365,7 +341,7 @@ fn multiline_inputs_insert_newlines_and_move_between_lines() {
 /// Lines kept from the last frame follow an edit that rewraps the paragraph above.
 #[test]
 fn moving_between_lines_follows_edits_that_rewrap() {
-    let mut d = Driver::new("top\nbottom", true);
+    let mut d = form("top\nbottom", true);
     d.focus();
     d.type_text(&" wrapped".repeat(30));
     d.keys(&[Key::Down; 12]);
@@ -380,7 +356,7 @@ fn moving_between_lines_follows_edits_that_rewrap() {
 
 #[test]
 fn dragging_selects_text() {
-    let mut d = Driver::new("drag to select", false);
+    let mut d = form("drag to select", false);
     let r = d.app.input;
     let y = r.y + 12.0;
     d.ctx.input.pointer = Some((r.x + 11.0, y));
@@ -400,10 +376,10 @@ fn dragging_selects_text() {
 #[test]
 fn passwords_are_masked_and_cannot_be_copied() {
     use cpui::accesskit::Role;
-    let mut d = Driver::new("密码ab", false);
+    let mut d = form("密码ab", false);
     d.app.password = true;
     d.frame();
-    let shown = |d: &Driver| {
+    let shown = |d: &Harness<Form>| {
         let nodes = d.ctx.accessibility().nodes;
         let input = nodes.iter().find(|(_, n)| n.role() == Role::PasswordInput);
         input.unwrap().1.value().unwrap().to_owned()
@@ -420,27 +396,24 @@ fn passwords_are_masked_and_cannot_be_copied() {
         ("密码abc", "•••••")
     );
     d.keys(&[Key::SelectAll]);
-    d.keys(&[Key::Copy]);
-    assert_eq!(d.clipboard, None);
-    d.keys(&[Key::Cut]);
-    assert_eq!(
-        (d.clipboard.clone(), d.app.value.as_str()),
-        (None, "密码abc")
-    );
+    assert_eq!(d.keys(&[Key::Copy]).clipboard, None);
+    let cut = d.keys(&[Key::Cut]).clipboard;
+    assert_eq!((cut, d.app.value.as_str()), (None, "密码abc"));
     // Arrows move by characters.
     d.keys(&[Key::End, Key::Left, Key::Left, Key::Left, Key::Backspace]);
     assert_eq!(d.app.value, "密abc");
     let r = d.app.input;
-    d.click((r.x + 11.0, r.y + 12.0));
+    d.single_click((r.x + 11.0, r.y + 12.0));
     d.type_text("<");
-    d.click((r.right() - 4.0, r.y + 12.0));
+    d.single_click((r.right() - 4.0, r.y + 12.0));
     d.type_text(">");
     assert_eq!(d.app.value, "<密abc>");
     // A double click selects everything, not a word.
     d.app.value = "one two".into();
     d.frame();
-    d.click((r.x + 14.0, r.y + 12.0));
-    d.click_after((r.x + 14.0, r.y + 12.0), 100);
+    d.single_click((r.x + 14.0, r.y + 12.0));
+    d.advance(Duration::from_millis(100));
+    d.click_at((r.x + 14.0, r.y + 12.0));
     d.type_text("x");
     assert_eq!(d.app.value, "x");
     d.app.value = "a".repeat(200);
@@ -455,7 +428,7 @@ fn passwords_are_masked_and_cannot_be_copied() {
 /// image; a read-only input takes none.
 #[test]
 fn pastes_are_reported_with_or_without_text() {
-    let mut d = Driver::new("", false);
+    let mut d = form("", false);
     d.focus();
     d.ctx.input.shortcuts.push(Shortcut::command('v'));
     d.frame();
@@ -473,7 +446,7 @@ fn pastes_are_reported_with_or_without_text() {
 #[test]
 fn read_only_inputs_can_be_copied_but_not_changed() {
     use cpui::accesskit::Role;
-    let mut d = Driver::new("只读的内容", false);
+    let mut d = form("只读的内容", false);
     d.app.read_only = true;
     d.frame();
     let nodes = d.ctx.accessibility().nodes;
@@ -483,56 +456,53 @@ fn read_only_inputs_can_be_copied_but_not_changed() {
     d.type_text("新");
     d.keys(&[Key::Backspace, Key::Delete, Key::Enter]);
     d.keys(&[Key::SelectAll]);
-    d.keys(&[Key::Cut]);
-    assert_eq!((d.clipboard.clone(), d.app.changed), (None, 0));
+    let cut = d.keys(&[Key::Cut]).clipboard;
+    assert_eq!((cut, d.app.changed), (None, 0));
     d.type_text("替换");
     assert_eq!(d.app.value, "只读的内容");
-    d.keys(&[Key::Copy]);
-    assert_eq!(d.clipboard.as_deref(), Some("只读的内容"));
+    let copied = d.keys(&[Key::Copy]).clipboard;
+    assert_eq!(copied.as_deref(), Some("只读的内容"));
 }
 
 #[test]
 fn only_an_editable_input_asks_for_the_input_method() {
     use cpui::accesskit::Role;
-    let mut d = Driver::new("ab", false);
+    let mut d = form("ab", false);
     d.focus();
-    let out = d.ctx.frame(&mut d.r, &mut d.app);
+    let out = d.frame();
     assert!(
         out.ime && out.ime_area.is_some(),
         "an editable input enables the IME"
     );
 
     d.app.read_only = true;
-    let out = d.ctx.frame(&mut d.r, &mut d.app);
+    let out = d.frame();
     assert!(
         !out.ime && out.ime_area.is_none(),
         "a read-only input leaves the IME off"
     );
-    let tree = d.ctx.accessibility();
-    let input = tree.nodes.iter().find(|(_, n)| n.role() == Role::TextInput);
-    assert_eq!(Some(tree.focus), input.map(|(id, _)| *id), "it keeps focus");
-    // Let hover and focus transitions finish so only the preedit could change pixels.
-    let settled = |d: &mut Driver| {
-        (0..30).for_each(|_| d.frame());
-        d.r.snapshot().pixels.clone()
+    assert_eq!(d.focused(), Some(d.only(Role::TextInput)), "it keeps focus");
+    let drawn = |d: &mut Harness<Form>| {
+        d.frame();
+        d.snapshot().pixels.clone()
     };
-    let before = settled(&mut d);
+    let before = drawn(&mut d);
     d.ctx.input.preedit = "nihao".into();
-    assert_eq!(settled(&mut d), before, "composition does not show");
+    assert_eq!(drawn(&mut d), before, "composition does not show");
     d.app.read_only = false;
-    let editable = settled(&mut d);
+    let editable = drawn(&mut d);
     d.ctx.input.preedit.clear();
-    assert_ne!(settled(&mut d), editable, "but does in an editable input");
+    assert_ne!(drawn(&mut d), editable, "but does in an editable input");
     d.app.read_only = true;
     d.keys(&[Key::SelectAll]);
-    d.keys(&[Key::Copy]);
-    assert_eq!(d.clipboard.as_deref(), Some("ab"), "it can still be copied");
+    let copied = d.keys(&[Key::Copy]).clipboard;
+    assert_eq!(copied.as_deref(), Some("ab"), "it can still be copied");
 }
 
 /// The limit counts characters; replacing a selection frees room.
 #[test]
 fn max_length_stops_typing_and_pasting_at_the_limit() {
-    let mut d = Driver::new("中文", false);
+    let mut d = form("中文", false);
     d.app.max_length = Some(4);
     d.focus();
     d.type_text("abc");
@@ -558,7 +528,7 @@ fn max_length_stops_typing_and_pasting_at_the_limit() {
 #[test]
 fn inputs_with_an_icon_can_be_cleared() {
     use cpui::accesskit::Role;
-    let mut d = Driver::new("alpha beta", false);
+    let mut d = form("alpha beta", false);
     let plain = d.app.input;
     d.app.search = true;
     d.frame();
@@ -568,17 +538,17 @@ fn inputs_with_an_icon_can_be_cleared() {
         r.x > plain.x + 10.0 && r.right() < plain.right() - 10.0,
         "both sides make room"
     );
-    d.click((r.x + 1.0, r.y + 12.0));
+    d.single_click((r.x + 1.0, r.y + 12.0));
     d.type_text(">");
     assert_eq!(d.app.value, ">alpha beta");
     // Clicking the icon also focuses.
     d.keys(&[Key::Escape]);
-    d.click((plain.x + 12.0, r.y + 12.0));
+    d.single_click((plain.x + 12.0, r.y + 12.0));
     d.keys(&[Key::SelectAll]);
     d.type_text("abc");
     assert_eq!(d.app.value, "abc");
 
-    let clear = |d: &Driver| {
+    let clear = |d: &Harness<Form>| {
         let nodes = d.ctx.accessibility().nodes;
         let found = (nodes.into_iter()).find(|(_, n)| n.role() == Role::Button);
         found.map(|(_, n)| {
@@ -589,7 +559,7 @@ fn inputs_with_an_icon_can_be_cleared() {
     };
     let changes = d.app.changed;
     let at = clear(&d).expect("clear button shown when there is text");
-    d.click(at);
+    d.single_click(at);
     assert_eq!(d.app.value, "");
     assert_eq!(d.app.changed, changes + 1);
     assert!(clear(&d).is_none(), "clear button disappears once empty");
@@ -598,9 +568,9 @@ fn inputs_with_an_icon_can_be_cleared() {
 }
 
 /// The column of the accent caret along the input's middle line, borders excluded.
-fn caret_column(d: &mut Driver) -> usize {
+fn caret_column(d: &mut Harness<Form>) -> usize {
     d.frame();
-    let image = d.r.snapshot();
+    let image = d.snapshot();
     let accent = {
         let c = Theme::light().accent;
         let channel = |v: f32| (v * 255.0).round() as u32;
@@ -616,7 +586,7 @@ fn caret_column(d: &mut Driver) -> usize {
 /// Without a position, or one off a character boundary, the caret is at the end.
 #[test]
 fn the_caret_follows_the_input_method_inside_the_composition() {
-    let mut d = Driver::new("ab", false);
+    let mut d = form("ab", false);
     d.focus();
     d.keys(&[Key::End]);
     let plain = caret_column(&mut d);
@@ -652,7 +622,7 @@ fn the_caret_follows_the_input_method_inside_the_composition() {
 #[test]
 fn enter_does_not_submit_a_multiline_input_that_cannot_take_a_newline() {
     for (read_only, max_length) in [(true, None), (false, Some(2))] {
-        let mut d = Driver::new("ab", true);
+        let mut d = form("ab", true);
         (d.app.read_only, d.app.max_length) = (read_only, max_length);
         d.focus();
         d.keys(&[Key::End, Key::Enter]);
@@ -663,7 +633,7 @@ fn enter_does_not_submit_a_multiline_input_that_cannot_take_a_newline() {
         );
     }
     // A single line still submits, read-only included.
-    let mut d = Driver::new("ab", false);
+    let mut d = form("ab", false);
     d.app.read_only = true;
     d.focus();
     d.keys(&[Key::Enter]);
@@ -671,7 +641,7 @@ fn enter_does_not_submit_a_multiline_input_that_cannot_take_a_newline() {
 }
 
 /// Sets the focused input's value the way assistive technology does.
-fn set_by_assistive_technology(d: &mut Driver, text: &str) {
+fn set_by_assistive_technology(d: &mut Harness<Form>, text: &str) {
     use cpui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
     let nodes = d.ctx.accessibility().nodes;
     let target = (nodes.iter())
@@ -689,7 +659,7 @@ fn set_by_assistive_technology(d: &mut Driver, text: &str) {
 
 #[test]
 fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
-    let mut d = Driver::new("", false);
+    let mut d = form("", false);
     d.app.max_length = Some(5);
     d.frame();
     set_by_assistive_technology(&mut d, "a\r\nb\ncdefg");
@@ -699,7 +669,7 @@ fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
     set_by_assistive_technology(&mut d, "a b c");
     assert_eq!(d.app.changed, 1);
 
-    let mut d = Driver::new("", true);
+    let mut d = form("", true);
     set_by_assistive_technology(&mut d, "a\r\nb");
     assert_eq!(d.app.value, "a\nb");
 }
@@ -707,10 +677,10 @@ fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
 #[test]
 fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
     // At the end of a paragraph, the caret moves past a typed space.
-    let mut d = Driver::new("", true);
+    let mut d = form("", true);
     d.focus();
     d.type_text("hello");
-    let ime_x = |d: &mut Driver| d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap().x;
+    let ime_x = |d: &mut Harness<Form>| d.frame().ime_area.unwrap().x;
     let before = ime_x(&mut d);
     d.type_text(" ");
     assert!(ime_x(&mut d) > before, "the caret passes the space");
@@ -733,7 +703,7 @@ fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
             format!("{prefix} 你  next"),
         ),
     ] {
-        let mut d = Driver::new(&value, true);
+        let mut d = form(&value, true);
         d.focus();
         d.keys(&keys);
         d.compose("ni", "你");
@@ -743,30 +713,30 @@ fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
 
 #[test]
 fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
-    let mut d = Driver::new("hello ", true);
+    let mut d = form("hello ", true);
     d.focus();
     d.keys(&[Key::Home, Key::End]);
     d.type_text("world");
     assert_eq!(d.app.value, "hello world");
 
-    let mut d = Driver::new("hello ", true);
+    let mut d = form("hello ", true);
     let r = d.app.input;
-    d.click((r.right() - 6.0, r.y + 12.0));
+    d.single_click((r.right() - 6.0, r.y + 12.0));
     d.type_text("world");
     assert_eq!(d.app.value, "hello world");
 
     // Spaces hanging past the edge where the line wraps keep the caret inside.
-    let mut d = Driver::new(&format!("{}{}", "a".repeat(28), " ".repeat(30)), true);
+    let mut d = form(&format!("{}{}", "a".repeat(28), " ".repeat(30)), true);
     d.focus();
     d.keys(&[Key::End]);
-    let caret = d.ctx.frame(&mut d.r, &mut d.app).ime_area.unwrap();
+    let caret = d.frame().ime_area.unwrap();
     assert!(caret.right() <= d.app.input.right(), "{caret:?}");
 }
 
 /// Typing undoes as one step and a paste as another.
 #[test]
 fn undo_takes_back_typing_and_pastes() {
-    let mut d = Driver::new("", false);
+    let mut d = form("", false);
     d.focus();
     d.type_text("he");
     d.type_text("llo");
@@ -780,7 +750,7 @@ fn undo_takes_back_typing_and_pastes() {
 
 #[test]
 fn the_app_reads_replaces_and_selects_text_in_steps_of_its_own() {
-    let mut d = Driver::new("", false);
+    let mut d = form("", false);
     d.focus();
     d.type_text("Some words");
     let selection = d.app.selection.unwrap();
@@ -803,7 +773,7 @@ fn the_app_reads_replaces_and_selects_text_in_steps_of_its_own() {
 
 #[test]
 fn a_key_taken_before_the_input_does_not_reach_it() {
-    let mut d = Driver::new("", true);
+    let mut d = form("", true);
     d.focus();
     d.app.take = vec![Key::Enter];
     d.keys(&[Key::Enter]);
@@ -816,7 +786,7 @@ fn a_key_taken_before_the_input_does_not_reach_it() {
 #[test]
 fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
     let lines = (1..=20).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
-    let mut d = Driver::new(&lines, true);
+    let mut d = form(&lines, true);
     let scroll = d.app.scroll.unwrap();
     assert!(
         scroll.offset == 0.0 && scroll.max_offset() > 100.0,
@@ -846,7 +816,7 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
     }
 
     // A wheel does not move the text of a single line sideways.
-    let mut d = Driver::new(&"A long line ".repeat(10), false);
+    let mut d = form(&"A long line ".repeat(10), false);
     let input = d.app.input;
     (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((input.x + 20.0, input.y + 10.0)), 40.0);
     d.frame();
@@ -914,12 +884,12 @@ impl App for Message {
 
 #[test]
 fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
-    let mut d = crate::common::Driver::new(Message::default());
-    let bounds = |d: &crate::common::Driver<Message>| {
-        let node = d.node(cpui::accesskit::Role::MultilineTextInput, "信息");
+    let mut d = crate::common::harness(Message::default());
+    let bounds = |d: &cpui_test::Harness<Message>| {
+        let node = d.get(cpui::accesskit::Role::MultilineTextInput, "信息").node;
         node.bounds().unwrap()
     };
-    let height = |d: &crate::common::Driver<Message>| bounds(d).y1 - bounds(d).y0;
+    let height = |d: &cpui_test::Harness<Message>| bounds(d).y1 - bounds(d).y0;
     let one = height(&d);
     d.key(Key::Tab);
     d.key(Key::Enter);
@@ -972,10 +942,10 @@ impl App for Notepad {
 #[test]
 fn a_multiline_input_takes_the_remaining_height() {
     use cpui::accesskit::Role;
-    type Pad = crate::common::Driver<Notepad>;
-    let area = |d: &Pad| d.node(Role::MultilineTextInput, "正文").bounds().unwrap();
-    let status = |d: &Pad| d.last(Role::Label).bounds().unwrap();
-    let mut d = Pad::new(Notepad::default());
+    type Pad = cpui_test::Harness<Notepad>;
+    let area = |d: &Pad| d.get(Role::MultilineTextInput, "正文").node.bounds().unwrap();
+    let status = |d: &Pad| d.all(Role::Label).pop().unwrap().node.bounds().unwrap();
+    let mut d = crate::common::harness(Notepad::default());
     let empty = area(&d);
     assert_eq!(
         status(&d).y1,
@@ -1027,9 +997,9 @@ fn unwrapped_lines_scroll_across_with_the_caret() {
         code,
         ..Source::default()
     };
-    let mut d = crate::common::Driver::new(source);
+    let mut d = crate::common::harness(source);
     d.frame();
-    let offset = |d: &crate::common::Driver<Source>| d.app.across.unwrap().offset;
+    let offset = |d: &cpui_test::Harness<Source>| d.app.across.unwrap().offset;
     // Tab leaves the caret at the end, selecting nothing, and brings it into view.
     d.key(Key::Tab);
     d.frame();
@@ -1061,13 +1031,13 @@ impl App for Narrow {
     }
 }
 
-fn narrow() -> crate::common::Driver<Narrow> {
+fn narrow() -> cpui_test::Harness<Narrow> {
     let line = "a line of text that is longer than its input".to_owned();
     let app = Narrow {
         line,
         ..Narrow::default()
     };
-    let mut d = crate::common::Driver::new(app);
+    let mut d = crate::common::harness(app);
     d.frame();
     d
 }
@@ -1075,7 +1045,7 @@ fn narrow() -> crate::common::Driver<Narrow> {
 #[test]
 fn autofocus_and_caret_keys_show_the_caret() {
     let mut d = narrow();
-    let offset = |d: &crate::common::Driver<Narrow>| d.app.metrics[0].unwrap().offset;
+    let offset = |d: &cpui_test::Harness<Narrow>| d.app.metrics[0].unwrap().offset;
     let end = offset(&d);
     assert!(end > 0.0, "autofocus shows the end, where the caret is");
     d.app.jump = Some(0.0);
@@ -1094,7 +1064,7 @@ fn a_scrolled_line_is_drawn_by_whole_pixels() {
         d.app.jump = Some(offset);
         d.frame();
         d.frame();
-        d.r.snapshot().pixels.clone()
+        d.snapshot().pixels.clone()
     };
     // Less than half a pixel apart: drawn by fractions, the characters would move unevenly.
     assert!(drawn_at(20.0) == drawn_at(20.3));
@@ -1103,7 +1073,7 @@ fn a_scrolled_line_is_drawn_by_whole_pixels() {
 #[test]
 fn a_composition_scrolls_and_wraps_with_the_text() {
     let mut d = narrow();
-    let metrics = |d: &crate::common::Driver<Narrow>, i: usize| d.app.metrics[i].unwrap();
+    let metrics = |d: &cpui_test::Harness<Narrow>, i: usize| d.app.metrics[i].unwrap();
     let before = metrics(&d, 0).extent;
     d.ctx.input.preedit = "zhongwenshurufa".into();
     d.frame();
@@ -1129,11 +1099,11 @@ fn a_text_inputs_scrollbar_drags_and_leaves_the_focus() {
         code,
         ..Source::default()
     };
-    let mut d = crate::common::Driver::new(source);
+    let mut d = crate::common::harness(source);
     d.key(Key::Tab);
     d.frame();
     let at_end = d.app.down;
-    let area = d.first(cpui::accesskit::Role::MultilineTextInput);
+    let area = d.only(cpui::accesskit::Role::MultilineTextInput).node;
     let bounds = area.bounds().unwrap();
     // The thumb, at the bottom of the bar along the right.
     let (x, y) = (bounds.x1 as f32 - 5.0, bounds.y1 as f32 - 6.0);

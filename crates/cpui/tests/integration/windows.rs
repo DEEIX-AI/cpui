@@ -1,13 +1,14 @@
 //! Windows: open and close requests, the host's report of open windows, a window's place on the
 //! screen, and a bar of the app's own that works as the title bar, with its buttons.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::common::{Driver, center, rect_center};
+use crate::common::{harness, rect_center};
 use cpui::accesskit::Role;
 use cpui::{
     App, Context, FrameOutput, Offscreen, Options, Rect, Theme, TitleBarInsets, Ui, Window,
 };
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -154,8 +155,8 @@ impl App for Bar {
 /// Empty space in the bar, right of its button.
 const EMPTY: (f32, f32) = (300.0, 14.0);
 
-fn bar(off: bool) -> Driver<Bar> {
-    let mut d = Driver::new(Bar {
+fn bar(off: bool) -> Harness<Bar> {
+    let mut d = harness(Bar {
         off,
         ..Bar::default()
     });
@@ -167,7 +168,7 @@ fn bar(off: bool) -> Driver<Bar> {
 }
 
 /// Presses at `at`, then moves the pointer; returns the output of the move.
-fn drag(d: &mut Driver<Bar>, at: (f32, f32)) -> FrameOutput {
+fn drag(d: &mut Harness<Bar>, at: (f32, f32)) -> FrameOutput {
     d.ctx.input.pointer = Some(at);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     assert!(!d.frame().drag_window, "not before the pointer moves");
@@ -175,11 +176,10 @@ fn drag(d: &mut Driver<Bar>, at: (f32, f32)) -> FrameOutput {
     d.frame()
 }
 
-/// Two clicks at `at` from `start`; returns the output of the second release.
-fn double_click(d: &mut Driver<Bar>, at: (f32, f32), start: Instant) -> FrameOutput {
-    d.ctx.input.time = Some(start);
+/// Two clicks at `at`, a moment apart; returns the output of the second release.
+fn double_click(d: &mut Harness<Bar>, at: (f32, f32)) -> FrameOutput {
     d.click_at(at);
-    d.ctx.input.time = Some(start + Duration::from_millis(200));
+    d.advance(Duration::from_millis(200));
     d.click_at(at)
 }
 
@@ -215,19 +215,18 @@ fn dragging_the_empty_title_bar_moves_the_window() {
 #[test]
 fn a_double_click_on_the_empty_title_bar_is_the_title_bars() {
     let mut d = bar(false);
-    let start = Instant::now();
-    assert!(double_click(&mut d, EMPTY, start).title_bar_double_click);
+    assert!(double_click(&mut d, EMPTY).title_bar_double_click);
     assert!(!d.frame().title_bar_double_click, "requested once");
     let button = rect_center(d.app.button);
-    let later = start + Duration::from_secs(1);
-    assert!(!double_click(&mut d, button, later).title_bar_double_click);
+    d.advance(Duration::from_secs(1));
+    assert!(!double_click(&mut d, button).title_bar_double_click);
     assert_eq!(d.app.clicks, 2, "the button keeps its clicks");
 }
 
 #[test]
 fn a_right_click_on_the_empty_title_bar_shows_the_window_menu() {
     let mut d = bar(false);
-    let right_click = |d: &mut Driver<Bar>, at: (f32, f32)| {
+    let right_click = |d: &mut Harness<Bar>, at: (f32, f32)| {
         (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(at), true);
         d.frame().window_menu
     };
@@ -257,16 +256,16 @@ fn what_only_moves_the_window_keeps_its_clicks() {
         }
     }
 
-    let mut d = Driver::new(Body::default());
+    let mut d = harness(Body::default());
     d.frame();
     d.frame();
     let at = (20.0, 20.0);
-    let press = |d: &mut Driver<Body>| {
+    let press = |d: &mut Harness<Body>| {
         d.ctx.input.pointer = Some(at);
         (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
         d.frame().drag_window
     };
-    let release = |d: &mut Driver<Body>| {
+    let release = |d: &mut Harness<Body>| {
         (d.ctx.input.released, d.ctx.input.down) = (true, false);
         d.frame();
         d.app.clicks
@@ -291,7 +290,7 @@ fn what_only_moves_the_window_keeps_its_clicks() {
 #[test]
 fn a_disabled_title_bar_leaves_the_window_alone() {
     let mut d = bar(true);
-    assert!(!double_click(&mut d, EMPTY, Instant::now()).title_bar_double_click);
+    assert!(!double_click(&mut d, EMPTY).title_bar_double_click);
     assert!(!drag(&mut d, EMPTY).drag_window);
 }
 
@@ -315,13 +314,13 @@ fn title_bar_buttons_control_the_window_and_follow_its_state() {
         }
     }
 
-    let mut d = Driver::new(Buttons::default());
+    let mut d = harness(Buttons::default());
     assert!(d.app.focused, "focused until the host tells");
-    let click = |d: &mut Driver<Buttons>, label: &str| {
-        let output = d.click_at(center(&d.node(Role::Button, label)));
+    let click = |d: &mut Harness<Buttons>, label: &str| {
+        let output = d.click_at(d.get(Role::Button, label).center());
         (output.minimize_window, output.window_maximized)
     };
-    let button = d.node(Role::Button, "Maximize").bounds().unwrap();
+    let button = d.get(Role::Button, "Maximize").node.bounds().unwrap();
     let snap = d.ctx.maximize_button().expect("where Windows offers Snap Layouts");
     assert_eq!((snap.x, snap.y), (button.x0 as f32, button.y0 as f32));
     assert_eq!(click(&mut d, "Maximize"), (false, Some(true)));

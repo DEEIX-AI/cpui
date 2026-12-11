@@ -1,6 +1,6 @@
 //! Breadcrumb: links back up a path, the current page, and what screen readers are told.
 
-use crate::common::Driver;
+use crate::common::harness;
 use cpui::accesskit::{AriaCurrent, Role};
 use cpui::{App, Key, Ui};
 
@@ -27,13 +27,18 @@ impl App for Path {
 
 #[test]
 fn a_breadcrumb_is_a_named_landmark_of_links_and_the_current_page() {
-    let mut d = Driver::new(Path::default());
+    let mut d = harness(Path::default());
     assert_eq!(
-        d.nodes().iter().filter(|(_, n)| n.role() == Role::Link).count(),
+        d.ctx
+            .accessibility()
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.role() == Role::Link)
+            .count(),
         2
     );
-    d.node(Role::Navigation, "Breadcrumb");
-    let current = d.node(Role::Label, "Widgets");
+    d.get(Role::Navigation, "Breadcrumb");
+    let current = d.get(Role::Label, "Widgets").node;
     assert_eq!(current.aria_current(), Some(AriaCurrent::Page));
 
     // Enter on the focused link, or a click, reports the part once; the current page is no link.
@@ -57,9 +62,9 @@ impl App for Icons {
 
 #[test]
 fn an_icon_goes_before_the_text_of_a_part() {
-    let d = Driver::new(Icons);
+    let d = harness(Icons);
     let width = |n: usize| {
-        let links = d.nodes().into_iter().filter(|(_, n)| n.role() == Role::Link);
+        let links = d.ctx.accessibility().nodes.into_iter().filter(|(_, n)| n.role() == Role::Link);
         let bounds = links.map(|(_, n)| n.bounds().unwrap()).nth(n).unwrap();
         bounds.x1 - bounds.x0
     };

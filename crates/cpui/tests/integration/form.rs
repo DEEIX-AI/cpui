@@ -106,7 +106,7 @@ fn a_field_names_a_disabled_control_and_a_group_as_a_whole() {
             });
         }
     }
-    let d = crate::common::Driver::new(Locked);
-    d.node(Role::TextInput, "Name");
-    d.node(Role::RadioGroup, "Zoom");
+    let d = crate::common::harness(Locked);
+    d.get(Role::TextInput, "Name");
+    d.get(Role::RadioGroup, "Zoom");
 }

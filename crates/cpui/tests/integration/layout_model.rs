@@ -1,7 +1,7 @@
 //! Stacks, which draw later children over earlier ones, baseline alignment, self alignment and
 //! aspect ratios.
 
-use crate::common::Driver;
+use crate::common::harness;
 use cpui::accesskit::Role;
 use cpui::{App, Color, Context, Offscreen, Rect, Style, Theme, Ui};
 
@@ -40,7 +40,7 @@ impl App for Page {
 
 #[test]
 fn a_badge_sits_in_the_corner_of_a_stack() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     d.frame();
     let (avatar, badge) = (d.app.avatar, d.app.badge);
     assert_eq!((avatar.w, avatar.h), (40.0, 40.0));
@@ -51,17 +51,17 @@ fn a_badge_sits_in_the_corner_of_a_stack() {
 
 #[test]
 fn an_aspect_ratio_follows_the_width() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     d.frame();
     assert_eq!((d.app.video.w, d.app.video.h), (320.0, 180.0));
 }
 
 #[test]
 fn text_of_different_sizes_shares_a_baseline() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     d.frame();
     // Text takes no pointer, so read positions from the accessibility tree.
-    let nodes = d.nodes();
+    let nodes = d.ctx.accessibility().nodes;
     let bounds = |value: &str| {
         let named =
             |n: &cpui::accesskit::Node| n.value() == Some(value) || n.label() == Some(value);
@@ -79,7 +79,7 @@ fn text_of_different_sizes_shares_a_baseline() {
 
 #[test]
 fn a_widget_sets_its_own_alignment_in_a_column() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     d.frame();
     assert_eq!(d.app.left.x, 0.0);
     assert_eq!(d.app.right.right(), 320.0);
@@ -120,7 +120,7 @@ impl App for More {
 
 #[test]
 fn the_higher_priority_text_keeps_its_width() {
-    let mut d = Driver::new(More::default());
+    let mut d = harness(More::default());
     d.frame();
     let (name, path) = (d.app.name, d.app.path);
     assert!(name.w > path.w, "{name:?} {path:?}");
@@ -132,7 +132,7 @@ fn the_higher_priority_text_keeps_its_width() {
 
 #[test]
 fn widgets_span_columns_of_a_grid() {
-    let mut d = Driver::new(More::default());
+    let mut d = harness(More::default());
     d.frame();
     // About 93.3 per column.
     let column = (300.0 - 20.0) / 3.0;
@@ -147,7 +147,7 @@ fn widgets_span_columns_of_a_grid() {
 
 #[test]
 fn an_offset_pushes_a_badge_out_of_the_corner() {
-    let mut d = Driver::new(More::default());
+    let mut d = harness(More::default());
     d.frame();
     let (avatar, badge) = (d.app.avatar, d.app.badge);
     assert_eq!(badge.right(), avatar.right() + 6.0);
@@ -190,7 +190,7 @@ fn the_available_width_is_that_of_the_container_in_the_frame_shown() {
         first: Rect::new(0.0, 0.0, 0.0, 0.0),
         second: Rect::new(0.0, 0.0, 0.0, 0.0),
     };
-    let mut d = Driver::new(app);
+    let mut d = harness(app);
     // The first frame already uses the container's inner width, not the window's.
     assert_eq!(d.app.seen, 180.0);
     d.frame();
@@ -219,9 +219,9 @@ impl App for Shadowed {
 
 #[test]
 fn a_shadow_stays_outside_a_box_with_no_background() {
-    let mut d = Driver::new(Shadowed);
+    let mut d = harness(Shadowed);
     d.frame();
-    let image = d.r.snapshot();
+    let image = d.snapshot();
     let at = |x: u32, y: u32| image.pixels[(y * image.width + x) as usize] & 0xff_ffff;
     let background = at(1, 1);
     // The middle of the box is untouched; just below it the shadow darkens the page.
@@ -248,7 +248,7 @@ impl App for Tables {
 #[test]
 fn a_table_is_as_tall_as_its_rows_up_to_a_limit() {
     use cpui::accesskit::Role;
-    let mut d = Driver::new(Tables);
+    let mut d = harness(Tables);
     d.frame();
     d.frame();
     let nodes = d.ctx.accessibility().nodes;

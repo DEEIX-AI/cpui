@@ -567,6 +567,7 @@ dependencies = [
  "accesskit_winit",
  "cpui-icons",
  "cpui-render",
+ "cpui-test",
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",

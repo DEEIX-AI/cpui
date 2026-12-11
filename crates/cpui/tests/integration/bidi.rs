@@ -1,7 +1,8 @@
 //! Right-to-left text: alignment, hit testing and editing.
 
-use crate::common::{Driver, rect_center};
+use crate::common::{rect_center, sized};
 use cpui::{App, Key, Rect, Style, Ui};
+use cpui_test::Harness;
 
 struct Page {
     value: String,
@@ -22,22 +23,32 @@ impl App for Page {
     }
 }
 
-fn page(value: &str) -> Driver<Page> {
+fn page(value: &str) -> Harness<Page> {
     let app = Page {
         value: value.into(),
         input: Rect::new(0.0, 0.0, 0.0, 0.0),
         wrapped: false,
     };
-    Driver::with_size(app, 400.0, 200.0)
+    sized(app, 400.0, 200.0)
 }
 
-impl Driver<Page> {
+trait PageExt {
+    fn focus_input(&mut self);
+    fn copied(&mut self) -> Option<String>;
+    fn caret(&mut self) -> usize;
+    fn drawn(&mut self) -> (f32, f32);
+}
+
+impl PageExt for Harness<Page> {
     fn focus_input(&mut self) {
-        self.click_node(&self.first(if self.app.wrapped {
-            cpui::accesskit::Role::MultilineTextInput
-        } else {
-            cpui::accesskit::Role::TextInput
-        }));
+        self.click_at(
+            self.only(if self.app.wrapped {
+                cpui::accesskit::Role::MultilineTextInput
+            } else {
+                cpui::accesskit::Role::TextInput
+            })
+            .center(),
+        );
     }
 
     /// Copies the selection and returns the clipboard text.

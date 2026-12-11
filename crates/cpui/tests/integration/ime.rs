@@ -1,9 +1,10 @@
 //! Canvases and areas drawn in `App::paint` that take text: the input method, typed text and
 //! editing keys reach only the focused widget.
 
-use crate::common::{Driver, center};
+use crate::common::{center, harness};
 use cpui::accesskit::{Node, Role};
 use cpui::{App, Frame, FrameOutput, Key, Rect, Style, Ui};
+use cpui_test::Harness;
 
 /// The tag of the area drawn in `App::paint`.
 const DOC: u32 = 7;
@@ -65,13 +66,13 @@ impl App for Notes {
     }
 }
 
-fn notes(caret: bool) -> Driver<Notes> {
-    let mut d = Driver::new(Notes {
+fn notes(caret: bool) -> Harness<Notes> {
+    let mut d = harness(Notes {
         caret,
         ..Notes::default()
     });
-    let editor = d.node(Role::Image, "Note");
-    d.click_node(&editor);
+    let editor = d.get(Role::Image, "Note").node;
+    d.click_at(center(&editor));
     d
 }
 
@@ -85,7 +86,7 @@ fn bounds(node: &Node) -> Rect {
     )
 }
 
-fn compose(d: &mut Driver<Notes>, preedit: &str) -> FrameOutput {
+fn compose(d: &mut Harness<Notes>, preedit: &str) -> FrameOutput {
     d.ctx.input.preedit = preedit.to_owned();
     d.ctx.input.preedit_cursor = Some((preedit.len(), preedit.len()));
     d.frame()
@@ -95,7 +96,7 @@ fn compose(d: &mut Driver<Notes>, preedit: &str) -> FrameOutput {
 fn a_focused_canvas_composes_at_its_caret_and_commits_once() {
     let mut d = notes(true);
     let out = compose(&mut d, "ni hao");
-    let canvas = bounds(&d.first(Role::Image));
+    let canvas = bounds(&d.get(Role::Image, "Note").node);
     assert!(out.ime, "a focused canvas that takes text enables the IME");
     let area = Rect::new(canvas.x + 40.0, canvas.y + 2.0, 1.0, 20.0);
     assert_eq!(out.ime_area, Some(area), "candidates open at its caret");
@@ -112,8 +113,8 @@ fn a_focused_canvas_composes_at_its_caret_and_commits_once() {
 #[test]
 fn an_area_drawn_in_paint_takes_text_like_a_canvas() {
     let mut d = notes(true);
-    let doc = d.node(Role::Image, "Doc");
-    d.click_node(&doc);
+    let doc = d.get(Role::Image, "Doc").node;
+    d.click_at(center(&doc));
     assert!(d.app.painted);
     let out = compose(&mut d, "zhong");
     let area = bounds(&doc);
@@ -141,7 +142,7 @@ fn an_area_drawn_in_paint_takes_text_like_a_canvas() {
 fn candidates_open_at_the_canvas_without_a_caret() {
     let mut d = notes(false);
     let out = d.frame();
-    assert_eq!(out.ime_area, Some(bounds(&d.first(Role::Image))));
+    assert_eq!(out.ime_area, Some(bounds(&d.get(Role::Image, "Note").node)));
 }
 
 #[test]
@@ -152,7 +153,7 @@ fn text_and_editing_keys_reach_only_the_focused_widget() {
     assert_eq!(d.app.note, "a");
     assert_eq!(d.app.backspaces, 0, "the canvas claims the editing keys");
 
-    let field = d.first(Role::TextInput);
+    let field = d.only(Role::TextInput).node;
     d.click_at(center(&field));
     let out = compose(&mut d, "x");
     assert_eq!(d.app.drawn, "", "an unfocused canvas gets no composition");

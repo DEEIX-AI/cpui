@@ -1,7 +1,8 @@
 //! Keys handled by the focused widget or an open popup are not reported to the interface.
 
-use crate::common::{Driver, rect_center};
+use crate::common::{harness, rect_center};
 use cpui::{App, Key, Rect, Style, Ui};
+use cpui_test::Harness;
 
 const WATCHED: [Key; 5] = [
     Key::Backspace,
@@ -45,15 +46,20 @@ impl App for Page {
     }
 }
 
-fn page() -> Driver<Page> {
+fn page() -> Harness<Page> {
     let app = Page {
         text: "张三".into(),
         ..Page::default()
     };
-    Driver::new(app)
+    harness(app)
 }
 
-impl Driver<Page> {
+trait PageExt {
+    fn click_rect(&mut self, rect: Rect);
+    fn press(&mut self, key: Key) -> Vec<Key>;
+}
+
+impl PageExt for Harness<Page> {
     fn click_rect(&mut self, rect: Rect) {
         self.click_at(rect_center(rect));
     }

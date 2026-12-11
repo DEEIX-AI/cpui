@@ -1,8 +1,9 @@
 //! Focus goes back where it was once a popup or a dialog closes.
 
-use crate::common::Driver;
+use crate::common::sized;
 use cpui::accesskit::{NodeId, Role};
 use cpui::{App, Key, Style, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -47,25 +48,25 @@ impl App for Page {
     }
 }
 
-fn page() -> Driver<Page> {
+fn page() -> Harness<Page> {
     let page = Page {
         trigger: true,
         ..Page::default()
     };
-    Driver::with_size(page, 600.0, 500.0)
+    sized(page, 600.0, 500.0)
 }
 
-fn focus(d: &Driver<Page>) -> NodeId {
+fn focus(d: &Harness<Page>) -> NodeId {
     d.ctx.accessibility().focus
 }
 
-fn select(d: &Driver<Page>) -> NodeId {
-    let nodes = d.nodes();
+fn select(d: &Harness<Page>) -> NodeId {
+    let nodes = d.ctx.accessibility().nodes;
     nodes.into_iter().find(|(_, n)| n.role() == Role::ComboBox).unwrap().0
 }
 
-fn dialogs(d: &Driver<Page>) -> usize {
-    let nodes = d.nodes();
+fn dialogs(d: &Harness<Page>) -> usize {
+    let nodes = d.ctx.accessibility().nodes;
     let dialog = |r| matches!(r, Role::Dialog | Role::AlertDialog);
     nodes.iter().filter(|(_, n)| dialog(n.role())).count()
 }
@@ -82,7 +83,7 @@ fn escape_from_a_select_list_entered_with_the_arrows_returns_to_the_select() {
     assert_ne!(focus(&d), select(&d), "the arrows move focus into the list");
     d.key(Key::Escape);
     d.frame();
-    assert!(!d.nodes().iter().any(|(_, n)| n.role() == Role::ListBox));
+    assert!(d.all(Role::ListBox).is_empty());
     assert_eq!(focus(&d), select(&d));
 }
 
@@ -93,11 +94,11 @@ fn escape_from_a_popover_returns_to_its_trigger() {
     d.frame();
     d.click(Role::Button, "Inside");
     d.frame();
-    assert_eq!(focus(&d), d.id(Role::Button, "Inside"));
+    assert_eq!(focus(&d), d.get(Role::Button, "Inside").id);
     d.key(Key::Escape);
     d.frame();
-    assert!(d.nodes().iter().all(|(_, n)| n.label() != Some("Inside")));
-    assert_eq!(focus(&d), d.id(Role::Button, "More"));
+    assert!(d.ctx.accessibility().nodes.iter().all(|(_, n)| n.label() != Some("Inside")));
+    assert_eq!(focus(&d), d.get(Role::Button, "More").id);
 }
 
 #[test]
@@ -107,25 +108,33 @@ fn a_dialog_returns_focus_to_its_trigger_however_it_closes() {
     d.frame();
     d.click(Role::Button, "Keep");
     d.frame();
-    assert_eq!(focus(&d), d.id(Role::Button, "Keep"));
+    assert_eq!(focus(&d), d.get(Role::Button, "Keep").id);
     d.key(Key::Escape);
     d.frame();
     assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.id(Role::Button, "Rename"), "after Escape");
+    assert_eq!(focus(&d), d.get(Role::Button, "Rename").id, "after Escape");
 
     d.click(Role::Button, "Rename");
     d.frame();
     d.click(Role::Button, "Done");
     d.frame();
     assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.id(Role::Button, "Rename"), "after its button");
+    assert_eq!(
+        focus(&d),
+        d.get(Role::Button, "Rename").id,
+        "after its button"
+    );
 
     d.click(Role::Button, "Rename");
     d.frame();
     d.click_at((590.0, 490.0));
     d.frame();
     assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.id(Role::Button, "Rename"), "after the scrim");
+    assert_eq!(
+        focus(&d),
+        d.get(Role::Button, "Rename").id,
+        "after the scrim"
+    );
 }
 
 #[test]
@@ -149,14 +158,14 @@ fn an_alert_dialog_and_a_drawer_return_focus_to_their_triggers() {
     d.key(Key::Tab);
     d.key(Key::Tab);
     d.key(Key::Tab);
-    assert_eq!(focus(&d), d.id(Role::Button, "Delete"));
+    assert_eq!(focus(&d), d.get(Role::Button, "Delete").id);
     d.key(Key::Enter);
     d.frame();
-    assert_eq!(focus(&d), d.id(Role::Button, "Yes"));
+    assert_eq!(focus(&d), d.get(Role::Button, "Yes").id);
     d.key(Key::Enter);
     d.frame();
     assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.id(Role::Button, "Delete"));
+    assert_eq!(focus(&d), d.get(Role::Button, "Delete").id);
 
     d.click(Role::Button, "Goal");
     d.frame();
@@ -164,5 +173,5 @@ fn an_alert_dialog_and_a_drawer_return_focus_to_their_triggers() {
     d.key(Key::Escape);
     d.frame();
     assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.id(Role::Button, "Goal"));
+    assert_eq!(focus(&d), d.get(Role::Button, "Goal").id);
 }

@@ -12,6 +12,8 @@ authors.workspace = true
 readme = "../../README.md"
 keywords = ["gui", "ui", "immediate-mode", "software-rendering", "cjk"]
 categories = ["gui"]
+# The integration tests need `cpui-test`, which a published manifest leaves out.
+exclude = ["tests/integration/", "tests/fixtures/"]
 
 [dependencies]
 cpui-render.workspace = true
@@ -114,6 +116,9 @@ required-features = ["i18n"]
 
 [dev-dependencies]
 accesskit_consumer.workspace = true
+# The harness the integration tests drive apps with. By path alone: it depends on this crate, and
+# a published manifest leaves such a dependency out.
+cpui-test = { path = "../cpui-test" }
 
 [lints]
 workspace = true

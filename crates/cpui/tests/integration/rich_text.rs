@@ -1,9 +1,10 @@
 //! Paragraphs of styled runs: wrapping across runs, links and tags by pointer, keyboard and
 //! screen reader, selection and copy, theme colors and right-to-left text.
 
-use crate::common::{Driver, center};
+use crate::common::{center, harness};
 use cpui::accesskit::{Action, ActionRequest, Node, Role, TreeId};
 use cpui::{App, Color, CursorIcon, Key, Style, Theme, Ui};
+use cpui_test::Harness;
 
 /// What a link or tag points at.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -80,14 +81,27 @@ fn bounds(node: &Node) -> (f64, f64, f64, f64) {
     (b.x0, b.y0, b.x1, b.y1)
 }
 
-impl Driver<Page> {
+trait PageExt {
+    fn link(&self, name: &str) -> Node;
+    fn message(&self) -> Node;
+    fn middle_click(&mut self, node: &Node);
+    fn copied(&mut self) -> Option<String>;
+    fn size_of(&self, name: &str) -> (f64, f64);
+}
+
+impl PageExt for Harness<Page> {
     fn link(&self, name: &str) -> Node {
-        self.node(Role::Link, name)
+        self.get(Role::Link, name).node
     }
 
     /// The message: a text node holding the text of all its runs.
     fn message(&self) -> Node {
-        let found = self.nodes().into_iter().find(|(_, n)| n.value() == Some(MESSAGE));
+        let found = self
+            .ctx
+            .accessibility()
+            .nodes
+            .into_iter()
+            .find(|(_, n)| n.value() == Some(MESSAGE));
         found.expect("the message").1
     }
 
@@ -107,7 +121,7 @@ impl Driver<Page> {
 
     /// The size of the paragraph named `name`.
     fn size_of(&self, name: &str) -> (f64, f64) {
-        let (x0, y0, x1, y1) = bounds(&self.node(Role::Label, name));
+        let (x0, y0, x1, y1) = bounds(&self.get(Role::Label, name).node);
         (x1 - x0, y1 - y0)
     }
 }
@@ -124,7 +138,7 @@ fn runs_wrap_as_the_same_plain_text_does() {
         ("Mixed 中文 and English, cut mid word", &[2, 9, 20]),
     ];
     for (text, cuts) in cases {
-        let d = Driver::new(Page::new(text, cuts));
+        let d = harness(Page::new(text, cuts));
         let (plain, runs) = (d.size_of("plain"), d.size_of("runs"));
         assert_eq!(plain, runs, "{text}");
         assert!(runs.1 > 30.0, "{text} wraps: {runs:?}");
@@ -149,11 +163,11 @@ impl App for Tags {
 
 #[test]
 fn a_tag_stays_on_one_line() {
-    let d = Driver::new(Tags);
-    let (_, py0, _, py1) = bounds(&d.first(Role::Label));
+    let d = harness(Tags);
+    let (_, py0, _, py1) = bounds(&d.only(Role::Label).node);
     assert!(py1 - py0 > 30.0, "the paragraph wraps");
     for name in ["@ada lovelace", "@grace hopper"] {
-        let (x0, y0, x1, y1) = bounds(&d.node(Role::Link, name));
+        let (x0, y0, x1, y1) = bounds(&d.get(Role::Link, name).node);
         assert!(y1 - y0 < 30.0, "{name} on one line: {}", y1 - y0);
         assert!(
             x0 >= 0.0 && x1 <= 150.5,
@@ -164,11 +178,11 @@ fn a_tag_stays_on_one_line() {
 
 #[test]
 fn clicking_a_link_or_tag_reports_its_key() {
-    let mut d = Driver::new(Page::new("", &[]));
+    let mut d = harness(Page::new("", &[]));
     let plan = d.link("the plan");
-    d.click_node(&plan);
+    d.click_at(center(&plan));
     let alice = d.link("@alice");
-    d.click_node(&alice);
+    d.click_at(center(&alice));
     assert_eq!(d.app.clicked, [Target::Plan, Target::User(7)]);
     // Text between them is not a link.
     let (_, y0, x1, y1) = bounds(&alice);
@@ -179,12 +193,12 @@ fn clicking_a_link_or_tag_reports_its_key() {
     assert_eq!(d.app.middle_clicked, [Target::Plan]);
     assert_eq!(d.app.clicked.len(), 2);
     let tree = d.ctx.accessibility();
-    assert_ne!(tree.focus, d.id(Role::Link, "the plan"), "no focus");
+    assert_ne!(tree.focus, d.get(Role::Link, "the plan").id, "no focus");
 }
 
 #[test]
 fn a_link_shows_a_hand_and_plain_text_an_i_beam() {
-    let mut d = Driver::new(Page::new("", &[]));
+    let mut d = harness(Page::new("", &[]));
     d.ctx.input.pointer = Some(center(&d.link("the plan")));
     assert_eq!(d.frame().cursor, CursorIcon::Pointer);
     let (x0, y0, _, y1) = bounds(&d.link("@alice"));
@@ -195,9 +209,9 @@ fn a_link_shows_a_hand_and_plain_text_an_i_beam() {
 
 #[test]
 fn tab_reaches_links_and_tags_in_order_and_enter_or_space_activates() {
-    let mut d = Driver::new(Page::new("", &[]));
+    let mut d = harness(Page::new("", &[]));
     d.key(Key::Tab);
-    assert_eq!(d.focused_label().as_deref(), Some("@alice"));
+    assert_eq!(d.focused().unwrap().name(), Some("@alice"));
     d.key(Key::Enter);
     d.key(Key::Tab);
     d.key(Key::Space);
@@ -206,8 +220,8 @@ fn tab_reaches_links_and_tags_in_order_and_enter_or_space_activates() {
 
 #[test]
 fn a_screen_reader_sees_one_text_and_each_link() {
-    let mut d = Driver::new(Page::new("", &[]));
-    let nodes = d.nodes();
+    let mut d = harness(Page::new("", &[]));
+    let nodes = d.ctx.accessibility().nodes;
     let text = &d.message();
     assert_eq!(text.role(), Role::Label);
     let links: Vec<_> = (nodes.iter())
@@ -234,7 +248,7 @@ fn a_screen_reader_sees_one_text_and_each_link() {
 
 #[test]
 fn selecting_across_runs_copies_plain_text() {
-    let mut d = Driver::new(Page::new("", &[]));
+    let mut d = harness(Page::new("", &[]));
     let (px0, py0, ..) = bounds(&d.message());
     // A triple click on plain text selects everything.
     let (x0, y0, _, y1) = bounds(&d.link("@alice"));
@@ -258,14 +272,14 @@ fn selecting_across_runs_copies_plain_text() {
 #[test]
 fn links_and_tags_take_their_colors_from_the_theme() {
     let accent = Color::hex(0xff0000);
-    let mut d = Driver::new(Page::new("", &[]));
+    let mut d = harness(Page::new("", &[]));
     let theme = Theme {
         motion: 0.0,
         ..Theme::light().with_accent(accent)
     };
     d.ctx.set_theme(theme);
     d.frame();
-    let image = d.r.snapshot();
+    let image = d.snapshot();
     let pixel = |x: f64, y: f64| {
         let p = image.pixels[y as usize * image.width as usize + x as usize];
         Color::hex(p & 0xff_ffff)
@@ -296,7 +310,7 @@ fn links_and_tags_take_their_colors_from_the_theme() {
 fn a_disabled_paragraph_has_no_reachable_links() {
     let mut page = Page::new("", &[]);
     page.disabled = true;
-    let mut d = Driver::new(page);
+    let mut d = harness(page);
     d.key(Key::Tab);
     d.key(Key::Enter);
     let plan = d.link("the plan");
@@ -305,7 +319,7 @@ fn a_disabled_paragraph_has_no_reachable_links() {
     let (x0, _, x1, _) = bounds(&plan);
     let (px0, _, px1, _) = bounds(&d.message());
     assert!(x1 - x0 < (px1 - px0) / 3.0, "{x0}–{x1} in {px0}–{px1}");
-    d.click_node(&plan);
+    d.click_at(center(&plan));
     assert!(d.app.clicked.is_empty());
 }
 
@@ -332,7 +346,7 @@ impl App for Disabling {
 
 #[test]
 fn a_focused_link_disabled_with_its_paragraph_lets_enter_through() {
-    let mut d = Driver::new(Disabling {
+    let mut d = harness(Disabling {
         disabled: false,
         clicked: None,
         enter: false,
@@ -381,11 +395,11 @@ impl App for Cut {
 
 #[test]
 fn a_link_cut_off_by_the_ellipsis_cannot_be_reached() {
-    let mut d = Driver::new(Cut {
+    let mut d = harness(Cut {
         width: 600.0,
         clicked: None,
     });
-    let focused = |d: &Driver<Cut>| d.focused_label();
+    let focused = |d: &Harness<Cut>| d.focused().and_then(|e| e.name().map(str::to_owned));
     // Shown in full, it is a link like any other.
     d.key(Key::Tab);
     assert_eq!(focused(&d).as_deref(), Some("hidden"));
@@ -394,7 +408,7 @@ fn a_link_cut_off_by_the_ellipsis_cannot_be_reached() {
     d.frame();
     d.frame();
     assert_eq!(focused(&d), None);
-    assert!(d.nodes().iter().all(|(_, n)| n.role() != Role::Link));
+    assert!(d.all(Role::Link).is_empty());
     d.key(Key::Enter);
     d.key(Key::Tab);
     d.key(Key::Enter);
@@ -425,7 +439,7 @@ impl App for Tall {
 
 #[test]
 fn tab_scrolls_each_link_of_a_tall_paragraph_into_view() {
-    let mut d = Driver::new(Tall);
+    let mut d = harness(Tall);
     for word in WORDS {
         d.key(Key::Tab);
         d.frame();
@@ -438,13 +452,13 @@ fn tab_scrolls_each_link_of_a_tall_paragraph_into_view() {
     }
     // Links wholly out of view are skipped, as buttons there are: from the last, Tab wraps to
     // the first link still showing, not to "one", scrolled away above.
-    let (_, y1_one, ..) = bounds(&d.node(Role::Link, "one"));
+    let (_, y1_one, ..) = bounds(&d.get(Role::Link, "one").node);
     assert!(y1_one < 0.0, "one is out of view");
     d.key(Key::Tab);
     d.frame();
-    let label = d.focused_label().expect("a link has focus");
+    let label = d.focused().expect("a link has focus").name().unwrap().to_owned();
     assert_ne!(label, "one");
-    let (_, y0, _, y1) = bounds(&d.node(Role::Link, &label));
+    let (_, y0, _, y1) = bounds(&d.get(Role::Link, &label).node);
     assert!(y0 >= 0.0 && y1 <= 60.5, "{label} at {y0}–{y1}");
 }
 
@@ -473,10 +487,10 @@ impl App for Hebrew {
 
 #[test]
 fn a_right_to_left_paragraph_starts_at_the_right() {
-    let mut d = Driver::new(Hebrew { clicked: None });
-    let (px0, y0, px1, y1) = bounds(&d.first(Role::Label));
-    let (x0, _, x1, _) = bounds(&d.node(Role::Link, "עולם"));
-    let (wx0, _, wx1, _) = bounds(&d.node(Role::Link, "world"));
+    let mut d = harness(Hebrew { clicked: None });
+    let (px0, y0, px1, y1) = bounds(&d.only(Role::Label).node);
+    let (x0, _, x1, _) = bounds(&d.get(Role::Link, "עולם").node);
+    let (wx0, _, wx1, _) = bounds(&d.get(Role::Link, "world").node);
     // The first word is at the right edge and the Hebrew link left of it; the Latin words come
     // last, leftmost.
     assert!(
@@ -488,9 +502,9 @@ fn a_right_to_left_paragraph_starts_at_the_right() {
         "world ({wx0}–{wx1}) is left of the Hebrew link ({x0}–{x1})"
     );
     assert!(wx0 > px0, "the line ends on the left");
-    d.click_node(&d.node(Role::Link, "עולם"));
+    d.click_at(d.get(Role::Link, "עולם").center());
     assert_eq!(d.app.clicked, Some(1));
-    d.click_node(&d.node(Role::Link, "world"));
+    d.click_at(d.get(Role::Link, "world").center());
     assert_eq!(d.app.clicked, Some(2));
     // Dragging from the right edge over the first word selects the logical start.
     let y = ((y0 + y1) / 2.0) as f32;
@@ -533,9 +547,9 @@ impl App for Edges {
 
 #[test]
 fn empty_runs_line_breaks_and_truncation_lay_out() {
-    let mut d = Driver::new(Edges);
-    let height = |d: &Driver<Edges>, name| {
-        let (_, y0, _, y1) = bounds(&d.node(Role::Label, name));
+    let mut d = harness(Edges);
+    let height = |d: &Harness<Edges>, name| {
+        let (_, y0, _, y1) = bounds(&d.get(Role::Label, name).node);
         y1 - y0
     };
     let line = height(&d, "truncated");
@@ -544,17 +558,17 @@ fn empty_runs_line_breaks_and_truncation_lay_out() {
         height(&d, "lines") > 1.5 * line,
         "the line break starts a second line"
     );
-    let (x0, _, x1, _) = bounds(&d.node(Role::Label, "truncated"));
+    let (x0, _, x1, _) = bounds(&d.get(Role::Label, "truncated").node);
     assert!(x1 - x0 <= 160.5, "{x0}–{x1}");
     // Triple click selects the runs around the line break.
-    let (x0, y0, ..) = bounds(&d.node(Role::Label, "lines"));
+    let (x0, y0, ..) = bounds(&d.get(Role::Label, "lines").node);
     for _ in 0..3 {
         d.click_at((x0 as f32 + 4.0, y0 as f32 + 4.0));
     }
     d.ctx.input.keys.push(Key::Copy);
     assert_eq!(d.frame().clipboard.as_deref(), Some("first\nsecond"));
     // A link without text is neither listed nor reached.
-    assert!(d.nodes().iter().all(|(_, n)| n.role() != Role::Link));
+    assert!(d.all(Role::Link).is_empty());
     d.key(Key::Tab);
     let tree = d.ctx.accessibility();
     assert_eq!(

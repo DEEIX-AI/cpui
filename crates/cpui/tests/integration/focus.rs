@@ -1,8 +1,9 @@
 //! Keyboard focus and shortcuts.
 
-use crate::common::Driver;
+use crate::common::{harness, rect_center, sized};
 use cpui::accesskit::Role;
 use cpui::{App, Context, Key, Offscreen, Response, Shortcut, Style, Theme, Ui, Widget};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Form {
@@ -43,20 +44,20 @@ impl App for Form {
     }
 }
 
-fn form(app: Form) -> Driver<Form> {
-    let mut d = Driver::with_size(app, 400.0, 400.0);
+fn form(app: Form) -> Harness<Form> {
+    let mut d = sized(app, 400.0, 400.0);
     d.frame();
     d
 }
 
 /// Sends `keys` in one frame, then draws an idle one.
-fn keys(d: &mut Driver<Form>, keys: &[Key]) {
+fn keys(d: &mut Harness<Form>, keys: &[Key]) {
     d.ctx.input.keys.extend_from_slice(keys);
     d.frame();
     d.frame();
 }
 
-fn tab(d: &mut Driver<Form>, n: usize, back: bool) {
+fn tab(d: &mut Harness<Form>, n: usize, back: bool) {
     d.ctx.input.shift = back;
     for _ in 0..n {
         keys(d, &[Key::Tab]);
@@ -140,7 +141,6 @@ fn shortcuts_are_reported_to_the_ui() {
 
 #[test]
 fn clear_focus_takes_the_keyboard_from_widgets_but_not_from_an_open_menu() {
-    use crate::common::Driver;
     use cpui::accesskit::Role;
 
     #[derive(Default)]
@@ -178,7 +178,7 @@ fn clear_focus_takes_the_keyboard_from_widgets_but_not_from_an_open_menu() {
         }
     }
 
-    let mut d = Driver::new(Editor::default());
+    let mut d = harness(Editor::default());
     d.app.focus = true;
     assert!(d.frame().ime);
     d.app.holds = true;
@@ -206,7 +206,6 @@ fn clear_focus_takes_the_keyboard_from_widgets_but_not_from_an_open_menu() {
 
 #[test]
 fn tab_passes_over_a_widget_that_is_no_tab_stop() {
-    use crate::common::Driver;
     use cpui::accesskit::Role;
 
     #[derive(Default)]
@@ -222,8 +221,8 @@ fn tab_passes_over_a_widget_that_is_no_tab_stop() {
         }
     }
 
-    let mut d = Driver::new(Bar::default());
-    let tab = |d: &mut Driver<Bar>, back: bool| {
+    let mut d = harness(Bar::default());
+    let tab = |d: &mut Harness<Bar>, back: bool| {
         d.ctx.input.shift = back;
         d.key(Key::Tab);
         d.ctx.input.shift = false;
@@ -309,9 +308,9 @@ fn a_focus_ring_a_scroll_area_would_cut_goes_inside() {
 
     // Whether focusing the button changes the first row of its fill, where an inside ring draws.
     let ring_inside = |pad: f32| {
-        let mut d = Driver::with_size(Strip(pad, cpui::Rect::default()), 200.0, 100.0);
-        let at = |d: &Driver<Strip>| {
-            let image = d.r.snapshot();
+        let mut d = sized(Strip(pad, cpui::Rect::default()), 200.0, 100.0);
+        let at = |d: &Harness<Strip>| {
+            let image = d.snapshot();
             let (x, y) = ((d.app.1.x + d.app.1.w / 2.0) as u32, d.app.1.y as u32);
             image.pixels[(y * image.width + x) as usize]
         };
@@ -371,10 +370,10 @@ impl App for Told {
 
 #[test]
 fn widgets_are_told_when_the_keyboard_leaves_and_when_a_press_ends() {
-    let mut d = Driver::new(Told::default());
+    let mut d = harness(Told::default());
     // Into the name, then through its edit menu and out of it again.
     d.key(Key::Tab);
-    d.ctx.input.pointer = Some(crate::common::center(&d.first(Role::TextInput)));
+    d.ctx.input.pointer = Some(d.all(Role::TextInput)[0].center());
     d.ctx.input.secondary = true;
     d.frame();
     d.key(Key::Down);
@@ -397,7 +396,7 @@ fn widgets_are_told_when_the_keyboard_leaves_and_when_a_press_ends() {
     assert_eq!(d.app.query, "a");
     assert_eq!(d.app.lost, ["name", "fruit", "volume"]);
     // Dragged and let go far from the slider.
-    let at = crate::common::center(&d.node(Role::Group, "音量"));
+    let at = d.get(Role::Group, "音量").center();
     d.ctx.input.pointer = Some(at);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
@@ -465,7 +464,7 @@ fn focus_asked_of_a_widget_reaches_its_part_or_item_and_scrolls_to_it() {
             which,
             ..Deep::default()
         };
-        let mut d = Driver::new(app);
+        let mut d = harness(app);
         d.app.ask = true;
         for _ in 0..3 {
             d.frame();
@@ -491,8 +490,8 @@ fn a_secondary_press_on_a_part_is_one_on_the_widget() {
             self.pressed |= calendar.secondary_clicked();
         }
     }
-    let mut d = Driver::new(Month::default());
-    d.ctx.input.pointer = Some(crate::common::rect_center(d.app.rect));
+    let mut d = harness(Month::default());
+    d.ctx.input.pointer = Some(rect_center(d.app.rect));
     d.frame();
     d.ctx.input.secondary = true;
     d.frame();

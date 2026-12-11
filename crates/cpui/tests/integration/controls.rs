@@ -1,10 +1,12 @@
 //! Radios, collapsibles, number inputs and tables.
 
-use crate::common;
+use std::time::Duration;
 
-use common::Driver;
+use crate::common::{center, harness, sized};
+
 use cpui::accesskit::{Role, Toggled};
 use cpui::{Align, App, Key, Style, TableColumn, Theme, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -68,30 +70,30 @@ impl App for Page {
     }
 }
 
-fn page() -> Driver<Page> {
+fn page() -> Harness<Page> {
     let app = Page {
         amount: 5.0,
         ..Page::default()
     };
-    Driver::with_size(app, 400.0, 500.0)
+    sized(app, 400.0, 500.0)
 }
 
 #[test]
 fn radios_select_one_value() {
     let mut d = page();
     assert_eq!(
-        d.node(Role::RadioButton, "免费").toggled(),
+        d.get(Role::RadioButton, "免费").node.toggled(),
         Some(Toggled::True)
     );
-    let team = d.node(Role::RadioButton, "团队");
-    d.click_node(&team);
+    let team = d.get(Role::RadioButton, "团队").node;
+    d.click_at(center(&team));
     assert_eq!(d.app.plan, 2);
     assert_eq!(
-        d.node(Role::RadioButton, "团队").toggled(),
+        d.get(Role::RadioButton, "团队").node.toggled(),
         Some(Toggled::True)
     );
     assert_eq!(
-        d.node(Role::RadioButton, "免费").toggled(),
+        d.get(Role::RadioButton, "免费").node.toggled(),
         Some(Toggled::False)
     );
 }
@@ -100,31 +102,30 @@ fn radios_select_one_value() {
 fn collapsing_builds_its_body_only_when_open() {
     let mut d = page();
     assert_eq!(d.app.body_built, 0);
-    let header = d.node(Role::Button, "高级设置");
+    let header = d.get(Role::Button, "高级设置").node;
     assert_eq!(header.is_expanded(), Some(false));
-    d.click_node(&header);
+    d.click_at(center(&header));
     assert!(d.app.open && d.app.body_built > 0);
-    assert_eq!(d.node(Role::Button, "高级设置").is_expanded(), Some(true));
+    assert_eq!(
+        d.get(Role::Button, "高级设置").node.is_expanded(),
+        Some(true)
+    );
 }
 
 /// Content is built until collapsing finishes.
 #[test]
 fn collapsing_animates_its_height() {
     let mut d = page();
-    // The driver disables motion by default.
+    // The harness turns transitions off.
     d.ctx.set_themes(Theme::light(), Theme::dark());
-    let start = std::time::Instant::now();
-    let mut ms = 0;
-    let below = |d: &Driver<Page>| d.first(Role::SpinButton).bounds().unwrap().y0;
-    let mut step = |d: &mut Driver<Page>| {
-        ms += 20;
-        d.ctx.input.time = Some(start + std::time::Duration::from_millis(ms));
-        d.frame();
+    let below = |d: &Harness<Page>| d.only(Role::SpinButton).node.bounds().unwrap().y0;
+    let mut step = |d: &mut Harness<Page>| {
+        d.advance(Duration::from_millis(20));
         below(d)
     };
     let closed = step(&mut d);
-    let header = common::center(&d.node(Role::Button, "高级设置"));
-    let click = |d: &mut Driver<Page>, step: &mut dyn FnMut(&mut Driver<Page>) -> f64| {
+    let header = d.get(Role::Button, "高级设置").center();
+    let click = |d: &mut Harness<Page>, step: &mut dyn FnMut(&mut Harness<Page>) -> f64| {
         d.ctx.input.pointer = Some(header);
         (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
         step(d);
@@ -175,18 +176,18 @@ fn collapsing_animates_its_height() {
 #[test]
 fn number_input_steps_parses_and_clamps() {
     let mut d = page();
-    let plus = d.node(Role::Button, "Increase");
-    d.click_node(&plus);
+    let plus = d.get(Role::Button, "Increase").node;
+    d.click_at(center(&plus));
     assert_eq!((d.app.amount, d.app.amount_changes), (6.0, 1));
     // Valid input applies at once; out of range clamps.
-    let input = d.first(Role::SpinButton);
+    let input = d.only(Role::SpinButton).node;
     assert_eq!(input.value(), Some("6"));
     assert_eq!(input.numeric_value(), Some(6.0));
     assert_eq!(
         (input.min_numeric_value(), input.max_numeric_value()),
         (Some(0.0), Some(10.0))
     );
-    d.click_node(&input);
+    d.click_at(center(&input));
     d.key(Key::SelectAll);
     d.type_text("3.5");
     assert_eq!(d.app.amount, 3.5);
@@ -282,7 +283,7 @@ impl App for Locked {
 
 #[test]
 fn a_disabled_scope_ignores_pointer_and_keyboard() {
-    let mut d = Driver::with_size(
+    let mut d = sized(
         Locked {
             off: true,
             ..Locked::default()
@@ -299,9 +300,9 @@ fn a_disabled_scope_ignores_pointer_and_keyboard() {
         Role::Button,
     ];
     for role in roles {
-        let node = d.first(role);
+        let node = d.all(role).swap_remove(0).node;
         assert!(node.is_disabled(), "{role:?} should be marked disabled");
-        d.click_node(&node);
+        d.click_at(center(&node));
     }
     for _ in 0..4 {
         d.key(Key::Tab);
@@ -323,14 +324,14 @@ fn a_disabled_scope_ignores_pointer_and_keyboard() {
 
 #[test]
 fn the_same_widgets_respond_when_the_scope_is_enabled() {
-    let mut d = Driver::with_size(Locked::default(), 400.0, 500.0);
+    let mut d = sized(Locked::default(), 400.0, 500.0);
     for role in [Role::CheckBox, Role::RadioButton] {
-        let node = d.first(role);
+        let node = d.all(role).swap_remove(0).node;
         assert!(!node.is_disabled());
-        d.click_node(&node);
+        d.click_at(center(&node));
     }
     assert!(d.app.agree && d.app.plan == 1);
-    let nodes = d.nodes();
+    let nodes = d.ctx.accessibility().nodes;
     let boxes: Vec<bool> = (nodes.iter())
         .filter(|(_, n)| n.role() == Role::CheckBox)
         .map(|(_, n)| n.is_disabled())
@@ -363,7 +364,7 @@ impl App for Filled {
 
 #[test]
 fn w_fill_makes_each_control_take_the_container_width() {
-    let mut d = Driver::new(Filled::default());
+    let mut d = harness(Filled::default());
     d.frame();
     let [button, text, slider, select, number] = d.app.widths;
     assert_eq!([button, text, slider, select], [300.0; 4]);
@@ -371,8 +372,8 @@ fn w_fill_makes_each_control_take_the_container_width() {
 }
 
 /// A point in row `row`: a 20 px header, a 1 px line, then 20 px rows.
-fn row_point(d: &Driver<Page>, row: usize) -> (f32, f32) {
-    let b = d.first(Role::Table).bounds().unwrap();
+fn row_point(d: &Harness<Page>, row: usize) -> (f32, f32) {
+    let b = d.only(Role::Table).node.bounds().unwrap();
     (
         b.x0 as f32 + 40.0,
         b.y0 as f32 + 21.0 + (row as f32 + 0.5) * 20.0,
@@ -417,7 +418,7 @@ fn secondary_click_selects_the_row_and_opens_the_table_menu() {
     assert!(d.app.menu_open);
     assert_eq!(d.app.row_clicks, 0);
 
-    d.click_node(&d.first(Role::MenuItem));
+    d.click_at(d.only(Role::MenuItem).center());
     d.frame();
     assert_eq!(d.app.removed, Some(3));
     assert!(!d.app.menu_open);
@@ -426,22 +427,19 @@ fn secondary_click_selects_the_row_and_opens_the_table_menu() {
 #[test]
 fn a_hovered_row_shows_its_own_tooltip() {
     let mut d = page();
-    let start = std::time::Instant::now();
-    let tooltip = |d: &Driver<Page>| {
-        let nodes = d.nodes();
+    let tooltip = |d: &Harness<Page>| {
+        let nodes = d.ctx.accessibility().nodes;
         let (_, tip) = nodes.iter().find(|(_, n)| n.role() == Role::Tooltip)?;
         let texts = nodes.iter().filter(|(id, _)| tip.children().contains(id));
         texts.filter_map(|(_, n)| n.value()).next().map(str::to_owned)
     };
-    d.ctx.input.time = Some(start);
     d.ctx.input.pointer = Some(row_point(&d, 1));
     d.frame();
     d.frame();
     assert_eq!(d.app.hovered_row, Some(1));
     assert_eq!(tooltip(&d), None, "not shown before the hover delay");
 
-    d.ctx.input.time = Some(start + std::time::Duration::from_millis(600));
-    d.frame();
+    d.advance(Duration::from_millis(600));
     assert_eq!(tooltip(&d).as_deref(), Some("第 1 行"));
 
     // Right after one tooltip the next shows without the wait.
@@ -454,13 +452,12 @@ fn a_hovered_row_shows_its_own_tooltip() {
     // Away for a while, the wait is back.
     d.ctx.input.pointer = None;
     d.frame();
-    d.ctx.input.time = Some(start + std::time::Duration::from_millis(3000));
+    d.advance(Duration::from_millis(2400));
     d.ctx.input.pointer = Some(row_point(&d, 1));
     d.frame();
     d.frame();
     assert_eq!(tooltip(&d), None);
-    d.ctx.input.time = Some(start + std::time::Duration::from_millis(3400));
-    d.frame();
+    d.advance(Duration::from_millis(400));
     assert_eq!(tooltip(&d).as_deref(), Some("第 1 行"));
 }
 
@@ -487,7 +484,7 @@ impl App for Listing {
 
 #[test]
 fn a_list_reports_the_pointer_over_its_rows_and_opens_its_menu() {
-    let mut d = Driver::with_size(Listing::default(), 300.0, 300.0);
+    let mut d = sized(Listing::default(), 300.0, 300.0);
     let r = d.app.list.unwrap().rect();
     assert!(r.h > 100.0, "{r:?}");
     // A button in a row counts as over the list.

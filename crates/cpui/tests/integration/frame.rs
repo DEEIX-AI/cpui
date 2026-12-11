@@ -2,13 +2,14 @@
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::common::{Driver, rect_center};
+use crate::common::{rect_center, sized};
 use cpui::accesskit::{Action, ActionRequest, Role, TreeId};
 use cpui::{
     App, Attention, Context, CursorIcon, Key, Offscreen, Response, Style, Theme, Ui, Waker,
 };
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Counter {
@@ -55,13 +56,17 @@ impl App for Counter {
     }
 }
 
-fn counter() -> Driver<Counter> {
-    Driver::with_size(Counter::default(), 400.0, 400.0)
+fn counter() -> Harness<Counter> {
+    sized(Counter::default(), 400.0, 400.0)
 }
 
-impl Driver<Counter> {
+trait CounterExt {
+    fn heading(&self) -> String;
+}
+
+impl CounterExt for Harness<Counter> {
     fn heading(&self) -> String {
-        self.first(Role::Heading).label().unwrap().to_owned()
+        self.only(Role::Heading).node.label().unwrap().to_owned()
     }
 }
 
@@ -78,9 +83,8 @@ fn the_presented_frame_reflects_state_changed_by_its_input() {
 fn clicks_in_a_row_are_counted_until_a_pause() {
     let mut d = counter();
     let at = rect_center(d.app.button.as_ref().unwrap().rect());
-    let start = Instant::now();
-    for ms in [0, 200, 400, 1_000] {
-        d.ctx.input.time = Some(start + Duration::from_millis(ms));
+    for pause in [0, 200, 200, 600] {
+        d.advance(Duration::from_millis(pause));
         d.click_at(at);
     }
     assert_eq!(d.app.runs, [1, 2, 3, 1]);
@@ -97,7 +101,7 @@ fn keyboard_and_assistive_clicks_count_one_even_after_a_double_click() {
     let at = rect_center(d.app.button.as_ref().unwrap().rect());
     d.click_at(at);
     d.click_at(at);
-    let target_node = d.id(Role::Button, "加一");
+    let target_node = d.get(Role::Button, "加一").id;
     let click = ActionRequest {
         action: Action::Click,
         target_tree: TreeId::ROOT,
@@ -127,7 +131,7 @@ fn secondary_click_opens_a_menu_that_closes_on_choice() {
     d.ctx.input.pointer = Some(at);
     d.ctx.input.secondary = true;
     d.frame();
-    let menu = |d: &Driver<Counter>| {
+    let menu = |d: &Harness<Counter>| {
         let nodes = d.ctx.accessibility().nodes;
         nodes
             .into_iter()

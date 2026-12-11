@@ -1,8 +1,9 @@
 //! Icons stay in bounds and sharp, take no pointer in buttons, and icon-only buttons keep names.
 
-use crate::common::Driver;
+use crate::common::sized;
 use cpui::accesskit::Role;
 use cpui::{App, Color, Context, IconName, Offscreen, Rect, Theme, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -29,15 +30,15 @@ impl App for Page {
     }
 }
 
-fn page() -> Driver<Page> {
-    let mut d = Driver::with_size(Page::default(), 400.0, 100.0);
+fn page() -> Harness<Page> {
+    let mut d = sized(Page::default(), 400.0, 100.0);
     d.frame();
     d
 }
 
 /// How many pixels of `rect` are close to `color`.
-fn count(d: &Driver<Page>, rect: Rect, color: u32) -> usize {
-    let image = d.r.snapshot();
+fn count(d: &Harness<Page>, rect: Rect, color: u32) -> usize {
+    let image = d.snapshot();
     let near = |p: u32, shift: u32| ((p >> shift) & 0xff).abs_diff((color >> shift) & 0xff) < 60;
     let mut n = 0;
     for y in rect.y as u32..rect.bottom() as u32 {

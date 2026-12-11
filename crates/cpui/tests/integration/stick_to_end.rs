@@ -1,8 +1,9 @@
 //! Scroll areas and lists that keep to their end while there, scrolling to the end, and reading and
 //! setting how far they are scrolled.
 
-use crate::common::Driver;
+use crate::common::harness;
 use cpui::{App, Ui};
+use cpui_test::Harness;
 
 /// A log of `lines` lines in a 200 × 100 scroll area at the top left, sticky or not, or a list of
 /// as many rows.
@@ -54,8 +55,8 @@ impl App for Log {
     }
 }
 
-fn log(lines: usize, sticky: bool) -> Driver<Log> {
-    let mut d = Driver::new(Log {
+fn log(lines: usize, sticky: bool) -> Harness<Log> {
+    let mut d = harness(Log {
         lines,
         sticky,
         ..Log::default()
@@ -65,21 +66,21 @@ fn log(lines: usize, sticky: bool) -> Driver<Log> {
 }
 
 /// Where line `line` is, if it is built.
-fn line(d: &Driver<Log>, line: usize) -> Option<cpui::accesskit::Rect> {
+fn line(d: &Harness<Log>, line: usize) -> Option<cpui::accesskit::Rect> {
     let text = format!("Line {line}");
-    let nodes = d.nodes().into_iter();
+    let nodes = d.ctx.accessibility().nodes.into_iter();
     nodes
         .filter(|(_, n)| n.value() == Some(text.as_str()))
         .find_map(|(_, n)| n.bounds())
 }
 
 /// Whether line `line` is wholly inside the area.
-fn in_view(d: &Driver<Log>, number: usize) -> bool {
+fn in_view(d: &Harness<Log>, number: usize) -> bool {
     line(d, number).is_some_and(|r| r.x0 >= 0.0 && r.x1 <= 200.5 && r.y0 >= 0.0 && r.y1 <= 100.5)
 }
 
 /// Scrolls with the wheel over the area.
-fn wheel(d: &mut Driver<Log>, dy: f32) {
+fn wheel(d: &mut Harness<Log>, dy: f32) {
     d.ctx.input.pointer = Some((10.0, 10.0));
     d.ctx.input.scroll = dy;
     d.frame();
@@ -153,7 +154,7 @@ fn content_that_fits_is_at_its_end() {
 
 #[test]
 fn a_sticky_list_builds_and_shows_its_last_rows() {
-    let mut d = Driver::new(Log {
+    let mut d = harness(Log {
         lines: 10_000,
         sticky: true,
         list: true,
@@ -179,7 +180,7 @@ fn a_sticky_list_builds_and_shows_its_last_rows() {
 
 #[test]
 fn a_horizontal_area_sticks_to_its_right_end() {
-    let mut d = Driver::new(Log {
+    let mut d = harness(Log {
         lines: 12,
         sticky: true,
         horizontal: true,
@@ -195,7 +196,7 @@ fn a_horizontal_area_sticks_to_its_right_end() {
 #[test]
 fn scrolling_away_by_less_than_a_pixel_a_frame_stops_following() {
     for (list, horizontal) in [(false, false), (true, false), (false, true)] {
-        let mut d = Driver::new(Log {
+        let mut d = harness(Log {
             lines: 200,
             sticky: true,
             list,
@@ -232,7 +233,7 @@ fn scrolling_away_by_less_than_a_pixel_a_frame_stops_following() {
 #[test]
 fn the_offset_reads_how_far_an_area_is_scrolled_and_sets_it_in_the_same_frame() {
     for list in [false, true] {
-        let mut d = Driver::new(Log {
+        let mut d = harness(Log {
             lines: 200,
             list,
             ..Log::default()

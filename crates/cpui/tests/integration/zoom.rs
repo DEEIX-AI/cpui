@@ -1,6 +1,6 @@
 //! Interface zoom: the layout, the pointer and assistive technology follow it.
 
-use crate::common::Driver;
+use crate::common::sized;
 use cpui::accesskit::Role;
 use cpui::{App, Ui};
 
@@ -25,7 +25,7 @@ impl App for Zoomed {
 
 #[test]
 fn zoom_scales_the_layout_the_pointer_and_assistive_technology() {
-    let mut d = Driver::with_size(Zoomed::default(), 400.0, 300.0);
+    let mut d = sized(Zoomed::default(), 400.0, 300.0);
     d.app.zoom = Some(2.0);
     d.frame();
     // The window keeps its size, so the interface has half the room.

@@ -1,8 +1,9 @@
 //! Avatars: the name for assistive technology, sizes, and groups that overlap and count.
 
-use crate::common::Driver;
+use crate::common::{harness, sized};
 use cpui::accesskit::Role;
 use cpui::{App, Bitmap, Style, Ui};
+use cpui_test::Harness;
 
 struct Page {
     photo: Bitmap,
@@ -23,13 +24,13 @@ impl App for Page {
     }
 }
 
-fn page(max: usize) -> Driver<Page> {
+fn page(max: usize) -> Harness<Page> {
     let photo = Bitmap::from_rgba(8, 4, vec![200_u8; 8 * 4 * 4]).unwrap();
-    Driver::new(Page { photo, max })
+    harness(Page { photo, max })
 }
 
-fn avatars(d: &Driver<Page>) -> Vec<(String, f64, f64)> {
-    let nodes = d.nodes();
+fn avatars(d: &Harness<Page>) -> Vec<(String, f64, f64)> {
+    let nodes = d.ctx.accessibility().nodes;
     let images = nodes.iter().filter(|(_, n)| n.role() == Role::Image);
     let seen = images.map(|(_, n)| {
         let b = n.bounds().unwrap();
@@ -60,7 +61,9 @@ fn a_group_overlaps_and_counts_what_it_does_not_show() {
     let names: Vec<_> = group.iter().map(|(name, ..)| name.as_str()).collect();
     assert_eq!(names, ["One A", "Two B", "Three C"]);
     let texts: Vec<_> = d
-        .nodes()
+        .ctx
+        .accessibility()
+        .nodes
         .into_iter()
         .filter_map(|(_, n)| n.value().map(str::to_owned))
         .collect();
@@ -83,8 +86,8 @@ fn shown_initials(names: &'static [&'static str]) -> Vec<String> {
             });
         }
     }
-    let d = Driver::with_size(Names(names), 600.0, 100.0);
-    let nodes = d.nodes();
+    let d = sized(Names(names), 600.0, 100.0);
+    let nodes = d.ctx.accessibility().nodes;
     let texts = nodes.iter().filter(|(_, n)| n.role() == Role::Label);
     texts.filter_map(|(_, n)| n.value().map(str::to_owned)).collect()
 }
@@ -118,8 +121,8 @@ fn small_avatars_in_a_group_overlap_by_their_own_size() {
             });
         }
     }
-    let d = Driver::new(Small);
-    let nodes = d.nodes();
+    let d = harness(Small);
+    let nodes = d.ctx.accessibility().nodes;
     let mut images = nodes.iter().filter(|(_, n)| n.role() == Role::Image);
     let mut next = || images.next().unwrap().1.bounds().unwrap();
     let (first, second) = (next(), next());

@@ -1,10 +1,10 @@
 //! Calendar, date picker and time input.
 
-use crate::common;
+use crate::common::{center, harness, sized};
 
-use common::Driver;
 use cpui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
 use cpui::{App, Date, Key, Locale, Time, Ui};
+use cpui_test::Harness;
 
 fn date(year: i32, month: u8, day: u8) -> Option<Date> {
     Some(Date::new(year, month, day).unwrap())
@@ -44,15 +44,15 @@ impl App for Month {
     }
 }
 
-fn heading<A: App>(d: &Driver<A>) -> String {
-    let nodes = d.nodes();
+fn heading<A: App>(d: &Harness<A>) -> String {
+    let nodes = d.ctx.accessibility().nodes;
     let group = nodes.iter().rfind(|(_, n)| n.role() == Role::Group);
     group.unwrap().1.label().unwrap().to_owned()
 }
 
 /// Day names from the top left.
-fn days<A: App>(d: &Driver<A>) -> Vec<String> {
-    (d.nodes().into_iter())
+fn days<A: App>(d: &Harness<A>) -> Vec<String> {
+    (d.ctx.accessibility().nodes.into_iter())
         .filter(|(_, n)| n.role() == Role::Button)
         .filter_map(|(_, n)| n.label().map(str::to_owned))
         .filter(|label| label.len() == 10 && label.as_bytes()[4] == b'-')
@@ -61,7 +61,7 @@ fn days<A: App>(d: &Driver<A>) -> Vec<String> {
 
 #[test]
 fn it_shows_six_weeks_around_the_selected_month() {
-    let d = Driver::new(Month::on(date(2026, 3, 9)));
+    let d = harness(Month::on(date(2026, 3, 9)));
     assert_eq!(heading(&d), "March 2026");
     let days = days(&d);
     assert_eq!(days.len(), 42);
@@ -70,19 +70,19 @@ fn it_shows_six_weeks_around_the_selected_month() {
         (days[0].as_str(), days[41].as_str()),
         ("2026-03-01", "2026-04-11")
     );
-    let selected = d.node(Role::Button, "2026-03-09");
+    let selected = d.get(Role::Button, "2026-03-09").node;
     assert_eq!(selected.is_selected(), Some(true));
     assert_eq!(
-        d.node(Role::Button, "2026-03-10").is_selected(),
+        d.get(Role::Button, "2026-03-10").node.is_selected(),
         Some(false)
     );
 }
 
 #[test]
 fn days_outside_the_supported_years_leave_blank_cells() {
-    let first = Driver::new(Month::on(date(1, 1, 1)));
-    let last = Driver::new(Month::on(date(9999, 12, 31)));
-    let day_bounds = |d: &Driver<Month>, date| d.node(Role::Button, date).bounds().unwrap();
+    let first = harness(Month::on(date(1, 1, 1)));
+    let last = harness(Month::on(date(9999, 12, 31)));
+    let day_bounds = |d: &Harness<Month>, date| d.get(Role::Button, date).node.bounds().unwrap();
     let first_day = day_bounds(&first, "0001-01-01");
     let last_day = day_bounds(&last, "9999-12-31");
     assert_eq!(
@@ -102,7 +102,7 @@ fn days_outside_the_supported_years_leave_blank_cells() {
 
 #[test]
 fn clicking_a_day_selects_it_and_the_arrows_turn_the_month() {
-    let mut d = Driver::new(Month::on(date(2026, 3, 9)));
+    let mut d = harness(Month::on(date(2026, 3, 9)));
     d.click(Role::Button, "2026-03-20");
     assert_eq!((d.app.day, d.app.changes), (date(2026, 3, 20), 1));
     d.click(Role::Button, "2026-03-20");
@@ -135,7 +135,7 @@ fn clicking_a_day_selects_it_and_the_arrows_turn_the_month() {
 
 #[test]
 fn the_keyboard_moves_by_days_weeks_and_months() {
-    let mut d = Driver::new(Month::on(date(2026, 3, 9)));
+    let mut d = harness(Month::on(date(2026, 3, 9)));
     d.click(Role::Button, "2026-03-11");
     for (key, expected) in [
         (Key::Right, date(2026, 3, 12)),
@@ -163,13 +163,13 @@ fn the_keyboard_moves_by_days_weeks_and_months() {
 
 #[test]
 fn days_outside_the_limits_cannot_be_chosen() {
-    let mut d = Driver::new(Month {
+    let mut d = harness(Month {
         min: date(2026, 3, 5),
         max: date(2026, 3, 20),
         ..Month::on(date(2026, 3, 9))
     });
-    assert!(d.node(Role::Button, "2026-03-04").is_disabled());
-    assert!(!d.node(Role::Button, "2026-03-05").is_disabled());
+    assert!(d.get(Role::Button, "2026-03-04").node.is_disabled());
+    assert!(!d.get(Role::Button, "2026-03-05").node.is_disabled());
     d.click(Role::Button, "2026-03-25");
     assert_eq!((d.app.day, d.app.changes), (date(2026, 3, 9), 0));
     d.click(Role::Button, "2026-03-19");
@@ -181,12 +181,12 @@ fn days_outside_the_limits_cannot_be_chosen() {
 
 #[test]
 fn disabled_dates_and_weekdays_are_passed_over() {
-    let mut d = Driver::new(Month {
+    let mut d = harness(Month {
         closed: true,
         ..Month::on(date(2026, 3, 9))
     });
     // The 7th is a Saturday.
-    assert!(d.node(Role::Button, "2026-03-07").is_disabled());
+    assert!(d.get(Role::Button, "2026-03-07").node.is_disabled());
     d.click(Role::Button, "2026-03-07");
     assert_eq!(d.app.changes, 0);
     d.click(Role::Button, "2026-03-06");
@@ -200,7 +200,7 @@ fn disabled_dates_and_weekdays_are_passed_over() {
 
 #[test]
 fn the_locale_names_the_months_and_starts_the_week() {
-    let mut d = Driver::new(Month::on(date(2026, 3, 9)));
+    let mut d = harness(Month::on(date(2026, 3, 9)));
     d.ctx.set_locale(Locale::zh_cn());
     d.frame();
     assert_eq!(heading(&d), "2026年3月");
@@ -210,7 +210,7 @@ fn the_locale_names_the_months_and_starts_the_week() {
         (days[0].as_str(), days[6].as_str()),
         ("2026-02-23", "2026-03-01")
     );
-    assert!(d.nodes().iter().any(|(_, n)| n.label() == Some("上个月")));
+    assert!(d.ctx.accessibility().nodes.iter().any(|(_, n)| n.label() == Some("上个月")));
 }
 
 struct Picker {
@@ -226,35 +226,35 @@ impl App for Picker {
     }
 }
 
-fn open(d: &mut Driver<Picker>) {
-    let trigger = d.first(Role::ComboBox);
-    d.click_node(&trigger);
+fn open(d: &mut Harness<Picker>) {
+    let trigger = d.only(Role::ComboBox).node;
+    d.click_at(center(&trigger));
     d.frame();
 }
 
 #[test]
 fn the_picker_shows_the_date_and_closes_on_a_choice() {
-    let mut d = Driver::new(Picker {
+    let mut d = harness(Picker {
         day: None,
         changes: 0,
     });
-    let node = d.first(Role::ComboBox);
+    let node = d.only(Role::ComboBox).node;
     assert_eq!(
         (node.value(), node.placeholder()),
         (None, Some("Pick a date"))
     );
     d.app.day = date(2026, 3, 9);
     d.frame();
-    assert_eq!(d.first(Role::ComboBox).value(), Some("2026-03-09"));
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("2026-03-09"));
     assert!(days(&d).is_empty());
     open(&mut d);
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
+    assert_eq!(d.only(Role::ComboBox).node.is_expanded(), Some(true));
     assert_eq!(days(&d).len(), 42);
     d.click(Role::Button, "2026-03-17");
     d.frame();
     assert_eq!((d.app.day, d.app.changes), (date(2026, 3, 17), 1));
     assert!(days(&d).is_empty(), "closes after a pick");
-    assert_eq!(d.first(Role::ComboBox).value(), Some("2026-03-17"));
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("2026-03-17"));
 }
 
 #[test]
@@ -264,7 +264,7 @@ fn the_picker_works_from_the_keyboard() {
         day: date(2026, 3, 9),
         changes: 0,
     };
-    let mut d = Driver::with_size(picker, 400.0, 600.0);
+    let mut d = sized(picker, 400.0, 600.0);
     open(&mut d);
     d.click(Role::Button, "2026-03-10");
     d.frame();
@@ -323,8 +323,8 @@ impl App for Span {
 }
 
 /// The days drawn as chosen, as days of March.
-fn chosen<A: App>(d: &Driver<A>) -> Vec<String> {
-    (d.nodes().into_iter())
+fn chosen<A: App>(d: &Harness<A>) -> Vec<String> {
+    (d.ctx.accessibility().nodes.into_iter())
         .filter(|(_, n)| n.role() == Role::Button && n.is_selected() == Some(true))
         .filter_map(|(_, n)| n.label().map(|label| label[8..].to_owned()))
         .collect()
@@ -332,7 +332,7 @@ fn chosen<A: App>(d: &Driver<A>) -> Vec<String> {
 
 #[test]
 fn two_clicks_choose_a_range_in_either_order() {
-    let mut d = Driver::new(Span::on(range(9, 11)));
+    let mut d = harness(Span::on(range(9, 11)));
     assert_eq!(chosen(&d), ["09", "10", "11"]);
     d.click(Role::Button, "2026-03-20");
     d.frame();
@@ -356,9 +356,9 @@ fn two_clicks_choose_a_range_in_either_order() {
 
 #[test]
 fn a_range_begun_follows_the_pointer_and_escape_gives_it_up() {
-    let mut d = Driver::new(Span::on(range(2, 2)));
+    let mut d = harness(Span::on(range(2, 2)));
     d.click(Role::Button, "2026-03-10");
-    let at = common::center(&d.node(Role::Button, "2026-03-13"));
+    let at = d.get(Role::Button, "2026-03-13").center();
     d.ctx.input.pointer = Some(at);
     d.frame();
     d.frame();
@@ -372,7 +372,7 @@ fn a_range_begun_follows_the_pointer_and_escape_gives_it_up() {
 
 #[test]
 fn a_range_is_chosen_from_the_keyboard() {
-    let mut d = Driver::new(Span::on(range(9, 11)));
+    let mut d = harness(Span::on(range(9, 11)));
     d.key(Key::Tab);
     d.key(Key::Tab);
     d.key(Key::Tab);
@@ -401,8 +401,8 @@ fn a_range_stays_inside_the_limits() {
             ui.calendar_range(&mut self.0).min(min).max(max);
         }
     }
-    let mut d = Driver::new(Limited(range(10, 10)));
-    assert!(d.node(Role::Button, "2026-03-04").is_disabled());
+    let mut d = harness(Limited(range(10, 10)));
+    assert!(d.get(Role::Button, "2026-03-04").node.is_disabled());
     d.click(Role::Button, "2026-03-04");
     d.click(Role::Button, "2026-03-06");
     d.click(Role::Button, "2026-03-25");
@@ -421,15 +421,15 @@ fn the_range_picker_closes_when_both_ends_are_chosen() {
         picker: true,
         ..Span::on(None)
     };
-    let mut d = Driver::with_size(app, 400.0, 600.0);
-    let node = d.first(Role::ComboBox);
+    let mut d = sized(app, 400.0, 600.0);
+    let node = d.only(Role::ComboBox).node;
     assert_eq!(
         (node.value(), node.placeholder()),
         (None, Some("Pick a date range"))
     );
-    let open = |d: &mut Driver<Span>| {
-        let trigger = d.first(Role::ComboBox);
-        d.click_node(&trigger);
+    let open = |d: &mut Harness<Span>| {
+        let trigger = d.only(Role::ComboBox).node;
+        d.click_at(center(&trigger));
         d.frame();
     };
     d.app.range = range(9, 11);
@@ -450,14 +450,14 @@ fn the_range_picker_closes_when_both_ends_are_chosen() {
     d.frame();
     assert!(days(&d).is_empty());
     assert_eq!((d.app.range, d.app.changes), (range(17, 19), 1));
-    let value = d.first(Role::ComboBox);
+    let value = d.only(Role::ComboBox).node;
     assert_eq!(value.value(), Some("2026-03-17 – 2026-03-19"));
 }
 
 #[test]
 fn dragging_from_one_day_to_another_chooses_the_range() {
-    let mut d = Driver::new(Span::on(range(2, 2)));
-    let at = |d: &Driver<Span>, day| common::center(&d.node(Role::Button, day));
+    let mut d = harness(Span::on(range(2, 2)));
+    let at = |d: &Harness<Span>, day| d.get(Role::Button, day).center();
     d.ctx.input.pointer = Some(at(&d, "2026-03-10"));
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
@@ -494,7 +494,7 @@ impl App for Opening {
     }
 }
 
-fn typed<A: App>(d: &mut Driver<A>, text: &str) {
+fn typed<A: App>(d: &mut Harness<A>, text: &str) {
     for c in text.chars() {
         d.type_text(c.encode_utf8(&mut [0; 4]));
     }
@@ -502,11 +502,11 @@ fn typed<A: App>(d: &mut Driver<A>, text: &str) {
 
 #[test]
 fn a_time_is_typed_or_stepped_in_its_segments() {
-    let mut d = Driver::new(Opening::default());
+    let mut d = harness(Opening::default());
     d.ctx.set_locale(Locale::zh_cn());
     d.frame();
     // The field's label names the whole, and each segment has its own name.
-    d.node(Role::Group, "开门");
+    d.get(Role::Group, "开门");
     d.key(Key::Tab);
     // A digit that no other can follow moves on; an input method's full width counts too.
     typed(&mut d, "９");
@@ -531,7 +531,7 @@ fn a_time_is_typed_or_stepped_in_its_segments() {
 fn a_locale_that_counts_to_12_adds_the_morning_or_afternoon() {
     // Written after the time in English, and before it in Traditional Chinese.
     for (locale, keys) in [(Locale::en(), "930p"), (Locale::zh_tw(), "下930")] {
-        let mut d = Driver::new(Opening::default());
+        let mut d = harness(Opening::default());
         d.ctx.set_locale(locale);
         d.frame();
         d.key(Key::Tab);
@@ -543,13 +543,13 @@ fn a_locale_that_counts_to_12_adds_the_morning_or_afternoon() {
         }
         // 21:30, kept to the latest.
         assert_eq!(d.app.time, Time::new(18, 0), "{keys}");
-        let period = d.node(Role::SpinButton, locale.day_period);
+        let period = d.get(Role::SpinButton, locale.day_period).node;
         assert_eq!(period.value(), Some(locale.pm), "{keys}");
         // Assistive technology sets the hour as the segment reads: of the afternoon here.
         let request = ActionRequest {
             action: Action::SetValue,
             target_tree: TreeId::ROOT,
-            target_node: d.id(Role::SpinButton, locale.hour),
+            target_node: d.get(Role::SpinButton, locale.hour).id,
             data: Some(ActionData::Value("3".into())),
         };
         assert!(d.ctx.accessibility_action(request));

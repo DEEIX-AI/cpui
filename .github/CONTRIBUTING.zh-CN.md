@@ -56,7 +56,7 @@ scripts/check.sh
 ### 代码
 
 - **结构。** 发布的 crate 位于 `crates/`，开发工具位于 `tools/`。每个文件只负责一个主题：每个组件一个文件（`crates/cpui/src/ui/`），平台相关代码按平台放在 `platform/` 下。
-- **测试。** 单元测试放在被测模块旁的 `模块名/tests.rs`。行为测试是 `crates/cpui/tests/integration/` 下的模块，编译成一个测试程序，用其中 `common` 模块的 `Driver` 运行应用、点击、输入，并通过无障碍树查找组件。单个测试文件专用的辅助方法写在 `impl Driver<App>` 中。需要时钟、动画或特定帧序列的测试使用自己的驱动。会改变整个进程共享状态的测试，例如安装翻译或替换内存分配器，在 `crates/cpui/tests/` 下单独成文件。
+- **测试。** 单元测试放在被测模块旁的 `模块名/tests.rs`。行为测试是 `crates/cpui/tests/integration/` 下的模块，编译成一个测试程序，在 [`cpui-test`](../docs/zh-CN/testing.md) 的测试台中运行应用（由其中 `common` 模块的 `harness` 创建），点击、输入、推进时钟，并通过无障碍树查找组件。单个测试文件专用的辅助方法写成为 `Harness<App>` 实现的 trait。针对帧循环本身的测试，例如对比两个上下文或读取单帧的返回值，直接调用 `Context` 和 `Offscreen`。会改变整个进程共享状态的测试，例如安装翻译或替换内存分配器，在 `crates/cpui/tests/` 下单独成文件。
 - **依赖。** 版本统一在根目录 `Cargo.toml` 的 `[workspace.dependencies]` 中声明。新增依赖须说明理由，因为可执行文件的大小是一项预算。
 - **unsafe 代码**一律禁止。平台模块确需使用时，在模块开头显式允许，并为每个 `unsafe` 块写 `// SAFETY:` 注释。
 - **注释**使用英文，保持简短。只写代码无法表达的内容：用途、约定、限制，以及非显而易见做法的原因。不复述代码，不记录修改历史、测量数据或方案讨论。

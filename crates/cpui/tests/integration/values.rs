@@ -1,8 +1,9 @@
 //! Value widgets with odd ranges and large integers, and change reporting.
 
-use crate::common::{Driver, center};
+use crate::common::{center, sized};
 use cpui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
 use cpui::{App, Key, Ui};
+use cpui_test::Harness;
 
 struct Numbers<N> {
     value: N,
@@ -33,7 +34,7 @@ fn numbers<N: cpui::Num + 'static>(
     value: N,
     range: std::ops::RangeInclusive<N>,
     slider: bool,
-) -> Driver<Numbers<N>> {
+) -> Harness<Numbers<N>> {
     let app = Numbers {
         value,
         range,
@@ -41,16 +42,16 @@ fn numbers<N: cpui::Num + 'static>(
         step: None,
         changes: 0,
     };
-    Driver::with_size(app, 320.0, 100.0)
+    sized(app, 320.0, 100.0)
 }
 
 #[test]
 fn assistive_numeric_values_update_number_inputs() {
-    fn set<N: cpui::Num + 'static>(d: &mut Driver<Numbers<N>>, value: f64) -> bool {
+    fn set<N: cpui::Num + 'static>(d: &mut Harness<Numbers<N>>, value: f64) -> bool {
         let accepted = d.ctx.accessibility_action(ActionRequest {
             action: Action::SetValue,
             target_tree: TreeId::ROOT,
-            target_node: d.id(Role::SpinButton, "Value"),
+            target_node: d.get(Role::SpinButton, "Value").id,
             data: Some(ActionData::NumericValue(value)),
         });
         d.frame();
@@ -80,14 +81,14 @@ fn assistive_numeric_values_update_number_inputs() {
 #[allow(clippy::reversed_empty_ranges)]
 fn a_reversed_range_is_used_in_order_instead_of_panicking() {
     let mut d = numbers(5_i32, 10..=0, false);
-    d.click_node(&d.first(Role::SpinButton));
+    d.click_at(d.only(Role::SpinButton).center());
     for _ in 0..8 {
         d.key(Key::Up);
     }
     assert_eq!(d.app.value, 10, "stops at the top of the range");
 
     let mut d = numbers(0.5_f64, 1.0..=0.0, true);
-    d.click_node(&d.first(Role::Slider));
+    d.click_at(d.only(Role::Slider).center());
     d.key(Key::End);
     assert_eq!(d.app.value, 1.0);
 }
@@ -96,7 +97,7 @@ fn a_reversed_range_is_used_in_order_instead_of_panicking() {
 fn nan_bounds_do_not_panic() {
     for (slider, role) in [(false, Role::SpinButton), (true, Role::Slider)] {
         let mut d = numbers(0.5_f64, f64::NAN..=1.0, slider);
-        d.click_node(&d.first(role));
+        d.click_at(d.only(role).center());
         d.key(Key::Up);
         assert!(d.app.value.is_finite());
     }
@@ -114,7 +115,7 @@ fn large_integers_are_left_untouched_until_the_user_changes_them() {
     }
     // Stepping adds an integer, not a float.
     let mut d = numbers(big, 0..=u64::MAX, false);
-    d.click_node(&d.first(Role::SpinButton));
+    d.click_at(d.only(Role::SpinButton).center());
     d.key(Key::Up);
     assert_eq!(d.app.value, big + 1);
     d.app.value = u64::MAX;
@@ -127,7 +128,7 @@ fn the_pointer_reaches_both_slider_endpoints() {
     let mut stepped = numbers(0_i32, 0..=10, true);
     stepped.app.step = Some(3);
     stepped.frame();
-    let bounds = stepped.first(Role::Slider).bounds().unwrap();
+    let bounds = stepped.only(Role::Slider).node.bounds().unwrap();
     let y = ((bounds.y0 + bounds.y1) / 2.0) as f32;
     stepped.click_at(((bounds.x1 - 1.0) as f32, y));
     assert_eq!(stepped.app.value, 10);
@@ -136,7 +137,7 @@ fn the_pointer_reaches_both_slider_endpoints() {
 
     let lo = 1_u64 << 53;
     let mut big = numbers(lo, lo..=lo + 1, true);
-    let bounds = big.first(Role::Slider).bounds().unwrap();
+    let bounds = big.only(Role::Slider).node.bounds().unwrap();
     let y = ((bounds.y0 + bounds.y1) / 2.0) as f32;
     big.click_at(((bounds.x1 - 1.0) as f32, y));
     assert_eq!(big.app.value, lo + 1);
@@ -155,7 +156,7 @@ fn a_stepped_slider_snaps_to_the_nearer_endpoint_before_the_edge() {
         let mut d = numbers(lo, lo..=hi, true);
         d.app.step = Some(step);
         d.frame();
-        let slider = d.first(Role::Slider);
+        let slider = d.only(Role::Slider).node;
         let b = slider.bounds().unwrap();
         let y = center(&slider).1;
         let inside_track = |fraction: f64| (b.x0 + 8.0 + fraction * (b.width() - 16.0)) as f32;
@@ -179,7 +180,7 @@ fn a_value_outside_the_range_is_kept_until_edited() {
 #[test]
 fn holding_a_float_slider_still_reports_no_change() {
     let mut d = numbers(0.0_f32, 0.0..=1.0, true);
-    let slider = d.first(Role::Slider);
+    let slider = d.only(Role::Slider).node;
     let b = slider.bounds().unwrap();
     let at = ((b.x0 + (b.x1 - b.x0) * 0.3) as f32, center(&slider).1);
     d.ctx.input.pointer = Some(at);

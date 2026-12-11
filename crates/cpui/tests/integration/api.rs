@@ -1,6 +1,6 @@
 //! API ergonomics: stable ids, keys, canvas recording and widget sizes.
 
-use crate::common::{Driver, rect_center};
+use crate::common::{harness, rect_center};
 use cpui::{Align, App, Color, Context, Font, Offscreen, Rect, Sizing, Style, Theme, Ui};
 
 fn renderer() -> Offscreen {
@@ -289,10 +289,10 @@ impl App for Spaced {
 
 #[test]
 fn a_line_height_sets_the_height_of_each_line() {
-    let mut d = Driver::new(Spaced);
+    let mut d = harness(Spaced);
     d.frame();
     // Text takes no pointer, so read heights from the accessibility tree.
-    let nodes = d.nodes();
+    let nodes = d.ctx.accessibility().nodes;
     let height = |text: &str| {
         let named = |n: &cpui::accesskit::Node| n.value() == Some(text) || n.label() == Some(text);
         let bounds = nodes.iter().find(|(_, n)| named(n)).unwrap().1.bounds().unwrap();
@@ -326,10 +326,10 @@ impl App for Clamped {
 
 #[test]
 fn a_line_clamp_keeps_text_to_its_lines() {
-    let mut d = Driver::new(Clamped);
+    let mut d = harness(Clamped);
     d.frame();
     // Text takes no pointer, so read heights from the accessibility tree.
-    let nodes = d.nodes();
+    let nodes = d.ctx.accessibility().nodes;
     let height = |text: &str| {
         let named = |n: &cpui::accesskit::Node| n.value() == Some(text);
         let bounds = nodes.iter().find(|(_, n)| named(n)).unwrap().1.bounds().unwrap();

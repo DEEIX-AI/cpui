@@ -1,7 +1,8 @@
 //! Selecting and copying labels, and double-click word selection in inputs.
 
-use crate::common::Driver;
+use crate::common::harness;
 use cpui::{App, Key, Rect, Style, Ui};
+use cpui_test::Harness;
 
 struct Page {
     name: String,
@@ -18,25 +19,25 @@ impl App for Page {
     }
 }
 
-fn page() -> Driver<Page> {
-    Driver::new(Page {
+fn page() -> Harness<Page> {
+    harness(Page {
         name: "alpha beta".into(),
         input: Rect::new(0.0, 0.0, 0.0, 0.0),
     })
 }
 
-fn press(d: &mut Driver<Page>, at: (f32, f32)) {
+fn press(d: &mut Harness<Page>, at: (f32, f32)) {
     d.ctx.input.pointer = Some(at);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
 }
 
-fn release(d: &mut Driver<Page>) {
+fn release(d: &mut Harness<Page>) {
     (d.ctx.input.released, d.ctx.input.down) = (true, false);
     d.frame();
 }
 
-fn copied(d: &mut Driver<Page>) -> Option<String> {
+fn copied(d: &mut Harness<Page>) -> Option<String> {
     d.ctx.input.keys.push(Key::Copy);
     d.frame().clipboard
 }

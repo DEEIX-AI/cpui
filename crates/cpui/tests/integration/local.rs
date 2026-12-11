@@ -1,10 +1,11 @@
 //! Widget local state: per instance, kept across frames, dropped when no longer declared.
 
-use crate::common::{Driver, rect_center};
+use crate::common::{rect_center, sized};
 use std::cell::Cell;
 use std::rc::Rc;
 
 use cpui::{App, Rect, Response, Ui, Widget};
+use cpui_test::Harness;
 
 struct Counter<'a> {
     count: &'a mut u32,
@@ -55,13 +56,13 @@ impl App for Page {
 }
 
 /// The page with its second frame built.
-fn page() -> Driver<Page> {
-    let mut d = Driver::with_size(Page::default(), 300.0, 200.0);
+fn page() -> Harness<Page> {
+    let mut d = sized(Page::default(), 300.0, 200.0);
     d.frame();
     d
 }
 
-fn click(d: &mut Driver<Page>, r: Rect) {
+fn click(d: &mut Harness<Page>, r: Rect) {
     d.click_at(rect_center(r));
     d.frame();
 }

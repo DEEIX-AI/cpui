@@ -1,10 +1,11 @@
 //! Actions and keymaps: triggering, what blocks keys, and reading and writing key text.
 
-use crate::common::{Driver, rect_center};
+use crate::common::{rect_center, sized};
 use cpui::{
     Action, App, Context, Key, KeyCode, Keymap, KeymapProblem, Mods, Offscreen, Rect, Shortcut,
     Theme, Ui,
 };
+use cpui_test::Harness;
 
 cpui::actions! {
     enum Command {
@@ -77,8 +78,8 @@ impl App for Editor {
 }
 
 /// The editor with the keys bound and its second frame built.
-fn editor(app: Editor) -> Driver<Editor> {
-    let mut d = Driver::with_size(app, 400.0, 400.0);
+fn editor(app: Editor) -> Harness<Editor> {
+    let mut d = sized(app, 400.0, 400.0);
     d.ctx.set_keymap(
         Keymap::new()
             .bind("mod-s", Command::Save)
@@ -92,7 +93,7 @@ fn editor(app: Editor) -> Driver<Editor> {
 }
 
 /// Presses `shortcut`, then draws an idle frame.
-fn press(d: &mut Driver<Editor>, shortcut: Shortcut) {
+fn press(d: &mut Harness<Editor>, shortcut: Shortcut) {
     d.ctx.input.shortcuts.push(shortcut);
     if let Some(key) = editing_key(shortcut) {
         d.ctx.input.keys.push(key);
@@ -101,7 +102,7 @@ fn press(d: &mut Driver<Editor>, shortcut: Shortcut) {
     d.frame();
 }
 
-fn click(d: &mut Driver<Editor>, r: Rect) {
+fn click(d: &mut Harness<Editor>, r: Rect) {
     d.ctx.input.pointer = Some(rect_center(r));
     d.frame();
     d.click_at(rect_center(r));

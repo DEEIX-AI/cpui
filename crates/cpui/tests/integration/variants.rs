@@ -1,8 +1,9 @@
 //! Indeterminate checkboxes, line tabs, range sliders, sidebar items and unframed inputs.
 
-use crate::common::{Driver, center};
+use crate::common::harness;
 use cpui::accesskit::{Action, AriaCurrent, Role, Toggled};
 use cpui::{App, IconName, Key, Ui};
+use cpui_test::Harness;
 
 struct Boxes {
     items: [bool; 3],
@@ -26,29 +27,32 @@ impl App for Boxes {
 
 #[test]
 fn an_indeterminate_checkbox_reports_mixed_and_checks_when_clicked() {
-    let mut d = Driver::new(Boxes {
+    let mut d = harness(Boxes {
         items: [true, false, false],
         changes: 0,
     });
     assert_eq!(
-        d.node(Role::CheckBox, "All").toggled(),
+        d.get(Role::CheckBox, "All").node.toggled(),
         Some(Toggled::Mixed)
     );
     d.click(Role::CheckBox, "All");
     d.frame();
     assert_eq!((d.app.items, d.app.changes), ([true; 3], 1));
-    assert_eq!(d.node(Role::CheckBox, "All").toggled(), Some(Toggled::True));
+    assert_eq!(
+        d.get(Role::CheckBox, "All").node.toggled(),
+        Some(Toggled::True)
+    );
     d.click(Role::CheckBox, "All");
     d.frame();
     assert_eq!(d.app.items, [false; 3]);
     assert_eq!(
-        d.node(Role::CheckBox, "All").toggled(),
+        d.get(Role::CheckBox, "All").node.toggled(),
         Some(Toggled::False)
     );
     d.click(Role::CheckBox, "Item 1");
     d.frame();
     assert_eq!(
-        d.node(Role::CheckBox, "All").toggled(),
+        d.get(Role::CheckBox, "All").node.toggled(),
         Some(Toggled::Mixed)
     );
 }
@@ -68,16 +72,16 @@ impl App for Pages {
 
 #[test]
 fn line_tabs_switch_like_the_default_ones_and_are_as_tall() {
-    let mut plain = Driver::new(Pages {
+    let mut plain = harness(Pages {
         page: 0,
         line: false,
     });
-    let mut d = Driver::new(Pages {
+    let mut d = harness(Pages {
         page: 0,
         line: true,
     });
-    let height = |d: &Driver<Pages>| {
-        let b = d.first(Role::TabList).bounds().unwrap();
+    let height = |d: &Harness<Pages>| {
+        let b = d.only(Role::TabList).node.bounds().unwrap();
         b.y1 - b.y0
     };
     assert_eq!(height(&d), height(&plain));
@@ -87,10 +91,10 @@ fn line_tabs_switch_like_the_default_ones_and_are_as_tall() {
         d.key(Key::Tab);
         d.key(Key::Left);
         assert_eq!(d.app.page, 1);
-        assert_eq!(d.node(Role::Tab, "Two").is_selected(), Some(true));
+        assert_eq!(d.get(Role::Tab, "Two").node.is_selected(), Some(true));
     }
     // Text is vertically centered, as in the default style.
-    let middle = |d: &Driver<Pages>| center(&d.node(Role::Tab, "Two")).1;
+    let middle = |d: &Harness<Pages>| d.get(Role::Tab, "Two").center().1;
     assert!((middle(&d) - middle(&plain)).abs() <= 1.0);
 }
 
@@ -109,8 +113,8 @@ impl App for Range {
 }
 
 /// (value, min, max) of both thumbs.
-fn thumbs(d: &Driver<Range>) -> Vec<(f64, f64, f64)> {
-    (d.nodes().into_iter())
+fn thumbs(d: &Harness<Range>) -> Vec<(f64, f64, f64)> {
+    (d.ctx.accessibility().nodes.into_iter())
         .filter(|(_, n)| n.role() == Role::Slider)
         .map(|(_, n)| {
             let value = n.numeric_value().unwrap();
@@ -123,8 +127,8 @@ fn thumbs(d: &Driver<Range>) -> Vec<(f64, f64, f64)> {
         .collect()
 }
 
-fn drag(d: &mut Driver<Range>, value: f32, to: f32) {
-    let b = d.first(Role::Slider).bounds().unwrap();
+fn drag(d: &mut Harness<Range>, value: f32, to: f32) {
+    let b = d.get(Role::Slider, "Minimum").node.bounds().unwrap();
     let x = |value: f32| b.x0 as f32 + 8.0 + 2.0 * value;
     let y = ((b.y0 + b.y1) / 2.0) as f32;
     d.ctx.input.pointer = Some((x(value), y));
@@ -138,7 +142,7 @@ fn drag(d: &mut Driver<Range>, value: f32, to: f32) {
 
 #[test]
 fn a_range_slider_moves_the_nearer_thumb_and_keeps_them_in_order() {
-    let mut d = Driver::new(Range {
+    let mut d = harness(Range {
         low: 20,
         high: 80,
         changes: 0,
@@ -163,7 +167,7 @@ fn a_range_slider_moves_the_nearer_thumb_and_keeps_them_in_order() {
 
 #[test]
 fn each_thumb_of_a_range_slider_takes_the_keyboard() {
-    let mut d = Driver::new(Range {
+    let mut d = harness(Range {
         low: 20,
         high: 22,
         changes: 0,
@@ -199,9 +203,12 @@ fn a_range_slider_names_its_thumbs_and_takes_its_own_name_as_a_whole() {
             });
         }
     }
-    let d = Driver::new(Priced);
-    let whole = d.node(Role::Group, "Price");
-    let thumbs = [d.id(Role::Slider, "Minimum"), d.id(Role::Slider, "Maximum")];
+    let d = harness(Priced);
+    let whole = d.get(Role::Group, "Price").node;
+    let thumbs = [
+        d.get(Role::Slider, "Minimum").id,
+        d.get(Role::Slider, "Maximum").id,
+    ];
     assert_eq!(whole.children(), thumbs);
 }
 
@@ -226,8 +233,8 @@ impl App for Nav {
 
 #[test]
 fn sidebar_items_select_their_value_and_fill_the_width() {
-    let mut d = Driver::new(Nav::default());
-    let inbox = d.node(Role::Link, "Inbox");
+    let mut d = harness(Nav::default());
+    let inbox = d.get(Role::Link, "Inbox").node;
     assert_eq!(inbox.aria_current(), Some(AriaCurrent::Page));
     assert_eq!(inbox.is_selected(), None, "links are current, not selected");
     assert_eq!(
@@ -239,7 +246,7 @@ fn sidebar_items_select_their_value_and_fill_the_width() {
     assert_eq!(b.x1 - b.x0, 200.0);
     d.click(Role::Link, "Archive");
     assert_eq!((d.app.page, d.app.changes), (1, 1));
-    let current = |d: &Driver<Nav>, label| d.node(Role::Link, label).aria_current();
+    let current = |d: &Harness<Nav>, label| d.get(Role::Link, label).node.aria_current();
     assert_eq!(current(&d, "Archive"), Some(AriaCurrent::Page));
     assert_eq!(current(&d, "Inbox"), None);
     d.click(Role::Link, "Archive");
@@ -256,13 +263,13 @@ fn sidebar_items_select_their_value_and_fill_the_width() {
 
 #[test]
 fn sidebar_items_are_links_not_tabs() {
-    let d = Driver::new(Nav::default());
-    let roles: Vec<Role> = d.nodes().into_iter().map(|(_, n)| n.role()).collect();
+    let d = harness(Nav::default());
+    let roles: Vec<Role> = d.ctx.accessibility().nodes.into_iter().map(|(_, n)| n.role()).collect();
     assert!(!roles.contains(&Role::Tab), "no tab outside a tab list");
-    let inbox = d.node(Role::Link, "Inbox");
+    let inbox = d.get(Role::Link, "Inbox").node;
     assert!(inbox.supports_action(Action::Click) && inbox.supports_action(Action::Focus));
     assert!(inbox.children().is_empty(), "the link speaks for its text");
-    assert!(!d.node(Role::Link, "Spam").supports_action(Action::Click));
+    assert!(!d.get(Role::Link, "Spam").node.supports_action(Action::Click));
 }
 
 #[derive(Default)]
@@ -285,8 +292,8 @@ impl App for Composer {
 
 #[test]
 fn an_unframed_input_puts_its_text_at_its_edge_and_stays_an_input() {
-    let mut d = Driver::new(Composer::default());
-    d.click_node(&d.first(Role::MultilineTextInput));
+    let mut d = harness(Composer::default());
+    d.click_at(d.only(Role::MultilineTextInput).center());
     let (input, caret) = (d.app.input, d.app.caret.unwrap());
     assert_eq!((caret.x, caret.y), (input.x, input.y), "no padding");
     d.type_text("Hi");

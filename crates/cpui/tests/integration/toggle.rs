@@ -1,8 +1,9 @@
 //! Toggles: buttons that stay pressed.
 
-use crate::common::Driver;
+use crate::common::harness;
 use cpui::accesskit::{Role, Toggled};
 use cpui::{App, Key, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -20,11 +21,17 @@ impl App for Page {
 
 #[test]
 fn a_click_or_a_key_flips_it_and_it_says_so() {
-    let mut d = Driver::new(Page::default());
-    assert_eq!(d.node(Role::Button, "Bold").toggled(), Some(Toggled::False));
+    let mut d = harness(Page::default());
+    assert_eq!(
+        d.get(Role::Button, "Bold").node.toggled(),
+        Some(Toggled::False)
+    );
     d.click(Role::Button, "Bold");
     assert!(d.app.bold);
-    assert_eq!(d.node(Role::Button, "Bold").toggled(), Some(Toggled::True));
+    assert_eq!(
+        d.get(Role::Button, "Bold").node.toggled(),
+        Some(Toggled::True)
+    );
     // It took focus with the click, so Space and Enter flip it too.
     d.key(Key::Space);
     assert!(!d.app.bold);
@@ -35,10 +42,10 @@ fn a_click_or_a_key_flips_it_and_it_says_so() {
 
 #[test]
 fn a_disabled_one_stays_as_it_is() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     d.click(Role::Button, "Locked");
     assert!(!d.app.off);
-    assert!(d.node(Role::Button, "Locked").is_disabled());
+    assert!(d.get(Role::Button, "Locked").node.is_disabled());
 }
 
 #[derive(Default)]
@@ -63,15 +70,15 @@ impl App for Groups {
     }
 }
 
-fn pressed(d: &Driver<Groups>, label: &str) -> bool {
-    d.node(Role::Button, label).toggled() == Some(Toggled::True)
+fn pressed(d: &Harness<Groups>, label: &str) -> bool {
+    d.get(Role::Button, label).node.toggled() == Some(Toggled::True)
 }
 
 #[test]
 fn a_group_keeps_one_pressed_or_none() {
-    let mut d = Driver::new(Groups::default());
+    let mut d = harness(Groups::default());
     // Named by its label.
-    d.node(Role::Group, "Alignment");
+    d.get(Role::Group, "Alignment");
     d.click(Role::Button, "Left");
     assert_eq!(d.app.align, Some(0));
     d.click(Role::Button, "Center");
@@ -86,7 +93,7 @@ fn a_group_keeps_one_pressed_or_none() {
 
 #[test]
 fn a_multiple_group_keeps_any_number_pressed() {
-    let mut d = Driver::new(Groups::default());
+    let mut d = harness(Groups::default());
     d.click(Role::Button, "Italic");
     d.click(Role::Button, "Bold");
     assert_eq!(d.app.styles, ["italic", "bold"]);

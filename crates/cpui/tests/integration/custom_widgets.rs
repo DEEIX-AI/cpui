@@ -4,14 +4,15 @@
 //! and keys too.
 
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::common::Driver;
+use crate::common::harness;
 use cpui::accesskit::Role;
 use cpui::{
     App, Context, Element, Font, Frame, Key, Offscreen, Rect, Response, Sizing, Style, TextCluster,
     TextDirection, Theme, Ui, Widget,
 };
+use cpui_test::Harness;
 
 /// Stars from 0 to `max`, set with the arrow keys.
 struct Stars<'v> {
@@ -96,17 +97,17 @@ impl App for Page {
     }
 }
 
-fn node(d: &Driver<Page>, label: &str) -> cpui::accesskit::Node {
-    let nodes = d.nodes();
+fn node(d: &Harness<Page>, label: &str) -> cpui::accesskit::Node {
+    let nodes = d.ctx.accessibility().nodes;
     let found = nodes.into_iter().find(|(_, n)| n.label() == Some(label));
     found.unwrap_or_else(|| panic!("no node {label}")).1
 }
 
 #[test]
 fn a_canvas_is_a_tab_stop_and_takes_its_keys() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     d.key(Key::Tab);
-    assert!(d.ctx.accessibility().focus == d.id(Role::Slider, "Quality"));
+    assert!(d.ctx.accessibility().focus == d.get(Role::Slider, "Quality").id);
     d.app.window_right = false;
     d.key(Key::Right);
     d.key(Key::Right);
@@ -122,7 +123,7 @@ fn a_canvas_is_a_tab_stop_and_takes_its_keys() {
     assert_eq!(d.app.price, 3, "the setting chained on the element");
     // Without focus there, the window has the key.
     d.click_at((390.0, 290.0));
-    assert!(d.ctx.accessibility().focus != d.id(Role::Slider, "Price"));
+    assert!(d.ctx.accessibility().focus != d.get(Role::Slider, "Price").id);
     d.app.window_right = false;
     d.key(Key::Right);
     assert!(d.app.window_right);
@@ -130,7 +131,7 @@ fn a_canvas_is_a_tab_stop_and_takes_its_keys() {
 
 #[test]
 fn a_canvas_describes_itself() {
-    let d = Driver::new(Page::default());
+    let d = harness(Page::default());
     let quality = node(&d, "Quality");
     assert_eq!(quality.role(), Role::Slider);
     assert_eq!(
@@ -145,8 +146,8 @@ fn a_canvas_describes_itself() {
 
 #[test]
 fn a_custom_area_takes_focus_and_keys_unless_disabled() {
-    let mut d = Driver::new(Page::default());
-    let map = d.id(Role::Image, "Map");
+    let mut d = harness(Page::default());
+    let map = d.get(Role::Image, "Map").id;
     for _ in 0..3 {
         d.key(Key::Tab);
     }
@@ -155,7 +156,7 @@ fn a_custom_area_takes_focus_and_keys_unless_disabled() {
     d.key(Key::Right);
     assert!(d.app.map_right && !d.app.window_right);
 
-    let mut d = Driver::new(Page {
+    let mut d = harness(Page {
         map_off: true,
         ..Page::default()
     });
@@ -168,21 +169,17 @@ fn a_custom_area_takes_focus_and_keys_unless_disabled() {
 
 #[test]
 fn a_tooltip_can_follow_the_pointer() {
-    let mut d = Driver::new(Page::default());
-    let start = Instant::now();
-    let tip = |d: &Driver<Page>| {
-        let nodes = d.nodes();
+    let mut d = harness(Page::default());
+    let tip = |d: &Harness<Page>| {
+        let nodes = d.ctx.accessibility().nodes;
         let (_, tip) = nodes.iter().find(|(_, n)| n.role() == Role::Tooltip)?;
         let texts = nodes.iter().filter(|(id, _)| tip.children().contains(id));
         texts.filter_map(|(_, n)| n.value().map(str::to_owned)).next()
     };
     let chart = d.app.chart;
-    d.ctx.input.time = Some(start);
-    d.ctx.input.pointer = Some((chart.x + 45.0, chart.y + 10.0));
-    d.frame();
+    d.move_to((chart.x + 45.0, chart.y + 10.0));
     assert_eq!(tip(&d), None, "not before the delay");
-    d.ctx.input.time = Some(start + Duration::from_millis(300));
-    d.frame();
+    d.advance(Duration::from_millis(300));
     assert_eq!(tip(&d).as_deref(), Some("Point 2"));
     d.ctx.input.pointer = Some((chart.x + 125.0, chart.y + 10.0));
     d.frame();

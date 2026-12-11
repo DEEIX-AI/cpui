@@ -1,8 +1,9 @@
 //! Table sorting by header clicks and keys, arrows and accessibility.
 
-use crate::common::Driver;
+use crate::common::sized;
 use cpui::accesskit::{Node, Role, SortDirection as AxSort};
 use cpui::{Align, App, Key, Sort, SortDirection, TableColumn, Ui};
+use cpui_test::Harness;
 
 struct Files {
     rows: Vec<(&'static str, u64)>,
@@ -40,18 +41,24 @@ impl App for Files {
     }
 }
 
-fn files() -> Driver<Files> {
+fn files() -> Harness<Files> {
     let app = Files {
         rows: vec![("b.txt", 20), ("c.txt", 5), ("a.txt", 10)],
         sort: None,
         sort_changes: 0,
     };
-    Driver::with_size(app, 500.0, 300.0)
+    sized(app, 500.0, 300.0)
 }
 
-impl Driver<Files> {
+trait FilesExt {
+    fn header(&self, label: &str) -> Node;
+    fn click_header(&mut self, label: &str);
+    fn names(&self) -> Vec<&'static str>;
+}
+
+impl FilesExt for Harness<Files> {
     fn header(&self, label: &str) -> Node {
-        self.node(Role::ColumnHeader, label)
+        self.get(Role::ColumnHeader, label).node
     }
 
     fn click_header(&mut self, label: &str) {
@@ -128,6 +135,6 @@ fn without_a_binding_headers_stay_plain_text() {
             });
         }
     }
-    let d = Driver::with_size(Plain, 300.0, 200.0);
-    assert!(!d.nodes().iter().any(|(_, n)| n.role() == Role::ColumnHeader));
+    let d = sized(Plain, 300.0, 200.0);
+    assert!(d.all(Role::ColumnHeader).is_empty());
 }

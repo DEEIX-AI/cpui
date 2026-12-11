@@ -1,8 +1,9 @@
 //! Modal focus and accessibility in nested layouts.
 
-use crate::common::Driver;
+use crate::common::{harness, sized};
 use cpui::accesskit::Role;
 use cpui::{App, Key, Style, TableColumn, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Alert {
@@ -23,7 +24,7 @@ impl App for Alert {
 
 #[test]
 fn presses_on_an_alert_dialogs_blank_space_keep_its_button_focused() {
-    let mut d = Driver::new(Alert::default());
+    let mut d = harness(Alert::default());
     d.click(Role::Button, "Open alert");
     d.frame();
     // The default button, then the other one chosen with Tab.
@@ -31,8 +32,8 @@ fn presses_on_an_alert_dialogs_blank_space_keep_its_button_focused() {
         if tab {
             d.key(Key::Tab);
         }
-        let chosen = d.id(Role::Button, button);
-        let panel = d.first(Role::Dialog).bounds().unwrap();
+        let chosen = d.get(Role::Button, button).id;
+        let panel = d.only(Role::Dialog).node.bounds().unwrap();
         // On the backdrop, then on the panel's padding.
         for at in [(2.0, 2.0), (panel.x0 as f32 + 2.0, panel.y0 as f32 + 2.0)] {
             d.click_at(at);
@@ -45,7 +46,7 @@ fn presses_on_an_alert_dialogs_blank_space_keep_its_button_focused() {
     }
     d.key(Key::Enter);
     d.frame();
-    assert!(d.nodes().iter().all(|(_, n)| n.role() != Role::Dialog));
+    assert!(d.all(Role::Dialog).is_empty());
     assert_eq!(
         (d.app.confirmed, d.app.dismissed),
         (0, 1),
@@ -77,8 +78,8 @@ impl App for InAccordion {
 }
 
 /// Whether the dialog and the button inside it are described.
-fn dialog_described<A: App>(d: &Driver<A>) -> bool {
-    let nodes = d.nodes();
+fn dialog_described<A: App>(d: &Harness<A>) -> bool {
+    let nodes = d.ctx.accessibility().nodes;
     nodes.iter().any(|(_, n)| n.role() == Role::Dialog)
         && nodes.iter().any(|(_, n)| n.label() == Some("Inside"))
 }
@@ -103,14 +104,14 @@ impl App for InTable {
 
 #[test]
 fn a_dialog_inside_an_accordion_or_a_table_stays_in_the_access_tree() {
-    let mut d = Driver::with_size(InAccordion, 600.0, 400.0);
+    let mut d = sized(InAccordion, 600.0, 400.0);
     d.click(Role::Button, "Section");
     d.frame();
     d.click(Role::Button, "Open");
     d.frame();
     assert!(dialog_described(&d), "in an accordion");
 
-    let mut d = Driver::with_size(InTable, 600.0, 400.0);
+    let mut d = sized(InTable, 600.0, 400.0);
     d.click(Role::Button, "Del");
     d.frame();
     assert!(dialog_described(&d), "in a table");
@@ -148,13 +149,20 @@ impl App for FocusAfter {
 
 #[test]
 fn focus_requested_right_after_closing_a_dialog() {
-    let mut d = Driver::with_size(FocusAfter::default(), 600.0, 400.0);
+    let mut d = sized(FocusAfter::default(), 600.0, 400.0);
     d.click(Role::Button, "Edit");
     d.frame();
     d.click(Role::Button, "Save");
     d.frame();
     d.frame();
-    let input = d.nodes().into_iter().find(|(_, n)| n.role() == Role::TextInput).unwrap().0;
+    let input = d
+        .ctx
+        .accessibility()
+        .nodes
+        .into_iter()
+        .find(|(_, n)| n.role() == Role::TextInput)
+        .unwrap()
+        .0;
     assert_eq!(
         d.ctx.accessibility().focus,
         input,
@@ -187,17 +195,17 @@ impl App for Nested {
 
 #[test]
 fn nested_dialogs_return_focus() {
-    let mut d = Driver::with_size(Nested, 600.0, 400.0);
+    let mut d = sized(Nested, 600.0, 400.0);
     d.click(Role::Button, "A");
     d.frame();
     d.click(Role::Button, "OpenB");
     d.frame();
     d.click(Role::Button, "CloseB");
     d.frame();
-    assert_eq!(d.ctx.accessibility().focus, d.id(Role::Button, "OpenB"));
+    assert_eq!(d.ctx.accessibility().focus, d.get(Role::Button, "OpenB").id);
     d.key(Key::Escape);
     d.frame();
-    assert_eq!(d.ctx.accessibility().focus, d.id(Role::Button, "A"));
+    assert_eq!(d.ctx.accessibility().focus, d.get(Role::Button, "A").id);
 }
 
 #[derive(Default)]
@@ -222,7 +230,7 @@ impl App for AutofocusBehind {
 
 #[test]
 fn a_background_autofocus_request_waits_for_the_modal_to_close() {
-    let mut d = Driver::with_size(AutofocusBehind::default(), 600.0, 400.0);
+    let mut d = sized(AutofocusBehind::default(), 600.0, 400.0);
     d.click(Role::Button, "Open");
     d.app.show_input = true;
     d.frame();
@@ -230,6 +238,13 @@ fn a_background_autofocus_request_waits_for_the_modal_to_close() {
     assert!(d.app.text.is_empty());
     d.key(Key::Escape);
     d.frame();
-    let field = d.nodes().into_iter().find(|(_, n)| n.role() == Role::TextInput).unwrap().0;
+    let field = d
+        .ctx
+        .accessibility()
+        .nodes
+        .into_iter()
+        .find(|(_, n)| n.role() == Role::TextInput)
+        .unwrap()
+        .0;
     assert_eq!(d.ctx.accessibility().focus, field);
 }

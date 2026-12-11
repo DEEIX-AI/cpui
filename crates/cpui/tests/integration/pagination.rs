@@ -1,8 +1,9 @@
 //! Pagination: a controlled page, ends that disable, and the keyboard.
 
-use crate::common::Driver;
+use crate::common::harness;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Pages {
@@ -26,16 +27,16 @@ impl App for Pages {
     }
 }
 
-fn pages(page: usize, pages: usize) -> Driver<Pages> {
-    Driver::new(Pages {
+fn pages(page: usize, pages: usize) -> Harness<Pages> {
+    harness(Pages {
         page,
         pages,
         ..Pages::default()
     })
 }
 
-fn simple(page: usize, pages: usize) -> Driver<Pages> {
-    Driver::new(Pages {
+fn simple(page: usize, pages: usize) -> Harness<Pages> {
+    harness(Pages {
         page,
         pages,
         simple: true,
@@ -43,8 +44,13 @@ fn simple(page: usize, pages: usize) -> Driver<Pages> {
     })
 }
 
-fn buttons(d: &Driver<Pages>) -> usize {
-    d.nodes().iter().filter(|(_, node)| node.role() == Role::Button).count()
+fn buttons(d: &Harness<Pages>) -> usize {
+    d.ctx
+        .accessibility()
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.role() == Role::Button)
+        .count()
 }
 
 #[test]
@@ -65,13 +71,13 @@ fn a_pick_changes_the_page_once() {
 #[test]
 fn the_ends_disable_and_a_page_past_the_end_shows_as_the_last() {
     let first = pages(0, 10);
-    assert!(first.node(Role::Button, "Previous page").is_disabled());
-    assert!(!first.node(Role::Button, "Next page").is_disabled());
+    assert!(first.get(Role::Button, "Previous page").node.is_disabled());
+    assert!(!first.get(Role::Button, "Next page").node.is_disabled());
     let last = pages(20, 10);
-    assert!(last.node(Role::Button, "Next page").is_disabled());
-    assert!(!last.node(Role::Button, "Previous page").is_disabled());
+    assert!(last.get(Role::Button, "Next page").node.is_disabled());
+    assert!(!last.get(Role::Button, "Previous page").node.is_disabled());
     assert_eq!(
-        last.node(Role::Group, "Pagination").value(),
+        last.get(Role::Group, "Pagination").node.value(),
         Some("Page 10")
     );
 }
@@ -116,7 +122,13 @@ fn the_keyboard_stays_on_a_button_as_the_page_changes() {
 #[test]
 fn the_simple_form_shows_the_page_and_the_count() {
     let mut d = simple(2, 5);
-    assert!(d.nodes().iter().any(|(_, node)| node.value() == Some("3 / 5")));
+    assert!(
+        d.ctx
+            .accessibility()
+            .nodes
+            .iter()
+            .any(|(_, node)| node.value() == Some("3 / 5"))
+    );
     assert_eq!(buttons(&d), 2);
     d.click(Role::Button, "Next page");
     assert_eq!((d.app.page, d.app.changes), (3, 1));

@@ -1,6 +1,6 @@
 //! Nested popups do not close their parents, and focus does not leak between menus or rows.
 
-use crate::common::Driver;
+use crate::common::{center, harness};
 use cpui::accesskit::{Action, ActionRequest, Role, TreeId};
 use cpui::{App, Key, TableColumn, Ui};
 
@@ -42,11 +42,11 @@ impl App for Nested {
 
 #[test]
 fn choosing_from_a_select_inside_a_popover_keeps_the_popover_open() {
-    let mut d = Driver::new(Nested::default());
+    let mut d = harness(Nested::default());
     d.click(Role::Button, "More");
     assert!(d.app.popover_open);
-    let select = d.last(Role::ComboBox);
-    d.click_node(&select);
+    let select = d.all(Role::ComboBox).pop().unwrap().node;
+    d.click_at(center(&select));
     // The list extends past the popover.
     d.click(Role::ListBoxOption, "Fig");
     assert_eq!(d.app.fruit, 5, "the selected value is kept");
@@ -57,15 +57,21 @@ fn choosing_from_a_select_inside_a_popover_keeps_the_popover_open() {
 
 #[test]
 fn escape_closes_only_the_topmost_popup() {
-    let mut d = Driver::new(Nested::default());
+    let mut d = harness(Nested::default());
     d.click(Role::Button, "Settings");
     assert!(d.app.dialog_open);
-    let select = d.last(Role::ComboBox);
-    d.click_node(&select);
-    assert_eq!(d.last(Role::ComboBox).is_expanded(), Some(true));
+    let select = d.all(Role::ComboBox).pop().unwrap().node;
+    d.click_at(center(&select));
+    assert_eq!(
+        d.all(Role::ComboBox).pop().unwrap().node.is_expanded(),
+        Some(true)
+    );
     d.key(Key::Escape);
     assert!(d.app.dialog_open, "the first Esc only closes the dropdown");
-    assert_eq!(d.last(Role::ComboBox).is_expanded(), Some(false));
+    assert_eq!(
+        d.all(Role::ComboBox).pop().unwrap().node.is_expanded(),
+        Some(false)
+    );
     d.key(Key::Escape);
     assert!(!d.app.dialog_open, "the second Esc closes the dialog");
 }
@@ -93,17 +99,21 @@ fn switching_menus_does_not_carry_focus_to_the_same_position() {
             });
         }
     }
-    let mut d = Driver::new(Menus::default());
+    let mut d = harness(Menus::default());
     d.key(Key::Tab);
     d.key(Key::Down);
     d.key(Key::Down);
     let focus = d.ctx.accessibility().focus;
-    assert_eq!(d.id(Role::MenuItem, "Open"), focus, "focus is on \"Open\"");
+    assert_eq!(
+        d.get(Role::MenuItem, "Open").id,
+        focus,
+        "focus is on \"Open\""
+    );
     d.key(Key::Right);
     assert_eq!(d.app.open, ["Edit"]);
     let focus = d.ctx.accessibility().focus;
     assert_ne!(
-        d.id(Role::MenuItem, "Redo"),
+        d.get(Role::MenuItem, "Redo").id,
         focus,
         "focus did not land on \"Redo\""
     );
@@ -123,8 +133,8 @@ fn assistive_technology_focuses_the_table_not_a_row() {
             });
         }
     }
-    let mut d = Driver::new(Rows { selected: None });
-    let nodes = d.nodes();
+    let mut d = harness(Rows { selected: None });
+    let nodes = d.ctx.accessibility().nodes;
     let row = nodes.iter().find(|(_, n)| n.role() == Role::Row).unwrap().0;
     let table = nodes.iter().find(|(_, n)| n.role() == Role::Table).unwrap().0;
     let request = |target_node, action| ActionRequest {
@@ -163,17 +173,17 @@ fn a_long_select_list_stays_inside_the_window() {
             });
         }
     }
-    let mut d = Driver::new(Long { value: 0 });
-    let select = d.last(Role::ComboBox);
-    d.click_node(&select);
-    let list = d.last(Role::ListBox).bounds().unwrap();
+    let mut d = harness(Long { value: 0 });
+    let select = d.all(Role::ComboBox).pop().unwrap().node;
+    d.click_at(center(&select));
+    let list = d.all(Role::ListBox).pop().unwrap().node.bounds().unwrap();
     assert!(
         list.y0 >= 0.0 && list.y1 <= 300.0,
         "the list is inside the window: {list:?}"
     );
     // With focus outside the list, Up goes to the last item.
     d.key(Key::Up);
-    let last = d.node(Role::ListBoxOption, "Option 39");
+    let last = d.get(Role::ListBoxOption, "Option 39").node;
     let b = last.bounds().unwrap();
     assert!(
         b.y0 >= list.y0 && b.y1 <= list.y1,

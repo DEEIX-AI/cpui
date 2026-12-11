@@ -1,10 +1,10 @@
 //! Sheets: a modal panel along an edge of the window, opened and closed as a dialog is.
 
-use crate::common;
+use crate::common::sized;
 
-use common::Driver;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Side, Style, Ui};
+use cpui_test::Harness;
 
 struct Page(Side);
 
@@ -24,22 +24,22 @@ impl App for Page {
     }
 }
 
-fn open(side: Side) -> Driver<Page> {
-    let mut d = Driver::with_size(Page(side), 600.0, 400.0);
+fn open(side: Side) -> Harness<Page> {
+    let mut d = sized(Page(side), 600.0, 400.0);
     d.click(Role::Button, "Open");
     d.frame();
     d
 }
 
-fn is_open(d: &Driver<Page>) -> bool {
-    d.nodes().iter().any(|(_, n)| n.role() == Role::Dialog)
+fn is_open(d: &Harness<Page>) -> bool {
+    !d.all(Role::Dialog).is_empty()
 }
 
 #[test]
 fn a_sheet_floats_beside_its_edge() {
     let rect = |side| {
         let d = open(side);
-        let b = d.first(Role::Dialog).bounds().unwrap();
+        let b = d.only(Role::Dialog).node.bounds().unwrap();
         (b.x0, b.y0, b.width(), b.height())
     };
     // In a 600 × 400 window, a sheet 200 deep keeps 8 off every edge of the window.
@@ -60,7 +60,7 @@ fn a_sheet_floats_beside_its_edge() {
 fn escape_the_scrim_and_its_own_button_close_it() {
     let mut d = open(Side::Right);
     assert!(is_open(&d));
-    assert_eq!(d.first(Role::Dialog).label(), Some("Panel"));
+    assert_eq!(d.only(Role::Dialog).node.label(), Some("Panel"));
     d.key(Key::Escape);
     d.frame();
     assert!(!is_open(&d), "Escape");
@@ -79,8 +79,8 @@ fn escape_the_scrim_and_its_own_button_close_it() {
 
 #[test]
 fn what_is_under_an_open_sheet_takes_no_clicks() {
-    let mut d = Driver::with_size(Page(Side::Right), 600.0, 400.0);
-    let trigger = common::center(&d.node(Role::Button, "Open"));
+    let mut d = sized(Page(Side::Right), 600.0, 400.0);
+    let trigger = d.get(Role::Button, "Open").center();
     d.click_at(trigger);
     d.frame();
     assert!(is_open(&d));
@@ -94,8 +94,8 @@ fn what_is_under_an_open_sheet_takes_no_clicks() {
 #[test]
 fn a_spacer_pushes_the_buttons_to_the_bottom() {
     let d = open(Side::Right);
-    let sheet = d.first(Role::Dialog).bounds().unwrap();
-    let done = d.node(Role::Button, "Done").bounds().unwrap();
+    let sheet = d.only(Role::Dialog).node.bounds().unwrap();
+    let done = d.get(Role::Button, "Done").node.bounds().unwrap();
     // Down to the sheet's padding.
     assert!(
         sheet.y1 - done.y1 < 30.0,
@@ -106,14 +106,18 @@ fn a_spacer_pushes_the_buttons_to_the_bottom() {
 
 #[test]
 fn closing_returns_focus_to_the_button_that_opened_it() {
-    let focused = |d: &Driver<Page>| d.ctx.accessibility().focus;
+    let focused = |d: &Harness<Page>| d.ctx.accessibility().focus;
     let mut d = open(Side::Right);
     d.click(Role::Button, "Done");
     d.frame();
-    assert_eq!(focused(&d), d.id(Role::Button, "Open"), "its own button");
+    assert_eq!(
+        focused(&d),
+        d.get(Role::Button, "Open").id,
+        "its own button"
+    );
 
     let mut d = open(Side::Right);
     d.key(Key::Escape);
     d.frame();
-    assert_eq!(focused(&d), d.id(Role::Button, "Open"), "Escape");
+    assert_eq!(focused(&d), d.get(Role::Button, "Open").id, "Escape");
 }

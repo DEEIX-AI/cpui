@@ -1,9 +1,11 @@
 //! Hover, press and focus-within looks with motion, and clickable containers.
 
-use crate::common::rect_center;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use cpui::{App, Color, Context, IconName, Offscreen, Rect, Response, Sizing, Theme, Ui};
+use cpui_test::{Harness, Setup};
+
+use crate::common::{rect_center, sized};
 
 const BASE: u32 = 0xffffff;
 const HOVER: u32 = 0x102030;
@@ -58,96 +60,50 @@ impl App for Card {
     }
 }
 
-struct Driver {
-    target: Offscreen,
-    ctx: Context,
-    app: Card,
-    start: Instant,
-    ms: u64,
+fn card() -> Harness<Card> {
+    sized(Card::default(), 300.0, 200.0)
 }
 
-impl Driver {
-    fn new(motion: f32) -> Driver {
-        let theme = Theme {
-            motion,
-            ..Theme::light()
-        };
-        let mut d = Driver {
-            target: Offscreen::new(300.0, 200.0, 1.0).unwrap(),
-            ctx: Context::new(theme),
-            app: Card::default(),
-            start: Instant::now(),
-            ms: 0,
-        };
-        d.frame();
-        d.frame();
-        d
-    }
+/// Inside the bottom right corner: the plain card background.
+const CORNER: (f32, f32) = (190.0, 110.0);
 
-    fn frame(&mut self) {
-        self.ms += 16;
-        self.ctx.input.time = Some(self.start + Duration::from_millis(self.ms));
-        self.ctx.frame(&mut self.target, &mut self.app);
-    }
+fn color(d: &Harness<Card>) -> u32 {
+    let image = d.snapshot();
+    image.pixels[(CORNER.1 as u32 * image.width + CORNER.0 as u32) as usize] & 0x00ff_ffff
+}
 
-    fn pointer(&mut self, at: (f32, f32)) {
-        self.ctx.input.pointer = Some(at);
-        self.frame();
-    }
-
-    fn press(&mut self) {
-        self.ctx.input.pressed = true;
-        self.frame();
-    }
-
-    fn release(&mut self) {
-        self.ctx.input.released = true;
-        self.frame();
-    }
-
-    /// Inside the bottom right corner: the plain card background.
-    fn color(&self) -> u32 {
-        let image = self.target.snapshot();
-        let (x, y) = (190, 110);
-        image.pixels[(y * image.width + x) as usize] & 0x00ff_ffff
-    }
-
-    /// The border at the top left.
-    fn edge(&self) -> u32 {
-        let image = self.target.snapshot();
-        image.pixels[(image.width + 1) as usize] & 0x00ff_ffff
-    }
+/// The border at the top left.
+fn edge(d: &Harness<Card>) -> u32 {
+    let image = d.snapshot();
+    image.pixels[(image.width + 1) as usize] & 0x00ff_ffff
 }
 
 #[test]
 fn hover_and_press_change_the_look_and_reach_ancestors() {
-    let mut d = Driver::new(0.0);
-    assert_eq!(d.color(), BASE);
-    d.pointer((190.0, 110.0));
-    assert_eq!(d.color(), HOVER);
+    let mut d = card();
+    assert_eq!(color(&d), BASE);
+    d.move_to(CORNER);
+    assert_eq!(color(&d), HOVER);
     assert!(d.app.card.unwrap().hovered());
     // Over its button the card is still hovered.
-    d.pointer(rect_center(d.app.button));
-    assert_eq!(d.color(), HOVER);
+    let button = rect_center(d.app.button);
+    d.move_to(button);
+    assert_eq!(color(&d), HOVER);
     assert!(d.app.card.unwrap().hovered());
-    d.press();
-    assert_eq!(d.color(), ACTIVE);
-    d.release();
-    assert_eq!(d.color(), HOVER);
-    d.pointer((290.0, 190.0));
-    assert_eq!(d.color(), BASE);
+    d.press_at(button);
+    assert_eq!(color(&d), ACTIVE);
+    d.release_at(button);
+    assert_eq!(color(&d), HOVER);
+    d.move_to((290.0, 190.0));
+    assert_eq!(color(&d), BASE);
 }
 
 #[test]
 fn clicks_on_a_control_inside_belong_to_it_and_on_a_decoration_to_the_card() {
-    let mut d = Driver::new(0.0);
-    d.pointer((190.0, 110.0));
-    d.press();
-    d.release();
+    let mut d = card();
+    d.click_at(CORNER);
     assert_eq!(d.app.card_clicks, 1, "a click on the card's empty area");
-    d.pointer(rect_center(d.app.button));
-    d.press();
-    d.release();
+    d.click_at(rect_center(d.app.button));
     assert_eq!(d.app.button_clicks, 1);
     assert_eq!(
         d.app.card_clicks, 1,
@@ -155,16 +111,15 @@ fn clicks_on_a_control_inside_belong_to_it_and_on_a_decoration_to_the_card() {
     );
     // What only shows something: the card takes its click, and it is hovered for a tooltip.
     for (i, clicks) in (2..5).enumerate() {
-        d.pointer(rect_center(d.app.shows[i].0));
+        let shown = rect_center(d.app.shows[i].0);
+        d.move_to(shown);
         assert!(d.app.shows[i].1 && d.app.card.unwrap().hovered(), "{i}");
-        d.press();
-        assert_eq!(d.color(), ACTIVE);
-        d.release();
+        d.press_at(shown);
+        assert_eq!(color(&d), ACTIVE);
+        d.release_at(shown);
         assert_eq!(d.app.card_clicks, clicks, "{i}");
     }
-    d.pointer(rect_center(d.app.alone));
-    d.press();
-    d.release();
+    d.click_at(rect_center(d.app.alone));
     assert_eq!(
         d.app.alone_clicks, 1,
         "an icon in no card takes its own click"
@@ -225,26 +180,25 @@ fn drawings_the_pointer_passes_through_leave_their_clicks_to_what_is_under_them(
 
 #[test]
 fn focus_inside_changes_the_look() {
-    let mut d = Driver::new(0.0);
-    assert_eq!(d.edge(), BASE);
-    d.pointer(rect_center(d.app.input));
-    d.press();
-    d.release();
-    d.pointer((290.0, 190.0));
-    assert_eq!(d.edge(), 0xff0000, "the input holds focus");
+    let mut d = card();
+    assert_eq!(edge(&d), BASE);
+    d.click_at(rect_center(d.app.input));
+    d.move_to((290.0, 190.0));
+    assert_eq!(edge(&d), 0xff0000, "the input holds focus");
 }
 
 #[test]
 fn state_changes_ease_over_the_motion_duration() {
-    let mut d = Driver::new(0.12);
-    d.pointer((190.0, 110.0));
-    let midway = d.color();
+    let setup = Setup::new().size(300, 200).motion(true);
+    let mut d = Harness::with(setup, Card::default());
+    d.move_to(CORNER);
+    d.advance(Duration::from_millis(16));
+    let midway = color(&d);
     assert!(
         midway != BASE && midway != HOVER,
         "mid transition: {midway:06x}"
     );
-    for _ in 0..12 {
-        d.frame();
-    }
-    assert_eq!(d.color(), HOVER);
+    // The spinner in the card never rests, so the clock moves past the transition instead.
+    d.advance(Duration::from_millis(200));
+    assert_eq!(color(&d), HOVER);
 }

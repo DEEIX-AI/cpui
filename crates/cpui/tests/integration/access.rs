@@ -1,8 +1,9 @@
 //! The accessibility tree and actions from assistive technology.
 
-use crate::common::Driver;
+use crate::common::{center, harness};
 use cpui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId};
 use cpui::{App, Bitmap, Context, Key, Offscreen, Response, Style, Theme, Ui, Widget};
+use cpui_test::{Harness, Setup};
 
 #[derive(Default)]
 struct Form {
@@ -48,11 +49,17 @@ fn a_modal_blocks_background_typing_and_accessibility_and_restores_focus() {
         ..Form::default()
     });
     act(&mut d, Role::TextInput, Action::Focus, None);
-    let (field, _) = d.first_of(Role::TextInput);
-    let (target_node, _) = d.first_of(Role::Button);
+    let field = d.only(Role::TextInput).id;
+    let target_node = d.only(Role::Button).id;
     d.app.dialog = true;
     d.frame();
-    assert!(d.nodes().iter().all(|(id, _)| *id != field && *id != target_node));
+    assert!(
+        d.ctx
+            .accessibility()
+            .nodes
+            .iter()
+            .all(|(id, _)| *id != field && *id != target_node)
+    );
     assert!(!d.ctx.accessibility_action(ActionRequest {
         action: Action::Click,
         target_tree: TreeId::ROOT,
@@ -73,18 +80,18 @@ fn a_modal_blocks_background_typing_and_accessibility_and_restores_focus() {
 }
 
 /// The form on a screen at twice the scale, with its second frame built.
-fn form(app: Form) -> Driver<Form> {
-    let mut d = Driver::with_scale(app, 400.0, 500.0, 2.0);
+fn form(app: Form) -> Harness<Form> {
+    let mut d = Harness::with(Setup::new().size(400, 500).scale(2.0), app);
     d.frame();
     d
 }
 
 /// Sends `action` to the first node of `role`, then draws an idle frame.
-fn act(d: &mut Driver<Form>, role: Role, action: Action, data: Option<ActionData>) {
+fn act(d: &mut Harness<Form>, role: Role, action: Action, data: Option<ActionData>) {
     let request = ActionRequest {
         action,
         target_tree: TreeId::ROOT,
-        target_node: d.first_of(role).0,
+        target_node: d.only(role).id,
         data,
     };
     assert!(d.ctx.accessibility_action(request));
@@ -106,37 +113,40 @@ fn widgets_describe_their_role_name_and_state() {
     assert_eq!(window.role(), Role::Window);
     assert!(!window.children().is_empty());
 
-    assert_eq!(d.first(Role::Heading).label(), Some("设置"));
-    assert_eq!(d.first(Role::Label).value(), Some("说明文字"));
-    assert_eq!(d.first(Role::TextInput).value(), Some("张三"));
-    assert_eq!(d.first(Role::Button).label(), Some("提交"));
-    let check = d.first(Role::CheckBox);
+    assert_eq!(d.only(Role::Heading).node.label(), Some("设置"));
+    assert_eq!(d.only(Role::Label).node.value(), Some("说明文字"));
+    assert_eq!(d.only(Role::TextInput).node.value(), Some("张三"));
+    assert_eq!(d.only(Role::Button).node.label(), Some("提交"));
+    let check = d.only(Role::CheckBox).node;
     assert_eq!(
         (check.label(), check.toggled()),
         (Some("同意条款"), Some(Toggled::True))
     );
-    let slider = d.first(Role::Slider);
+    let slider = d.only(Role::Slider).node;
     let range = (slider.min_numeric_value(), slider.max_numeric_value());
     assert_eq!(
         (slider.numeric_value(), range),
         (Some(4.0), (Some(0.0), Some(10.0)))
     );
-    let combo = d.first(Role::ComboBox);
+    let combo = d.only(Role::ComboBox).node;
     assert_eq!(
         (combo.value(), combo.is_expanded()),
         (Some("苹果"), Some(false))
     );
-    let tabs = d.first(Role::TabList);
+    let tabs = d.only(Role::TabList).node;
     assert_eq!(tabs.children().len(), 2);
-    assert_eq!(d.first(Role::Tab).is_selected(), Some(true));
-    assert_eq!(d.first(Role::ProgressIndicator).numeric_value(), Some(0.25));
-    assert!(d.first(Role::Button).bounds().is_some_and(|b| b.x1 > b.x0));
+    assert_eq!(d.all(Role::Tab)[0].node.is_selected(), Some(true));
+    assert_eq!(
+        d.only(Role::ProgressIndicator).node.numeric_value(),
+        Some(0.25)
+    );
+    assert!(d.only(Role::Button).node.bounds().is_some_and(|b| b.x1 > b.x0));
 }
 
 #[test]
 fn text_inside_a_widget_is_not_listed_twice() {
     let d = form(Form::default());
-    let labels: Vec<_> = (d.nodes().into_iter())
+    let labels: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
         .filter(|(_, n)| n.role() == Role::Label)
         .map(|(_, n)| n.value().unwrap_or_default().to_owned())
         .collect();
@@ -199,9 +209,9 @@ fn a_closable_alert_reports_its_button_apart_from_a_press_on_it() {
         }
     }
 
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     let alert = |text: &str| {
-        let nodes = d.nodes().into_iter().map(|(_, node)| node);
+        let nodes = d.ctx.accessibility().nodes.into_iter().map(|(_, node)| node);
         let found = |node: &Node| node.role() == Role::Alert && node.value() == Some(text);
         nodes.into_iter().find(found).unwrap()
     };
@@ -212,10 +222,10 @@ fn a_closable_alert_reports_its_button_apart_from_a_press_on_it() {
         tall(&saved) > tall(&plain),
         "the long word breaks onto more lines"
     );
-    d.click_node(&saved);
+    d.click_at(center(&saved));
     assert!(d.app.pressed && !d.app.closed);
     // The button is listed by its name, and takes the keyboard; the first Tab is the short one's.
-    d.node(Role::Button, "Close");
+    assert_eq!(d.all(Role::Button)[0].name(), Some("Close"));
     d.key(Key::Tab);
     d.key(Key::Tab);
     d.key(Key::Enter);
@@ -242,20 +252,26 @@ fn a_closable_badge_lists_its_button_described_by_the_badge() {
         }
     }
 
-    let mut d = Driver::new(Page {
+    let mut d = harness(Page {
         tags: vec!["Rust", "Design", "Docs"],
         locked: false,
         clicked: false,
     });
     // A badge is found by its text, and its button by the text of the badge it closes.
-    let find = |d: &Driver<Page>, role: Role, text: &str| {
+    let find = |d: &Harness<Page>, role: Role, text: &str| {
         let found = |node: &Node| {
             node.role() == role && (node.value() == Some(text) || node.description() == Some(text))
         };
-        d.nodes().into_iter().map(|(_, node)| node).find(found).unwrap()
+        d.ctx
+            .accessibility()
+            .nodes
+            .into_iter()
+            .map(|(_, node)| node)
+            .find(found)
+            .unwrap()
     };
-    let badge = |d: &Driver<Page>, text: &str| find(d, Role::Label, text);
-    let close = |d: &Driver<Page>, text: &str| find(d, Role::Button, text);
+    let badge = |d: &Harness<Page>, text: &str| find(d, Role::Label, text);
+    let close = |d: &Harness<Page>, text: &str| find(d, Role::Button, text);
     let rect = |node: Node| node.bounds().unwrap();
     let (plain, rust) = (rect(badge(&d, "Plain")), rect(badge(&d, "Rust")));
     assert_eq!(rust.height(), plain.height(), "the button adds no height");
@@ -267,10 +283,10 @@ fn a_closable_badge_lists_its_button_described_by_the_badge() {
     d.key(Key::Tab);
     d.key(Key::Enter);
     assert_eq!(d.app.tags, ["Design", "Docs"]);
-    d.click_node(&close(&d, "Docs"));
+    d.click_at(center(&close(&d, "Docs")));
     assert_eq!(d.app.tags, ["Design"]);
     assert!(!d.app.clicked, "the button takes its presses from the card");
-    d.click_node(&badge(&d, "Design"));
+    d.click_at(center(&badge(&d, "Design")));
     assert!(
         d.app.clicked,
         "the rest of the badge leaves them to the card"
@@ -278,7 +294,7 @@ fn a_closable_badge_lists_its_button_described_by_the_badge() {
     // A disabled one is listed as such and ignores presses.
     let locked = close(&d, "Locked");
     assert!(locked.is_disabled());
-    d.click_node(&locked);
+    d.click_at(center(&locked));
     assert!(!d.app.locked);
 }
 
@@ -341,7 +357,7 @@ fn dialogs_are_modal_and_named_by_their_title() {
         dialog: true,
         ..Form::default()
     });
-    let dialog = d.first(Role::Dialog);
+    let dialog = d.only(Role::Dialog).node;
     assert_eq!(
         (dialog.label(), dialog.is_modal()),
         (Some("确认删除"), true)
@@ -369,7 +385,7 @@ fn assistive_actions_click_set_values_and_step_sliders() {
     act(&mut d, Role::Slider, Action::Decrement, None);
     assert_eq!(d.app.volume, 1.0);
     act(&mut d, Role::Button, Action::Focus, None);
-    let (button, _) = d.first_of(Role::Button);
+    let button = d.only(Role::Button).id;
     assert_eq!(d.ctx.accessibility().focus, button);
 }
 
@@ -386,8 +402,8 @@ fn trees_are_valid_for_the_platform_adapters() {
     d.ctx.input.keys.push(Key::Escape);
     d.frame();
     act(&mut d, Role::ComboBox, Action::Click, None);
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
-    assert_eq!(d.first(Role::ListBox).children().len(), 2);
+    assert_eq!(d.only(Role::ComboBox).node.is_expanded(), Some(true));
+    assert_eq!(d.only(Role::ListBox).node.children().len(), 2);
     let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
 }
@@ -456,7 +472,11 @@ fn read_only_inputs_only_advertise_and_accept_focus() {
         read_only: true,
         ..Form::default()
     });
-    let (target_node, node) = d.first_of(Role::TextInput);
+    let cpui_test::Element {
+        id: target_node,
+        node,
+        ..
+    } = d.only(Role::TextInput);
     assert!(node.supports_action(Action::Focus));
     assert!(!node.supports_action(Action::SetValue));
     let accepted = d.ctx.accessibility_action(ActionRequest {
@@ -657,7 +677,7 @@ fn controls_are_described_by_the_app_else_by_their_tooltip() {
         }
     }
 
-    let d = Driver::new(Settings::default());
+    let d = harness(Settings::default());
     for (role, name, description) in [
         (Role::Switch, "Sync", Some("Every hour")),
         (Role::Button, "Save", Some("Writes the file")),
@@ -667,6 +687,6 @@ fn controls_are_described_by_the_app_else_by_their_tooltip() {
         // The input inside a combobox is what is named and described.
         (Role::ComboBox, "Fruit", Some("One a day")),
     ] {
-        assert_eq!(d.node(role, name).description(), description, "{name}");
+        assert_eq!(d.get(role, name).node.description(), description, "{name}");
     }
 }

@@ -1,12 +1,12 @@
 //! Multiple selection in tables.
 
-use crate::common;
+use crate::common::{center, harness};
 
 use std::collections::BTreeSet;
 
-use common::Driver;
 use cpui::accesskit::Role;
 use cpui::{Align, App, Key, ScrollMetrics, TableColumn, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -36,20 +36,22 @@ impl App for Page {
     }
 }
 
-fn click(d: &mut Driver<Page>, row: usize, command: bool, shift: bool) {
-    let rows: Vec<_> = (d.nodes().into_iter()).filter(|(_, n)| n.role() == Role::Row).collect();
+fn click(d: &mut Harness<Page>, row: usize, command: bool, shift: bool) {
+    let rows: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
+        .filter(|(_, n)| n.role() == Role::Row)
+        .collect();
     (d.ctx.input.command, d.ctx.input.shift) = (command, shift);
-    d.click_node(&rows[row].1);
+    d.click_at(center(&rows[row].1));
     (d.ctx.input.command, d.ctx.input.shift) = (false, false);
 }
 
-fn picked(d: &Driver<Page>) -> Vec<usize> {
+fn picked(d: &Harness<Page>) -> Vec<usize> {
     d.app.picked.iter().copied().collect()
 }
 
 #[test]
 fn clicks_select_one_row_toggle_with_command_and_extend_with_shift() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     click(&mut d, 1, false, false);
     assert_eq!((picked(&d), d.app.last), (vec![1], Some(1)));
     click(&mut d, 4, true, false);
@@ -63,7 +65,7 @@ fn clicks_select_one_row_toggle_with_command_and_extend_with_shift() {
     assert_eq!(picked(&d), [2, 3, 4]);
     click(&mut d, 0, false, false);
     assert_eq!(picked(&d), [0]);
-    let selected: Vec<_> = (d.nodes().into_iter())
+    let selected: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
         .filter(|(_, n)| n.role() == Role::Row)
         .map(|(_, n)| n.is_selected())
         .collect();
@@ -72,7 +74,7 @@ fn clicks_select_one_row_toggle_with_command_and_extend_with_shift() {
 
 #[test]
 fn the_keyboard_moves_extends_and_selects_all() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     click(&mut d, 2, false, false);
     d.key(Key::Down);
     assert_eq!(picked(&d), [3]);
@@ -97,7 +99,7 @@ fn the_keyboard_moves_extends_and_selects_all() {
 
 #[test]
 fn rows_that_are_gone_leave_the_selection() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     click(&mut d, 6, false, false);
     let changes = d.app.changes;
     d.app.shrunk = true;
@@ -115,12 +117,14 @@ fn rows_that_are_gone_leave_the_selection() {
 
 #[test]
 fn a_secondary_click_keeps_a_selection_it_lands_on() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     click(&mut d, 1, false, false);
     click(&mut d, 3, false, true);
-    let rows: Vec<_> = (d.nodes().into_iter()).filter(|(_, n)| n.role() == Role::Row).collect();
-    let secondary = |d: &mut Driver<Page>, row: usize| {
-        d.ctx.input.pointer = Some(common::center(&rows[row].1));
+    let rows: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
+        .filter(|(_, n)| n.role() == Role::Row)
+        .collect();
+    let secondary = |d: &mut Harness<Page>, row: usize| {
+        d.ctx.input.pointer = Some(center(&rows[row].1));
         d.ctx.input.secondary = true;
         d.frame();
         d.frame();
@@ -132,8 +136,8 @@ fn a_secondary_click_keeps_a_selection_it_lands_on() {
 }
 
 /// Where the text `value` is shown.
-fn shown<A: App>(d: &Driver<A>, value: &str) -> cpui::accesskit::Rect {
-    let nodes = d.nodes();
+fn shown<A: App>(d: &Harness<A>, value: &str) -> cpui::accesskit::Rect {
+    let nodes = d.ctx.accessibility().nodes;
     let found = nodes.iter().find(|(_, n)| n.value() == Some(value));
     found.unwrap().1.bounds().unwrap()
 }
@@ -156,9 +160,9 @@ impl App for Wide {
 /// No narrower than the minimum; a double click restores the declared width.
 #[test]
 fn dragging_a_header_edge_resizes_the_column() {
-    let mut d = Driver::new(Wide);
+    let mut d = harness(Wide);
     // Left edges of the second column's header and body text.
-    let second = |d: &Driver<Wide>| (shown(d, "大小").x0, shown(d, "乙0").x0);
+    let second = |d: &Harness<Wide>| (shown(d, "大小").x0, shown(d, "乙0").x0);
     assert_eq!(
         second(&d),
         (145.0, 145.0),
@@ -170,7 +174,7 @@ fn dragging_a_header_edge_resizes_the_column() {
         "the handle takes nothing from its column"
     );
     // The handle is 7 wide, in the gap after the column, centered at 139.5.
-    let drag = |d: &mut Driver<Wide>, from: f32, x: f32| {
+    let drag = |d: &mut Harness<Wide>, from: f32, x: f32| {
         d.ctx.input.pointer = Some((from, 11.0));
         (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
         d.frame();
@@ -222,13 +226,13 @@ impl App for Kept {
 
 #[test]
 fn column_widths_can_be_bound_to_the_application() {
-    let mut d = Driver::new(Kept::default());
+    let mut d = harness(Kept::default());
     assert_eq!(
         d.app.widths,
         [-1.0, -1.0],
         "columns never dragged are negative"
     );
-    let second = |d: &Driver<Kept>| shown(d, "乙0").x0;
+    let second = |d: &Harness<Kept>| shown(d, "乙0").x0;
     d.ctx.input.pointer = Some((139.5, 11.0));
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
@@ -262,7 +266,7 @@ impl App for AfterFill {
 
 #[test]
 fn a_column_after_a_filling_one_narrows_as_far_as_the_pointer_moves() {
-    let mut d = Driver::new(AfterFill(Vec::new()));
+    let mut d = harness(AfterFill(Vec::new()));
     // The column ends at 400 - 13; its handle is centered 6.5 past that.
     d.ctx.input.pointer = Some((393.5, 11.0));
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
@@ -311,9 +315,9 @@ impl App for Panned {
 
 #[test]
 fn columns_wider_than_the_table_scroll_across_with_their_headers() {
-    let mut d = Driver::new(Panned::default());
+    let mut d = harness(Panned::default());
     d.frame();
-    let across = |d: &Driver<Panned>| {
+    let across = |d: &Harness<Panned>| {
         let m = d.app.across.unwrap();
         (m.offset, m.viewport, m.extent)
     };
@@ -328,7 +332,7 @@ fn columns_wider_than_the_table_scroll_across_with_their_headers() {
     // Past the first column's edge, the second's, out of view until focused.
     d.key(Key::Tab);
     d.key(Key::Tab);
-    let edge = d.node(Role::Splitter, "大小").bounds().unwrap();
+    let edge = d.get(Role::Splitter, "大小").node.bounds().unwrap();
     assert!(edge.x1 <= 400.0, "{edge:?}");
     // Then the table, which Left and Right scroll.
     d.key(Key::Tab);
@@ -357,7 +361,7 @@ fn without_a_selection_keys_start_from_the_end_they_point_to() {
         (Key::PageUp, 7),
         (Key::End, 7),
     ] {
-        let mut d = Driver::new(Page::default());
+        let mut d = harness(Page::default());
         d.key(Key::Tab);
         d.key(key);
         assert_eq!(d.app.last, Some(row), "{key:?}");
@@ -367,9 +371,9 @@ fn without_a_selection_keys_start_from_the_end_they_point_to() {
 /// The edge is a Tab stop: arrows step the width, Enter restores the declared one.
 #[test]
 fn the_keyboard_resizes_a_column_from_its_edge() {
-    let mut d = Driver::new(Wide);
-    let second = |d: &Driver<Wide>| shown(d, "乙0").x0;
-    let edge = d.node(Role::Splitter, "名称");
+    let mut d = harness(Wide);
+    let second = |d: &Harness<Wide>| shown(d, "乙0").x0;
+    let edge = d.get(Role::Splitter, "名称").node;
     let range = (edge.min_numeric_value(), edge.max_numeric_value());
     assert_eq!(edge.numeric_value(), Some(120.0));
     assert_eq!(range.0, Some(40.0));
@@ -378,7 +382,10 @@ fn the_keyboard_resizes_a_column_from_its_edge() {
     d.key(Key::Right);
     d.frame();
     assert_eq!(second(&d), 161.0);
-    assert_eq!(d.node(Role::Splitter, "名称").numeric_value(), Some(136.0));
+    assert_eq!(
+        d.get(Role::Splitter, "名称").node.numeric_value(),
+        Some(136.0)
+    );
     for _ in 0..8 {
         d.key(Key::Left);
     }

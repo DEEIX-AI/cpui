@@ -1,11 +1,12 @@
 //! Accordions: one section open at a time, several with `multiple`, the open one kept by the
 //! application with `value`, the arrow keys between titles, and switching sections in step.
 
-use crate::common::Driver;
+use crate::common::sized;
 use cpui::accesskit::Role;
 use std::time::{Duration, Instant};
 
 use cpui::{App, Context, Key, Offscreen, Style, Theme, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -39,12 +40,12 @@ impl App for Page {
     }
 }
 
-fn page(app: Page) -> Driver<Page> {
-    Driver::with_size(app, 400.0, 400.0)
+fn page(app: Page) -> Harness<Page> {
+    sized(app, 400.0, 400.0)
 }
 
-fn expanded(d: &Driver<Page>) -> Vec<bool> {
-    let open = |title| d.node(Role::Button, title).is_expanded() == Some(true);
+fn expanded(d: &Harness<Page>) -> Vec<bool> {
+    let open = |title| d.get(Role::Button, title).node.is_expanded() == Some(true);
     ["Shipping", "Returns", "Warranty"].map(open).to_vec()
 }
 
@@ -164,7 +165,7 @@ fn switching_sections_keeps_what_is_below_still() {
 #[test]
 fn a_click_on_the_arrow_opens_the_section() {
     let mut d = page(Page::default());
-    let title = d.node(Role::Button, "Warranty").bounds().unwrap();
+    let title = d.get(Role::Button, "Warranty").node.bounds().unwrap();
     // The arrow is at the end of the title.
     d.click_at((title.x1 as f32 - 13.0, (title.y0 + title.y1) as f32 / 2.0));
     assert_eq!(expanded(&d), [false, false, true]);

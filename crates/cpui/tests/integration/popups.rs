@@ -1,61 +1,30 @@
 //! Tooltips, popovers, selects and dialogs.
 
-use crate::common::rect_center;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use cpui::{Align, App, Context, Key, Offscreen, Rect, Response, Side, Style, Theme, Ui};
+use cpui::accesskit::Role;
+use cpui::{Align, App, Key, Rect, Response, Side, Style, Ui};
+use cpui_test::{Element, Harness, Setup};
 
-struct Driver<A> {
-    r: Offscreen,
-    ctx: Context,
-    app: A,
-    start: Instant,
-    ms: u64,
+use crate::common::{rect_center, sized};
+
+/// Runs `app` in the 600 × 400 window these tests are written for.
+fn window<A: App>(app: A) -> Harness<A> {
+    sized(app, 600.0, 400.0)
 }
 
-impl<A: App> Driver<A> {
-    fn new(app: A) -> Driver<A> {
-        let mut d = Driver {
-            r: Offscreen::new(600.0, 400.0, 1.0).unwrap(),
-            ctx: Context::new(Theme::light()),
-            app,
-            start: Instant::now(),
-            ms: 0,
-        };
-        d.frame();
-        d.frame();
-        d
-    }
+/// The same with transitions on, for what fades.
+fn animated<A: App>(app: A) -> Harness<A> {
+    Harness::with(Setup::new().size(600, 400).motion(true), app)
+}
 
-    fn frame(&mut self) -> cpui::FrameOutput {
-        self.ms += 16;
-        self.ctx.input.time = Some(self.start + Duration::from_millis(self.ms));
-        self.ctx.frame(&mut self.r, &mut self.app)
-    }
+fn ms(ms: u64) -> Duration {
+    Duration::from_millis(ms)
+}
 
-    fn wait(&mut self, ms: u64) {
-        self.ms += ms;
-    }
-
-    fn hover(&mut self, at: (f32, f32)) {
-        self.ctx.input.pointer = Some(at);
-        self.frame();
-    }
-
-    fn click(&mut self, at: (f32, f32)) {
-        self.ctx.input.pointer = Some(at);
-        self.ctx.input.pressed = true;
-        self.frame();
-        self.ctx.input.released = true;
-        self.frame();
-        self.frame();
-    }
-
-    fn key(&mut self, key: Key) {
-        self.ctx.input.keys.push(key);
-        self.frame();
-        self.frame();
-    }
+/// The bounds of the tooltip, when one is shown.
+fn tip_rect<A: App>(d: &Harness<A>) -> Option<Rect> {
+    d.all(Role::Tooltip).first().map(Element::rect)
 }
 
 #[derive(Default)]
@@ -147,43 +116,16 @@ impl App for Pair {
     }
 }
 
-/// The bounds of the tooltip, when one is shown.
-fn tip_rect<A>(d: &Driver<A>) -> Option<Rect> {
-    bounds_of(d, cpui::accesskit::Role::Tooltip)
-}
-
-/// The bounds of the first node of `role`.
-fn bounds_of<A>(d: &Driver<A>, role: cpui::accesskit::Role) -> Option<Rect> {
-    let nodes = d.ctx.accessibility().nodes;
-    let (_, tip) = nodes.iter().find(|(_, n)| n.role() == role)?;
-    let b = tip.bounds()?;
-    Some(Rect::new(
-        b.x0 as f32,
-        b.y0 as f32,
-        (b.x1 - b.x0) as f32,
-        (b.y1 - b.y0) as f32,
-    ))
-}
-
 #[test]
 fn tooltips_wait_before_appearing() {
-    let mut d = Driver::new(Tip::default());
-    let shown = |d: &Driver<Tip>| {
-        let nodes = d.ctx.accessibility().nodes;
-        nodes.iter().any(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)
-    };
-    d.hover(rect_center(d.app.button));
-    // The tooltip delay, a tenth of a second, has not passed: frames are 16 ms apart here.
-    for _ in 0..2 {
-        d.frame();
-    }
-    let out = d.frame();
+    let mut d = window(Tip::default());
+    let out = d.move_to(rect_center(d.app.button));
     let wake = out.wake.expect("asks for a frame at the time the tooltip is due");
-    assert!(wake > d.start + Duration::from_millis(d.ms));
-    assert!(!shown(&d), "not before the delay");
-    d.wait(400);
-    d.frame();
-    assert!(shown(&d), "after the delay");
+    assert!(wake > d.ctx.input.time.unwrap());
+    d.advance(ms(48));
+    assert!(tip_rect(&d).is_none(), "not before the delay");
+    d.advance(ms(400));
+    assert!(tip_rect(&d).is_some(), "after the delay");
     let button = d.app.button;
     let tip = tip_rect(&d).expect("shown after the delay");
     assert!(
@@ -200,34 +142,30 @@ fn tooltips_wait_before_appearing() {
 fn plain_text_shows_its_tooltip() {
     // So does a paragraph, on its text.
     for paragraph in [false, true] {
-        let mut d = Driver::new(Tip::default());
+        let mut d = window(Tip::default());
         let history = d.app.history;
-        d.hover(match paragraph {
+        d.move_to(match paragraph {
             true => (history.x + 3.0, rect_center(history).1),
             false => rect_center(d.app.label),
         });
-        d.wait(400);
-        d.frame();
-        d.frame();
+        d.advance(ms(400));
         assert!(tip_rect(&d).is_some(), "{paragraph}");
         // The paragraph still leaves its link to the pointer.
-        let link = bounds_of(&d, cpui::accesskit::Role::Link).unwrap();
-        d.click(rect_center(link));
+        d.click_at(d.only(Role::Link).center());
         assert!(d.app.followed);
     }
 }
 
 #[test]
 fn a_tooltip_goes_on_the_side_and_alignment_asked_for() {
-    let mut d = Driver::new(Configured {
+    let mut d = window(Configured {
         side: Side::Top,
         align: Align::End,
         pad: 160.0,
         ..Configured::default()
     });
-    d.hover(rect_center(d.app.button));
-    d.wait(400);
-    d.frame();
+    d.move_to(rect_center(d.app.button));
+    d.advance(ms(400));
     let button = d.app.button;
     let tip = tip_rect(&d).expect("shown after the delay");
     assert!(
@@ -242,79 +180,66 @@ fn a_tooltip_goes_on_the_side_and_alignment_asked_for() {
 
 #[test]
 fn a_tooltip_shows_declared_content_and_keeps_its_text_for_assistive_technology() {
-    use cpui::accesskit::Role;
-    let mut d = Driver::new(Configured {
+    let mut d = window(Configured {
         content: true,
         ..Configured::default()
     });
-    d.hover(rect_center(d.app.button));
-    d.wait(400);
-    d.frame();
+    d.move_to(rect_center(d.app.button));
+    d.advance(ms(400));
     let tip = tip_rect(&d).expect("shown after the delay");
-    let nodes = d.ctx.accessibility().nodes;
-    let line = |text: &str| {
-        let found = nodes.iter().find(|(_, n)| n.value() == Some(text));
-        found.and_then(|(_, n)| n.bounds()).expect(text)
-    };
-    let (title, detail) = (line("保存"), line(DETAIL));
+    let title = d.get(Role::Label, "保存").rect();
+    let detail = d.get(Role::Label, DETAIL).rect();
     assert!(
-        f64::from(tip.y) <= title.y0
-            && title.y1 <= detail.y0
-            && detail.y1 <= f64::from(tip.bottom()),
+        tip.y <= title.y && title.bottom() <= detail.y && detail.bottom() <= tip.bottom(),
         "one line over the other, in the tooltip: {title:?}, {detail:?}, {tip:?}"
     );
     assert!(tip.w <= 320.0, "a long line wraps: {tip:?}");
-    let mut buttons = nodes.iter().filter(|(_, n)| n.role() == Role::Button);
-    let (target, inside) = (buttons.next().unwrap(), buttons.next().unwrap());
-    assert_eq!(target.1.description(), Some("保存到磁盘"));
-    assert!(inside.1.is_disabled(), "a tooltip is to read, not to click");
+    let (target, inside) = (d.get(Role::Button, "保存"), d.get(Role::Button, "打开"));
+    assert_eq!(target.node.description(), Some("保存到磁盘"));
+    assert!(
+        inside.node.is_disabled(),
+        "a tooltip is to read, not to click"
+    );
 }
 
 #[test]
 fn a_tooltip_waits_for_its_own_delay_even_after_another_tooltip() {
-    let mut d = Driver::new(Pair::default());
-    d.hover(rect_center(d.app.first));
-    d.wait(400);
-    d.frame();
+    let mut d = window(Pair::default());
+    d.move_to(rect_center(d.app.first));
+    d.advance(ms(400));
     assert!(
         tip_rect(&d).is_some(),
         "the default one shows after its wait"
     );
-    d.hover(rect_center(d.app.second));
-    let hover_at = d.start + Duration::from_millis(d.ms);
-    d.wait(300);
-    let out = d.frame();
+    d.move_to(rect_center(d.app.second));
+    let hover_at = d.ctx.input.time.unwrap();
+    let out = d.advance(ms(300));
     assert!(
         tip_rect(&d).is_none(),
         "not at the default delay, nor quickly after another"
     );
-    assert_eq!(
-        out.wake,
-        Some(hover_at + Duration::from_millis(600)),
-        "wakes when due"
-    );
-    d.wait(350);
-    d.frame();
+    assert_eq!(out.wake, Some(hover_at + ms(600)), "wakes when due");
+    d.advance(ms(350));
     assert!(tip_rect(&d).is_some(), "shown once its delay has passed");
 }
 
 #[test]
 fn a_press_hides_the_tooltip_until_the_pointer_leaves() {
-    let mut d = Driver::new(Tip::default());
-    let shown = |d: &Driver<Tip>| {
-        let nodes = d.ctx.accessibility().nodes;
-        nodes.iter().any(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)
-    };
+    let mut d = window(Tip::default());
     // Clicked as soon as the pointer arrives, as a button that opens a popover is.
-    d.click(rect_center(d.app.button));
-    d.wait(400);
-    d.frame();
-    assert!(!shown(&d), "hidden over the popup the press opened");
-    d.hover((590.0, 390.0));
-    d.hover(rect_center(d.app.button));
-    d.wait(400);
-    d.frame();
-    assert!(shown(&d), "back once the pointer has left and returned");
+    d.click_at(rect_center(d.app.button));
+    d.advance(ms(400));
+    assert!(
+        tip_rect(&d).is_none(),
+        "hidden over the popup the press opened"
+    );
+    d.move_to((590.0, 390.0));
+    d.move_to(rect_center(d.app.button));
+    d.advance(ms(400));
+    assert!(
+        tip_rect(&d).is_some(),
+        "back once the pointer has left and returned"
+    );
 }
 
 #[test]
@@ -340,17 +265,16 @@ fn keyboard_focus_shows_the_tooltip_and_escape_closes_it_before_the_dialog() {
         }
     }
 
-    let mut d = Driver::new(InDialog::default());
-    let shown = |d: &Driver<InDialog>| {
-        let nodes = d.ctx.accessibility().nodes;
-        nodes.iter().any(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)
-    };
+    let mut d = window(InDialog::default());
     while !d.app.focused {
         d.key(Key::Tab);
     }
-    assert!(shown(&d), "at once, without the pointer");
+    assert!(tip_rect(&d).is_some(), "at once, without the pointer");
     d.key(Key::Escape);
-    assert!(!shown(&d) && d.app.open, "the tooltip closes first");
+    assert!(
+        tip_rect(&d).is_none() && d.app.open,
+        "the tooltip closes first"
+    );
     d.key(Key::Escape);
     assert!(!d.app.open);
 }
@@ -377,52 +301,42 @@ impl App for Card {
 
 #[test]
 fn a_hover_card_opens_on_a_rest_and_stays_while_the_pointer_moves_into_it() {
-    let mut d = Driver::new(Card::default());
-    d.hover(rect_center(d.app.name));
+    let mut d = window(Card::default());
+    d.move_to(rect_center(d.app.name));
     let out = d.frame();
     assert!(
         !d.app.open && out.wake.is_some(),
         "waits for the pointer to rest"
     );
-    d.wait(700);
-    d.frame();
+    d.advance(ms(700));
     assert!(d.app.open);
     // Across the gap between the name and the card, then on the card.
-    d.hover((d.app.name.x + 2.0, d.app.name.bottom() + 1.0));
+    d.move_to((d.app.name.x + 2.0, d.app.name.bottom() + 1.0));
     assert!(d.app.open, "a moment to cross the gap");
-    d.hover(rect_center(d.app.inside));
-    d.wait(400);
-    d.frame();
+    d.move_to(rect_center(d.app.inside));
+    d.advance(ms(400));
     assert!(d.app.open, "open while the pointer is on the card");
-    d.hover((590.0, 390.0));
-    d.wait(400);
-    d.frame();
+    d.move_to((590.0, 390.0));
+    d.advance(ms(400));
     assert!(!d.app.open, "closed once the pointer has left both");
 }
 
 #[test]
 fn the_keyboard_opens_a_hover_card_and_escape_closes_it() {
-    let mut d = Driver::new(Card::default());
-    let focused = |d: &Driver<Card>| {
-        let tree = d.ctx.accessibility();
-        let node = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
-        node.and_then(|(_, n)| n.label().map(str::to_owned))
-    };
+    let mut d = window(Card::default());
     d.key(Key::Tab);
     assert!(d.app.open, "focusing the trigger opens it at once");
     d.key(Key::Tab);
-    d.wait(1000);
-    d.frame();
+    d.advance(ms(1000));
     assert!(d.app.open, "open while focus is in it");
     d.key(Key::Escape);
     assert!(!d.app.open);
     assert_eq!(
-        focused(&d).as_deref(),
+        d.focused().unwrap().name(),
         Some("@ada"),
         "focus back on the trigger"
     );
-    d.wait(1000);
-    d.frame();
+    d.advance(ms(1000));
     assert!(!d.app.open, "stays closed while the trigger keeps focus");
 }
 
@@ -453,40 +367,44 @@ impl App for Pop {
 
 #[test]
 fn popovers_close_on_escape_or_outside_press_and_fade_out() {
-    let mut d = Driver::new(Pop::default());
-    d.click(rect_center(d.app.toggle));
+    let mut d = animated(Pop::default());
+    d.click_at(rect_center(d.app.toggle));
+    d.settle();
     assert!(d.app.open);
-    d.click(rect_center(d.app.inside));
+    d.click_at(rect_center(d.app.inside));
     assert!(d.app.open);
-    d.click((590.0, 390.0));
+    d.click_at((590.0, 390.0));
     assert!(!d.app.open);
-    d.click(rect_center(d.app.toggle));
+    d.settle();
+    d.click_at(rect_center(d.app.toggle));
+    d.settle();
     assert!(d.app.open);
     // The button in it, drawn as it fades out, then gone.
     let at = rect_center(d.app.inside);
-    let inside = |d: &Driver<Pop>| {
-        let image = d.r.snapshot();
+    let inside = |d: &Harness<Pop>| {
+        let image = d.snapshot();
         image.pixels[at.1 as usize * image.width as usize + at.0 as usize]
     };
     let shown = inside(&d);
     d.key(Key::Escape);
     assert!(!d.app.open);
+    d.advance(ms(16));
     let fading = inside(&d);
     // A click there while it fades reaches nothing in it.
     let clicks = d.app.inside_clicks;
-    d.click(at);
+    d.click_at(at);
     assert_eq!(d.app.inside_clicks, clicks);
-    for _ in 0..20 {
-        d.frame();
-    }
+    d.settle();
     let gone = inside(&d);
     assert!(
         shown != fading && fading != gone,
         "{shown:x} {fading:x} {gone:x}"
     );
     // A press on the toggle is not outside; its click closes.
-    d.click(rect_center(d.app.toggle));
-    d.click(rect_center(d.app.toggle));
+    d.click_at(rect_center(d.app.toggle));
+    d.settle();
+    assert!(d.app.open);
+    d.click_at(rect_center(d.app.toggle));
     assert!(!d.app.open);
 }
 
@@ -510,7 +428,7 @@ impl App for Choose {
 
 #[test]
 fn select_opens_a_menu_and_picks_an_option() {
-    let mut d = Driver::new(Choose {
+    let mut d = window(Choose {
         selected: 2,
         ..Choose::default()
     });
@@ -519,17 +437,17 @@ fn select_opens_a_menu_and_picks_an_option() {
         field.w > 100.0,
         "width follows the longest option: {field:?}"
     );
-    d.click(rect_center(field));
+    d.click_at(rect_center(field));
     // The first item touches the menu's top edge.
     let first = (field.x + 20.0, field.bottom() + 4.0 + 1.0 + 4.0 + 6.0);
-    d.click(first);
+    d.click_at(first);
     assert_eq!((d.app.selected, d.app.changed), (0, 1));
     assert_eq!(d.app.field, field, "width stays when the selection changes");
-    d.click(first);
+    d.click_at(first);
     assert_eq!(d.app.selected, 0);
-    d.click(rect_center(field));
+    d.click_at(rect_center(field));
     d.key(Key::Escape);
-    d.click(first);
+    d.click_at(first);
     assert_eq!((d.app.selected, d.app.changed), (0, 1));
 }
 
@@ -569,12 +487,12 @@ impl App for Modal {
 
 #[test]
 fn dialogs_block_the_window_and_close_on_escape_or_scrim() {
-    let mut d = Driver::new(Modal {
+    let mut d = window(Modal {
         open: true,
         ..Modal::default()
     });
     d.frame();
-    d.click(rect_center(d.app.base));
+    d.click_at(rect_center(d.app.base));
     assert_eq!(
         (d.app.base_clicks, d.app.open, d.app.dismissed),
         (0, false, 1)
@@ -582,7 +500,7 @@ fn dialogs_block_the_window_and_close_on_escape_or_scrim() {
     d.app.open = true;
     d.frame();
     d.frame();
-    d.click(rect_center(d.app.inside));
+    d.click_at(rect_center(d.app.inside));
     assert_eq!((d.app.inside_clicks, d.app.open), (1, true));
     d.key(Key::Escape);
     assert_eq!((d.app.open, d.app.dismissed), (false, 2));
@@ -593,31 +511,25 @@ fn dialogs_block_the_window_and_close_on_escape_or_scrim() {
     d.frame();
     d.frame();
     assert_eq!((d.app.open, d.app.dismissed), (false, 2));
-    d.click(rect_center(d.app.base));
+    d.click_at(rect_center(d.app.base));
     assert_eq!(d.app.base_clicks, 1);
 }
 
 #[test]
 fn dialogs_fade_in_and_out_without_taking_input_while_closing() {
-    let dialog = |d: &Driver<Modal>| {
-        let nodes = d.ctx.accessibility().nodes;
-        let found = nodes.into_iter().find(|(_, n)| n.role() == cpui::accesskit::Role::Dialog);
-        found.map(|(_, n)| n.bounds().unwrap())
-    };
+    let dialog = |d: &Harness<Modal>| d.all(Role::Dialog).first().map(Element::rect);
     // The window's corner, under the scrim: lighter while the scrim fades in.
-    let corner = |d: &Driver<Modal>| {
-        let image = d.r.snapshot();
+    let corner = |d: &Harness<Modal>| {
+        let image = d.snapshot();
         image.pixels[(image.height as usize - 2) * image.width as usize + 1] & 0xff
     };
-    let mut d = Driver::new(Modal::default());
+    let mut d = animated(Modal::default());
     let clear = corner(&d);
     d.app.open = true;
-    d.frame();
+    d.advance(ms(16));
     assert!(dialog(&d).is_some(), "shown from the first frame");
     let fading = corner(&d);
-    for _ in 0..20 {
-        d.frame();
-    }
+    d.settle();
     let dimmed = corner(&d);
     assert!(
         clear > fading && fading > dimmed,
@@ -628,11 +540,9 @@ fn dialogs_fade_in_and_out_without_taking_input_while_closing() {
     assert!(!d.app.open);
     assert!(dialog(&d).is_some(), "still drawn while it fades out");
     // A click where its button is reaches nothing in it.
-    d.click(rect_center(d.app.inside));
+    d.click_at(rect_center(d.app.inside));
     assert_eq!(d.app.inside_clicks, 0);
-    for _ in 0..20 {
-        d.frame();
-    }
+    d.settle();
     assert_eq!(dialog(&d), None, "gone once faded out");
 }
 
@@ -660,14 +570,14 @@ impl App for Placed {
 
 fn placed(side: cpui::Side, align: cpui::Align, pad: f32) -> (Rect, Rect) {
     let empty = Rect::new(0.0, 0.0, 0.0, 0.0);
-    let mut d = Driver::new(Placed {
+    let mut d = window(Placed {
         side,
         align,
         pad,
         button: empty,
         panel: empty,
     });
-    d.click(rect_center(d.app.button));
+    d.click_at(rect_center(d.app.button));
     d.frame();
     (d.app.button, d.app.panel)
 }
@@ -738,41 +648,28 @@ impl App for FormPop {
 
 #[test]
 fn a_form_in_a_popover_takes_text_and_opens_its_own_popups() {
-    use cpui::accesskit::Role;
-    let mut d = Driver::new(FormPop::default());
-    d.click(rect_center(d.app.button));
+    let mut d = window(FormPop::default());
+    d.click_at(rect_center(d.app.button));
     assert!(d.app.open);
     // Typing goes to the input, and the popover stays.
-    d.click(rect_center(d.app.input));
-    d.ctx.input.text.push_str("Report");
-    d.frame();
+    d.click_at(rect_center(d.app.input));
+    d.type_text("Report");
     assert_eq!(d.app.name, "Report");
     assert!(d.app.open);
     // A select in it opens over it, and choosing an option closes only the select.
-    d.click(rect_center(d.app.select));
-    let nodes = d.ctx.accessibility().nodes;
-    let pro = nodes
-        .iter()
-        .find(|(_, n)| n.label() == Some("Pro") && n.role() != Role::ComboBox);
-    let b = pro.expect("the option Pro").1.bounds().unwrap();
-    d.click((((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
+    d.click_at(rect_center(d.app.select));
+    d.click(Role::ListBoxOption, "Pro");
     assert_eq!(d.app.plan, 1);
     assert!(d.app.open, "choosing an option keeps the popover");
     // The button in it reads the form and closes the popover.
-    let nodes = d.ctx.accessibility().nodes;
-    let save = nodes
-        .iter()
-        .find(|(_, n)| n.role() == Role::Button && n.label() == Some("Save"));
-    let b = save.unwrap().1.bounds().unwrap();
-    d.click((((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
+    d.click(Role::Button, "Save");
     assert_eq!(d.app.saved.as_deref(), Some("Report"));
     assert!(!d.app.open);
 }
 
 #[test]
 fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
-    use crate::common::{Driver, center};
-    use cpui::accesskit::Role;
+    use crate::common::{center, harness};
 
     struct Notes {
         body: String,
@@ -790,21 +687,26 @@ fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
         }
     }
 
-    let mut d = Driver::new(Notes {
+    let mut d = harness(Notes {
         body: "hello world".into(),
         title: "Draft".into(),
     });
-    let menu = |d: &mut Driver<Notes>, node: cpui::accesskit::Node| {
+    let menu = |d: &mut Harness<Notes>, node: cpui::accesskit::Node| {
         (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(center(&node)), true);
         d.frame();
-        let items = d.nodes().into_iter().filter(|(_, n)| n.role() == Role::MenuItem);
+        let items = d
+            .ctx
+            .accessibility()
+            .nodes
+            .into_iter()
+            .filter(|(_, n)| n.role() == Role::MenuItem);
         items.map(|(_, n)| n.label().unwrap_or_default().to_owned()).collect::<Vec<_>>()
     };
-    let choose = |d: &mut Driver<Notes>, item: &str| {
-        let node = d.node(Role::MenuItem, item);
+    let choose = |d: &mut Harness<Notes>, item: &str| {
+        let node = d.get(Role::MenuItem, item).node;
         d.click_at(center(&node)).clipboard
     };
-    let body = d.first(Role::TextInput);
+    let body = d.all(Role::TextInput).swap_remove(0).node;
     let edit = ["Cut", "Copy", "Paste", "Select All"];
     assert_eq!(menu(&mut d, body.clone()), edit, "not the list's around it");
     choose(&mut d, "Select All");
@@ -812,11 +714,11 @@ fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
     assert_eq!(choose(&mut d, "Cut").as_deref(), Some("hello world"));
     assert_eq!(d.app.body, "");
 
-    let title = d.last(Role::TextInput);
+    let title = d.all(Role::TextInput).pop().unwrap().node;
     assert_eq!(menu(&mut d, title), ["Rename"], "the app's own");
     d.key(Key::Escape);
 
-    let nodes = d.nodes().into_iter();
+    let nodes = d.ctx.accessibility().nodes.into_iter();
     let label = nodes.map(|(_, n)| n).find(|n| n.value() == Some("From a label")).unwrap();
     assert_eq!(menu(&mut d, label.clone()), ["Copy", "Select All"]);
     choose(&mut d, "Select All");

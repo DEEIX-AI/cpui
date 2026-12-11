@@ -1,7 +1,11 @@
 //! Clicks, focus, editing, scroll limits and list virtualization.
 
-use crate::common::{Driver, rect_center};
+use std::time::Duration;
+
 use cpui::{App, Context, Edges, Key, Offscreen, Place, Rect, Style, TableColumn, Theme, Ui};
+use cpui_test::{Harness, Setup};
+
+use crate::common::{harness, rect_center};
 
 fn renderer() -> Offscreen {
     Offscreen::new(600.0, 400.0, 1.0).unwrap()
@@ -300,8 +304,8 @@ impl App for Chat {
 }
 
 /// The built messages: number, node, top and bottom.
-fn messages(d: &Driver<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
-    let nodes = d.nodes().into_iter();
+fn messages(d: &Harness<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
+    let nodes = d.ctx.accessibility().nodes.into_iter();
     let message = nodes.filter_map(|(node, n)| {
         let number = n.value()?.lines().next()?.parse().ok()?;
         let bounds = n.bounds()?;
@@ -310,14 +314,14 @@ fn messages(d: &Driver<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
     message.collect()
 }
 
-fn message(d: &Driver<Chat>, number: u64) -> Option<(cpui::accesskit::NodeId, f64, f64)> {
+fn message(d: &Harness<Chat>, number: u64) -> Option<(cpui::accesskit::NodeId, f64, f64)> {
     let found = messages(d).into_iter().find(|m| m.0 == number);
     found.map(|(_, node, top, bottom)| (node, top, bottom))
 }
 
 #[test]
 fn rows_of_their_own_heights_scroll_as_far_as_asked() {
-    let mut d = Driver::new(Chat {
+    let mut d = harness(Chat {
         ids: (0..10_000).collect(),
         ..Chat::default()
     });
@@ -343,7 +347,7 @@ fn rows_of_their_own_heights_scroll_as_far_as_asked() {
     assert_eq!(message(&d, 9999).unwrap().2, 200.0, "the end");
 
     // Sticking to its end, it starts there and follows what is added.
-    let mut d = Driver::new(Chat {
+    let mut d = harness(Chat {
         ids: (0..100).collect(),
         stick: true,
         ..Chat::default()
@@ -357,7 +361,7 @@ fn rows_of_their_own_heights_scroll_as_far_as_asked() {
 #[test]
 fn a_keyed_list_keeps_its_place_as_rows_come_and_go_above() {
     for stick in [false, true] {
-        let mut d = Driver::new(Chat {
+        let mut d = harness(Chat {
             ids: (1000..1300).collect(),
             stick,
             ..Chat::default()
@@ -398,7 +402,7 @@ fn a_list_reopens_at_the_row_it_was_left_at() {
             short,
             ..Chat::default()
         };
-        let mut d = Driver::new(chat());
+        let mut d = harness(chat());
         // Near the end, where estimates fall shortest of the content below.
         d.app.jump = Some(90);
         assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
@@ -408,7 +412,7 @@ fn a_list_reopens_at_the_row_it_was_left_at() {
         let seen = message(&d, left.0 as u64).unwrap().1;
 
         // In a list that has measured none of the rows above, and all within one frame.
-        let mut d = Driver::new(chat());
+        let mut d = harness(chat());
         d.app.place = Some(left);
         assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
         assert_eq!(d.app.top.0, left.0, "fixed: {fixed}, stick: {stick}");
@@ -457,9 +461,9 @@ fn a_row_taller_than_the_view_shows_its_top_when_revealed() {
         }
     }
     for table in [true, false] {
-        let mut d = Driver::new(Tall { table, row: None });
-        let top = |d: &Driver<Tall>, label: &str| {
-            (d.nodes().into_iter())
+        let mut d = harness(Tall { table, row: None });
+        let top = |d: &Harness<Tall>, label: &str| {
+            (d.ctx.accessibility().nodes.into_iter())
                 .find(|(_, n)| n.label() == Some(label) || n.value() == Some(label))
                 .and_then(|(_, n)| n.bounds())
                 .map(|b| b.y0)
@@ -504,46 +508,36 @@ fn scroll_into_view_shows_a_widget_without_focusing_it() {
     assert_ne!(item.0, tree.focus, "the item is not focused");
 }
 
-/// Drags the list `step` per 16 ms frame for `steps` frames, then releases.
-struct Flick {
-    r: Offscreen,
-    ctx: Context,
-    app: Rows,
-    start: std::time::Instant,
-    ms: u64,
+/// A long list under the pointer, scrolled by touch and wheel in frames 16 ms apart.
+fn flick() -> Harness<Rows> {
+    let rows = Rows {
+        count: 1000,
+        built: Vec::new(),
+        offset: 0.0,
+    };
+    let mut f = Harness::with(Setup::new().size(600, 400).motion(true), rows);
+    f.ctx.input.pointer = Some((100.0, 100.0));
+    f
 }
 
-impl Flick {
-    fn new() -> Flick {
-        let mut f = Flick {
-            r: renderer(),
-            ctx: Context::new(Theme::light()),
-            app: Rows {
-                count: 1000,
-                built: Vec::new(),
-                offset: 0.0,
-            },
-            start: std::time::Instant::now(),
-            ms: 0,
-        };
-        f.frame();
-        f.frame();
-        f.ctx.input.pointer = Some((100.0, 100.0));
-        f
+trait Flick {
+    fn step(&mut self) -> bool;
+    fn flick(&mut self, step: f32, steps: usize);
+    fn first_row(&self) -> usize;
+}
+
+impl Flick for Harness<Rows> {
+    /// Draws the frame 16 ms on; returns whether more are needed.
+    fn step(&mut self) -> bool {
+        self.advance(Duration::from_millis(16)).repaint
     }
 
-    /// Draws a frame; returns whether more are needed.
-    fn frame(&mut self) -> bool {
-        self.ms += 16;
-        self.ctx.input.time = Some(self.start + std::time::Duration::from_millis(self.ms));
-        self.ctx.frame(&mut self.r, &mut self.app).repaint
-    }
-
+    /// Drags the list `step` per frame for `steps` frames, then releases.
     fn flick(&mut self, step: f32, steps: usize) {
         self.ctx.input.down = true;
         for _ in 0..steps {
             (self.ctx.input.scroll, self.ctx.input.touch_scroll) = (step, true);
-            self.frame();
+            self.step();
         }
         (self.ctx.input.released, self.ctx.input.down) = (true, false);
     }
@@ -556,16 +550,11 @@ impl Flick {
 
 #[test]
 fn flick_keeps_scrolling_then_stops() {
-    let mut f = Flick::new();
+    let mut f = flick();
     f.flick(16.0, 10);
-    assert!(f.frame());
+    assert!(f.step());
     let released_at = f.first_row();
-    let mut frames = 0;
-    while f.frame() {
-        frames += 1;
-        assert!(frames < 300, "the fling never stopped");
-    }
-    f.frame();
+    f.settle();
     // Released at about 1000 px/s after 160 px, it glides about 475 px more (20 px rows).
     assert!(released_at < 10, "{released_at}");
     assert!((25..40).contains(&f.first_row()), "{}", f.first_row());
@@ -573,57 +562,50 @@ fn flick_keeps_scrolling_then_stops() {
 
 #[test]
 fn touching_again_catches_the_fling() {
-    let mut f = Flick::new();
+    let mut f = flick();
     f.flick(16.0, 10);
     for _ in 0..5 {
-        f.frame();
+        f.step();
     }
     f.ctx.input.pressed = true;
-    assert!(!f.frame(), "no fling after a press");
+    assert!(!f.step(), "no fling after a press");
     let caught_at = f.first_row();
-    f.frame();
+    f.step();
     assert_eq!(f.first_row(), caught_at);
 }
 
 #[test]
 fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
-    let mut f = Flick::new();
-    let notches = |f: &mut Flick, count: f32| {
+    let mut f = flick();
+    let notches = |f: &mut Harness<Rows>, count: f32| {
         (f.ctx.input.scroll, f.ctx.input.scroll_notches) = (count * 40.0, true);
-        f.frame()
-    };
-    let settle = |f: &mut Flick| {
-        let mut frames = 0;
-        while f.frame() {
-            frames += 1;
-            assert!(frames < 120, "the glide never stopped");
-        }
+        f.step()
     };
     // Five notches of 40 px over 20 px rows, arriving as the frame starts: none of the way yet,
     // then part of it, then all of it.
     assert!(notches(&mut f, 5.0), "frames follow");
     assert_eq!(f.first_row(), 0);
-    f.frame();
+    f.step();
     assert!((1..10).contains(&f.first_row()), "{}", f.first_row());
-    settle(&mut f);
+    f.settle();
     assert_eq!(f.first_row(), 10);
     // Notches the same way while gliding add up; ones that came a while before the frame are
     // part of the way already. After a pause, they start over at full speed.
-    f.ms += 500;
-    let at = f.start + std::time::Duration::from_millis(f.ms + 16 - 40);
-    f.ctx.input.scroll_at = Some(at);
+    f.advance(Duration::from_millis(500));
+    let frame = f.ctx.input.time.unwrap() + Duration::from_millis(16);
+    f.ctx.input.scroll_at = Some(frame - Duration::from_millis(40));
     notches(&mut f, 5.0);
     assert!(f.first_row() > 10, "{}", f.first_row());
     notches(&mut f, 5.0);
-    settle(&mut f);
+    f.settle();
     assert_eq!(f.first_row(), 30);
     // A press stops the glide where it is.
     notches(&mut f, 5.0);
     f.ctx.input.pressed = true;
-    f.frame();
+    f.step();
     let pressed_at = f.first_row();
     f.ctx.input.released = true;
-    settle(&mut f);
+    f.settle();
     assert!(
         pressed_at < 40 && f.first_row() == pressed_at,
         "{pressed_at}"
@@ -640,10 +622,10 @@ fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
 
 #[test]
 fn fling_stops_at_the_edge() {
-    let mut f = Flick::new();
+    let mut f = flick();
     f.flick(-16.0, 10);
-    f.frame();
-    assert!(!f.frame(), "nothing to fling past the top");
+    f.step();
+    assert!(!f.step(), "nothing to fling past the top");
     assert_eq!(f.first_row(), 0);
 }
 

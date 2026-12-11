@@ -1,10 +1,11 @@
 //! Number inputs: where the − and + buttons sit, and that they step wherever they are.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::common::{Driver, center};
+use crate::common::harness;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Style, Ui};
+use cpui_test::Harness;
 
 /// 0: buttons after the field; 1: before it; 2: one on each side.
 struct Page(u8, i32);
@@ -23,9 +24,9 @@ impl App for Page {
 }
 
 /// Left edges of the − button, the field and the + button.
-fn edges(d: &Driver<Page>) -> (f64, f64, f64) {
-    let x = |role, label| d.node(role, label).bounds().unwrap().x0;
-    let field = d.first(Role::SpinButton).bounds().unwrap().x0;
+fn edges(d: &Harness<Page>) -> (f64, f64, f64) {
+    let x = |role, label| d.get(role, label).node.bounds().unwrap().x0;
+    let field = d.only(Role::SpinButton).node.bounds().unwrap().x0;
     (
         x(Role::Button, "Decrease"),
         field,
@@ -35,18 +36,18 @@ fn edges(d: &Driver<Page>) -> (f64, f64, f64) {
 
 #[test]
 fn the_buttons_sit_where_asked() {
-    let (minus, field, plus) = edges(&Driver::new(Page(0, 5)));
+    let (minus, field, plus) = edges(&harness(Page(0, 5)));
     assert!(field < minus && minus < plus, "after the field");
-    let (minus, field, plus) = edges(&Driver::new(Page(1, 5)));
+    let (minus, field, plus) = edges(&harness(Page(1, 5)));
     assert!(minus < plus && plus < field, "before the field");
-    let (minus, field, plus) = edges(&Driver::new(Page(2, 5)));
+    let (minus, field, plus) = edges(&harness(Page(2, 5)));
     assert!(minus < field && field < plus, "one on each side");
 }
 
 #[test]
 fn a_button_before_the_field_steps_it() {
     for placement in [1, 2] {
-        let mut d = Driver::new(Page(placement, 5));
+        let mut d = harness(Page(placement, 5));
         d.click(Role::Button, "Decrease");
         assert_eq!(d.app.1, 4);
         d.click(Role::Button, "Increase");
@@ -54,56 +55,51 @@ fn a_button_before_the_field_steps_it() {
         assert_eq!(d.app.1, 6);
         // The field shows the value at once.
         d.frame();
-        assert_eq!(d.first(Role::SpinButton).value(), Some("6"));
+        assert_eq!(d.only(Role::SpinButton).node.value(), Some("6"));
     }
 }
 
 #[test]
 fn holding_a_button_steps_at_once_then_again_and_again_until_let_go() {
-    let mut d = Driver::new(Page(0, 0));
-    let start = Instant::now();
-    let at = |d: &mut Driver<Page>, ms: u64| {
-        d.ctx.input.time = Some(start + Duration::from_millis(ms));
-        d.frame();
+    let mut d = harness(Page(0, 0));
+    // Lets time pass until `ms` after the press.
+    let mut now = 0;
+    let mut until = |d: &mut Harness<Page>, ms: u64| {
+        d.advance(Duration::from_millis(ms - now));
+        now = ms;
     };
-    d.ctx.input.pointer = Some(center(&d.node(Role::Button, "Increase")));
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    at(&mut d, 0);
+    let plus = d.get(Role::Button, "Increase").center();
+    d.press_at(plus);
     assert_eq!(d.app.1, 1, "as the press starts");
-    at(&mut d, 300);
+    until(&mut d, 300);
     assert_eq!(d.app.1, 1, "a moment before it repeats");
     // Every 80 ms after the first 400.
-    for ms in (316..=600).step_by(16) {
-        at(&mut d, ms);
-    }
+    until(&mut d, 600);
     assert_eq!(d.app.1, 4);
-    let plus = d.ctx.input.pointer;
-    d.ctx.input.pointer = Some((0.0, 200.0));
-    at(&mut d, 616);
-    d.ctx.input.pointer = plus;
-    for ms in [3000, 3016, 3032] {
-        at(&mut d, ms);
-    }
+    until(&mut d, 616);
+    d.move_to((0.0, 200.0));
+    until(&mut d, 3000);
+    d.move_to(plus);
+    until(&mut d, 3032);
     assert_eq!(d.app.1, 5, "back on it: one step, not those missed");
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    at(&mut d, 3048);
-    at(&mut d, 4000);
+    d.release_at(plus);
+    until(&mut d, 4000);
     assert_eq!(d.app.1, 5, "nothing more once let go");
     // A finger that goes on to scroll leaves the value; one that lifts steps once.
     d.ctx.input.touch = true;
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    at(&mut d, 5000);
+    d.press_at(plus);
+    until(&mut d, 4016);
     (d.ctx.input.cancel, d.ctx.input.down) = (true, false);
-    at(&mut d, 5016);
+    d.frame();
     assert_eq!(d.app.1, 5);
-    d.click_at(plus.unwrap());
+    d.click_at(plus);
     assert_eq!(d.app.1, 6);
 }
 
 #[test]
 fn a_button_is_disabled_at_the_end_it_steps_toward() {
-    let disabled = |d: &Driver<Page>, label| d.node(Role::Button, label).is_disabled();
-    let mut d = Driver::new(Page(0, 1));
+    let disabled = |d: &Harness<Page>, label| d.get(Role::Button, label).node.is_disabled();
+    let mut d = harness(Page(0, 1));
     assert!(!disabled(&d, "Decrease") && !disabled(&d, "Increase"));
     d.click(Role::Button, "Decrease");
     assert_eq!(d.app.1, 0);
@@ -112,7 +108,7 @@ fn a_button_is_disabled_at_the_end_it_steps_toward() {
     d.click(Role::Button, "Decrease");
     assert_eq!(d.app.1, 0);
 
-    let mut d = Driver::new(Page(2, 9));
+    let mut d = harness(Page(2, 9));
     assert!(!disabled(&d, "Decrease") && disabled(&d, "Increase"));
     d.click(Role::Button, "Increase");
     assert_eq!(d.app.1, 9);
@@ -120,13 +116,13 @@ fn a_button_is_disabled_at_the_end_it_steps_toward() {
 
 #[test]
 fn arrow_keys_still_stop_at_the_ends() {
-    let mut d = Driver::new(Page(0, 8));
-    d.click_node(&d.first(Role::SpinButton));
+    let mut d = harness(Page(0, 8));
+    d.click_at(d.only(Role::SpinButton).center());
     d.key(Key::Up);
     d.key(Key::Up);
     assert_eq!(d.app.1, 9);
     d.frame();
-    assert!(d.node(Role::Button, "Increase").is_disabled());
+    assert!(d.get(Role::Button, "Increase").node.is_disabled());
 }
 
 /// A number input in a row sized to its content, for values up to `.0`.
@@ -144,9 +140,9 @@ impl App for InRow {
 #[test]
 fn a_field_in_a_row_sized_to_its_content_fits_its_values() {
     let width = |wide| {
-        let d = Driver::new(InRow(wide, 1.0));
-        let field = d.first(Role::SpinButton).bounds().unwrap();
-        let button = d.node(Role::Button, "Increase").bounds().unwrap();
+        let d = harness(InRow(wide, 1.0));
+        let field = d.only(Role::SpinButton).node.bounds().unwrap();
+        let button = d.get(Role::Button, "Increase").node.bounds().unwrap();
         (field.width(), button.width())
     };
     let ((wide, button), (narrow, _)) = (width(true), width(false));

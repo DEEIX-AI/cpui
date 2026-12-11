@@ -1,8 +1,9 @@
 //! Split panes.
 
-use crate::common::{Driver, center};
+use crate::common::sized;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Ui};
+use cpui_test::Harness;
 
 struct Page {
     size: f32,
@@ -32,22 +33,22 @@ impl App for Page {
     }
 }
 
-fn page(vertical: bool) -> Driver<Page> {
+fn page(vertical: bool) -> Harness<Page> {
     let app = Page {
         size: 200.0,
         vertical,
         second: 0,
         sized_second: false,
     };
-    Driver::with_size(app, 600.0, 400.0)
+    sized(app, 600.0, 400.0)
 }
 
 /// Top left corners of the two buttons and the divider.
-fn places(d: &Driver<Page>) -> [(f64, f64); 3] {
+fn places(d: &Harness<Page>) -> [(f64, f64); 3] {
     let at = |role, label: Option<&str>| {
         let node = match label {
-            Some(label) => d.node(role, label),
-            None => d.first(role),
+            Some(label) => d.get(role, label).node,
+            None => d.only(role).node,
         };
         let b = node.bounds().unwrap();
         (b.x0, b.y0)
@@ -60,8 +61,8 @@ fn places(d: &Driver<Page>) -> [(f64, f64); 3] {
 }
 
 /// Drags the divider to `x`.
-fn drag(d: &mut Driver<Page>, x: f32) {
-    let bar = center(&d.first(Role::Splitter));
+fn drag(d: &mut Harness<Page>, x: f32) {
+    let bar = d.only(Role::Splitter).center();
     d.ctx.input.pointer = Some(bar);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
@@ -78,7 +79,7 @@ fn panes_sit_on_either_side_of_the_divider() {
     let [left, bar, right] = places(&d);
     assert_eq!((left.0, bar.0, right.0), (0.0, 200.0, 205.0));
     assert!(d.app.second > 0);
-    let bar = d.first(Role::Splitter);
+    let bar = d.only(Role::Splitter).node;
     assert_eq!(
         bar.bounds().unwrap().y1,
         400.0,
@@ -120,7 +121,7 @@ fn the_limits_hold_and_leave_room_for_the_second_pane() {
         second: 0,
         sized_second: false,
     };
-    let d = Driver::with_size(app, 300.0, 200.0);
+    let d = sized(app, 300.0, 200.0);
     assert_eq!(places(&d)[1].0, 195.0);
     assert_eq!(d.app.size, 400.0);
 }
@@ -171,8 +172,8 @@ fn a_split_without_a_second_pane_still_closes() {
             ui.button("外");
         }
     }
-    let d = Driver::with_size(Half(120.0), 400.0, 300.0);
-    let outside = d.node(Role::Button, "外").bounds().unwrap();
+    let d = sized(Half(120.0), 400.0, 300.0);
+    let outside = d.get(Role::Button, "外").node.bounds().unwrap();
     assert_eq!((outside.x0, outside.y0), (0.0, 100.0));
 }
 
@@ -181,12 +182,12 @@ fn a_split_without_a_second_pane_still_closes() {
 fn a_divider_focused_from_the_keyboard_shows_the_focus_ring() {
     let mut d = page(false);
     // Beside the 1 px line at 202, inside the 5 px grab area that starts at 200.
-    let beside = |d: &Driver<Page>| {
-        let image = d.r.snapshot();
+    let beside = |d: &Harness<Page>| {
+        let image = d.snapshot();
         image.pixels[(100 * image.width + 200) as usize]
     };
     let plain = beside(&d);
-    d.click_at(center(&d.first(Role::Splitter)));
+    d.click_at(d.only(Role::Splitter).center());
     d.ctx.input.pointer = Some((500.0, 300.0));
     d.frame();
     assert_eq!(beside(&d), plain, "no ring after a click");

@@ -2,9 +2,10 @@
 
 use std::collections::BTreeSet;
 
-use crate::common::{Driver, center};
+use crate::common::{center, harness};
 use cpui::accesskit::{Node, Role};
 use cpui::{App, Key, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Files {
@@ -51,9 +52,15 @@ impl App for Files {
     }
 }
 
-impl Driver<Files> {
+trait FilesExt {
+    fn item(&self, label: &str) -> Node;
+    fn click_item(&mut self, label: &str);
+    fn click_arrow(&mut self, label: &str);
+}
+
+impl FilesExt for Harness<Files> {
     fn item(&self, label: &str) -> Node {
-        self.node(Role::TreeItem, label)
+        self.get(Role::TreeItem, label).node
     }
 
     fn click_item(&mut self, label: &str) {
@@ -69,7 +76,7 @@ impl Driver<Files> {
 
 #[test]
 fn clicking_selects_and_the_arrow_expands() {
-    let mut d = Driver::new(Files::default());
+    let mut d = harness(Files::default());
     assert_eq!(
         d.app.log.built,
         ["README.md"],
@@ -97,7 +104,7 @@ fn clicking_selects_and_the_arrow_expands() {
 
 #[test]
 fn double_click_toggles_a_branch_and_activates_an_item() {
-    let mut d = Driver::new(Files::default());
+    let mut d = harness(Files::default());
     d.click_item("src");
     d.click_item("src");
     assert_eq!(d.app.log.built, ["main.rs", "lib.rs", "README.md"]);
@@ -108,7 +115,7 @@ fn double_click_toggles_a_branch_and_activates_an_item() {
 
 #[test]
 fn expansion_follows_the_value_not_the_position() {
-    let mut d = Driver::new(Files::default());
+    let mut d = harness(Files::default());
     d.click_arrow("src");
     assert!(d.app.log.built.contains(&"main.rs"));
     d.app.extra = true;
@@ -121,7 +128,7 @@ fn expansion_follows_the_value_not_the_position() {
 
 #[test]
 fn arrow_keys_follow_the_tree_pattern() {
-    let mut d = Driver::new(Files::default());
+    let mut d = harness(Files::default());
     d.click_item("src");
     d.key(Key::Right);
     assert_eq!(d.app.log.built, ["main.rs", "lib.rs", "README.md"]);
@@ -147,7 +154,7 @@ fn arrow_keys_follow_the_tree_pattern() {
 
 #[test]
 fn assistive_technology_sees_levels_selection_and_expansion() {
-    let mut d = Driver::new(Files::default());
+    let mut d = harness(Files::default());
     d.click_arrow("src");
     d.click_item("main.rs");
     let src = d.item("src");
@@ -191,15 +198,30 @@ impl App for Long {
     }
 }
 
-impl Driver<Long> {
+trait LongExt {
+    fn built(&self) -> Vec<String>;
+    fn in_view(&self, label: &str) -> bool;
+}
+
+impl LongExt for Harness<Long> {
     fn built(&self) -> Vec<String> {
-        let items = self.nodes().into_iter().filter(|(_, n)| n.role() == Role::TreeItem);
+        let items = self
+            .ctx
+            .accessibility()
+            .nodes
+            .into_iter()
+            .filter(|(_, n)| n.role() == Role::TreeItem);
         items.filter_map(|(_, n)| n.label().map(str::to_owned)).collect()
     }
 
     /// Whether `label` is built and inside the scroll area.
     fn in_view(&self, label: &str) -> bool {
-        let built = self.nodes().into_iter().find(|(_, n)| n.label() == Some(label));
+        let built = self
+            .ctx
+            .accessibility()
+            .nodes
+            .into_iter()
+            .find(|(_, n)| n.label() == Some(label));
         built
             .and_then(|(_, n)| n.bounds())
             .is_some_and(|b| b.y0 >= 10.0 && b.y1 <= 210.0)
@@ -208,7 +230,7 @@ impl Driver<Long> {
 
 #[test]
 fn a_long_tree_builds_only_the_rows_near_view() {
-    let mut d = Driver::new(Long::default());
+    let mut d = harness(Long::default());
     let built = d.built();
     assert!(d.in_view("Folder 0") && d.in_view("File 0.0"));
     assert!(built.len() < 60, "built {} rows", built.len());
@@ -224,7 +246,7 @@ fn a_long_tree_builds_only_the_rows_near_view() {
 
 #[test]
 fn the_keyboard_reaches_rows_that_were_not_built() {
-    let mut d = Driver::new(Long::default());
+    let mut d = harness(Long::default());
     d.click(Role::TreeItem, "File 0.1");
     d.key(Key::End);
     assert_eq!(d.app.selected, Some((99, None)));
@@ -261,26 +283,26 @@ impl App for MultiFiles {
     }
 }
 
-fn click(d: &mut Driver<MultiFiles>, label: &str, command: bool, shift: bool) {
+fn click(d: &mut Harness<MultiFiles>, label: &str, command: bool, shift: bool) {
     (d.ctx.input.command, d.ctx.input.shift) = (command, shift);
     d.click(Role::TreeItem, label);
     (d.ctx.input.command, d.ctx.input.shift) = (false, false);
 }
 
-fn secondary_click(d: &mut Driver<MultiFiles>, label: &str) {
-    d.ctx.input.pointer = Some(center(&d.node(Role::TreeItem, label)));
+fn secondary_click(d: &mut Harness<MultiFiles>, label: &str) {
+    d.ctx.input.pointer = Some(d.get(Role::TreeItem, label).center());
     d.ctx.input.secondary = true;
     d.frame();
 }
 
-fn picked(d: &Driver<MultiFiles>) -> Vec<&'static str> {
+fn picked(d: &Harness<MultiFiles>) -> Vec<&'static str> {
     d.app.picked.iter().copied().collect()
 }
 
 #[test]
 fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
     // An item no row shows, as in a closed branch, leaves the selection on a click.
-    let mut d = Driver::new(MultiFiles {
+    let mut d = harness(MultiFiles {
         picked: ["hidden"].into(),
         ..MultiFiles::default()
     });
@@ -302,9 +324,12 @@ fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
     // Shift-click above the anchor selects upward from Cargo.toml to src.
     click(&mut d, "src", false, true);
     assert_eq!(picked(&d), ["Cargo.toml", "lib.rs", "main.rs", "src"]);
-    assert_eq!(d.node(Role::TreeItem, "lib.rs").is_selected(), Some(true));
     assert_eq!(
-        d.node(Role::TreeItem, "README.md").is_selected(),
+        d.get(Role::TreeItem, "lib.rs").node.is_selected(),
+        Some(true)
+    );
+    assert_eq!(
+        d.get(Role::TreeItem, "README.md").node.is_selected(),
         Some(false)
     );
 
@@ -318,7 +343,7 @@ fn multi_select_clicks_toggle_with_command_and_extend_with_shift() {
 
 #[test]
 fn multi_select_keyboard_extends_selects_all_and_keeps_one_tab_stop() {
-    let mut d = Driver::new(MultiFiles::default());
+    let mut d = harness(MultiFiles::default());
     click(&mut d, "main.rs", false, false);
     d.ctx.input.shift = true;
     d.key(Key::Down);
@@ -363,7 +388,7 @@ fn multi_select_keyboard_extends_selects_all_and_keeps_one_tab_stop() {
 
 #[test]
 fn multi_select_secondary_click_preserves_existing_selection() {
-    let mut d = Driver::new(MultiFiles::default());
+    let mut d = harness(MultiFiles::default());
     click(&mut d, "src", false, false);
     click(&mut d, "lib.rs", false, true);
     assert_eq!(picked(&d), ["lib.rs", "main.rs", "src"]);
@@ -401,7 +426,7 @@ fn multi_select_reaches_culled_rows_in_a_long_tree() {
         }
     }
 
-    let mut d = Driver::new(LongMulti::default());
+    let mut d = harness(LongMulti::default());
     d.click(Role::TreeItem, "Folder 1");
     d.ctx.input.shift = true;
     d.key(Key::End);
@@ -439,9 +464,9 @@ impl App for Kept {
 
 #[test]
 fn the_app_keeps_and_changes_what_is_expanded() {
-    let mut d = Driver::new(Kept::default());
-    let shows = |d: &Driver<Kept>, label: &str| {
-        let nodes = d.nodes();
+    let mut d = harness(Kept::default());
+    let shows = |d: &Harness<Kept>, label: &str| {
+        let nodes = d.ctx.accessibility().nodes;
         nodes.iter().any(|(_, n)| n.label() == Some(label) || n.value() == Some(label))
     };
     // Right opens the folder, and a click the section.
@@ -475,15 +500,17 @@ impl App for Deep {
 
 #[test]
 fn a_branch_inside_a_closed_one_is_as_open_as_it_was() {
-    let mut d = Driver::new(Deep::default());
-    let shown = |d: &Driver<Deep>, label: &str| {
-        d.nodes()
+    let mut d = harness(Deep::default());
+    let shown = |d: &Harness<Deep>, label: &str| {
+        d.ctx
+            .accessibility()
+            .nodes
             .iter()
             .any(|(_, n)| n.role() == Role::TreeItem && n.label() == Some(label))
     };
-    let turn = |d: &mut Driver<Deep>, label: &str, key: Key| {
-        let item = d.node(Role::TreeItem, label);
-        d.click_node(&item);
+    let turn = |d: &mut Harness<Deep>, label: &str, key: Key| {
+        let item = d.get(Role::TreeItem, label).node;
+        d.click_at(center(&item));
         d.key(key);
         d.frame();
     };

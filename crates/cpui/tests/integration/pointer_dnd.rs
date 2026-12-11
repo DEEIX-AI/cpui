@@ -1,11 +1,10 @@
 //! Dragging and dropping in a window: the threshold that keeps clicks, drop targets, Escape,
 //! scrolling at an edge, and dropping outside the window.
 
-use std::time::{Duration, Instant};
-
-use crate::common::{Driver, center};
+use crate::common::{center, harness, sized};
 use cpui::accesskit::Role;
 use cpui::{App, CursorIcon, Key, Shortcut, Style, Ui};
+use cpui_test::Harness;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct DragTab(usize);
@@ -76,9 +75,9 @@ impl App for TabsApp {
 
 #[test]
 fn dragging_past_threshold_reorders_tabs_and_suppresses_click() {
-    let mut d = Driver::with_size(TabsApp::default(), 500.0, 200.0);
-    let from = center(&d.node(Role::Button, "main.rs"));
-    let to = center(&d.node(Role::Button, "Cargo.toml"));
+    let mut d = sized(TabsApp::default(), 500.0, 200.0);
+    let from = d.get(Role::Button, "main.rs").center();
+    let to = d.get(Role::Button, "Cargo.toml").center();
 
     // A small movement still clicks.
     d.ctx.input.pointer = Some(from);
@@ -133,15 +132,15 @@ impl App for InDialog {
 
 #[test]
 fn escape_cancels_a_drag_and_leaves_the_dialog_it_is_in() {
-    let mut d = Driver::new(InDialog::default());
+    let mut d = harness(InDialog::default());
     let (card, bin) = (
-        center(&d.node(Role::Button, "Card")),
-        center(&d.node(Role::Button, "Bin")),
+        d.get(Role::Button, "Card").center(),
+        d.get(Role::Button, "Bin").center(),
     );
     d.ctx.input.pointer = Some(card);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
     d.frame();
-    d.ctx.input.pointer = Some(center(&d.first(Role::TextInput)));
+    d.ctx.input.pointer = Some(d.only(Role::TextInput).center());
     assert_eq!(
         d.frame().cursor,
         CursorIcon::Grabbing,
@@ -151,14 +150,14 @@ fn escape_cancels_a_drag_and_leaves_the_dialog_it_is_in() {
     d.ctx.input.pointer = Some(bin);
     (d.ctx.input.released, d.ctx.input.down) = (true, false);
     d.frame();
-    let open = d.nodes().iter().any(|(_, n)| n.role() == Role::Dialog);
+    let open = !d.all(Role::Dialog).is_empty();
     assert!(open && !d.app.dropped);
 }
 
 #[test]
 fn releasing_outside_window_triggers_detach() {
-    let mut d = Driver::with_size(TabsApp::default(), 500.0, 200.0);
-    let from = center(&d.node(Role::Button, "lib.rs"));
+    let mut d = sized(TabsApp::default(), 500.0, 200.0);
+    let from = d.get(Role::Button, "lib.rs").center();
 
     d.ctx.input.pointer = Some(from);
     (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
@@ -197,30 +196,18 @@ impl App for Rows {
 
 #[test]
 fn a_drag_near_the_edge_of_a_scroll_area_scrolls_it_to_the_end() {
-    let mut d = Driver::new(Rows::default());
-    let mut now = Instant::now();
-    d.ctx.input.time = Some(now);
-    let row = center(&d.node(Role::Button, "Row 0"));
-    d.ctx.input.pointer = Some(row);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
+    let mut d = harness(Rows::default());
+    let row = d.get(Role::Button, "Row 0").center();
+    d.press_at(row);
     let top = d.app.first;
-    d.ctx.input.pointer = Some((row.0, 95.0));
-    let mut frames = 0;
-    while d.frame().repaint && frames < 200 {
-        now += Duration::from_millis(16);
-        d.ctx.input.time = Some(now);
-        frames += 1;
-    }
-    let last = d.node(Role::Button, "Row 19").bounds().unwrap();
     assert!(
-        d.app.first < top && last.y1 <= 100.5,
-        "scrolled to the end in {frames} frames"
+        d.move_to((row.0, 95.0)).repaint,
+        "frames come while it scrolls"
     );
-    assert!(
-        frames > 1 && frames < 200,
-        "frames come while it scrolls, and stop at the end"
-    );
+    // And stop at the end.
+    d.settle();
+    let last = d.get(Role::Button, "Row 19").node.bounds().unwrap();
+    assert!(d.app.first < top && last.y1 <= 100.5, "scrolled to the end");
 }
 
 struct Tasks {
@@ -240,13 +227,13 @@ impl App for Tasks {
 }
 
 /// The middle of the item showing `task`.
-fn task(d: &Driver<Tasks>, task: &str) -> (f32, f32) {
-    let found = d.nodes().into_iter().find(|(_, n)| n.value() == Some(task));
+fn task(d: &Harness<Tasks>, task: &str) -> (f32, f32) {
+    let found = d.ctx.accessibility().nodes.into_iter().find(|(_, n)| n.value() == Some(task));
     center(&found.expect("a task").1)
 }
 
-fn tasks() -> Driver<Tasks> {
-    Driver::new(Tasks {
+fn tasks() -> Harness<Tasks> {
+    harness(Tasks {
         tasks: vec!["A", "B", "C", "D"],
         moves: Vec::new(),
     })
@@ -310,5 +297,5 @@ fn alt_and_an_arrow_move_the_focused_item() {
         (d.app.tasks.as_slice(), d.app.moves.as_slice()),
         (&["A", "C", "B", "D"][..], &[(2, 1)][..])
     );
-    assert_eq!(d.first(Role::List).size_of_set(), Some(4));
+    assert_eq!(d.only(Role::List).node.size_of_set(), Some(4));
 }

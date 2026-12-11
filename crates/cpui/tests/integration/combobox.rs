@@ -3,9 +3,10 @@
 use std::cell::Cell;
 use std::fmt;
 
-use crate::common::Driver;
+use crate::common::{center, harness};
 use cpui::accesskit::Role;
 use cpui::{App, Key, Sizing, Ui};
+use cpui_test::Harness;
 
 const FRUITS: [(u8, &str); 5] = [
     (1, "Apple"),
@@ -30,28 +31,28 @@ impl App for Page {
     }
 }
 
-fn options(d: &Driver<impl App>) -> Vec<String> {
-    (d.nodes().into_iter())
+fn options(d: &Harness<impl App>) -> Vec<String> {
+    (d.ctx.accessibility().nodes.into_iter())
         .filter(|(_, n)| n.role() == Role::ListBoxOption)
         .map(|(_, n)| n.label().unwrap().to_owned())
         .collect()
 }
 
-fn open(d: &mut Driver<impl App>) {
-    let trigger = d.first(Role::ComboBox);
-    d.click_node(&trigger);
+fn open(d: &mut Harness<impl App>) {
+    let trigger = d.only(Role::ComboBox).node;
+    d.click_at(center(&trigger));
     d.frame();
 }
 
 #[test]
 fn it_shows_the_placeholder_until_a_value_matches() {
-    let mut d = Driver::new(Page::default());
-    let node = d.first(Role::ComboBox);
+    let mut d = harness(Page::default());
+    let node = d.only(Role::ComboBox).node;
     assert_eq!((node.value(), node.placeholder()), (None, Some("Pick")));
     assert_eq!(node.is_expanded(), Some(false));
     d.app.fruit = 3;
     d.frame();
-    assert_eq!(d.first(Role::ComboBox).value(), Some("Banana"));
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("Banana"));
 }
 
 #[test]
@@ -95,7 +96,7 @@ fn a_closed_unfocused_combobox_skips_match_formatting() {
         (None, true, 0),
         (None, false, 1), // Automatic width still checks its measurement cache.
     ] {
-        let mut d = Driver::new(Picker {
+        let mut d = harness(Picker {
             selected: vec![1],
             multiple,
             width,
@@ -111,7 +112,7 @@ fn a_closed_unfocused_combobox_skips_match_formatting() {
         });
         d.app.options[1].1.formats.set(0);
         d.frame();
-        let field = d.first(Role::ComboBox);
+        let field = d.only(Role::ComboBox).node;
         assert_eq!(field.is_expanded(), Some(false));
         assert_eq!(
             d.app.options[1].1.formats.get(),
@@ -120,10 +121,10 @@ fn a_closed_unfocused_combobox_skips_match_formatting() {
         );
 
         d.app.options[1].1.text = "Green pear";
-        d.click_node(&field);
+        d.click_at(center(&field));
         d.frame();
-        let pear = d.node(Role::ListBoxOption, "Green pear");
-        d.click_node(&pear);
+        let pear = d.get(Role::ListBoxOption, "Green pear").node;
+        d.click_at(center(&pear));
         let expected: &[u8] = if multiple { &[1, 2] } else { &[2] };
         assert_eq!(d.app.selected, expected);
     }
@@ -131,9 +132,9 @@ fn a_closed_unfocused_combobox_skips_match_formatting() {
 
 #[test]
 fn typing_filters_the_options_ignoring_case() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     open(&mut d);
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
+    assert_eq!(d.only(Role::ComboBox).node.is_expanded(), Some(true));
     assert_eq!(options(&d).len(), 5);
     d.type_text("AP");
     d.frame();
@@ -144,7 +145,7 @@ fn typing_filters_the_options_ignoring_case() {
     d.type_text("zz");
     d.frame();
     assert!(options(&d).is_empty());
-    let texts: Vec<_> = (d.nodes().into_iter())
+    let texts: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
         .filter_map(|(_, n)| n.value().map(str::to_owned))
         .collect();
     assert!(texts.iter().any(|t| t == "No results"), "{texts:?}");
@@ -177,7 +178,7 @@ fn composing_does_not_filter_until_mixed_text_is_committed() {
         }
     }
 
-    let mut d = Driver::new(Picker::default());
+    let mut d = harness(Picker::default());
     open(&mut d);
     d.type_text("tOOL");
     d.frame();
@@ -190,7 +191,7 @@ fn composing_does_not_filter_until_mixed_text_is_committed() {
     d.ctx.input.preedit = preedit.to_owned();
     d.ctx.input.preedit_cursor = Some((preedit.len(), preedit.len()));
     assert!(d.frame().ime);
-    assert_eq!(d.first(Role::ComboBox).value(), Some("tOOL"));
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("tOOL"));
     assert_eq!(
         options(&d),
         ["工具Tool", "Tool软件Kit", "TOOL软件下载", "tool"]
@@ -211,7 +212,7 @@ fn composing_does_not_filter_until_mixed_text_is_committed() {
 
 #[test]
 fn keys_the_list_takes_leave_the_typing_order_intact() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     open(&mut d);
     // In one frame: the list takes Down, and Backspace still removes the `x` typed before it.
     d.ctx.input.text.push_str("ap");
@@ -221,7 +222,7 @@ fn keys_the_list_takes_leave_the_typing_order_intact() {
     d.ctx.input.text.push('r');
     d.frame();
     d.frame();
-    assert_eq!(d.first(Role::ComboBox).value(), Some("apr"));
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("apr"));
 }
 
 #[test]
@@ -245,21 +246,23 @@ fn han_queries_match_contiguous_text_in_mixed_labels() {
         }
     }
 
-    let mut d = Driver::new(Picker::default());
-    let field = d.first(Role::ComboBox);
-    d.click_node(&field);
+    let mut d = harness(Picker::default());
+    let field = d.only(Role::ComboBox).node;
+    d.click_at(center(&field));
     d.frame();
 
     let preedit = "gongju";
     d.ctx.input.preedit = preedit.to_owned();
     d.ctx.input.preedit_cursor = Some((preedit.len(), preedit.len()));
     assert!(d.frame().ime);
-    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(4));
+    assert_eq!(d.only(Role::ListBox).node.size_of_set(), Some(4));
     d.ctx.input.preedit.clear();
     d.ctx.input.preedit_cursor = None;
 
-    let labels = |d: &Driver<Picker>| -> Vec<_> {
-        d.nodes()
+    let labels = |d: &Harness<Picker>| -> Vec<_> {
+        d.ctx
+            .accessibility()
+            .nodes
             .into_iter()
             .filter(|(_, node)| node.role() == Role::ListBoxOption)
             .map(|(_, node)| node.label().unwrap().to_owned())
@@ -276,7 +279,7 @@ fn han_queries_match_contiguous_text_in_mixed_labels() {
 
 #[test]
 fn arrows_move_through_the_matches_and_enter_chooses() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     open(&mut d);
     d.type_text("a");
     d.frame();
@@ -286,7 +289,7 @@ fn arrows_move_through_the_matches_and_enter_chooses() {
     d.key(Key::Up);
     d.key(Key::Enter);
     assert_eq!((d.app.fruit, d.app.changes), (2, 1));
-    let node = d.first(Role::ComboBox);
+    let node = d.only(Role::ComboBox).node;
     assert_eq!(
         (node.value(), node.is_expanded()),
         (Some("Apricot"), Some(false))
@@ -304,13 +307,13 @@ fn arrows_move_through_the_matches_and_enter_chooses() {
 
 #[test]
 fn clicking_an_option_chooses_it() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     open(&mut d);
     d.click(Role::ListBoxOption, "Cherry");
     d.frame();
     assert_eq!((d.app.fruit, d.app.changes), (4, 1));
     open(&mut d);
-    let selected: Vec<_> = (d.nodes().into_iter())
+    let selected: Vec<_> = (d.ctx.accessibility().nodes.into_iter())
         .filter(|(_, n)| n.role() == Role::ListBoxOption && n.is_selected() == Some(true))
         .map(|(_, n)| n.label().unwrap().to_owned())
         .collect();
@@ -323,7 +326,7 @@ fn clicking_an_option_chooses_it() {
 
 #[test]
 fn escape_and_a_press_outside_close_it_without_choosing() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     open(&mut d);
     d.type_text("ban");
     d.key(Key::Escape);
@@ -340,21 +343,21 @@ fn escape_and_a_press_outside_close_it_without_choosing() {
 
 #[test]
 fn typing_in_the_closed_field_opens_the_list() {
-    let mut d = Driver::new(Page::default());
+    let mut d = harness(Page::default());
     d.key(Key::Tab);
     d.key(Key::Tab);
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(false));
+    assert_eq!(d.only(Role::ComboBox).node.is_expanded(), Some(false));
     d.type_text("ch");
     d.frame();
     assert_eq!(options(&d), ["Cherry"]);
     d.key(Key::Enter);
     assert_eq!(d.app.fruit, 4);
-    assert_eq!(d.first(Role::ComboBox).value(), Some("Cherry"));
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("Cherry"));
 }
 
 #[test]
 fn closing_without_choosing_puts_the_chosen_option_back() {
-    let mut d = Driver::new(Page {
+    let mut d = harness(Page {
         fruit: 3,
         ..Page::default()
     });
@@ -363,11 +366,11 @@ fn closing_without_choosing_puts_the_chosen_option_back() {
     assert_eq!(options(&d).len(), 5);
     d.type_text("gr");
     d.frame();
-    assert_eq!(d.first(Role::ComboBox).value(), Some("gr"));
-    let field = d.first_of(Role::ComboBox).0;
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("gr"));
+    let field = d.only(Role::ComboBox).id;
     d.key(Key::Escape);
     d.frame();
-    assert_eq!(d.first(Role::ComboBox).value(), Some("Banana"));
+    assert_eq!(d.only(Role::ComboBox).node.value(), Some("Banana"));
     assert_eq!((d.app.fruit, d.app.changes), (3, 0));
     // Closing the list leaves the keyboard in the field.
     assert_eq!(d.ctx.accessibility().focus, field);
@@ -389,10 +392,10 @@ impl App for Many {
 
 #[test]
 fn several_options_are_chosen_and_removed() {
-    let mut d = Driver::new(Many::default());
-    let field = d.first(Role::ComboBox);
+    let mut d = harness(Many::default());
+    let field = d.only(Role::ComboBox).node;
     assert_eq!(field.placeholder(), Some("Pick"));
-    d.click_node(&field);
+    d.click_at(center(&field));
     d.frame();
     d.click(Role::ListBoxOption, "Banana");
     d.frame();
@@ -400,14 +403,14 @@ fn several_options_are_chosen_and_removed() {
     d.click(Role::ListBoxOption, "Apple");
     d.frame();
     assert_eq!((d.app.fruits.clone(), d.app.changes), (vec![3, 1], 2));
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
+    assert_eq!(d.only(Role::ComboBox).node.is_expanded(), Some(true));
     // Typing filters, Enter chooses, and the text is cleared for the next search.
     d.type_text("gr");
     d.frame();
     d.key(Key::Enter);
     d.frame();
     assert_eq!(d.app.fruits, [3, 1, 5]);
-    assert_eq!(d.first(Role::ComboBox).value(), None);
+    assert_eq!(d.only(Role::ComboBox).node.value(), None);
     // Choosing a chosen option removes it.
     d.click(Role::ListBoxOption, "Apple");
     d.frame();
@@ -416,13 +419,13 @@ fn several_options_are_chosen_and_removed() {
     d.key(Key::Backspace);
     assert_eq!(d.app.fruits, [3]);
     // Each chosen option has a button that removes it.
-    let remove = (d.nodes().into_iter())
+    let remove = (d.ctx.accessibility().nodes.into_iter())
         .find(|(_, n)| n.role() == Role::Button && n.description() == Some("Banana"));
     let remove = remove.expect("a button to remove Banana").1;
-    d.click_node(&remove);
+    d.click_at(center(&remove));
     d.frame();
     assert!(d.app.fruits.is_empty());
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
+    assert_eq!(d.only(Role::ComboBox).node.is_expanded(), Some(true));
     assert_eq!(d.app.changes, 6);
 }
 
@@ -452,7 +455,7 @@ impl App for Tags {
 #[test]
 fn a_typed_text_that_matches_no_option_is_offered_as_a_new_one() {
     let known = ["Apple", "Apricot"].map(|name| (name.to_owned(), name.to_owned()));
-    let mut d = Driver::new(Tags {
+    let mut d = harness(Tags {
         known: known.into(),
         ..Tags::default()
     });
@@ -473,7 +476,7 @@ fn a_typed_text_that_matches_no_option_is_offered_as_a_new_one() {
     d.frame();
     assert_eq!(d.app.made, ["ap"]);
     // The field is cleared and the list stays open with the new option in it.
-    assert_eq!(d.first(Role::ComboBox).value(), None);
+    assert_eq!(d.only(Role::ComboBox).node.value(), None);
     assert_eq!(options(&d), ["Apple", "Apricot", "ap"]);
     // With no match the row is the only one, the spaces around the text are left out, and a
     // click is as good as Enter.
@@ -490,14 +493,14 @@ fn a_typed_text_that_matches_no_option_is_offered_as_a_new_one() {
 
 #[test]
 fn a_click_on_the_arrow_or_a_check_is_on_the_field_or_its_option() {
-    let mut d = Driver::new(Many::default());
+    let mut d = harness(Many::default());
     // The arrow is past the end of the text, and a check at the end of its option.
-    let text = d.first(Role::ComboBox).bounds().unwrap();
+    let text = d.only(Role::ComboBox).node.bounds().unwrap();
     d.click_at((text.x1 as f32 + 13.0, (text.y0 + text.y1) as f32 / 2.0));
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
+    assert_eq!(d.only(Role::ComboBox).node.is_expanded(), Some(true));
     d.click(Role::ListBoxOption, "Banana");
     d.frame();
-    let option = d.node(Role::ListBoxOption, "Banana").bounds().unwrap();
+    let option = d.get(Role::ListBoxOption, "Banana").node.bounds().unwrap();
     d.click_at((
         option.x1 as f32 - 13.0,
         (option.y0 + option.y1) as f32 / 2.0,
@@ -543,11 +546,11 @@ fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard
             )
         })
         .collect();
-    let mut d = Driver::new(Thousand { value: 0, options });
-    let trigger = d.first(Role::ComboBox);
-    d.click_node(&trigger);
+    let mut d = harness(Thousand { value: 0, options });
+    let trigger = d.only(Role::ComboBox).node;
+    d.click_at(center(&trigger));
     d.frame();
-    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(1000));
+    assert_eq!(d.only(Role::ListBox).node.size_of_set(), Some(1000));
     for (_, label) in &d.app.options {
         label.formats.set(0);
     }
@@ -555,8 +558,8 @@ fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard
     let formats: usize = d.app.options.iter().map(|(_, label)| label.formats.get()).sum();
     assert!(formats < 60, "formatted {formats} labels");
 
-    let built = |d: &Driver<Thousand>| {
-        let nodes = d.nodes().into_iter();
+    let built = |d: &Harness<Thousand>| {
+        let nodes = d.ctx.accessibility().nodes.into_iter();
         nodes.filter(|(_, n)| n.role() == Role::ListBoxOption).count()
     };
     assert!(built(&d) < 60, "built {} options", built(&d));
@@ -565,7 +568,7 @@ fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard
     }
     assert!(built(&d) < 60);
     assert_eq!(
-        d.node(Role::ListBoxOption, "Option 100").position_in_set(),
+        d.get(Role::ListBoxOption, "Option 100").node.position_in_set(),
         Some(100)
     );
     d.key(Key::Enter);
@@ -574,19 +577,19 @@ fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard
     // Opening with a selection further down and then clearing a query both restore all rows.
     d.key(Key::Down);
     assert_eq!(
-        d.node(Role::ListBoxOption, "Option 100").is_selected(),
+        d.get(Role::ListBoxOption, "Option 100").node.is_selected(),
         Some(true)
     );
     d.type_text("999");
     d.frame();
-    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(1));
+    assert_eq!(d.only(Role::ListBox).node.size_of_set(), Some(1));
     for _ in 0..3 {
         d.key(Key::Backspace);
     }
-    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(1000));
+    assert_eq!(d.only(Role::ListBox).node.size_of_set(), Some(1000));
     d.app.options.clear();
     d.frame();
-    assert_eq!(d.first(Role::ListBox).size_of_set(), Some(0));
+    assert_eq!(d.only(Role::ListBox).node.size_of_set(), Some(0));
     d.key(Key::Enter);
     assert_eq!(d.app.value, 100);
 }
@@ -609,13 +612,13 @@ fn a_field_over_a_combobox_scrolled_out_of_view_takes_the_press() {
         }
     }
 
-    let mut d = Driver::new(Scrolled::default());
+    let mut d = harness(Scrolled::default());
     // The combobox scrolls up under the field.
     d.ctx.input.pointer = Some((50.0, 60.0));
     d.ctx.input.scroll = 40.0;
     d.frame();
-    let name = d.first(Role::TextInput);
-    d.click_node(&name);
+    let name = d.only(Role::TextInput).node;
+    d.click_at(center(&name));
     d.type_text("Kiwi");
     assert_eq!(d.app.name, "Kiwi");
 }
