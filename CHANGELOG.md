@@ -6,9 +6,17 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Metrics::on_pixel_grid` gives the metrics with a cell a whole number of physical pixels wide at a scale, so that `Frame::cell_char` draws every cell of a code editor or terminal alike at a fractional scale. (#398)
+- `Tray` in `cpui-desktop` puts an icon with a tooltip and a menu in the menu bar of macOS, the notification area of Windows, or the panel of a Linux desktop that hosts status icons, and reports a click and each item picked, for an app that keeps running without its window. (#397)
+- `Bitmap::rgba` gives the pixels of a bitmap. (#397)
+- `GlobalShortcuts` in `cpui-desktop` registers shortcuts that work whichever application has the keyboard, such as one that brings a window forward, and reports each press as an event, on macOS, Windows, X11 and, through the desktop portal, Wayland. (#388)
 - `cpui-desktop`, an optional crate for what the system offers a desktop program beyond a window, with `SingleInstance`: a launch that finds the application already running hands it the arguments and directory it was started with and exits, and the running one reads them to open a file or come forward, on macOS, Windows and Linux. (#387)
 - `creatable` on a combobox and a multiple combobox ends the list with a row that creates an option from the typed text when no option has it, and writes the text to an `Option<String>` for the app to add and choose, as the first tag of a kind. (#386)
 - `closable` gives a badge a close button, as on the tags of an item or the filters of a search, and `closed` tells when it was pressed. (#390)
+
+### Fixed
+
+- A character in `Frame::cell_char` looks the same in every cell at a fractional scale, where a symbol wider than its cell, such as a dash in a code editor, was scaled to sizes a pixel apart in neighboring cells and the line wobbled up and down; box drawing and block elements as wide as their cell now meet with no seam. (#398)
 
 ## [0.2.1] - 2026-12-10
 
