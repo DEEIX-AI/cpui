@@ -8,6 +8,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - `cpui-test`, an optional crate for tests: a `Harness` runs an app without a window, finds widgets by role and name, clicks, types and presses shortcuts as a user does, lets time pass by its own clock, and compares what was drawn with reference images, the same on every machine. (#415)
 - `Input::push_shortcut` adds a key pressed with modifier keys as a window delivers it, the editing key it stands for included, for a host or a test that feeds input itself. (#415)
+- A container takes `font_weight`, the nine named weights from `font_thin` to `font_black`, `italic`, `not_italic`, `mono` and `font`, and gives them to the text and rich text inside, as `text_color` and `text_size` do, so that a group of text is set in one place; `not_italic` is also on text and on a run of rich text. (#416)
 - `Ui::floating_panel` shows a panel over the window that the user moves by its title bar and, with `resizable`, resizes by its edges, keeping its position and size in the app's own state. (#414)
 - `Options::maximized` opens a window maximized, with its size and position as where it returns to when restored, so that an application can open as it was left. (#414)
 - `Tooltip::children` shows content of its own in a tooltip made with `Ui::tooltip_with`, such as a title over a line that explains it, while the text stays what assistive technology reads. (#413)

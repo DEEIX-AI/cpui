@@ -331,6 +331,22 @@ fn weights(ui: &mut Ui<'_>) {
 }
 ```
 
+A container gives the text and the paragraphs inside it a weight, a slant or a font, as it does
+a color and a size, and a text that sets its own keeps it; `not_italic` takes an inherited slant
+off. The text of built-in widgets with a style of their own,
+such as headings, titles and buttons, keeps that style:
+
+```rust
+use cpui::Ui;
+
+fn summary(ui: &mut Ui<'_>) {
+    ui.column().font_semibold().children(|ui| {
+        ui.text("Total");
+        ui.text("Tax").font_normal();
+    });
+}
+```
+
 CPUI takes weights from the font itself where possible: from the weight axis of a variable font,
 or from the closest face in the same family. If the font cannot reach the requested weight, CPUI
 thickens the strokes to make up the difference; it never thins them. Italic text uses the font's

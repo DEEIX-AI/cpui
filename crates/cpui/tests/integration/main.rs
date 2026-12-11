@@ -24,6 +24,7 @@ mod editing;
 mod floating_panel;
 mod focus;
 mod focus_return;
+mod font_inheritance;
 mod form;
 mod frame;
 mod icons;
