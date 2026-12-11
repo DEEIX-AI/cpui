@@ -754,6 +754,9 @@ impl Catalog {
         row(ui, "ui.progress", "Fixed width", |ui| {
             ui.progress(0.3).w(160);
         });
+        row(ui, "ui.progress", "Of unknown length", |ui| {
+            ui.progress(None);
+        });
         row(ui, "ui.progress", "With a label", |ui| {
             ui.row().w_fill().gap(12).children(|ui| {
                 ui.progress(0.62);
@@ -1999,6 +2002,13 @@ impl Catalog {
                     .delay(std::time::Duration::from_millis(600));
             },
         );
+        row(ui, "ui.tooltip_with", "With content of its own", |ui| {
+            let hover = ui.button("Hover me").outline().response();
+            ui.tooltip_with(&hover, "Save: writes the file to disk").children(|ui| {
+                ui.text("Save").font_medium();
+                ui.text("Writes the file to disk");
+            });
+        });
         row(
             ui,
             "ui.hover_card",

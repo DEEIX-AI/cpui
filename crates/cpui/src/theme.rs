@@ -605,6 +605,20 @@ impl Theme {
         }
     }
 
+    /// The theme for content on a tooltip: its grays lie between the tooltip's two colors, so
+    /// that muted text, key caps and separators show on it as they do on the window.
+    pub(crate) fn on_tooltip(&self) -> Theme {
+        let (surface, text) = (self.tooltip, self.tooltip_foreground);
+        Theme {
+            background: surface,
+            foreground: text,
+            muted: surface.mix(text, 0.1),
+            muted_foreground: surface.mix(text, 0.6),
+            border: surface.mix(text, 0.15),
+            ..*self
+        }
+    }
+
     /// `width`, made for lines of text at a text scale of 1, grown with the text, so that a line
     /// holds as much.
     pub(crate) fn wider(&self, width: f32) -> f32 {

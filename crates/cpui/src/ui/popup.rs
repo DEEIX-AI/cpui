@@ -20,6 +20,8 @@ use crate::style::{Align, Edges, Sizing, Style};
 
 /// How long the pointer rests on a widget before its tooltip shows.
 const TOOLTIP_DELAY: Duration = Duration::from_millis(100);
+/// The widest a tooltip grows before its text wraps.
+const TOOLTIP_WIDTH: f32 = 320.0;
 /// After a tooltip, how long the next one shows without that wait: moving along a toolbar
 /// names each button at once.
 const TOOLTIP_WARM: Duration = Duration::from_millis(500);
@@ -137,6 +139,50 @@ impl<'u, 'a> Tooltip<'u, 'a> {
         self.delay = Some(delay);
         self
     }
+
+    /// Shows the content declared by `f` in the tooltip instead of its text, such as a title
+    /// over a line that explains it. The text stays what assistive technology reads.
+    ///
+    /// Inside, text is small and the theme's grays are those of the tooltip, so that muted text,
+    /// key caps and separators show on it as they do on the window. A tooltip goes as the
+    /// pointer leaves its widget, so it is for content to read, and controls inside are
+    /// disabled: content to click belongs in a [`hover_card`](Ui::hover_card). Returns the
+    /// result of `f`, or `None` while the tooltip does not show.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let save = ui.button("Save").response();
+    /// ui.tooltip_with(&save, "Save: writes the file to disk").children(|ui| {
+    ///     ui.text("Save").font_medium();
+    ///     ui.text("Writes the file to disk");
+    /// });
+    /// # });
+    /// ```
+    pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
+        // Shown here, not when dropped.
+        let mut tooltip = std::mem::ManuallyDrop::new(self);
+        let Tooltip {
+            ui,
+            target,
+            text,
+            side,
+            align,
+            delay,
+        } = &mut *tooltip;
+        let (place, style) = ((*side, *align, *delay), Style::column().gap(2));
+        ui.tooltip_layer(target, text.clone(), place, style, |ui| {
+            let theme = ui.ctx.theme.on_tooltip();
+            ui.with_theme(theme, |ui| {
+                ui.text_size = Some(ui.ctx.theme.font_size_sm);
+                let outer = std::mem::replace(&mut ui.disabled, true);
+                let result = f(ui);
+                ui.disabled = outer;
+                result
+            })
+        })
+    }
 }
 
 impl Drop for Tooltip<'_, '_> {
@@ -168,9 +214,30 @@ impl<'a> Ui<'a> {
         align: Align,
         delay: Option<Duration>,
     ) {
+        let (place, style) = ((side, align, delay), Style::row().gap(8));
+        self.tooltip_layer(target, text.clone(), place, style, |ui| {
+            let t = ui.ctx.theme;
+            ui.text_from(text).text_sm().text_color(t.tooltip_foreground);
+            if let Some(key) = key {
+                let color = t.tooltip_foreground.alpha(0.6);
+                ui.widget_text(key).text_sm().text_color(color);
+            }
+        });
+    }
+
+    /// The tooltip of `target`, described to assistive technology by `text`, laid out by `style`
+    /// around what `f` declares while it shows; `place` is its side, alignment and delay.
+    fn tooltip_layer<R>(
+        &mut self,
+        target: &Response,
+        text: Range<u32>,
+        (side, align, delay): (Side, Align, Option<Duration>),
+        style: Style,
+        f: impl FnOnce(&mut Ui<'a>) -> R,
+    ) -> Option<R> {
         let ctx = &mut *self.ctx;
         if let Some(access) = ctx.access.iter_mut().rev().find(|a| a.is_of(target.id)) {
-            access.tooltip = text.clone();
+            access.tooltip = text;
         }
         let now = ctx.now();
         let closer = target.id.with("tooltip");
@@ -204,11 +271,11 @@ impl<'a> Ui<'a> {
         }
         let shown = self.float_shown(closer, open);
         if shown <= 0.0 {
-            return;
+            return None;
         }
         let t = self.ctx.theme;
-        let style = Style::row()
-            .gap(8)
+        let style = style
+            .max_w(t.wider(TOOLTIP_WIDTH))
             .padding(Edges::xy(8.0, 4.0))
             .bg(t.tooltip)
             .rounded(t.radius_sm)
@@ -218,18 +285,13 @@ impl<'a> Ui<'a> {
             side,
             align,
         };
-        let (_, id, node) = self.float_layer(place, style, false, |ui| {
-            ui.text_from(text).text_sm().text_color(t.tooltip_foreground);
-            if let Some(key) = key {
-                let color = t.tooltip_foreground.alpha(0.6);
-                ui.widget_text(key).text_sm().text_color(color);
-            }
-        });
+        let (result, id, node) = self.float_layer(place, style, false, f);
         if open {
             // Over everything, it takes Escape first, as in a dialog.
             self.ctx.register_closer_at(closer, node);
             self.describe(id, node, accesskit::Role::Tooltip);
         }
+        Some(result)
     }
 
     /// A popover below `trigger`, toggled by clicking it. [`side`](Popover::side) and
