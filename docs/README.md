@@ -13,6 +13,7 @@ If you are new to CPUI, read these in order.
 | [Theming](theming.md) | Theme tokens (the named colors and sizes of a theme), light and dark themes, custom themes |
 | [Internationalization](i18n.md) | Text in any script, the framework's text in other languages, translating an app with Fluent files, dates and right-to-left text |
 | [Custom widgets](widgets.md) | Three ways to write a widget: a function, a composition of existing widgets, or custom drawing |
+| [Testing](testing.md) | Tests without a window with the optional `cpui-test` crate: finding widgets by role and name, the pointer and the keyboard, time, and reference images |
 | [Desktop integration](desktop.md) | Keeping to one running instance, shortcuts that work in any application, and a tray icon, with the optional `cpui-desktop` crate |
 | [Notifications](notifications.md) | System notifications with the optional `cpui-notify` crate: sending, replacing, clicks and permission |
 | [Distribution](distribution.md) | Installers for macOS, Windows and Linux, code signing and notarization, app packages for iOS and Android |

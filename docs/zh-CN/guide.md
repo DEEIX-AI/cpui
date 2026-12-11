@@ -704,7 +704,9 @@ fn main() -> Result<(), cpui::Error> {
 
 ## 11. 测试
 
-界面可以在不打开窗口的情况下逐帧驱动。`Offscreen` 是绘制目标，`Context` 保存界面状态并接收输入。
+可选的 `cpui-test` crate 把应用放进测试台里运行：按角色和名称查找组件，像用户那样点击和输入，使用自己的时钟，并把画出的内容与参考图对比。见[测试](testing.md)。
+
+测试台建立在两个公开类型之上，需要更多能力的测试，或把界面画到窗口以外的宿主，可以直接使用它们。界面可以在不打开窗口的情况下逐帧驱动：`Offscreen` 是绘制目标，`Context` 保存界面状态并接收输入。
 
 ```rust
 use cpui::{App, Context, Offscreen, Theme, Ui};

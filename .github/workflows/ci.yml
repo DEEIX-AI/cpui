@@ -138,7 +138,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.89
       - uses: Swatinem/rust-cache@v2
-      - run: cargo check -p cpui-icons -p cpui-render -p cpui -p cpui-notify -p cpui-desktop --all-features
+      - run: cargo check -p cpui-icons -p cpui-render -p cpui -p cpui-notify -p cpui-desktop -p cpui-test --all-features
 
   # What a release publishes: API documentation without broken links, packages that build
   # from their own contents, and the icon set without `std`.
@@ -152,9 +152,9 @@ jobs:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo doc --no-deps --all-features -p cpui-icons -p cpui-render -p cpui -p cpui-notify -p cpui-desktop
+      - run: cargo doc --no-deps --all-features -p cpui-icons -p cpui-render -p cpui -p cpui-notify -p cpui-desktop -p cpui-test
       - run: cargo build -p cpui-icons --no-default-features
-      - run: cargo package -p cpui-icons -p cpui-render -p cpui -p cpui-notify -p cpui-desktop
+      - run: cargo package -p cpui-icons -p cpui-render -p cpui -p cpui-notify -p cpui-desktop -p cpui-test
 
   ci:
     name: >-

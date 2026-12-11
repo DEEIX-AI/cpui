@@ -85,7 +85,7 @@ Releases are made by the maintainers:
 1. On `dev`, raise `version` under `[workspace.package]` in `Cargo.toml`, and in `CHANGELOG.md` turn `[Unreleased]` into the version's section, with its date and a one-sentence summary, and update the links at the end. Do this in a pull request titled `chore: release <version>`.
 2. Open a pull request from `dev` into `main`. Its checks confirm that it comes from `dev` and that the version is not released yet.
 3. Merging it tags the commit `v<version>` and opens a draft GitHub release with the changelog section as its notes.
-4. Publishing the draft uploads `cpui-icons`, `cpui-render`, `cpui`, `cpui-notify` and `cpui-desktop` to crates.io, in that order. The first version of a new crate is published by hand, since crates.io trusts the workflow only for crates that exist: the workflow skips the crate with a warning, a maintainer runs `cargo publish -p <crate>` once the crates it depends on are up, and the crate's settings on crates.io then name this repository and `publish.yml` as its trusted publisher.
+4. Publishing the draft uploads `cpui-icons`, `cpui-render`, `cpui`, `cpui-notify`, `cpui-desktop` and `cpui-test` to crates.io, in that order. The first version of a new crate is published by hand, since crates.io trusts the workflow only for crates that exist: the workflow skips the crate with a warning, a maintainer runs `cargo publish -p <crate>` once the crates it depends on are up, and the crate's settings on crates.io then name this repository and `publish.yml` as its trusted publisher.
 
 ## Licensing
 

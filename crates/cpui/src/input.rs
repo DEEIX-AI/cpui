@@ -841,6 +841,37 @@ impl Input {
         self.key_text.push((key, self.text.len()));
     }
 
+    /// Adds a key pressed with the modifier keys held, as a window delivers it: the shortcut
+    /// itself, the editing key it stands for, as Command or Control with Z stands for
+    /// [`Key::Undo`], and the space the Space key types.
+    ///
+    /// Other text is not added: what a character key types, or what a shortcut that pastes puts
+    /// in, comes in [`text`](Input::text). Shift and the command key held past the press are
+    /// [`shift`](Input::shift) and [`command`](Input::command).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Key, Shortcut, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.input.push_shortcut(Shortcut::command('z'));
+    /// assert_eq!(ctx.input.shortcuts, [Shortcut::command('z')]);
+    /// assert_eq!(ctx.input.keys, [Key::Undo]);
+    /// ```
+    pub fn push_shortcut(&mut self, shortcut: Shortcut) {
+        self.shortcuts.push(shortcut);
+        if shortcut.pastes() {
+            return;
+        }
+        if let Some(key) = shortcut.editing() {
+            self.push_key(key);
+            if key == Key::Space {
+                self.text.push(' ');
+            }
+        }
+    }
+
     /// Holds back what arrived after the first key that later input has to follow: a key with
     /// text after it, or Tab with anything after it. Space is not one, as its text comes with it.
     /// Returns whether anything was held.
