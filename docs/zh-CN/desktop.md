@@ -7,12 +7,21 @@
 | 功能 | 作用 |
 |---|---|
 | `SingleInstance` | 让应用只有一个运行中的进程，并把之后启动的参数交给它 |
+| `GlobalShortcuts` | 注册无论哪个应用拿着键盘都有效的按键 |
 
 | 平台 | 如何找到运行中的实例 | 要求 |
 |---|---|---|
 | macOS、Linux 和 BSD | 文件锁，加上用户自己目录里的 Unix 套接字 | 无 |
 | Windows | 其他用户不能写入的命名管道 | 无 |
 | Android、iOS、网页 | 不需要：系统本来只运行一个实例，`acquire` 总是持有它 | 无 |
+
+| 平台 | 如何注册快捷键 | 要求 |
+|---|---|---|
+| macOS | Carbon 热键 | 无；在主线程创建 |
+| Windows | `RegisterHotKey` | 交互式桌面会话 |
+| Linux 和 BSD，X11 | 在 X 服务器上抓取按键 | 无 |
+| Linux 和 BSD，Wayland | 桌面 portal 的全局快捷键 | 桌面的 portal 支持全局快捷键 |
+| Android、iOS、网页 | 不可用：`GlobalShortcuts::new` 返回 `Error::Unavailable` | |
 
 ## 1. 准备
 
@@ -106,11 +115,62 @@ fn restart(app: &mut AppControl<'_>, instance: &mut Option<SingleInstance>) -> s
 
 继续运行会失去“只有一个实例”的保证，对多数应用来说比不启动更好。把错误显示在窗口里或写进日志。
 
-## 5. 各平台
+## 5. 全局快捷键
+
+`GlobalShortcuts` 注册无论哪个应用拿着键盘都有效的按键，比如从托盘把窗口带到前面。只创建一次，在程序运行期间一直保存，并像单实例那样在 `App::update` 里读取它报告的事件：
+
+```rust,no_run
+use cpui::{App, AppControl, Options, Shortcut, Ui, Window};
+use cpui_desktop::{Event, GlobalShortcuts};
+
+struct Launcher(GlobalShortcuts);
+
+impl App for Launcher {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Press Ctrl+Shift+Space in any application.");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        self.0.wake_with(app.waker());
+        for event in self.0.events() {
+            if let Event::Pressed(_) = event {
+                app.focus_window(Window::MAIN);
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let shortcuts = GlobalShortcuts::new("com.example.Launcher")?;
+    let summon = Shortcut::parse("mod-shift-space").unwrap();
+    shortcuts.register(summon, "Bring the launcher forward")?;
+    cpui::run(Options::new("Launcher").app_id("com.example.Launcher"), Launcher(shortcuts))?;
+    Ok(())
+}
+```
+
+- 快捷键就是 `cpui` 给菜单用的 `Shortcut`，如 `Shortcut::parse("mod-shift-space")`。`mod` 在 macOS 上是 Command，其他平台是 Control；`cmd` 只用于 macOS。
+- 按键可以是字母、数字、`` `-=[]\;',./ `` 之一，或 Backspace、Delete、Insert、方向键、Home、End、Enter、Tab、Space、Escape、PageUp、PageDown、F1 到 F12。字母和数字指当前键盘布局下不加修饰键就能输入它的那个键。其他按键返回 `Error::Unsupported`。
+- `register(shortcut, description)` 在其他应用或本应用已经占用这个快捷键时返回 `Error::Taken`。`description` 说明它的作用，只有 Wayland 会把它显示给用户。
+- `events()` 对每次按下返回一个 `Event::Pressed(shortcut)`，无论当时哪个应用拿着键盘。按住不放不会重复触发，也没有松开事件，因为 Windows 没有。
+- `unregister(shortcut)` 释放一个快捷键，丢弃 `GlobalShortcuts` 释放全部。
+- 系统会在应用看到之前先处理一些快捷键，`register` 可能接受它们却永远收不到，比如 Linux 上切换到控制台的 Ctrl+Alt+F1 到 F12。
+
+在系统没有办法注册快捷键的地方，`GlobalShortcuts::new` 返回带原因的 `Error::Unavailable`：portal 不支持全局快捷键的 Wayland 桌面、没有显示服务、macOS 上不是主线程，以及 Android、iOS 和网页。
+
+### 在 Wayland 上
+
+按键由桌面掌管。它通过 portal 绑定快捷键，可能询问用户，用户可以选别的键或不选，而且这些在 `register` 返回时还不知道。被它拒绝的快捷键以 `Event::Rejected(shortcut)` 到达，可以重新注册。用户选的键不一定是应用要的那个，所以显示快捷键的应用应当引导用户去桌面的设置里查看。
+
+portal 通过应用 id 认识应用。这个 id 就是传给 `GlobalShortcuts::new` 和 `Options::app_id` 的 `app_id`，并且必须是应用 desktop 文件去掉 `.desktop` 后的名字，如 `com.example.Launcher.desktop`。不在沙箱里的程序，这个文件要装在桌面能找到的地方，即 `~/.local/share/applications` 或 `/usr/share/applications`。没有它，较新的 portal 会拒绝这个应用，每个快捷键都以 `Event::Rejected` 到达。
+
+## 6. 各平台
 
 ### macOS
 
 从 Finder 或 Dock 再次打开应用，会让运行中的那个回到前台，不会启动第二个进程，所以 `SingleInstance` 主要针对从终端、脚本或直接运行可执行文件的文件管理器启动的程序。用“打开方式”打开的文件，或拖到 Dock 图标上的文件，会作为系统事件而不是参数到达应用，这里不会报告。
+
+快捷键用的是系统的热键，不需要用户授权。快捷键跟随当前的键盘布局：一个键输入的字母随布局而变，每次 `register` 都会重新查找这个键。`GlobalShortcuts::new` 必须在主线程调用，`cpui::run` 也是如此。
 
 ### Windows
 
@@ -120,8 +180,12 @@ fn restart(app: &mut AppControl<'_>, instance: &mut Option<SingleInstance>) -> s
 
 管道名在整台机器上共享。在多人同时使用的机器上，其他用户可以打开这个管道，让一次启动被拖住几秒；也可以在应用启动前抢先创建同名管道，之后的启动会把参数交给它。单实例防的是自己启动两次，不是同一台机器上的其他用户。
 
+快捷键用的是热键，系统把它留给用户的桌面。在没有交互式窗口站的进程里，比如服务，`GlobalShortcuts::new` 返回 `Error::Unavailable`。
+
 ### Linux 和 BSD
 
 文件放在系统为每个用户创建的 `$XDG_RUNTIME_DIR` 里；没有它时，放在临时目录下的 `cpui-<用户 id>` 目录里，该目录只有用户本人可进入。不是本人的目录，或别人能进入的目录，都会被拒绝。进程结束后锁文件会留下，它是空的，下一次启动会继续使用。
 
 在 Wayland 上，窗口只能因为用户自己的操作而获得焦点，所以 `app.focus_window` 在那里只会请求注意（比如任务栏闪烁），不会把窗口带到前面。
+
+快捷键在 X11 上向 X 服务器抓取，因此只要桌面运行着它就能用；在 Wayland 上如上所述走 portal，只有桌面的 portal 支持全局快捷键才可用，wlroots 的 portal 不支持。抓取会忽略 Caps Lock、Num Lock 和 Scroll Lock，所以它们开着时快捷键照样有效。

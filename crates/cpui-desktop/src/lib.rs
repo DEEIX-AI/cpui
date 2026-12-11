@@ -3,7 +3,8 @@
 //! [`SingleInstance`] keeps an application to one running process. A launch that finds another
 //! one running hands it the working directory and arguments it was started with and exits, and
 //! the one running learns of it through [`SingleInstance::activations`]: the way to open a file
-//! in the window already there, or to bring that window forward.
+//! in the window already there, or to bring that window forward. [`GlobalShortcuts`] registers
+//! shortcuts that work whichever application has the keyboard, and reports each press.
 //!
 //! | Platform | How the running instance is found |
 //! |---|---|
@@ -70,8 +71,11 @@ mod guides {
     mod desktop_zh {}
 }
 
+mod global_shortcuts;
+mod mailbox;
 mod single_instance;
 
+pub use global_shortcuts::{Event, GlobalShortcuts};
 pub use single_instance::{Acquired, Activation, SingleInstance};
 
 /// Why the system's help could not be had.
@@ -91,21 +95,29 @@ pub use single_instance::{Acquired, Activation, SingleInstance};
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// What finds the running instance cannot be used, with the reason: no directory to put a
-    /// lock in, a pipe the system refused, or arguments too long to hand over.
+    /// What the system gives cannot be used, with the reason: no directory to put a lock in, a
+    /// pipe the system refused, arguments too long to hand over, or a desktop that has no way to
+    /// register a shortcut.
     Unavailable(String),
     /// Another instance holds the name but did not take the arguments: it did not answer in
     /// time, or, on Windows, it runs elevated and this process does not.
     Unreachable,
+    /// Another application, or this one, holds the shortcut already.
+    Taken,
+    /// The shortcut cannot be registered on this system: a key it has no name for, or `cmd` where
+    /// there is no Command key.
+    Unsupported,
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Unavailable(reason) => {
-                write!(f, "cannot tell whether another instance runs: {reason}")
+                write!(f, "unavailable: {reason}")
             }
             Error::Unreachable => f.write_str("the running instance did not take the arguments"),
+            Error::Taken => f.write_str("another application holds the shortcut"),
+            Error::Unsupported => f.write_str("the shortcut cannot be registered on this system"),
         }
     }
 }
