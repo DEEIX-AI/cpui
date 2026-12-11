@@ -377,7 +377,8 @@ glides on at an even pace while it keeps turning.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not built
-yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offset(&area)` tells how
+yet. Both scroll just enough and take effect in the same frame; a list made with `scroll_smooth()`
+glides to the row instead, and in a window without motion jumps. `ui.scroll_offset(&area)` tells how
 far a scroll area, list, table or text input is scrolled, and `ui.set_scroll_offset(&area, offset)`
 scrolls it there, for example to open it where the user left off. `ui.scroll_metrics(&area)` adds
 how much of the content shows and how long it is: its `progress()` keeps a preview as far through

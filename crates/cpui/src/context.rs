@@ -2,6 +2,7 @@
 
 mod damage;
 mod focus;
+mod glide;
 mod images;
 mod labels;
 mod pointer;
@@ -36,7 +37,7 @@ use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
 use crate::theme::Theme;
-use crate::ui::list::{ListRows, RowRequest};
+use crate::ui::list::{ListRows, RowGoal, RowRequest};
 use crate::ui::text_input::{Followed, TextRequest};
 use crate::ui::tree::TreeLine;
 use crate::ui::{ScrollMetrics, Ui};
@@ -613,6 +614,8 @@ pub struct Context {
     pub(crate) reveal_caret: Option<(Id, Rect)>,
     /// Rows to scroll lists to, with `Ui::scroll_to_row` and `Ui::set_top_row`.
     pub(crate) row_requests: Vec<RowRequest>,
+    /// Rows lists glide to, which go on after the frame that asked.
+    pub(crate) row_goals: Vec<RowGoal>,
     /// Focus came from the keyboard: show the focus ring.
     pub(crate) focus_visible: bool,
     /// Widget just focused with Tab; an input selects all.
@@ -888,6 +891,7 @@ impl Context {
             reveal: None,
             reveal_caret: None,
             row_requests: Vec::new(),
+            row_goals: Vec::new(),
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
@@ -1053,6 +1057,8 @@ impl Context {
         }
         // A row, end or offset request for an area that was not declared expires with the frame.
         self.row_requests.clear();
+        // One that did not arrive was moved by something else, one that did is settled.
+        self.row_goals.retain(|goal| self.inertia[0].left_of(goal.list()).is_some());
         self.end_requests.clear();
         self.offset_requests.clear();
         self.text_requests.clear();
