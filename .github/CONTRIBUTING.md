@@ -32,7 +32,7 @@ Depending on what you change, also run the following:
 | Platform code | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
 | Desktop integration (`cpui-desktop`) | `cargo clippy -p cpui-desktop --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-desktop --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-desktop --all-targets --target aarch64-apple-ios-sim -- -D warnings` |
 | Notifications (`cpui-notify`) | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
-| Appearance, font settings, file dialogs and global shortcuts on Linux (Wayland) | `scripts/portal-test.sh`, which needs `dbus`, `python3-dbus` and `python3-gi` |
+| Appearance, font settings, file dialogs, global shortcuts (Wayland) and tray icons on Linux | `scripts/portal-test.sh`, which needs `dbus`, `python3-dbus` and `python3-gi` |
 | Windows, input, clipboard or global shortcuts on Linux (X11) | `scripts/x11-test.sh`, which needs Xvfb, openbox, xdotool, xclip, xrdb and ImageMagick |
 | iOS or Android | `scripts/ios-sim.sh` or `scripts/android.sh`; the comment at the top of each script lists its requirements |
 | Drawing or layout | `cargo run -p cpui-snapshots`, then inspect the images in `target/snapshots/` |

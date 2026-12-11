@@ -13,7 +13,7 @@
 | [主题](theming.md) | 主题令牌（主题中具名的颜色和尺寸）、浅色和深色主题、自定义主题 |
 | [国际化](i18n.md) | 各种文字的显示与输入、框架文字的语言、用 Fluent 文件翻译应用、日期以及从右到左的文字 |
 | [自定义组件](widgets.md) | 组件的三种写法：函数、组合现有组件、自定义绘制 |
-| [桌面集成](desktop.md) | 用可选的 `cpui-desktop` crate 让应用只运行一个实例，以及在任何应用中都有效的快捷键 |
+| [桌面集成](desktop.md) | 用可选的 `cpui-desktop` crate 让应用只运行一个实例，使用在任何应用中都有效的快捷键和托盘图标 |
 | [系统通知](notifications.md) | 用可选的 `cpui-notify` crate 显示系统通知：发送、替换、点击和授权 |
 | [分发](distribution.md) | macOS、Windows 和 Linux 的安装包，代码签名和公证，iOS 和 Android 的应用包 |
 

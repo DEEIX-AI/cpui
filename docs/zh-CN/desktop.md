@@ -2,12 +2,13 @@
 
 [English](../desktop.md) | 简体中文
 
-可选的 `cpui-desktop` crate 提供系统在窗口之外给桌面程序的能力。它适合“无论启动多少次都只有一个窗口”的应用：比如把第二个文件打开在已有窗口里的编辑器，或者再次启动时自己回到前台的工具。
+可选的 `cpui-desktop` crate 提供系统在窗口之外给桌面程序的能力。它适合“无论启动多少次都只有一个窗口”的应用：比如把第二个文件打开在已有窗口里的编辑器，或者再次启动时自己回到前台的工具，或者在托盘里等一个按键或一次点击的工具。
 
 | 功能 | 作用 |
 |---|---|
 | `SingleInstance` | 让应用只有一个运行中的进程，并把之后启动的参数交给它 |
 | `GlobalShortcuts` | 注册无论哪个应用拿着键盘都有效的按键 |
+| `Tray` | 菜单栏或通知区域里的图标，带提示文字和菜单 |
 
 | 平台 | 如何找到运行中的实例 | 要求 |
 |---|---|---|
@@ -22,6 +23,13 @@
 | Linux 和 BSD，X11 | 在 X 服务器上抓取按键 | 无 |
 | Linux 和 BSD，Wayland | 桌面 portal 的全局快捷键 | 桌面的 portal 支持全局快捷键 |
 | Android、iOS、网页 | 不可用：`GlobalShortcuts::new` 返回 `Error::Unavailable` | |
+
+| 平台 | 图标在哪里 | 要求 |
+|---|---|---|
+| macOS | 菜单栏里的 `NSStatusItem`，带 `NSMenu` | 无；在主线程创建 |
+| Windows | 通知区域 | 交互式桌面会话 |
+| Linux 和 BSD | 会话总线上的 `StatusNotifierItem` 和 `dbusmenu` | 能承载状态图标的面板；GNOME 需要扩展 |
+| Android、iOS、网页 | 不可用：`Tray::new` 返回 `Error::Unavailable` | |
 
 ## 1. 准备
 
@@ -164,13 +172,99 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 portal 通过应用 id 认识应用。这个 id 就是传给 `GlobalShortcuts::new` 和 `Options::app_id` 的 `app_id`，并且必须是应用 desktop 文件去掉 `.desktop` 后的名字，如 `com.example.Launcher.desktop`。不在沙箱里的程序，这个文件要装在桌面能找到的地方，即 `~/.local/share/applications` 或 `/usr/share/applications`。没有它，较新的 portal 会拒绝这个应用，每个快捷键都以 `Event::Rejected` 到达。
 
-## 6. 各平台
+## 6. 托盘图标
+
+`Tray` 是菜单栏或通知区域里的图标，适合没有窗口也继续运行、或者把窗口藏起来的程序。在事件循环运行的 `App::update` 里创建它，图标要留多久就保留多久，并在那里读取用户对它的操作。一开始没有窗口的程序用 `cpui::run_in_background` 启动，再从图标打开窗口：
+
+```rust,no_run
+use cpui::{App, AppControl, Bitmap, Options, Ui, Window};
+use cpui_desktop::{Tray, TrayEvent, TrayItem, TrayMenu};
+
+fn icon() -> Bitmap {
+    // 一个蓝色方块：应用用 `Bitmap::from_png` 加载自己的图标。
+    Bitmap::from_rgba(32, 32, [37, 99, 235, 255].repeat(32 * 32)).expect("32 × 32 pixels")
+}
+
+#[derive(Default)]
+struct Notes {
+    tray: Option<Tray>,
+    tried: bool,
+}
+
+impl App for Notes {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Notes");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        if !self.tried {
+            self.tried = true;
+            match Tray::new("com.example.Notes", &icon()) {
+                Ok(tray) => {
+                    tray.wake_with(app.waker());
+                    tray.set_tooltip("Notes");
+                    tray.set_menu(
+                        &TrayMenu::new()
+                            .item(TrayItem::new("open", "Open Notes"))
+                            .separator()
+                            .item(TrayItem::new("quit", "Quit")),
+                    );
+                    self.tray = Some(tray);
+                }
+                // 没有放图标的地方：改为显示窗口。
+                Err(_) => app.open_window(Window::MAIN, Options::new("Notes")),
+            }
+        }
+        let events: Vec<_> = self.tray.iter().flat_map(Tray::events).collect();
+        for event in events {
+            match event {
+                TrayEvent::Clicked => app.open_window(Window::MAIN, Options::new("Notes")),
+                TrayEvent::Menu(id) if id == "open" => {
+                    app.open_window(Window::MAIN, Options::new("Notes"));
+                }
+                TrayEvent::Menu(id) if id == "quit" => app.quit(),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("Notes"), Notes::default())
+}
+```
+
+- 图标是 `Bitmap`，和 `Options::icon` 一样。它按系统要求的大小绘制，是 16 到 32 像素，所以至少给 32 × 32。`tray.set_icon(&bitmap)` 可以更换。
+- 在 macOS 上，只含黑色和透明像素的图标是模板图像，菜单栏会按需要的颜色绘制它：深色菜单栏上是白色。其他图标按原样绘制。
+- `set_tooltip(text)` 设置指针停在图标上时显示的文字。
+- `set_menu(&menu)` 设置由系统绘制的菜单。`TrayMenu` 里有菜单项、分隔线和子菜单，菜单项带一个 id，用户选中时它以 `TrayEvent::Menu(id)` 回来。菜单项可以用 `.checked(bool)` 带勾选标记，用 `.disabled(true)` 变灰。选中并不会自己切换什么：要改变菜单项显示的内容，就设置一个新菜单。
+- `events()` 返回每一个 `TrayEvent::Clicked` 和 `TrayEvent::Menu(id)`，`wake_with` 让它们到来时运行 `App::update`，和其他功能一样。
+- 丢弃 `Tray` 会移除图标。
+
+在没有地方放图标时，`Tray::new` 返回带原因的 `Error::Unavailable`：Windows 上没有交互式桌面的进程、没有承载状态图标的面板的 Linux 桌面、macOS 上不是主线程，以及 Android、iOS 和网页。没有图标就什么都做不了的程序，比如一开始没有窗口的程序，应当在这时显示窗口或者告诉用户。
+
+### 点击会做什么
+
+各个系统对点击图标有自己的想法，`Tray` 遵循它：
+
+| 平台 | 点击 | 右键点击 |
+|---|---|---|
+| macOS | 打开菜单，不产生 `Clicked`；没有菜单时才是 `Clicked` | 打开菜单 |
+| Windows | `Clicked`，用键盘选中图标时也是 | 打开菜单 |
+| Linux，Plasma 和其他面板 | `Clicked` | 打开菜单 |
+| Linux，GNOME | 打开菜单；双击是 `Clicked` | 打开菜单 |
+
+所以用 `Clicked` 打开窗口的程序，在菜单里也要有同样的菜单项：它是 macOS 和 GNOME 上唯一的入口，也不会让用户在点击另有作用的地方找不到入口。
+
+## 7. 各平台
 
 ### macOS
 
 从 Finder 或 Dock 再次打开应用，会让运行中的那个回到前台，不会启动第二个进程，所以 `SingleInstance` 主要针对从终端、脚本或直接运行可执行文件的文件管理器启动的程序。用“打开方式”打开的文件，或拖到 Dock 图标上的文件，会作为系统事件而不是参数到达应用，这里不会报告。
 
 快捷键用的是系统的热键，不需要用户授权。快捷键跟随当前的键盘布局：一个键输入的字母随布局而变，每次 `register` 都会重新查找这个键。`GlobalShortcuts::new` 必须在主线程调用，`cpui::run` 也是如此。
+
+图标是 `NSStatusItem`，`Tray::new` 在事件循环运行之后于主线程创建它，也就是在 `App::update` 里。菜单栏在放不下时会把它藏起来，比如在刘海下面，用户也可以在系统设置里把它关掉，而且没有办法查询它是否显示。没有其他入口的应用应当保留一个容易找到的入口，比如 Dock 菜单里的一项。
 
 ### Windows
 
@@ -182,6 +276,8 @@ portal 通过应用 id 认识应用。这个 id 就是传给 `GlobalShortcuts::n
 
 快捷键用的是热键，系统把它留给用户的桌面。在没有交互式窗口站的进程里，比如服务，`GlobalShortcuts::new` 返回 `Error::Unavailable`。
 
+图标在通知区域里，Windows 起初可能把新图标放进溢出区，由用户把它移到可见处。应用既不能代为操作，也无法得知是否已经移动，所以不要指望图标一定被看到。Explorer 重启后图标会被重新添加。菜单是系统自己的，使用系统给菜单的颜色。
+
 ### Linux 和 BSD
 
 文件放在系统为每个用户创建的 `$XDG_RUNTIME_DIR` 里；没有它时，放在临时目录下的 `cpui-<用户 id>` 目录里，该目录只有用户本人可进入。不是本人的目录，或别人能进入的目录，都会被拒绝。进程结束后锁文件会留下，它是空的，下一次启动会继续使用。
@@ -189,3 +285,5 @@ portal 通过应用 id 认识应用。这个 id 就是传给 `GlobalShortcuts::n
 在 Wayland 上，窗口只能因为用户自己的操作而获得焦点，所以 `app.focus_window` 在那里只会请求注意（比如任务栏闪烁），不会把窗口带到前面。
 
 快捷键在 X11 上向 X 服务器抓取，因此只要桌面运行着它就能用；在 Wayland 上如上所述走 portal，只有桌面的 portal 支持全局快捷键才可用，wlroots 的 portal 不支持。抓取会忽略 Caps Lock、Num Lock 和 Scroll Lock，所以它们开着时快捷键照样有效。
+
+图标是带 `dbusmenu` 的 `StatusNotifierItem`，由桌面的面板绘制，Wayland 和 X11 上都一样。承载状态图标的面板都会显示它，比如 KDE Plasma、Cinnamon、XFCE 和 Waybar 的面板。GNOME 没有 AppIndicator 扩展就没有这样的面板，`Tray::new` 会返回 `Error::Unavailable`。面板重启时，比如 shell 重启，会再次被告知这个图标。菜单由面板绘制，所以外观和按键都是桌面的。提示文字也由面板显示，并不是每个面板都显示。

@@ -5,6 +5,7 @@
 //! the one running learns of it through [`SingleInstance::activations`]: the way to open a file
 //! in the window already there, or to bring that window forward. [`GlobalShortcuts`] registers
 //! shortcuts that work whichever application has the keyboard, and reports each press.
+//! [`Tray`] puts an icon with a menu in the menu bar or the notification area.
 //!
 //! | Platform | How the running instance is found |
 //! |---|---|
@@ -74,9 +75,11 @@ mod guides {
 mod global_shortcuts;
 mod mailbox;
 mod single_instance;
+mod tray;
 
 pub use global_shortcuts::{Event, GlobalShortcuts};
 pub use single_instance::{Acquired, Activation, SingleInstance};
+pub use tray::{Tray, TrayEvent, TrayItem, TrayMenu};
 
 /// Why the system's help could not be had.
 ///
@@ -96,8 +99,8 @@ pub use single_instance::{Acquired, Activation, SingleInstance};
 #[non_exhaustive]
 pub enum Error {
     /// What the system gives cannot be used, with the reason: no directory to put a lock in, a
-    /// pipe the system refused, arguments too long to hand over, or a desktop that has no way to
-    /// register a shortcut.
+    /// pipe the system refused, arguments too long to hand over, a desktop that has no way to
+    /// register a shortcut, or no place to put an icon.
     Unavailable(String),
     /// Another instance holds the name but did not take the arguments: it did not answer in
     /// time, or, on Windows, it runs elevated and this process does not.
