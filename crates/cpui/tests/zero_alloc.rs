@@ -190,6 +190,10 @@ impl App for Everything {
                     path.item("主页");
                     path.current("设置");
                 });
+                ui.steps(1).children(|steps| {
+                    steps.item("账户");
+                    steps.item("资料").description("姓名和头像");
+                });
                 ui.spacer();
             });
             let t = ui.theme();

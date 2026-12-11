@@ -61,6 +61,8 @@ pub(crate) struct Access {
     pub(crate) position_in_set: Option<usize>,
     /// Bounds from its own hit areas rather than its node: a link inside a paragraph.
     pub(crate) own_rect: bool,
+    /// Speaks for its text, as a button does whatever its role: the text in it is not listed.
+    pub(crate) speaks: bool,
 }
 
 impl Access {
@@ -98,6 +100,7 @@ impl Access {
             size_of_set: None,
             position_in_set: None,
             own_rect: false,
+            speaks: false,
         }
     }
 
@@ -225,7 +228,8 @@ impl Context {
                 while let Some(p) = ancestor {
                     let role = self.access[p].role;
                     let listed = button && matches!(role, Role::Alert | Role::Label);
-                    if hidden[p] || speaks_for_children(role) && !listed {
+                    if hidden[p] || (speaks_for_children(role) || self.access[p].speaks) && !listed
+                    {
                         return false;
                     }
                     ancestor = parents[p];
