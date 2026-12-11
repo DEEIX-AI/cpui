@@ -396,7 +396,6 @@ impl Frame<'_> {
     }
 }
 
-/// Whether `c` is drawn to reach the cell edges and join the next cell.
 /// Whether `c` is a letter or digit that stays itself when narrowed. East Asian wide characters
 /// and enclosed ones, whose circles would turn into ovals, are scaled down instead.
 fn narrowable(c: char) -> bool {

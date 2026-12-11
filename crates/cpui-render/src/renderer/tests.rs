@@ -583,8 +583,8 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
             black,
             &fonts(&[], std::slice::from_ref(&font)),
         )
-        .unwrap();
-        renderer.set_hinting(hinting);
+        .unwrap()
+        .with_hinting(hinting);
         let mut end = 0.0;
         renderer.draw(|frame| {
             let (all, white) = (frame.bounds(), Color::hex(0xffffff));

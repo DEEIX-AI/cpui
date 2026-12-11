@@ -25,8 +25,7 @@ use crate::{
 /// Holds the fonts, glyph cache and presentation target, and draws whole frames.
 pub struct Renderer {
     pub(crate) target: Target,
-    /// May be shared by the windows of one thread.
-    /// The fonts and glyph cache, which other renderers may share.
+    /// The fonts and glyph cache, which the other windows of the thread may share.
     pub(crate) fonts: FontSystem,
     pub(crate) strokes: StrokeCache,
     scratch: Scratch,
@@ -372,7 +371,7 @@ fn plan(
             if inside != area {
                 region.add(area);
             }
-            region.add(offset(inside, by).intersect(rect));
+            region.add(inside.translate(by).intersect(rect));
         }
         if let Some((_, (dx, dy))) = change.moved {
             by = (by.0 + dx, by.1 + dy);
@@ -383,15 +382,6 @@ fn plan(
         return Some((region, None));
     }
     Some((region, (by != (0, 0)).then_some((rect, by))))
-}
-
-fn offset(rect: IRect, (dx, dy): (i32, i32)) -> IRect {
-    IRect {
-        x0: rect.x0 + dx,
-        y0: rect.y0 + dy,
-        x1: rect.x1 + dx,
-        y1: rect.y1 + dy,
-    }
 }
 
 /// The parts of `rect` that moving its pixels by `(dx, dy)` leaves behind.
@@ -1144,6 +1134,31 @@ impl Renderer {
             });
             // The image shows through the background and the base layer.
             let tinted = |argb: u32| wall.map(|wall| wall.tinted(Color::hex(argb & 0x00ff_ffff)));
+            // Draws the frame onto `canvas`, already cleared to what lies under it.
+            let mut draw = |canvas: Canvas<'_>| {
+                let mut frame = Frame {
+                    pending: (canvas.threads > 1).then_some(&mut *pending),
+                    canvas,
+                    glyphs: &mut *glyphs,
+                    strokes: &mut *strokes,
+                    scratch: &mut *scratch,
+                    gamma,
+                    dark,
+                    antialias,
+                    opaque: !transparent,
+                    scale,
+                    bounds,
+                    limit: all,
+                    shift: (0, 0),
+                    opacity: 1.0,
+                    background,
+                    based,
+                    toward: None,
+                    wall,
+                };
+                user(&mut frame);
+                frame.flush();
+            };
             // An `age`-frames-old buffer needs the later changes; unknown or too old redraws all.
             let total = i64::from(all.x1) * i64::from(all.y1);
             let plan = requested
@@ -1174,28 +1189,7 @@ impl Renderer {
                     for &(area, color) in based {
                         canvas.rect(area, color, rect, None, tinted(color));
                     }
-                    let mut frame = Frame {
-                        pending: (canvas.threads > 1).then_some(&mut *pending),
-                        canvas,
-                        glyphs: &mut *glyphs,
-                        strokes: &mut *strokes,
-                        scratch: &mut *scratch,
-                        gamma,
-                        dark,
-                        antialias,
-                        opaque: !transparent,
-                        scale,
-                        bounds,
-                        limit: all,
-                        shift: (0, 0),
-                        opacity: 1.0,
-                        background,
-                        based,
-                        toward: None,
-                        wall,
-                    };
-                    user(&mut frame);
-                    frame.flush();
+                    draw(canvas);
                 }
                 return Some(painted);
             }
@@ -1220,28 +1214,7 @@ impl Renderer {
             } else {
                 canvas.fill_layered(background, based);
             }
-            let mut frame = Frame {
-                pending: (canvas.threads > 1).then_some(pending),
-                canvas,
-                glyphs,
-                strokes,
-                scratch,
-                gamma,
-                dark,
-                antialias,
-                opaque: !transparent,
-                scale,
-                bounds,
-                limit: all,
-                shift: (0, 0),
-                opacity: 1.0,
-                background,
-                based,
-                toward: None,
-                wall,
-            };
-            user(&mut frame);
-            frame.flush();
+            draw(canvas);
             None
         };
 
@@ -1347,14 +1320,6 @@ impl Renderer {
             width: w as u32,
             height: h as u32,
         }
-    }
-}
-
-#[cfg(test)]
-impl Renderer {
-    /// Toggles hinting; call before drawing text, as cached bitmaps are kept.
-    fn set_hinting(&mut self, hinting: bool) {
-        self.fonts.0.borrow_mut().hinting = hinting;
     }
 }
 
