@@ -401,7 +401,8 @@ impl<'a> Ui<'a> {
         f: impl FnOnce(&mut Ui<'a>) -> R,
     ) -> R {
         let id = self.next_id(Kind::Scroll);
-        let horizontal = !both_axes && style.direction == Direction::Row;
+        // A row that wraps runs out of room downward.
+        let horizontal = !both_axes && style.direction == Direction::Row && !style.wrap;
         let x_id = across(id);
         let corner = both_axes && self.has_corner(id);
         let state = self.scroll_state(id, corner);

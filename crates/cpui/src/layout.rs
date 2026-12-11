@@ -813,11 +813,15 @@ impl Tree {
     fn place_lines(&mut self, i: usize, scale: f32) {
         let style = self.nodes[i].style;
         let (rect, shift) = self.unscrolled(i);
-        let x0 = rect.x + style.padding.left;
+        // Scrolled as the children of a row or column are; see `place`.
+        let ((bx, by), scrolled) = self.scrolled(i, shift);
+        let (bx, by) = (bx as f32 / scale, by as f32 / scale);
+        let x0 = rect.x + style.padding.left - bx;
         let inner = (rect.w - style.padding.left - style.padding.right).max(0.0);
         let window = self.nodes[0].rect;
         let (gap_x, gap_y) = style.gaps();
-        let mut y = rect.y + style.padding.top;
+        let top = rect.y + style.padding.top - by;
+        let mut y = top;
         let mut widest = 0.0f32;
         let mut start = self.nodes[i].first;
         while start != NONE {
@@ -834,7 +838,8 @@ impl Tree {
                 } else if let Some(pin) = c.pin {
                     (pin.origin(rect, c.rect), shift)
                 } else if c.style.absolute {
-                    (absolute_origin(c, rect), shift)
+                    let (x, y) = absolute_origin(c, rect);
+                    ((x - bx, y - by), scrolled)
                 } else {
                     let align = c.style.align_self.unwrap_or(style.cross);
                     let (top, _) = margins(&c.style, Axis::Y);
@@ -843,7 +848,7 @@ impl Tree {
                     let (dx, dy) = c.style.offset;
                     let at = (x + left + dx, y + down + dy);
                     x += outer(c, Axis::X) + gap_x + extra;
-                    (at, shift)
+                    (at, scrolled)
                 };
                 self.put(child, at, moved, scale);
                 child = next;
@@ -852,8 +857,17 @@ impl Tree {
             y += height + gap_y;
             start = end;
         }
-        let top = rect.y + style.padding.top;
         self.nodes[i].extent = (widest, (y - gap_y - top).max(0.0));
+    }
+
+    /// How the children of node `i` are scrolled: where they would draw scrolled by whole blocks,
+    /// in physical pixels, and the rest as their shift. Their coordinates stay as small and
+    /// precise as unscrolled ones, and only crossing a block changes where they draw.
+    fn scrolled(&self, i: usize, shift: (i32, i32)) -> ((i32, i32), (i32, i32)) {
+        let (x, y) = self.nodes[i].scroll;
+        let blocks = |px: i32| px - px.rem_euclid(SCROLL_BLOCK);
+        let (bx, by) = (blocks(x), blocks(y));
+        ((bx, by), (shift.0 - (x - bx), shift.1 - (y - by)))
     }
 
     fn place(&mut self, scale: f32) {
@@ -932,13 +946,7 @@ impl Tree {
             used += style.main_gap() * count.saturating_sub(1) as f32;
             let free = (main_len - used).max(0.0);
             let extra = spread(style.main, free, count);
-            // Children draw where they would scrolled by whole blocks, moved by the rest in whole
-            // physical pixels: their coordinates stay as small and precise as unscrolled ones,
-            // and only crossing a block changes where they draw.
-            let (x, y) = self.nodes[i].scroll;
-            let blocks = |px: i32| px - px.rem_euclid(SCROLL_BLOCK);
-            let (bx, by) = (blocks(x), blocks(y));
-            let scrolled = (shift.0 - (x - bx), shift.1 - (y - by));
+            let ((bx, by), scrolled) = self.scrolled(i, shift);
             let (main_blocks, cross_blocks) = if main == Axis::X { (bx, by) } else { (by, bx) };
             let mut cursor =
                 main_start + offset(style.main, free, count) - main_blocks as f32 / scale;
