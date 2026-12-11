@@ -5,11 +5,12 @@ mod platform;
 
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use cpui::Waker;
 
 use crate::Error;
+use crate::mailbox::Mailbox;
 use platform::{Claim, Sent};
 
 /// How many times a launch tries again when the instance it found is gone by the time it knocks.
@@ -165,9 +166,7 @@ impl SingleInstance {
     /// # });
     /// ```
     pub fn wake_with(&self, waker: Waker) {
-        if let Ok(mut slot) = self.shared.waker.lock() {
-            slot.get_or_insert(waker);
-        }
+        self.shared.wake_with(waker);
     }
 
     /// Takes the launches that handed their arguments over since the last call, oldest first.
@@ -186,13 +185,7 @@ impl SingleInstance {
     /// }
     /// ```
     pub fn activations(&self) -> impl Iterator<Item = Activation> + use<> {
-        let taken = self
-            .shared
-            .queue
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        taken.into_iter()
+        self.shared.take()
     }
 }
 
@@ -231,30 +224,7 @@ impl Activation {
 }
 
 /// What the door of the instance fills, from its own thread, and the application empties.
-#[derive(Default)]
-pub(crate) struct Shared {
-    queue: Mutex<Vec<Activation>>,
-    waker: Mutex<Option<Waker>>,
-}
-
-impl std::fmt::Debug for Shared {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Shared").finish_non_exhaustive()
-    }
-}
-
-impl Shared {
-    /// Queues `activation` and requests a frame.
-    pub(crate) fn push(&self, activation: Activation) {
-        if let Ok(mut queue) = self.queue.lock() {
-            queue.push(activation);
-        }
-        let waker = self.waker.lock().ok().and_then(|slot| slot.clone());
-        if let Some(waker) = waker {
-            waker.wake();
-        }
-    }
-}
+pub(crate) type Shared = Mailbox<Activation>;
 
 /// The name of `id` in the system, as `cpui-` and 16 hex digits, whatever `id` holds: the same
 /// on every build, short enough for a socket's path. `scope` makes it the user's where the

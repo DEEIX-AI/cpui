@@ -47,7 +47,7 @@ pub struct Response {
     pub(crate) changed: bool,
     pub(crate) submitted: bool,
     pub(crate) pasted: bool,
-    /// An alert's close button was pressed.
+    /// The close button of an alert or a badge was pressed.
     pub(crate) closed: bool,
 }
 
@@ -345,8 +345,8 @@ impl Response {
         self.pasted
     }
 
-    /// Whether the [close button](Element::closable) of an alert was pressed, which is not a
-    /// [click](Self::clicked) on the alert.
+    /// Whether the [close button](Element::closable) of an alert or a badge was pressed, which is
+    /// not a [click](Self::clicked) on it.
     ///
     /// # Examples
     ///
