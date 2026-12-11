@@ -170,6 +170,22 @@ fn subtree_end_marks_contiguous_range() {
 }
 
 #[test]
+fn a_size_that_is_not_a_number_counts_as_none() {
+    for size in [f32::NAN, f32::INFINITY] {
+        let mut t = Tree::default();
+        t.open(Style::column().w(200));
+        let bar = t.open(Style::row().w(size));
+        let fill = t.leaf(Style::default().w(Sizing::Grow(1.0)).h(4), (0.0, 0.0));
+        t.close();
+        let part = t.leaf(Style::default().w(Sizing::Percent(size)).h(4), (0.0, 0.0));
+        t.layout();
+        for node in [bar, fill, part] {
+            assert_eq!(t.nodes[node as usize].rect.w, 0.0, "{size}");
+        }
+    }
+}
+
+#[test]
 fn rebuilding_reuses_capacity() {
     let mut t = Tree::default();
     for _ in 0..2 {

@@ -576,7 +576,8 @@ impl Tree {
                 }
                 child = c.next;
             }
-            if excess == 0.0 {
+            // Space that is not a number can never be shared out: without this, forever.
+            if excess == 0.0 || !excess.is_finite() {
                 break;
             }
             let mut child = self.nodes[i].first;
@@ -1088,9 +1089,10 @@ fn limits(style: &Style, axis: Axis) -> (f32, f32) {
     }
 }
 
-/// The minimum wins.
+/// The minimum wins. A size that is not a number, as from a division by zero, counts as none.
 fn clamp(style: &Style, axis: Axis, v: f32) -> f32 {
     let (lo, hi) = limits(style, axis);
+    let v = if v.is_finite() { v } else { 0.0 };
     v.min(hi).max(lo)
 }
 
