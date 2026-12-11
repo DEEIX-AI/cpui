@@ -1,6 +1,6 @@
 //! Breadcrumb: links back up a path, the current page, and what screen readers are told.
 
-use crate::common::harness;
+use crate::common::window;
 use cpui::accesskit::{AriaCurrent, Role};
 use cpui::{App, Key, Ui};
 
@@ -27,26 +27,18 @@ impl App for Path {
 
 #[test]
 fn a_breadcrumb_is_a_named_landmark_of_links_and_the_current_page() {
-    let mut d = harness(Path::default());
-    assert_eq!(
-        d.ctx
-            .accessibility()
-            .nodes
-            .iter()
-            .filter(|(_, n)| n.role() == Role::Link)
-            .count(),
-        2
-    );
-    d.get(Role::Navigation, "Breadcrumb");
-    let current = d.get(Role::Label, "Widgets").node;
+    let mut harness = window(Path::default());
+    assert_eq!(harness.all(Role::Link).len(), 2);
+    harness.get(Role::Navigation, "Breadcrumb");
+    let current = harness.get(Role::Label, "Widgets").node;
     assert_eq!(current.aria_current(), Some(AriaCurrent::Page));
 
     // Enter on the focused link, or a click, reports the part once; the current page is no link.
-    d.key(Key::Tab);
-    d.key(Key::Enter);
-    assert_eq!(d.app.visited, ["Home"]);
-    d.click(Role::Link, "Docs");
-    assert_eq!(d.app.visited, ["Home", "Docs"]);
+    harness.key(Key::Tab);
+    harness.key(Key::Enter);
+    assert_eq!(harness.app.visited, ["Home"]);
+    harness.click(Role::Link, "Docs");
+    assert_eq!(harness.app.visited, ["Home", "Docs"]);
 }
 
 struct Icons;
@@ -62,11 +54,7 @@ impl App for Icons {
 
 #[test]
 fn an_icon_goes_before_the_text_of_a_part() {
-    let d = harness(Icons);
-    let width = |n: usize| {
-        let links = d.ctx.accessibility().nodes.into_iter().filter(|(_, n)| n.role() == Role::Link);
-        let bounds = links.map(|(_, n)| n.bounds().unwrap()).nth(n).unwrap();
-        bounds.x1 - bounds.x0
-    };
+    let harness = window(Icons);
+    let width = |n: usize| harness.all(Role::Link)[n].rect().w;
     assert!(width(1) > width(0) + 12.0, "{} and {}", width(0), width(1));
 }

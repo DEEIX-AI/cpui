@@ -1,6 +1,6 @@
 //! Keyboard focus and shortcuts.
 
-use crate::common::{harness, rect_center, sized};
+use crate::common::{rect_center, sized, window};
 use cpui::accesskit::Role;
 use cpui::{App, Key, Response, Shortcut, Style, Ui, Widget};
 use cpui_test::Harness;
@@ -45,98 +45,102 @@ impl App for Form {
 }
 
 fn form(app: Form) -> Harness<Form> {
-    let mut d = sized(app, 400.0, 400.0);
-    d.frame();
-    d
+    let mut harness = sized(app, 400.0, 400.0);
+    harness.frame();
+    harness
 }
 
 /// Sends `keys` in one frame, then draws an idle one.
-fn keys(d: &mut Harness<Form>, keys: &[Key]) {
-    d.ctx.input.keys.extend_from_slice(keys);
-    d.frame();
-    d.frame();
+fn keys(harness: &mut Harness<Form>, keys: &[Key]) {
+    harness.ctx.input.keys.extend_from_slice(keys);
+    harness.frame();
+    harness.frame();
 }
 
-fn tab(d: &mut Harness<Form>, n: usize, back: bool) {
-    d.ctx.input.shift = back;
+fn tab(harness: &mut Harness<Form>, n: usize, back: bool) {
+    harness.hold_shift(back);
     for _ in 0..n {
-        keys(d, &[Key::Tab]);
+        keys(harness, &[Key::Tab]);
     }
-    d.ctx.input.shift = false;
+    harness.hold_shift(false);
 }
 
 #[test]
 fn tab_moves_focus_in_order_and_space_activates() {
-    let mut d = form(Form::default());
+    let mut harness = form(Form::default());
     // The second Tab reaches the button.
-    tab(&mut d, 2, false);
-    keys(&mut d, &[Key::Space]);
-    assert_eq!(d.app.clicks, 1);
-    tab(&mut d, 1, false);
-    keys(&mut d, &[Key::Space]);
-    assert!(d.app.agree);
-    tab(&mut d, 1, true);
-    keys(&mut d, &[Key::Enter]);
-    assert_eq!(d.app.clicks, 2);
-    assert_eq!(d.app.name, "", "the space did not land in the input");
+    tab(&mut harness, 2, false);
+    keys(&mut harness, &[Key::Space]);
+    assert_eq!(harness.app.clicks, 1);
+    tab(&mut harness, 1, false);
+    keys(&mut harness, &[Key::Space]);
+    assert!(harness.app.agree);
+    tab(&mut harness, 1, true);
+    keys(&mut harness, &[Key::Enter]);
+    assert_eq!(harness.app.clicks, 2);
+    assert_eq!(harness.app.name, "", "the space did not land in the input");
 }
 
 #[test]
 fn tabbing_into_an_input_selects_its_text() {
-    let mut d = form(Form {
+    let mut harness = form(Form {
         name: "旧名字".into(),
         ..Form::default()
     });
-    tab(&mut d, 1, false);
-    d.ctx.input.text.push('新');
-    d.frame();
-    assert_eq!(d.app.name, "新");
+    tab(&mut harness, 1, false);
+    harness.type_text("新");
+    assert_eq!(harness.app.name, "新");
 }
 
 #[test]
 fn arrows_adjust_the_focused_slider_tabs_and_select() {
-    let mut d = form(Form::default());
-    tab(&mut d, 4, false);
-    keys(&mut d, &[Key::Right, Key::Right, Key::Right]);
-    assert_eq!(d.app.volume, 3.0);
-    keys(&mut d, &[Key::End]);
-    assert_eq!(d.app.volume, 10.0);
-    tab(&mut d, 1, false);
-    keys(&mut d, &[Key::Right, Key::Right, Key::Right]);
-    assert_eq!(d.app.tab, 2, "stops at the last one");
-    tab(&mut d, 1, false);
-    keys(&mut d, &[Key::Down]);
-    assert_eq!(d.app.fruit, 1);
-    keys(&mut d, &[Key::Up, Key::Up]);
-    assert_eq!(d.app.fruit, 0);
+    let mut harness = form(Form::default());
+    tab(&mut harness, 4, false);
+    keys(&mut harness, &[Key::Right, Key::Right, Key::Right]);
+    assert_eq!(harness.app.volume, 3.0);
+    keys(&mut harness, &[Key::End]);
+    assert_eq!(harness.app.volume, 10.0);
+    tab(&mut harness, 1, false);
+    keys(&mut harness, &[Key::Right, Key::Right, Key::Right]);
+    assert_eq!(harness.app.tab, 2, "stops at the last one");
+    tab(&mut harness, 1, false);
+    keys(&mut harness, &[Key::Down]);
+    assert_eq!(harness.app.fruit, 1);
+    keys(&mut harness, &[Key::Up, Key::Up]);
+    assert_eq!(harness.app.fruit, 0);
 }
 
 #[test]
 fn dialogs_keep_focus_inside() {
-    let mut d = form(Form {
+    let mut harness = form(Form {
         dialog: true,
         ..Form::default()
     });
     for _ in 0..5 {
-        tab(&mut d, 1, false);
-        keys(&mut d, &[Key::Space]);
+        tab(&mut harness, 1, false);
+        keys(&mut harness, &[Key::Space]);
     }
     assert_eq!(
-        (d.app.dialog_clicks, d.app.clicks, d.app.agree),
+        (
+            harness.app.dialog_clicks,
+            harness.app.clicks,
+            harness.app.agree
+        ),
         (5, 0, false)
     );
 }
 
 #[test]
 fn shortcuts_are_reported_to_the_ui() {
-    let mut d = form(Form::default());
-    d.ctx.input.shortcuts.push(Shortcut::command('S'));
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.saved, 1);
-    d.ctx.input.shortcuts.push(Shortcut::command('s').shift());
-    d.frame();
-    assert_eq!(d.app.saved, 1, "with Shift held it is a different shortcut");
+    let mut harness = form(Form::default());
+    harness.shortcut(Shortcut::command('S'));
+    harness.frame();
+    assert_eq!(harness.app.saved, 1);
+    harness.shortcut(Shortcut::command('s').shift());
+    assert_eq!(
+        harness.app.saved, 1,
+        "with Shift held it is a different shortcut"
+    );
 }
 
 #[test]
@@ -178,30 +182,36 @@ fn clear_focus_takes_the_keyboard_from_widgets_but_not_from_an_open_menu() {
         }
     }
 
-    let mut d = harness(Editor::default());
-    d.app.focus = true;
-    assert!(d.frame().ime);
-    d.app.holds = true;
-    assert!(!d.frame().ime, "the input method closes at once");
-    d.type_text("a");
-    assert_eq!((d.app.query.as_str(), d.app.typed.as_str()), ("", "a"));
+    let mut harness = window(Editor::default());
+    harness.app.focus = true;
+    assert!(harness.frame().ime);
+    harness.app.holds = true;
+    assert!(!harness.frame().ime, "the input method closes at once");
+    harness.type_text("a");
+    assert_eq!(
+        (harness.app.query.as_str(), harness.app.typed.as_str()),
+        ("", "a")
+    );
 
-    d.click(Role::Button, "More");
-    d.key(Key::Down);
-    d.key(Key::Enter);
-    assert!(d.app.copied, "the menu is still used from the keyboard");
+    harness.click(Role::Button, "More");
+    harness.key(Key::Down);
+    harness.key(Key::Enter);
+    assert!(
+        harness.app.copied,
+        "the menu is still used from the keyboard"
+    );
 
     // A request that waits for the dialog to close is dropped with the focus.
-    d.app.holds = false;
-    d.click(Role::Button, "Settings");
-    (d.app.holds, d.app.focus) = (true, true);
-    d.frame();
-    d.app.holds = false;
-    d.click(Role::Button, "Done");
-    assert!(!d.frame().ime);
+    harness.app.holds = false;
+    harness.click(Role::Button, "Settings");
+    (harness.app.holds, harness.app.focus) = (true, true);
+    harness.frame();
+    harness.app.holds = false;
+    harness.click(Role::Button, "Done");
+    assert!(!harness.frame().ime);
 
-    d.app.focus = true;
-    assert!(d.frame().ime, "the input can take the focus again");
+    harness.app.focus = true;
+    assert!(harness.frame().ime, "the input can take the focus again");
 }
 
 #[test]
@@ -221,24 +231,24 @@ fn tab_passes_over_a_widget_that_is_no_tab_stop() {
         }
     }
 
-    let mut d = harness(Bar::default());
-    let tab = |d: &mut Harness<Bar>, back: bool| {
-        d.ctx.input.shift = back;
-        d.key(Key::Tab);
-        d.ctx.input.shift = false;
-        d.frame();
-        d.app.0.clone()
+    let mut harness = window(Bar::default());
+    let tab = |harness: &mut Harness<Bar>, back: bool| {
+        harness.hold_shift(back);
+        harness.key(Key::Tab);
+        harness.hold_shift(false);
+        harness.frame();
+        harness.app.0.clone()
     };
-    assert_eq!(tab(&mut d, false), ["Save"]);
+    assert_eq!(tab(&mut harness, false), ["Save"]);
     assert_eq!(
-        tab(&mut d, true),
+        tab(&mut harness, true),
         ["Open"],
         "back past it, round to the end"
     );
-    d.click(Role::Button, "Close");
-    assert_eq!(d.app.0, ["Close"], "a press still focuses it");
+    harness.click(Role::Button, "Close");
+    assert_eq!(harness.app.0, ["Close"], "a press still focuses it");
     assert_eq!(
-        tab(&mut d, false),
+        tab(&mut harness, false),
         ["Save"],
         "and Tab goes on to its neighbor"
     );
@@ -260,20 +270,20 @@ fn a_focus_ring_the_window_edge_would_cut_goes_inside() {
         }
     }
 
-    let mut d = sized(Corner(cpui::Rect::default()), 200.0, 100.0);
+    let mut harness = sized(Corner(cpui::Rect::default()), 200.0, 100.0);
     // The button's last column, at its middle.
     let (x, y) = (
-        (d.app.0.right() - 1.0) as u32,
-        (d.app.0.y + d.app.0.h / 2.0) as u32,
+        (harness.app.0.right() - 1.0) as u32,
+        (harness.app.0.y + harness.app.0.h / 2.0) as u32,
     );
-    let at = |d: &Harness<Corner>| {
-        let image = d.snapshot();
+    let at = |harness: &Harness<Corner>| {
+        let image = harness.snapshot();
         image.pixels[(y * image.width + x) as usize]
     };
-    let before = at(&d);
-    d.key(Key::Tab);
+    let before = at(&harness);
+    harness.key(Key::Tab);
     assert_ne!(
-        at(&d),
+        at(&harness),
         before,
         "the ring shows inside the button, over its fill"
     );
@@ -299,15 +309,18 @@ fn a_focus_ring_a_scroll_area_would_cut_goes_inside() {
 
     // Whether focusing the button changes the first row of its fill, where an inside ring draws.
     let ring_inside = |pad: f32| {
-        let mut d = sized(Strip(pad, cpui::Rect::default()), 200.0, 100.0);
-        let at = |d: &Harness<Strip>| {
-            let image = d.snapshot();
-            let (x, y) = ((d.app.1.x + d.app.1.w / 2.0) as u32, d.app.1.y as u32);
+        let mut harness = sized(Strip(pad, cpui::Rect::default()), 200.0, 100.0);
+        let at = |harness: &Harness<Strip>| {
+            let image = harness.snapshot();
+            let (x, y) = (
+                (harness.app.1.x + harness.app.1.w / 2.0) as u32,
+                harness.app.1.y as u32,
+            );
             image.pixels[(y * image.width + x) as usize]
         };
-        let before = at(&d);
-        d.key(Key::Tab);
-        at(&d) != before
+        let before = at(&harness);
+        harness.key(Key::Tab);
+        at(&harness) != before
     };
     assert!(ring_inside(0.0), "the area's edge would cut it");
     assert!(!ring_inside(4.0), "room around the button keeps it outside");
@@ -361,43 +374,37 @@ impl App for Told {
 
 #[test]
 fn widgets_are_told_when_the_keyboard_leaves_and_when_a_press_ends() {
-    let mut d = harness(Told::default());
+    let mut harness = window(Told::default());
     // Into the name, then through its edit menu and out of it again.
-    d.key(Key::Tab);
-    d.ctx.input.pointer = Some(d.all(Role::TextInput)[0].center());
-    d.ctx.input.secondary = true;
-    d.frame();
-    d.key(Key::Down);
-    d.key(Key::Escape);
-    d.frame();
-    assert!(d.app.lost.is_empty(), "the menu is the name's own");
+    harness.key(Key::Tab);
+    harness.secondary_click_at(harness.all(Role::TextInput)[0].center());
+    harness.key(Key::Down);
+    harness.key(Key::Escape);
+    harness.frame();
+    assert!(harness.app.lost.is_empty(), "the menu is the name's own");
     // On to the combobox, down its list and choosing there, then on.
     for key in [Key::Tab, Key::Down, Key::Down, Key::Enter, Key::Tab] {
-        d.key(key);
-        d.frame();
+        harness.key(key);
+        harness.frame();
     }
-    assert_eq!(d.app.lost, ["name", "fruit"], "once each, on leaving");
+    assert_eq!(harness.app.lost, ["name", "fruit"], "once each, on leaving");
     // From one thumb to the other is not leaving.
-    d.key(Key::Tab);
-    d.frame();
-    assert_eq!(d.app.lost, ["name", "fruit"]);
+    harness.key(Key::Tab);
+    harness.frame();
+    assert_eq!(harness.app.lost, ["name", "fruit"]);
     // Typing in the app's own widget says nothing of the button beside the field.
-    d.key(Key::Tab);
-    d.type_text("a");
-    assert_eq!(d.app.query, "a");
-    assert_eq!(d.app.lost, ["name", "fruit", "volume"]);
+    harness.key(Key::Tab);
+    harness.type_text("a");
+    assert_eq!(harness.app.query, "a");
+    assert_eq!(harness.app.lost, ["name", "fruit", "volume"]);
     // Dragged and let go far from the slider.
-    let at = d.get(Role::Group, "音量").center();
-    d.ctx.input.pointer = Some(at);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((390.0, 290.0));
-    d.frame();
-    assert!(d.app.released.is_empty(), "still held");
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.released, ["volume"]);
+    let at = harness.get(Role::Group, "音量").center();
+    harness.press_at(at);
+    harness.move_to((390.0, 290.0));
+    assert!(harness.app.released.is_empty(), "still held");
+    harness.release();
+    harness.frame();
+    assert_eq!(harness.app.released, ["volume"]);
 }
 
 /// Widgets whose own id is no Tab stop, and items that Tab passes over, each below the fold of a
@@ -455,14 +462,21 @@ fn focus_asked_of_a_widget_reaches_its_part_or_item_and_scrolls_to_it() {
             which,
             ..Deep::default()
         };
-        let mut d = harness(app);
-        d.app.ask = true;
+        let mut harness = window(app);
+        harness.app.ask = true;
         for _ in 0..3 {
-            d.frame();
+            harness.frame();
         }
-        assert!(d.app.asked.is_some_and(|r| r.focused()), "widget {which}");
+        assert!(
+            harness.app.asked.is_some_and(|r| r.focused()),
+            "widget {which}"
+        );
         // The 100 pixel area reaches past the 200 above the widget.
-        assert!(d.app.scrolled > 120.0, "widget {which}: {}", d.app.scrolled);
+        assert!(
+            harness.app.scrolled > 120.0,
+            "widget {which}: {}",
+            harness.app.scrolled
+        );
     }
 }
 
@@ -481,10 +495,7 @@ fn a_secondary_press_on_a_part_is_one_on_the_widget() {
             self.pressed |= calendar.secondary_clicked();
         }
     }
-    let mut d = harness(Month::default());
-    d.ctx.input.pointer = Some(rect_center(d.app.rect));
-    d.frame();
-    d.ctx.input.secondary = true;
-    d.frame();
-    assert!(d.app.pressed);
+    let mut harness = window(Month::default());
+    harness.secondary_click_at(rect_center(harness.app.rect));
+    assert!(harness.app.pressed);
 }

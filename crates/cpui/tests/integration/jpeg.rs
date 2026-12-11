@@ -20,9 +20,9 @@ fn a_jpeg_decodes_to_its_size_and_colors() {
     let bitmap = Bitmap::from_jpeg(RED).unwrap();
     assert_eq!(bitmap.size(), (8, 8));
     // Lossy compression keeps it near pure red.
-    let mut d = sized(Show(bitmap), 16.0, 16.0);
-    d.frame();
-    let image = d.snapshot();
+    let mut harness = sized(Show(bitmap), 16.0, 16.0);
+    harness.frame();
+    let image = harness.snapshot();
     let p = image.pixels[8 * image.width as usize + 8];
     let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
     assert!(r > 240 && g < 16 && b < 16, "({r}, {g}, {b})");

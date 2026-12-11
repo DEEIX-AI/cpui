@@ -1,6 +1,6 @@
 //! Avatars: the name for assistive technology, sizes, and groups that overlap and count.
 
-use crate::common::{harness, sized};
+use crate::common::{sized, window};
 use cpui::accesskit::Role;
 use cpui::{App, Bitmap, Style, Ui};
 use cpui_test::Harness;
@@ -26,23 +26,21 @@ impl App for Page {
 
 fn page(max: usize) -> Harness<Page> {
     let photo = Bitmap::from_rgba(8, 4, vec![200_u8; 8 * 4 * 4]).unwrap();
-    harness(Page { photo, max })
+    window(Page { photo, max })
 }
 
-fn avatars(d: &Harness<Page>) -> Vec<(String, f64, f64)> {
-    let nodes = d.ctx.accessibility().nodes;
-    let images = nodes.iter().filter(|(_, n)| n.role() == Role::Image);
-    let seen = images.map(|(_, n)| {
-        let b = n.bounds().unwrap();
-        (n.label().unwrap_or_default().to_owned(), b.x0, b.width())
+fn avatars(harness: &Harness<Page>) -> Vec<(String, f64, f64)> {
+    let seen = harness.all(Role::Image).into_iter().map(|image| {
+        let b = image.node.bounds().unwrap();
+        (image.name().unwrap_or_default().to_owned(), b.x0, b.width())
     });
     seen.collect()
 }
 
 #[test]
 fn an_avatar_is_named_and_as_large_as_asked() {
-    let d = page(usize::MAX);
-    let all = avatars(&d);
+    let harness = page(usize::MAX);
+    let all = avatars(&harness);
     assert_eq!(all[0].0, "Ada Lovelace");
     assert_eq!(all[0].2, 32.0, "as high as a control");
     assert_eq!((all[1].0.as_str(), all[1].2), ("Solo", 40.0));
@@ -50,22 +48,18 @@ fn an_avatar_is_named_and_as_large_as_asked() {
 
 #[test]
 fn a_group_overlaps_and_counts_what_it_does_not_show() {
-    let d = page(usize::MAX);
-    let group = &avatars(&d)[2..];
+    let harness = page(usize::MAX);
+    let group = &avatars(&harness)[2..];
     assert_eq!(group.len(), 5);
     // Each starts before the one before it ends.
     assert!(group.windows(2).all(|pair| pair[1].1 < pair[0].1 + pair[0].2));
 
-    let d = page(3);
-    let group = &avatars(&d)[2..];
+    let harness = page(3);
+    let group = &avatars(&harness)[2..];
     let names: Vec<_> = group.iter().map(|(name, ..)| name.as_str()).collect();
     assert_eq!(names, ["One A", "Two B", "Three C"]);
-    let texts: Vec<_> = d
-        .ctx
-        .accessibility()
-        .nodes
-        .into_iter()
-        .filter_map(|(_, n)| n.value().map(str::to_owned))
+    let texts: Vec<_> = (harness.all(Role::Label).iter())
+        .filter_map(|text| text.name().map(str::to_owned))
         .collect();
     assert!(texts.iter().any(|text| text == "+2"), "{texts:?}");
     assert!(
@@ -86,10 +80,9 @@ fn shown_initials(names: &'static [&'static str]) -> Vec<String> {
             });
         }
     }
-    let d = sized(Names(names), 600.0, 100.0);
-    let nodes = d.ctx.accessibility().nodes;
-    let texts = nodes.iter().filter(|(_, n)| n.role() == Role::Label);
-    texts.filter_map(|(_, n)| n.value().map(str::to_owned)).collect()
+    let harness = sized(Names(names), 600.0, 100.0);
+    let texts = harness.all(Role::Label);
+    texts.iter().filter_map(|text| text.name().map(str::to_owned)).collect()
 }
 
 #[test]
@@ -121,11 +114,10 @@ fn small_avatars_in_a_group_overlap_by_their_own_size() {
             });
         }
     }
-    let d = harness(Small);
-    let nodes = d.ctx.accessibility().nodes;
-    let mut images = nodes.iter().filter(|(_, n)| n.role() == Role::Image);
-    let mut next = || images.next().unwrap().1.bounds().unwrap();
-    let (first, second) = (next(), next());
+    let harness = window(Small);
+    let images = harness.all(Role::Image);
+    let bounds = |n: usize| images[n].node.bounds().unwrap();
+    let (first, second) = (bounds(0), bounds(1));
     // Ringed discs 16 + 2 × 2 across, each covering a quarter of 16 of the one before.
     assert_eq!(first.width(), 20.0);
     assert_eq!(second.x0 - first.x0, 16.0);

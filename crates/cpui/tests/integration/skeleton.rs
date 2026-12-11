@@ -22,10 +22,10 @@ fn frames(motion: f32) -> (bool, usize) {
         motion,
         ..Theme::light()
     };
-    let mut d = Harness::with(Setup::new().size(300, 200).theme(theme).motion(true), Page);
-    let out = d.frame();
-    let background = d.snapshot().pixels[0];
-    let drawn = d.snapshot().pixels.iter().filter(|&&p| p != background).count();
+    let mut harness = Harness::with(Setup::new().size(300, 200).theme(theme).motion(true), Page);
+    let out = harness.frame();
+    let background = harness.snapshot().pixels[0];
+    let drawn = harness.snapshot().pixels.iter().filter(|&&p| p != background).count();
     (out.repaint, drawn)
 }
 

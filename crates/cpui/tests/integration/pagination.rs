@@ -1,6 +1,6 @@
 //! Pagination: a controlled page, ends that disable, and the keyboard.
 
-use crate::common::harness;
+use crate::common::window;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Ui};
 use cpui_test::Harness;
@@ -28,7 +28,7 @@ impl App for Pages {
 }
 
 fn pages(page: usize, pages: usize) -> Harness<Pages> {
-    harness(Pages {
+    window(Pages {
         page,
         pages,
         ..Pages::default()
@@ -36,7 +36,7 @@ fn pages(page: usize, pages: usize) -> Harness<Pages> {
 }
 
 fn simple(page: usize, pages: usize) -> Harness<Pages> {
-    harness(Pages {
+    window(Pages {
         page,
         pages,
         simple: true,
@@ -44,28 +44,23 @@ fn simple(page: usize, pages: usize) -> Harness<Pages> {
     })
 }
 
-fn buttons(d: &Harness<Pages>) -> usize {
-    d.ctx
-        .accessibility()
-        .nodes
-        .iter()
-        .filter(|(_, node)| node.role() == Role::Button)
-        .count()
+fn buttons(harness: &Harness<Pages>) -> usize {
+    harness.all(Role::Button).len()
 }
 
 #[test]
 fn a_pick_changes_the_page_once() {
-    let mut d = pages(0, 10);
-    d.click(Role::Button, "Page 3");
-    assert_eq!((d.app.page, d.app.changes), (2, 1));
+    let mut harness = pages(0, 10);
+    harness.click(Role::Button, "Page 3");
+    assert_eq!((harness.app.page, harness.app.changes), (2, 1));
     // The frame after, and the current page, report nothing more.
-    d.frame();
-    d.click(Role::Button, "Page 3, current");
-    assert_eq!(d.app.changes, 1);
-    d.click(Role::Button, "Next page");
-    d.click(Role::Button, "Previous page");
-    d.click(Role::Button, "Previous page");
-    assert_eq!((d.app.page, d.app.changes), (1, 4));
+    harness.frame();
+    harness.click(Role::Button, "Page 3, current");
+    assert_eq!(harness.app.changes, 1);
+    harness.click(Role::Button, "Next page");
+    harness.click(Role::Button, "Previous page");
+    harness.click(Role::Button, "Previous page");
+    assert_eq!((harness.app.page, harness.app.changes), (1, 4));
 }
 
 #[test]
@@ -85,51 +80,45 @@ fn the_ends_disable_and_a_page_past_the_end_shows_as_the_last() {
 #[test]
 fn the_keyboard_stays_on_a_button_as_the_page_changes() {
     // The button of the page picked keeps the focus, though pages shift under the others.
-    let mut d = pages(5, 10);
-    d.click(Role::Button, "Page 7");
-    d.key(Key::Space);
-    assert_eq!((d.app.page, d.app.changes), (6, 1));
+    let mut harness = pages(5, 10);
+    harness.click(Role::Button, "Page 7");
+    harness.key(Key::Space);
+    assert_eq!((harness.app.page, harness.app.changes), (6, 1));
     // The next button keeps it, and pages again.
-    let mut d = pages(0, 10);
-    d.click(Role::Button, "Next page");
-    d.key(Key::Space);
-    assert_eq!(d.app.page, 2);
+    let mut harness = pages(0, 10);
+    harness.click(Role::Button, "Next page");
+    harness.key(Key::Space);
+    assert_eq!(harness.app.page, 2);
     // At an end the button disables, and the focus moves to the page reached: Tab goes on from
     // there, rather than from a button that no longer takes it.
-    let mut d = pages(1, 10);
-    d.click(Role::Button, "Previous page");
-    d.key(Key::Tab);
-    d.key(Key::Space);
-    assert_eq!(d.app.page, 1);
-    let mut d = pages(8, 10);
-    d.click(Role::Button, "Next page");
-    d.ctx.input.shift = true;
-    d.key(Key::Tab);
-    d.ctx.input.shift = false;
-    d.key(Key::Space);
-    assert_eq!(d.app.page, 8);
+    let mut harness = pages(1, 10);
+    harness.click(Role::Button, "Previous page");
+    harness.key(Key::Tab);
+    harness.key(Key::Space);
+    assert_eq!(harness.app.page, 1);
+    let mut harness = pages(8, 10);
+    harness.click(Role::Button, "Next page");
+    harness.hold_shift(true);
+    harness.key(Key::Tab);
+    harness.hold_shift(false);
+    harness.key(Key::Space);
+    assert_eq!(harness.app.page, 8);
     // The same in the simple form, where the other button takes the focus.
-    let mut d = simple(3, 5);
-    d.click(Role::Button, "Next page");
-    d.key(Key::Space);
-    assert_eq!(d.app.page, 3);
-    let mut d = simple(1, 2);
-    d.click(Role::Button, "Previous page");
-    d.key(Key::Space);
-    assert_eq!(d.app.page, 1);
+    let mut harness = simple(3, 5);
+    harness.click(Role::Button, "Next page");
+    harness.key(Key::Space);
+    assert_eq!(harness.app.page, 3);
+    let mut harness = simple(1, 2);
+    harness.click(Role::Button, "Previous page");
+    harness.key(Key::Space);
+    assert_eq!(harness.app.page, 1);
 }
 
 #[test]
 fn the_simple_form_shows_the_page_and_the_count() {
-    let mut d = simple(2, 5);
-    assert!(
-        d.ctx
-            .accessibility()
-            .nodes
-            .iter()
-            .any(|(_, node)| node.value() == Some("3 / 5"))
-    );
-    assert_eq!(buttons(&d), 2);
-    d.click(Role::Button, "Next page");
-    assert_eq!((d.app.page, d.app.changes), (3, 1));
+    let mut harness = simple(2, 5);
+    harness.get(Role::Label, "3 / 5");
+    assert_eq!(buttons(&harness), 2);
+    harness.click(Role::Button, "Next page");
+    assert_eq!((harness.app.page, harness.app.changes), (3, 1));
 }

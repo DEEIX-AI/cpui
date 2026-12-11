@@ -1,11 +1,10 @@
 //! Shared setup for the integration tests, which drive apps with `cpui-test`.
 
-use cpui::accesskit::Node;
 use cpui::{App, Rect};
 use cpui_test::{Harness, Setup};
 
 /// Runs `app` in a 400 × 300 window, the size most of these tests are written for.
-pub fn harness<A: App>(app: A) -> Harness<A> {
+pub fn window<A: App>(app: A) -> Harness<A> {
     sized(app, 400.0, 300.0)
 }
 
@@ -17,10 +16,4 @@ pub fn sized<A: App>(app: A, width: f32, height: f32) -> Harness<A> {
 /// The middle of `r`.
 pub fn rect_center(r: Rect) -> (f32, f32) {
     (r.x + r.w / 2.0, r.y + r.h / 2.0)
-}
-
-/// The middle of `node`.
-pub fn center(node: &Node) -> (f32, f32) {
-    let b = node.bounds().unwrap();
-    (((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
 }

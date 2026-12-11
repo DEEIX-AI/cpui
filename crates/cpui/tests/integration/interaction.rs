@@ -6,10 +6,10 @@ use cpui::accesskit::Role;
 use cpui::{App, Edges, Key, Place, Rect, Style, TableColumn, Theme, Ui};
 use cpui_test::{Harness, Setup};
 
-use crate::common::{harness, rect_center, sized};
+use crate::common::{sized, window};
 
 /// Runs `app` in the 600 × 400 window these tests are written for.
-fn window<A: App>(app: A) -> Harness<A> {
+fn large<A: App>(app: A) -> Harness<A> {
     sized(app, 600.0, 400.0)
 }
 
@@ -20,16 +20,16 @@ fn gliding<A: App>(app: A) -> Harness<A> {
 
 /// Draws the frame `ms` after the one `since` stood for, with the input set by `input`.
 fn frame_at<A: App>(
-    d: &mut Harness<A>,
+    harness: &mut Harness<A>,
     since: &mut u64,
     ms: u64,
     input: impl FnOnce(&mut cpui::Input),
 ) {
     // The frames before it come first, so that the input arrives with the one at `ms`.
     let step = (ms - *since).min(16);
-    d.advance(Duration::from_millis(ms - *since - step));
-    input(&mut d.ctx.input);
-    d.advance(Duration::from_millis(step));
+    harness.advance(Duration::from_millis(ms - *since - step));
+    input(&mut harness.ctx.input);
+    harness.advance(Duration::from_millis(step));
     *since = ms;
 }
 
@@ -38,101 +38,90 @@ struct Form {
     clicks: u32,
     name: String,
     submitted: u32,
-    button: Rect,
-    input: Rect,
 }
 
 impl App for Form {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20.0).gap(10.0).w_fill()).children(|ui| {
-            let r = ui.button("按钮").response();
-            self.button = r.rect();
-            self.clicks += u32::from(r.clicked());
-            let r = ui.text_input(&mut self.name).placeholder("名字").response();
-            self.input = r.rect();
-            self.submitted += u32::from(r.submitted());
+            self.clicks += u32::from(ui.button("按钮").clicked());
+            let input = ui.text_input(&mut self.name).placeholder("名字");
+            self.submitted += u32::from(input.submitted());
         });
     }
 }
 
 #[test]
 fn click_counts_once_and_needs_release_on_target() {
-    let mut d = window(Form::default());
-    d.frame();
-    d.frame();
-    let at = rect_center(d.app.button);
-    d.click_at(at);
-    d.frame();
-    assert_eq!(d.app.clicks, 1);
+    let mut harness = large(Form::default());
+    harness.frame();
+    harness.frame();
+    let at = harness.get(Role::Button, "按钮").center();
+    harness.click_at(at);
+    harness.frame();
+    assert_eq!(harness.app.clicks, 1);
 
-    d.press_at(at);
-    d.release_at((590.0, 390.0));
-    assert_eq!(d.app.clicks, 1);
+    harness.press_at(at);
+    harness.release_at((590.0, 390.0));
+    assert_eq!(harness.app.clicks, 1);
 }
 
 #[test]
 fn input_takes_focus_and_edits_by_grapheme() {
-    let mut d = window(Form::default());
-    d.frame();
-    d.frame();
-    let at = rect_center(d.app.input);
-    d.click_at(at);
+    let mut harness = large(Form::default());
+    harness.frame();
+    harness.frame();
+    let at = harness.only(Role::TextInput).center();
+    harness.click_at(at);
 
-    d.ctx.input.text.push_str("ab👍🏽c");
-    let out = d.frame();
+    let out = harness.type_text("ab👍🏽c");
     assert!(out.ime, "ime is enabled while focused");
     assert!(out.ime_area.is_some());
-    assert_eq!(d.app.name, "ab👍🏽c");
+    assert_eq!(harness.app.name, "ab👍🏽c");
 
     // Backspace deletes a whole grapheme cluster.
-    d.ctx.input.keys.extend([Key::Left, Key::Backspace]);
-    d.frame();
-    assert_eq!(d.app.name, "abc");
-    d.ctx.input.text.push('中');
-    d.frame();
-    assert_eq!(d.app.name, "ab中c");
+    harness.ctx.input.keys.extend([Key::Left, Key::Backspace]);
+    harness.frame();
+    assert_eq!(harness.app.name, "abc");
+    harness.type_text("中");
+    assert_eq!(harness.app.name, "ab中c");
 
-    d.ctx.input.keys.push(Key::Enter);
-    d.frame();
-    assert_eq!(d.app.submitted, 1);
+    harness.key(Key::Enter);
+    assert_eq!(harness.app.submitted, 1);
 
-    d.ctx.input.keys.push(Key::Escape);
-    d.frame();
-    assert!(!d.frame().ime, "escape releases focus");
+    harness.key(Key::Escape);
+    assert!(!harness.frame().ime, "escape releases focus");
 }
 
 #[test]
 fn clicking_elsewhere_drops_focus() {
-    let mut d = window(Form::default());
-    d.frame();
-    d.frame();
-    let at = rect_center(d.app.input);
-    d.click_at(at);
-    assert!(d.frame().ime);
-    d.click_at((590.0, 390.0));
-    assert!(!d.frame().ime);
-    d.ctx.input.text.push('x');
-    d.frame();
-    assert_eq!(d.app.name, "", "typing is ignored without focus");
+    let mut harness = large(Form::default());
+    harness.frame();
+    harness.frame();
+    let at = harness.only(Role::TextInput).center();
+    harness.click_at(at);
+    assert!(harness.frame().ime);
+    harness.click_at((590.0, 390.0));
+    assert!(!harness.frame().ime);
+    harness.type_text("x");
+    assert_eq!(harness.app.name, "", "typing is ignored without focus");
 }
 
 /// A touch tap presses and releases in one frame, then the finger leaves.
-fn tap(d: &mut Harness<Form>, at: (f32, f32)) -> bool {
-    d.ctx.input.pointer = Some(at);
-    (d.ctx.input.pressed, d.ctx.input.released) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = None;
-    d.frame().ime
+fn tap(harness: &mut Harness<Form>, at: (f32, f32)) -> bool {
+    harness.ctx.input.pointer = Some(at);
+    (harness.ctx.input.pressed, harness.ctx.input.released) = (true, true);
+    harness.frame();
+    harness.leave().ime
 }
 
 #[test]
 fn tapping_elsewhere_drops_focus() {
-    let mut d = window(Form::default());
-    d.frame();
-    d.frame();
-    let at = rect_center(d.app.input);
-    assert!(tap(&mut d, at));
-    assert!(!tap(&mut d, (590.0, 390.0)));
+    let mut harness = large(Form::default());
+    harness.frame();
+    harness.frame();
+    let at = harness.only(Role::TextInput).center();
+    assert!(tap(&mut harness, at));
+    assert!(!tap(&mut harness, (590.0, 390.0)));
 }
 
 struct Rows {
@@ -157,33 +146,33 @@ impl App for Rows {
 
 #[test]
 fn virtual_list_builds_only_visible_rows_and_clamps_scroll() {
-    let mut d = window(Rows {
+    let mut harness = large(Rows {
         count: 100_000,
         built: Vec::new(),
         offset: 0.0,
     });
-    d.frame();
-    d.frame();
+    harness.frame();
+    harness.frame();
     // 20 rows fit; one more is partly visible.
-    assert_eq!(d.app.built.first(), Some(&0));
-    assert!(d.app.built.len() <= 22, "built {} rows", d.app.built.len());
+    assert_eq!(harness.app.built.first(), Some(&0));
+    assert!(
+        harness.app.built.len() <= 22,
+        "built {} rows",
+        harness.app.built.len()
+    );
 
-    d.ctx.input.pointer = Some((100.0, 100.0));
-    d.ctx.input.scroll = 20.0 * 50_000.0;
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.built.first(), Some(&50_000));
+    harness.scroll_at((100.0, 100.0), 0.0, 20.0 * 50_000.0);
+    harness.frame();
+    assert_eq!(harness.app.built.first(), Some(&50_000));
 
-    d.ctx.input.scroll = 1.0e9;
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.built.last(), Some(&99_999));
-    assert!(d.app.built.len() <= 22);
+    harness.scroll_at((100.0, 100.0), 0.0, 1.0e9);
+    harness.frame();
+    assert_eq!(harness.app.built.last(), Some(&99_999));
+    assert!(harness.app.built.len() <= 22);
 
-    d.ctx.input.scroll = -1.0e9;
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.built.first(), Some(&0));
+    harness.scroll_at((100.0, 100.0), 0.0, -1.0e9);
+    harness.frame();
+    assert_eq!(harness.app.built.first(), Some(&0));
 }
 
 /// A list of buttons that scrolls to `jump` when set, every pass while `keep` is.
@@ -209,51 +198,59 @@ impl App for Jump {
 }
 
 /// The top and bottom of the button labelled `label`.
-fn extent<A: App>(d: &Harness<A>, label: &str) -> (f32, f32) {
-    let rect = d.get(Role::Button, label).rect();
+fn extent<A: App>(harness: &Harness<A>, label: &str) -> (f32, f32) {
+    let rect = harness.get(Role::Button, label).rect();
     (rect.y, rect.bottom())
 }
 
 #[test]
 fn scroll_to_row_shows_a_far_row_and_builds_only_rows_near_it() {
-    let mut d = window(Jump {
+    let mut harness = large(Jump {
         built: Vec::new(),
         jump: None,
         keep: false,
     });
-    d.frame();
-    d.frame();
+    harness.frame();
+    harness.frame();
 
     // Below the view: the row ends at the bottom, in the same frame.
-    d.app.jump = Some(90_000);
-    d.frame();
-    assert!(d.app.built.contains(&90_000), "built {:?}", d.app.built);
-    assert!(d.app.built.len() <= 15, "built {} rows", d.app.built.len());
-    let (top, bottom) = extent(&d, "Row 90000");
+    harness.app.jump = Some(90_000);
+    harness.frame();
+    assert!(
+        harness.app.built.contains(&90_000),
+        "built {:?}",
+        harness.app.built
+    );
+    assert!(
+        harness.app.built.len() <= 15,
+        "built {} rows",
+        harness.app.built.len()
+    );
+    let (top, bottom) = extent(&harness, "Row 90000");
     assert!(
         top >= 0.0 && (bottom - 400.0).abs() < 0.5,
         "{top}..{bottom}"
     );
 
     // Already in view: nothing moves. Kept in view every pass, the window idles.
-    let first = d.app.built[0];
-    (d.app.jump, d.app.keep) = (Some(89_995), true);
-    d.frame();
-    assert!(!d.frame().repaint);
-    assert_eq!(d.app.built[0], first);
-    (d.app.jump, d.app.keep) = (None, false);
+    let first = harness.app.built[0];
+    (harness.app.jump, harness.app.keep) = (Some(89_995), true);
+    harness.frame();
+    assert!(!harness.frame().repaint);
+    assert_eq!(harness.app.built[0], first);
+    (harness.app.jump, harness.app.keep) = (None, false);
 
     // Above the view: the row starts at the top.
-    d.app.jump = Some(10);
-    d.frame();
-    assert_eq!(d.app.built.first(), Some(&10));
-    assert_eq!(extent(&d, "Row 10").0, 0.0);
+    harness.app.jump = Some(10);
+    harness.frame();
+    assert_eq!(harness.app.built.first(), Some(&10));
+    assert_eq!(extent(&harness, "Row 10").0, 0.0);
 
     // Past the end: the last row.
-    d.app.jump = Some(usize::MAX);
-    d.frame();
-    assert_eq!(d.app.built.last(), Some(&99_999));
-    let (_, bottom) = extent(&d, "Row 99999");
+    harness.app.jump = Some(usize::MAX);
+    harness.frame();
+    assert_eq!(harness.app.built.last(), Some(&99_999));
+    let (_, bottom) = extent(&harness, "Row 99999");
     assert!((bottom - 400.0).abs() < 0.5, "{bottom}");
 }
 
@@ -309,87 +306,94 @@ impl App for Chat {
 }
 
 /// The built messages: number, node, top and bottom.
-fn messages(d: &Harness<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
-    let nodes = d.ctx.accessibility().nodes.into_iter();
-    let message = nodes.filter_map(|(node, n)| {
-        let number = n.value()?.lines().next()?.parse().ok()?;
-        let bounds = n.bounds()?;
-        Some((number, node, bounds.y0, bounds.y1))
+fn messages(harness: &Harness<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
+    let texts = harness.all(Role::Label).into_iter();
+    let message = texts.filter_map(|text| {
+        let number = text.name()?.lines().next()?.parse().ok()?;
+        let bounds = text.node.bounds()?;
+        Some((number, text.id, bounds.y0, bounds.y1))
     });
     message.collect()
 }
 
-fn message(d: &Harness<Chat>, number: u64) -> Option<(cpui::accesskit::NodeId, f64, f64)> {
-    let found = messages(d).into_iter().find(|m| m.0 == number);
+fn message(harness: &Harness<Chat>, number: u64) -> Option<(cpui::accesskit::NodeId, f64, f64)> {
+    let found = messages(harness).into_iter().find(|m| m.0 == number);
     found.map(|(_, node, top, bottom)| (node, top, bottom))
 }
 
 #[test]
 fn rows_of_their_own_heights_scroll_as_far_as_asked() {
-    let mut d = harness(Chat {
+    let mut harness = window(Chat {
         ids: (0..10_000).collect(),
         ..Chat::default()
     });
-    assert!(d.app.built <= 12, "built {} rows", d.app.built);
-    let (one, two) = (message(&d, 1).unwrap(), message(&d, 2).unwrap());
+    assert!(harness.app.built <= 12, "built {} rows", harness.app.built);
+    let (one, two) = (message(&harness, 1).unwrap(), message(&harness, 2).unwrap());
     assert_eq!(one.2, two.1, "rows touch");
     assert!(two.2 - two.1 > one.2 - one.1, "each as tall as its text");
 
-    d.app.jump = Some(5000);
-    d.frame();
-    assert_eq!(message(&d, 5000).unwrap().2, 200.0);
+    harness.app.jump = Some(5000);
+    harness.frame();
+    assert_eq!(message(&harness, 5000).unwrap().2, 200.0);
 
     // Up over rows never measured: what is in view moves by just as much.
     for step in 0..20 {
-        let seen = messages(&d).into_iter().find(|m| m.2 >= 0.0).unwrap();
-        (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((50.0, 100.0)), -15.0);
-        d.frame();
-        let top = message(&d, seen.0).unwrap().1;
+        let seen = messages(&harness).into_iter().find(|m| m.2 >= 0.0).unwrap();
+        harness.scroll_at((50.0, 100.0), 0.0, -15.0);
+        let top = message(&harness, seen.0).unwrap().1;
         assert!((top - seen.2 - 15.0).abs() < 0.5, "step {step}: {top}");
     }
-    d.app.offset = Some(f32::MAX);
-    d.frame();
-    assert_eq!(message(&d, 9999).unwrap().2, 200.0, "the end");
+    harness.app.offset = Some(f32::MAX);
+    harness.frame();
+    assert_eq!(message(&harness, 9999).unwrap().2, 200.0, "the end");
 
     // Sticking to its end, it starts there and follows what is added.
-    let mut d = harness(Chat {
+    let mut harness = window(Chat {
         ids: (0..100).collect(),
         stick: true,
         ..Chat::default()
     });
-    d.frame();
-    d.app.ids.push(103);
-    d.frame();
-    assert_eq!(message(&d, 103).unwrap().2, 200.0);
+    harness.frame();
+    harness.app.ids.push(103);
+    harness.frame();
+    assert_eq!(message(&harness, 103).unwrap().2, 200.0);
 }
 
 #[test]
 fn a_keyed_list_keeps_its_place_as_rows_come_and_go_above() {
     for stick in [false, true] {
-        let mut d = harness(Chat {
+        let mut harness = window(Chat {
             ids: (1000..1300).collect(),
             stick,
             ..Chat::default()
         });
-        d.app.jump = Some(100);
-        d.frame();
+        harness.app.jump = Some(100);
+        harness.frame();
         // The same node in the same place, so what a row holds went with it.
-        let before = message(&d, 1100);
+        let before = message(&harness, 1100);
         assert!(before.is_some());
-        d.app.ids.splice(0..0, 950..1000);
-        d.frame();
-        assert_eq!(message(&d, 1100), before, "added above, stick: {stick}");
-        d.app.ids.drain(..80);
-        d.frame();
-        assert_eq!(message(&d, 1100), before, "removed above, stick: {stick}");
+        harness.app.ids.splice(0..0, 950..1000);
+        harness.frame();
+        assert_eq!(
+            message(&harness, 1100),
+            before,
+            "added above, stick: {stick}"
+        );
+        harness.app.ids.drain(..80);
+        harness.frame();
+        assert_eq!(
+            message(&harness, 1100),
+            before,
+            "removed above, stick: {stick}"
+        );
 
         // At the start, only a list sticking to its end holds on to the rows it showed.
-        d.app.offset = Some(0.0);
-        d.frame();
-        d.app.ids.splice(0..0, 1025..1030);
-        d.frame();
+        harness.app.offset = Some(0.0);
+        harness.frame();
+        harness.app.ids.splice(0..0, 1025..1030);
+        harness.frame();
         let top = if stick { 1030 } else { 1025 };
-        assert_eq!(message(&d, top).unwrap().1, 0.0, "stick: {stick}");
+        assert_eq!(message(&harness, top).unwrap().1, 0.0, "stick: {stick}");
     }
 }
 
@@ -407,35 +411,34 @@ fn a_list_reopens_at_the_row_it_was_left_at() {
             short,
             ..Chat::default()
         };
-        let mut d = harness(chat());
+        let mut harness = window(chat());
         // Near the end, where estimates fall shortest of the content below.
-        d.app.jump = Some(90);
-        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
-        (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((50.0, 100.0)), -7.0);
-        d.frame();
-        let left = d.app.top;
-        let seen = message(&d, left.0 as u64).unwrap().1;
+        harness.app.jump = Some(90);
+        assert!(!harness.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        harness.scroll_at((50.0, 100.0), 0.0, -7.0);
+        let left = harness.app.top;
+        let seen = message(&harness, left.0 as u64).unwrap().1;
 
         // In a list that has measured none of the rows above, and all within one frame.
-        let mut d = harness(chat());
-        d.app.place = Some(left);
-        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
-        assert_eq!(d.app.top.0, left.0, "fixed: {fixed}, stick: {stick}");
+        let mut harness = window(chat());
+        harness.app.place = Some(left);
+        assert!(!harness.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        assert_eq!(harness.app.top.0, left.0, "fixed: {fixed}, stick: {stick}");
         assert!(
-            (d.app.top.1 - left.1).abs() < 0.5,
+            (harness.app.top.1 - left.1).abs() < 0.5,
             "{:?} {left:?}",
-            d.app.top
+            harness.app.top
         );
-        assert_eq!(message(&d, left.0 as u64).unwrap().1, seen);
+        assert_eq!(message(&harness, left.0 as u64).unwrap().1, seen);
 
         // Past what the content allows, it stops at the end, and asked every pass it idles.
-        (d.app.place, d.app.keep) = (Some((usize::MAX, 0.0)), true);
-        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
-        assert!(!d.frame().repaint, "fixed: {fixed}, stick: {stick}");
-        assert!(message(&d, 99).is_some_and(|m| m.2 <= 200.0));
-        d.app.ids.clear();
-        d.frame();
-        assert!(!d.frame().repaint, "empty, fixed: {fixed}");
+        (harness.app.place, harness.app.keep) = (Some((usize::MAX, 0.0)), true);
+        assert!(!harness.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        assert!(!harness.frame().repaint, "fixed: {fixed}, stick: {stick}");
+        assert!(message(&harness, 99).is_some_and(|m| m.2 <= 200.0));
+        harness.app.ids.clear();
+        harness.frame();
+        assert!(!harness.frame().repaint, "empty, fixed: {fixed}");
     }
 }
 
@@ -466,18 +469,16 @@ fn a_row_taller_than_the_view_shows_its_top_when_revealed() {
         }
     }
     for table in [true, false] {
-        let mut d = harness(Tall { table, row: None });
-        let top = |d: &Harness<Tall>, label: &str| {
-            (d.ctx.accessibility().nodes.into_iter())
-                .find(|(_, n)| n.label() == Some(label) || n.value() == Some(label))
-                .and_then(|(_, n)| n.bounds())
-                .map(|b| b.y0)
+        let mut harness = window(Tall { table, row: None });
+        let top = |harness: &Harness<Tall>, label: &str| {
+            let text = harness.find(Role::Label, label)?;
+            text.node.bounds().map(|b| b.y0)
         };
-        let start = top(&d, "Row 0").unwrap();
-        d.app.row = Some(2);
-        d.frame();
-        d.frame();
-        assert_eq!(top(&d, "Row 2"), Some(start), "table: {table}");
+        let start = top(&harness, "Row 0").unwrap();
+        harness.app.row = Some(2);
+        harness.frame();
+        harness.frame();
+        assert_eq!(top(&harness, "Row 2"), Some(start), "table: {table}");
     }
 }
 #[test]
@@ -498,16 +499,16 @@ fn scroll_into_view_shows_a_widget_without_focusing_it() {
             self.reveal = None;
         }
     }
-    let mut d = window(Items { reveal: None });
-    d.frame();
-    let (top, _) = extent(&d, "Item 15");
+    let mut harness = large(Items { reveal: None });
+    harness.frame();
+    let (top, _) = extent(&harness, "Item 15");
     assert!(top > 100.0, "starts below the area: {top}");
 
-    d.app.reveal = Some(15);
-    d.frame();
-    let (top, bottom) = extent(&d, "Item 15");
+    harness.app.reveal = Some(15);
+    harness.frame();
+    let (top, bottom) = extent(&harness, "Item 15");
     assert!(top >= 0.0 && bottom <= 100.0, "{top}..{bottom}");
-    assert_eq!(d.focused(), None, "the item is not focused");
+    assert_eq!(harness.focused(), None, "the item is not focused");
 }
 
 /// A long list under the pointer, scrolled by touch and wheel in frames 16 ms apart.
@@ -522,13 +523,13 @@ fn flick() -> Harness<Rows> {
     f
 }
 
-trait Flick {
+trait RowsExt {
     fn step(&mut self) -> bool;
     fn flick(&mut self, step: f32, steps: usize);
     fn first_row(&self) -> usize;
 }
 
-impl Flick for Harness<Rows> {
+impl RowsExt for Harness<Rows> {
     /// Draws the frame 16 ms on; returns whether more are needed.
     fn step(&mut self) -> bool {
         self.advance(Duration::from_millis(16)).repaint
@@ -594,7 +595,7 @@ fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
     // Notches the same way while gliding add up; ones that came a while before the frame are
     // part of the way already. After a pause, they start over at full speed.
     f.advance(Duration::from_millis(500));
-    let frame = f.ctx.input.time.unwrap() + Duration::from_millis(16);
+    let frame = f.now() + Duration::from_millis(16);
     f.ctx.input.scroll_at = Some(frame - Duration::from_millis(40));
     notches(&mut f, 5.0);
     assert!(f.first_row() > 10, "{}", f.first_row());
@@ -657,16 +658,16 @@ impl App for Nested {
 
 #[test]
 fn a_gesture_keeps_to_its_area_and_the_next_one_at_its_edge_moves_the_area_around() {
-    let (mut d, mut since) = (gliding(Nested::default()), 0);
+    let (mut harness, mut since) = (gliding(Nested::default()), 0);
     let mut at = |ms: u64, scroll: f32, touch: bool| {
-        frame_at(&mut d, &mut since, ms, |input| {
+        frame_at(&mut harness, &mut since, ms, |input| {
             input.pointer = Some((50.0, 30.0));
             (input.scroll, input.touch_scroll, input.down) = (scroll, touch, touch);
             // The finger lifts in the frame after it moved, and later touches the trackpad again.
             input.released = !touch && ms == 64;
             input.scroll_began = ms == 864;
         });
-        d.app.offsets
+        harness.app.offsets
     };
     at(0, 0.0, false);
     // A drag past the inner area's end stops there, and its fling does not carry on outside.
@@ -711,15 +712,15 @@ impl App for Sheet {
 
 #[test]
 fn an_area_scrolling_both_ways_moves_and_flings_diagonally() {
-    let (mut d, mut since) = (gliding(Sheet::default()), 0);
+    let (mut harness, mut since) = (gliding(Sheet::default()), 0);
     let mut at = |ms: u64, (dx, dy): (f32, f32), touch: bool| {
-        frame_at(&mut d, &mut since, ms, |input| {
+        frame_at(&mut harness, &mut since, ms, |input| {
             input.pointer = Some((100.0, 50.0));
             (input.scroll_x, input.scroll) = (dx, dy);
             (input.touch_scroll, input.down) = (touch, touch);
             input.released = !touch && ms == 112;
         });
-        d.app.offsets
+        harness.app.offsets
     };
     at(0, (0.0, 0.0), false);
     at(16, (40.0, 30.0), false);
@@ -759,26 +760,30 @@ impl App for Zoomable {
 
 #[test]
 fn command_with_the_wheel_pinches_a_widget_taking_pinches_and_scrolls_elsewhere() {
-    let mut d = window(Zoomable::default());
-    d.frame();
-    d.frame();
-    let wheel = |d: &mut Harness<Zoomable>, at: (f32, f32), scroll: f32| {
-        (d.ctx.input.pointer, d.ctx.input.command, d.ctx.input.scroll) = (Some(at), true, scroll);
-        d.frame();
+    let mut harness = large(Zoomable::default());
+    harness.frame();
+    harness.frame();
+    let wheel = |harness: &mut Harness<Zoomable>, at: (f32, f32), scroll: f32| {
+        (
+            harness.ctx.input.pointer,
+            harness.ctx.input.command,
+            harness.ctx.input.scroll,
+        ) = (Some(at), true, scroll);
+        harness.frame();
     };
     // Down over the canvas zooms out about the pointer, from the canvas's top left, and does not
     // scroll.
-    wheel(&mut d, (50.0, 40.0), 40.0);
-    let pinch = d.app.pinch.unwrap();
+    wheel(&mut harness, (50.0, 40.0), 40.0);
+    let pinch = harness.app.pinch.unwrap();
     assert!(
         (pinch.factor - (-0.2f32).exp()).abs() < 1e-5,
         "{}",
         pinch.factor
     );
-    assert_eq!((pinch.center, d.app.page), ((50.0, 40.0), 0.0));
+    assert_eq!((pinch.center, harness.app.page), ((50.0, 40.0), 0.0));
     // Away from it, the page scrolls.
-    wheel(&mut d, (300.0, 40.0), 40.0);
-    assert_eq!((d.app.pinch, d.app.page), (None, 40.0));
+    wheel(&mut harness, (300.0, 40.0), 40.0);
+    assert_eq!((harness.app.pinch, harness.app.page), (None, 40.0));
 }
 
 #[derive(Default)]
@@ -787,7 +792,6 @@ struct Layers {
     scrim: bool,
     menu_clicks: u32,
     base_clicks: u32,
-    menu: Rect,
 }
 
 impl App for Layers {
@@ -796,9 +800,7 @@ impl App for Layers {
             let anchor = Rect::new(20.0, 20.0, 100.0, 30.0);
             if self.menu_open {
                 ui.overlay(Place::Below(anchor)).style(Style::column()).children(|ui| {
-                    let r = ui.button("浮层按钮").response();
-                    self.menu = r.rect();
-                    self.menu_clicks += u32::from(r.clicked());
+                    self.menu_clicks += u32::from(ui.button("浮层按钮").clicked());
                 });
             }
             // The overlay is above, though the button below is declared later.
@@ -814,47 +816,48 @@ impl App for Layers {
 
 #[test]
 fn overlays_receive_the_pointer_before_the_base_layer() {
-    let mut d = window(Layers {
+    let mut harness = large(Layers {
         menu_open: true,
         ..Layers::default()
     });
-    d.frame();
-    d.frame();
-    let at = rect_center(d.app.menu);
-    d.click_at(at);
-    assert_eq!((d.app.menu_clicks, d.app.base_clicks), (1, 0));
+    harness.frame();
+    harness.frame();
+    let at = harness.get(Role::Button, "浮层按钮").center();
+    harness.click_at(at);
+    assert_eq!((harness.app.menu_clicks, harness.app.base_clicks), (1, 0));
 
     // An empty full-window overlay blocks everything below, like a dialog scrim.
-    d.app.scrim = true;
-    d.frame();
-    d.click_at(at);
-    assert_eq!((d.app.menu_clicks, d.app.base_clicks), (1, 0));
+    harness.app.scrim = true;
+    harness.frame();
+    harness.click_at(at);
+    assert_eq!((harness.app.menu_clicks, harness.app.base_clicks), (1, 0));
 }
 
 #[test]
 fn a_release_and_the_next_press_in_one_frame_count_as_two_clicks() {
-    let mut d = window(Form::default());
-    d.frame();
-    let at = rect_center(d.app.button);
-    d.ctx.input.pointer = Some(at);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    (d.ctx.input.released, d.ctx.input.pressed, d.ctx.input.down) = (true, true, true);
-    d.frame();
-    assert_eq!(d.app.clicks, 1);
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    assert_eq!(d.app.clicks, 2);
+    let mut harness = large(Form::default());
+    harness.frame();
+    let at = harness.get(Role::Button, "按钮").center();
+    harness.press_at(at);
+    (
+        harness.ctx.input.released,
+        harness.ctx.input.pressed,
+        harness.ctx.input.down,
+    ) = (true, true, true);
+    harness.frame();
+    assert_eq!(harness.app.clicks, 1);
+    harness.release();
+    assert_eq!(harness.app.clicks, 2);
 }
 
 #[test]
 fn a_press_and_release_in_one_frame_is_one_click() {
-    let mut d = window(Form::default());
-    d.frame();
-    d.ctx.input.pointer = Some(rect_center(d.app.button));
-    (d.ctx.input.pressed, d.ctx.input.released) = (true, true);
-    d.frame();
-    assert_eq!(d.app.clicks, 1);
+    let mut harness = large(Form::default());
+    harness.frame();
+    harness.ctx.input.pointer = Some(harness.get(Role::Button, "按钮").center());
+    (harness.ctx.input.pressed, harness.ctx.input.released) = (true, true);
+    harness.frame();
+    assert_eq!(harness.app.clicks, 1);
 }
 
 #[test]
@@ -876,11 +879,11 @@ fn focusing_the_focused_widget_every_frame_lets_the_window_idle() {
         motion: 0.0,
         ..Theme::light()
     };
-    let mut d = Harness::with(Setup::new().size(600, 400).theme(theme), Palette::default());
-    d.frame();
-    let before = d.app.passes;
-    let output = d.frame();
-    assert_eq!(d.app.passes, before + 1, "an idle frame builds once");
+    let mut harness = Harness::with(Setup::new().size(600, 400).theme(theme), Palette::default());
+    harness.frame();
+    let before = harness.app.passes;
+    let output = harness.frame();
+    assert_eq!(harness.app.passes, before + 1, "an idle frame builds once");
     assert!(!output.repaint);
 }
 
@@ -905,23 +908,24 @@ fn a_scroll_area_that_disappears_forgets_its_offset() {
             }
         }
     }
-    let mut d = window(Pages {
+    let mut harness = large(Pages {
         shown: true,
         first: Rect::default(),
     });
-    d.frame();
-    let top = d.app.first.y;
-    d.ctx.input.pointer = Some((20.0, 50.0));
-    d.ctx.input.scroll = 300.0;
-    d.frame();
-    d.frame();
-    assert!(d.app.first.y < top, "has scrolled");
-    d.app.shown = false;
-    d.frame();
-    d.app.shown = true;
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.first.y, top, "starts from the top when it reappears");
+    harness.frame();
+    let top = harness.app.first.y;
+    harness.scroll_at((20.0, 50.0), 0.0, 300.0);
+    harness.frame();
+    assert!(harness.app.first.y < top, "has scrolled");
+    harness.app.shown = false;
+    harness.frame();
+    harness.app.shown = true;
+    harness.frame();
+    harness.frame();
+    assert_eq!(
+        harness.app.first.y, top,
+        "starts from the top when it reappears"
+    );
 }
 
 #[test]
@@ -950,16 +954,15 @@ fn scrolling_a_page_with_a_nested_scroll_area_builds_once_per_frame() {
         }
     }
 
-    let mut d = window(Page::default());
-    d.frame();
-    d.frame();
-    let top = d.app.inner_y;
+    let mut harness = large(Page::default());
+    harness.frame();
+    harness.frame();
+    let top = harness.app.inner_y;
     // Moving the inner area is no layout change.
     for step in 0..3 {
-        let passes = d.app.passes;
-        (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((20.0, 300.0)), 25.0);
-        d.frame();
-        assert_eq!(d.app.passes, passes + 1, "step {step}");
+        let passes = harness.app.passes;
+        harness.scroll_at((20.0, 300.0), 0.0, 25.0);
+        assert_eq!(harness.app.passes, passes + 1, "step {step}");
     }
-    assert!(d.app.inner_y < top, "the page scrolled");
+    assert!(harness.app.inner_y < top, "the page scrolled");
 }

@@ -1,6 +1,6 @@
 //! Nested popups do not close their parents, and focus does not leak between menus or rows.
 
-use crate::common::{center, harness};
+use crate::common::window;
 use cpui::accesskit::{Action, ActionRequest, Role, TreeId};
 use cpui::{App, Key, TableColumn, Ui};
 
@@ -42,38 +42,39 @@ impl App for Nested {
 
 #[test]
 fn choosing_from_a_select_inside_a_popover_keeps_the_popover_open() {
-    let mut d = harness(Nested::default());
-    d.click(Role::Button, "More");
-    assert!(d.app.popover_open);
-    let select = d.all(Role::ComboBox).pop().unwrap().node;
-    d.click_at(center(&select));
+    let mut harness = window(Nested::default());
+    harness.click(Role::Button, "More");
+    assert!(harness.app.popover_open);
+    harness.click_at(harness.all(Role::ComboBox).pop().unwrap().center());
     // The list extends past the popover.
-    d.click(Role::ListBoxOption, "Fig");
-    assert_eq!(d.app.fruit, 5, "the selected value is kept");
-    assert!(d.app.popover_open, "the outer popover stays open");
-    d.click_at((390.0, 290.0));
-    assert!(!d.app.popover_open);
+    harness.click(Role::ListBoxOption, "Fig");
+    assert_eq!(harness.app.fruit, 5, "the selected value is kept");
+    assert!(harness.app.popover_open, "the outer popover stays open");
+    harness.click_at((390.0, 290.0));
+    assert!(!harness.app.popover_open);
 }
 
 #[test]
 fn escape_closes_only_the_topmost_popup() {
-    let mut d = harness(Nested::default());
-    d.click(Role::Button, "Settings");
-    assert!(d.app.dialog_open);
-    let select = d.all(Role::ComboBox).pop().unwrap().node;
-    d.click_at(center(&select));
+    let mut harness = window(Nested::default());
+    harness.click(Role::Button, "Settings");
+    assert!(harness.app.dialog_open);
+    harness.click_at(harness.all(Role::ComboBox).pop().unwrap().center());
     assert_eq!(
-        d.all(Role::ComboBox).pop().unwrap().node.is_expanded(),
+        harness.all(Role::ComboBox).pop().unwrap().node.is_expanded(),
         Some(true)
     );
-    d.key(Key::Escape);
-    assert!(d.app.dialog_open, "the first Esc only closes the dropdown");
+    harness.key(Key::Escape);
+    assert!(
+        harness.app.dialog_open,
+        "the first Esc only closes the dropdown"
+    );
     assert_eq!(
-        d.all(Role::ComboBox).pop().unwrap().node.is_expanded(),
+        harness.all(Role::ComboBox).pop().unwrap().node.is_expanded(),
         Some(false)
     );
-    d.key(Key::Escape);
-    assert!(!d.app.dialog_open, "the second Esc closes the dialog");
+    harness.key(Key::Escape);
+    assert!(!harness.app.dialog_open, "the second Esc closes the dialog");
 }
 
 #[test]
@@ -99,22 +100,20 @@ fn switching_menus_does_not_carry_focus_to_the_same_position() {
             });
         }
     }
-    let mut d = harness(Menus::default());
-    d.key(Key::Tab);
-    d.key(Key::Down);
-    d.key(Key::Down);
-    let focus = d.ctx.accessibility().focus;
+    let mut harness = window(Menus::default());
+    harness.key(Key::Tab);
+    harness.key(Key::Down);
+    harness.key(Key::Down);
     assert_eq!(
-        d.get(Role::MenuItem, "Open").id,
-        focus,
+        harness.focused(),
+        Some(harness.get(Role::MenuItem, "Open")),
         "focus is on \"Open\""
     );
-    d.key(Key::Right);
-    assert_eq!(d.app.open, ["Edit"]);
-    let focus = d.ctx.accessibility().focus;
+    harness.key(Key::Right);
+    assert_eq!(harness.app.open, ["Edit"]);
     assert_ne!(
-        d.get(Role::MenuItem, "Redo").id,
-        focus,
+        harness.focused(),
+        Some(harness.get(Role::MenuItem, "Redo")),
         "focus did not land on \"Redo\""
     );
 }
@@ -133,10 +132,9 @@ fn assistive_technology_focuses_the_table_not_a_row() {
             });
         }
     }
-    let mut d = harness(Rows { selected: None });
-    let nodes = d.ctx.accessibility().nodes;
-    let row = nodes.iter().find(|(_, n)| n.role() == Role::Row).unwrap().0;
-    let table = nodes.iter().find(|(_, n)| n.role() == Role::Table).unwrap().0;
+    let mut harness = window(Rows { selected: None });
+    let row = harness.all(Role::Row)[0].id;
+    let table = harness.only(Role::Table).id;
     let request = |target_node, action| ActionRequest {
         action,
         target_tree: TreeId::ROOT,
@@ -144,16 +142,16 @@ fn assistive_technology_focuses_the_table_not_a_row() {
         data: None,
     };
     assert!(
-        !d.ctx.accessibility_action(request(row, Action::Focus)),
+        !harness.ctx.accessibility_action(request(row, Action::Focus)),
         "rows do not take focus"
     );
-    assert!(d.ctx.accessibility_action(request(row, Action::Click)));
-    d.frame();
-    assert_eq!(d.app.selected, Some(0));
-    assert!(d.ctx.accessibility_action(request(table, Action::Focus)));
-    d.frame();
-    d.key(Key::Down);
-    assert_eq!(d.app.selected, Some(1));
+    assert!(harness.ctx.accessibility_action(request(row, Action::Click)));
+    harness.frame();
+    assert_eq!(harness.app.selected, Some(0));
+    assert!(harness.ctx.accessibility_action(request(table, Action::Focus)));
+    harness.frame();
+    harness.key(Key::Down);
+    assert_eq!(harness.app.selected, Some(1));
 }
 
 /// A long list stays in the window, scrolls and reveals the item arrows move to.
@@ -173,17 +171,16 @@ fn a_long_select_list_stays_inside_the_window() {
             });
         }
     }
-    let mut d = harness(Long { value: 0 });
-    let select = d.all(Role::ComboBox).pop().unwrap().node;
-    d.click_at(center(&select));
-    let list = d.all(Role::ListBox).pop().unwrap().node.bounds().unwrap();
+    let mut harness = window(Long { value: 0 });
+    harness.click_at(harness.all(Role::ComboBox).pop().unwrap().center());
+    let list = harness.all(Role::ListBox).pop().unwrap().node.bounds().unwrap();
     assert!(
         list.y0 >= 0.0 && list.y1 <= 300.0,
         "the list is inside the window: {list:?}"
     );
     // With focus outside the list, Up goes to the last item.
-    d.key(Key::Up);
-    let last = d.get(Role::ListBoxOption, "Option 39").node;
+    harness.key(Key::Up);
+    let last = harness.get(Role::ListBoxOption, "Option 39").node;
     let b = last.bounds().unwrap();
     assert!(
         b.y0 >= list.y0 && b.y1 <= list.y1,

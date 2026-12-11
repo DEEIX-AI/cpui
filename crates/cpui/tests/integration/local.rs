@@ -57,41 +57,45 @@ impl App for Page {
 
 /// The page with its second frame built.
 fn page() -> Harness<Page> {
-    let mut d = sized(Page::default(), 300.0, 200.0);
-    d.frame();
-    d
+    let mut harness = sized(Page::default(), 300.0, 200.0);
+    harness.frame();
+    harness
 }
 
-fn click(d: &mut Harness<Page>, r: Rect) {
-    d.click_at(rect_center(r));
-    d.frame();
+fn click(harness: &mut Harness<Page>, r: Rect) {
+    harness.click_at(rect_center(r));
+    harness.frame();
 }
 
 #[test]
 fn each_instance_keeps_its_own_state_across_frames() {
-    let mut d = page();
-    let first = d.app.rects[0];
-    click(&mut d, first);
-    click(&mut d, first);
-    assert_eq!(d.app.counts, [2, 0]);
-    let second = d.app.rects[1];
-    click(&mut d, second);
+    let mut harness = page();
+    let first = harness.app.rects[0];
+    click(&mut harness, first);
+    click(&mut harness, first);
+    assert_eq!(harness.app.counts, [2, 0]);
+    let second = harness.app.rects[1];
+    click(&mut harness, second);
     for _ in 0..5 {
-        d.frame();
+        harness.frame();
     }
-    assert_eq!(d.app.counts, [2, 1]);
+    assert_eq!(harness.app.counts, [2, 1]);
 }
 
 #[test]
 fn state_is_dropped_once_it_is_no_longer_declared() {
-    let mut d = page();
-    d.app.guard_shown = true;
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.dropped.get(), 0, "kept while declared");
-    d.app.guard_shown = false;
-    d.frame();
-    assert_eq!(d.app.dropped.get(), 1, "dropped once no longer declared");
-    d.frame();
-    assert_eq!(d.app.dropped.get(), 1);
+    let mut harness = page();
+    harness.app.guard_shown = true;
+    harness.frame();
+    harness.frame();
+    assert_eq!(harness.app.dropped.get(), 0, "kept while declared");
+    harness.app.guard_shown = false;
+    harness.frame();
+    assert_eq!(
+        harness.app.dropped.get(),
+        1,
+        "dropped once no longer declared"
+    );
+    harness.frame();
+    assert_eq!(harness.app.dropped.get(), 1);
 }

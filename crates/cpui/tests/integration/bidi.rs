@@ -1,12 +1,11 @@
 //! Right-to-left text: alignment, hit testing and editing.
 
-use crate::common::{rect_center, sized};
-use cpui::{App, Key, Rect, Style, Ui};
-use cpui_test::Harness;
+use crate::common::sized;
+use cpui::{App, Key, Style, Ui};
+use cpui_test::{Harness, Role};
 
 struct Page {
     value: String,
-    input: Rect,
     wrapped: bool,
 }
 
@@ -14,11 +13,8 @@ impl App for Page {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20).gap(10).w(360)).children(|ui| {
             ui.text("שלום עולם").w_fill().selectable();
-            self.input = ui
-                .text_input(&mut self.value)
-                .when(self.wrapped, |input| input.multiline(4).w(120))
-                .response()
-                .rect();
+            ui.text_input(&mut self.value)
+                .when(self.wrapped, |input| input.multiline(4).w(120));
         });
     }
 }
@@ -26,7 +22,6 @@ impl App for Page {
 fn page(value: &str) -> Harness<Page> {
     let app = Page {
         value: value.into(),
-        input: Rect::new(0.0, 0.0, 0.0, 0.0),
         wrapped: false,
     };
     sized(app, 400.0, 200.0)
@@ -53,8 +48,7 @@ impl PageExt for Harness<Page> {
 
     /// Copies the selection and returns the clipboard text.
     fn copied(&mut self) -> Option<String> {
-        self.ctx.input.keys.push(Key::Copy);
-        self.frame().clipboard
+        self.key(Key::Copy).clipboard
     }
 
     /// The caret's byte offset: a zero-width word joiner is typed there. Typing changes where
@@ -75,18 +69,18 @@ impl PageExt for Harness<Page> {
 /// Returns each stop's offset and where its caret is drawn.
 fn walk(text: &str, wrapped: bool, setup: &[Key], key: Key) -> Vec<(usize, (f32, f32))> {
     let start = |presses: usize| {
-        let mut d = page(text);
-        d.app.wrapped = wrapped;
-        d.frame();
-        d.focus_input();
+        let mut harness = page(text);
+        harness.app.wrapped = wrapped;
+        harness.frame();
+        harness.focus_input();
         for &key in setup {
-            d.key(key);
+            harness.key(key);
         }
         for _ in 0..presses {
-            d.key(key);
+            harness.key(key);
         }
-        let drawn = d.drawn();
-        (d.caret(), drawn)
+        let drawn = harness.drawn();
+        (harness.caret(), drawn)
     };
     let mut seen = vec![start(0)];
     for presses in 1..2 * text.chars().count() + 4 {
@@ -101,16 +95,12 @@ fn walk(text: &str, wrapped: bool, setup: &[Key], key: Key) -> Vec<(usize, (f32,
 
 #[test]
 fn a_right_to_left_label_starts_at_the_right() {
-    let mut d = page("");
+    let mut harness = page("");
     // Dragging left from the right edge over the first word selects the logical start.
-    d.ctx.input.pointer = Some((338.0, 28.0));
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((280.0, 28.0));
-    d.frame();
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    let copied = d.copied().unwrap_or_default();
+    harness.press_at((338.0, 28.0));
+    harness.move_to((280.0, 28.0));
+    harness.release();
+    let copied = harness.copied().unwrap_or_default();
     assert!(
         !copied.is_empty() && "שלום עולם".starts_with(&copied),
         "{copied:?}"
@@ -119,36 +109,35 @@ fn a_right_to_left_label_starts_at_the_right() {
 
 #[test]
 fn clicking_left_of_hebrew_in_an_input_puts_the_caret_at_its_end() {
-    let mut d = page("שלום");
-    let input = d.app.input;
+    let mut harness = page("שלום");
+    let input = harness.only(Role::TextInput).rect();
     // In a right-to-left paragraph the end is on the left.
-    d.click_at((input.x + 13.0, input.y + input.h / 2.0));
-    d.type_text("א");
-    assert_eq!(d.app.value, "שלוםא");
+    harness.click_at((input.x + 13.0, input.y + input.h / 2.0));
+    harness.type_text("א");
+    assert_eq!(harness.app.value, "שלוםא");
 }
 
 #[test]
 fn horizontal_arrows_follow_the_visual_order_of_hebrew_graphemes() {
-    let mut d = page("ש\u{05b8}לום");
-    let input = d.app.input;
-    d.click_at((input.x + input.w - 12.0, input.y + input.h / 2.0));
-    d.key(Key::Left);
-    d.type_text("א");
-    assert_eq!(d.app.value, "ש\u{05b8}אלום");
-    d.key(Key::Right);
-    d.type_text("ב");
-    assert_eq!(d.app.value, "ש\u{05b8}באלום");
+    let mut harness = page("ש\u{05b8}לום");
+    let input = harness.only(Role::TextInput).rect();
+    harness.click_at((input.x + input.w - 12.0, input.y + input.h / 2.0));
+    harness.key(Key::Left);
+    harness.type_text("א");
+    assert_eq!(harness.app.value, "ש\u{05b8}אלום");
+    harness.key(Key::Right);
+    harness.type_text("ב");
+    assert_eq!(harness.app.value, "ש\u{05b8}באלום");
 }
 
 #[test]
 fn horizontal_arrows_skip_duplicate_visual_positions_in_mixed_text() {
-    let mut d = page("abc אבג def");
-    d.focus_input();
-    d.key(Key::Home);
-    let mut previous = d.frame().ime_area.unwrap().x;
+    let mut harness = page("abc אבג def");
+    harness.focus_input();
+    harness.key(Key::Home);
+    let mut previous = harness.frame().ime_area.unwrap().x;
     for _ in 0..8 {
-        d.ctx.input.keys.push(Key::Right);
-        let x = d.frame().ime_area.unwrap().x;
+        let x = harness.key(Key::Right).ime_area.unwrap().x;
         assert!(
             x > previous,
             "the caret stayed at {previous} or went backwards to {x}"
@@ -160,84 +149,84 @@ fn horizontal_arrows_skip_duplicate_visual_positions_in_mixed_text() {
 #[test]
 fn right_can_cross_a_soft_wrap_in_right_to_left_text() {
     let text = "א".repeat(44);
-    let mut d = page(&text);
-    d.app.wrapped = true;
-    d.frame();
-    d.focus_input();
-    d.key(Key::SelectAll);
-    d.key(Key::Left);
-    d.type_text("!");
+    let mut harness = page(&text);
+    harness.app.wrapped = true;
+    harness.frame();
+    harness.focus_input();
+    harness.key(Key::SelectAll);
+    harness.key(Key::Left);
+    harness.type_text("!");
     assert_eq!(
-        d.app.value,
+        harness.app.value,
         format!("{text}!"),
         "Left collapses to the RTL end across lines"
     );
 
     for _ in 0..50 {
-        d.key(Key::Right);
+        harness.key(Key::Right);
     }
-    d.type_text("^");
-    assert_eq!(d.app.value, format!("^{text}!"));
+    harness.type_text("^");
+    assert_eq!(harness.app.value, format!("^{text}!"));
 }
 
 #[test]
 fn left_can_cross_a_soft_wrap_in_a_mixed_paragraph() {
     let text = format!("a {}", "א".repeat(44));
-    let mut d = page(&text);
-    d.app.wrapped = true;
-    d.frame();
-    d.focus_input();
-    d.key(Key::SelectAll);
-    d.key(Key::Right);
-    d.type_text("!");
-    assert_eq!(d.app.value, format!("{text}!"));
+    let mut harness = page(&text);
+    harness.app.wrapped = true;
+    harness.frame();
+    harness.focus_input();
+    harness.key(Key::SelectAll);
+    harness.key(Key::Right);
+    harness.type_text("!");
+    assert_eq!(harness.app.value, format!("{text}!"));
 
     for _ in 0..60 {
-        d.key(Key::Left);
+        harness.key(Key::Left);
     }
-    d.type_text("^");
-    assert_eq!(d.app.value, format!("^{text}!"));
+    harness.type_text("^");
+    assert_eq!(harness.app.value, format!("^{text}!"));
 }
 
 #[test]
 fn shift_and_selection_collapse_follow_the_visual_direction() {
-    let mut d = page("ש\u{05b8}לום");
-    d.focus_input();
-    d.key(Key::Home);
-    d.ctx.input.shift = true;
-    d.key(Key::Left);
-    d.ctx.input.shift = false;
-    assert_eq!(d.copied().as_deref(), Some("ש\u{05b8}"));
+    let mut harness = page("ש\u{05b8}לום");
+    harness.focus_input();
+    harness.key(Key::Home);
+    harness.hold_shift(true);
+    harness.key(Key::Left);
+    harness.hold_shift(false);
+    assert_eq!(harness.copied().as_deref(), Some("ש\u{05b8}"));
 
-    d.key(Key::Left);
-    d.type_text("!");
-    assert_eq!(d.app.value, "ש\u{05b8}!לום");
+    harness.key(Key::Left);
+    harness.type_text("!");
+    assert_eq!(harness.app.value, "ש\u{05b8}!לום");
 }
 
 #[test]
 fn word_arrows_move_in_the_same_visual_direction_as_character_arrows() {
-    let mut d = page("שלום עולם");
-    d.focus_input();
-    d.key(Key::Home);
-    d.key(Key::WordLeft);
-    d.type_text("!");
-    assert_eq!(d.app.value, "שלום! עולם");
-    d.key(Key::WordRight);
-    d.type_text("^");
-    assert_eq!(d.app.value, "^שלום! עולם");
+    let mut harness = page("שלום עולם");
+    harness.focus_input();
+    harness.key(Key::Home);
+    harness.key(Key::WordLeft);
+    harness.type_text("!");
+    assert_eq!(harness.app.value, "שלום! עולם");
+    harness.key(Key::WordRight);
+    harness.type_text("^");
+    assert_eq!(harness.app.value, "^שלום! עולם");
 }
 
 #[test]
 fn typing_after_arabic_keeps_the_text_in_order() {
-    let mut d = page("");
-    let input = d.app.input;
-    d.click_at(rect_center(input));
-    d.type_text("مرحبا");
-    d.type_text(" 123");
-    assert_eq!(d.app.value, "مرحبا 123");
-    d.key(Key::Home);
-    d.type_text("x");
-    assert_eq!(d.app.value, "xمرحبا 123");
+    let mut harness = page("");
+    let _input = harness.only(Role::TextInput).rect();
+    harness.click_at(harness.only(Role::TextInput).center());
+    harness.type_text("مرحبا");
+    harness.type_text(" 123");
+    assert_eq!(harness.app.value, "مرحبا 123");
+    harness.key(Key::Home);
+    harness.type_text("x");
+    assert_eq!(harness.app.value, "xمرحبا 123");
 }
 
 #[test]
@@ -332,26 +321,26 @@ fn the_far_side_of_a_direction_change_takes_typing_and_clicks() {
         .copied()
         .unwrap();
     assert_eq!(far_left.0, text.find('a').unwrap());
-    let mut d = page(text);
-    d.frame();
-    d.focus_input();
-    d.key(Key::SelectAll);
-    d.key(Key::Right);
+    let mut harness = page(text);
+    harness.frame();
+    harness.focus_input();
+    harness.key(Key::SelectAll);
+    harness.key(Key::Right);
     for _ in 0..8 {
-        d.key(Key::Left);
+        harness.key(Key::Left);
     }
-    assert_eq!(d.drawn(), far_left.1, "drawn before `a`");
-    d.type_text("x");
-    assert_eq!(d.app.value, "אבגד xabc");
+    assert_eq!(harness.drawn(), far_left.1, "drawn before `a`");
+    harness.type_text("x");
+    assert_eq!(harness.app.value, "אבגד xabc");
 
     // A click there puts the caret there too, not after `c`.
-    let mut d = page(text);
-    d.frame();
+    let mut harness = page(text);
+    harness.frame();
     let (x, y) = far_left.1;
-    d.click_at((x + 1.0, y + 8.0));
-    assert_eq!(d.drawn(), far_left.1, "drawn where clicked");
-    d.type_text("x");
-    assert_eq!(d.app.value, "אבגד xabc");
+    harness.click_at((x + 1.0, y + 8.0));
+    assert_eq!(harness.drawn(), far_left.1, "drawn where clicked");
+    harness.type_text("x");
+    assert_eq!(harness.app.value, "אבגד xabc");
 }
 
 #[test]
@@ -362,18 +351,18 @@ fn a_collapsed_selection_keeps_its_edge_where_directions_meet() {
     let text = "אבגד abc";
     // Where the space ends, as after `c`: Select All and Left put the caret there.
     let edge = walk(text, false, &[Key::SelectAll, Key::Left], Key::Right)[0].1;
-    let mut d = page(text);
-    d.frame();
-    d.focus_input();
-    d.key(Key::SelectAll);
-    d.ctx.input.shift = true;
+    let mut harness = page(text);
+    harness.frame();
+    harness.focus_input();
+    harness.key(Key::SelectAll);
+    harness.hold_shift(true);
     for _ in 0..3 {
-        d.key(Key::Left);
+        harness.key(Key::Left);
     }
-    d.ctx.input.shift = false;
-    assert_ne!(d.drawn(), edge, "the caret is left of `a`");
-    d.key(Key::Left);
-    assert_eq!(d.drawn(), edge);
-    d.type_text("ה");
-    assert_eq!(d.app.value, "אבגד הabc");
+    harness.hold_shift(false);
+    assert_ne!(harness.drawn(), edge, "the caret is left of `a`");
+    harness.key(Key::Left);
+    assert_eq!(harness.drawn(), edge);
+    harness.type_text("ה");
+    assert_eq!(harness.app.value, "אבגד הabc");
 }

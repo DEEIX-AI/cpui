@@ -38,26 +38,27 @@ impl App for Page {
     }
 }
 
-fn height(d: &Harness<Page>, role: Role, label: &str) -> f64 {
-    d.get(role, label).node.bounds().unwrap().height()
+fn height(harness: &Harness<Page>, role: Role, label: &str) -> f64 {
+    harness.get(role, label).node.bounds().unwrap().height()
 }
 
 #[test]
 fn rows_take_the_row_height() {
-    let mut d = sized(Page::default(), 400.0, 700.0);
+    let mut harness = sized(Page::default(), 400.0, 700.0);
     // A table lays out its rows once it knows its height.
-    d.frame();
-    let row = f64::from(d.ctx.theme().row_height);
-    assert_eq!(height(&d, Role::Link, "Inbox"), row);
-    assert_eq!(height(&d, Role::TreeItem, "src"), row);
-    assert_eq!(height(&d, Role::Button, "More"), row);
-    assert_eq!(height(&d, Role::Button, "Shipping"), row);
-    let rows = d.ctx.accessibility().nodes.into_iter().filter(|(_, n)| n.role() == Role::Row);
-    let rows: Vec<f64> = rows.map(|(_, n)| n.bounds().unwrap().height()).collect();
+    harness.frame();
+    let row = f64::from(harness.ctx.theme().row_height);
+    assert_eq!(height(&harness, Role::Link, "Inbox"), row);
+    assert_eq!(height(&harness, Role::TreeItem, "src"), row);
+    assert_eq!(height(&harness, Role::Button, "More"), row);
+    assert_eq!(height(&harness, Role::Button, "Shipping"), row);
+    let rows: Vec<f64> = (harness.all(Role::Row).iter())
+        .map(|row| row.node.bounds().unwrap().height())
+        .collect();
     assert_eq!(rows, [row]);
     // The options of an open select.
-    d.click(Role::ComboBox, "Fruit");
-    assert_eq!(height(&d, Role::ListBoxOption, "Pear"), row);
+    harness.click(Role::ComboBox, "Fruit");
+    assert_eq!(height(&harness, Role::ListBoxOption, "Pear"), row);
 }
 
 #[test]
@@ -80,13 +81,15 @@ fn lines_of_one_width_are_as_thick_wherever_they_are() {
     theme.border = Color::hex(0x000000);
     for (scale, thick) in [(1.0, 1), (1.25, 1), (1.5, 1), (1.75, 1), (2.0, 2)] {
         let setup = Setup::new().size(100, 120).scale(scale).theme(theme);
-        let d = Harness::with(setup, Lines);
-        let image = d.snapshot();
+        let harness = Harness::with(setup, Lines);
+        let image = harness.snapshot();
         let x = (30.0 * scale) as u32;
         let column = (0..image.height).map(|y| image.pixels[(y * image.width + x) as usize]);
         let dark: Vec<bool> = column.map(|p| p & 0xff < 0x80).collect();
-        let lines: Vec<usize> =
-            (dark.split(|&d| !d)).map(<[bool]>::len).filter(|&n| n > 0).collect();
+        let lines: Vec<usize> = (dark.split(|&harness| !harness))
+            .map(<[bool]>::len)
+            .filter(|&n| n > 0)
+            .collect();
         assert_eq!(lines, [thick; 15], "×{scale}");
     }
 }

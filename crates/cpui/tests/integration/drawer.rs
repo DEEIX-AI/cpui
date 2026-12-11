@@ -1,6 +1,6 @@
 //! Drawers: panels from the bottom of the window, closed by dragging them down.
 
-use crate::common::harness;
+use crate::common::window;
 use cpui::accesskit::Role;
 use cpui::{App, Key, Ui};
 use cpui_test::Harness;
@@ -24,46 +24,49 @@ impl App for Drawn {
 
 #[test]
 fn a_drawer_closes_when_dragged_far_enough_down() {
-    let mut d = harness(Drawn::default());
-    d.click(Role::Button, "Open");
-    d.frame();
-    assert!(d.app.shown);
-    let panel = d.get(Role::Dialog, "Move goal").node.bounds().unwrap();
+    let mut harness = window(Drawn::default());
+    harness.click(Role::Button, "Open");
+    harness.frame();
+    assert!(harness.app.shown);
+    let panel = harness.get(Role::Dialog, "Move goal").node.bounds().unwrap();
     let grip = (200.0, panel.y0 as f32 + 8.0);
-    let hold = |d: &mut Harness<Drawn>, by: f32| {
-        d.ctx.input.pointer = Some(grip);
-        d.frame();
-        (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-        d.frame();
-        d.ctx.input.pointer = Some((grip.0, grip.1 + by));
-        d.frame();
+    let hold = |harness: &mut Harness<Drawn>, by: f32| {
+        harness.move_to(grip);
+        harness.press();
+        harness.move_to((grip.0, grip.1 + by));
     };
-    let release = |d: &mut Harness<Drawn>, cancel: bool| {
-        (d.ctx.input.released, d.ctx.input.down, d.ctx.input.cancel) = (true, false, cancel);
-        d.frame();
-        d.frame();
+    let release = |harness: &mut Harness<Drawn>, cancel: bool| {
+        (
+            harness.ctx.input.released,
+            harness.ctx.input.down,
+            harness.ctx.input.cancel,
+        ) = (true, false, cancel);
+        harness.frame();
+        harness.frame();
     };
     // A little way, and it stays, back where it was: at once, as motion is off.
-    hold(&mut d, 10.0);
-    release(&mut d, false);
-    assert!(d.app.shown);
-    assert_eq!(d.get(Role::Dialog, "Move goal").node.bounds(), Some(panel));
+    hold(&mut harness, 10.0);
+    release(&mut harness, false);
+    assert!(harness.app.shown);
+    assert_eq!(
+        harness.get(Role::Dialog, "Move goal").node.bounds(),
+        Some(panel)
+    );
     // Most of its height, and it goes when let go, even outside the window, but not before.
-    hold(&mut d, 200.0);
-    d.ctx.input.pointer = None;
-    d.frame();
-    assert!(d.app.shown);
-    release(&mut d, false);
-    assert!(!d.app.shown);
-    assert_eq!(d.app.dismissed, 1);
+    hold(&mut harness, 200.0);
+    harness.leave();
+    assert!(harness.app.shown);
+    release(&mut harness, false);
+    assert!(!harness.app.shown);
+    assert_eq!(harness.app.dismissed, 1);
     // A cancelled drag keeps it open, and Escape closes it.
-    d.click(Role::Button, "Open");
-    d.frame();
-    hold(&mut d, 200.0);
-    release(&mut d, true);
-    assert!(d.app.shown);
-    d.key(Key::Escape);
-    d.frame();
-    assert!(!d.app.shown);
-    assert_eq!(d.app.dismissed, 2);
+    harness.click(Role::Button, "Open");
+    harness.frame();
+    hold(&mut harness, 200.0);
+    release(&mut harness, true);
+    assert!(harness.app.shown);
+    harness.key(Key::Escape);
+    harness.frame();
+    assert!(!harness.app.shown);
+    assert_eq!(harness.app.dismissed, 2);
 }

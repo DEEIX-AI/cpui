@@ -8,7 +8,7 @@
 |---|---|
 | 查找组件 | `get` 要求恰好有一个组件符合角色和名称，否则失败；其余情况用 `find`、`only` 和 `all` |
 | 指针 | 按名称 `click`、`double_click`、`secondary_click` 和 `hover`；按坐标按下、拖动和滚动 |
-| 键盘 | `key`、`shortcut` 和 `type_text`，与窗口送来的输入一致 |
+| 键盘 | `key`、`shortcut`、`type_text` 和 `compose`，与窗口送来的输入一致 |
 | 时间 | 测试台自己的时钟：`advance` 让时间流逝，`settle` 让正在变化的内容走到终点 |
 | 参考图 | `assert_snapshot` 把每个像素与测试旁保存的 PNG 文件对比 |
 
@@ -114,9 +114,51 @@ fn settings_tell_their_state() {
 
 `click(role, name)` 像 `get` 那样找到组件，把指针移到它的中心，在一帧里按下，在下一帧松开。点击像用户的点击一样经过界面：盖在组件中心上面的东西会接到它，禁用的组件不会响应。中心在窗口之外的组件无法点击，要先把它滚动到可见位置。
 
-`double_click`、`secondary_click` 和 `hover` 以同样的方式查找组件。其余操作使用逻辑像素坐标：`click_at`、`secondary_click_at`、`scroll_at`，以及用于拖动的 `press_at`、`move_to` 和 `release_at`。坐标可以从 `Element` 的 `center()` 和 `rect()` 取得。
+`double_click`、`secondary_click` 和 `hover` 以同样的方式查找组件。其余操作使用逻辑像素坐标，坐标可以从 `Element` 的 `center()` 和 `rect()` 取得：
 
-`key` 按下一个键，`shortcut` 按下带修饰键的键，`type_text` 向拥有键盘焦点的组件输入文字。`Shortcut::command` 在 macOS 上是 Command，在其他系统上是 Control，同一个测试适用于所有系统。要在点击时按住 Shift 或命令键，先设置 `harness.ctx.input.shift` 或 `harness.ctx.input.command`，点击后再清除。
+| 方法 | 指针做什么 |
+|---|---|
+| `click_at`、`secondary_click_at`、`middle_click_at` | 用对应的按键点击 |
+| `drag_at(from, to)` | 按下、移动再松开 |
+| `press_at`、`move_to`、`release_at` | 拖动的各个步骤，便于在中途查看界面 |
+| `press`、`release` | 同上，在指针当前的位置 |
+| `scroll_at(at, dx, dy)` | 在某一点上滚动滚轮 |
+| `leave` | 离开窗口 |
+
+`key` 按下一个键，`shortcut` 按下带修饰键的键，`type_text` 向拥有键盘焦点的组件输入文字。`Shortcut::command` 在 macOS 上是 Command，在其他系统上是 Control，同一个测试适用于所有系统。`hold_shift` 和 `hold_command` 按住一个修饰键，之后的点击和按键都带着它，直到松开：
+
+```rust,test_harness
+use std::collections::BTreeSet;
+
+use cpui::{App, TableColumn, Ui};
+use cpui_test::{Harness, Role};
+
+struct Files(BTreeSet<usize>);
+
+impl App for Files {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let columns = [TableColumn::new("Name")];
+        ui.table(&columns, 4).selection(&mut self.0).show(|row, i| {
+            row.text(format!("File {i}"));
+        });
+    }
+}
+
+#[test]
+fn shift_selects_the_rows_between() {
+    let mut harness = Harness::new(Files(BTreeSet::new()));
+    let rows = harness.all(Role::Row);
+    harness.click_at(rows[0].center());
+    harness.hold_shift(true);
+    harness.click_at(rows[2].center());
+    harness.hold_shift(false);
+    assert_eq!(harness.app.0, BTreeSet::from([0, 1, 2]));
+}
+```
+
+`compose` 显示输入法正在组合、尚未选定候选词的文字，`type_text` 提交文字。
+
+以上每个方法都是用户做的一件事，各占一帧。窗口会上报、但没有对应方法的输入，直接写进 `harness.ctx.input`，再调用 `harness.frame()`：触摸屏上的手指、拖进窗口的文件，或在同一帧里到达的多个按键。
 
 每个操作都返回最后一帧的 `FrameOutput`，即界面向窗口提出的请求，例如指针形状、新标题或要放进剪贴板的文字。测试里没有剪贴板：复制的内容在返回值里；粘贴的内容要在粘贴快捷键之前放进 `harness.ctx.input.text`：
 
@@ -151,7 +193,7 @@ fn the_name_is_typed_and_cut() {
 
 ## 4. 帧和时间
 
-每个操作只画它的输入所需的帧：按键一帧，点击两帧。一帧会反复重建界面直到稳定，所以操作返回时，它引起的结果已经在界面上。在测试里直接修改 `harness.app` 之后，用 `harness.frame()` 画一帧。
+每个操作只画它的输入所需的帧：按键一帧，点击两帧。一帧会反复重建界面直到稳定，所以操作返回时，它引起的结果已经在界面上。在测试里直接修改 `harness.app` 之后，用 `harness.frame()` 画一帧。`harness.output()` 是最近一帧向窗口提出的请求，也包括创建测试台时画的第一帧。
 
 时间属于测试台。它的时钟从测试台创建时开始，在测试推动之前保持不动：
 
@@ -199,7 +241,7 @@ tests/snapshots/windows/settings.png
 tests/snapshots/linux/settings.png
 ```
 
-每个像素都必须相同。每个系统有自己的一套图，因为 CPUI 按各系统的方式绘制文字，字号和字形对齐像素的方式都不同。在同一个系统上，每台机器画出的图都相同，所以在开发者机器上录制的图在 CI 里同样成立。
+每个像素都必须相同。每个系统有自己的一套图，因为 CPUI 按各系统的方式绘制文字，字号和字形对齐像素的方式都不同。在同一个系统上，每台机器、每种处理器画出的图都相同，所以在开发者机器上录制的图在 CI 里同样成立：字体随测试台提供，时钟是测试台自己的，绘制结果不随处理器而变。
 
 ```rust,no_run
 use cpui::{App, Ui};
@@ -240,4 +282,4 @@ CPUI_UPDATE_SNAPSHOTS=1 cargo test
 
 测试台由 `cpui` 的两个公开类型组成：保存界面状态的 `Context`，和承接绘制的 `Offscreen`。测试需要测试台没有提供的能力时，例如透明的绘制目标，可以直接驱动它们，见[入门指南](guide.md#11-测试)。
 
-界面向窗口提出的请求只会返回，不会执行。文件对话框通过把选中的路径放进 `harness.ctx.input.file_dialog` 来应答，应用打开的其他窗口不会运行。只有界面的时间归测试台管：自己读取系统时钟的应用拿到的仍是系统时间。
+界面向窗口提出的请求只会返回，不会执行。文件对话框通过把选中的路径放进 `harness.ctx.input.file_dialog` 来应答，应用打开的其他窗口不会运行：要测试它显示的内容，用 `harness.ctx.set_windows(window, &[Window::MAIN, window])` 告诉界面它就是那个窗口，再画一帧。只有界面的时间归测试台管：自己读取系统时钟的应用拿到的仍是系统时间。

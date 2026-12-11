@@ -38,27 +38,27 @@ fn setup() -> Harness<Search> {
 
 #[test]
 fn focus_moves_to_the_widget_within_the_same_frame() {
-    let mut d = setup();
-    d.ctx.input.text.push_str("lost");
-    d.frame();
-    assert_eq!((d.app.query.as_str(), d.app.other.as_str()), ("", ""));
+    let mut harness = setup();
+    harness.type_text("lost");
+    assert_eq!(
+        (harness.app.query.as_str(), harness.app.other.as_str()),
+        ("", "")
+    );
     // Focus moves first, so text typed in the same frame lands in the search box.
-    d.ctx.input.shortcuts.push(Shortcut::command('f'));
-    d.ctx.input.text.push_str("db");
-    d.frame();
-    assert_eq!(d.app.query, "db");
-    assert_eq!(d.app.other, "");
+    harness.ctx.input.shortcuts.push(Shortcut::command('f'));
+    harness.type_text("db");
+    assert_eq!(harness.app.query, "db");
+    assert_eq!(harness.app.other, "");
 }
 
 #[test]
 fn copy_text_reaches_the_frame_output() {
-    let mut d = setup();
-    let output = d.frame();
+    let mut harness = setup();
+    let output = harness.frame();
     assert_eq!(output.clipboard, None);
-    d.ctx.input.shortcuts.push(Shortcut::command('k'));
-    let output = d.frame();
+    let output = harness.shortcut(Shortcut::command('k'));
     assert_eq!(output.clipboard.as_deref(), Some("copied 0"));
-    let output = d.frame();
+    let output = harness.frame();
     assert_eq!(output.clipboard, None, "written only once");
 }
 
@@ -71,9 +71,9 @@ fn a_timed_redraw_waits_for_the_earliest_request() {
             ui.request_repaint_after(Duration::from_secs(1));
         }
     }
-    let mut d = sized(Clock, 300.0, 200.0);
-    let output = d.frame();
-    let now = d.ctx.input.time.unwrap();
+    let mut harness = sized(Clock, 300.0, 200.0);
+    let output = harness.frame();
+    let now = harness.now();
     assert_eq!(output.wake, Some(now + Duration::from_secs(1)));
     assert!(!output.repaint, "no frame before it");
 }
@@ -101,14 +101,14 @@ fn the_clipboard_returns_what_was_copied_earlier_in_the_frame() {
         image: None,
         read: (None, None),
     };
-    let mut d = sized(copy, 100.0, 100.0);
-    let output = d.frame();
-    assert_eq!(d.app.read.0.as_deref(), Some("first\nsecond"));
+    let mut harness = sized(copy, 100.0, 100.0);
+    let output = harness.frame();
+    assert_eq!(harness.app.read.0.as_deref(), Some("first\nsecond"));
     assert_eq!(output.clipboard.as_deref(), Some("first\nsecond"));
     // The image copied after the text takes its place.
-    d.app.image = Some(image.clone());
-    let output = d.frame();
-    assert_eq!(d.app.read, (None, Some(image.clone())));
+    harness.app.image = Some(image.clone());
+    let output = harness.frame();
+    assert_eq!(harness.app.read, (None, Some(image.clone())));
     assert_eq!(
         (output.clipboard, output.clipboard_image),
         (None, Some(image))
@@ -146,9 +146,9 @@ impl App for Long {
 }
 
 fn long() -> Harness<Long> {
-    let mut d = sized(Long::default(), 300.0, 300.0);
-    d.frame();
-    d
+    let mut harness = sized(Long::default(), 300.0, 300.0);
+    harness.frame();
+    harness
 }
 
 /// `covered` is the height hidden at the bottom of the 300 px scroll area.
@@ -158,47 +158,56 @@ fn visible(item: cpui::Rect, covered: f32) -> bool {
 
 #[test]
 fn focusing_a_widget_scrolls_it_into_view() {
-    let mut d = long();
-    assert!(!visible(d.app.inputs[15], 0.0));
-    d.app.focus = Some(15);
-    d.frame();
-    d.frame();
-    assert!(visible(d.app.inputs[15], 0.0), "{:?}", d.app.inputs[15]);
+    let mut harness = long();
+    assert!(!visible(harness.app.inputs[15], 0.0));
+    harness.app.focus = Some(15);
+    harness.frame();
+    harness.frame();
+    assert!(
+        visible(harness.app.inputs[15], 0.0),
+        "{:?}",
+        harness.app.inputs[15]
+    );
 }
 
 #[test]
 fn a_shrinking_window_keeps_the_focused_input_in_view() {
-    let mut d = long();
-    d.app.focus = Some(6);
-    d.frame();
-    d.frame();
-    assert!(visible(d.app.inputs[6], 0.0));
-    assert!(!visible(d.app.inputs[6], 200.0), "{:?}", d.app.inputs[6]);
+    let mut harness = long();
+    harness.app.focus = Some(6);
+    harness.frame();
+    harness.frame();
+    assert!(visible(harness.app.inputs[6], 0.0));
+    assert!(
+        !visible(harness.app.inputs[6], 200.0),
+        "{:?}",
+        harness.app.inputs[6]
+    );
     // The keyboard covers the bottom 200 px.
-    d.ctx.set_insets(cpui::Edges {
+    harness.ctx.set_insets(cpui::Edges {
         bottom: 200.0,
         ..cpui::Edges::default()
     });
-    d.frame();
-    d.frame();
-    assert!(visible(d.app.inputs[6], 200.0), "{:?}", d.app.inputs[6]);
+    harness.frame();
+    harness.frame();
+    assert!(
+        visible(harness.app.inputs[6], 200.0),
+        "{:?}",
+        harness.app.inputs[6]
+    );
 }
 
 #[test]
 fn a_pointer_press_does_not_scroll() {
-    let mut d = long();
+    let mut harness = long();
     // Click the top edge of the partly visible input.
-    let i = d.app.inputs.iter().position(|r| r.bottom() > 300.0).unwrap();
-    let before = d.app.inputs[i];
-    d.ctx.input.pointer = Some((before.x + 10.0, before.y + 4.0));
-    d.frame();
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    d.frame();
+    let i = harness.app.inputs.iter().position(|r| r.bottom() > 300.0).unwrap();
+    let before = harness.app.inputs[i];
+    harness.move_to((before.x + 10.0, before.y + 4.0));
+    harness.press();
+    harness.release();
+    harness.frame();
     assert_eq!(
-        d.app.inputs[i], before,
+        harness.app.inputs[i], before,
         "no scrolling when focus comes from the pointer"
     );
 }

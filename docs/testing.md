@@ -11,7 +11,7 @@ needs no display, so the same tests run on a developer's machine and in CI.
 |---|---|
 | Finding widgets | `get` fails unless exactly one widget has the role and name; `find`, `only` and `all` cover the other cases |
 | Pointer | `click`, `double_click`, `secondary_click` and `hover` by name; presses, drags and scrolls by point |
-| Keyboard | `key`, `shortcut` and `type_text`, delivered as a window delivers them |
+| Keyboard | `key`, `shortcut`, `type_text` and `compose`, delivered as a window delivers them |
 | Time | A clock of the harness's own: `advance` lets time pass, `settle` runs what moves to its end |
 | Reference images | `assert_snapshot` compares every pixel with a PNG file kept beside the tests |
 
@@ -134,13 +134,57 @@ covers the middle of the widget takes it, and a disabled widget does nothing wit
 whose middle is outside the window cannot be clicked: scroll it into view first.
 
 `double_click`, `secondary_click` and `hover` find the widget the same way. For anything else
-there are points in logical pixels: `click_at`, `secondary_click_at`, `scroll_at`, and for a drag
-`press_at`, `move_to` and `release_at`. An element's `center()` and `rect()` give the points.
+there are points in logical pixels, which an element's `center()` and `rect()` give:
+
+| Method | What the pointer does |
+|---|---|
+| `click_at`, `secondary_click_at`, `middle_click_at` | Clicks with that button |
+| `drag_at(from, to)` | Presses, moves and lets go |
+| `press_at`, `move_to`, `release_at` | The steps of a drag, to look at the interface between them |
+| `press`, `release` | The same where the pointer is |
+| `scroll_at(at, dx, dy)` | Turns the wheel over a point |
+| `leave` | Leaves the window |
 
 `key` presses a key, `shortcut` a key with modifier keys held, and `type_text` enters text into
 the widget that has the keyboard. `Shortcut::command` is Command on macOS and Control elsewhere,
-so one test serves every system. To hold Shift or the command key during a click, set
-`harness.ctx.input.shift` or `harness.ctx.input.command` before it, and clear it after.
+so one test serves every system. `hold_shift` and `hold_command` hold a modifier key down through
+the clicks and keys that follow, until they let it go:
+
+```rust,test_harness
+use std::collections::BTreeSet;
+
+use cpui::{App, TableColumn, Ui};
+use cpui_test::{Harness, Role};
+
+struct Files(BTreeSet<usize>);
+
+impl App for Files {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let columns = [TableColumn::new("Name")];
+        ui.table(&columns, 4).selection(&mut self.0).show(|row, i| {
+            row.text(format!("File {i}"));
+        });
+    }
+}
+
+#[test]
+fn shift_selects_the_rows_between() {
+    let mut harness = Harness::new(Files(BTreeSet::new()));
+    let rows = harness.all(Role::Row);
+    harness.click_at(rows[0].center());
+    harness.hold_shift(true);
+    harness.click_at(rows[2].center());
+    harness.hold_shift(false);
+    assert_eq!(harness.app.0, BTreeSet::from([0, 1, 2]));
+}
+```
+
+`compose` shows the text an input method is composing, before a candidate is chosen, and
+`type_text` commits it.
+
+Each of these is one thing a user does, in a frame of its own. What a window reports that has no
+method is set in `harness.ctx.input`, followed by `harness.frame()`: a finger on a touch screen,
+files dropped on the window, or several keys that arrive in one frame.
 
 Every action returns the `FrameOutput` of its last frame: what the interface asked of the
 window, such as the pointer shape, a new title, or text for the clipboard. There is no clipboard
@@ -180,7 +224,9 @@ fn the_name_is_typed_and_cut() {
 
 An action draws the frames its input takes, one for a key and two for a click. A frame rebuilds
 the interface until it is stable, so what an action leads to is there when it returns. After
-changing `harness.app` from the test, draw one with `harness.frame()`.
+changing `harness.app` from the test, draw one with `harness.frame()`. `harness.output()` is what
+the last frame asked of the window, the first one included, which is drawn when the harness is
+created.
 
 Time belongs to the harness. Its clock starts when the harness is created and stands still until
 the test moves it:
@@ -238,7 +284,9 @@ tests/snapshots/linux/settings.png
 
 Every pixel has to be the same. Each system has its own images, as CPUI draws text the way each
 system does, in size and in how glyphs are fitted to pixels. On one system the images are the
-same on every machine, so those recorded on a developer's machine hold in CI.
+same on every machine and every processor, so those recorded on a developer's machine hold in
+CI: the fonts come with the harness, its clock is its own, and drawing gives the same pixels
+whatever the processor.
 
 ```rust,no_run
 use cpui::{App, Ui};
@@ -291,5 +339,6 @@ not offer, such as a transparent target, drives them directly, as the
 
 What an interface asks of its window is returned and not carried out. A file dialog is answered
 by putting the chosen paths in `harness.ctx.input.file_dialog`, and a window the app opens is not
-run. Only the interface's time is the harness's: an app that reads the system's clock gets the
-system's time.
+run: to test what it shows, tell the interface that it is that window with
+`harness.ctx.set_windows(window, &[Window::MAIN, window])` and draw a frame. Only the interface's
+time is the harness's: an app that reads the system's clock gets the system's time.

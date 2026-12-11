@@ -234,18 +234,18 @@ pub struct Harness<A: App> {
     /// The app, to read what the interface did to it. After changing it, draw a
     /// [`frame`](Harness::frame).
     pub app: A,
-    /// The state of the interface, for what the harness has no method for: input such as
-    /// [`ctx.input.shift`](cpui::Input::shift) held during a click, the theme, the language. A
-    /// theme set here brings its transitions with it.
+    /// The state of the interface, for what the harness has no method for: input a window
+    /// reports that is set in [`ctx.input`](Context::input) before a [`frame`](Harness::frame),
+    /// such as a touch or files dropped, the theme, the language. A theme set here brings its
+    /// transitions with it.
     pub ctx: Context,
     target: Offscreen,
     size: (f32, f32),
     scale: f32,
     fonts: FontSet,
     now: Instant,
-    /// What the last frame asked for: the next frame right away, or one at a time.
-    repaint: bool,
-    wake: Option<Instant>,
+    /// What the last frame returned.
+    output: FrameOutput,
 }
 
 impl<A: App> Harness<A> {
@@ -303,19 +303,19 @@ impl<A: App> Harness<A> {
         let mut ctx = Context::new(theme);
         // The system's setting differs from one machine to another.
         ctx.set_text_antialias(TextAntialias::Grayscale);
-        let mut harness = Harness {
+        let (mut app, mut target, now) = (app, target(size, scale, &fonts), Instant::now());
+        ctx.input.time = Some(now);
+        let output = ctx.frame(&mut target, &mut app);
+        Harness {
             app,
             ctx,
-            target: target(size, scale, &fonts),
+            target,
             size,
             scale,
             fonts,
-            now: Instant::now(),
-            repaint: false,
-            wake: None,
-        };
-        harness.frame();
-        harness
+            now,
+            output,
+        }
     }
 
     /// Draws a frame, at the time the clock stands at: after changing [`app`](Harness::app) or
@@ -339,9 +339,60 @@ impl<A: App> Harness<A> {
     /// ```
     pub fn frame(&mut self) -> FrameOutput {
         self.ctx.input.time = Some(self.now);
-        let output = self.ctx.frame(&mut self.target, &mut self.app);
-        (self.repaint, self.wake) = (output.repaint, output.wake);
-        output
+        self.output = self.ctx.frame(&mut self.target, &mut self.app);
+        self.output.clone()
+    }
+
+    /// The time the harness's clock stands at: the time of the last frame, and of the next
+    /// until the clock is moved.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # struct Toolbar;
+    /// # impl cpui::App for Toolbar {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.button("Save").tooltip("Writes the file");
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Toolbar);
+    /// let start = harness.now();
+    /// // The interface asks to be drawn again when the tooltip is due.
+    /// let due = harness.hover(Role::Button, "Save").wake.unwrap();
+    /// assert!(due > start);
+    /// harness.advance(Duration::from_secs(1));
+    /// assert_eq!(harness.now(), start + Duration::from_secs(1));
+    /// ```
+    #[must_use]
+    pub fn now(&self) -> Instant {
+        self.now
+    }
+
+    /// What the last frame asked of the window, which the action that drew it returned too. Right
+    /// after the harness is created it is the first frame's: the title an app sets as it starts,
+    /// or a window it opens.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::Harness;
+    ///
+    /// # struct Editor;
+    /// # impl cpui::App for Editor {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.set_title("Untitled");
+    /// #     }
+    /// # }
+    /// let harness = Harness::new(Editor);
+    /// assert_eq!(harness.output().title.as_deref(), Some("Untitled"));
+    /// ```
+    #[must_use]
+    pub fn output(&self) -> &FrameOutput {
+        &self.output
     }
 
     /// Resizes the window to `width` × `height` logical pixels and draws a frame, as when a user
@@ -404,7 +455,7 @@ impl<A: App> Harness<A> {
             // No sooner than a display shows the next frame, which also keeps a time already
             // past from holding the clock in place.
             let refresh = self.now + REFRESH;
-            let next = match (self.repaint, self.wake) {
+            let next = match (self.output.repaint, self.output.wake) {
                 (true, _) => refresh,
                 (false, Some(wake)) => wake.max(refresh),
                 (false, None) => break,
@@ -981,6 +1032,141 @@ impl<A: App> Harness<A> {
         self.frame()
     }
 
+    /// Presses the primary button where the pointer is and keeps it down.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # struct Counter(u32);
+    /// # impl cpui::App for Counter {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         if ui.button("Add one").clicked() {
+    /// #             self.0 += 1;
+    /// #         }
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Counter(0));
+    /// harness.hover(Role::Button, "Add one");
+    /// harness.press();
+    /// harness.release();
+    /// assert_eq!(harness.app.0, 1);
+    /// ```
+    pub fn press(&mut self) -> FrameOutput {
+        let input = &mut self.ctx.input;
+        (input.pressed, input.down) = (true, true);
+        self.frame()
+    }
+
+    /// Lets go of the primary button where the pointer is.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # struct Counter(u32);
+    /// # impl cpui::App for Counter {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         if ui.button("Add one").clicked() {
+    /// #             self.0 += 1;
+    /// #         }
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Counter(0));
+    /// harness.press_at(harness.get(Role::Button, "Add one").center());
+    /// // Let go away from the button, the press is no click.
+    /// harness.move_to((700.0, 500.0));
+    /// harness.release();
+    /// assert_eq!(harness.app.0, 0);
+    /// ```
+    pub fn release(&mut self) -> FrameOutput {
+        let input = &mut self.ctx.input;
+        (input.released, input.down) = (true, false);
+        self.frame()
+    }
+
+    /// Drags with the primary button from one point to another: a press, the move and the
+    /// release, a frame each.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # struct Mixer(f32);
+    /// # impl cpui::App for Mixer {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.slider(&mut self.0, 0.0..=100.0).aria_label("Volume");
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Mixer(0.0));
+    /// let track = harness.get(Role::Slider, "Volume").rect();
+    /// let y = track.y + track.h / 2.0;
+    /// harness.drag_at((track.x + 2.0, y), (track.x + track.w / 2.0, y));
+    /// assert!((40.0..=60.0).contains(&harness.app.0));
+    /// ```
+    pub fn drag_at(&mut self, from: (f32, f32), to: (f32, f32)) -> FrameOutput {
+        self.press_at(from);
+        self.move_to(to);
+        self.release_at(to)
+    }
+
+    /// Clicks at a point with the middle button: a press there in one frame and the release in
+    /// the next.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # struct Tabs(u32);
+    /// # impl cpui::App for Tabs {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         if ui.button("Notes").middle_clicked() {
+    /// #             self.0 += 1;
+    /// #         }
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Tabs(0));
+    /// harness.middle_click_at(harness.get(Role::Button, "Notes").center());
+    /// assert_eq!(harness.app.0, 1);
+    /// ```
+    pub fn middle_click_at(&mut self, at: (f32, f32)) -> FrameOutput {
+        let input = &mut self.ctx.input;
+        input.pointer = Some(at);
+        (input.middle_pressed, input.middle_down) = (true, true);
+        self.frame();
+        let input = &mut self.ctx.input;
+        (input.middle_released, input.middle_down) = (true, false);
+        self.frame()
+    }
+
+    /// Moves the pointer out of the window, which ends a hover.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # struct Toolbar(bool);
+    /// # impl cpui::App for Toolbar {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         self.0 = ui.button("Save").hovered();
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Toolbar(false));
+    /// harness.hover(Role::Button, "Save");
+    /// assert!(harness.app.0);
+    /// harness.leave();
+    /// assert!(!harness.app.0);
+    /// ```
+    pub fn leave(&mut self) -> FrameOutput {
+        self.ctx.input.pointer = None;
+        self.frame()
+    }
+
     /// Scrolls with the pointer at a point, by logical pixels: `dx` rightwards and `dy`
     /// downwards, as a trackpad does.
     ///
@@ -1088,9 +1274,102 @@ impl<A: App> Harness<A> {
         output
     }
 
+    /// Holds Shift down for what follows, or lets it go: a click with it extends a selection.
+    /// No frame is drawn. A key pressed with Shift needs none of this: give it as
+    /// [`Shortcut::shift`] to [`shortcut`](Harness::shortcut).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # use std::collections::BTreeSet;
+    /// # struct Files(BTreeSet<usize>);
+    /// # impl cpui::App for Files {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         let columns = [cpui::TableColumn::new("Name")];
+    /// #         ui.table(&columns, 5).selection(&mut self.0).show(|row, i| {
+    /// #             row.text(format!("File {i}"));
+    /// #         });
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Files(BTreeSet::new()));
+    /// harness.click(Role::Label, "File 1");
+    /// harness.hold_shift(true);
+    /// harness.click(Role::Label, "File 3");
+    /// harness.hold_shift(false);
+    /// assert_eq!(harness.app.0, BTreeSet::from([1, 2, 3]));
+    /// ```
+    pub fn hold_shift(&mut self, held: bool) {
+        self.ctx.input.shift = held;
+    }
+
+    /// Holds the command key down for what follows, or lets it go: Command on Apple platforms
+    /// and Control elsewhere. A click with it adds a row to a selection or takes it out. No frame
+    /// is drawn.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # use std::collections::BTreeSet;
+    /// # struct Files(BTreeSet<usize>);
+    /// # impl cpui::App for Files {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         let columns = [cpui::TableColumn::new("Name")];
+    /// #         ui.table(&columns, 5).selection(&mut self.0).show(|row, i| {
+    /// #             row.text(format!("File {i}"));
+    /// #         });
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Files(BTreeSet::new()));
+    /// harness.click(Role::Label, "File 1");
+    /// harness.hold_command(true);
+    /// harness.click(Role::Label, "File 3");
+    /// harness.hold_command(false);
+    /// assert_eq!(harness.app.0, BTreeSet::from([1, 3]));
+    /// ```
+    pub fn hold_command(&mut self, held: bool) {
+        self.ctx.input.command = held;
+    }
+
+    /// Shows `preedit` as the text an input method is composing in the widget that has the
+    /// keyboard: what is typed before a candidate is chosen. [`type_text`](Harness::type_text)
+    /// commits text and ends the composition; an empty `preedit` cancels it. The caret is at the
+    /// end of `preedit`: one placed inside it is set in `ctx.input.preedit_cursor`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_test::{Harness, Role};
+    ///
+    /// # struct Form(String);
+    /// # impl cpui::App for Form {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.field("Name").children(|ui| {
+    /// #             ui.text_input(&mut self.0);
+    /// #         });
+    /// #     }
+    /// # }
+    /// let mut harness = Harness::new(Form(String::new()));
+    /// harness.click(Role::TextInput, "Name");
+    /// harness.compose("nihao");
+    /// assert_eq!(harness.app.0, "", "not text of the app's yet");
+    /// harness.type_text("你好");
+    /// assert_eq!(harness.app.0, "你好");
+    /// ```
+    pub fn compose(&mut self, preedit: &str) -> FrameOutput {
+        let input = &mut self.ctx.input;
+        input.preedit.clear();
+        input.preedit.push_str(preedit);
+        input.preedit_cursor = None;
+        self.frame()
+    }
+
     /// Enters text into the widget that has the keyboard, as typed or as an input method
-    /// commits it. No key presses come with it: a single character that is a shortcut is pressed
-    /// with [`shortcut`](Harness::shortcut).
+    /// commits it, which ends a composition. No key presses come with it: a single character
+    /// that is a shortcut is pressed with [`shortcut`](Harness::shortcut).
     ///
     /// # Examples
     ///
@@ -1113,7 +1392,10 @@ impl<A: App> Harness<A> {
     /// assert_eq!(harness.app.0, "Ada");
     /// ```
     pub fn type_text(&mut self, text: &str) -> FrameOutput {
-        self.ctx.input.text.push_str(text);
+        let input = &mut self.ctx.input;
+        input.preedit.clear();
+        input.preedit_cursor = None;
+        input.text.push_str(text);
         self.frame()
     }
 }

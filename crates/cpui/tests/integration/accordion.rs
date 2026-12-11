@@ -45,79 +45,79 @@ fn page(app: Page) -> Harness<Page> {
     sized(app, 400.0, 400.0)
 }
 
-fn expanded(d: &Harness<Page>) -> Vec<bool> {
-    let open = |title| d.get(Role::Button, title).node.is_expanded() == Some(true);
+fn expanded(harness: &Harness<Page>) -> Vec<bool> {
+    let open = |title| harness.get(Role::Button, title).node.is_expanded() == Some(true);
     ["Shipping", "Returns", "Warranty"].map(open).to_vec()
 }
 
 #[test]
 fn opening_a_section_closes_the_open_one() {
-    let mut d = page(Page::default());
-    d.frame();
+    let mut harness = page(Page::default());
+    harness.frame();
     // The default one is open, and only its content runs.
-    assert_eq!(expanded(&d), [false, true, false]);
-    assert_eq!(d.app.built, [1]);
-    d.click(Role::Button, "Warranty");
-    assert_eq!(expanded(&d), [false, false, true]);
-    assert_eq!(d.app.built, [2]);
+    assert_eq!(expanded(&harness), [false, true, false]);
+    assert_eq!(harness.app.built, [1]);
+    harness.click(Role::Button, "Warranty");
+    assert_eq!(expanded(&harness), [false, false, true]);
+    assert_eq!(harness.app.built, [2]);
     // Clicking the open one closes it, leaving none.
-    d.click(Role::Button, "Warranty");
-    assert_eq!(expanded(&d), [false, false, false]);
-    assert!(d.app.built.is_empty());
+    harness.click(Role::Button, "Warranty");
+    assert_eq!(expanded(&harness), [false, false, false]);
+    assert!(harness.app.built.is_empty());
 }
 
 #[test]
 fn with_multiple_each_section_opens_on_its_own() {
-    let mut d = page(Page {
+    let mut harness = page(Page {
         multiple: true,
         ..Page::default()
     });
-    d.frame();
-    assert_eq!(expanded(&d), [false, true, false]);
-    d.click(Role::Button, "Shipping");
-    assert_eq!(expanded(&d), [true, true, false]);
-    d.click(Role::Button, "Returns");
-    assert_eq!(expanded(&d), [true, false, false]);
+    harness.frame();
+    assert_eq!(expanded(&harness), [false, true, false]);
+    harness.click(Role::Button, "Shipping");
+    assert_eq!(expanded(&harness), [true, true, false]);
+    harness.click(Role::Button, "Returns");
+    assert_eq!(expanded(&harness), [true, false, false]);
 }
 
 #[test]
 fn the_application_can_keep_and_set_the_open_section() {
-    let mut d = page(Page {
+    let mut harness = page(Page {
         bound: Some(Some(0)),
         ..Page::default()
     });
-    d.frame();
+    harness.frame();
     // The bound value wins over the default.
-    assert_eq!(expanded(&d), [true, false, false]);
-    d.click(Role::Button, "Returns");
-    assert_eq!(d.app.bound, Some(Some(1)));
-    d.app.bound = Some(None);
-    d.frame();
-    assert_eq!(expanded(&d), [false, false, false]);
-    d.app.bound = Some(Some(2));
-    d.frame();
-    assert_eq!(expanded(&d), [false, false, true]);
+    assert_eq!(expanded(&harness), [true, false, false]);
+    harness.click(Role::Button, "Returns");
+    assert_eq!(harness.app.bound, Some(Some(1)));
+    harness.app.bound = Some(None);
+    harness.frame();
+    assert_eq!(expanded(&harness), [false, false, false]);
+    harness.app.bound = Some(Some(2));
+    harness.frame();
+    assert_eq!(expanded(&harness), [false, false, true]);
 }
 
 #[test]
 fn arrows_move_between_titles_and_space_opens() {
-    let mut d = page(Page::default());
-    d.frame();
-    d.key(Key::Tab);
-    d.key(Key::Down);
-    d.key(Key::Down);
+    let mut harness = page(Page::default());
+    harness.frame();
+    harness.key(Key::Tab);
+    harness.key(Key::Down);
+    harness.key(Key::Down);
     // The focus is on the third title: Space opens it.
-    d.key(Key::Space);
-    assert_eq!(expanded(&d), [false, false, true]);
+    harness.key(Key::Space);
+    assert_eq!(expanded(&harness), [false, false, true]);
     // Down stops at the last; Home goes to the first, End back.
-    d.key(Key::Down);
-    d.key(Key::Home);
-    d.key(Key::Enter);
-    assert_eq!(expanded(&d), [true, false, false]);
-    d.key(Key::End);
-    d.key(Key::Up);
-    d.key(Key::Enter);
-    assert_eq!(expanded(&d), [false, true, false]);
+    harness.key(Key::Down);
+    harness.key(Key::Home);
+    harness.key(Key::Enter);
+    assert_eq!(expanded(&harness), [true, false, false]);
+    harness.key(Key::End);
+    harness.key(Key::Up);
+    harness.key(Key::Enter);
+    assert_eq!(expanded(&harness), [false, true, false]);
 }
 
 #[test]
@@ -128,16 +128,16 @@ fn switching_sections_keeps_what_is_below_still() {
         bound: Some(Some(0)),
         ..Page::default()
     };
-    let mut d = Harness::with(Setup::new().size(400, 400).motion(true), page);
-    let top = |d: &Harness<Page>, label| d.get(Role::Button, label).rect().y;
-    let (returns, last) = (top(&d, "Returns"), top(&d, "Warranty"));
-    let title = d.get(Role::Button, "Returns").rect();
-    d.click_at((title.x + 10.0, title.y + title.h / 2.0));
+    let mut harness = Harness::with(Setup::new().size(400, 400).motion(true), page);
+    let top = |harness: &Harness<Page>, label| harness.get(Role::Button, label).rect().y;
+    let (returns, last) = (top(&harness, "Returns"), top(&harness, "Warranty"));
+    let title = harness.get(Role::Button, "Returns").rect();
+    harness.click_at((title.x + 10.0, title.y + title.h / 2.0));
     let mut moved = false;
     for _ in 0..20 {
-        d.advance(Duration::from_millis(16));
-        moved |= top(&d, "Returns") != returns;
-        let y = top(&d, "Warranty");
+        harness.advance(Duration::from_millis(16));
+        moved |= top(&harness, "Returns") != returns;
+        let y = top(&harness, "Warranty");
         assert!(
             (y - last).abs() < 0.01,
             "the last title moved to {y} from {last}"
@@ -148,9 +148,9 @@ fn switching_sections_keeps_what_is_below_still() {
 
 #[test]
 fn a_click_on_the_arrow_opens_the_section() {
-    let mut d = page(Page::default());
-    let title = d.get(Role::Button, "Warranty").node.bounds().unwrap();
+    let mut harness = page(Page::default());
+    let title = harness.get(Role::Button, "Warranty").node.bounds().unwrap();
     // The arrow is at the end of the title.
-    d.click_at((title.x1 as f32 - 13.0, (title.y0 + title.y1) as f32 / 2.0));
-    assert_eq!(expanded(&d), [false, false, true]);
+    harness.click_at((title.x1 as f32 - 13.0, (title.y0 + title.y1) as f32 / 2.0));
+    assert_eq!(expanded(&harness), [false, false, true]);
 }

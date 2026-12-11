@@ -1,7 +1,7 @@
 //! Focus goes back where it was once a popup or a dialog closes.
 
 use crate::common::sized;
-use cpui::accesskit::{NodeId, Role};
+use cpui::accesskit::Role;
 use cpui::{App, Key, Style, Ui};
 use cpui_test::Harness;
 
@@ -56,122 +56,118 @@ fn page() -> Harness<Page> {
     sized(page, 600.0, 500.0)
 }
 
-fn focus(d: &Harness<Page>) -> NodeId {
-    d.ctx.accessibility().focus
-}
-
-fn select(d: &Harness<Page>) -> NodeId {
-    let nodes = d.ctx.accessibility().nodes;
-    nodes.into_iter().find(|(_, n)| n.role() == Role::ComboBox).unwrap().0
-}
-
-fn dialogs(d: &Harness<Page>) -> usize {
-    let nodes = d.ctx.accessibility().nodes;
-    let dialog = |r| matches!(r, Role::Dialog | Role::AlertDialog);
-    nodes.iter().filter(|(_, n)| dialog(n.role())).count()
+fn dialogs(harness: &Harness<Page>) -> usize {
+    harness.all(Role::Dialog).len() + harness.all(Role::AlertDialog).len()
 }
 
 #[test]
 fn escape_from_a_select_list_entered_with_the_arrows_returns_to_the_select() {
-    let mut d = page();
-    d.key(Key::Tab);
-    assert_eq!(focus(&d), select(&d));
-    d.key(Key::Enter);
-    d.frame();
-    d.key(Key::Down);
-    d.frame();
-    assert_ne!(focus(&d), select(&d), "the arrows move focus into the list");
-    d.key(Key::Escape);
-    d.frame();
-    assert!(d.all(Role::ListBox).is_empty());
-    assert_eq!(focus(&d), select(&d));
+    let mut harness = page();
+    harness.key(Key::Tab);
+    assert_eq!(harness.focused(), Some(harness.only(Role::ComboBox)));
+    harness.key(Key::Enter);
+    harness.frame();
+    harness.key(Key::Down);
+    harness.frame();
+    assert_ne!(
+        harness.focused(),
+        Some(harness.only(Role::ComboBox)),
+        "the arrows move focus into the list"
+    );
+    harness.key(Key::Escape);
+    harness.frame();
+    assert!(harness.all(Role::ListBox).is_empty());
+    assert_eq!(harness.focused(), Some(harness.only(Role::ComboBox)));
 }
 
 #[test]
 fn escape_from_a_popover_returns_to_its_trigger() {
-    let mut d = page();
-    d.click(Role::Button, "More");
-    d.frame();
-    d.click(Role::Button, "Inside");
-    d.frame();
-    assert_eq!(focus(&d), d.get(Role::Button, "Inside").id);
-    d.key(Key::Escape);
-    d.frame();
-    assert!(d.ctx.accessibility().nodes.iter().all(|(_, n)| n.label() != Some("Inside")));
-    assert_eq!(focus(&d), d.get(Role::Button, "More").id);
+    let mut harness = page();
+    harness.click(Role::Button, "More");
+    harness.frame();
+    harness.click(Role::Button, "Inside");
+    harness.frame();
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "Inside")));
+    harness.key(Key::Escape);
+    harness.frame();
+    assert!(harness.find(Role::Button, "Inside").is_none());
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "More")));
 }
 
 #[test]
 fn a_dialog_returns_focus_to_its_trigger_however_it_closes() {
-    let mut d = page();
-    d.click(Role::Button, "Rename");
-    d.frame();
-    d.click(Role::Button, "Keep");
-    d.frame();
-    assert_eq!(focus(&d), d.get(Role::Button, "Keep").id);
-    d.key(Key::Escape);
-    d.frame();
-    assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.get(Role::Button, "Rename").id, "after Escape");
-
-    d.click(Role::Button, "Rename");
-    d.frame();
-    d.click(Role::Button, "Done");
-    d.frame();
-    assert_eq!(dialogs(&d), 0);
+    let mut harness = page();
+    harness.click(Role::Button, "Rename");
+    harness.frame();
+    harness.click(Role::Button, "Keep");
+    harness.frame();
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "Keep")));
+    harness.key(Key::Escape);
+    harness.frame();
+    assert_eq!(dialogs(&harness), 0);
     assert_eq!(
-        focus(&d),
-        d.get(Role::Button, "Rename").id,
+        harness.focused(),
+        Some(harness.get(Role::Button, "Rename")),
+        "after Escape"
+    );
+
+    harness.click(Role::Button, "Rename");
+    harness.frame();
+    harness.click(Role::Button, "Done");
+    harness.frame();
+    assert_eq!(dialogs(&harness), 0);
+    assert_eq!(
+        harness.focused(),
+        Some(harness.get(Role::Button, "Rename")),
         "after its button"
     );
 
-    d.click(Role::Button, "Rename");
-    d.frame();
-    d.click_at((590.0, 490.0));
-    d.frame();
-    assert_eq!(dialogs(&d), 0);
+    harness.click(Role::Button, "Rename");
+    harness.frame();
+    harness.click_at((590.0, 490.0));
+    harness.frame();
+    assert_eq!(dialogs(&harness), 0);
     assert_eq!(
-        focus(&d),
-        d.get(Role::Button, "Rename").id,
+        harness.focused(),
+        Some(harness.get(Role::Button, "Rename")),
         "after the scrim"
     );
 }
 
 #[test]
 fn a_dialog_whose_trigger_is_gone_leaves_focus_alone() {
-    let mut d = page();
-    d.click(Role::Button, "Rename");
-    d.frame();
-    d.app.trigger = false;
-    d.frame();
-    d.key(Key::Escape);
-    d.frame();
-    assert_eq!(dialogs(&d), 0);
-    let root = d.ctx.accessibility().tree.unwrap().root;
-    assert_eq!(focus(&d), root, "nothing is focused");
+    let mut harness = page();
+    harness.click(Role::Button, "Rename");
+    harness.frame();
+    harness.app.trigger = false;
+    harness.frame();
+    harness.key(Key::Escape);
+    harness.frame();
+    assert_eq!(dialogs(&harness), 0);
+    assert_eq!(harness.focused(), None, "nothing is focused");
 }
 
 #[test]
 fn an_alert_dialog_and_a_drawer_return_focus_to_their_triggers() {
-    let mut d = page();
-    d.key(Key::Tab);
-    d.key(Key::Tab);
-    d.key(Key::Tab);
-    d.key(Key::Tab);
-    assert_eq!(focus(&d), d.get(Role::Button, "Delete").id);
-    d.key(Key::Enter);
-    d.frame();
-    assert_eq!(focus(&d), d.get(Role::Button, "Yes").id);
-    d.key(Key::Enter);
-    d.frame();
-    assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.get(Role::Button, "Delete").id);
+    let mut harness = page();
+    harness.key(Key::Tab);
+    harness.key(Key::Tab);
+    harness.key(Key::Tab);
+    harness.key(Key::Tab);
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "Delete")));
+    harness.key(Key::Enter);
+    harness.frame();
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "Yes")));
+    harness.key(Key::Enter);
+    harness.frame();
+    assert_eq!(dialogs(&harness), 0);
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "Delete")));
 
-    d.click(Role::Button, "Goal");
-    d.frame();
-    d.click(Role::Button, "Set");
-    d.key(Key::Escape);
-    d.frame();
-    assert_eq!(dialogs(&d), 0);
-    assert_eq!(focus(&d), d.get(Role::Button, "Goal").id);
+    harness.click(Role::Button, "Goal");
+    harness.frame();
+    harness.click(Role::Button, "Set");
+    harness.key(Key::Escape);
+    harness.frame();
+    assert_eq!(dialogs(&harness), 0);
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "Goal")));
 }

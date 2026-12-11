@@ -1,7 +1,7 @@
 //! Built-in text: English by default, replaceable by preset or entry.
 
-use cpui::accesskit::Role;
-use cpui::{App, Context, Locale, Ui};
+use cpui::{App, Locale, Ui};
+use cpui_test::{Harness, Role};
 
 use crate::common::sized;
 
@@ -19,37 +19,33 @@ impl App for Confirm {
     }
 }
 
-fn buttons(ctx: &Context) -> Vec<String> {
-    let nodes = ctx.accessibility().nodes;
-    let mut labels: Vec<String> = nodes
-        .iter()
-        .filter(|(_, n)| n.role() == Role::Button)
-        .filter_map(|(_, n)| n.label().map(str::to_owned))
-        .collect();
+fn buttons<A: App>(harness: &Harness<A>) -> Vec<String> {
+    let buttons = harness.all(Role::Button);
+    let mut labels: Vec<_> = buttons.iter().filter_map(|b| b.name().map(str::to_owned)).collect();
     labels.sort();
     labels
 }
 
 #[test]
 fn alert_dialog_buttons_follow_the_locale() {
-    let mut d = sized(Confirm { locale: None }, 500.0, 300.0);
-    d.frame();
-    assert_eq!(buttons(&d.ctx), ["Cancel", "OK"]);
-    d.app.locale = Some(Locale::zh_cn());
-    d.frame();
-    d.frame();
-    assert_eq!(buttons(&d.ctx), ["取消", "确定"]);
-    assert_eq!(d.ctx.locale(), Locale::zh_cn());
+    let mut harness = sized(Confirm { locale: None }, 500.0, 300.0);
+    harness.frame();
+    assert_eq!(buttons(&harness), ["Cancel", "OK"]);
+    harness.app.locale = Some(Locale::zh_cn());
+    harness.frame();
+    harness.frame();
+    assert_eq!(buttons(&harness), ["取消", "确定"]);
+    assert_eq!(harness.ctx.locale(), Locale::zh_cn());
 }
 
 #[test]
 fn single_texts_can_be_replaced() {
     let mut locale = Locale::zh_cn();
     locale.ok = "好";
-    let mut d = sized(Confirm { locale: None }, 500.0, 300.0);
-    d.ctx.set_locale(locale);
-    d.frame();
-    assert_eq!(buttons(&d.ctx), ["取消", "好"]);
+    let mut harness = sized(Confirm { locale: None }, 500.0, 300.0);
+    harness.ctx.set_locale(locale);
+    harness.frame();
+    assert_eq!(buttons(&harness), ["取消", "好"]);
 }
 
 struct Saved;
@@ -62,11 +58,11 @@ impl App for Saved {
 
 #[test]
 fn the_toast_close_button_is_named_by_the_locale() {
-    let mut d = sized(Saved, 500.0, 300.0);
-    assert_eq!(buttons(&d.ctx), ["Close"]);
-    d.ctx.set_locale(Locale::zh_cn());
-    d.frame();
-    assert_eq!(buttons(&d.ctx), ["关闭"]);
+    let mut harness = sized(Saved, 500.0, 300.0);
+    assert_eq!(buttons(&harness), ["Close"]);
+    harness.ctx.set_locale(Locale::zh_cn());
+    harness.frame();
+    assert_eq!(buttons(&harness), ["关闭"]);
 }
 
 #[test]

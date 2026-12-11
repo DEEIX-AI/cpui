@@ -1,6 +1,6 @@
 //! Indeterminate checkboxes, line tabs, range sliders, sidebar items and unframed inputs.
 
-use crate::common::harness;
+use crate::common::window;
 use cpui::accesskit::{Action, AriaCurrent, Role, Toggled};
 use cpui::{App, IconName, Key, Ui};
 use cpui_test::Harness;
@@ -27,32 +27,32 @@ impl App for Boxes {
 
 #[test]
 fn an_indeterminate_checkbox_reports_mixed_and_checks_when_clicked() {
-    let mut d = harness(Boxes {
+    let mut harness = window(Boxes {
         items: [true, false, false],
         changes: 0,
     });
     assert_eq!(
-        d.get(Role::CheckBox, "All").node.toggled(),
+        harness.get(Role::CheckBox, "All").node.toggled(),
         Some(Toggled::Mixed)
     );
-    d.click(Role::CheckBox, "All");
-    d.frame();
-    assert_eq!((d.app.items, d.app.changes), ([true; 3], 1));
+    harness.click(Role::CheckBox, "All");
+    harness.frame();
+    assert_eq!((harness.app.items, harness.app.changes), ([true; 3], 1));
     assert_eq!(
-        d.get(Role::CheckBox, "All").node.toggled(),
+        harness.get(Role::CheckBox, "All").node.toggled(),
         Some(Toggled::True)
     );
-    d.click(Role::CheckBox, "All");
-    d.frame();
-    assert_eq!(d.app.items, [false; 3]);
+    harness.click(Role::CheckBox, "All");
+    harness.frame();
+    assert_eq!(harness.app.items, [false; 3]);
     assert_eq!(
-        d.get(Role::CheckBox, "All").node.toggled(),
+        harness.get(Role::CheckBox, "All").node.toggled(),
         Some(Toggled::False)
     );
-    d.click(Role::CheckBox, "Item 1");
-    d.frame();
+    harness.click(Role::CheckBox, "Item 1");
+    harness.frame();
     assert_eq!(
-        d.get(Role::CheckBox, "All").node.toggled(),
+        harness.get(Role::CheckBox, "All").node.toggled(),
         Some(Toggled::Mixed)
     );
 }
@@ -72,30 +72,30 @@ impl App for Pages {
 
 #[test]
 fn line_tabs_switch_like_the_default_ones_and_are_as_tall() {
-    let mut plain = harness(Pages {
+    let mut plain = window(Pages {
         page: 0,
         line: false,
     });
-    let mut d = harness(Pages {
+    let mut harness = window(Pages {
         page: 0,
         line: true,
     });
-    let height = |d: &Harness<Pages>| {
-        let b = d.only(Role::TabList).node.bounds().unwrap();
+    let height = |harness: &Harness<Pages>| {
+        let b = harness.only(Role::TabList).node.bounds().unwrap();
         b.y1 - b.y0
     };
-    assert_eq!(height(&d), height(&plain));
-    for d in [&mut plain, &mut d] {
-        d.click(Role::Tab, "Three");
-        assert_eq!(d.app.page, 2);
-        d.key(Key::Tab);
-        d.key(Key::Left);
-        assert_eq!(d.app.page, 1);
-        assert_eq!(d.get(Role::Tab, "Two").node.is_selected(), Some(true));
+    assert_eq!(height(&harness), height(&plain));
+    for harness in [&mut plain, &mut harness] {
+        harness.click(Role::Tab, "Three");
+        assert_eq!(harness.app.page, 2);
+        harness.key(Key::Tab);
+        harness.key(Key::Left);
+        assert_eq!(harness.app.page, 1);
+        assert_eq!(harness.get(Role::Tab, "Two").node.is_selected(), Some(true));
     }
     // Text is vertically centered, as in the default style.
-    let middle = |d: &Harness<Pages>| d.get(Role::Tab, "Two").center().1;
-    assert!((middle(&d) - middle(&plain)).abs() <= 1.0);
+    let middle = |harness: &Harness<Pages>| harness.get(Role::Tab, "Two").center().1;
+    assert!((middle(&harness) - middle(&plain)).abs() <= 1.0);
 }
 
 struct Range {
@@ -113,10 +113,10 @@ impl App for Range {
 }
 
 /// (value, min, max) of both thumbs.
-fn thumbs(d: &Harness<Range>) -> Vec<(f64, f64, f64)> {
-    (d.ctx.accessibility().nodes.into_iter())
-        .filter(|(_, n)| n.role() == Role::Slider)
-        .map(|(_, n)| {
+fn thumbs(harness: &Harness<Range>) -> Vec<(f64, f64, f64)> {
+    (harness.all(Role::Slider).iter())
+        .map(|thumb| {
+            let n = &thumb.node;
             let value = n.numeric_value().unwrap();
             (
                 value,
@@ -127,69 +127,65 @@ fn thumbs(d: &Harness<Range>) -> Vec<(f64, f64, f64)> {
         .collect()
 }
 
-fn drag(d: &mut Harness<Range>, value: f32, to: f32) {
-    let b = d.get(Role::Slider, "Minimum").node.bounds().unwrap();
+fn drag(harness: &mut Harness<Range>, value: f32, to: f32) {
+    let b = harness.get(Role::Slider, "Minimum").node.bounds().unwrap();
     let x = |value: f32| b.x0 as f32 + 8.0 + 2.0 * value;
     let y = ((b.y0 + b.y1) / 2.0) as f32;
-    d.ctx.input.pointer = Some((x(value), y));
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((x(to), y));
-    d.frame();
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
+    harness.press_at((x(value), y));
+    harness.move_to((x(to), y));
+    harness.release();
 }
 
 #[test]
 fn a_range_slider_moves_the_nearer_thumb_and_keeps_them_in_order() {
-    let mut d = harness(Range {
+    let mut harness = window(Range {
         low: 20,
         high: 80,
         changes: 0,
     });
-    assert_eq!(thumbs(&d), [(20.0, 0.0, 80.0), (80.0, 20.0, 100.0)]);
-    drag(&mut d, 30.0, 40.0);
-    assert_eq!((d.app.low, d.app.high), (40, 80));
-    drag(&mut d, 70.0, 90.0);
-    assert_eq!((d.app.low, d.app.high), (40, 90));
+    assert_eq!(thumbs(&harness), [(20.0, 0.0, 80.0), (80.0, 20.0, 100.0)]);
+    drag(&mut harness, 30.0, 40.0);
+    assert_eq!((harness.app.low, harness.app.high), (40, 80));
+    drag(&mut harness, 70.0, 90.0);
+    assert_eq!((harness.app.low, harness.app.high), (40, 90));
     // The high thumb cannot pass the low one.
-    drag(&mut d, 90.0, 10.0);
-    assert_eq!((d.app.low, d.app.high), (40, 40));
+    drag(&mut harness, 90.0, 10.0);
+    assert_eq!((harness.app.low, harness.app.high), (40, 40));
     // When they coincide, pressing right grabs the high one and left the low one.
-    drag(&mut d, 45.0, 60.0);
-    assert_eq!((d.app.low, d.app.high), (40, 60));
-    drag(&mut d, 35.0, 30.0);
-    assert_eq!((d.app.low, d.app.high), (30, 60));
-    let changes = d.app.changes;
-    d.frame();
-    assert_eq!(d.app.changes, changes, "no change reported when idle");
+    drag(&mut harness, 45.0, 60.0);
+    assert_eq!((harness.app.low, harness.app.high), (40, 60));
+    drag(&mut harness, 35.0, 30.0);
+    assert_eq!((harness.app.low, harness.app.high), (30, 60));
+    let changes = harness.app.changes;
+    harness.frame();
+    assert_eq!(harness.app.changes, changes, "no change reported when idle");
 }
 
 #[test]
 fn each_thumb_of_a_range_slider_takes_the_keyboard() {
-    let mut d = harness(Range {
+    let mut harness = window(Range {
         low: 20,
         high: 22,
         changes: 0,
     });
-    d.key(Key::Tab);
-    d.key(Key::Right);
-    d.key(Key::Right);
-    d.key(Key::Right);
+    harness.key(Key::Tab);
+    harness.key(Key::Right);
+    harness.key(Key::Right);
+    harness.key(Key::Right);
     assert_eq!(
-        (d.app.low, d.app.high),
+        (harness.app.low, harness.app.high),
         (22, 22),
         "stops at the other thumb"
     );
-    d.key(Key::Home);
-    assert_eq!(d.app.low, 0);
-    d.key(Key::Tab);
-    d.key(Key::Right);
-    assert_eq!((d.app.low, d.app.high), (0, 23));
-    d.key(Key::End);
-    assert_eq!(d.app.high, 100);
-    d.key(Key::Home);
-    assert_eq!((d.app.low, d.app.high), (0, 0));
+    harness.key(Key::Home);
+    assert_eq!(harness.app.low, 0);
+    harness.key(Key::Tab);
+    harness.key(Key::Right);
+    assert_eq!((harness.app.low, harness.app.high), (0, 23));
+    harness.key(Key::End);
+    assert_eq!(harness.app.high, 100);
+    harness.key(Key::Home);
+    assert_eq!((harness.app.low, harness.app.high), (0, 0));
 }
 
 #[test]
@@ -203,11 +199,11 @@ fn a_range_slider_names_its_thumbs_and_takes_its_own_name_as_a_whole() {
             });
         }
     }
-    let d = harness(Priced);
-    let whole = d.get(Role::Group, "Price").node;
+    let harness = window(Priced);
+    let whole = harness.get(Role::Group, "Price").node;
     let thumbs = [
-        d.get(Role::Slider, "Minimum").id,
-        d.get(Role::Slider, "Maximum").id,
+        harness.get(Role::Slider, "Minimum").id,
+        harness.get(Role::Slider, "Maximum").id,
     ];
     assert_eq!(whole.children(), thumbs);
 }
@@ -233,8 +229,8 @@ impl App for Nav {
 
 #[test]
 fn sidebar_items_select_their_value_and_fill_the_width() {
-    let mut d = harness(Nav::default());
-    let inbox = d.get(Role::Link, "Inbox").node;
+    let mut harness = window(Nav::default());
+    let inbox = harness.get(Role::Link, "Inbox").node;
     assert_eq!(inbox.aria_current(), Some(AriaCurrent::Page));
     assert_eq!(inbox.is_selected(), None, "links are current, not selected");
     assert_eq!(
@@ -244,32 +240,35 @@ fn sidebar_items_select_their_value_and_fill_the_width() {
     );
     let b = inbox.bounds().unwrap();
     assert_eq!(b.x1 - b.x0, 200.0);
-    d.click(Role::Link, "Archive");
-    assert_eq!((d.app.page, d.app.changes), (1, 1));
-    let current = |d: &Harness<Nav>, label| d.get(Role::Link, label).node.aria_current();
-    assert_eq!(current(&d, "Archive"), Some(AriaCurrent::Page));
-    assert_eq!(current(&d, "Inbox"), None);
-    d.click(Role::Link, "Archive");
+    harness.click(Role::Link, "Archive");
+    assert_eq!((harness.app.page, harness.app.changes), (1, 1));
+    let current =
+        |harness: &Harness<Nav>, label| harness.get(Role::Link, label).node.aria_current();
+    assert_eq!(current(&harness, "Archive"), Some(AriaCurrent::Page));
+    assert_eq!(current(&harness, "Inbox"), None);
+    harness.click(Role::Link, "Archive");
     assert_eq!(
-        d.app.changes, 1,
+        harness.app.changes, 1,
         "clicking the selected item again is not a change"
     );
-    d.click(Role::Link, "Spam");
-    assert_eq!(d.app.page, 1);
-    d.key(Key::Tab);
-    d.key(Key::Enter);
-    assert_eq!((d.app.page, d.app.changes), (0, 2));
+    harness.click(Role::Link, "Spam");
+    assert_eq!(harness.app.page, 1);
+    harness.key(Key::Tab);
+    harness.key(Key::Enter);
+    assert_eq!((harness.app.page, harness.app.changes), (0, 2));
 }
 
 #[test]
 fn sidebar_items_are_links_not_tabs() {
-    let d = harness(Nav::default());
-    let roles: Vec<Role> = d.ctx.accessibility().nodes.into_iter().map(|(_, n)| n.role()).collect();
-    assert!(!roles.contains(&Role::Tab), "no tab outside a tab list");
-    let inbox = d.get(Role::Link, "Inbox").node;
+    let harness = window(Nav::default());
+    assert!(
+        harness.all(Role::Tab).is_empty(),
+        "no tab outside a tab list"
+    );
+    let inbox = harness.get(Role::Link, "Inbox").node;
     assert!(inbox.supports_action(Action::Click) && inbox.supports_action(Action::Focus));
     assert!(inbox.children().is_empty(), "the link speaks for its text");
-    assert!(!d.get(Role::Link, "Spam").node.supports_action(Action::Click));
+    assert!(!harness.get(Role::Link, "Spam").node.supports_action(Action::Click));
 }
 
 #[derive(Default)]
@@ -292,10 +291,10 @@ impl App for Composer {
 
 #[test]
 fn an_unframed_input_puts_its_text_at_its_edge_and_stays_an_input() {
-    let mut d = harness(Composer::default());
-    d.click_at(d.only(Role::MultilineTextInput).center());
-    let (input, caret) = (d.app.input, d.app.caret.unwrap());
+    let mut harness = window(Composer::default());
+    harness.click_at(harness.only(Role::MultilineTextInput).center());
+    let (input, caret) = (harness.app.input, harness.app.caret.unwrap());
     assert_eq!((caret.x, caret.y), (input.x, input.y), "no padding");
-    d.type_text("Hi");
-    assert_eq!(d.app.message, "Hi");
+    harness.type_text("Hi");
+    assert_eq!(harness.app.message, "Hi");
 }

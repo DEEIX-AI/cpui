@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use crate::common::harness;
+use crate::common::window;
 use cpui::accesskit::Role;
 use cpui::{App, Scrollbar, Ui};
 use cpui_test::Harness;
@@ -50,31 +50,30 @@ impl App for Rows {
 }
 
 fn rows(show: Scrollbar, gutter: bool) -> Harness<Rows> {
-    let mut d = harness(Rows {
+    let mut harness = window(Rows {
         show,
         gutter,
         ..Rows::default()
     });
-    d.frame();
-    d
+    harness.frame();
+    harness
 }
 
 /// The pixel at the top of the right edge, where the thumb is drawn, once the pointer has gone
 /// to `at`.
-fn edge_pixel(d: &mut Harness<Rows>, at: (f32, f32)) -> u32 {
-    d.move_to(at);
-    let snap = d.snapshot();
+fn edge_pixel(harness: &mut Harness<Rows>, at: (f32, f32)) -> u32 {
+    harness.move_to(at);
+    let snap = harness.snapshot();
     snap.pixels[(10 * snap.width + 196) as usize]
 }
 
 /// Whether the thumb is drawn once the pointer has gone to `at`: the edge differs from the same
 /// rows, scrolled as far, without a scrollbar. The pointer stays off the buttons, which it would
 /// light.
-fn thumb_shown(d: &mut Harness<Rows>, at: (f32, f32)) -> bool {
-    let shown = edge_pixel(d, at);
-    let mut bare = rows(Scrollbar::Never, d.app.gutter);
-    (bare.ctx.input.pointer, bare.ctx.input.scroll) = (Some((50.0, 40.0)), d.app.offset);
-    bare.frame();
+fn thumb_shown(harness: &mut Harness<Rows>, at: (f32, f32)) -> bool {
+    let shown = edge_pixel(harness, at);
+    let mut bare = rows(Scrollbar::Never, harness.app.gutter);
+    bare.scroll_at((50.0, 40.0), 0.0, harness.app.offset);
     shown != edge_pixel(&mut bare, (300.0, 40.0))
 }
 
@@ -101,8 +100,7 @@ fn scrollbars_show_as_asked_and_a_gutter_keeps_the_far_edge_clear() {
     scroll.ctx.input.pointer = Some((188.0, 40.0));
     assert!(scroll.ctx.hover_changed());
     assert!(thumb_shown(&mut scroll, (195.0, 40.0)));
-    scroll.ctx.input.pointer = Some((195.0, 20.0));
-    scroll.frame();
+    scroll.move_to((195.0, 20.0));
     assert!(scroll.ctx.pointer_grabbed(), "the bar takes its own drag");
 
     assert!(thumb_shown(
@@ -112,17 +110,16 @@ fn scrollbars_show_as_asked_and_a_gutter_keeps_the_far_edge_clear() {
 
     // Never shown, the edge belongs to the rows, and the wheel still scrolls.
     let mut never = rows(Scrollbar::Never, false);
-    never.ctx.input.pointer = Some((196.0, 40.0));
-    never.frame();
+    never.move_to((196.0, 40.0));
     assert!(!never.ctx.pointer_grabbed());
-    never.ctx.input.scroll = 30.0;
-    never.frame();
+    never.scroll_at((196.0, 40.0), 0.0, 30.0);
     never.frame();
     assert_eq!(never.app.offset, 30.0);
 
     // The buttons end before the bar, whether it shows or not.
     let mut kept = rows(Scrollbar::Hover, true);
-    let edge = |d: &Harness<Rows>| d.get(Role::Button, "Remove 0").node.bounds().unwrap().x1;
+    let edge =
+        |harness: &Harness<Rows>| harness.get(Role::Button, "Remove 0").node.bounds().unwrap().x1;
     let outside = edge(&kept);
     assert!(thumb_shown(&mut kept, (196.0, 40.0)));
     assert_eq!(edge(&kept), outside);
@@ -139,33 +136,37 @@ fn snapping_areas_and_lists_rest_on_a_row_after_scrolling_and_a_fling_lands_on_o
             list,
             ..Rows::default()
         };
-        let mut d = harness(snapping);
-        d.scroll_at((50.0, 50.0), 0.0, 70.0);
+        let mut harness = window(snapping);
+        harness.scroll_at((50.0, 50.0), 0.0, 70.0);
         // A trackpad's events, momentum too, come closer together than this: it waits.
-        d.advance(ms(50));
-        assert_eq!(d.app.offset, 70.0, "list {list}");
-        d.advance(ms(350));
-        d.frame();
-        assert_eq!(d.app.offset, 80.0, "list {list}");
+        harness.advance(ms(50));
+        assert_eq!(harness.app.offset, 70.0, "list {list}");
+        harness.advance(ms(350));
+        harness.frame();
+        assert_eq!(harness.app.offset, 80.0, "list {list}");
         // Code puts it where it says, between rows, and there it stays.
-        d.app.set = Some(130.0);
-        d.advance(ms(100));
-        d.advance(ms(500));
-        assert_eq!(d.app.offset, 130.0, "list {list}");
+        harness.app.set = Some(130.0);
+        harness.advance(ms(100));
+        harness.advance(ms(500));
+        assert_eq!(harness.app.offset, 130.0, "list {list}");
 
         // A finger flicks up 16 px a frame, about 1000 px/s: it goes on to a row, never back.
-        d.advance(ms(984));
-        d.ctx.input.down = true;
+        harness.advance(ms(984));
+        harness.ctx.input.down = true;
         for _ in 0..8 {
-            (d.ctx.input.scroll, d.ctx.input.touch_scroll) = (16.0, true);
-            d.advance(ms(16));
+            (harness.ctx.input.scroll, harness.ctx.input.touch_scroll) = (16.0, true);
+            harness.advance(ms(16));
         }
-        (d.ctx.input.released, d.ctx.input.down) = (true, false);
-        let mut last = d.app.offset;
+        (harness.ctx.input.released, harness.ctx.input.down) = (true, false);
+        let mut last = harness.app.offset;
         for _ in 8..200 {
-            d.advance(ms(16));
-            assert!(d.app.offset >= last, "back from {last} to {}", d.app.offset);
-            last = d.app.offset;
+            harness.advance(ms(16));
+            assert!(
+                harness.app.offset >= last,
+                "back from {last} to {}",
+                harness.app.offset
+            );
+            last = harness.app.offset;
         }
         let row = (last / 40.0).round() * 40.0;
         assert!(
@@ -204,11 +205,11 @@ impl App for Tiles {
 
 #[test]
 fn an_area_that_wraps_its_rows_scrolls_down() {
-    let mut d = harness(Tiles::default());
-    let top = d.app.first;
-    d.app.set = Some(30.0);
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.offset, 30.0);
-    assert_eq!(d.app.first, top - 30.0);
+    let mut harness = window(Tiles::default());
+    let top = harness.app.first;
+    harness.app.set = Some(30.0);
+    harness.frame();
+    harness.frame();
+    assert_eq!(harness.app.offset, 30.0);
+    assert_eq!(harness.app.first, top - 30.0);
 }

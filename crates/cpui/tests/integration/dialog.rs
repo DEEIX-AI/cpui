@@ -37,10 +37,10 @@ impl App for Page {
 
 #[test]
 fn a_click_requests_the_dialog_once_and_the_result_comes_back_by_key() {
-    let mut d = sized(Page::default(), 300.0, 200.0);
-    let at = (d.app.open.x + 4.0, d.app.open.y + 4.0);
-    assert_eq!(d.press_at(at).file_dialog, None);
-    let (id, dialog) = d.release_at(at).file_dialog.unwrap();
+    let mut harness = sized(Page::default(), 300.0, 200.0);
+    let at = (harness.app.open.x + 4.0, harness.app.open.y + 4.0);
+    assert_eq!(harness.press_at(at).file_dialog, None);
+    let (id, dialog) = harness.release_at(at).file_dialog.unwrap();
     assert_eq!(dialog.kind, FileDialogKind::OpenFiles);
     assert_eq!(dialog.filters[0].extensions, ["txt"]);
     // Linux dialogs have no titles of their own.
@@ -49,26 +49,26 @@ fn a_click_requests_the_dialog_once_and_the_result_comes_back_by_key() {
         not(any(target_vendor = "apple", target_os = "android"))
     ));
     assert_eq!(dialog.title.as_deref(), linux.then_some("Open File"));
-    assert_eq!(d.frame().file_dialog, None);
+    assert_eq!(harness.frame().file_dialog, None);
 
     let paths = vec![PathBuf::from("/a.txt"), PathBuf::from("/b.txt")];
-    d.ctx.input.file_dialog = Some((id, paths.clone()));
-    d.frame();
-    d.frame();
+    harness.ctx.input.file_dialog = Some((id, paths.clone()));
+    harness.frame();
+    harness.frame();
     assert_eq!(
-        d.app.opened, paths,
+        harness.app.opened, paths,
         "the result goes only to the same key, and only once"
     );
-    assert_eq!(d.app.other, 0);
+    assert_eq!(harness.app.other, 0);
 
     // A cancel comes with no paths, and a dialog the system could not show apart.
-    d.ctx.input.file_dialog = Some((id, Vec::new()));
-    d.frame();
-    d.ctx.input.file_dialog_unavailable = Some(id);
-    d.frame();
+    harness.ctx.input.file_dialog = Some((id, Vec::new()));
+    harness.frame();
+    harness.ctx.input.file_dialog_unavailable = Some(id);
+    harness.frame();
     assert_eq!(
-        d.app.empty,
+        harness.app.empty,
         [FileDialogOutcome::Cancelled, FileDialogOutcome::Unavailable]
     );
-    assert_eq!(d.app.opened, paths);
+    assert_eq!(harness.app.opened, paths);
 }

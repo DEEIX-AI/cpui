@@ -37,7 +37,7 @@ fn the_button_counts() {
 |---|---|
 | Finding widgets | `get` fails unless exactly one widget has the role and name; `find`, `only` and `all` for the other cases |
 | Pointer | `click`, `double_click`, `secondary_click` and `hover` by name; presses, drags and scrolls by point |
-| Keyboard | `key`, `shortcut` and `type_text`, delivered as a window delivers them |
+| Keyboard | `key`, `shortcut`, `type_text` and `compose`, delivered as a window delivers them |
 | Time | A clock of the harness's own: `advance` lets time pass, `settle` runs what moves to its end |
 | Reference images | `assert_snapshot` compares every pixel with a PNG kept beside the tests; `CPUI_UPDATE_SNAPSHOTS=1` records it |
 

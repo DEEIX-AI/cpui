@@ -1,8 +1,8 @@
 //! Actions and keymaps: triggering, what blocks keys, and reading and writing key text.
 
-use crate::common::{rect_center, sized};
-use cpui::{Action, App, Key, KeyCode, Keymap, KeymapProblem, Mods, Rect, Shortcut, Ui};
-use cpui_test::Harness;
+use crate::common::sized;
+use cpui::{Action, App, Key, KeyCode, Keymap, KeymapProblem, Mods, Shortcut, Ui};
+use cpui_test::{Harness, Role};
 
 cpui::actions! {
     enum Command {
@@ -26,9 +26,6 @@ struct Editor {
     in_dialog: u32,
     save_key: Option<Shortcut>,
     passes: u32,
-    save: Rect,
-    rescan: Rect,
-    input: Rect,
 }
 
 impl Editor {
@@ -56,9 +53,9 @@ impl App for Editor {
             self.handle(ui);
         }
         self.save_key = ui.key_for(Command::Save);
-        self.save = ui.button("保存").action(Command::Save).response().rect();
-        self.rescan = ui.button("重新扫描").action(Command::Rescan).response().rect();
-        self.input = ui.text_input(&mut self.text).response().rect();
+        ui.button("保存").action(Command::Save);
+        ui.button("重新扫描").action(Command::Rescan);
+        ui.text_input(&mut self.text);
         if self.dialog {
             ui.open_dialog("dialog");
         }
@@ -76,8 +73,8 @@ impl App for Editor {
 
 /// The editor with the keys bound and its second frame built.
 fn editor(app: Editor) -> Harness<Editor> {
-    let mut d = sized(app, 400.0, 400.0);
-    d.ctx.set_keymap(
+    let mut harness = sized(app, 400.0, 400.0);
+    harness.ctx.set_keymap(
         Keymap::new()
             .bind("mod-s", Command::Save)
             .bind("f5", Command::Rescan)
@@ -85,25 +82,24 @@ fn editor(app: Editor) -> Harness<Editor> {
             .bind("mod-a", Command::SelectAll)
             .bind("j", Command::Next),
     );
-    d.frame();
-    d
+    harness.frame();
+    harness
 }
 
 /// Presses `shortcut`, then draws an idle frame.
-fn press(d: &mut Harness<Editor>, shortcut: Shortcut) {
-    d.ctx.input.shortcuts.push(shortcut);
+fn press(harness: &mut Harness<Editor>, shortcut: Shortcut) {
+    harness.ctx.input.shortcuts.push(shortcut);
     if let Some(key) = editing_key(shortcut) {
-        d.ctx.input.keys.push(key);
+        harness.ctx.input.keys.push(key);
     }
-    d.frame();
-    d.frame();
+    harness.frame();
+    harness.frame();
 }
 
-fn click(d: &mut Harness<Editor>, r: Rect) {
-    d.ctx.input.pointer = Some(rect_center(r));
-    d.frame();
-    d.click_at(rect_center(r));
-    d.frame();
+fn click(harness: &mut Harness<Editor>, at: (f32, f32)) {
+    harness.move_to(at);
+    harness.click_at(at);
+    harness.frame();
 }
 
 /// The editing key a host sends with a shortcut; only select all is needed.
@@ -114,22 +110,22 @@ fn editing_key(shortcut: Shortcut) -> Option<Key> {
 #[test]
 fn a_key_triggers_its_action_once() {
     for query_after in [false, true] {
-        let mut d = editor(Editor {
+        let mut harness = editor(Editor {
             query_after,
             ..Editor::default()
         });
-        press(&mut d, Shortcut::command('s'));
+        press(&mut harness, Shortcut::command('s'));
         assert_eq!(
-            d.app.count(Command::Save),
+            harness.app.count(Command::Save),
             1,
             "query after the button: {query_after}"
         );
-        press(&mut d, Shortcut::new(Key::F5));
-        press(&mut d, Shortcut::command('r'));
-        assert_eq!(d.app.count(Command::Rescan), 2);
-        press(&mut d, Shortcut::command('s').shift());
+        press(&mut harness, Shortcut::new(Key::F5));
+        press(&mut harness, Shortcut::command('r'));
+        assert_eq!(harness.app.count(Command::Rescan), 2);
+        press(&mut harness, Shortcut::command('s').shift());
         assert_eq!(
-            d.app.count(Command::Save),
+            harness.app.count(Command::Save),
             1,
             "with Shift held it is a different key"
         );
@@ -139,60 +135,66 @@ fn a_key_triggers_its_action_once() {
 #[test]
 fn a_bound_button_triggers_its_action_once() {
     for query_after in [false, true] {
-        let mut d = editor(Editor {
+        let mut harness = editor(Editor {
             query_after,
             ..Editor::default()
         });
-        let at = d.app.save;
-        click(&mut d, at);
+        let at = harness.get(Role::Button, "保存").center();
+        click(&mut harness, at);
         assert_eq!(
-            d.app.count(Command::Save),
+            harness.app.count(Command::Save),
             1,
             "query after the button: {query_after}"
         );
-        assert_eq!(d.app.count(Command::Rescan), 0);
+        assert_eq!(harness.app.count(Command::Rescan), 0);
     }
 }
 
 #[test]
 fn a_disabled_action_ignores_keys_and_disables_its_buttons() {
-    let mut d = editor(Editor {
+    let mut harness = editor(Editor {
         busy: true,
         ..Editor::default()
     });
-    press(&mut d, Shortcut::new(Key::F5));
-    let at = d.app.rescan;
-    click(&mut d, at);
-    assert_eq!(d.app.count(Command::Rescan), 0);
-    d.app.busy = false;
-    d.frame();
-    press(&mut d, Shortcut::new(Key::F5));
-    let at = d.app.rescan;
-    click(&mut d, at);
-    assert_eq!(d.app.count(Command::Rescan), 2);
+    press(&mut harness, Shortcut::new(Key::F5));
+    let at = harness.get(Role::Button, "重新扫描").center();
+    click(&mut harness, at);
+    assert_eq!(harness.app.count(Command::Rescan), 0);
+    harness.app.busy = false;
+    harness.frame();
+    press(&mut harness, Shortcut::new(Key::F5));
+    let at = harness.get(Role::Button, "重新扫描").center();
+    click(&mut harness, at);
+    assert_eq!(harness.app.count(Command::Rescan), 2);
 }
 
 #[test]
 fn a_focused_text_input_keeps_its_keys() {
-    let mut d = editor(Editor::default());
-    press(&mut d, Shortcut::new('j'));
-    press(&mut d, Shortcut::command('a'));
+    let mut harness = editor(Editor::default());
+    press(&mut harness, Shortcut::new('j'));
+    press(&mut harness, Shortcut::command('a'));
     assert_eq!(
-        (d.app.count(Command::Next), d.app.count(Command::SelectAll)),
+        (
+            harness.app.count(Command::Next),
+            harness.app.count(Command::SelectAll)
+        ),
         (1, 1)
     );
-    let at = d.app.input;
-    click(&mut d, at);
-    press(&mut d, Shortcut::new('j'));
-    press(&mut d, Shortcut::command('a'));
-    press(&mut d, Shortcut::command('s'));
+    let at = harness.only(Role::TextInput).center();
+    click(&mut harness, at);
+    press(&mut harness, Shortcut::new('j'));
+    press(&mut harness, Shortcut::command('a'));
+    press(&mut harness, Shortcut::command('s'));
     assert_eq!(
-        (d.app.count(Command::Next), d.app.count(Command::SelectAll)),
+        (
+            harness.app.count(Command::Next),
+            harness.app.count(Command::SelectAll)
+        ),
         (1, 1),
         "characters and select-all go to the input"
     );
     assert_eq!(
-        d.app.count(Command::Save),
+        harness.app.count(Command::Save),
         1,
         "the input does not handle ⌘S"
     );
@@ -202,62 +204,63 @@ fn a_focused_text_input_keeps_its_keys() {
 fn ui_shortcut_skips_keys_the_focused_widget_handles() {
     struct Probe {
         text: String,
-        input: Rect,
         seen: u32,
     }
     impl App for Probe {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             self.seen += u32::from(ui.shortcut_pressed(Shortcut::command('a')));
-            self.input = ui.text_input(&mut self.text).response().rect();
+            ui.text_input(&mut self.text);
         }
     }
     let probe = Probe {
         text: String::new(),
-        input: Rect::default(),
         seen: 0,
     };
-    let mut d = sized(probe, 300.0, 100.0);
-    d.shortcut(Shortcut::command('a'));
-    assert_eq!(d.app.seen, 1);
-    let r = d.app.input;
-    d.click_at((r.x + 4.0, r.y + r.h / 2.0));
-    d.shortcut(Shortcut::command('a'));
+    let mut harness = sized(probe, 300.0, 100.0);
+    harness.shortcut(Shortcut::command('a'));
+    assert_eq!(harness.app.seen, 1);
+    let r = harness.only(Role::TextInput).rect();
+    harness.click_at((r.x + 4.0, r.y + r.h / 2.0));
+    harness.shortcut(Shortcut::command('a'));
     assert_eq!(
-        d.app.seen, 1,
+        harness.app.seen, 1,
         "select-all goes to the input while it has focus"
     );
 }
 
 #[test]
 fn a_modal_dialog_keeps_keys_from_actions_outside_it() {
-    let mut d = editor(Editor {
+    let mut harness = editor(Editor {
         dialog: true,
         ..Editor::default()
     });
-    d.frame();
-    press(&mut d, Shortcut::new('j'));
-    press(&mut d, Shortcut::command('s'));
-    assert_eq!((d.app.in_dialog, d.app.count(Command::Next)), (1, 0));
-    assert_eq!(d.app.count(Command::Save), 0);
+    harness.frame();
+    press(&mut harness, Shortcut::new('j'));
+    press(&mut harness, Shortcut::command('s'));
+    assert_eq!(
+        (harness.app.in_dialog, harness.app.count(Command::Next)),
+        (1, 0)
+    );
+    assert_eq!(harness.app.count(Command::Save), 0);
 }
 
 #[test]
 fn trigger_reports_the_action_within_the_same_frame() {
-    let mut d = editor(Editor::default());
-    let passes = d.app.passes;
-    d.app.palette = Some(Command::Save);
-    d.frame();
-    assert_eq!(d.app.count(Command::Save), 1);
+    let mut harness = editor(Editor::default());
+    let passes = harness.app.passes;
+    harness.app.palette = Some(Command::Save);
+    harness.frame();
+    assert_eq!(harness.app.count(Command::Save), 1);
     // The passes trigger, deliver to the app, and show its change.
-    assert_eq!(d.app.passes, passes + 3);
-    d.frame();
-    assert_eq!(d.app.count(Command::Save), 1);
+    assert_eq!(harness.app.passes, passes + 3);
+    harness.frame();
+    assert_eq!(harness.app.count(Command::Save), 1);
 }
 
 #[test]
 fn key_for_gives_the_first_key_of_this_platform() {
-    let d = editor(Editor::default());
-    assert_eq!(d.app.save_key, Some(Shortcut::command('s')));
+    let harness = editor(Editor::default());
+    assert_eq!(harness.app.save_key, Some(Shortcut::command('s')));
     let keymap = Keymap::new().bind("cmd-,", Command::Save).bind("ctrl-alt-s", Command::Save);
     let first = keymap.keys(Command::Save).next();
     if cfg!(target_vendor = "apple") {
@@ -401,7 +404,6 @@ fn state_changed_by_a_clicked_action_shows_in_the_same_frame() {
     struct Counter {
         saves: u32,
         shown: Vec<u32>,
-        button: Rect,
     }
     impl App for Counter {
         fn ui(&mut self, ui: &mut Ui<'_>) {
@@ -411,22 +413,21 @@ fn state_changed_by_a_clicked_action_shows_in_the_same_frame() {
             if ui.action(Command::Save) {
                 self.saves += 1;
             }
-            self.button = ui.button("Save").action(Command::Save).response().rect();
+            ui.button("Save").action(Command::Save);
         }
     }
     let counter = Counter {
         saves: 0,
         shown: Vec::new(),
-        button: Rect::default(),
     };
-    let mut d = sized(counter, 300.0, 100.0);
-    let at = rect_center(d.app.button);
-    d.press_at(at);
-    d.app.shown.clear();
-    let output = d.release_at(at);
-    assert_eq!(d.app.saves, 1);
+    let mut harness = sized(counter, 300.0, 100.0);
+    let at = harness.get(Role::Button, "Save").center();
+    harness.press_at(at);
+    harness.app.shown.clear();
+    let output = harness.release_at(at);
+    assert_eq!(harness.app.saves, 1);
     assert_eq!(
-        d.app.shown.last(),
+        harness.app.shown.last(),
         Some(&1),
         "the last build pass shows the new value"
     );

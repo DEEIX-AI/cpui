@@ -26,15 +26,18 @@ impl App for Signup {
 
 #[test]
 fn required_fields_mark_their_control() {
-    let mut d = sized(Signup::default(), 400.0, 200.0);
-    d.frame();
-    let tree = d.ctx.accessibility();
-    let inputs: Vec<_> = (tree.nodes.iter())
-        .filter(|(_, n)| n.role() == Role::TextInput)
-        .map(|(_, n)| (n.label().unwrap_or_default().to_owned(), n.is_required()))
+    let mut harness = sized(Signup::default(), 400.0, 200.0);
+    harness.frame();
+    let inputs: Vec<_> = (harness.all(Role::TextInput).iter())
+        .map(|input| {
+            (
+                input.name().unwrap_or_default().to_owned(),
+                input.node.is_required(),
+            )
+        })
         .collect();
     assert_eq!(inputs, [("名字".into(), true), ("备注".into(), false)]);
-    let star = (tree.nodes.iter()).any(|(_, n)| n.value() == Some("*") || n.label() == Some("*"));
+    let star = harness.find(Role::Label, "*").is_some();
     assert!(!star, "the asterisk is not read out on its own");
 }
 
@@ -62,15 +65,15 @@ impl App for Checked {
 
 #[test]
 fn an_error_shows_on_its_control_only() {
-    let d = sized(Checked::default(), 400.0, 300.0);
-    let image = d.snapshot();
-    let borders: Vec<_> = (d.all(Role::TextInput).iter())
+    let harness = sized(Checked::default(), 400.0, 300.0);
+    let image = harness.snapshot();
+    let borders: Vec<_> = (harness.all(Role::TextInput).iter())
         .map(|input| {
             let (x, y) = (input.rect().x.round() as u32, input.center().1 as u32);
             Color::hex(image.pixels[(y * image.width + x) as usize] & 0x00ff_ffff)
         })
         .collect();
-    let danger = d.ctx.theme().danger;
+    let danger = harness.ctx.theme().danger;
     assert_eq!(borders.len(), 3);
     assert_eq!(
         borders[0], danger,
@@ -97,7 +100,7 @@ fn a_field_names_a_disabled_control_and_a_group_as_a_whole() {
             });
         }
     }
-    let d = crate::common::harness(Locked);
-    d.get(Role::TextInput, "Name");
-    d.get(Role::RadioGroup, "Zoom");
+    let harness = crate::common::window(Locked);
+    harness.get(Role::TextInput, "Name");
+    harness.get(Role::RadioGroup, "Zoom");
 }

@@ -1,8 +1,8 @@
 //! Keys handled by the focused widget or an open popup are not reported to the interface.
 
-use crate::common::{harness, rect_center};
-use cpui::{App, Key, Rect, Style, Ui};
-use cpui_test::Harness;
+use crate::common::window;
+use cpui::{App, Key, Style, Ui};
+use cpui_test::{Harness, Role};
 
 const WATCHED: [Key; 5] = [
     Key::Backspace,
@@ -19,8 +19,6 @@ struct Page {
     dialog: bool,
     /// Keys seen before the widgets are declared.
     seen: Vec<Key>,
-    input: Rect,
-    button: Rect,
 }
 
 impl App for Page {
@@ -31,10 +29,8 @@ impl App for Page {
             }
         }
         ui.container(Style::column().p(20).gap(10).w(300)).children(|ui| {
-            self.input = ui.text_input(&mut self.text).placeholder("名字").response().rect();
-            let button = ui.button("提交").response();
-            self.button = button.rect();
-            self.clicks += u32::from(button.clicked());
+            ui.text_input(&mut self.text).placeholder("名字");
+            self.clicks += u32::from(ui.button("提交").clicked());
         });
         if self.dialog {
             ui.open_dialog("confirm");
@@ -51,20 +47,15 @@ fn page() -> Harness<Page> {
         text: "张三".into(),
         ..Page::default()
     };
-    harness(app)
+    window(app)
 }
 
 trait PageExt {
-    fn click_rect(&mut self, rect: Rect);
-    fn press(&mut self, key: Key) -> Vec<Key>;
+    fn seen_after(&mut self, key: Key) -> Vec<Key>;
 }
 
 impl PageExt for Harness<Page> {
-    fn click_rect(&mut self, rect: Rect) {
-        self.click_at(rect_center(rect));
-    }
-
-    fn press(&mut self, key: Key) -> Vec<Key> {
+    fn seen_after(&mut self, key: Key) -> Vec<Key> {
         self.app.seen.clear();
         self.key(key);
         self.app.seen.clone()
@@ -73,51 +64,51 @@ impl PageExt for Harness<Page> {
 
 #[test]
 fn keys_reach_the_interface_when_nothing_has_focus() {
-    let mut d = page();
-    assert_eq!(d.press(Key::Backspace), [Key::Backspace]);
-    assert_eq!(d.press(Key::Enter), [Key::Enter]);
-    assert_eq!(d.app.text, "张三");
+    let mut harness = page();
+    assert_eq!(harness.seen_after(Key::Backspace), [Key::Backspace]);
+    assert_eq!(harness.seen_after(Key::Enter), [Key::Enter]);
+    assert_eq!(harness.app.text, "张三");
 }
 
 #[test]
 fn a_focused_text_input_keeps_its_editing_keys() {
-    let mut d = page();
-    d.click_rect(d.app.input);
-    assert_eq!(d.press(Key::Backspace), []);
-    assert_eq!(d.app.text, "张");
-    assert_eq!(d.press(Key::Left), []);
+    let mut harness = page();
+    harness.click_at(harness.only(Role::TextInput).center());
+    assert_eq!(harness.seen_after(Key::Backspace), []);
+    assert_eq!(harness.app.text, "张");
+    assert_eq!(harness.seen_after(Key::Left), []);
     // Inputs ignore Escape.
-    assert_eq!(d.press(Key::Escape), [Key::Escape]);
+    assert_eq!(harness.seen_after(Key::Escape), [Key::Escape]);
 }
 
 #[test]
 fn a_focused_button_keeps_space_and_enter_only() {
-    let mut d = page();
-    d.click_rect(d.app.button);
-    assert_eq!(d.app.clicks, 1);
-    assert_eq!(d.press(Key::Enter), []);
-    assert_eq!(d.press(Key::Space), []);
-    assert_eq!(d.app.clicks, 3);
-    assert_eq!(d.press(Key::Backspace), [Key::Backspace]);
+    let mut harness = page();
+    harness.click(Role::Button, "提交");
+    assert_eq!(harness.app.clicks, 1);
+    assert_eq!(harness.seen_after(Key::Enter), []);
+    assert_eq!(harness.seen_after(Key::Space), []);
+    assert_eq!(harness.app.clicks, 3);
+    assert_eq!(harness.seen_after(Key::Backspace), [Key::Backspace]);
 }
 
 #[test]
 fn keys_are_reported_again_after_focus_moves_away() {
-    let mut d = page();
-    d.click_rect(d.app.input);
-    assert_eq!(d.press(Key::Backspace), []);
-    d.click_rect(d.app.button);
-    assert_eq!(d.press(Key::Backspace), [Key::Backspace]);
-    assert_eq!(d.app.text, "张");
+    let mut harness = page();
+    harness.click_at(harness.only(Role::TextInput).center());
+    assert_eq!(harness.seen_after(Key::Backspace), []);
+    harness.click(Role::Button, "提交");
+    assert_eq!(harness.seen_after(Key::Backspace), [Key::Backspace]);
+    assert_eq!(harness.app.text, "张");
 }
 
 #[test]
 fn an_open_dialog_keeps_escape() {
-    let mut d = page();
-    d.app.dialog = true;
-    d.frame();
-    assert_eq!(d.press(Key::Escape), []);
-    assert!(!d.app.dialog);
-    d.frame();
-    assert_eq!(d.press(Key::Escape), [Key::Escape]);
+    let mut harness = page();
+    harness.app.dialog = true;
+    harness.frame();
+    assert_eq!(harness.seen_after(Key::Escape), []);
+    assert!(!harness.app.dialog);
+    harness.frame();
+    assert_eq!(harness.seen_after(Key::Escape), [Key::Escape]);
 }

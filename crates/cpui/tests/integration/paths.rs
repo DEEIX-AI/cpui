@@ -37,22 +37,22 @@ fn canvas_paths_fill_by_rule_and_stroke_dashed() {
         dash_offset: 0.0,
         path: Path::new(),
     };
-    let mut d = sized(shapes, 120.0, 60.0);
+    let mut harness = sized(shapes, 120.0, 60.0);
     let (blue, red) = (0xff25_63eb, 0xffdc_2626);
-    let at = |d: &Harness<Shapes>, x: u32, y: u32| {
-        let snap = d.snapshot();
+    let at = |harness: &Harness<Shapes>, x: u32, y: u32| {
+        let snap = harness.snapshot();
         snap.pixels[(y * snap.width + x) as usize]
     };
-    let background = at(&d, 1, 1);
+    let background = at(&harness, 1, 1);
     // The inner square is filled; the first dash covers x 70–82, the first gap x 82–94.
     let probes = [(10, 30), (30, 30), (76, 30), (88, 30)];
-    let drawn = probes.map(|(x, y)| at(&d, x, y));
+    let drawn = probes.map(|(x, y)| at(&harness, x, y));
     assert_eq!(drawn, [blue, blue, red, background]);
-    assert_eq!(d.frame().damaged, 0.0);
+    assert_eq!(harness.frame().damaged, 0.0);
 
     // Even-odd leaves a hole, and moved dashes trade places with their gaps.
-    (d.app.rule, d.app.dash_offset) = (FillRule::EvenOdd, 12.0);
-    assert!(d.frame().damaged > 0.0);
-    let drawn = probes.map(|(x, y)| at(&d, x, y));
+    (harness.app.rule, harness.app.dash_offset) = (FillRule::EvenOdd, 12.0);
+    assert!(harness.frame().damaged > 0.0);
+    let drawn = probes.map(|(x, y)| at(&harness, x, y));
     assert_eq!(drawn, [blue, background, background, red]);
 }

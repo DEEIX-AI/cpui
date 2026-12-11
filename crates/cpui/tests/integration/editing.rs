@@ -6,7 +6,7 @@ use std::time::Duration;
 use cpui::{App, FrameOutput, Key, Rect, ScrollMetrics, Shortcut, Style, TextSelection, Theme, Ui};
 use cpui_test::Harness;
 
-use crate::common::{harness, sized};
+use crate::common::{sized, window};
 
 #[derive(Default)]
 struct Form {
@@ -73,7 +73,6 @@ trait FormExt {
     fn focus(&mut self);
     fn keys(&mut self, keys: &[Key]) -> FrameOutput;
     fn shift_keys(&mut self, keys: &[Key]) -> FrameOutput;
-    fn compose(&mut self, preedit: &str, text: &str);
 }
 
 impl FormExt for Harness<Form> {
@@ -94,29 +93,21 @@ impl FormExt for Harness<Form> {
     }
 
     fn shift_keys(&mut self, keys: &[Key]) -> FrameOutput {
-        self.ctx.input.shift = true;
+        self.hold_shift(true);
         let output = self.keys(keys);
-        self.ctx.input.shift = false;
+        self.hold_shift(false);
         output
-    }
-
-    /// Composes `preedit` with an input method, which draws it at the caret, then commits `text`.
-    fn compose(&mut self, preedit: &str, text: &str) {
-        self.ctx.input.preedit = preedit.into();
-        self.frame();
-        self.ctx.input.preedit.clear();
-        self.type_text(text);
     }
 }
 
 #[test]
 fn select_all_then_typing_replaces_everything() {
-    let mut d = form("旧的内容", false);
-    d.focus();
-    d.keys(&[Key::SelectAll]);
-    d.type_text("新");
-    assert_eq!(d.app.value, "新");
-    assert!(d.app.changed > 0);
+    let mut harness = form("旧的内容", false);
+    harness.focus();
+    harness.keys(&[Key::SelectAll]);
+    harness.type_text("新");
+    assert_eq!(harness.app.value, "新");
+    assert!(harness.app.changed > 0);
 }
 
 #[test]
@@ -147,51 +138,49 @@ fn keys_and_text_apply_in_the_order_they_arrived() {
         (&[K(Key::Backspace), K(Key::Space), T(" "), T("x")], "A x"),
     ] {
         for split in [false, true] {
-            let mut d = form("AB", false);
-            d.focus();
-            d.keys(&[Key::End]);
+            let mut harness = form("AB", false);
+            harness.focus();
+            harness.keys(&[Key::End]);
             for step in steps {
                 match step {
-                    K(key) => d.ctx.input.push_key(*key),
-                    T(text) => d.ctx.input.text.push_str(text),
+                    K(key) => harness.ctx.input.push_key(*key),
+                    T(text) => harness.ctx.input.text.push_str(text),
                 }
                 if split {
-                    d.frame();
+                    harness.frame();
                 }
             }
-            d.frame();
-            assert_eq!(d.app.value, expected, "split: {split}");
+            harness.frame();
+            assert_eq!(harness.app.value, expected, "split: {split}");
         }
     }
 }
 
 #[test]
 fn input_beyond_the_passes_of_a_frame_waits_for_the_next() {
-    let mut d = form("AB", false);
-    d.focus();
-    d.keys(&[Key::End]);
+    let mut harness = form("AB", false);
+    harness.focus();
+    harness.keys(&[Key::End]);
     for c in ['a', 'b', 'c', 'd', 'e'] {
-        d.ctx.input.text.push(c);
-        d.ctx.input.push_key(Key::Backspace);
+        harness.ctx.input.text.push(c);
+        harness.ctx.input.push_key(Key::Backspace);
     }
-    d.ctx.input.text.push('f');
-    let out = d.frame();
+    let out = harness.type_text("f");
     assert!(out.repaint, "the rest is drawn right away");
-    assert_ne!(d.app.value, "ABf");
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.value, "ABf");
+    assert_ne!(harness.app.value, "ABf");
+    harness.frame();
+    harness.frame();
+    assert_eq!(harness.app.value, "ABf");
 }
 
 #[test]
 fn keys_pushed_directly_come_after_the_frames_text() {
-    let mut d = form("AB", false);
-    d.focus();
-    d.keys(&[Key::End]);
-    d.ctx.input.keys.push(Key::Backspace);
-    d.ctx.input.text.push('x');
-    d.frame();
-    assert_eq!(d.app.value, "AB");
+    let mut harness = form("AB", false);
+    harness.focus();
+    harness.keys(&[Key::End]);
+    harness.ctx.input.keys.push(Key::Backspace);
+    harness.type_text("x");
+    assert_eq!(harness.app.value, "AB");
 }
 
 /// Three inputs; Enter in the first sends its text and empties it.
@@ -216,297 +205,313 @@ impl App for Chat {
 
 #[test]
 fn text_typed_after_tab_goes_to_the_next_input() {
-    let mut d = harness(Chat::default());
+    let mut harness = window(Chat::default());
     for (i, text) in ["a", "b", "c"].into_iter().enumerate() {
         if i > 0 {
-            d.ctx.input.push_key(Key::Tab);
+            harness.ctx.input.push_key(Key::Tab);
         }
-        d.ctx.input.text.push_str(text);
+        harness.ctx.input.text.push_str(text);
     }
-    d.frame();
-    assert_eq!(d.app.inputs, ["a", "b", "c"]);
+    harness.frame();
+    assert_eq!(harness.app.inputs, ["a", "b", "c"]);
 }
 
 #[test]
 fn text_typed_after_enter_follows_what_enter_did() {
-    let mut d = harness(Chat::default());
-    d.ctx.input.text.push_str("hi");
-    d.ctx.input.push_key(Key::Enter);
-    d.ctx.input.text.push('x');
-    d.frame();
+    let mut harness = window(Chat::default());
+    harness.ctx.input.text.push_str("hi");
+    harness.ctx.input.push_key(Key::Enter);
+    harness.type_text("x");
     assert_eq!(
-        (d.app.sent.as_slice(), d.app.inputs[0].as_str()),
+        (harness.app.sent.as_slice(), harness.app.inputs[0].as_str()),
         (&["hi".to_owned()][..], "x")
     );
 }
 
 #[test]
 fn shift_arrows_select_and_words_move_by_word() {
-    let mut d = form("hello big world", false);
-    d.focus();
+    let mut harness = form("hello big world", false);
+    harness.focus();
     // Select the last word and type over it.
-    d.shift_keys(&[Key::WordLeft]);
-    d.type_text("there");
-    assert_eq!(d.app.value, "hello big there");
+    harness.shift_keys(&[Key::WordLeft]);
+    harness.type_text("there");
+    assert_eq!(harness.app.value, "hello big there");
     // Selects the r.
-    d.keys(&[Key::Left, Key::Left]);
-    d.shift_keys(&[Key::Right]);
-    d.keys(&[Key::Backspace]);
-    assert_eq!(d.app.value, "hello big thee");
+    harness.keys(&[Key::Left, Key::Left]);
+    harness.shift_keys(&[Key::Right]);
+    harness.keys(&[Key::Backspace]);
+    assert_eq!(harness.app.value, "hello big thee");
 }
 
 #[test]
 fn copy_and_cut_fill_the_clipboard_and_paste_flattens_newlines() {
-    let mut d = form("剪切这几个字", false);
-    d.focus();
-    d.shift_keys(&[Key::Left, Key::Left, Key::Left]);
-    let copied = d.keys(&[Key::Copy]).clipboard;
+    let mut harness = form("剪切这几个字", false);
+    harness.focus();
+    harness.shift_keys(&[Key::Left, Key::Left, Key::Left]);
+    let copied = harness.keys(&[Key::Copy]).clipboard;
     assert_eq!(copied.as_deref(), Some("几个字"));
     assert_eq!(
-        d.app.value, "剪切这几个字",
+        harness.app.value, "剪切这几个字",
         "copying leaves the text unchanged"
     );
-    let cut = d.keys(&[Key::Cut]).clipboard;
+    let cut = harness.keys(&[Key::Cut]).clipboard;
     assert_eq!(cut.as_deref(), Some("几个字"));
-    assert_eq!(d.app.value, "剪切这");
+    assert_eq!(harness.app.value, "剪切这");
     // Without a selection, Copy and Cut do nothing.
-    assert_eq!(d.keys(&[Key::Copy, Key::Cut]).clipboard, None);
+    assert_eq!(harness.keys(&[Key::Copy, Key::Cut]).clipboard, None);
     // Pasted newlines become spaces in a single-line input.
-    d.type_text("第一行\n第二行");
-    assert_eq!(d.app.value, "剪切这第一行 第二行");
+    harness.type_text("第一行\n第二行");
+    assert_eq!(harness.app.value, "剪切这第一行 第二行");
 }
 
 #[test]
 fn clicking_places_the_caret_and_double_click_selects_a_word() {
-    let mut d = form("alpha beta", false);
-    let r = d.app.input;
-    d.single_click((r.x + 11.0, r.y + 12.0));
-    d.type_text(">");
-    assert_eq!(d.app.value, ">alpha beta");
+    let mut harness = form("alpha beta", false);
+    let r = harness.app.input;
+    harness.single_click((r.x + 11.0, r.y + 12.0));
+    harness.type_text(">");
+    assert_eq!(harness.app.value, ">alpha beta");
     let at = (r.x + 10.0 + 60.0, r.y + 12.0);
-    d.single_click(at);
-    d.advance(Duration::from_millis(100));
-    d.click_at(at);
-    d.type_text("gamma");
-    assert_eq!(d.app.value, ">alpha gamma");
+    harness.single_click(at);
+    harness.advance(Duration::from_millis(100));
+    harness.click_at(at);
+    harness.type_text("gamma");
+    assert_eq!(harness.app.value, ">alpha gamma");
 }
 
 #[test]
 fn long_text_scrolls_to_keep_the_caret_visible() {
-    let mut d = form("", false);
-    d.focus();
-    d.type_text(&"很长的一行文字".repeat(10));
-    d.frame();
-    let ime = d.frame().ime_area.unwrap();
-    let r = d.app.input;
+    let mut harness = form("", false);
+    harness.focus();
+    harness.type_text(&"很长的一行文字".repeat(10));
+    harness.frame();
+    let ime = harness.frame().ime_area.unwrap();
+    let r = harness.app.input;
     assert!(ime.x > r.x && ime.x < r.right(), "{ime:?} {r:?}");
-    d.keys(&[Key::Home]);
-    let ime = d.frame().ime_area.unwrap();
+    harness.keys(&[Key::Home]);
+    let ime = harness.frame().ime_area.unwrap();
     assert!(ime.x < r.x + 20.0, "{ime:?}");
 }
 
 #[test]
 fn multiline_inputs_insert_newlines_and_move_between_lines() {
-    let mut d = form("", true);
-    assert!(d.app.input.h > 60.0, "three lines tall: {:?}", d.app.input);
-    d.focus();
-    d.type_text("第一行");
-    d.keys(&[Key::Enter]);
-    d.type_text("第二行");
-    assert_eq!(d.app.value, "第一行\n第二行");
+    let mut harness = form("", true);
+    assert!(
+        harness.app.input.h > 60.0,
+        "three lines tall: {:?}",
+        harness.app.input
+    );
+    harness.focus();
+    harness.type_text("第一行");
+    harness.keys(&[Key::Enter]);
+    harness.type_text("第二行");
+    assert_eq!(harness.app.value, "第一行\n第二行");
     // The text lands near the end of the first line.
-    d.keys(&[Key::Up]);
-    d.keys(&[Key::End]);
-    d.type_text("！");
-    assert_eq!(d.app.value, "第一行！\n第二行");
-    d.keys(&[Key::Down, Key::Home]);
-    d.type_text("→");
-    assert_eq!(d.app.value, "第一行！\n→第二行");
+    harness.keys(&[Key::Up]);
+    harness.keys(&[Key::End]);
+    harness.type_text("！");
+    assert_eq!(harness.app.value, "第一行！\n第二行");
+    harness.keys(&[Key::Down, Key::Home]);
+    harness.type_text("→");
+    assert_eq!(harness.app.value, "第一行！\n→第二行");
 }
 
 /// Lines kept from the last frame follow an edit that rewraps the paragraph above.
 #[test]
 fn moving_between_lines_follows_edits_that_rewrap() {
-    let mut d = form("top\nbottom", true);
-    d.focus();
-    d.type_text(&" wrapped".repeat(30));
-    d.keys(&[Key::Down; 12]);
-    d.keys(&[Key::Home]);
-    d.type_text("→");
-    assert!(d.app.value.ends_with("\n→bottom"), "{:?}", d.app.value);
-    d.keys(&[Key::Up; 12]);
-    d.keys(&[Key::Home]);
-    d.type_text("↑");
-    assert!(d.app.value.starts_with("↑top wrapped"), "{:?}", d.app.value);
+    let mut harness = form("top\nbottom", true);
+    harness.focus();
+    harness.type_text(&" wrapped".repeat(30));
+    harness.keys(&[Key::Down; 12]);
+    harness.keys(&[Key::Home]);
+    harness.type_text("→");
+    assert!(
+        harness.app.value.ends_with("\n→bottom"),
+        "{:?}",
+        harness.app.value
+    );
+    harness.keys(&[Key::Up; 12]);
+    harness.keys(&[Key::Home]);
+    harness.type_text("↑");
+    assert!(
+        harness.app.value.starts_with("↑top wrapped"),
+        "{:?}",
+        harness.app.value
+    );
 }
 
 #[test]
 fn dragging_selects_text() {
-    let mut d = form("drag to select", false);
-    let r = d.app.input;
+    let mut harness = form("drag to select", false);
+    let r = harness.app.input;
     let y = r.y + 12.0;
-    d.ctx.input.pointer = Some((r.x + 11.0, y));
-    d.ctx.input.pressed = true;
-    d.ctx.input.down = true;
-    d.frame();
+    harness.press_at((r.x + 11.0, y));
     // Dragging past the right edge selects to the end.
-    d.ctx.input.pointer = Some((r.right() + 40.0, y));
-    d.frame();
-    d.ctx.input.released = true;
-    d.ctx.input.down = false;
-    d.frame();
-    d.type_text("x");
-    assert_eq!(d.app.value, "x");
+    harness.move_to((r.right() + 40.0, y));
+    harness.release();
+    harness.type_text("x");
+    assert_eq!(harness.app.value, "x");
 }
 
 #[test]
 fn passwords_are_masked_and_cannot_be_copied() {
     use cpui::accesskit::Role;
-    let mut d = form("密码ab", false);
-    d.app.password = true;
-    d.frame();
-    let shown = |d: &Harness<Form>| {
-        let nodes = d.ctx.accessibility().nodes;
-        let input = nodes.iter().find(|(_, n)| n.role() == Role::PasswordInput);
-        input.unwrap().1.value().unwrap().to_owned()
+    let mut harness = form("密码ab", false);
+    harness.app.password = true;
+    harness.frame();
+    let shown = |harness: &Harness<Form>| {
+        harness.only(Role::PasswordInput).node.value().unwrap().to_owned()
     };
     assert_eq!(
-        shown(&d),
+        shown(&harness),
         "••••",
         "one dot per character, hidden from assistive technology too"
     );
-    d.focus();
-    d.type_text("c");
+    harness.focus();
+    harness.type_text("c");
     assert_eq!(
-        (d.app.value.as_str(), shown(&d).as_str()),
+        (harness.app.value.as_str(), shown(&harness).as_str()),
         ("密码abc", "•••••")
     );
-    d.keys(&[Key::SelectAll]);
-    assert_eq!(d.keys(&[Key::Copy]).clipboard, None);
-    let cut = d.keys(&[Key::Cut]).clipboard;
-    assert_eq!((cut, d.app.value.as_str()), (None, "密码abc"));
+    harness.keys(&[Key::SelectAll]);
+    assert_eq!(harness.keys(&[Key::Copy]).clipboard, None);
+    let cut = harness.keys(&[Key::Cut]).clipboard;
+    assert_eq!((cut, harness.app.value.as_str()), (None, "密码abc"));
     // Arrows move by characters.
-    d.keys(&[Key::End, Key::Left, Key::Left, Key::Left, Key::Backspace]);
-    assert_eq!(d.app.value, "密abc");
-    let r = d.app.input;
-    d.single_click((r.x + 11.0, r.y + 12.0));
-    d.type_text("<");
-    d.single_click((r.right() - 4.0, r.y + 12.0));
-    d.type_text(">");
-    assert_eq!(d.app.value, "<密abc>");
+    harness.keys(&[Key::End, Key::Left, Key::Left, Key::Left, Key::Backspace]);
+    assert_eq!(harness.app.value, "密abc");
+    let r = harness.app.input;
+    harness.single_click((r.x + 11.0, r.y + 12.0));
+    harness.type_text("<");
+    harness.single_click((r.right() - 4.0, r.y + 12.0));
+    harness.type_text(">");
+    assert_eq!(harness.app.value, "<密abc>");
     // A double click selects everything, not a word.
-    d.app.value = "one two".into();
-    d.frame();
-    d.single_click((r.x + 14.0, r.y + 12.0));
-    d.advance(Duration::from_millis(100));
-    d.click_at((r.x + 14.0, r.y + 12.0));
-    d.type_text("x");
-    assert_eq!(d.app.value, "x");
-    d.app.value = "a".repeat(200);
-    d.frame();
-    assert_eq!(shown(&d).chars().count(), 200);
-    d.keys(&[Key::End]);
-    d.type_text("b");
-    assert!(d.app.value.ends_with("ab") && d.app.value.len() == 201);
+    harness.app.value = "one two".into();
+    harness.frame();
+    harness.single_click((r.x + 14.0, r.y + 12.0));
+    harness.advance(Duration::from_millis(100));
+    harness.click_at((r.x + 14.0, r.y + 12.0));
+    harness.type_text("x");
+    assert_eq!(harness.app.value, "x");
+    harness.app.value = "a".repeat(200);
+    harness.frame();
+    assert_eq!(shown(&harness).chars().count(), 200);
+    harness.keys(&[Key::End]);
+    harness.type_text("b");
+    assert!(harness.app.value.ends_with("ab") && harness.app.value.len() == 201);
 }
 
 /// A paste is reported once, with the text the clipboard held or without, as when it held an
 /// image; a read-only input takes none.
 #[test]
 fn pastes_are_reported_with_or_without_text() {
-    let mut d = form("", false);
-    d.focus();
-    d.ctx.input.shortcuts.push(Shortcut::command('v'));
-    d.frame();
-    assert_eq!((d.app.pasted, d.app.changed), (1, 0));
-    d.ctx.input.shortcuts.push(Shortcut::command('v'));
-    d.type_text("粘贴");
-    assert_eq!((d.app.pasted, d.app.value.as_str()), (2, "粘贴"));
-    d.app.read_only = true;
-    d.ctx.input.shortcuts.push(Shortcut::command('v'));
-    d.frame();
-    assert_eq!(d.app.pasted, 2);
+    let mut harness = form("", false);
+    harness.focus();
+    harness.shortcut(Shortcut::command('v'));
+    assert_eq!((harness.app.pasted, harness.app.changed), (1, 0));
+    harness.ctx.input.shortcuts.push(Shortcut::command('v'));
+    harness.type_text("粘贴");
+    assert_eq!(
+        (harness.app.pasted, harness.app.value.as_str()),
+        (2, "粘贴")
+    );
+    harness.app.read_only = true;
+    harness.shortcut(Shortcut::command('v'));
+    assert_eq!(harness.app.pasted, 2);
 }
 
 /// Focus, selection and copy work; nothing changes the text.
 #[test]
 fn read_only_inputs_can_be_copied_but_not_changed() {
     use cpui::accesskit::Role;
-    let mut d = form("只读的内容", false);
-    d.app.read_only = true;
-    d.frame();
-    let nodes = d.ctx.accessibility().nodes;
-    let input = nodes.iter().find(|(_, n)| n.role() == Role::TextInput);
-    assert!(input.unwrap().1.is_read_only());
-    d.focus();
-    d.type_text("新");
-    d.keys(&[Key::Backspace, Key::Delete, Key::Enter]);
-    d.keys(&[Key::SelectAll]);
-    let cut = d.keys(&[Key::Cut]).clipboard;
-    assert_eq!((cut, d.app.changed), (None, 0));
-    d.type_text("替换");
-    assert_eq!(d.app.value, "只读的内容");
-    let copied = d.keys(&[Key::Copy]).clipboard;
+    let mut harness = form("只读的内容", false);
+    harness.app.read_only = true;
+    harness.frame();
+    assert!(harness.only(Role::TextInput).node.is_read_only());
+    harness.focus();
+    harness.type_text("新");
+    harness.keys(&[Key::Backspace, Key::Delete, Key::Enter]);
+    harness.keys(&[Key::SelectAll]);
+    let cut = harness.keys(&[Key::Cut]).clipboard;
+    assert_eq!((cut, harness.app.changed), (None, 0));
+    harness.type_text("替换");
+    assert_eq!(harness.app.value, "只读的内容");
+    let copied = harness.keys(&[Key::Copy]).clipboard;
     assert_eq!(copied.as_deref(), Some("只读的内容"));
 }
 
 #[test]
 fn only_an_editable_input_asks_for_the_input_method() {
     use cpui::accesskit::Role;
-    let mut d = form("ab", false);
-    d.focus();
-    let out = d.frame();
+    let mut harness = form("ab", false);
+    harness.focus();
+    let out = harness.frame();
     assert!(
         out.ime && out.ime_area.is_some(),
         "an editable input enables the IME"
     );
 
-    d.app.read_only = true;
-    let out = d.frame();
+    harness.app.read_only = true;
+    let out = harness.frame();
     assert!(
         !out.ime && out.ime_area.is_none(),
         "a read-only input leaves the IME off"
     );
-    assert_eq!(d.focused(), Some(d.only(Role::TextInput)), "it keeps focus");
-    let drawn = |d: &mut Harness<Form>| {
-        d.frame();
-        d.snapshot().pixels.clone()
+    assert_eq!(
+        harness.focused(),
+        Some(harness.only(Role::TextInput)),
+        "it keeps focus"
+    );
+    let drawn = |harness: &mut Harness<Form>| {
+        harness.frame();
+        harness.snapshot().pixels.clone()
     };
-    let before = drawn(&mut d);
-    d.ctx.input.preedit = "nihao".into();
-    assert_eq!(drawn(&mut d), before, "composition does not show");
-    d.app.read_only = false;
-    let editable = drawn(&mut d);
-    d.ctx.input.preedit.clear();
-    assert_ne!(drawn(&mut d), editable, "but does in an editable input");
-    d.app.read_only = true;
-    d.keys(&[Key::SelectAll]);
-    let copied = d.keys(&[Key::Copy]).clipboard;
+    let before = drawn(&mut harness);
+    harness.compose("nihao");
+    assert_eq!(drawn(&mut harness), before, "composition does not show");
+    harness.app.read_only = false;
+    let editable = drawn(&mut harness);
+    harness.compose("");
+    assert_ne!(
+        drawn(&mut harness),
+        editable,
+        "but does in an editable input"
+    );
+    harness.app.read_only = true;
+    harness.keys(&[Key::SelectAll]);
+    let copied = harness.keys(&[Key::Copy]).clipboard;
     assert_eq!(copied.as_deref(), Some("ab"), "it can still be copied");
 }
 
 /// The limit counts characters; replacing a selection frees room.
 #[test]
 fn max_length_stops_typing_and_pasting_at_the_limit() {
-    let mut d = form("中文", false);
-    d.app.max_length = Some(4);
-    d.focus();
-    d.type_text("abc");
-    assert_eq!(d.app.value, "中文ab", "room for only two more characters");
-    let changes = d.app.changed;
-    d.type_text("x");
-    assert_eq!((d.app.value.as_str(), d.app.changed), ("中文ab", changes));
-    d.shift_keys(&[Key::Left, Key::Left]);
-    d.type_text("xyz");
-    assert_eq!(d.app.value, "中文xy");
+    let mut harness = form("中文", false);
+    harness.app.max_length = Some(4);
+    harness.focus();
+    harness.type_text("abc");
+    assert_eq!(
+        harness.app.value, "中文ab",
+        "room for only two more characters"
+    );
+    let changes = harness.app.changed;
+    harness.type_text("x");
+    assert_eq!(
+        (harness.app.value.as_str(), harness.app.changed),
+        ("中文ab", changes)
+    );
+    harness.shift_keys(&[Key::Left, Key::Left]);
+    harness.type_text("xyz");
+    assert_eq!(harness.app.value, "中文xy");
     // Already overlong text stays; it only cannot grow.
-    d.app.value = "已经超过四个字".into();
-    d.frame();
-    d.keys(&[Key::End]);
-    d.type_text("!");
-    assert_eq!(d.app.value, "已经超过四个字");
-    d.keys(&[Key::Backspace]);
-    assert_eq!(d.app.value, "已经超过四个");
+    harness.app.value = "已经超过四个字".into();
+    harness.frame();
+    harness.keys(&[Key::End]);
+    harness.type_text("!");
+    assert_eq!(harness.app.value, "已经超过四个字");
+    harness.keys(&[Key::Backspace]);
+    assert_eq!(harness.app.value, "已经超过四个");
 }
 
 /// Clicks land on the right character beside the icon. The clear button shows only with text,
@@ -514,55 +519,51 @@ fn max_length_stops_typing_and_pasting_at_the_limit() {
 #[test]
 fn inputs_with_an_icon_can_be_cleared() {
     use cpui::accesskit::Role;
-    let mut d = form("alpha beta", false);
-    let plain = d.app.input;
-    d.app.search = true;
-    d.frame();
-    d.frame();
-    let r = d.app.input;
+    let mut harness = form("alpha beta", false);
+    let plain = harness.app.input;
+    harness.app.search = true;
+    harness.frame();
+    harness.frame();
+    let r = harness.app.input;
     assert!(
         r.x > plain.x + 10.0 && r.right() < plain.right() - 10.0,
         "both sides make room"
     );
-    d.single_click((r.x + 1.0, r.y + 12.0));
-    d.type_text(">");
-    assert_eq!(d.app.value, ">alpha beta");
+    harness.single_click((r.x + 1.0, r.y + 12.0));
+    harness.type_text(">");
+    assert_eq!(harness.app.value, ">alpha beta");
     // Clicking the icon also focuses.
-    d.keys(&[Key::Escape]);
-    d.single_click((plain.x + 12.0, r.y + 12.0));
-    d.keys(&[Key::SelectAll]);
-    d.type_text("abc");
-    assert_eq!(d.app.value, "abc");
+    harness.keys(&[Key::Escape]);
+    harness.single_click((plain.x + 12.0, r.y + 12.0));
+    harness.keys(&[Key::SelectAll]);
+    harness.type_text("abc");
+    assert_eq!(harness.app.value, "abc");
 
-    let clear = |d: &Harness<Form>| {
-        let nodes = d.ctx.accessibility().nodes;
-        let found = (nodes.into_iter()).find(|(_, n)| n.role() == Role::Button);
-        found.map(|(_, n)| {
-            let b = n.bounds().unwrap();
-            assert_eq!(n.label(), Some("Clear"));
-            (((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
-        })
-    };
-    let changes = d.app.changed;
-    let at = clear(&d).expect("clear button shown when there is text");
-    d.single_click(at);
-    assert_eq!(d.app.value, "");
-    assert_eq!(d.app.changed, changes + 1);
-    assert!(clear(&d).is_none(), "clear button disappears once empty");
-    d.type_text("x");
-    assert_eq!(d.app.value, "x", "focus stays in the input");
+    let clear =
+        |harness: &Harness<Form>| harness.find(Role::Button, "Clear").map(|clear| clear.center());
+    let changes = harness.app.changed;
+    let at = clear(&harness).expect("clear button shown when there is text");
+    harness.single_click(at);
+    assert_eq!(harness.app.value, "");
+    assert_eq!(harness.app.changed, changes + 1);
+    assert!(
+        clear(&harness).is_none(),
+        "clear button disappears once empty"
+    );
+    harness.type_text("x");
+    assert_eq!(harness.app.value, "x", "focus stays in the input");
 }
 
 /// The column of the accent caret along the input's middle line, borders excluded.
-fn caret_column(d: &mut Harness<Form>) -> usize {
-    d.frame();
-    let image = d.snapshot();
+fn caret_column(harness: &mut Harness<Form>) -> usize {
+    harness.frame();
+    let image = harness.snapshot();
     let accent = {
         let c = Theme::light().accent;
         let channel = |v: f32| (v * 255.0).round() as u32;
         (channel(c.r) << 16) | (channel(c.g) << 8) | channel(c.b)
     };
-    let r = d.app.input;
+    let r = harness.app.input;
     let y = (r.y + r.h / 2.0) as usize;
     let row = &image.pixels[y * image.width as usize..][..image.width as usize];
     let (from, to) = ((r.x + 4.0) as usize, (r.right() - 4.0) as usize);
@@ -572,106 +573,105 @@ fn caret_column(d: &mut Harness<Form>) -> usize {
 /// Without a position, or one off a character boundary, the caret is at the end.
 #[test]
 fn the_caret_follows_the_input_method_inside_the_composition() {
-    let mut d = form("ab", false);
-    d.focus();
-    d.keys(&[Key::End]);
-    let plain = caret_column(&mut d);
-    d.ctx.input.preedit = "nihao".into();
-    let end = caret_column(&mut d);
+    let mut harness = form("ab", false);
+    harness.focus();
+    harness.keys(&[Key::End]);
+    let plain = caret_column(&mut harness);
+    harness.compose("nihao");
+    let end = caret_column(&mut harness);
     assert!(
         end > plain,
         "preedit text sits at the caret, with the caret after it"
     );
-    d.ctx.input.preedit_cursor = Some((2, 2));
-    let middle = caret_column(&mut d);
-    d.ctx.input.preedit_cursor = Some((0, 0));
-    let start = caret_column(&mut d);
+    harness.ctx.input.preedit_cursor = Some((2, 2));
+    let middle = caret_column(&mut harness);
+    harness.ctx.input.preedit_cursor = Some((0, 0));
+    let start = caret_column(&mut harness);
     assert!(start < middle && middle < end, "{start} {middle} {end}");
     assert_eq!(
         start, plain,
         "at the start of the preedit it matches the original caret"
     );
     // A segment being converted: the caret is at its end.
-    d.ctx.input.preedit_cursor = Some((0, 2));
-    assert_eq!(caret_column(&mut d), middle);
-    d.ctx.input.preedit = "你好".into();
-    d.ctx.input.preedit_cursor = None;
-    let end = caret_column(&mut d);
+    harness.ctx.input.preedit_cursor = Some((0, 2));
+    assert_eq!(caret_column(&mut harness), middle);
+    harness.compose("你好");
+    let end = caret_column(&mut harness);
     for invalid in [(1, 1), (0, 4), (9, 9), (3, 0)] {
-        d.ctx.input.preedit_cursor = Some(invalid);
-        assert_eq!(caret_column(&mut d), end, "{invalid:?}");
+        harness.ctx.input.preedit_cursor = Some(invalid);
+        assert_eq!(caret_column(&mut harness), end, "{invalid:?}");
     }
-    d.ctx.input.preedit_cursor = Some((3, 3));
-    assert!(caret_column(&mut d) < end);
+    harness.ctx.input.preedit_cursor = Some((3, 3));
+    assert!(caret_column(&mut harness) < end);
 }
 
 #[test]
 fn enter_does_not_submit_a_multiline_input_that_cannot_take_a_newline() {
     for (read_only, max_length) in [(true, None), (false, Some(2))] {
-        let mut d = form("ab", true);
-        (d.app.read_only, d.app.max_length) = (read_only, max_length);
-        d.focus();
-        d.keys(&[Key::End, Key::Enter]);
-        assert_eq!(d.app.value, "ab");
+        let mut harness = form("ab", true);
+        (harness.app.read_only, harness.app.max_length) = (read_only, max_length);
+        harness.focus();
+        harness.keys(&[Key::End, Key::Enter]);
+        assert_eq!(harness.app.value, "ab");
         assert_eq!(
-            d.app.submitted, 0,
+            harness.app.submitted, 0,
             "read_only {read_only}, max_length {max_length:?}"
         );
     }
     // A single line still submits, read-only included.
-    let mut d = form("ab", false);
-    d.app.read_only = true;
-    d.focus();
-    d.keys(&[Key::Enter]);
-    assert_eq!(d.app.submitted, 1);
+    let mut harness = form("ab", false);
+    harness.app.read_only = true;
+    harness.focus();
+    harness.keys(&[Key::Enter]);
+    assert_eq!(harness.app.submitted, 1);
 }
 
 /// Sets the focused input's value the way assistive technology does.
-fn set_by_assistive_technology(d: &mut Harness<Form>, text: &str) {
+fn set_by_assistive_technology(harness: &mut Harness<Form>, text: &str) {
     use cpui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
-    let nodes = d.ctx.accessibility().nodes;
-    let target = (nodes.iter())
-        .find(|(_, n)| matches!(n.role(), Role::TextInput | Role::MultilineTextInput))
+    let target = (harness.all(Role::TextInput).pop())
+        .or_else(|| harness.all(Role::MultilineTextInput).pop())
         .unwrap()
-        .0;
-    assert!(d.ctx.accessibility_action(ActionRequest {
+        .id;
+    assert!(harness.ctx.accessibility_action(ActionRequest {
         action: Action::SetValue,
         target_tree: TreeId::ROOT,
         target_node: target,
         data: Some(ActionData::Value(text.into())),
     }));
-    d.frame();
+    harness.frame();
 }
 
 #[test]
 fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
-    let mut d = form("", false);
-    d.app.max_length = Some(5);
-    d.frame();
-    set_by_assistive_technology(&mut d, "a\r\nb\ncdefg");
-    assert_eq!(d.app.value, "a b c");
-    assert_eq!(d.app.changed, 1);
+    let mut harness = form("", false);
+    harness.app.max_length = Some(5);
+    harness.frame();
+    set_by_assistive_technology(&mut harness, "a\r\nb\ncdefg");
+    assert_eq!(harness.app.value, "a b c");
+    assert_eq!(harness.app.changed, 1);
     // The same value again is not a change.
-    set_by_assistive_technology(&mut d, "a b c");
-    assert_eq!(d.app.changed, 1);
+    set_by_assistive_technology(&mut harness, "a b c");
+    assert_eq!(harness.app.changed, 1);
 
-    let mut d = form("", true);
-    set_by_assistive_technology(&mut d, "a\r\nb");
-    assert_eq!(d.app.value, "a\nb");
+    let mut harness = form("", true);
+    set_by_assistive_technology(&mut harness, "a\r\nb");
+    assert_eq!(harness.app.value, "a\nb");
 }
 
 #[test]
 fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
     // At the end of a paragraph, the caret moves past a typed space.
-    let mut d = form("", true);
-    d.focus();
-    d.type_text("hello");
-    let ime_x = |d: &mut Harness<Form>| d.frame().ime_area.unwrap().x;
-    let before = ime_x(&mut d);
-    d.type_text(" ");
-    assert!(ime_x(&mut d) > before, "the caret passes the space");
-    d.compose("ni", "你");
-    assert_eq!(d.app.value, "hello 你");
+    let mut harness = form("", true);
+    harness.focus();
+    harness.type_text("hello");
+    let ime_x = |harness: &mut Harness<Form>| harness.frame().ime_area.unwrap().x;
+    let before = ime_x(&mut harness);
+    harness.type_text(" ");
+    assert!(ime_x(&mut harness) > before, "the caret passes the space");
+    harness.compose("ni");
+    harness.type_text("你");
+    assert_eq!(harness.app.value, "hello 你");
 
     // On a line of spaces, before a newline, and among spaces where a line wraps.
     let prefix = "a".repeat(28);
@@ -689,112 +689,111 @@ fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
             format!("{prefix} 你  next"),
         ),
     ] {
-        let mut d = form(&value, true);
-        d.focus();
-        d.keys(&keys);
-        d.compose("ni", "你");
-        assert_eq!(d.app.value, composed);
+        let mut harness = form(&value, true);
+        harness.focus();
+        harness.keys(&keys);
+        harness.compose("ni");
+        harness.type_text("你");
+        assert_eq!(harness.app.value, composed);
     }
 }
 
 #[test]
 fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
-    let mut d = form("hello ", true);
-    d.focus();
-    d.keys(&[Key::Home, Key::End]);
-    d.type_text("world");
-    assert_eq!(d.app.value, "hello world");
+    let mut harness = form("hello ", true);
+    harness.focus();
+    harness.keys(&[Key::Home, Key::End]);
+    harness.type_text("world");
+    assert_eq!(harness.app.value, "hello world");
 
-    let mut d = form("hello ", true);
-    let r = d.app.input;
-    d.single_click((r.right() - 6.0, r.y + 12.0));
-    d.type_text("world");
-    assert_eq!(d.app.value, "hello world");
+    let mut harness = form("hello ", true);
+    let r = harness.app.input;
+    harness.single_click((r.right() - 6.0, r.y + 12.0));
+    harness.type_text("world");
+    assert_eq!(harness.app.value, "hello world");
 
     // Spaces hanging past the edge where the line wraps keep the caret inside.
-    let mut d = form(&format!("{}{}", "a".repeat(28), " ".repeat(30)), true);
-    d.focus();
-    d.keys(&[Key::End]);
-    let caret = d.frame().ime_area.unwrap();
-    assert!(caret.right() <= d.app.input.right(), "{caret:?}");
+    let mut harness = form(&format!("{}{}", "a".repeat(28), " ".repeat(30)), true);
+    harness.focus();
+    harness.keys(&[Key::End]);
+    let caret = harness.frame().ime_area.unwrap();
+    assert!(caret.right() <= harness.app.input.right(), "{caret:?}");
 }
 
 /// Typing undoes as one step and a paste as another.
 #[test]
 fn undo_takes_back_typing_and_pastes() {
-    let mut d = form("", false);
-    d.focus();
-    d.type_text("he");
-    d.type_text("llo");
-    d.ctx.input.shortcuts.push(Shortcut::command('v'));
-    d.type_text(" world");
-    d.keys(&[Key::Undo]);
-    assert_eq!(d.app.value, "hello");
-    d.keys(&[Key::Undo]);
-    assert_eq!(d.app.value, "");
+    let mut harness = form("", false);
+    harness.focus();
+    harness.type_text("he");
+    harness.type_text("llo");
+    harness.ctx.input.shortcuts.push(Shortcut::command('v'));
+    harness.type_text(" world");
+    harness.keys(&[Key::Undo]);
+    assert_eq!(harness.app.value, "hello");
+    harness.keys(&[Key::Undo]);
+    assert_eq!(harness.app.value, "");
 }
 
 #[test]
 fn the_app_reads_replaces_and_selects_text_in_steps_of_its_own() {
-    let mut d = form("", false);
-    d.focus();
-    d.type_text("Some words");
-    let selection = d.app.selection.unwrap();
+    let mut harness = form("", false);
+    harness.focus();
+    harness.type_text("Some words");
+    let selection = harness.app.selection.unwrap();
     assert_eq!((selection.caret, selection.range()), (10, 10..10));
-    let (caret, input) = (selection.caret_rect, d.app.input);
+    let (caret, input) = (selection.caret_rect, harness.app.input);
     assert!(caret.x > input.x && caret.right() < input.right() && caret.y > input.y);
 
     // A toolbar wraps the first word and keeps it selected; typing replaces it.
-    (d.app.replace, d.app.select) = (Some((0..4, "**Some**".into())), Some(2..6));
-    d.frame();
-    assert_eq!(d.app.value, "**Some** words");
-    assert_eq!(d.app.selection.unwrap().range(), 2..6);
-    d.type_text("Many");
-    assert_eq!(d.app.value, "**Many** words");
+    (harness.app.replace, harness.app.select) = (Some((0..4, "**Some**".into())), Some(2..6));
+    harness.frame();
+    assert_eq!(harness.app.value, "**Some** words");
+    assert_eq!(harness.app.selection.unwrap().range(), 2..6);
+    harness.type_text("Many");
+    assert_eq!(harness.app.value, "**Many** words");
     for before in ["**Some** words", "Some words", ""] {
-        d.keys(&[Key::Undo]);
-        assert_eq!(d.app.value, before);
+        harness.keys(&[Key::Undo]);
+        assert_eq!(harness.app.value, before);
     }
 }
 
 #[test]
 fn a_key_taken_before_the_input_does_not_reach_it() {
-    let mut d = form("", true);
-    d.focus();
-    d.app.take = vec![Key::Enter];
-    d.keys(&[Key::Enter]);
-    assert_eq!(d.app.value, "");
-    d.app.take.clear();
-    d.keys(&[Key::Enter]);
-    assert_eq!(d.app.value, "\n");
+    let mut harness = form("", true);
+    harness.focus();
+    harness.app.take = vec![Key::Enter];
+    harness.keys(&[Key::Enter]);
+    assert_eq!(harness.app.value, "");
+    harness.app.take.clear();
+    harness.keys(&[Key::Enter]);
+    assert_eq!(harness.app.value, "\n");
 }
 
 #[test]
 fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
     let lines = (1..=20).map(|n| format!("Line {n}")).collect::<Vec<_>>().join("\n");
-    let mut d = form(&lines, true);
-    let scroll = d.app.scroll.unwrap();
+    let mut harness = form(&lines, true);
+    let scroll = harness.app.scroll.unwrap();
     assert!(
         scroll.offset == 0.0 && scroll.max_offset() > 100.0,
         "{scroll:?}"
     );
 
     // The wheel scrolls the text, not the caret.
-    let input = d.app.input;
-    d.ctx.input.pointer = Some((input.x + 20.0, input.y + 20.0));
-    d.ctx.input.scroll = 40.0;
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.scroll.unwrap().offset, 40.0);
-    assert_eq!(d.app.selection.unwrap().caret, lines.len());
+    let input = harness.app.input;
+    harness.scroll_at((input.x + 20.0, input.y + 20.0), 0.0, 40.0);
+    harness.frame();
+    assert_eq!(harness.app.scroll.unwrap().offset, 40.0);
+    assert_eq!(harness.app.selection.unwrap().caret, lines.len());
 
     // Moving the caret brings it into view: to the first line, then the last.
     for (at, scrolled) in [(0, false), (lines.len(), true)] {
-        d.app.select = Some(at..at);
-        d.frame();
-        d.frame();
-        assert_eq!(d.app.scroll.unwrap().offset > 0.0, scrolled);
-        let caret = d.app.selection.unwrap().caret_rect;
+        harness.app.select = Some(at..at);
+        harness.frame();
+        harness.frame();
+        assert_eq!(harness.app.scroll.unwrap().offset > 0.0, scrolled);
+        let caret = harness.app.selection.unwrap().caret_rect;
         assert!(
             caret.y >= input.y && caret.bottom() <= input.bottom(),
             "{caret:?}"
@@ -802,11 +801,10 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
     }
 
     // A wheel does not move the text of a single line sideways.
-    let mut d = form(&"A long line ".repeat(10), false);
-    let input = d.app.input;
-    (d.ctx.input.pointer, d.ctx.input.scroll) = (Some((input.x + 20.0, input.y + 10.0)), 40.0);
-    d.frame();
-    assert_eq!(d.app.scroll.unwrap().offset, 0.0);
+    let mut harness = form(&"A long line ".repeat(10), false);
+    let input = harness.app.input;
+    harness.scroll_at((input.x + 20.0, input.y + 10.0), 0.0, 40.0);
+    assert_eq!(harness.app.scroll.unwrap().offset, 0.0);
 }
 
 #[test]
@@ -833,20 +831,20 @@ fn highlights_paint_behind_their_bytes_but_not_behind_a_passwords_dots() {
         value: "tent and tent".into(),
         password: false,
     };
-    let mut d = sized(found, 320.0, 60.0);
+    let mut harness = sized(found, 320.0, 60.0);
     // Runs of columns with the highlight in them.
-    let runs = |d: &mut Harness<Found>| {
-        d.frame();
-        let image = d.snapshot();
+    let runs = |harness: &mut Harness<Found>| {
+        harness.frame();
+        let image = harness.snapshot();
         let green = |x: u32| {
             (0..image.height)
                 .any(|y| image.pixels[(y * image.width + x) as usize] & 0xffffff == 0x00ff00)
         };
         (0..image.width).filter(|&x| green(x) && (x == 0 || !green(x - 1))).count()
     };
-    assert_eq!(runs(&mut d), 2, "one behind each match");
-    d.app.password = true;
-    assert_eq!(runs(&mut d), 0);
+    assert_eq!(runs(&mut harness), 2, "one behind each match");
+    harness.app.password = true;
+    assert_eq!(runs(&mut harness), 0);
 }
 
 /// A message box that grows to three rows, near the bottom of a page.
@@ -869,39 +867,38 @@ impl App for Message {
 
 #[test]
 fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
-    let mut d = crate::common::harness(Message::default());
-    let bounds = |d: &cpui_test::Harness<Message>| {
-        let node = d.get(cpui::accesskit::Role::MultilineTextInput, "信息").node;
+    let mut harness = crate::common::window(Message::default());
+    let bounds = |harness: &cpui_test::Harness<Message>| {
+        let node = harness.get(cpui::accesskit::Role::MultilineTextInput, "信息").node;
         node.bounds().unwrap()
     };
-    let height = |d: &cpui_test::Harness<Message>| bounds(d).y1 - bounds(d).y0;
-    let one = height(&d);
-    d.key(Key::Tab);
-    d.key(Key::Enter);
-    let row = height(&d) - one;
-    d.key(Key::Enter);
-    d.frame();
+    let height = |harness: &cpui_test::Harness<Message>| bounds(harness).y1 - bounds(harness).y0;
+    let one = height(&harness);
+    harness.key(Key::Tab);
+    harness.key(Key::Enter);
+    let row = height(&harness) - one;
+    harness.key(Key::Enter);
+    harness.frame();
     assert_eq!(
-        (height(&d) - one, d.app.scrolled),
+        (height(&harness) - one, harness.app.scrolled),
         (2.0 * row, 0.0),
         "all shows"
     );
-    d.key(Key::Enter);
-    d.frame();
-    assert_eq!(height(&d) - one, 2.0 * row, "no taller than three");
-    assert!(d.app.scrolled > 0.0);
+    harness.key(Key::Enter);
+    harness.frame();
+    assert_eq!(height(&harness) - one, 2.0 * row, "no taller than three");
+    assert!(harness.app.scrolled > 0.0);
     assert!(
-        bounds(&d).y1 <= 300.0,
+        bounds(&harness).y1 <= 300.0,
         "the page follows the caret as the box grows"
     );
-    d.app.text.clear();
-    d.frame();
-    assert_eq!(height(&d), one);
+    harness.app.text.clear();
+    harness.frame();
+    assert_eq!(height(&harness), one);
     // A composition grows it too, and the page follows that as well.
-    d.ctx.input.preedit = "zhongwen shurufa ".repeat(8);
-    d.frame();
-    d.frame();
-    assert!(height(&d) > one && bounds(&d).y1 <= 300.0);
+    harness.compose(&"zhongwen shurufa ".repeat(8));
+    harness.frame();
+    assert!(height(&harness) > one && bounds(&harness).y1 <= 300.0);
 }
 
 /// A notepad: a text area between a header and a status line, with a limit on its growing that
@@ -928,30 +925,28 @@ impl App for Notepad {
 fn a_multiline_input_takes_the_remaining_height() {
     use cpui::accesskit::Role;
     type Pad = cpui_test::Harness<Notepad>;
-    let area = |d: &Pad| d.get(Role::MultilineTextInput, "正文").node.bounds().unwrap();
-    let status = |d: &Pad| d.all(Role::Label).pop().unwrap().node.bounds().unwrap();
-    let mut d = crate::common::harness(Notepad::default());
-    let empty = area(&d);
+    let area = |harness: &Pad| harness.get(Role::MultilineTextInput, "正文").node.bounds().unwrap();
+    let status = |harness: &Pad| harness.all(Role::Label).pop().unwrap().node.bounds().unwrap();
+    let mut harness = crate::common::window(Notepad::default());
+    let empty = area(&harness);
     assert_eq!(
-        status(&d).y1,
+        status(&harness).y1,
         300.0,
         "the status line is at the bottom of the window"
     );
     // Long text scrolls inside it and does not push the status line out.
-    d.app.text = "line\n".repeat(100);
-    d.frame();
-    d.ctx.input.pointer = Some((empty.x0 as f32 + 20.0, empty.y0 as f32 + 20.0));
-    d.ctx.input.scroll = 40.0;
-    d.frame();
-    d.frame();
-    assert_eq!(area(&d).y1, empty.y1);
-    assert_eq!(d.app.metrics.unwrap().offset, 40.0);
+    harness.app.text = "line\n".repeat(100);
+    harness.frame();
+    harness.scroll_at((empty.x0 as f32 + 20.0, empty.y0 as f32 + 20.0), 0.0, 40.0);
+    harness.frame();
+    assert_eq!(area(&harness).y1, empty.y1);
+    assert_eq!(harness.app.metrics.unwrap().offset, 40.0);
     // A press in the space below shorter text puts the caret at its end.
-    d.app.text = "one\ntwo".to_owned();
-    d.frame();
-    d.click_at((empty.x1 as f32 - 40.0, empty.y1 as f32 - 10.0));
-    d.type_text("!");
-    assert_eq!(d.app.text, "one\ntwo!");
+    harness.app.text = "one\ntwo".to_owned();
+    harness.frame();
+    harness.click_at((empty.x1 as f32 - 40.0, empty.y1 as f32 - 10.0));
+    harness.type_text("!");
+    assert_eq!(harness.app.text, "one\ntwo!");
 }
 
 /// Code in an input whose lines are not wrapped.
@@ -982,18 +977,18 @@ fn unwrapped_lines_scroll_across_with_the_caret() {
         code,
         ..Source::default()
     };
-    let mut d = crate::common::harness(source);
-    d.frame();
-    let offset = |d: &cpui_test::Harness<Source>| d.app.across.unwrap().offset;
+    let mut harness = crate::common::window(source);
+    harness.frame();
+    let offset = |harness: &cpui_test::Harness<Source>| harness.app.across.unwrap().offset;
     // Tab leaves the caret at the end, selecting nothing, and brings it into view.
-    d.key(Key::Tab);
-    d.frame();
-    assert_eq!(d.app.selected, 0);
-    assert!(offset(&d) > 0.0, "scrolled across");
+    harness.key(Key::Tab);
+    harness.frame();
+    assert_eq!(harness.app.selected, 0);
+    assert!(offset(&harness) > 0.0, "scrolled across");
     // A short line above shows from its start, not from where the caret is on it.
-    d.key(Key::Up);
-    d.frame();
-    assert_eq!(offset(&d), 0.0);
+    harness.key(Key::Up);
+    harness.frame();
+    assert_eq!(offset(&harness), 0.0);
 }
 
 /// A line too long for its input, above notes that wrap.
@@ -1022,34 +1017,34 @@ fn narrow() -> cpui_test::Harness<Narrow> {
         line,
         ..Narrow::default()
     };
-    let mut d = crate::common::harness(app);
-    d.frame();
-    d
+    let mut harness = crate::common::window(app);
+    harness.frame();
+    harness
 }
 
 #[test]
 fn autofocus_and_caret_keys_show_the_caret() {
-    let mut d = narrow();
-    let offset = |d: &cpui_test::Harness<Narrow>| d.app.metrics[0].unwrap().offset;
-    let end = offset(&d);
+    let mut harness = narrow();
+    let offset = |harness: &cpui_test::Harness<Narrow>| harness.app.metrics[0].unwrap().offset;
+    let end = offset(&harness);
     assert!(end > 0.0, "autofocus shows the end, where the caret is");
-    d.app.jump = Some(0.0);
-    d.frame();
-    assert_eq!(offset(&d), 0.0);
+    harness.app.jump = Some(0.0);
+    harness.frame();
+    assert_eq!(offset(&harness), 0.0);
     // The caret is already at the end: the key still shows it.
-    d.key(Key::End);
-    d.frame();
-    assert_eq!(offset(&d), end);
+    harness.key(Key::End);
+    harness.frame();
+    assert_eq!(offset(&harness), end);
 }
 
 #[test]
 fn a_scrolled_line_is_drawn_by_whole_pixels() {
-    let mut d = narrow();
+    let mut harness = narrow();
     let mut drawn_at = |offset: f32| {
-        d.app.jump = Some(offset);
-        d.frame();
-        d.frame();
-        d.snapshot().pixels.clone()
+        harness.app.jump = Some(offset);
+        harness.frame();
+        harness.frame();
+        harness.snapshot().pixels.clone()
     };
     // Less than half a pixel apart: drawn by fractions, the characters would move unevenly.
     assert!(drawn_at(20.0) == drawn_at(20.3));
@@ -1057,23 +1052,21 @@ fn a_scrolled_line_is_drawn_by_whole_pixels() {
 
 #[test]
 fn a_composition_scrolls_and_wraps_with_the_text() {
-    let mut d = narrow();
-    let metrics = |d: &cpui_test::Harness<Narrow>, i: usize| d.app.metrics[i].unwrap();
-    let before = metrics(&d, 0).extent;
-    d.ctx.input.preedit = "zhongwenshurufa".into();
-    d.frame();
-    d.frame();
-    let line = metrics(&d, 0);
+    let mut harness = narrow();
+    let metrics = |harness: &cpui_test::Harness<Narrow>, i: usize| harness.app.metrics[i].unwrap();
+    let before = metrics(&harness, 0).extent;
+    harness.compose("zhongwenshurufa");
+    harness.frame();
+    let line = metrics(&harness, 0);
     assert!(line.extent > before);
     assert_eq!(line.offset, line.extent - line.viewport, "its end shows");
-    d.ctx.input.preedit.clear();
-    d.key(Key::Tab);
-    let before = metrics(&d, 1).extent;
-    d.ctx.input.preedit = "zhongwen shurufa zhongwen shurufa".into();
-    d.frame();
-    d.frame();
-    assert!(metrics(&d, 1).extent > before, "onto a second line");
-    assert_eq!(d.app.notes, "", "nothing is committed yet");
+    harness.compose("");
+    harness.key(Key::Tab);
+    let before = metrics(&harness, 1).extent;
+    harness.compose("zhongwen shurufa zhongwen shurufa");
+    harness.frame();
+    assert!(metrics(&harness, 1).extent > before, "onto a second line");
+    assert_eq!(harness.app.notes, "", "nothing is committed yet");
 }
 
 #[test]
@@ -1084,24 +1077,23 @@ fn a_text_inputs_scrollbar_drags_and_leaves_the_focus() {
         code,
         ..Source::default()
     };
-    let mut d = crate::common::harness(source);
-    d.key(Key::Tab);
-    d.frame();
-    let at_end = d.app.down;
-    let area = d.only(cpui::accesskit::Role::MultilineTextInput).node;
+    let mut harness = crate::common::window(source);
+    harness.key(Key::Tab);
+    harness.frame();
+    let at_end = harness.app.down;
+    let area = harness.only(cpui::accesskit::Role::MultilineTextInput).node;
     let bounds = area.bounds().unwrap();
     // The thumb, at the bottom of the bar along the right.
     let (x, y) = (bounds.x1 as f32 - 5.0, bounds.y1 as f32 - 6.0);
-    d.ctx.input.pointer = Some((x, y));
-    d.frame();
-    d.frame();
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((x, y - 30.0));
-    d.frame();
-    (d.ctx.input.down, d.ctx.input.released) = (false, true);
-    d.frame();
-    assert!(d.app.down < at_end, "dragged up");
-    assert_eq!(d.app.caret, end, "the press is the bar's, not the text's");
-    assert!(d.frame().ime, "still focused");
+    harness.move_to((x, y));
+    harness.frame();
+    harness.press();
+    harness.move_to((x, y - 30.0));
+    harness.release();
+    assert!(harness.app.down < at_end, "dragged up");
+    assert_eq!(
+        harness.app.caret, end,
+        "the press is the bar's, not the text's"
+    );
+    assert!(harness.frame().ime, "still focused");
 }

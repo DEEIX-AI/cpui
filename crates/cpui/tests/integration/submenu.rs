@@ -78,96 +78,103 @@ fn menu_app() -> Harness<MenuApp> {
     sized(MenuApp::default(), 700.0, 400.0)
 }
 
-fn hover<A: App>(d: &mut Harness<A>, label: &str) {
-    hover_at(d, d.get(Role::MenuItem, label).center());
+fn hover<A: App>(harness: &mut Harness<A>, label: &str) {
+    hover_at(harness, harness.get(Role::MenuItem, label).center());
 }
 
-fn hover_at<A: App>(d: &mut Harness<A>, at: (f32, f32)) {
-    d.ctx.input.pointer = Some(at);
-    d.frame();
-    d.frame();
+fn hover_at<A: App>(harness: &mut Harness<A>, at: (f32, f32)) {
+    harness.move_to(at);
+    harness.frame();
 }
 
 #[test]
 fn hovering_opens_a_submenu_that_crossing_other_rows_keeps_open() {
-    let mut d = menu_app();
-    d.click(Role::MenuItem, "File");
-    hover(&mut d, "Locked");
-    assert_eq!(d.app.open, ["File"], "a disabled submenu does not open");
+    let mut harness = menu_app();
+    harness.click(Role::MenuItem, "File");
+    hover(&mut harness, "Locked");
+    assert_eq!(
+        harness.app.open,
+        ["File"],
+        "a disabled submenu does not open"
+    );
     // The arrow is at the end of the row.
-    let row = d.get(Role::MenuItem, "Open Recent").node.bounds().unwrap();
+    let row = harness.get(Role::MenuItem, "Open Recent").node.bounds().unwrap();
     hover_at(
-        &mut d,
+        &mut harness,
         (row.x1 as f32 - 13.0, (row.y0 + row.y1) as f32 / 2.0),
     );
-    assert_eq!(d.app.open, ["Open Recent", "File"]);
+    assert_eq!(harness.app.open, ["Open Recent", "File"]);
     // A row crossed on the way keeps it; one rested on takes over.
     for (row, after) in [("Export", &["Export", "File"][..]), ("New", &["File"][..])] {
-        hover(&mut d, row);
-        assert_ne!(d.app.open, after, "{row} only crossed");
+        hover(&mut harness, row);
+        assert_ne!(harness.app.open, after, "{row} only crossed");
         let rest = Duration::from_millis(300);
-        let due = d.ctx.input.time.map(|now| now + rest);
-        assert_eq!(d.frame().wake, due, "a frame is due when {row} takes over");
-        d.advance(rest);
-        assert_eq!(d.app.open, after, "{row} rested on");
+        let due = harness.ctx.input.time.map(|now| now + rest);
+        assert_eq!(
+            harness.frame().wake,
+            due,
+            "a frame is due when {row} takes over"
+        );
+        harness.advance(rest);
+        assert_eq!(harness.app.open, after, "{row} rested on");
     }
 }
 
 #[test]
 fn choosing_in_deep_submenu_closes_whole_chain_while_checked_keeps_it_open() {
-    let mut d = menu_app();
-    d.click(Role::MenuItem, "File");
-    hover(&mut d, "Open Recent");
-    hover(&mut d, "Older");
-    assert_eq!(d.app.open, ["Older", "Open Recent", "File"]);
+    let mut harness = menu_app();
+    harness.click(Role::MenuItem, "File");
+    hover(&mut harness, "Open Recent");
+    hover(&mut harness, "Older");
+    assert_eq!(harness.app.open, ["Older", "Open Recent", "File"]);
 
     // Clicking a checked item inside a nested submenu keeps the whole chain open.
-    d.click(Role::MenuItemCheckBox, "Wrap");
-    d.frame();
-    assert!(d.app.wrap);
-    assert_eq!(d.app.open, ["Older", "Open Recent", "File"]);
+    harness.click(Role::MenuItemCheckBox, "Wrap");
+    harness.frame();
+    assert!(harness.app.wrap);
+    assert_eq!(harness.app.open, ["Older", "Open Recent", "File"]);
 
     // Clicking a leaf item closes all three levels.
-    d.click(Role::MenuItem, "archive.rs");
-    d.frame();
-    assert_eq!(d.app.chosen, Some("archive.rs"));
-    assert!(d.app.open.is_empty());
+    harness.click(Role::MenuItem, "archive.rs");
+    harness.frame();
+    assert_eq!(harness.app.chosen, Some("archive.rs"));
+    assert!(harness.app.open.is_empty());
 }
 
 #[test]
 fn right_opens_submenu_and_left_or_escape_closes_one_level_at_a_time() {
-    let mut d = menu_app();
-    d.click(Role::MenuItem, "File");
+    let mut harness = menu_app();
+    harness.click(Role::MenuItem, "File");
     // Move to "Open Recent" (second item).
-    d.key(Key::Down);
-    d.key(Key::Down);
-    assert_eq!(d.focused().unwrap().name(), Some("Open Recent"));
+    harness.key(Key::Down);
+    harness.key(Key::Down);
+    assert_eq!(harness.focused().unwrap().name(), Some("Open Recent"));
 
     // Right opens the submenu instead of switching to Edit, and focuses its first item.
-    d.key(Key::Right);
-    assert_eq!(d.app.open, ["Open Recent", "File"]);
-    assert_eq!(d.focused().unwrap().name(), Some("main.rs"));
+    harness.key(Key::Right);
+    assert_eq!(harness.app.open, ["Open Recent", "File"]);
+    assert_eq!(harness.focused().unwrap().name(), Some("main.rs"));
 
     // Navigate to nested "Older" and open it with Right.
-    d.key(Key::Down);
-    assert_eq!(d.focused().unwrap().name(), Some("Older"));
-    d.key(Key::Right);
-    assert_eq!(d.app.open, ["Older", "Open Recent", "File"]);
-    assert_eq!(d.focused().unwrap().name(), Some("archive.rs"));
+    harness.key(Key::Down);
+    assert_eq!(harness.focused().unwrap().name(), Some("Older"));
+    harness.key(Key::Right);
+    assert_eq!(harness.app.open, ["Older", "Open Recent", "File"]);
+    assert_eq!(harness.focused().unwrap().name(), Some("archive.rs"));
 
     // Left closes only "Older" and returns focus to its trigger.
-    d.key(Key::Left);
-    assert_eq!(d.app.open, ["Open Recent", "File"]);
-    assert_eq!(d.focused().unwrap().name(), Some("Older"));
+    harness.key(Key::Left);
+    assert_eq!(harness.app.open, ["Open Recent", "File"]);
+    assert_eq!(harness.focused().unwrap().name(), Some("Older"));
 
     // Escape closes only "Open Recent" and returns focus to its trigger.
-    d.key(Key::Escape);
-    assert_eq!(d.app.open, ["File"]);
-    assert_eq!(d.focused().unwrap().name(), Some("Open Recent"));
+    harness.key(Key::Escape);
+    assert_eq!(harness.app.open, ["File"]);
+    assert_eq!(harness.focused().unwrap().name(), Some("Open Recent"));
 
     // With no submenu open, Left now cycles to Edit in the menu bar.
-    d.key(Key::Left);
-    assert_eq!(d.app.open, ["Edit"]);
+    harness.key(Key::Left);
+    assert_eq!(harness.app.open, ["Edit"]);
 }
 
 #[derive(Default)]
@@ -192,15 +199,15 @@ impl App for PopoverSubmenu {
 
 #[test]
 fn submenu_works_inside_popover() {
-    let mut d = sized(PopoverSubmenu::default(), 600.0, 300.0);
-    d.click(Role::Button, "Actions");
-    d.frame();
-    hover(&mut d, "Export");
-    d.click(Role::MenuItem, "SVG");
-    d.frame();
-    assert_eq!(d.app.chosen, Some("SVG"));
+    let mut harness = sized(PopoverSubmenu::default(), 600.0, 300.0);
+    harness.click(Role::Button, "Actions");
+    harness.frame();
+    hover(&mut harness, "Export");
+    harness.click(Role::MenuItem, "SVG");
+    harness.frame();
+    assert_eq!(harness.app.chosen, Some("SVG"));
     assert!(
-        d.all(Role::Menu).is_empty(),
+        harness.all(Role::Menu).is_empty(),
         "popover and submenu closed after choosing"
     );
 }

@@ -1,6 +1,6 @@
 //! Modal focus and accessibility in nested layouts.
 
-use crate::common::{harness, sized};
+use crate::common::{sized, window};
 use cpui::accesskit::Role;
 use cpui::{App, Key, Style, TableColumn, Ui};
 use cpui_test::Harness;
@@ -24,39 +24,36 @@ impl App for Alert {
 
 #[test]
 fn presses_on_an_alert_dialogs_blank_space_keep_its_button_focused() {
-    let mut d = harness(Alert::default());
-    d.click(Role::Button, "Open alert");
-    d.frame();
+    let mut harness = window(Alert::default());
+    harness.click(Role::Button, "Open alert");
+    harness.frame();
     // The default button, then the other one chosen with Tab.
     for (tab, button) in [(false, "Confirm"), (true, "Cancel")] {
         if tab {
-            d.key(Key::Tab);
+            harness.key(Key::Tab);
         }
-        let chosen = d.get(Role::Button, button).id;
-        let panel = d.only(Role::Dialog).node.bounds().unwrap();
+        let chosen = harness.get(Role::Button, button).id;
+        let panel = harness.only(Role::Dialog).node.bounds().unwrap();
         // On the backdrop, then on the panel's padding.
         for at in [(2.0, 2.0), (panel.x0 as f32 + 2.0, panel.y0 as f32 + 2.0)] {
-            d.click_at(at);
-            assert_eq!(
-                d.ctx.accessibility().focus,
-                chosen,
-                "{button}, press at {at:?}"
-            );
+            harness.click_at(at);
+            let focused = harness.focused().map(|focused| focused.id);
+            assert_eq!(focused, Some(chosen), "{button}, press at {at:?}");
         }
     }
-    d.key(Key::Enter);
-    d.frame();
-    assert!(d.all(Role::Dialog).is_empty());
+    harness.key(Key::Enter);
+    harness.frame();
+    assert!(harness.all(Role::Dialog).is_empty());
     assert_eq!(
-        (d.app.confirmed, d.app.dismissed),
+        (harness.app.confirmed, harness.app.dismissed),
         (0, 1),
         "Enter chose Cancel"
     );
     // Confirming is the app's answer, not a dismissal.
-    d.click(Role::Button, "Open alert");
-    d.frame();
-    d.key(Key::Enter);
-    assert_eq!((d.app.confirmed, d.app.dismissed), (1, 1));
+    harness.click(Role::Button, "Open alert");
+    harness.frame();
+    harness.key(Key::Enter);
+    assert_eq!((harness.app.confirmed, harness.app.dismissed), (1, 1));
 }
 
 #[derive(Default)]
@@ -78,10 +75,8 @@ impl App for InAccordion {
 }
 
 /// Whether the dialog and the button inside it are described.
-fn dialog_described<A: App>(d: &Harness<A>) -> bool {
-    let nodes = d.ctx.accessibility().nodes;
-    nodes.iter().any(|(_, n)| n.role() == Role::Dialog)
-        && nodes.iter().any(|(_, n)| n.label() == Some("Inside"))
+fn dialog_described<A: App>(harness: &Harness<A>) -> bool {
+    !harness.all(Role::Dialog).is_empty() && harness.find(Role::Button, "Inside").is_some()
 }
 
 struct InTable;
@@ -104,17 +99,17 @@ impl App for InTable {
 
 #[test]
 fn a_dialog_inside_an_accordion_or_a_table_stays_in_the_access_tree() {
-    let mut d = sized(InAccordion, 600.0, 400.0);
-    d.click(Role::Button, "Section");
-    d.frame();
-    d.click(Role::Button, "Open");
-    d.frame();
-    assert!(dialog_described(&d), "in an accordion");
+    let mut harness = sized(InAccordion, 600.0, 400.0);
+    harness.click(Role::Button, "Section");
+    harness.frame();
+    harness.click(Role::Button, "Open");
+    harness.frame();
+    assert!(dialog_described(&harness), "in an accordion");
 
-    let mut d = sized(InTable, 600.0, 400.0);
-    d.click(Role::Button, "Del");
-    d.frame();
-    assert!(dialog_described(&d), "in a table");
+    let mut harness = sized(InTable, 600.0, 400.0);
+    harness.click(Role::Button, "Del");
+    harness.frame();
+    assert!(dialog_described(&harness), "in a table");
 }
 
 #[derive(Default)]
@@ -149,23 +144,15 @@ impl App for FocusAfter {
 
 #[test]
 fn focus_requested_right_after_closing_a_dialog() {
-    let mut d = sized(FocusAfter::default(), 600.0, 400.0);
-    d.click(Role::Button, "Edit");
-    d.frame();
-    d.click(Role::Button, "Save");
-    d.frame();
-    d.frame();
-    let input = d
-        .ctx
-        .accessibility()
-        .nodes
-        .into_iter()
-        .find(|(_, n)| n.role() == Role::TextInput)
-        .unwrap()
-        .0;
+    let mut harness = sized(FocusAfter::default(), 600.0, 400.0);
+    harness.click(Role::Button, "Edit");
+    harness.frame();
+    harness.click(Role::Button, "Save");
+    harness.frame();
+    harness.frame();
     assert_eq!(
-        d.ctx.accessibility().focus,
-        input,
+        harness.focused(),
+        Some(harness.only(Role::TextInput)),
         "ui.focus after close was dropped"
     );
 }
@@ -195,17 +182,17 @@ impl App for Nested {
 
 #[test]
 fn nested_dialogs_return_focus() {
-    let mut d = sized(Nested, 600.0, 400.0);
-    d.click(Role::Button, "A");
-    d.frame();
-    d.click(Role::Button, "OpenB");
-    d.frame();
-    d.click(Role::Button, "CloseB");
-    d.frame();
-    assert_eq!(d.ctx.accessibility().focus, d.get(Role::Button, "OpenB").id);
-    d.key(Key::Escape);
-    d.frame();
-    assert_eq!(d.ctx.accessibility().focus, d.get(Role::Button, "A").id);
+    let mut harness = sized(Nested, 600.0, 400.0);
+    harness.click(Role::Button, "A");
+    harness.frame();
+    harness.click(Role::Button, "OpenB");
+    harness.frame();
+    harness.click(Role::Button, "CloseB");
+    harness.frame();
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "OpenB")));
+    harness.key(Key::Escape);
+    harness.frame();
+    assert_eq!(harness.focused(), Some(harness.get(Role::Button, "A")));
 }
 
 #[derive(Default)]
@@ -230,21 +217,13 @@ impl App for AutofocusBehind {
 
 #[test]
 fn a_background_autofocus_request_waits_for_the_modal_to_close() {
-    let mut d = sized(AutofocusBehind::default(), 600.0, 400.0);
-    d.click(Role::Button, "Open");
-    d.app.show_input = true;
-    d.frame();
-    d.type_text("blocked");
-    assert!(d.app.text.is_empty());
-    d.key(Key::Escape);
-    d.frame();
-    let field = d
-        .ctx
-        .accessibility()
-        .nodes
-        .into_iter()
-        .find(|(_, n)| n.role() == Role::TextInput)
-        .unwrap()
-        .0;
-    assert_eq!(d.ctx.accessibility().focus, field);
+    let mut harness = sized(AutofocusBehind::default(), 600.0, 400.0);
+    harness.click(Role::Button, "Open");
+    harness.app.show_input = true;
+    harness.frame();
+    harness.type_text("blocked");
+    assert!(harness.app.text.is_empty());
+    harness.key(Key::Escape);
+    harness.frame();
+    assert_eq!(harness.focused(), Some(harness.only(Role::TextInput)));
 }

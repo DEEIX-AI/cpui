@@ -1,7 +1,7 @@
 //! Stacks, which draw later children over earlier ones, baseline alignment, self alignment and
 //! aspect ratios.
 
-use crate::common::{harness, sized};
+use crate::common::{sized, window};
 use cpui::accesskit::Role;
 use cpui::{App, Color, Context, Offscreen, Rect, Style, Theme, Ui};
 
@@ -40,9 +40,9 @@ impl App for Page {
 
 #[test]
 fn a_badge_sits_in_the_corner_of_a_stack() {
-    let mut d = harness(Page::default());
-    d.frame();
-    let (avatar, badge) = (d.app.avatar, d.app.badge);
+    let mut harness = window(Page::default());
+    harness.frame();
+    let (avatar, badge) = (harness.app.avatar, harness.app.badge);
     assert_eq!((avatar.w, avatar.h), (40.0, 40.0));
     assert_eq!(badge.y, avatar.y, "aligned to the top");
     assert_eq!(badge.right(), avatar.right(), "aligned to the right");
@@ -51,38 +51,32 @@ fn a_badge_sits_in_the_corner_of_a_stack() {
 
 #[test]
 fn an_aspect_ratio_follows_the_width() {
-    let mut d = harness(Page::default());
-    d.frame();
-    assert_eq!((d.app.video.w, d.app.video.h), (320.0, 180.0));
+    let mut harness = window(Page::default());
+    harness.frame();
+    assert_eq!((harness.app.video.w, harness.app.video.h), (320.0, 180.0));
 }
 
 #[test]
 fn text_of_different_sizes_shares_a_baseline() {
-    let mut d = harness(Page::default());
-    d.frame();
+    let mut harness = window(Page::default());
+    harness.frame();
     // Text takes no pointer, so read positions from the accessibility tree.
-    let nodes = d.ctx.accessibility().nodes;
-    let bounds = |value: &str| {
-        let named =
-            |n: &cpui::accesskit::Node| n.value() == Some(value) || n.label() == Some(value);
-        let found = nodes.iter().find(|(_, n)| named(n));
-        found.unwrap().1.bounds().unwrap()
-    };
-    let (title, note) = (bounds("Total"), bounds("items"));
+    let bounds = |role: Role, text: &str| harness.get(role, text).node.bounds().unwrap();
+    let (title, note) = (bounds(Role::Heading, "Total"), bounds(Role::Label, "items"));
     // Aligned by baseline, not by bottom.
     assert!(note.y0 > title.y0, "{note:?} {title:?}");
     assert!(note.y1 < title.y1, "aligned by baseline, not by bottom");
-    let input = d.app.input;
+    let input = harness.app.input;
     assert!(f64::from(input.y) < note.y0 && f64::from(input.bottom()) > note.y1);
-    assert!(nodes.iter().any(|(_, n)| n.role() == Role::TextInput));
+    harness.only(Role::TextInput);
 }
 
 #[test]
 fn a_widget_sets_its_own_alignment_in_a_column() {
-    let mut d = harness(Page::default());
-    d.frame();
-    assert_eq!(d.app.left.x, 0.0);
-    assert_eq!(d.app.right.right(), 320.0);
+    let mut harness = window(Page::default());
+    harness.frame();
+    assert_eq!(harness.app.left.x, 0.0);
+    assert_eq!(harness.app.right.right(), 320.0);
 }
 
 #[derive(Default)]
@@ -120,9 +114,9 @@ impl App for More {
 
 #[test]
 fn the_higher_priority_text_keeps_its_width() {
-    let mut d = harness(More::default());
-    d.frame();
-    let (name, path) = (d.app.name, d.app.path);
+    let mut harness = window(More::default());
+    harness.frame();
+    let (name, path) = (harness.app.name, harness.app.path);
     assert!(name.w > path.w, "{name:?} {path:?}");
     assert!(
         (name.w + 8.0 + path.w - 200.0).abs() < 1.0,
@@ -132,24 +126,24 @@ fn the_higher_priority_text_keeps_its_width() {
 
 #[test]
 fn widgets_span_columns_of_a_grid() {
-    let mut d = harness(More::default());
-    d.frame();
+    let mut harness = window(More::default());
+    harness.frame();
     // About 93.3 per column.
     let column = (300.0 - 20.0) / 3.0;
     assert!(
-        (d.app.wide.w - (2.0 * column + 10.0)).abs() < 0.01,
+        (harness.app.wide.w - (2.0 * column + 10.0)).abs() < 0.01,
         "{:?}",
-        d.app.wide
+        harness.app.wide
     );
-    assert_eq!(d.app.last.w, 300.0);
-    assert!(d.app.last.y > d.app.wide.y);
+    assert_eq!(harness.app.last.w, 300.0);
+    assert!(harness.app.last.y > harness.app.wide.y);
 }
 
 #[test]
 fn an_offset_pushes_a_badge_out_of_the_corner() {
-    let mut d = harness(More::default());
-    d.frame();
-    let (avatar, badge) = (d.app.avatar, d.app.badge);
+    let mut harness = window(More::default());
+    harness.frame();
+    let (avatar, badge) = (harness.app.avatar, harness.app.badge);
     assert_eq!(badge.right(), avatar.right() + 6.0);
     assert_eq!(badge.y, avatar.y - 6.0);
 }
@@ -190,21 +184,27 @@ fn the_available_width_is_that_of_the_container_in_the_frame_shown() {
         first: Rect::new(0.0, 0.0, 0.0, 0.0),
         second: Rect::new(0.0, 0.0, 0.0, 0.0),
     };
-    let mut d = harness(app);
+    let mut harness = window(app);
     // The first frame already uses the container's inner width, not the window's.
-    assert_eq!(d.app.seen, 180.0);
-    d.frame();
-    assert_eq!(d.app.first.x, d.app.second.x, "stacked vertically");
-    assert!(d.app.second.y > d.app.first.y);
-    let builds = d.app.builds;
-    d.frame();
-    assert_eq!(d.app.builds, builds + 1);
-    d.app.width = 360.0;
-    d.frame();
-    assert_eq!(d.app.seen, 340.0);
-    d.frame();
-    assert_eq!(d.app.first.y, d.app.second.y, "laid out in a row");
-    assert!(d.app.second.x > d.app.first.x);
+    assert_eq!(harness.app.seen, 180.0);
+    harness.frame();
+    assert_eq!(
+        harness.app.first.x, harness.app.second.x,
+        "stacked vertically"
+    );
+    assert!(harness.app.second.y > harness.app.first.y);
+    let builds = harness.app.builds;
+    harness.frame();
+    assert_eq!(harness.app.builds, builds + 1);
+    harness.app.width = 360.0;
+    harness.frame();
+    assert_eq!(harness.app.seen, 340.0);
+    harness.frame();
+    assert_eq!(
+        harness.app.first.y, harness.app.second.y,
+        "laid out in a row"
+    );
+    assert!(harness.app.second.x > harness.app.first.x);
 }
 
 struct Shadowed;
@@ -219,9 +219,9 @@ impl App for Shadowed {
 
 #[test]
 fn a_shadow_stays_outside_a_box_with_no_background() {
-    let mut d = harness(Shadowed);
-    d.frame();
-    let image = d.snapshot();
+    let mut harness = window(Shadowed);
+    harness.frame();
+    let image = harness.snapshot();
     let at = |x: u32, y: u32| image.pixels[(y * image.width + x) as usize] & 0xff_ffff;
     let background = at(1, 1);
     // The middle of the box is untouched; just below it the shadow darkens the page.
@@ -248,15 +248,13 @@ impl App for Tables {
 #[test]
 fn a_table_is_as_tall_as_its_rows_up_to_a_limit() {
     use cpui::accesskit::Role;
-    let mut d = harness(Tables);
-    d.frame();
-    d.frame();
-    let nodes = d.ctx.accessibility().nodes;
-    let heights: Vec<f64> = (nodes.iter())
-        .filter(|(_, n)| n.role() == Role::Table)
-        .map(|(_, n)| n.bounds().unwrap().height())
+    let mut harness = window(Tables);
+    harness.frame();
+    harness.frame();
+    let heights: Vec<f64> = (harness.all(Role::Table).iter())
+        .map(|table| table.node.bounds().unwrap().height())
         .collect();
-    let row = f64::from(d.ctx.theme().row_height);
+    let row = f64::from(harness.ctx.theme().row_height);
     assert_eq!(heights, [4.0 * row + 3.0, 240.0]);
 }
 
@@ -283,8 +281,8 @@ fn a_stack_draws_a_plain_box_over_what_comes_before_it() {
             });
         }
     }
-    let d = sized(Overlap, 200.0, 200.0);
-    let image = d.snapshot();
+    let harness = sized(Overlap, 200.0, 200.0);
+    let image = harness.snapshot();
     let pixel = |x: u32, y: u32| image.pixels[(y * image.width + x) as usize] & 0xff_ffff;
     assert_eq!(pixel(50, 50), 0x33_7aeb);
     assert!((120..180).all(|y| (0..120).all(|x| pixel(x, y) == 0x33_7aeb)));

@@ -49,9 +49,9 @@ fn lossy_lossless_and_animated_webp_decode_to_their_sizes_and_colors() {
     let alpha = Bitmap::from_webp(LOSSY_ALPHA).unwrap();
     assert_eq!(alpha.size(), (8, 8));
     // Drawn over the light background, 50% red blends halfway between red and white.
-    let mut d = sized(Show(alpha), 16.0, 16.0);
-    d.frame();
-    let image = d.snapshot();
+    let mut harness = sized(Show(alpha), 16.0, 16.0);
+    harness.frame();
+    let image = harness.snapshot();
     let p = image.pixels[8 * image.width as usize + 8];
     let (r, g, b) = ((p >> 16) & 0xff, (p >> 8) & 0xff, p & 0xff);
     assert!(

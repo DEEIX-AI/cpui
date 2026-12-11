@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use crate::common::{harness, rect_center, sized};
+use crate::common::{sized, window};
 use cpui::accesskit::Role;
 use cpui::{App, FrameOutput, Options, Rect, TitleBarInsets, Ui, Window};
 use cpui_test::Harness;
@@ -41,11 +41,11 @@ impl App for Page {
 
 #[test]
 fn a_click_requests_a_window_with_its_options() {
-    let mut d = sized(Page::default(), 300.0, 200.0);
-    assert_eq!(d.app.built_for.last(), Some(&Window::MAIN));
-    assert!(!d.app.settings_open);
+    let mut harness = sized(Page::default(), 300.0, 200.0);
+    assert_eq!(harness.app.built_for.last(), Some(&Window::MAIN));
+    assert!(!harness.app.settings_open);
 
-    let output = d.click_at((d.app.open.x + 4.0, d.app.open.y + 4.0));
+    let output = harness.click_at((harness.app.open.x + 4.0, harness.app.open.y + 4.0));
     let (window, options) = &output.open_windows[0];
     assert_eq!(*window, Window::named("settings"));
     assert_eq!(
@@ -54,19 +54,19 @@ fn a_click_requests_a_window_with_its_options() {
     );
     assert!(!output.close_window);
     // Reported once.
-    assert!(d.frame().open_windows.is_empty());
+    assert!(harness.frame().open_windows.is_empty());
 }
 
 #[test]
 fn a_window_builds_its_own_interface_and_can_close_itself() {
     let settings = Window::named("settings");
-    let mut d = sized(Page::default(), 300.0, 200.0);
-    d.ctx.set_windows(settings, &[Window::MAIN, settings]);
-    d.frame();
-    assert_eq!(d.app.built_for.last(), Some(&settings));
-    assert!(d.app.settings_open);
+    let mut harness = sized(Page::default(), 300.0, 200.0);
+    harness.ctx.set_windows(settings, &[Window::MAIN, settings]);
+    harness.frame();
+    assert_eq!(harness.app.built_for.last(), Some(&settings));
+    assert!(harness.app.settings_open);
 
-    let output = d.click_at((d.app.done.x + 4.0, d.app.done.y + 4.0));
+    let output = harness.click_at((harness.app.done.x + 4.0, harness.app.done.y + 4.0));
     assert!(output.close_window);
     assert!(output.open_windows.is_empty());
 }
@@ -89,9 +89,9 @@ fn a_window_reads_where_it_is_and_asks_to_move_resize_and_let_the_pointer_throug
         }
     }
 
-    let mut d = sized(Overlay::default(), 300.0, 200.0);
-    let output = d.frame();
-    assert_eq!(d.app.seen, None, "unknown until the host tells");
+    let mut harness = sized(Overlay::default(), 300.0, 200.0);
+    let output = harness.frame();
+    assert_eq!(harness.app.seen, None, "unknown until the host tells");
     let asked = (
         output.click_through,
         output.window_position,
@@ -99,10 +99,10 @@ fn a_window_reads_where_it_is_and_asks_to_move_resize_and_let_the_pointer_throug
     );
     assert_eq!(asked, (None, None, None));
 
-    d.ctx.set_window_position(Some((120.0, 80.0)));
-    d.app.locked = true;
-    let output = d.frame();
-    assert_eq!(d.app.seen, Some((120.0, 80.0)));
+    harness.ctx.set_window_position(Some((120.0, 80.0)));
+    harness.app.locked = true;
+    let output = harness.frame();
+    assert_eq!(harness.app.seen, Some((120.0, 80.0)));
     let asked = (
         output.click_through,
         output.window_position,
@@ -119,7 +119,6 @@ fn a_window_reads_where_it_is_and_asks_to_move_resize_and_let_the_pointer_throug
 struct Bar {
     insets: TitleBarInsets,
     off: bool,
-    button: Rect,
     clicks: u32,
 }
 
@@ -129,9 +128,7 @@ impl App for Bar {
         self.insets = bar;
         let row = ui.row().w_fill().min_h(bar.height).pl(bar.left).pr(bar.right);
         row.disabled(self.off).drag_window().children(|ui| {
-            let sidebar = ui.button("Sidebar").response();
-            self.button = sidebar.rect();
-            self.clicks += u32::from(sidebar.clicked());
+            self.clicks += u32::from(ui.button("Sidebar").clicked());
         });
     }
 }
@@ -140,83 +137,83 @@ impl App for Bar {
 const EMPTY: (f32, f32) = (300.0, 14.0);
 
 fn bar(off: bool) -> Harness<Bar> {
-    let mut d = harness(Bar {
+    let mut harness = window(Bar {
         off,
         ..Bar::default()
     });
-    d.ctx.set_title_bar_insets(TitleBarInsets::new(78.0, 12.0, 28.0));
+    harness.ctx.set_title_bar_insets(TitleBarInsets::new(78.0, 12.0, 28.0));
     // Rects are read from the layout of the frame before.
-    d.frame();
-    d.frame();
-    d
+    harness.frame();
+    harness.frame();
+    harness
 }
 
 /// Presses at `at`, then moves the pointer; returns the output of the move.
-fn drag(d: &mut Harness<Bar>, at: (f32, f32)) -> FrameOutput {
-    d.ctx.input.pointer = Some(at);
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    assert!(!d.frame().drag_window, "not before the pointer moves");
-    d.ctx.input.pointer = Some((at.0 + 4.0, at.1));
-    d.frame()
+fn drag(harness: &mut Harness<Bar>, at: (f32, f32)) -> FrameOutput {
+    assert!(
+        !harness.press_at(at).drag_window,
+        "not before the pointer moves"
+    );
+    harness.move_to((at.0 + 4.0, at.1))
 }
 
 /// Two clicks at `at`, a moment apart; returns the output of the second release.
-fn double_click(d: &mut Harness<Bar>, at: (f32, f32)) -> FrameOutput {
-    d.click_at(at);
-    d.advance(Duration::from_millis(200));
-    d.click_at(at)
+fn double_click(harness: &mut Harness<Bar>, at: (f32, f32)) -> FrameOutput {
+    harness.click_at(at);
+    harness.advance(Duration::from_millis(200));
+    harness.click_at(at)
 }
 
 #[test]
 fn a_title_bar_keeps_its_controls_clear_of_the_window_buttons() {
-    let d = bar(false);
-    assert_eq!(d.app.insets, TitleBarInsets::new(78.0, 12.0, 28.0));
-    assert_eq!(d.app.button.x, 78.0);
+    let harness = bar(false);
+    assert_eq!(harness.app.insets, TitleBarInsets::new(78.0, 12.0, 28.0));
+    assert_eq!(harness.get(Role::Button, "Sidebar").rect().x, 78.0);
     // Its buttons keep the pointer from the edges that resize the window; its empty space not.
-    let (x, y) = rect_center(d.app.button);
-    assert!(d.ctx.title_bar_widget_at(x, y));
-    assert!(!d.ctx.title_bar_widget_at(EMPTY.0, EMPTY.1));
+    let (x, y) = harness.get(Role::Button, "Sidebar").center();
+    assert!(harness.ctx.title_bar_widget_at(x, y));
+    assert!(!harness.ctx.title_bar_widget_at(EMPTY.0, EMPTY.1));
 }
 
 #[test]
 fn dragging_the_empty_title_bar_moves_the_window() {
-    let mut d = bar(false);
-    assert!(drag(&mut d, EMPTY).drag_window);
-    assert!(!d.frame().drag_window, "requested once");
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
+    let mut harness = bar(false);
+    assert!(drag(&mut harness, EMPTY).drag_window);
+    assert!(!harness.frame().drag_window, "requested once");
+    harness.release();
 
-    let button = rect_center(d.app.button);
+    let button = harness.get(Role::Button, "Sidebar").center();
     assert!(
-        !drag(&mut d, button).drag_window,
+        !drag(&mut harness, button).drag_window,
         "the button keeps the drag"
     );
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    assert_eq!(d.app.clicks, 1);
+    harness.release();
+    assert_eq!(harness.app.clicks, 1);
 }
 
 #[test]
 fn a_double_click_on_the_empty_title_bar_is_the_title_bars() {
-    let mut d = bar(false);
-    assert!(double_click(&mut d, EMPTY).title_bar_double_click);
-    assert!(!d.frame().title_bar_double_click, "requested once");
-    let button = rect_center(d.app.button);
-    d.advance(Duration::from_secs(1));
-    assert!(!double_click(&mut d, button).title_bar_double_click);
-    assert_eq!(d.app.clicks, 2, "the button keeps its clicks");
+    let mut harness = bar(false);
+    assert!(double_click(&mut harness, EMPTY).title_bar_double_click);
+    assert!(!harness.frame().title_bar_double_click, "requested once");
+    let button = harness.get(Role::Button, "Sidebar").center();
+    harness.advance(Duration::from_secs(1));
+    assert!(!double_click(&mut harness, button).title_bar_double_click);
+    assert_eq!(harness.app.clicks, 2, "the button keeps its clicks");
 }
 
 #[test]
 fn a_right_click_on_the_empty_title_bar_shows_the_window_menu() {
-    let mut d = bar(false);
-    let right_click = |d: &mut Harness<Bar>, at: (f32, f32)| {
-        (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(at), true);
-        d.frame().window_menu
-    };
-    assert_eq!(right_click(&mut d, EMPTY), Some(EMPTY));
-    let button = rect_center(d.app.button);
-    assert_eq!(right_click(&mut d, button), None, "not over its buttons");
+    let mut harness = bar(false);
+    let right_click =
+        |harness: &mut Harness<Bar>, at: (f32, f32)| harness.secondary_click_at(at).window_menu;
+    assert_eq!(right_click(&mut harness, EMPTY), Some(EMPTY));
+    let button = harness.get(Role::Button, "Sidebar").center();
+    assert_eq!(
+        right_click(&mut harness, button),
+        None,
+        "not over its buttons"
+    );
 }
 
 #[test]
@@ -240,42 +237,40 @@ fn what_only_moves_the_window_keeps_its_clicks() {
         }
     }
 
-    let mut d = harness(Body::default());
-    d.frame();
-    d.frame();
+    let mut harness = window(Body::default());
+    harness.frame();
+    harness.frame();
     let at = (20.0, 20.0);
-    let press = |d: &mut Harness<Body>| {
-        d.ctx.input.pointer = Some(at);
-        (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-        d.frame().drag_window
-    };
-    let release = |d: &mut Harness<Body>| {
-        (d.ctx.input.released, d.ctx.input.down) = (true, false);
-        d.frame();
-        d.app.clicks
+    let press = |harness: &mut Harness<Body>| harness.press_at(at).drag_window;
+    let release = |harness: &mut Harness<Body>| {
+        harness.release();
+        harness.app.clicks
     };
 
     // Let go no further than a click moves, a press is a click.
-    assert!(!press(&mut d));
-    d.ctx.input.pointer = Some((at.0 + 2.0, at.1));
-    assert!(!d.frame().drag_window);
-    assert_eq!(release(&mut d), 1);
+    assert!(!press(&mut harness));
+    assert!(!harness.move_to((at.0 + 2.0, at.1)).drag_window);
+    assert_eq!(release(&mut harness), 1);
     // Moved further, it moves the window, once, and ends in no click.
-    assert!(!press(&mut d));
-    d.ctx.input.pointer = Some((at.0 + 8.0, at.1));
-    assert!(d.frame().drag_window);
-    assert!(!d.frame().drag_window);
-    assert_eq!(release(&mut d), 1);
+    assert!(!press(&mut harness));
+    assert!(harness.move_to((at.0 + 8.0, at.1)).drag_window);
+    assert!(!harness.frame().drag_window);
+    assert_eq!(release(&mut harness), 1);
     // A right click is the body's, with no window menu.
-    (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(at), true);
-    assert_eq!((d.frame().window_menu, d.app.secondary), (None, 1));
+    assert_eq!(
+        (
+            harness.secondary_click_at(at).window_menu,
+            harness.app.secondary
+        ),
+        (None, 1)
+    );
 }
 
 #[test]
 fn a_disabled_title_bar_leaves_the_window_alone() {
-    let mut d = bar(true);
-    assert!(!double_click(&mut d, EMPTY).title_bar_double_click);
-    assert!(!drag(&mut d, EMPTY).drag_window);
+    let mut harness = bar(true);
+    assert!(!double_click(&mut harness, EMPTY).title_bar_double_click);
+    assert!(!drag(&mut harness, EMPTY).drag_window);
 }
 
 #[test]
@@ -298,22 +293,22 @@ fn title_bar_buttons_control_the_window_and_follow_its_state() {
         }
     }
 
-    let mut d = harness(Buttons::default());
-    assert!(d.app.focused, "focused until the host tells");
-    let click = |d: &mut Harness<Buttons>, label: &str| {
-        let output = d.click_at(d.get(Role::Button, label).center());
+    let mut harness = window(Buttons::default());
+    assert!(harness.app.focused, "focused until the host tells");
+    let click = |harness: &mut Harness<Buttons>, label: &str| {
+        let output = harness.click_at(harness.get(Role::Button, label).center());
         (output.minimize_window, output.window_maximized)
     };
-    let button = d.get(Role::Button, "Maximize").node.bounds().unwrap();
-    let snap = d.ctx.maximize_button().expect("where Windows offers Snap Layouts");
+    let button = harness.get(Role::Button, "Maximize").node.bounds().unwrap();
+    let snap = harness.ctx.maximize_button().expect("where Windows offers Snap Layouts");
     assert_eq!((snap.x, snap.y), (button.x0 as f32, button.y0 as f32));
-    assert_eq!(click(&mut d, "Maximize"), (false, Some(true)));
-    d.ctx.set_window_maximized(true);
-    d.frame();
-    assert_eq!(click(&mut d, "Restore"), (false, Some(false)));
-    assert_eq!(click(&mut d, "Minimize"), (true, None));
+    assert_eq!(click(&mut harness, "Maximize"), (false, Some(true)));
+    harness.ctx.set_window_maximized(true);
+    harness.frame();
+    assert_eq!(click(&mut harness, "Restore"), (false, Some(false)));
+    assert_eq!(click(&mut harness, "Minimize"), (true, None));
 
-    d.ctx.set_window_focused(false);
-    d.frame();
-    assert!(!d.app.focused);
+    harness.ctx.set_window_focused(false);
+    harness.frame();
+    assert!(!harness.app.focused);
 }

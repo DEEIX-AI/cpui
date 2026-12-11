@@ -1,9 +1,9 @@
 //! Canvases and areas drawn in `App::paint` that take text: the input method, typed text and
 //! editing keys reach only the focused widget.
 
-use crate::common::{center, harness};
-use cpui::accesskit::{Node, Role};
-use cpui::{App, Frame, FrameOutput, Key, Rect, Style, Ui};
+use crate::common::window;
+use cpui::accesskit::Role;
+use cpui::{App, Frame, Key, Rect, Style, Ui};
 use cpui_test::Harness;
 
 /// The tag of the area drawn in `App::paint`.
@@ -67,72 +67,64 @@ impl App for Notes {
 }
 
 fn notes(caret: bool) -> Harness<Notes> {
-    let mut d = harness(Notes {
+    let mut harness = window(Notes {
         caret,
         ..Notes::default()
     });
-    let editor = d.get(Role::Image, "Note").node;
-    d.click_at(center(&editor));
-    d
-}
-
-fn bounds(node: &Node) -> Rect {
-    let b = node.bounds().unwrap();
-    Rect::new(
-        b.x0 as f32,
-        b.y0 as f32,
-        b.width() as f32,
-        b.height() as f32,
-    )
-}
-
-fn compose(d: &mut Harness<Notes>, preedit: &str) -> FrameOutput {
-    d.ctx.input.preedit = preedit.to_owned();
-    d.ctx.input.preedit_cursor = Some((preedit.len(), preedit.len()));
-    d.frame()
+    harness.click(Role::Image, "Note");
+    harness
 }
 
 #[test]
 fn a_focused_canvas_composes_at_its_caret_and_commits_once() {
-    let mut d = notes(true);
-    let out = compose(&mut d, "ni hao");
-    let canvas = bounds(&d.get(Role::Image, "Note").node);
+    let mut harness = notes(true);
+    let out = harness.compose("ni hao");
+    let canvas = harness.get(Role::Image, "Note").rect();
     assert!(out.ime, "a focused canvas that takes text enables the IME");
     let area = Rect::new(canvas.x + 40.0, canvas.y + 2.0, 1.0, 20.0);
     assert_eq!(out.ime_area, Some(area), "candidates open at its caret");
-    assert_eq!(d.app.drawn, "ni hao");
-    assert_eq!(d.app.note, "", "the composition is not text yet");
+    assert_eq!(harness.app.drawn, "ni hao");
+    assert_eq!(harness.app.note, "", "the composition is not text yet");
 
-    d.ctx.input.preedit.clear();
-    d.type_text("你好");
-    d.frame();
-    assert_eq!((d.app.note.as_str(), d.app.drawn.as_str()), ("你好", ""));
-    assert_eq!(d.app.field, "", "only the focused widget takes the text");
+    harness.type_text("你好");
+    harness.frame();
+    assert_eq!(
+        (harness.app.note.as_str(), harness.app.drawn.as_str()),
+        ("你好", "")
+    );
+    assert_eq!(
+        harness.app.field, "",
+        "only the focused widget takes the text"
+    );
 }
 
 #[test]
 fn an_area_drawn_in_paint_takes_text_like_a_canvas() {
-    let mut d = notes(true);
-    let doc = d.get(Role::Image, "Doc").node;
-    d.click_at(center(&doc));
-    assert!(d.app.painted);
-    let out = compose(&mut d, "zhong");
-    let area = bounds(&doc);
+    let mut harness = notes(true);
+    harness.click(Role::Image, "Doc");
+    assert!(harness.app.painted);
+    let out = harness.compose("zhong");
+    let area = harness.get(Role::Image, "Doc").rect();
     let caret = Rect::new(area.x + 40.0, area.y + 2.0, 1.0, 20.0);
     assert_eq!(out.ime_area, Some(caret), "candidates open at its caret");
     assert_eq!(
-        (d.app.composed.as_str(), d.app.drawn.as_str()),
+        (harness.app.composed.as_str(), harness.app.drawn.as_str()),
         ("zhong", "")
     );
 
-    d.ctx.input.preedit.clear();
-    d.type_text("中文");
-    d.key(Key::Backspace);
-    assert_eq!((d.app.doc.as_str(), d.app.note.as_str()), ("中", ""));
-    assert_eq!(d.app.backspaces, 0, "the area claims the editing keys");
-    d.app.caret = false;
+    harness.type_text("中文");
+    harness.key(Key::Backspace);
     assert_eq!(
-        d.frame().ime_area,
+        (harness.app.doc.as_str(), harness.app.note.as_str()),
+        ("中", "")
+    );
+    assert_eq!(
+        harness.app.backspaces, 0,
+        "the area claims the editing keys"
+    );
+    harness.app.caret = false;
+    assert_eq!(
+        harness.frame().ime_area,
         Some(area),
         "without a caret, at the area"
     );
@@ -140,47 +132,56 @@ fn an_area_drawn_in_paint_takes_text_like_a_canvas() {
 
 #[test]
 fn candidates_open_at_the_canvas_without_a_caret() {
-    let mut d = notes(false);
-    let out = d.frame();
-    assert_eq!(out.ime_area, Some(bounds(&d.get(Role::Image, "Note").node)));
+    let mut harness = notes(false);
+    let out = harness.frame();
+    assert_eq!(out.ime_area, Some(harness.get(Role::Image, "Note").rect()));
 }
 
 #[test]
 fn text_and_editing_keys_reach_only_the_focused_widget() {
-    let mut d = notes(true);
-    d.type_text("ab");
-    d.key(Key::Backspace);
-    assert_eq!(d.app.note, "a");
-    assert_eq!(d.app.backspaces, 0, "the canvas claims the editing keys");
+    let mut harness = notes(true);
+    harness.type_text("ab");
+    harness.key(Key::Backspace);
+    assert_eq!(harness.app.note, "a");
+    assert_eq!(
+        harness.app.backspaces, 0,
+        "the canvas claims the editing keys"
+    );
 
-    let field = d.only(Role::TextInput).node;
-    d.click_at(center(&field));
-    let out = compose(&mut d, "x");
-    assert_eq!(d.app.drawn, "", "an unfocused canvas gets no composition");
+    harness.click_at(harness.only(Role::TextInput).center());
+    let out = harness.compose("x");
+    assert_eq!(
+        harness.app.drawn, "",
+        "an unfocused canvas gets no composition"
+    );
     let area = out.ime_area.unwrap();
-    assert!(bounds(&field).contains(area.x, area.y), "{area:?}");
-    d.ctx.input.preedit.clear();
-    d.type_text("c");
-    assert_eq!((d.app.note.as_str(), d.app.field.as_str()), ("a", "c"));
+    assert!(
+        harness.only(Role::TextInput).rect().contains(area.x, area.y),
+        "{area:?}"
+    );
+    harness.type_text("c");
+    assert_eq!(
+        (harness.app.note.as_str(), harness.app.field.as_str()),
+        ("a", "c")
+    );
 }
 
 #[test]
 fn a_canvas_sees_keys_and_text_in_the_order_they_arrived() {
-    let mut d = notes(true);
-    d.ctx.input.text.push_str("ab");
-    d.ctx.input.push_key(Key::Backspace);
-    d.ctx.input.text.push('c');
-    d.frame();
-    assert_eq!(d.app.note, "ac");
+    let mut harness = notes(true);
+    harness.ctx.input.text.push_str("ab");
+    harness.ctx.input.push_key(Key::Backspace);
+    harness.type_text("c");
+    assert_eq!(harness.app.note, "ac");
 }
 
 #[test]
 fn moving_focus_away_turns_the_input_method_off() {
-    let mut d = notes(true);
-    assert!(d.frame().ime);
-    d.click_at((390.0, 290.0));
-    let out = d.frame();
+    let mut harness = notes(true);
+    assert!(harness.frame().ime);
+    harness.click_at((390.0, 290.0));
+    let out = harness.frame();
     assert!(!out.ime && out.ime_area.is_none());
-    d.type_text("a");
-    assert_eq!(d.app.note, "");
+    harness.type_text("a");
+    assert_eq!(harness.app.note, "");
 }
