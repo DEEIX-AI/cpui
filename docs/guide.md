@@ -209,7 +209,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Pagination | `pagination(&mut page, pages)`, with `siblings(n)` for the pages either side and `simple()` for just the page and count |
 | Breadcrumb | `breadcrumb().children(…)` declares `item("Home")`, a link back up the path whose `.clicked()` is reported, and `current("Inbox")`, the page itself, last |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
-| Status | `progress`, `badge`, `alert` (`closable` adds a close button, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
+| Status | `progress`, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
