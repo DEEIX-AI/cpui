@@ -64,6 +64,14 @@ fn lean(font: &str, italic: bool, c: char) -> (f32, f32) {
 }
 
 #[test]
+fn zooming_and_back_restores_the_scale_exactly() {
+    let mut renderer = Renderer::offscreen(20.0, 10.0, 1.5, Color::hex(0x000000)).unwrap();
+    renderer.set_zoom(0.9);
+    renderer.set_zoom(1.0);
+    assert_eq!(renderer.scale(), 1.5);
+}
+
+#[test]
 fn opacity_fades_everything_drawn_inside_it() {
     let mut renderer = Renderer::offscreen(20.0, 10.0, 1.0, Color::hex(0x000000)).unwrap();
     renderer.draw(|frame| {

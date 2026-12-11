@@ -39,6 +39,8 @@ pub struct Renderer {
     text_antialias: TextAntialias,
     /// The system scale factor times [`Self::zoom`]; see [`Self::resize`] and [`Self::set_zoom`].
     pub(crate) scale: f32,
+    /// The system scale factor: kept, since dividing the zoom back out of `scale` drifts.
+    display: f32,
     zoom: f32,
     /// `0xAARRGGBB`.
     pub(crate) background: u32,
@@ -653,6 +655,7 @@ impl Renderer {
             dark: is_dark(background),
             text_antialias,
             scale,
+            display: scale,
             zoom: 1.0,
             background: background.argb(),
             cover: None,
@@ -832,7 +835,7 @@ impl Renderer {
             return;
         }
         self.stale = true;
-        self.scale = self.scale / self.zoom * zoom;
+        self.scale = self.display * zoom;
         self.zoom = zoom;
     }
 
@@ -902,7 +905,8 @@ impl Renderer {
         let scale = window.scale_factor();
 
         let before = (presenter.size(), self.scale);
-        self.scale = scale as f32 * self.zoom;
+        self.display = scale as f32;
+        self.scale = self.display * self.zoom;
         // The buffer's pixel density follows the display, not the zoom.
         presenter.resize(size.width, size.height, scale);
         self.stale |= (presenter.size(), self.scale) != before;
