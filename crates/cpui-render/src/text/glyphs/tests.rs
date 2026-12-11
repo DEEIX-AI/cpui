@@ -738,6 +738,24 @@ fn ranges_cut_anywhere_add_up_to_the_whole_text() {
     assert_eq!(squeezed[..4], [20.0, 20.0, 10.0, 20.0]);
 }
 
+/// With a font in the repository: one with programming ligatures is not on every machine.
+#[test]
+fn a_ligature_asked_for_again_is_the_one_shaped() {
+    let inter = include_bytes!("../../../../../assets/fonts/Inter-Regular.ttf");
+    let set = FontSet {
+        ui: vec![crate::FontSpec::Bytes(inter)],
+        ..FontSet::default()
+    };
+    let mut cache = GlyphCache::new(Fonts::load(&set).unwrap());
+    let arrow = cache.ligatures(FontKind::Ui, false, 14.0, "->").expect("Inter draws an arrow");
+    let again = cache.ligatures(FontKind::Ui, false, 14.0, "->").unwrap();
+    assert!(std::rc::Rc::ptr_eq(&arrow, &again));
+    // Nothing to substitute is remembered too, and other runs are not taken for it.
+    assert!(cache.ligatures(FontKind::Ui, false, 14.0, "ab").is_none());
+    assert!(cache.ligatures(FontKind::Ui, false, 14.0, "ab").is_none());
+    assert!(cache.ligatures(FontKind::Ui, false, 14.0, "->").is_some());
+}
+
 #[test]
 fn a_space_after_an_emoji_takes_the_text_font() {
     let fonts = Fonts::load(&FontSet::default()).expect("the system has a monospace font");

@@ -146,7 +146,9 @@ fn ligature_runs_stay_on_their_cells() {
         let all = frame.bounds();
         let cell = frame.metrics(Font::mono(16.0)).cell;
         let at = (10.0, 30.0);
-        drawn = frame.cell_ligatures(Font::mono(16.0), at, cell, "=>", white, all);
+        // The second is found as the first was shaped.
+        drawn = frame.cell_ligatures(Font::mono(16.0), at, cell, "=>", white, all)
+            && frame.cell_ligatures(Font::mono(16.0), at, cell, "=>", white, all);
         assert!(frame.metrics(Font::mono(16.0)).cell * 2.0 + 10.0 < 120.0);
     });
     assert!(drawn);
