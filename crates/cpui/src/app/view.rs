@@ -224,6 +224,9 @@ pub(super) struct View {
     /// Android: whether system bar icons are set for the dark theme.
     #[cfg(target_os = "android")]
     pub(super) bars_dark: Option<bool>,
+    /// Android: whether system back is intercepted for an open popup or dialog.
+    #[cfg(target_os = "android")]
+    pub(super) back_handled: Option<bool>,
     /// Got input that may change app state: redraw the other windows too.
     pub(super) touched: bool,
     attention: Asked,
@@ -314,6 +317,8 @@ impl View {
             insets_polled: (Instant::now(), Instant::now()),
             #[cfg(target_os = "android")]
             bars_dark: None,
+            #[cfg(target_os = "android")]
+            back_handled: None,
         }
     }
 
@@ -664,6 +669,11 @@ impl View {
             if self.bars_dark != Some(dark) {
                 platform::android::set_bar_appearance(dark);
                 self.bars_dark = Some(dark);
+            }
+            let back = self.ctx.has_closer();
+            if self.back_handled != Some(back) {
+                platform::android::set_back_handled(back);
+                self.back_handled = Some(back);
             }
         }
         // Animation frames come from the display link, or the timer in `poll`. Requesting a redraw
@@ -1386,8 +1396,9 @@ impl View {
         if platform::android::text_pending() {
             self.redraw();
         }
+        // `CpuiActivity` pushes the insets, such as when the keyboard shows or hides.
         #[cfg(target_os = "android")]
-        if platform::android::take_insets_dirty() && self.sync_insets() {
+        if platform::android::take_insets_changed() && self.sync_insets() {
             self.redraw();
         }
         // A resting finger, a long press and the end of a tap.
@@ -1398,10 +1409,10 @@ impl View {
         if let Some(time) = check {
             at(time);
         }
-        // Android does not report keyboard show or hide without `CpuiActivity`: fall back to
-        // polling insets when callbacks are unavailable.
+        // Without `CpuiActivity`, Android does not report keyboard show or hide: poll the insets
+        // while an input is focused and briefly after.
         #[cfg(target_os = "android")]
-        if !platform::android::has_insets_callback() {
+        if !platform::android::insets_pushed() {
             let (changed, polled) = self.insets_polled;
             if self.ime == Some(true) || now < changed + INSETS_SETTLE {
                 let next = polled + INSETS_POLL;

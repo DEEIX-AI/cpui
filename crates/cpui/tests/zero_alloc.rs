@@ -220,6 +220,7 @@ impl App for Everything {
             cities.disabled_options(&[CITIES[1].0]);
             let mut closed = None;
             ui.tabs(&mut self.city, &CITIES).closable(&mut closed);
+            ui.badge("Design").success().closable().closed();
             ui.time_input(&mut self.time);
         });
         ui.custom_area(7, Sizing::Fixed(200.0), Sizing::Fixed(80.0)).opaque();
