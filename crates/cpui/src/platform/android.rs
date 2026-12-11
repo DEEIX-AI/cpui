@@ -10,6 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{JClass, JObject, JString};
 use jni::refs::Reference;
+use jni::strings::JNIStr;
 use jni::sys::jint;
 use jni::{Env, JValue, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
@@ -24,8 +25,9 @@ const LIGHT_BARS: i32 = 0x8 | 0x10;
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 
-/// The activity is `CpuiActivity`, whose input view hosts the input method.
-static TEXT_INPUT: AtomicBool = AtomicBool::new(false);
+/// The activity is `CpuiActivity`: its input view hosts the input method, and it runs calls that
+/// need the UI thread.
+static CPUI_ACTIVITY: AtomicBool = AtomicBool::new(false);
 
 static TEXT_ACTIVE: AtomicBool = AtomicBool::new(false);
 
@@ -38,32 +40,55 @@ const TEXT_EVENT: NativeMethod = native_method! {
     static fn text_event(kind: jint, text: JString) -> (),
 };
 
-/// Stores the activity and registers the native method for `CpuiActivity`.
-pub(crate) fn set_app(app: &AndroidApp) {
-    let _ = APP.set(app.clone());
-    TEXT_INPUT.store(register_text_input().is_some(), Ordering::Relaxed);
+/// Returns whether the activity is `CpuiActivity`.
+pub(crate) fn cpui_activity() -> bool {
+    CPUI_ACTIVITY.load(Ordering::Relaxed)
 }
 
-/// Finds `dev.cpui.CpuiInputConnection` through the activity's class loader.
-fn register_text_input() -> Option<()> {
+/// Stores the activity and registers the native methods of `CpuiActivity`.
+pub(crate) fn set_app(app: &AndroidApp) {
+    let _ = APP.set(app.clone());
+    CPUI_ACTIVITY.store(register_natives(), Ordering::Relaxed);
+}
+
+/// Registers the native methods of the Java classes and returns whether the activity is
+/// `CpuiActivity`, not the plain `NativeActivity` even if its classes are in the app.
+fn register_natives() -> bool {
     with_activity(|env, activity| {
-        let loader = env.call_method(
-            activity,
-            jni_str!("getClassLoader"),
-            jni_sig!("()Ljava/lang/ClassLoader;"),
-            &[],
-        )?;
-        let name = JObject::from(env.new_string("dev.cpui.CpuiInputConnection")?);
-        let class = env.call_method(
-            &loader.l()?,
-            jni_str!("loadClass"),
-            jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
-            &[JValue::Object(&name)],
-        )?;
-        let class = env.cast_local::<JClass>(class.l()?)?;
+        let loader = env
+            .call_method(
+                activity,
+                jni_str!("getClassLoader"),
+                jni_sig!("()Ljava/lang/ClassLoader;"),
+                &[],
+            )?
+            .l()?;
+        let class = load_class(env, &loader, "dev.cpui.CpuiActivity")?;
+        if !env.is_instance_of(activity, &class)? {
+            return Ok(false);
+        }
+        let class = load_class(env, &loader, "dev.cpui.CpuiInputConnection")?;
         // SAFETY: `native_method!` matches the signature; Java declares it static.
-        unsafe { env.register_native_methods(&class, &[TEXT_EVENT]) }
+        unsafe { env.register_native_methods(&class, &[TEXT_EVENT]) }?;
+        Ok(true)
     })
+    .unwrap_or(false)
+}
+
+/// Finds a class of the app through the activity's class loader.
+fn load_class<'local>(
+    env: &mut Env<'local>,
+    loader: &JObject<'_>,
+    name: &str,
+) -> jni::errors::Result<JClass<'local>> {
+    let name = JObject::from(env.new_string(name)?);
+    let class = env.call_method(
+        loader,
+        jni_str!("loadClass"),
+        jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+        &[JValue::Object(&name)],
+    )?;
+    env.cast_local::<JClass>(class.l()?)
 }
 
 /// Queues an event and wakes the event loop.
@@ -109,7 +134,7 @@ pub(crate) fn take_text_events() -> Vec<TextEvent> {
 /// With `CpuiActivity`, starts or ends text input by focus (restarting if `switched`) and returns
 /// true.
 pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
-    if !TEXT_INPUT.load(Ordering::Relaxed) {
+    if !cpui_activity() {
         return false;
     }
     if TEXT_ACTIVE.swap(focused, Ordering::Relaxed) != focused {
@@ -129,13 +154,13 @@ pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
 
 /// Starts input and shows the keyboard, or ends and hides it.
 fn set_text_input(on: bool) {
+    call_activity_flag(jni_str!("setTextInput"), on);
+}
+
+/// Calls a `CpuiActivity` method that takes a boolean.
+fn call_activity_flag(method: &JNIStr, on: bool) {
     with_activity(|env, activity| {
-        env.call_method(
-            activity,
-            jni_str!("setTextInput"),
-            jni_sig!("(Z)V"),
-            &[JValue::Bool(on)],
-        )?;
+        env.call_method(activity, method, jni_sig!("(Z)V"), &[JValue::Bool(on)])?;
         Ok(())
     });
 }
@@ -162,7 +187,7 @@ pub(crate) fn font_scale() -> f32 {
 }
 
 pub(crate) fn show_keyboard() {
-    if TEXT_INPUT.load(Ordering::Relaxed) {
+    if cpui_activity() {
         set_text_input(true);
     } else if let Some(app) = APP.get() {
         app.show_soft_input(false);
@@ -363,6 +388,11 @@ pub(crate) fn insets() -> Option<[i32; 4]> {
 
 /// Light themes get dark system bar icons. Requires Android 11 (API 30).
 pub(crate) fn set_bar_appearance(dark: bool) {
+    // `CpuiActivity` runs the call on the UI thread, where Android requires it.
+    if cpui_activity() {
+        call_activity_flag(jni_str!("setBarAppearance"), dark);
+        return;
+    }
     with_window(|env, window| {
         let controller = env
             .call_method(
