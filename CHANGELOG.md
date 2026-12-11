@@ -21,6 +21,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Windows, a window moved to a screen of another scale goes where the system places it, takes its new size once and is drawn at it as it takes it, where it showed its old picture in a corner and nothing in the rest until the next frame, a window without decorations changed size twice, and a dragged window could be placed back on the screen it came from. (#403)
 - On Android with `CpuiActivity`, the interface follows the keyboard, the system bars and the display cutout as soon as they change, without polling for them while a text input has focus. (#396)
 - On Android with `CpuiActivity`, the back button or gesture closes the open dialog, menu or other popup, as Escape does, instead of leaving the app. (#395)
 - On Android with `CpuiActivity`, the system bar icons follow the theme from the UI thread, as a future version of Android requires. (#394)
