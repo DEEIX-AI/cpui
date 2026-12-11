@@ -34,10 +34,20 @@ static TEXT_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Text input not yet delivered.
 static TEXT_EVENTS: Mutex<Vec<TextEvent>> = Mutex::new(Vec::new());
 
+/// Wakes the event loop and draws the windows, for what the UI thread hands over. The loop ignores
+/// the plain wake that `AndroidApp` offers while nothing else is pending.
+static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
+
 /// Implements `CpuiInputConnection.textEvent(int, String)`.
 #[allow(deprecated)] // the macro calls the deprecated `fetch_update`
 const TEXT_EVENT: NativeMethod = native_method! {
     static fn text_event(kind: jint, text: JString) -> (),
+};
+
+/// Implements `CpuiActivity.backEvent()`.
+#[allow(deprecated)] // the macro calls the deprecated `fetch_update`
+const BACK_EVENT: NativeMethod = native_method! {
+    static fn back_event() -> (),
 };
 
 /// Returns whether the activity is `CpuiActivity`.
@@ -63,13 +73,15 @@ fn register_natives() -> bool {
                 &[],
             )?
             .l()?;
-        let class = load_class(env, &loader, "dev.cpui.CpuiActivity")?;
-        if !env.is_instance_of(activity, &class)? {
+        let activity_class = load_class(env, &loader, "dev.cpui.CpuiActivity")?;
+        if !env.is_instance_of(activity, &activity_class)? {
             return Ok(false);
         }
         let class = load_class(env, &loader, "dev.cpui.CpuiInputConnection")?;
         // SAFETY: `native_method!` matches the signature; Java declares it static.
         unsafe { env.register_native_methods(&class, &[TEXT_EVENT]) }?;
+        // SAFETY: `native_method!` matches `CpuiActivity.backEvent()`, which is static.
+        unsafe { env.register_native_methods(&activity_class, &[BACK_EVENT]) }?;
         Ok(true)
     })
     .unwrap_or(false)
@@ -91,7 +103,18 @@ fn load_class<'local>(
     env.cast_local::<JClass>(class.l()?)
 }
 
-/// Queues an event and wakes the event loop.
+/// Sets how the UI thread wakes the event loop; the latest event loop's.
+pub(crate) fn set_wake(wake: impl Fn() + Send + 'static) {
+    *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(wake));
+}
+
+fn wake() {
+    if let Some(wake) = &*WAKE.lock().unwrap_or_else(|e| e.into_inner()) {
+        wake();
+    }
+}
+
+/// Queues text input from the input method.
 fn text_event<'local>(
     env: &mut Env<'local>,
     _class: JClass<'local>,
@@ -115,11 +138,20 @@ fn text_event<'local>(
         _ => return Ok(()),
     };
     if TEXT_ACTIVE.load(Ordering::Relaxed) {
-        TEXT_EVENTS.lock().unwrap_or_else(|e| e.into_inner()).push(event);
-        if let Some(app) = APP.get() {
-            app.create_waker().wake();
-        }
+        queue_text_event(event);
     }
+    Ok(())
+}
+
+/// Queues an event for the next frame and wakes the event loop.
+fn queue_text_event(event: TextEvent) {
+    TEXT_EVENTS.lock().unwrap_or_else(|e| e.into_inner()).push(event);
+    wake();
+}
+
+/// Queues Escape for a system back press.
+fn back_event<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
+    queue_text_event(TextEvent::Key(Key::Escape));
     Ok(())
 }
 
@@ -414,4 +446,12 @@ pub(crate) fn set_bar_appearance(dark: bool) {
         )?;
         Ok(())
     });
+}
+
+/// Has system back press Escape while CPUI has a popup or dialog that Escape closes; otherwise it
+/// goes on to the system, which leaves the app.
+pub(crate) fn set_back_handled(handled: bool) {
+    if cpui_activity() {
+        call_activity_flag(jni_str!("setBackHandled"), handled);
+    }
 }

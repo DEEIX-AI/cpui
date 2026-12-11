@@ -16,6 +16,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Android with `CpuiActivity`, the back button or gesture closes the open dialog, menu or other popup, as Escape does, instead of leaving the app. (#395)
 - On Android with `CpuiActivity`, the system bar icons follow the theme from the UI thread, as a future version of Android requires. (#394)
 - A character in `Frame::cell_char` looks the same in every cell at a fractional scale, where a symbol wider than its cell, such as a dash in a code editor, was scaled to sizes a pixel apart in neighboring cells and the line wobbled up and down; box drawing and block elements as wide as their cell now meet with no seam. (#398)
 

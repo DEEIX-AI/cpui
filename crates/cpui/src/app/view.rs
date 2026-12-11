@@ -224,6 +224,9 @@ pub(super) struct View {
     /// Android: whether system bar icons are set for the dark theme.
     #[cfg(target_os = "android")]
     pub(super) bars_dark: Option<bool>,
+    /// Android: whether system back is intercepted for an open popup or dialog.
+    #[cfg(target_os = "android")]
+    pub(super) back_handled: Option<bool>,
     /// Got input that may change app state: redraw the other windows too.
     pub(super) touched: bool,
     attention: Asked,
@@ -314,6 +317,8 @@ impl View {
             insets_polled: (Instant::now(), Instant::now()),
             #[cfg(target_os = "android")]
             bars_dark: None,
+            #[cfg(target_os = "android")]
+            back_handled: None,
         }
     }
 
@@ -664,6 +669,11 @@ impl View {
             if self.bars_dark != Some(dark) {
                 platform::android::set_bar_appearance(dark);
                 self.bars_dark = Some(dark);
+            }
+            let back = self.ctx.has_closer();
+            if self.back_handled != Some(back) {
+                platform::android::set_back_handled(back);
+                self.back_handled = Some(back);
             }
         }
         // Animation frames come from the display link, or the timer in `poll`. Requesting a redraw

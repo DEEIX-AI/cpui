@@ -458,6 +458,8 @@ Differences from the desktop:
 - Text input goes through the system keyboard and its input methods only if the manifest names
   `dev.cpui.CpuiActivity`. With the plain `NativeActivity`, key events still arrive, but composed
   text such as pinyin does not.
+- The back button or gesture closes the open dialog, menu or other popup, as Escape does, only if
+  the manifest names `dev.cpui.CpuiActivity`. Otherwise it leaves the app.
 - Suggestions and autocorrect on letter keyboards are disabled, as on iOS.
 - `ui.show_file_dialog` has no result yet.
 

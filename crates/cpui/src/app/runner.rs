@@ -33,6 +33,9 @@ pub(super) enum Event {
     Reopen,
     /// Screens were connected, removed or rearranged, or their work areas changed.
     Screens,
+    /// Android's UI thread handed over input, such as a press of back: draw the windows.
+    #[cfg(target_os = "android")]
+    Redraw,
 }
 
 impl From<accesskit_winit::Event> for Event {
@@ -84,6 +87,13 @@ impl<A: App> Runner<A> {
         let waker = Waker::new(move || {
             let _ = wake.send_event(Event::Wake);
         });
+        #[cfg(target_os = "android")]
+        {
+            let wake = proxy.clone();
+            platform::android::set_wake(move || {
+                let _ = wake.send_event(Event::Redraw);
+            });
+        }
         let shared = Shared {
             proxy,
             trace: std::env::var_os("CPUI_TRACE").is_some(),
@@ -623,6 +633,8 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                 self.update(event_loop, false);
                 self.redraw_all();
             }
+            #[cfg(target_os = "android")]
+            Event::Redraw => self.redraw_all(),
             Event::Reopen => self.update(event_loop, true),
             Event::Settings => {
                 self.views.iter_mut().for_each(View::system_appearance_changed);
