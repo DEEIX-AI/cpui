@@ -705,7 +705,8 @@ impl<'u, 'a> Container<'u, 'a> {
     /// double click there does what it does on the title bar, such as zoom or maximize, and a
     /// right click shows the [window menu](Ui::show_window_menu). The
     /// widgets inside keep their clicks. Disabled, it does neither; a scroll area or an overlay
-    /// ignores it.
+    /// ignores it. What only moves the window, with clicks of its own, calls
+    /// [`Ui::drag_window`] instead.
     ///
     /// # Examples
     ///
@@ -896,8 +897,7 @@ impl<'u, 'a> Container<'u, 'a> {
                     let inside = ctx.widgets[widgets + 1..].iter().map(|&(w, _)| w);
                     ctx.title_bar_widgets.extend(inside);
                     if ui.ctx.active == Some(id) && ui.ctx.dragged() {
-                        ui.drag_window();
-                        ui.ctx.active = None;
+                        (ui.ctx.drag_window, ui.ctx.active) = (true, None);
                     } else if response.double_clicked() {
                         ui.ctx.title_bar_double_click = true;
                     } else if ui.ctx.secondary == Some(id) {

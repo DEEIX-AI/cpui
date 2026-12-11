@@ -460,21 +460,32 @@ impl Ui<'_> {
     }
 
     /// Moves the window with the pointer while it is held down, as dragging a title bar does. Call
-    /// it when a press on a drawn handle starts; for a container, use
-    /// [`Container::drag_window`](crate::Container::drag_window). Mobile and the web ignore it.
+    /// it while something of the app's own is pressed, such as a drawn handle or the body of a
+    /// small floating window: the window moves once the pointer has gone further than a click
+    /// moves, so a press let go before that is still a click, and a right click stays the app's.
+    /// For a title bar, use [`Container::drag_window`](crate::Container::drag_window). Mobile and
+    /// the web ignore it.
     ///
     /// # Examples
     ///
     /// ```
     /// # cpui::doctest::show(move |ui| {
-    /// let handle = ui.canvas(200, 28).paint(|_| {});
-    /// if handle.pressed() {
+    /// let (_, body) = ui.column().w(48).h(48).children_with_response(|_| {});
+    /// if body.pressed() {
     ///     ui.drag_window();
+    /// }
+    /// if body.clicked() {
+    ///     // Open the main window.
+    /// }
+    /// if body.secondary_clicked() {
+    ///     // Show a menu of the app's own.
     /// }
     /// # });
     /// ```
     pub fn drag_window(&mut self) {
-        self.ctx.drag_window = true;
+        if !platform::MOBILE && cfg!(not(target_arch = "wasm32")) {
+            self.ctx.move_window_with_press();
+        }
     }
 
     /// Shows the window's system menu after the frame, with its top left corner at (`x`, `y`) in

@@ -446,6 +446,8 @@ pub struct Context {
     pub(crate) attention: Option<Option<Attention>>,
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
+    /// The press that is held moves the window once the pointer goes further than a click moves.
+    pub(crate) moves_window: bool,
     pub(crate) window_menu: Option<(f32, f32)>,
     pub(crate) title_bar_double_click: bool,
     pub(crate) file_dialog: Option<(Id, FileDialog)>,
@@ -796,6 +798,7 @@ impl Context {
             attention: None,
             badge: Shown::default(),
             drag_window: false,
+            moves_window: false,
             window_menu: None,
             title_bar_double_click: false,
             file_dialog: None,
@@ -1243,6 +1246,7 @@ impl Context {
             self.inertia.iter_mut().for_each(Inertia::settle);
         }
         if self.input.pressed {
+            self.moves_window = false;
             self.count_click(now);
             // A press that stops a fling is not a click.
             let caught = self.catch_fling();
@@ -1256,6 +1260,7 @@ impl Context {
         if self.input.released && !release_first {
             self.release();
         }
+        self.start_window_drag();
         // The middle button clicks as the primary one does: released on the widget pressed.
         let middle_release_first =
             self.input.middle_pressed && self.input.middle_released && self.input.middle_down;
