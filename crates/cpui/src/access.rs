@@ -219,12 +219,13 @@ impl Context {
                 {
                     return false;
                 }
-                // An alert speaks for its text, but its close button is listed.
+                // An alert or a badge speaks for its text, but its close button is listed.
                 let button = self.access[i].role == Role::Button;
                 let mut ancestor = parents[i];
                 while let Some(p) = ancestor {
                     let role = self.access[p].role;
-                    if hidden[p] || speaks_for_children(role) && !(button && role == Role::Alert) {
+                    let listed = button && matches!(role, Role::Alert | Role::Label);
+                    if hidden[p] || speaks_for_children(role) && !listed {
                         return false;
                     }
                     ancestor = parents[p];

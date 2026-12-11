@@ -3,7 +3,9 @@
 What a desktop program gets from the system, for [CPUI](https://github.com/DEEIX-AI/cpui)
 applications. `SingleInstance` keeps an application to one running process: a launch that finds
 another one running hands it the arguments it was started with and exits, and the one running
-reads them to open a file in its window, or to bring the window forward.
+reads them to open a file in its window, or to bring the window forward. `GlobalShortcuts`
+registers shortcuts that work whichever application has the keyboard, and reports each press.
+`Tray` puts an icon with a menu in the menu bar or the notification area.
 
 | Platform | How the running instance is found |
 |---|---|

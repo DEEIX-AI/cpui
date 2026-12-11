@@ -24,13 +24,18 @@ const LIGHT_BARS: i32 = 0x8 | 0x10;
 
 static APP: OnceLock<AndroidApp> = OnceLock::new();
 
-/// The activity is `CpuiActivity`, whose input view hosts the input method.
-static TEXT_INPUT: AtomicBool = AtomicBool::new(false);
+/// The activity is `CpuiActivity`: its input view hosts the input method, and it runs calls that
+/// need the UI thread.
+static CPUI_ACTIVITY: AtomicBool = AtomicBool::new(false);
 
 static TEXT_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Text input not yet delivered.
 static TEXT_EVENTS: Mutex<Vec<TextEvent>> = Mutex::new(Vec::new());
+
+/// Wakes the event loop and draws the windows, for what the UI thread hands over. The loop ignores
+/// the plain wake that `AndroidApp` offers while nothing else is pending.
+static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
 
 /// Implements `CpuiInputConnection.textEvent(int, String)`.
 #[allow(deprecated)] // the macro calls the deprecated `fetch_update`
@@ -44,15 +49,15 @@ const BACK_EVENT: NativeMethod = native_method! {
     static fn back_event() -> (),
 };
 
-/// Stores the activity and registers the native methods for `CpuiActivity`.
+/// Stores the activity and registers the native methods of `CpuiActivity`.
 pub(crate) fn set_app(app: &AndroidApp) {
     let _ = APP.set(app.clone());
-    TEXT_INPUT.store(register_text_input(), Ordering::Relaxed);
+    CPUI_ACTIVITY.store(register_natives(), Ordering::Relaxed);
 }
 
-/// Registers native methods on `CpuiInputConnection` and `CpuiActivity` when the activity is
-/// `CpuiActivity`.
-fn register_text_input() -> bool {
+/// Registers the native methods of the Java classes and returns whether the activity is
+/// `CpuiActivity`, not the plain `NativeActivity` even if its classes are in the app.
+fn register_natives() -> bool {
     with_activity(|env, activity| {
         let loader = env
             .call_method(
@@ -62,25 +67,11 @@ fn register_text_input() -> bool {
                 &[],
             )?
             .l()?;
-        let activity_name = JObject::from(env.new_string("dev.cpui.CpuiActivity")?);
-        let activity_class = env.call_method(
-            &loader,
-            jni_str!("loadClass"),
-            jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
-            &[JValue::Object(&activity_name)],
-        )?;
-        let activity_class = env.cast_local::<JClass>(activity_class.l()?)?;
+        let activity_class = load_class(env, &loader, "dev.cpui.CpuiActivity")?;
         if !env.is_instance_of(activity, &activity_class)? {
             return Ok(false);
         }
-        let name = JObject::from(env.new_string("dev.cpui.CpuiInputConnection")?);
-        let class = env.call_method(
-            &loader,
-            jni_str!("loadClass"),
-            jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
-            &[JValue::Object(&name)],
-        )?;
-        let class = env.cast_local::<JClass>(class.l()?)?;
+        let class = load_class(env, &loader, "dev.cpui.CpuiInputConnection")?;
         // SAFETY: `native_method!` matches the signature; Java declares it static.
         unsafe { env.register_native_methods(&class, &[TEXT_EVENT]) }?;
         // SAFETY: `native_method!` matches `CpuiActivity.backEvent()`, which is static.
@@ -88,6 +79,33 @@ fn register_text_input() -> bool {
         Ok(true)
     })
     .unwrap_or(false)
+}
+
+/// Finds a class of the app through the activity's class loader.
+fn load_class<'local>(
+    env: &mut Env<'local>,
+    loader: &JObject<'_>,
+    name: &str,
+) -> jni::errors::Result<JClass<'local>> {
+    let name = JObject::from(env.new_string(name)?);
+    let class = env.call_method(
+        loader,
+        jni_str!("loadClass"),
+        jni_sig!("(Ljava/lang/String;)Ljava/lang/Class;"),
+        &[JValue::Object(&name)],
+    )?;
+    env.cast_local::<JClass>(class.l()?)
+}
+
+/// Sets how the UI thread wakes the event loop; the latest event loop's.
+pub(crate) fn set_wake(wake: impl Fn() + Send + 'static) {
+    *WAKE.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(wake));
+}
+
+fn wake() {
+    if let Some(wake) = &*WAKE.lock().unwrap_or_else(|e| e.into_inner()) {
+        wake();
+    }
 }
 
 /// Queues an event and wakes the event loop.
@@ -115,9 +133,7 @@ fn text_event<'local>(
     };
     if TEXT_ACTIVE.load(Ordering::Relaxed) {
         TEXT_EVENTS.lock().unwrap_or_else(|e| e.into_inner()).push(event);
-        if let Some(app) = APP.get() {
-            app.create_waker().wake();
-        }
+        wake();
     }
     Ok(())
 }
@@ -128,9 +144,7 @@ fn back_event<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::er
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .push(TextEvent::Key(Key::Escape));
-    if let Some(app) = APP.get() {
-        app.create_waker().wake();
-    }
+    wake();
     Ok(())
 }
 
@@ -145,7 +159,7 @@ pub(crate) fn take_text_events() -> Vec<TextEvent> {
 /// With `CpuiActivity`, starts or ends text input by focus (restarting if `switched`) and returns
 /// true.
 pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
-    if !TEXT_INPUT.load(Ordering::Relaxed) {
+    if !CPUI_ACTIVITY.load(Ordering::Relaxed) {
         return false;
     }
     if TEXT_ACTIVE.swap(focused, Ordering::Relaxed) != focused {
@@ -198,7 +212,7 @@ pub(crate) fn font_scale() -> f32 {
 }
 
 pub(crate) fn show_keyboard() {
-    if TEXT_INPUT.load(Ordering::Relaxed) {
+    if CPUI_ACTIVITY.load(Ordering::Relaxed) {
         set_text_input(true);
     } else if let Some(app) = APP.get() {
         app.show_soft_input(false);
@@ -399,6 +413,19 @@ pub(crate) fn insets() -> Option<[i32; 4]> {
 
 /// Light themes get dark system bar icons. Requires Android 11 (API 30).
 pub(crate) fn set_bar_appearance(dark: bool) {
+    // `CpuiActivity` runs the call on the UI thread, where Android requires it.
+    if CPUI_ACTIVITY.load(Ordering::Relaxed) {
+        with_activity(|env, activity| {
+            env.call_method(
+                activity,
+                jni_str!("setBarAppearance"),
+                jni_sig!("(Z)V"),
+                &[JValue::Bool(dark)],
+            )?;
+            Ok(())
+        });
+        return;
+    }
     with_window(|env, window| {
         let controller = env
             .call_method(
@@ -422,9 +449,10 @@ pub(crate) fn set_bar_appearance(dark: bool) {
     });
 }
 
-/// Registers or unregisters system back interception while CPUI can dismiss a popup or dialog.
+/// Has system back press Escape while CPUI has a popup or dialog that Escape closes; otherwise it
+/// goes on to the system, which leaves the app.
 pub(crate) fn set_back_handled(handled: bool) {
-    if !TEXT_INPUT.load(Ordering::Relaxed) {
+    if !CPUI_ACTIVITY.load(Ordering::Relaxed) {
         return;
     }
     with_activity(|env, activity| {
