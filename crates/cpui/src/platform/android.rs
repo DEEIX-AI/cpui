@@ -10,6 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use jni::objects::{JClass, JObject, JString};
 use jni::refs::Reference;
+use jni::strings::JNIStr;
 use jni::sys::jint;
 use jni::{Env, JValue, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
@@ -38,6 +39,11 @@ static TEXT_EVENTS: Mutex<Vec<TextEvent>> = Mutex::new(Vec::new());
 const TEXT_EVENT: NativeMethod = native_method! {
     static fn text_event(kind: jint, text: JString) -> (),
 };
+
+/// Returns whether the activity is `CpuiActivity`.
+pub(crate) fn cpui_activity() -> bool {
+    CPUI_ACTIVITY.load(Ordering::Relaxed)
+}
 
 /// Stores the activity and registers the native methods of `CpuiActivity`.
 pub(crate) fn set_app(app: &AndroidApp) {
@@ -128,7 +134,7 @@ pub(crate) fn take_text_events() -> Vec<TextEvent> {
 /// With `CpuiActivity`, starts or ends text input by focus (restarting if `switched`) and returns
 /// true.
 pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
-    if !CPUI_ACTIVITY.load(Ordering::Relaxed) {
+    if !cpui_activity() {
         return false;
     }
     if TEXT_ACTIVE.swap(focused, Ordering::Relaxed) != focused {
@@ -148,13 +154,13 @@ pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
 
 /// Starts input and shows the keyboard, or ends and hides it.
 fn set_text_input(on: bool) {
+    call_activity_flag(jni_str!("setTextInput"), on);
+}
+
+/// Calls a `CpuiActivity` method that takes a boolean.
+fn call_activity_flag(method: &JNIStr, on: bool) {
     with_activity(|env, activity| {
-        env.call_method(
-            activity,
-            jni_str!("setTextInput"),
-            jni_sig!("(Z)V"),
-            &[JValue::Bool(on)],
-        )?;
+        env.call_method(activity, method, jni_sig!("(Z)V"), &[JValue::Bool(on)])?;
         Ok(())
     });
 }
@@ -181,7 +187,7 @@ pub(crate) fn font_scale() -> f32 {
 }
 
 pub(crate) fn show_keyboard() {
-    if CPUI_ACTIVITY.load(Ordering::Relaxed) {
+    if cpui_activity() {
         set_text_input(true);
     } else if let Some(app) = APP.get() {
         app.show_soft_input(false);
@@ -383,16 +389,8 @@ pub(crate) fn insets() -> Option<[i32; 4]> {
 /// Light themes get dark system bar icons. Requires Android 11 (API 30).
 pub(crate) fn set_bar_appearance(dark: bool) {
     // `CpuiActivity` runs the call on the UI thread, where Android requires it.
-    if CPUI_ACTIVITY.load(Ordering::Relaxed) {
-        with_activity(|env, activity| {
-            env.call_method(
-                activity,
-                jni_str!("setBarAppearance"),
-                jni_sig!("(Z)V"),
-                &[JValue::Bool(dark)],
-            )?;
-            Ok(())
-        });
+    if cpui_activity() {
+        call_activity_flag(jni_str!("setBarAppearance"), dark);
         return;
     }
     with_window(|env, window| {
