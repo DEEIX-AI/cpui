@@ -14,12 +14,28 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `cpui-desktop`, an optional crate for what the system offers a desktop program beyond a window, with `SingleInstance`: a launch that finds the application already running hands it the arguments and directory it was started with and exits, and the running one reads them to open a file or come forward, on macOS, Windows and Linux. (#387)
 - `creatable` on a combobox and a multiple combobox ends the list with a row that creates an option from the typed text when no option has it, and writes the text to an `Option<String>` for the app to add and choose, as the first tag of a kind. (#386)
 
+### Changed
+
+- An executable is about 30 KB smaller and an icon costs less to paint: the shapes of the icons are worked out when CPUI is built, and where an icon falls on the pixel grid is remembered between frames. (#402)
+- A Linux build compiles five crates fewer, those of a display backend CPUI never used. (#402)
+
 ### Fixed
 
 - On Android with `CpuiActivity`, the interface follows the keyboard, the system bars and the display cutout as soon as they change, without polling for them while a text input has focus. (#396)
 - On Android with `CpuiActivity`, the back button or gesture closes the open dialog, menu or other popup, as Escape does, instead of leaving the app. (#395)
 - On Android with `CpuiActivity`, the system bar icons follow the theme from the UI thread, as a future version of Android requires. (#394)
 - A character in `Frame::cell_char` looks the same in every cell at a fractional scale, where a symbol wider than its cell, such as a dash in a code editor, was scaled to sizes a pixel apart in neighboring cells and the line wobbled up and down; box drawing and block elements as wide as their cell now meet with no seam. (#398)
+- A size that is not a number, as from a division by zero in the app, counts as no size instead of hanging the layout. (#402)
+- A tooltip set on plain text, an icon or another widget that only shows something appears, where it showed only on widgets that take the pointer. (#402)
+- Zooming in and back out leaves the scale exactly as it was, where it could end a rounding error away. (#402)
+- The hour a screen reader or other assistive technology sets in a 12-hour time input is the hour it reads, where an afternoon hour was taken for a morning one. (#402)
+- On the web, copying text works on a page whose content security policy forbids code made from strings, where it raised an exception. (#402)
+- A steady frame allocates nothing with a number input or a password longer than 64 characters on screen, with more than 512 lines of text, or with `Frame::cell_ligatures` asked about the same run again. (#402)
+- A branch of a tree is as open as it was left when the branch around it is closed and opened again, where every branch inside came back closed unless the tree was given `expanded`. (#402)
+- A scroll area that wraps its children, as `ui.scroll().flex_row().flex_wrap()`, scrolls down through its lines, where it scrolled across and the lines below its height could not be reached. (#402)
+- A drawer dragged a little and let go returns over the theme's motion, and at once with motion off, where it moved faster on a display with a higher refresh rate. (#402)
+- After a frame for which the system gave no buffer, the next one redraws the whole window instead of a part that could miss what the lost frame changed. (#402)
+- A font cannot make an embedded color glyph larger than four times the size of its text. (#402)
 
 ## [0.2.1] - 2026-12-10
 
