@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Tooltip::children` shows content of its own in a tooltip made with `Ui::tooltip_with`, such as a title over a line that explains it, while the text stays what assistive technology reads. (#413)
 - A badge takes `closable` for a close button, as on the tags of an item or the filters of a search, and `closed` tells when it was pressed. (#390)
 - `Metrics::on_pixel_grid` gives the metrics with a cell a whole number of physical pixels wide at a scale, so that `Frame::cell_char` draws every cell of a code editor or terminal alike at a fractional scale. (#398)
 - `Tray` in `cpui-desktop` puts an icon with a tooltip and a menu in the menu bar of macOS, the notification area of Windows, or the panel of a Linux desktop that hosts status icons, and reports a click and each item picked, for an app that keeps running without its window. (#397)
@@ -16,6 +17,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- A tooltip grows no wider than 320 pixels and wraps longer text, where it spread across the window. (#413)
+- **Breaking:** `Ui::progress` takes `impl Into<Option<f64>>`, and with `None` shows a part of the bar moving along it, for work whose length is not known yet, such as a download before its size arrives. Calls with a fraction stay as they are; an argument typed by the parameter, as `ui.progress(value.into())`, now names its type: `ui.progress(f64::from(value))`. (#413)
 - An executable is about 30 KB smaller and an icon costs less to paint: the shapes of the icons are worked out when CPUI is built, and where an icon falls on the pixel grid is remembered between frames. (#402)
 - A Linux build compiles five crates fewer, those of a display backend CPUI never used. (#402)
 - `Ui::drag_window` moves the window once the pointer has gone further than a click moves, so that what calls it while pressed, such as the body of a small floating window, is clicked, right-clicked and dragged each on its own, where it moved the window from the press itself, a press that slipped moved the window and a drag could end in a click. (#412)

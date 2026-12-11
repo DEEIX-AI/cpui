@@ -1,6 +1,8 @@
 //! Sliders, tabs, progress bars, bitmaps and bitmap icons.
 
 use crate::common::Driver;
+use std::time::{Duration, Instant};
+
 use cpui::accesskit::Role;
 use cpui::{App, Bitmap, Context, Key, Offscreen, Rect, Style, Theme, Ui};
 
@@ -13,6 +15,8 @@ struct Controls {
     tabs: Rect,
     tab_changes: u32,
     progress: f64,
+    /// The length of the work is not known: the bar has no fraction.
+    unknown: bool,
     bar: Rect,
     bitmap: Option<Bitmap>,
 }
@@ -27,7 +31,8 @@ impl App for Controls {
             let r = ui.tabs(&mut self.tab, &tabs).response();
             self.tabs = r.rect();
             self.tab_changes += u32::from(r.changed());
-            self.bar = ui.progress(self.progress).response().rect();
+            let fraction = (!self.unknown).then_some(self.progress);
+            self.bar = ui.progress(fraction).response().rect();
             if let Some(bitmap) = &self.bitmap {
                 ui.image(bitmap).size(4, 2);
             }
@@ -130,6 +135,29 @@ fn progress_fills_its_fraction() {
     );
     assert_eq!(px(app.bar.x + app.bar.w * 0.45), start);
     assert_eq!(px(app.bar.x + app.bar.w * 0.55), end);
+}
+
+#[test]
+fn progress_of_unknown_length_moves_until_it_has_a_fraction() {
+    let mut d = Driver::new(Controls {
+        unknown: true,
+        ..Controls::default()
+    });
+    let start = Instant::now();
+    d.ctx.input.time = Some(start);
+    d.frame();
+    d.ctx.input.time = Some(start + Duration::from_millis(300));
+    let out = d.frame();
+    assert!(
+        out.damaged > 0.0 && out.repaint,
+        "a part of it keeps moving"
+    );
+    let value = d.first(Role::ProgressIndicator).numeric_value();
+    assert_eq!(value, None, "and it tells no value");
+
+    d.app.unknown = false;
+    d.frame();
+    assert!(!d.frame().repaint, "with a fraction, it comes to rest");
 }
 
 #[test]

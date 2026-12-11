@@ -209,7 +209,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Pagination | `pagination(&mut page, pages)`, with `siblings(n)` for the pages either side and `simple()` for just the page and count |
 | Breadcrumb | `breadcrumb().children(…)` declares `item("Home")`, a link back up the path whose `.clicked()` is reported, and `current("Inbox")`, the page itself, last |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
-| Status | `progress`, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
+| Status | `progress`, with `None` while the length of the work is unknown, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
@@ -353,6 +353,44 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+A list or a table shows the rows it is given, so filtering them is the app's: keep the rows that
+match, and declare those. Work them out again when the query or the rows change, and once to
+begin with.
+
+```rust
+use cpui::{TableColumn, Ui};
+
+struct Files {
+    names: Vec<String>,
+    query: String,
+    /// The rows that match the query.
+    shown: Vec<usize>,
+}
+
+impl Files {
+    /// Call when the query or the names change, and once to begin with.
+    fn filter(&mut self) {
+        let matches = |row: &usize| self.names[*row].contains(&self.query);
+        self.shown.clear();
+        self.shown.extend((0..self.names.len()).filter(matches));
+    }
+
+    fn listing(&mut self, ui: &mut Ui<'_>) {
+        if ui.text_input(&mut self.query).placeholder("Filter").changed() {
+            self.filter();
+        }
+        if self.shown.is_empty() {
+            ui.empty("No matching files");
+            return;
+        }
+        let columns = [TableColumn::new("Name")];
+        ui.table(&columns, self.shown.len()).show(|row, i| {
+            row.text(&self.names[self.shown[i]]);
+        });
+    }
+}
+```
+
 To let the user reorder items, make each one a drag source and a drop target. A drag starts when
 the mouse moves a few pixels with its button held, or from a long press on a touch screen. Escape
 cancels it, `ui.drag_preview` shows content beside the pointer, and a drag near the edge of a
@@ -427,7 +465,9 @@ on every widget: `.tooltip("…")`. It shows while the pointer rests on the widg
 focus is on it, and Escape closes it. By default it appears below the widget once the pointer has
 rested on it for a tenth of a second;
 `ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))`
-places it elsewhere and has it wait longer.
+places it elsewhere and has it wait longer. Ending that with `.children(|ui| …)` shows content of
+its own in place of the text, such as a title over a line that explains it; the text is still
+what assistive technology reads.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that

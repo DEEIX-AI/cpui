@@ -84,10 +84,16 @@ impl App for Tip {
     }
 }
 
+/// A line longer than a tooltip is wide.
+const DETAIL: &str =
+    "写入磁盘，并把原来的文件另存一份放在旁边，改错了还能找回来，不需要别的工具，也不用再去翻备份";
+
 struct Configured {
     side: Side,
     align: Align,
     pad: f32,
+    /// Shows a title over a line instead of the text.
+    content: bool,
     button: Rect,
 }
 
@@ -97,6 +103,7 @@ impl Default for Configured {
             side: Side::Bottom,
             align: Align::Start,
             pad: 20.0,
+            content: false,
             button: Rect::default(),
         }
     }
@@ -107,7 +114,14 @@ impl App for Configured {
         ui.container(Style::column().p(self.pad)).children(|ui| {
             let r = ui.button("保存").response();
             self.button = r.rect();
-            ui.tooltip_with(&r, "保存到磁盘").side(self.side).align(self.align);
+            let tip = ui.tooltip_with(&r, "保存到磁盘").side(self.side).align(self.align);
+            if self.content {
+                tip.children(|ui| {
+                    ui.text("保存");
+                    ui.text(DETAIL);
+                    ui.button("打开");
+                });
+            }
         });
     }
 }
@@ -224,6 +238,36 @@ fn a_tooltip_goes_on_the_side_and_alignment_asked_for() {
         (tip.right() - button.right()).abs() < 0.5,
         "ends where the button ends: {tip:?}, {button:?}"
     );
+}
+
+#[test]
+fn a_tooltip_shows_declared_content_and_keeps_its_text_for_assistive_technology() {
+    use cpui::accesskit::Role;
+    let mut d = Driver::new(Configured {
+        content: true,
+        ..Configured::default()
+    });
+    d.hover(rect_center(d.app.button));
+    d.wait(400);
+    d.frame();
+    let tip = tip_rect(&d).expect("shown after the delay");
+    let nodes = d.ctx.accessibility().nodes;
+    let line = |text: &str| {
+        let found = nodes.iter().find(|(_, n)| n.value() == Some(text));
+        found.and_then(|(_, n)| n.bounds()).expect(text)
+    };
+    let (title, detail) = (line("保存"), line(DETAIL));
+    assert!(
+        f64::from(tip.y) <= title.y0
+            && title.y1 <= detail.y0
+            && detail.y1 <= f64::from(tip.bottom()),
+        "one line over the other, in the tooltip: {title:?}, {detail:?}, {tip:?}"
+    );
+    assert!(tip.w <= 320.0, "a long line wraps: {tip:?}");
+    let mut buttons = nodes.iter().filter(|(_, n)| n.role() == Role::Button);
+    let (target, inside) = (buttons.next().unwrap(), buttons.next().unwrap());
+    assert_eq!(target.1.description(), Some("保存到磁盘"));
+    assert!(inside.1.is_disabled(), "a tooltip is to read, not to click");
 }
 
 #[test]
