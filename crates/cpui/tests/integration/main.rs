@@ -51,6 +51,7 @@ mod requests;
 mod resizable;
 mod rich_text;
 mod rounded_clip;
+mod scroll_smooth;
 mod scrollbars;
 mod select;
 mod selection;

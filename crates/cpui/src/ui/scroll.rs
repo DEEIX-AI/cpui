@@ -110,6 +110,8 @@ pub(crate) struct ScrollSetup {
     pub(crate) gutter: bool,
     /// The edge, or the center, of a child that the area's own comes to rest on.
     pub(crate) snap: Option<Align>,
+    /// Whether code that scrolls the area to a row makes it glide there.
+    pub(crate) smooth: bool,
 }
 
 impl ScrollSetup {
