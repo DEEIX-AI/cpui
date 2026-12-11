@@ -104,7 +104,7 @@ wayland-protocols.workspace = true
 web-time.workspace = true
 wasm-bindgen.workspace = true
 js-sys.workspace = true
-web-sys = { workspace = true, features = ["Document", "Element", "HtmlCanvasElement", "Navigator", "Window", "console"] }
+web-sys = { workspace = true, features = ["Clipboard", "Document", "Element", "HtmlCanvasElement", "Navigator", "Window", "console"] }
 # The browser's languages.
 sys-locale = { workspace = true, features = ["js"] }
 
