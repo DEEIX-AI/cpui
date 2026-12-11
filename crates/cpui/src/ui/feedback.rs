@@ -707,7 +707,7 @@ impl<'a> Empty<'_, 'a> {
 
 impl Drop for Empty<'_, '_> {
     fn drop(&mut self) {
-        if !self.shown {
+        if !self.shown && !std::thread::panicking() {
             self.build(|_| {}, false);
         }
     }
