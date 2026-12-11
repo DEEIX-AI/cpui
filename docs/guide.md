@@ -635,7 +635,9 @@ are drawn.
   `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
   example to open a window where it was last. Asked for in the first frame, the window opens
   there. `Options::centered()` opens it in the middle of the main screen's work area, or of its
-  parent. Wayland tells no position and lets no window place itself.
+  parent. `Options::maximized(true)` opens it maximized, with the size and position as the place
+  it returns to: keep `ui.window_maximized()` with them to open it as it was left. Wayland tells
+  no position and lets no window place itself.
 - `ui.monitors()` lists the screens and `ui.window_monitor()` returns the one the window is on,
   each with its bounds, its work area without the menu bar, Dock or taskbar, and its scale, in
   the same logical pixels as the window position: keep a restored window on a connected screen,

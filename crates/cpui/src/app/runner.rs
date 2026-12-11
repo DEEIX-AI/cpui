@@ -396,6 +396,8 @@ impl<A: App> Runner<A> {
             platform::keep_sizing_frame(window);
             if view.options.fullscreen {
                 window.set_fullscreen(Some(Fullscreen::Borderless(None)));
+            } else if view.options.fills_screen() {
+                window.set_maximized(true);
             }
         }
         view.set_click_through(Some(view.options.click_through));

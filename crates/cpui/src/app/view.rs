@@ -279,7 +279,9 @@ impl View {
         }));
         let desktop = !MOBILE && !cfg!(target_arch = "wasm32");
         let hidden = desktop && !options.visible;
-        let center = desktop && options.centered && options.position.is_none();
+        // A maximized window is not moved to the middle.
+        let center =
+            desktop && options.centered && options.position.is_none() && !options.fills_screen();
         View {
             key,
             options,
@@ -417,8 +419,12 @@ impl View {
             attributes = attributes.with_max_inner_size(LogicalSize::new(w, h));
         }
         // A window with a sizing frame fills the screen once it has the frame, to come back to it.
-        if options.fullscreen && !self.has_sizing_frame(transparent) {
-            attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
+        if !self.has_sizing_frame(transparent) {
+            if options.fullscreen {
+                attributes = attributes.with_fullscreen(Some(Fullscreen::Borderless(None)));
+            } else if options.fills_screen() {
+                attributes = attributes.with_maximized(true);
+            }
         }
         let icon = options.icon.as_ref().and_then(|icon| {
             let (w, h) = icon.size();
