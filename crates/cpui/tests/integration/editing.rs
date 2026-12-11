@@ -1097,3 +1097,27 @@ fn a_text_inputs_scrollbar_drags_and_leaves_the_focus() {
     );
     assert!(harness.frame().ime, "still focused");
 }
+
+#[test]
+fn text_dropped_from_another_program_goes_in_where_it_is_dropped_as_one_undo_step() {
+    let mut harness = form("ab", false);
+    // Over the input, which takes the text and the focus.
+    let r = harness.app.input;
+    harness.move_to((r.x + 1.0, r.y + 12.0));
+    harness.ctx.input.dropped_text = Some("x\ny".into());
+    harness.frame();
+    assert_eq!(
+        harness.app.value, "x yab",
+        "put at the pointer, on one line"
+    );
+    assert!(harness.app.changed > 0);
+    assert!(harness.focused().is_some(), "the input is focused");
+    harness.keys(&[Key::Undo]);
+    assert_eq!(harness.app.value, "ab");
+
+    // Away from it, nothing is taken.
+    harness.move_to((r.x + 1.0, r.bottom() + 40.0));
+    harness.ctx.input.dropped_text = Some("z".into());
+    harness.frame();
+    assert_eq!(harness.app.value, "ab");
+}

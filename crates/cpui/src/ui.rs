@@ -893,6 +893,46 @@ impl<'a> Ui<'a> {
         self.ctx.input.file_hover
     }
 
+    /// Returns the text dropped onto the window from another program this frame, such as a
+    /// selection or a link. On Windows and macOS only: elsewhere it is `None`.
+    ///
+    /// Where it was dropped is where the pointer is: a widget with
+    /// [`hovered`](Response::hovered) is the one it landed on. A [`text_input`](Self::text_input)
+    /// takes dropped text at the place it was dropped, and the text is still returned here.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut note = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let zone = ui.button("Drop a link here").outline().response();
+    /// if zone.hovered()
+    ///     && let Some(text) = ui.dropped_text()
+    /// {
+    ///     note = text.trim().to_owned();
+    /// }
+    /// # });
+    /// ```
+    pub fn dropped_text(&self) -> Option<&str> {
+        self.ctx.input.dropped_text.as_deref()
+    }
+
+    /// Returns whether text is being dragged over the window from another program, for a drop
+    /// hint. On Windows and macOS only: elsewhere it is false.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.text_hovering() {
+    ///     ui.text("Release to insert the text").muted();
+    /// }
+    /// # });
+    /// ```
+    pub fn text_hovering(&self) -> bool {
+        self.ctx.input.text_hover
+    }
+
     /// Sets the window title. Setting the same title again, as every frame may, costs nothing.
     ///
     /// # Examples

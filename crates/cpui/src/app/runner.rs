@@ -745,6 +745,8 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             WindowEvent::RedrawRequested => {
                 platform::take_text(&mut view.ctx.input, trace);
                 view.read_touchpad();
+                #[cfg(any(windows, target_os = "macos"))]
+                view.read_drops();
                 self.frame(event_loop, index);
             }
             event => {

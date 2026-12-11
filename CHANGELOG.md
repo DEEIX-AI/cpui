@@ -7,6 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - `List::scroll_smooth` makes a list glide to the row that `Ui::scroll_to_row` or `Ui::set_top_row` scrolls it to, where it jumped, and follow the row as rows of their own heights are measured on the way, so that it ends in place; a window without motion still jumps. (#418)
+- Text and links dragged in from another program arrive in `Ui::dropped_text`, with `Ui::text_hovering` for a drop hint and the pointer where they are dropped, and a `text_input` takes dropped text at that place, on Windows and macOS; dropped files now come with the pointer too. (#421)
 - `cpui-test`, an optional crate for tests: a `Harness` runs an app without a window, finds widgets by role and name, clicks, types and presses shortcuts as a user does, lets time pass by its own clock, and compares what was drawn with reference images, the same on every machine. (#415)
 - `Input::push_shortcut` adds a key pressed with modifier keys as a window delivers it, the editing key it stands for included, for a host or a test that feeds input itself. (#415)
 - A container takes `font_weight`, the nine named weights from `font_thin` to `font_black`, `italic`, `not_italic`, `mono` and `font`, and gives them to the text and rich text inside, as `text_color` and `text_size` do, so that a group of text is set in one place; `not_italic` is also on text and on a run of rich text. (#416)

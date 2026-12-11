@@ -267,18 +267,19 @@ fn a_title_and_badge_set_every_frame_reach_the_window_when_they_change() {
 
 #[test]
 fn dropped_files_and_fullscreen_requests_pass_through() {
-    struct Drop(Vec<std::path::PathBuf>, bool);
+    struct Drop(Vec<std::path::PathBuf>, bool, Vec<String>);
     impl App for Drop {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             self.0.extend_from_slice(ui.dropped_files());
             self.1 = ui.files_hovering();
+            self.2.extend(ui.dropped_text().map(str::to_owned));
             if !ui.dropped_files().is_empty() {
                 ui.set_fullscreen(true);
             }
         }
     }
     // A window reports files in the input itself.
-    let mut harness = sized(Drop(Vec::new(), false), 100.0, 100.0);
+    let mut harness = sized(Drop(Vec::new(), false, Vec::new()), 100.0, 100.0);
     harness.ctx.input.file_hover = true;
     let hovering = harness.frame();
     assert!(harness.app.1 && hovering.fullscreen.is_none());
@@ -287,12 +288,16 @@ fn dropped_files_and_fullscreen_requests_pass_through() {
     let dropped = harness.frame();
     assert_eq!(harness.app.0, [std::path::PathBuf::from("/tmp/a.txt")]);
     assert_eq!(dropped.fullscreen, Some(true));
+    harness.ctx.input.dropped_text = Some("hi".into());
+    harness.frame();
+    assert_eq!(harness.app.2, ["hi"]);
     harness.frame();
     assert_eq!(
         harness.app.0.len(),
         1,
         "dropped files are reported for one frame"
     );
+    assert_eq!(harness.app.2.len(), 1, "and text for one frame");
 }
 
 #[test]

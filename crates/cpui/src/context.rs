@@ -1242,6 +1242,7 @@ impl Context {
             || !input.text.is_empty()
             || !input.shortcuts.is_empty()
             || !input.dropped.is_empty()
+            || input.dropped_text.is_some()
             || input.file_dialog.is_some()
             || input.file_dialog_unavailable.is_some()
             || input.pinch.is_some();

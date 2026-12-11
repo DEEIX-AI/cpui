@@ -215,7 +215,8 @@ impl<'a> Ui<'a> {
     ///
     /// The value can be dropped on a [`drop_target`](Self::drop_target) in the same window, or
     /// outside it ([`take_dropped_outside`](Self::take_dropped_outside)). Escape cancels the drag.
-    /// Files dragged in from other applications arrive in [`dropped_files`](Self::dropped_files).
+    /// Files, and on Windows and macOS text, dragged in from other applications arrive in
+    /// [`dropped_files`](Self::dropped_files) and [`dropped_text`](Self::dropped_text).
     ///
     /// # Examples
     ///

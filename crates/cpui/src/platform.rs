@@ -6,6 +6,8 @@ pub(crate) mod android;
 mod apple;
 #[cfg(any(windows, test))]
 mod badge_icon;
+#[cfg(any(windows, target_os = "macos"))]
+pub(crate) mod drops;
 #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
 mod linux;
 pub(crate) mod screens;
@@ -796,6 +798,12 @@ pub(crate) struct Native {
     /// Pans and pinches of a precision touchpad. `None` where the system does not offer them.
     #[cfg(windows)]
     touchpad: Option<windows::Touchpad>,
+    /// What other programs drag over the window and drop on it, with where. `None` where winit
+    /// reports files alone, or the window could not take a drop target.
+    #[cfg(windows)]
+    drops: Option<windows::DropTarget>,
+    #[cfg(target_os = "macos")]
+    drops: Option<apple::DropTarget>,
     /// Requests a redraw on each display refresh while running. `None` if creation failed.
     #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
     clock: Option<FrameClock>,
@@ -825,6 +833,10 @@ impl Native {
         Native {
             #[cfg(windows)]
             touchpad: windows::Touchpad::attach(window),
+            #[cfg(windows)]
+            drops: windows::DropTarget::attach(window),
+            #[cfg(target_os = "macos")]
+            drops: apple::DropTarget::attach(window),
             #[cfg(target_vendor = "apple")]
             clock: {
                 let tick = Arc::clone(window);
@@ -841,6 +853,13 @@ impl Native {
         return self.touchpad.as_ref()?.take();
         #[cfg(not(windows))]
         None
+    }
+
+    /// What was dragged over the window or dropped on it since the last call (Windows and macOS;
+    /// elsewhere winit reports files as window events).
+    #[cfg(any(windows, target_os = "macos"))]
+    pub(crate) fn take_drops(&self) -> Option<drops::Drops> {
+        self.drops.as_ref()?.take()
     }
 
     /// Whether a touchpad gesture runs, which takes a frame at a time to follow.

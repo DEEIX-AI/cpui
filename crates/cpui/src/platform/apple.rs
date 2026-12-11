@@ -11,6 +11,8 @@ mod display_link;
 #[cfg(target_os = "macos")]
 pub(crate) mod dock;
 #[cfg(target_os = "macos")]
+mod drop;
+#[cfg(target_os = "macos")]
 mod file_dialog;
 #[cfg(target_os = "macos")]
 mod inserted;
@@ -26,6 +28,8 @@ pub(crate) use clipboard::{
 #[cfg(target_os = "macos")]
 pub(crate) use delegate::{handle_app_events, watch_screens};
 pub(crate) use display_link::DisplayLink;
+#[cfg(target_os = "macos")]
+pub(crate) use drop::DropTarget;
 #[cfg(target_os = "macos")]
 pub(crate) use file_dialog::show as show_file_dialog;
 #[cfg(target_os = "macos")]

@@ -459,7 +459,9 @@ impl View {
         #[cfg(windows)]
         {
             use winit::platform::windows::WindowAttributesExtWindows;
-            attributes = attributes.with_skip_taskbar(options.skip_taskbar);
+            // The window takes drops of its own, which also tell where the pointer is.
+            attributes =
+                attributes.with_skip_taskbar(options.skip_taskbar).with_drag_and_drop(false);
         }
         #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
         {
@@ -1055,6 +1057,32 @@ impl View {
             && let Some(at) = input.pointer
         {
             input.pinch_by(motion.zoom, at);
+        }
+    }
+
+    /// Adds what other programs dragged over the window or dropped on it since the last frame to
+    /// the input, where the window takes drops itself (Windows and macOS). Where the pointer is
+    /// while they are over, and where they dropped, is the pointer's place.
+    #[cfg(any(windows, target_os = "macos"))]
+    pub(super) fn read_drops(&mut self) {
+        let drops = (self.surface.as_ref()).and_then(|s| s.native.take_drops());
+        let Some(drops) = drops else {
+            return;
+        };
+        let input = &mut self.ctx.input;
+        let (hover, was_over) = (drops.hover, input.file_hover || input.text_hover);
+        input.file_hover = hover.is_some_and(|h| h.files);
+        input.text_hover = hover.is_some_and(|h| h.text);
+        match hover.map(|h| h.at).or(drops.at) {
+            Some(at) => input.pointer = Some(at),
+            // What was over the window has left, and the pointer with it.
+            None if was_over => input.pointer = None,
+            None => {}
+        }
+        if !drops.files.is_empty() || drops.text.is_some() {
+            input.dropped.extend(drops.files);
+            input.dropped_text = drops.text;
+            self.touched = true;
         }
     }
 

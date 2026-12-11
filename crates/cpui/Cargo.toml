@@ -82,12 +82,19 @@ windows-sys = { workspace = true, features = [
     "Win32_UI_Shell_Common",
     "Win32_UI_WindowsAndMessaging",
 ] }
-# Direct Manipulation, which follows a touchpad's gestures. The crate is in every CPUI program on
-# Windows already, through the accessibility layer, so only these features are added.
+# Direct Manipulation, which follows a touchpad's gestures, and the drop target that takes what
+# other programs drag over a window. The crate is in every CPUI program on Windows already, through
+# the accessibility layer, so only these features are added.
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Graphics_DirectManipulation",
+    "Win32_Graphics_Gdi",
     "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Memory",
+    "Win32_System_Ole",
+    "Win32_System_SystemServices",
+    "Win32_UI_Shell",
 ] }
 windows-core.workspace = true
 
