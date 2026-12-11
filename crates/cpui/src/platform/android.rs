@@ -34,6 +34,12 @@ static TEXT_ACTIVE: AtomicBool = AtomicBool::new(false);
 /// Text input not yet delivered.
 static TEXT_EVENTS: Mutex<Vec<TextEvent>> = Mutex::new(Vec::new());
 
+/// The latest insets that `CpuiActivity` pushed, in physical pixels: left, top, right, bottom.
+static INSETS: Mutex<Option<[i32; 4]>> = Mutex::new(None);
+
+/// `INSETS` changed since the last `take_insets_changed`.
+static INSETS_DIRTY: AtomicBool = AtomicBool::new(false);
+
 /// Wakes the event loop and draws the windows, for what the UI thread hands over. The loop ignores
 /// the plain wake that `AndroidApp` offers while nothing else is pending.
 static WAKE: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
@@ -48,6 +54,12 @@ const TEXT_EVENT: NativeMethod = native_method! {
 #[allow(deprecated)] // the macro calls the deprecated `fetch_update`
 const BACK_EVENT: NativeMethod = native_method! {
     static fn back_event() -> (),
+};
+
+/// Implements `CpuiActivity.insetsChanged(int, int, int, int)`.
+#[allow(deprecated)] // the macro calls the deprecated `fetch_update`
+const INSETS_CHANGED: NativeMethod = native_method! {
+    static fn insets_changed(left: jint, top: jint, right: jint, bottom: jint) -> (),
 };
 
 /// Returns whether the activity is `CpuiActivity`.
@@ -80,8 +92,10 @@ fn register_natives() -> bool {
         let class = load_class(env, &loader, "dev.cpui.CpuiInputConnection")?;
         // SAFETY: `native_method!` matches the signature; Java declares it static.
         unsafe { env.register_native_methods(&class, &[TEXT_EVENT]) }?;
-        // SAFETY: `native_method!` matches `CpuiActivity.backEvent()`, which is static.
-        unsafe { env.register_native_methods(&activity_class, &[BACK_EVENT]) }?;
+        // SAFETY: `native_method!` matches `CpuiActivity.backEvent()` and `insetsChanged`, which are static.
+        unsafe { env.register_native_methods(&activity_class, &[BACK_EVENT, INSETS_CHANGED]) }?;
+        // Pushes the insets from now on, starting with the current ones.
+        env.call_method(activity, jni_str!("watchInsets"), jni_sig!("()V"), &[])?;
         Ok(true)
     })
     .unwrap_or(false)
@@ -153,6 +167,31 @@ fn queue_text_event(event: TextEvent) {
 fn back_event<'local>(_env: &mut Env<'local>, _class: JClass<'local>) -> jni::errors::Result<()> {
     queue_text_event(TextEvent::Key(Key::Escape));
     Ok(())
+}
+
+/// Keeps the insets `CpuiActivity` pushed and wakes the event loop if they changed.
+fn insets_changed<'local>(
+    _env: &mut Env<'local>,
+    _class: JClass<'local>,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+) -> jni::errors::Result<()> {
+    let sides = Some([left, top, right, bottom]);
+    let mut insets = INSETS.lock().unwrap_or_else(|e| e.into_inner());
+    if *insets != sides {
+        *insets = sides;
+        INSETS_DIRTY.store(true, Ordering::Release);
+        drop(insets);
+        wake();
+    }
+    Ok(())
+}
+
+/// Returns whether the insets changed since the last call.
+pub(crate) fn take_insets_changed() -> bool {
+    INSETS_DIRTY.swap(false, Ordering::AcqRel)
 }
 
 pub(crate) fn text_pending() -> bool {
@@ -369,6 +408,9 @@ fn with_window<T>(
 /// Insets covered by system bars, cutouts and keyboard, in physical pixels: left, top, right,
 /// bottom. `None` before Android 11 (API 30), which does not force drawing under the bars.
 pub(crate) fn insets() -> Option<[i32; 4]> {
+    if cpui_activity() {
+        return *INSETS.lock().unwrap_or_else(|e| e.into_inner());
+    }
     with_window(|env, window| {
         let view = env.call_method(
             window,

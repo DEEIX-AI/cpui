@@ -1,9 +1,12 @@
 package dev.cpui;
 
 import android.app.NativeActivity;
+import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
+import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -27,6 +30,12 @@ public class CpuiActivity extends NativeActivity {
 
     /** Sends a press of back to CPUI as Escape; registered by CPUI. */
     private static native void backEvent();
+
+    /**
+     * Sends the insets of the system bars, display cutout and keyboard in pixels; registered by
+     * CPUI.
+     */
+    private static native void insetsChanged(int left, int top, int right, int bottom);
 
     @Override
     protected void onCreate(Bundle state) {
@@ -59,6 +68,25 @@ public class CpuiActivity extends NativeActivity {
                 return;
             }
             controller.setSystemBarsAppearance(dark ? 0 : LIGHT_BARS, LIGHT_BARS);
+        });
+    }
+
+    /** Sends the insets now and whenever they change; called from native code. */
+    public void watchInsets() {
+        if (Build.VERSION.SDK_INT < 30) {
+            return;
+        }
+        runOnUiThread(() -> {
+            View decor = getWindow().getDecorView();
+            decor.setOnApplyWindowInsetsListener((view, insets) -> {
+                int types = WindowInsets.Type.systemBars()
+                        | WindowInsets.Type.displayCutout()
+                        | WindowInsets.Type.ime();
+                Insets edges = insets.getInsets(types);
+                insetsChanged(edges.left, edges.top, edges.right, edges.bottom);
+                return view.onApplyWindowInsets(insets);
+            });
+            decor.requestApplyInsets();
         });
     }
 
