@@ -157,8 +157,7 @@ Each common adjustment has a dedicated method:
   muted fills. The options are `Neutral`, `Stone`, `Zinc` (default), `Gray` and `Slate`; a dark
   theme uses the dark shades of the chosen palette.
 - `with_accent(color)` changes the accent color. The hover, pressed, focus ring and selection
-  colors are derived from it. Text on the accent is black or white, depending on the accent's
-  brightness.
+  colors are derived from it. Text on the accent is white or black, whichever reads better.
 - `with_font_size(size)` sets the body font size, the same on every platform. The note, heading
   and title sizes scale by the same ratio, to whole pixels. Control and row heights are made for
   text up to 14 px: they grow with larger text and stay with smaller.
@@ -252,6 +251,48 @@ The `theme` example (`cargo run --release -p cpui --example theme`) is a complet
 switches the appearance, accent color, font size, radius and density; its color swatches are a
 custom-drawn widget.
 
+A `Theme` is a plain struct, and CPUI leaves the format of a theme file to the app: read the file
+in a format the app already has, such as JSON or TOML, build the themes with the `with_*` methods
+or by setting fields, and apply them with `ui.set_themes`. To pick up edits while the app runs,
+look at the file's modification time twice a second, which `request_repaint_after` makes the app
+wake for, and read the file only when it has changed:
+
+```rust
+use std::time::{Duration, SystemTime};
+
+use cpui::{Color, Theme, Ui};
+
+struct Skin {
+    path: &'static str,
+    loaded: Option<SystemTime>,
+}
+
+impl Skin {
+    /// Applies the accent color in the file, a hex color such as `16a34a`, when the file changes.
+    fn update(&mut self, ui: &mut Ui<'_>) {
+        ui.request_repaint_after(Duration::from_millis(500));
+        let Ok(changed) = std::fs::metadata(self.path).and_then(|m| m.modified()) else {
+            return;
+        };
+        if self.loaded == Some(changed) {
+            return;
+        }
+        self.loaded = Some(changed);
+        let Ok(text) = std::fs::read_to_string(self.path) else {
+            return;
+        };
+        let Ok(rgb) = u32::from_str_radix(text.trim().trim_start_matches('#'), 16) else {
+            return;
+        };
+        let accent = Color::hex(rgb);
+        ui.set_themes(
+            Theme::light().with_accent(accent),
+            Theme::dark().with_accent(accent),
+        );
+    }
+}
+```
+
 ### 5.4 A theme for part of the window
 
 `ui.with_theme(theme, |ui| ...)` builds and paints what the closure adds with another theme, such
@@ -270,6 +311,20 @@ fn toolbar(ui: &mut Ui<'_>, query: &mut String) {
             ui.text_input(query).placeholder("Search");
             ui.button("Filter");
         });
+    });
+}
+```
+
+To change the color of one widget, give it a theme of its own the same way. The button below is
+green, and the rest of the window keeps its accent color:
+
+```rust
+use cpui::{Color, Ui};
+
+fn save(ui: &mut Ui<'_>) {
+    let green = ui.theme().with_accent(Color::hex(0x16a34a));
+    ui.with_theme(green, |ui| {
+        ui.button("Save").primary();
     });
 }
 ```
@@ -328,6 +383,22 @@ fn weights(ui: &mut Ui<'_>) {
     ui.text("Label").font_medium();
     ui.text("Title").font_semibold();
     ui.text("Total").font_bold();
+}
+```
+
+A container gives the text and the paragraphs inside it a weight, a slant or a font, as it does
+a color and a size, and a text that sets its own keeps it; `not_italic` takes an inherited slant
+off. The text of built-in widgets with a style of their own,
+such as headings, titles and buttons, keeps that style:
+
+```rust
+use cpui::Ui;
+
+fn summary(ui: &mut Ui<'_>) {
+    ui.column().font_semibold().children(|ui| {
+        ui.text("Total");
+        ui.text("Tax").font_normal();
+    });
 }
 ```
 
