@@ -609,6 +609,7 @@ dependencies = [
  "cpui",
  "futures-lite",
  "libc",
+ "objc2 0.6.5",
  "windows",
  "x11rb",
  "zbus",

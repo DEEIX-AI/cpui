@@ -4,12 +4,14 @@ English | [简体中文](zh-CN/desktop.md)
 
 The optional `cpui-desktop` crate gives a desktop program what the system offers beyond a window.
 It is for applications that keep one window for any number of launches: an editor that opens a
-second file in the window already there, or a tool that comes forward when started again.
+second file in the window already there, or a tool that comes forward when started again, or one
+that waits in the tray for a key or a click.
 
 | Feature | What it does |
 |---|---|
 | `SingleInstance` | Keeps an application to one running process, and hands the arguments of a later launch to it |
 | `GlobalShortcuts` | Registers keys that work whichever application has the keyboard |
+| `Tray` | An icon in the menu bar or notification area, with a tooltip and a menu |
 
 | Platform | How the running instance is found | Requirements |
 |---|---|---|
@@ -24,6 +26,13 @@ second file in the window already there, or a tool that comes forward when start
 | Linux and BSD, X11 | A grab of the key on the X server | None |
 | Linux and BSD, Wayland | The desktop portal's global shortcuts | A desktop whose portal has them |
 | Android, iOS, the web | Not available: `GlobalShortcuts::new` gives `Error::Unavailable` | |
+
+| Platform | Where the icon is | Requirements |
+|---|---|---|
+| macOS | An `NSStatusItem` in the menu bar, with an `NSMenu` | None; made on the main thread |
+| Windows | The notification area | An interactive desktop session |
+| Linux and BSD | A `StatusNotifierItem` and a `dbusmenu` on the session bus | A panel that hosts status icons; GNOME needs an extension |
+| Android, iOS, the web | Not available: `Tray::new` gives `Error::Unavailable` | |
 
 ## 1. Setup
 
@@ -210,7 +219,105 @@ finds it, in `~/.local/share/applications` or `/usr/share/applications` for a pr
 in a sandbox. Without it, newer portals refuse the application, and each shortcut comes as
 `Event::Rejected`.
 
-## 6. Platforms
+## 6. Tray icon
+
+A `Tray` is an icon in the menu bar or the notification area, for a program that keeps running
+without its window, or hides it. Make it in `App::update`, where the event loop runs, keep it for
+as long as the icon should stay, and read what the user does with it there. A program with no
+window to start with begins with `cpui::run_in_background`, and opens its windows from the icon:
+
+```rust,no_run
+use cpui::{App, AppControl, Bitmap, Options, Ui, Window};
+use cpui_desktop::{Tray, TrayEvent, TrayItem, TrayMenu};
+
+fn icon() -> Bitmap {
+    // A blue square: an application loads its own icon, with `Bitmap::from_png`.
+    Bitmap::from_rgba(32, 32, [37, 99, 235, 255].repeat(32 * 32)).expect("32 × 32 pixels")
+}
+
+#[derive(Default)]
+struct Notes {
+    tray: Option<Tray>,
+    tried: bool,
+}
+
+impl App for Notes {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.text("Notes");
+    }
+
+    fn update(&mut self, app: &mut AppControl<'_>) {
+        if !self.tried {
+            self.tried = true;
+            match Tray::new("com.example.Notes", &icon()) {
+                Ok(tray) => {
+                    tray.wake_with(app.waker());
+                    tray.set_tooltip("Notes");
+                    tray.set_menu(
+                        &TrayMenu::new()
+                            .item(TrayItem::new("open", "Open Notes"))
+                            .separator()
+                            .item(TrayItem::new("quit", "Quit")),
+                    );
+                    self.tray = Some(tray);
+                }
+                // No place for an icon: show the window instead.
+                Err(_) => app.open_window(Window::MAIN, Options::new("Notes")),
+            }
+        }
+        let events: Vec<_> = self.tray.iter().flat_map(Tray::events).collect();
+        for event in events {
+            match event {
+                TrayEvent::Clicked => app.open_window(Window::MAIN, Options::new("Notes")),
+                TrayEvent::Menu(id) if id == "open" => {
+                    app.open_window(Window::MAIN, Options::new("Notes"));
+                }
+                TrayEvent::Menu(id) if id == "quit" => app.quit(),
+                _ => {}
+            }
+        }
+    }
+}
+
+fn main() -> Result<(), cpui::Error> {
+    cpui::run_in_background(Options::new("Notes"), Notes::default())
+}
+```
+
+- The icon is a `Bitmap`, as for `Options::icon`. It is drawn as large as the system asks for, 16
+  to 32 pixels, so give it at least 32 × 32. `tray.set_icon(&bitmap)` changes it.
+- On macOS an icon of black and transparent pixels alone is a template image, which the menu bar
+  draws in the color it needs: white on a dark bar. Any other icon is drawn as it is.
+- `set_tooltip(text)` sets the text that shows when the pointer rests on the icon.
+- `set_menu(&menu)` sets the menu, which the system draws. A `TrayMenu` holds items, separators
+  and submenus, and an item is made with an id, which comes back in `TrayEvent::Menu(id)` when the
+  user picks it. An item can have a check mark with `.checked(bool)`, and be grayed out with
+  `.disabled(true)`. Nothing is toggled by a pick: to change what an item shows, set a new menu.
+- `events()` gives each `TrayEvent::Clicked` and `TrayEvent::Menu(id)`, and `wake_with` has
+  `App::update` run when one comes, as for the other features.
+- Dropping the `Tray` takes the icon away.
+
+`Tray::new` gives `Error::Unavailable` with the reason where there is no place for the icon: a
+process with no interactive desktop on Windows, a Linux desktop with no panel that hosts status
+icons, a thread that is not the main one on macOS, and Android, iOS and the web. A program that
+is nothing without its icon, as one with no window, should show a window or say so then.
+
+### What a click does
+
+Each system has its own idea of what a click on the icon is for, and `Tray` follows it:
+
+| Platform | A click | A right click |
+|---|---|---|
+| macOS | Opens the menu, and is no `Clicked`; with no menu, it is `Clicked` | Opens the menu |
+| Windows | `Clicked`, also when the icon is chosen with the keyboard | Opens the menu |
+| Linux, Plasma and other panels | `Clicked` | Opens the menu |
+| Linux, GNOME | Opens the menu; a double click is `Clicked` | Opens the menu |
+
+So a program that opens its window on `Clicked` also has an item for it in the menu, which is
+the only way in on macOS and GNOME, and does not leave the user with no way in where a click does
+something else.
+
+## 7. Platforms
 
 ### macOS
 
@@ -224,6 +331,12 @@ Shortcuts are the system's hot keys, which need no permission from the user. A s
 to the layout in use: the letter a key types changes with the layout, and the key is looked up
 again for each `register`. `GlobalShortcuts::new` must be called from the main thread, as
 `cpui::run` must.
+
+The icon is an `NSStatusItem`, which `Tray::new` makes on the main thread once the event loop
+runs, so in `App::update`. The menu bar may hide it when it has no room, as under the notch, or
+when the user turns it off in System Settings, and there is no way to ask whether it shows. An
+application that has no other way in should keep one that is easy to reach, such as an item in
+its Dock menu.
 
 ### Windows
 
@@ -245,6 +358,11 @@ Shortcuts are hot keys, which the system keeps for the user's desktop. `GlobalSh
 gives `Error::Unavailable` in a process that has none, such as a service, which has no
 interactive window station.
 
+The icon is in the notification area, where Windows may put a new icon in the overflow at first
+and leaves it to the user to move it into view. An application can neither do that nor tell
+whether it has been done, so it should not rely on the icon being seen. The icon is added again
+when Explorer restarts. The menu is the system's own, in the colors the system gives a menu.
+
 ### Linux and BSD
 
 The files are in `$XDG_RUNTIME_DIR`, which the system makes for each user, or else in a
@@ -259,3 +377,10 @@ Shortcuts are grabbed from the X server on X11, so they work on a desktop that r
 through the portal on Wayland, as above, where they work only if the desktop's portal has global
 shortcuts, which the wlroots portal does not. A grab ignores
 Caps Lock, Num Lock and Scroll Lock, so the shortcut works with them on.
+
+The icon is a `StatusNotifierItem` with a `dbusmenu`, which the desktop's panel draws, on Wayland
+and X11 alike. The panels that host status icons show it, such as those of KDE Plasma, Cinnamon,
+XFCE and Waybar. GNOME has none without its AppIndicator extension, and `Tray::new` then gives
+`Error::Unavailable`. A panel that restarts, as the
+shell does, is told of the icon again. The panel draws the menu, so its look and its keys are
+the desktop's. The tooltip is the panel's too, and not every panel shows one.
