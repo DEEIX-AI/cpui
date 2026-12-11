@@ -61,6 +61,10 @@ impl<A: App> Driver<A> {
 #[derive(Default)]
 struct Tip {
     button: Rect,
+    label: Rect,
+    /// A paragraph with a link, and whether the link was followed.
+    history: Rect,
+    followed: bool,
 }
 
 impl App for Tip {
@@ -68,6 +72,14 @@ impl App for Tip {
         ui.container(Style::column().p(20)).children(|ui| {
             let r = ui.button("保存").tooltip("保存到磁盘").response();
             self.button = r.rect();
+            self.label = ui.text("未保存").tooltip("上次保存于昨天").response().rect();
+            let history = ui.rich_text(|t| {
+                t.text("见");
+                t.link("保存记录", ());
+            });
+            let (followed, history) = history.tooltip("全部保存记录").key_with_response();
+            self.history = history.rect();
+            self.followed |= followed.is_some();
         });
     }
 }
@@ -123,8 +135,13 @@ impl App for Pair {
 
 /// The bounds of the tooltip, when one is shown.
 fn tip_rect<A>(d: &Driver<A>) -> Option<Rect> {
+    bounds_of(d, cpui::accesskit::Role::Tooltip)
+}
+
+/// The bounds of the first node of `role`.
+fn bounds_of<A>(d: &Driver<A>, role: cpui::accesskit::Role) -> Option<Rect> {
     let nodes = d.ctx.accessibility().nodes;
-    let (_, tip) = nodes.iter().find(|(_, n)| n.role() == cpui::accesskit::Role::Tooltip)?;
+    let (_, tip) = nodes.iter().find(|(_, n)| n.role() == role)?;
     let b = tip.bounds()?;
     Some(Rect::new(
         b.x0 as f32,
@@ -163,6 +180,27 @@ fn tooltips_wait_before_appearing() {
         (tip.x - button.x).abs() < 0.5,
         "starts where the button starts: {tip:?}, {button:?}"
     );
+}
+
+#[test]
+fn plain_text_shows_its_tooltip() {
+    // So does a paragraph, on its text.
+    for paragraph in [false, true] {
+        let mut d = Driver::new(Tip::default());
+        let history = d.app.history;
+        d.hover(match paragraph {
+            true => (history.x + 3.0, rect_center(history).1),
+            false => rect_center(d.app.label),
+        });
+        d.wait(400);
+        d.frame();
+        d.frame();
+        assert!(tip_rect(&d).is_some(), "{paragraph}");
+        // The paragraph still leaves its link to the pointer.
+        let link = bounds_of(&d, cpui::accesskit::Role::Link).unwrap();
+        d.click(rect_center(link));
+        assert!(d.app.followed);
+    }
 }
 
 #[test]
