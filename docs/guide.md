@@ -576,7 +576,10 @@ are drawn.
   active, for a bar that dims as the system's does. On Windows, a right click on the bar's empty
   space and Alt + Space show the window menu, and `ui.show_window_menu(x, y)` shows it from an
   app icon in the bar. Mark the maximize button with `.maximize_button()`, and Windows 11 shows
-  Snap Layouts while the pointer rests on it.
+  Snap Layouts while the pointer rests on it. A part that only moves the window and handles
+  its own clicks, such as the body of a small floating window, calls `ui.drag_window()` while
+  it is pressed: the window moves once the pointer has gone further than a click moves, a press
+  let go before that is still a click, and a right click shows no window menu.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws

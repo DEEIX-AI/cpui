@@ -18,6 +18,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - An executable is about 30 KB smaller and an icon costs less to paint: the shapes of the icons are worked out when CPUI is built, and where an icon falls on the pixel grid is remembered between frames. (#402)
 - A Linux build compiles five crates fewer, those of a display backend CPUI never used. (#402)
+- `Ui::drag_window` moves the window once the pointer has gone further than a click moves, so that what calls it while pressed, such as the body of a small floating window, is clicked, right-clicked and dragged each on its own, where it moved the window from the press itself, a press that slipped moved the window and a drag could end in a click. (#412)
 
 ### Fixed
 

@@ -237,6 +237,58 @@ fn a_right_click_on_the_empty_title_bar_shows_the_window_menu() {
 }
 
 #[test]
+fn what_only_moves_the_window_keeps_its_clicks() {
+    /// The body of a small floating window: dragged it moves the window, and its clicks are its
+    /// own.
+    #[derive(Default)]
+    struct Body {
+        clicks: u32,
+        secondary: u32,
+    }
+
+    impl App for Body {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let (_, body) = ui.column().w(48).h(48).children_with_response(|_| {});
+            if body.pressed() {
+                ui.drag_window();
+            }
+            self.clicks += u32::from(body.clicked());
+            self.secondary += u32::from(body.secondary_clicked());
+        }
+    }
+
+    let mut d = Driver::new(Body::default());
+    d.frame();
+    d.frame();
+    let at = (20.0, 20.0);
+    let press = |d: &mut Driver<Body>| {
+        d.ctx.input.pointer = Some(at);
+        (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
+        d.frame().drag_window
+    };
+    let release = |d: &mut Driver<Body>| {
+        (d.ctx.input.released, d.ctx.input.down) = (true, false);
+        d.frame();
+        d.app.clicks
+    };
+
+    // Let go no further than a click moves, a press is a click.
+    assert!(!press(&mut d));
+    d.ctx.input.pointer = Some((at.0 + 2.0, at.1));
+    assert!(!d.frame().drag_window);
+    assert_eq!(release(&mut d), 1);
+    // Moved further, it moves the window, once, and ends in no click.
+    assert!(!press(&mut d));
+    d.ctx.input.pointer = Some((at.0 + 8.0, at.1));
+    assert!(d.frame().drag_window);
+    assert!(!d.frame().drag_window);
+    assert_eq!(release(&mut d), 1);
+    // A right click is the body's, with no window menu.
+    (d.ctx.input.pointer, d.ctx.input.secondary) = (Some(at), true);
+    assert_eq!((d.frame().window_menu, d.app.secondary), (None, 1));
+}
+
+#[test]
 fn a_disabled_title_bar_leaves_the_window_alone() {
     let mut d = bar(true);
     assert!(!double_click(&mut d, EMPTY, Instant::now()).title_bar_double_click);
