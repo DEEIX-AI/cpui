@@ -120,9 +120,13 @@ impl Context {
             // A base rect is drawn before everything: over what is drawn before it, it would end up
             // under it instead.
             let over = |r: Rect| visible(r.intersect(rect));
-            let blocked = visible_rect
-                && (non_base_overflow.is_some_and(over) || self.non_base.iter().any(|&r| over(r)));
-            let take = parent_ok && plain && i != 0 && !blocked;
+            // Asked last: it looks through what is drawn before, and few nodes get this far.
+            let blocked = || {
+                visible_rect
+                    && (non_base_overflow.is_some_and(over)
+                        || self.non_base.iter().any(|&r| over(r)))
+            };
+            let take = parent_ok && plain && i != 0 && !blocked();
             let rounded_clip = style.clip && style.radius.max() > 0.0;
             self.chain.push(parent_ok && !has_content && !rounded_clip && (empty || take));
             self.based.push(take);

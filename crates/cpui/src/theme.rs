@@ -519,20 +519,10 @@ impl Theme {
         if scale == 1.0 {
             return self;
         }
-        // Coarser than the scaled sizes, so that their rounding comes back out.
-        let (body, base) = (self.font_size, snap(self.font_size / scale, 64.0));
+        let (body, base) = (self.font_size, self.base_font_size());
         let size = |v: f32| match v <= body {
             true => snap(v / scale, 64.0),
             false => snap(v - (body - base), 64.0),
-        };
-        let more = taller_by(base, body);
-        // Scaled heights are even: take the even height that grows to them, as heights at 1 are.
-        let height = |h: f32| {
-            let below = ((h - more) / 2.0).floor() * 2.0;
-            [below, below + 2.0]
-                .into_iter()
-                .find(|&base| even(base + more) == h)
-                .unwrap_or(snap(h - more, 64.0))
         };
         Theme {
             font_size: base,
@@ -540,11 +530,28 @@ impl Theme {
             font_size_heading: size(self.font_size_heading),
             font_size_title: size(self.font_size_title),
             text_scale: 1.0,
-            ..self.with_heights(|h| match more == 0.0 {
-                true => h,
-                false => height(h),
-            })
+            ..self.with_heights(|h| self.base_height(h))
         }
+    }
+
+    /// The body text size at a text scale of 1. Coarser than the scaled sizes, so that their
+    /// rounding comes back out.
+    fn base_font_size(&self) -> f32 {
+        snap(self.font_size / self.text_scale, 64.0)
+    }
+
+    /// The control or row height at a text scale of 1 that grew to `height`.
+    fn base_height(&self, height: f32) -> f32 {
+        let more = taller_by(self.base_font_size(), self.font_size);
+        if more == 0.0 {
+            return height;
+        }
+        // Scaled heights are even: take the even height that grows to them, as heights at 1 are.
+        let below = ((height - more) / 2.0).floor() * 2.0;
+        [below, below + 2.0]
+            .into_iter()
+            .find(|&base| even(base + more) == height)
+            .unwrap_or(snap(height - more, 64.0))
     }
 
     /// The control and row heights mapped by `f`.
@@ -579,14 +586,14 @@ impl Theme {
         if scale == 1.0 {
             return size;
         }
-        scale_size(size, (self.unscaled().font_size, self.font_size), scale)
+        scale_size(size, (self.base_font_size(), self.font_size), scale)
     }
 
     /// `height`, made for a line of text at a text scale of 1, grown as control heights grow.
     pub(crate) fn taller(&self, height: f32) -> f32 {
         match self.text_scale == 1.0 {
             true => height,
-            false => even(height + taller_by(self.unscaled().font_size, self.font_size)),
+            false => even(height + taller_by(self.base_font_size(), self.font_size)),
         }
     }
 
@@ -594,7 +601,7 @@ impl Theme {
     pub(crate) fn taller_rows(&self, height: f32) -> f32 {
         match self.text_scale == 1.0 {
             true => height,
-            false => even(height * self.row_height / self.unscaled().row_height),
+            false => even(height * self.row_height / self.base_height(self.row_height)),
         }
     }
 
@@ -603,7 +610,7 @@ impl Theme {
     pub(crate) fn wider(&self, width: f32) -> f32 {
         match self.text_scale == 1.0 {
             true => width,
-            false => even(width * self.font_size / self.unscaled().font_size),
+            false => even(width * self.font_size / self.base_font_size()),
         }
     }
 

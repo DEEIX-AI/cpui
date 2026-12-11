@@ -431,14 +431,10 @@ impl Tree {
                 _ => None,
             };
             let node = &mut self.nodes[i];
-            let style = node.style;
-            set(
-                &mut node.rect,
-                axis,
-                clamp(&style, axis, fixed.unwrap_or(inner + pad)),
-            );
+            let size = clamp(&node.style, axis, fixed.unwrap_or(inner + pad));
+            set(&mut node.rect, axis, size);
             if axis == Axis::X {
-                node.min_w = clamp(&style, axis, fixed.unwrap_or(min_inner + pad));
+                node.min_w = clamp(&node.style, axis, fixed.unwrap_or(min_inner + pad));
                 node.shrink = fixed.is_none()
                     && (shrink || (count == 0 && node.shrink) || (wraps && count > 0));
             }
