@@ -3,12 +3,9 @@
 use std::fmt::{self, Debug, Display, Formatter};
 use std::ops::Range;
 
-use cpui_render::Color;
-
 use super::{Element, IconName, IconSource, Kind, Response, Ui, Widget};
 use crate::element::Content;
 use crate::style::Style;
-use crate::theme::Theme;
 
 /// The space between a step's marker and the line to the next step.
 const LINE_GAP: f32 = 4.0;
@@ -46,7 +43,7 @@ pub struct StepsUi<'u, 'a> {
 
 /// One step, declared with [`StepsUi::item`] and set up through [`Element`].
 #[derive(Debug)]
-pub struct Step {
+pub struct StepItem {
     title: Range<u32>,
     description: Option<Range<u32>>,
     icon: Option<IconSource>,
@@ -90,7 +87,11 @@ impl<'a> Ui<'a> {
     /// every step is done.
     ///
     /// Screen readers read the steps as a list named "Steps" (translated by the
-    /// [locale](crate::Locale)), the current one as the current step and those done as done.
+    /// [locale](crate::Locale)), the current one as the current step, and those done or failed
+    /// by their name followed by "done" or "failed".
+    ///
+    /// Steps in a row take the width they need and are cut off where the row is too narrow for
+    /// them: use [`vertical`](Steps::vertical) there.
     ///
     /// # Examples
     ///
@@ -202,7 +203,7 @@ impl<'a> StepsUi<'_, 'a> {
     /// });
     /// # });
     /// ```
-    pub fn item(&mut self, text: impl Display) -> Element<'_, 'a, Step> {
+    pub fn item(&mut self, text: impl Display) -> Element<'_, 'a, StepItem> {
         let index = self.count;
         self.count += 1;
         let state = match index.cmp(&self.current) {
@@ -218,7 +219,7 @@ impl<'a> StepsUi<'_, 'a> {
             } else {
                 t.accent
             };
-            let size = marker_size(&t);
+            let size = t.control_height_sm;
             let slot = Style::row().w_fill().min_w(t.spacing * 2.0).h(size).items_center();
             self.ui.open(slot, Content::Box);
             self.ui.leaf(
@@ -230,7 +231,7 @@ impl<'a> StepsUi<'_, 'a> {
         }
         let title = self.ui.push_text(text);
         self.last = Some(self.ui.ctx.tree.nodes.len());
-        let step = Step {
+        let step = StepItem {
             title,
             description: None,
             icon: None,
@@ -243,7 +244,7 @@ impl<'a> StepsUi<'_, 'a> {
     }
 }
 
-impl Element<'_, '_, Step> {
+impl Element<'_, '_, StepItem> {
     /// Muted text under the step's name, such as what it asks for or when it was done.
     ///
     /// # Examples
@@ -299,9 +300,9 @@ impl Element<'_, '_, Step> {
     }
 }
 
-impl Widget for Step {
+impl Widget for StepItem {
     fn show(self, ui: &mut Ui<'_>) -> Response {
-        let Step {
+        let StepItem {
             title,
             description,
             icon,
@@ -313,7 +314,13 @@ impl Widget for Step {
         let t = ui.ctx.theme;
         let id = ui.next_id(Kind::Row);
         let response = ui.respond(id);
-        let size = marker_size(&t);
+        let size = t.control_height_sm;
+        // What the marker is filled with, what is drawn on it, and the color of the name.
+        let (fill, on_fill, name_color) = match (failed, state) {
+            (true, _) => (Some(t.danger), t.danger_foreground, t.danger),
+            (false, State::Upcoming) => (None, t.muted_foreground, t.muted_foreground),
+            (false, _) => (Some(t.accent), t.accent_foreground, t.foreground),
+        };
         let style = Style::row().items_start().gap(t.spacing);
         let style = if vertical { style.w_fill() } else { style };
         let node = ui.open(style, Content::Box);
@@ -336,7 +343,30 @@ impl Widget for Step {
             ui.leaf(rule, (0.0, 0.0), Content::Rule);
         }
         ui.nested(id, |ui| {
-            ui.step_marker(icon.as_ref(), index, state, failed, size);
+            // The circle: filled once reached, holding the icon, or else a check mark once done,
+            // a cross once failed, or the number.
+            let marker = Style::row().size(size, size).center().rounded(size / 2.0);
+            let marker = match fill {
+                Some(fill) => marker.bg(fill),
+                None => marker.border(1, t.border),
+            };
+            ui.open(marker, Content::Box);
+            let glyph = t.font_size_sm + 2.0;
+            match (icon.as_ref(), failed, state) {
+                (Some(icon), ..) => {
+                    ui.icon_slot(icon, glyph, on_fill);
+                }
+                (None, true, _) => {
+                    ui.icon_leaf(IconName::Close, glyph, on_fill);
+                }
+                (None, false, State::Done) => {
+                    ui.icon_leaf(IconName::Check, glyph, on_fill);
+                }
+                (None, false, _) => {
+                    ui.text_leaf(index + 1, t.font_size_sm, on_fill, true);
+                }
+            }
+            ui.ctx.tree.close();
             let text = Style::column();
             let text = if vertical {
                 text.w_fill().pb(t.spacing * 2.0)
@@ -344,15 +374,10 @@ impl Widget for Step {
                 text
             };
             ui.open(text, Content::Box);
-            let color = match (failed, state) {
-                (true, _) => t.danger,
-                (false, State::Upcoming) => t.muted_foreground,
-                (false, _) => t.foreground,
-            };
             // The name level with the middle of the marker, so that names line up across a row
             // whether or not a step has a description.
             ui.open(Style::row().h(size).items_center(), Content::Box);
-            (ui.text_from(title.clone()).text_color(color))
+            (ui.text_from(title.clone()).text_color(name_color))
                 .when(state == State::Current, |name| name.font_medium());
             ui.ctx.tree.close();
             if let Some(description) = description.clone() {
@@ -361,19 +386,20 @@ impl Widget for Step {
             ui.ctx.tree.close();
         });
         ui.ctx.tree.close();
-        let status = match (failed, state) {
+        let pattern = match (failed, state) {
             (true, _) => Some(ui.ctx.locale.step_failed),
             (false, State::Done) => Some(ui.ctx.locale.step_done),
             _ => None,
         };
-        let status = status.map(|s| ui.push_text(s));
+        let name = match pattern {
+            Some(pattern) => ui.push_step_name(pattern, title),
+            None => title,
+        };
         let access = ui.describe(id, node, accesskit::Role::ListItem);
-        (access.label, access.position_in_set) = (title, Some(index + 1));
+        (access.label, access.position_in_set) = (name, Some(index));
+        access.speaks = true;
         if let Some(description) = description {
             access.description = description;
-        }
-        if let Some(status) = status {
-            access.value = status;
         }
         if state == State::Current {
             access.current = Some(accesskit::AriaCurrent::Step);
@@ -382,49 +408,20 @@ impl Widget for Step {
     }
 }
 
-/// How wide and tall a step's marker is.
-fn marker_size(t: &Theme) -> f32 {
-    (t.font_size * 1.75).round()
-}
-
 impl Ui<'_> {
-    /// The circle of step `index`, filled once reached, holding `icon` or else its number, or a
-    /// check mark once done, or a cross once failed.
-    fn step_marker(
-        &mut self,
-        icon: Option<&IconSource>,
-        index: usize,
-        state: State,
-        failed: bool,
-        size: f32,
-    ) {
-        let t = self.ctx.theme;
-        let (fill, fg): (Option<Color>, Color) = match (failed, state) {
-            (true, _) => (Some(t.danger), t.danger_foreground),
-            (false, State::Upcoming) => (None, t.muted_foreground),
-            (false, _) => (Some(t.accent), t.accent_foreground),
-        };
-        let style = Style::row().size(size, size).center().rounded(size / 2.0);
-        let style = match fill {
-            Some(fill) => style.bg(fill),
-            None => style.border(1, t.border),
-        };
-        self.open(style, Content::Box);
-        let glyph = t.font_size_sm + 2.0;
-        match (icon, failed, state) {
-            (Some(icon), ..) => {
-                self.icon_slot(icon, glyph, fg);
-            }
-            (None, true, _) => {
-                self.icon_leaf(IconName::Close, glyph, fg);
-            }
-            (None, false, State::Done) => {
-                self.icon_leaf(IconName::Check, glyph, fg);
-            }
-            (None, false, _) => {
-                self.text_leaf(index + 1, t.font_size_sm, fg, true);
-            }
+    /// A step's name for assistive technology: `pattern` with its `title` at `{step}`.
+    fn push_step_name(&mut self, pattern: &str, title: Range<u32>) -> Range<u32> {
+        let strings = &mut self.ctx.strings;
+        let start = strings.len();
+        let (before, after) = pattern.split_once("{step}").unwrap_or(("", pattern));
+        strings.push_str(before);
+        // The title is in `strings` already: copy it one character at a time, without allocating.
+        let mut at = title.start as usize;
+        while let Some(ch) = strings[..title.end as usize][at..].chars().next() {
+            strings.push(ch);
+            at += ch.len_utf8();
         }
-        self.ctx.tree.close();
+        strings.push_str(after);
+        start as u32..strings.len() as u32
     }
 }

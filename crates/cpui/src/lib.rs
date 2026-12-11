@@ -205,8 +205,8 @@ pub use ui::{
     Progress, Radio, RadioGroup, RadioGroupUi, RadioItem, RangeSlider, Reorderable, Resizable,
     ResizableSecond, Response, RichText, RichTextUi, ScrollMetrics, Scrollbar, Segmented,
     SegmentedItem, SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection, Spinner,
-    Step, Steps, StepsUi, Submenu, Switch, Table, TableColumn, TableResponse, TableRow, Tabs, Text,
-    TextInput, TextRun, TextSelection, TimeInput, Toast, ToastPosition, Toggle, ToggleGroup,
+    StepItem, Steps, StepsUi, Submenu, Switch, Table, TableColumn, TableResponse, TableRow, Tabs,
+    Text, TextInput, TextRun, TextSelection, TimeInput, Toast, ToastPosition, Toggle, ToggleGroup,
     ToggleGroupUi, ToggleItem, Tone, Tooltip, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, Monitor, TitleBarInsets, Window};
