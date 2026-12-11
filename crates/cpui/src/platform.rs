@@ -820,6 +820,8 @@ impl Native {
             apple::capture_inserted_text(window);
             apple::keep_window_drags(window);
         }
+        #[cfg(windows)]
+        windows::follow_suggested_place(window);
         Native {
             #[cfg(windows)]
             touchpad: windows::Touchpad::attach(window),
