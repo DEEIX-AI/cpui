@@ -212,6 +212,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Status | `progress`, with `None` while the length of the work is unknown, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Floating panel | `floating_panel(&mut (x, y))`, a panel the user moves by its title bar; `resizable` adds resizing by its edges, `closable` a close button |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator`, `vertical_separator` |
 | Image, icon | `image`, `icon`; the `icon` of a button, menu item or other widget takes an `IconName` or a `&Bitmap` |

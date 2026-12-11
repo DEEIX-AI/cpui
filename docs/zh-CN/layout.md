@@ -501,6 +501,26 @@ fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
 }
 ```
 
+用户可以移动的面板，例如编辑器的图层或工具的检查器，使用 `ui.floating_panel`。它以 `&mut (f32, f32)` 接收自己相对窗口左上角的位置，拖动标题栏时更新该值。`.resizable(size)` 还允许拖动边和角调整大小，宽高保存在一个 `&mut (f32, f32)` 中。位置和大小都由应用保存，因此可以存入设置。面板只要被声明就会显示；`.closable()` 添加关闭按钮，响应的 `closed()` 表示它被按下。与对话框不同，它不占用空间，始终留在窗口内，也不阻塞其他内容。
+
+```rust
+use cpui::Ui;
+
+fn layers(ui: &mut Ui<'_>, open: &mut bool, at: &mut (f32, f32), size: &mut (f32, f32)) {
+    if !*open {
+        return;
+    }
+    let panel = ui.floating_panel(at).title("图层").closable().resizable(size);
+    let (_, response) = panel.children_with_response(|ui| {
+        ui.checkbox(&mut true, "背景");
+        ui.checkbox(&mut false, "参考线");
+    });
+    *open = !response.closed();
+}
+```
+
+标题栏可以获得焦点；此时方向键移动面板，按住 Shift 则调整可调整大小的面板。面板显示在先声明的面板之上。要让被按下的面板移到最前，给每个面板套上 `ui.key`，再把响应 `pressed()` 为真的那个移到列表末尾。
+
 ## 10. 常见问题
 
 | 现象 | 原因和解决办法 |

@@ -625,6 +625,35 @@ fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
 }
 ```
 
+A panel the user moves, such as the layers of an editor or the inspector of a tool, is a
+`ui.floating_panel`. It takes where it is, from the top left of the window, as a `&mut (f32, f32)`
+and updates it while its title bar is dragged. `.resizable(size)` lets the edges and corners resize
+it too, and keeps the width and height in a `&mut (f32, f32)`. The app keeps both, so it can save
+them with its settings. A panel is shown for as long as it is declared; `.closable()` adds a close
+button, and `closed()` on the response tells when it was pressed. It takes no space, stays inside
+the window and blocks nothing, unlike a dialog.
+
+```rust
+use cpui::Ui;
+
+fn layers(ui: &mut Ui<'_>, open: &mut bool, at: &mut (f32, f32), size: &mut (f32, f32)) {
+    if !*open {
+        return;
+    }
+    let panel = ui.floating_panel(at).title("Layers").closable().resizable(size);
+    let (_, response) = panel.children_with_response(|ui| {
+        ui.checkbox(&mut true, "Background");
+        ui.checkbox(&mut false, "Guides");
+    });
+    *open = !response.closed();
+}
+```
+
+The title bar takes the focus; the arrow keys move the panel from there, and with Shift they resize
+a resizable one. A panel is in front of those declared before it. To bring the one that is
+pressed to the front, declare each under `ui.key` and move the one whose response says `pressed()`
+to the end of the list.
+
 ## 10. Troubleshooting
 
 | Symptom | Cause and fix |

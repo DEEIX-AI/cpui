@@ -43,6 +43,7 @@ pub struct Catalog {
     pub sort: Option<Sort>,
     pub folder: Option<u32>,
     pub overlay: bool,
+    pub panel: Option<((f32, f32), (f32, f32))>,
     pub picture: Option<Bitmap>,
     pub layers: [bool; 3],
     pub price: (u32, u32),
@@ -169,6 +170,7 @@ impl Catalog {
             sort: Some(Sort::ascending(0)),
             folder: Some(2),
             overlay: false,
+            panel: None,
             picture: None,
             layers: [true, false, true],
             price: (200, 650),
@@ -2342,6 +2344,27 @@ impl Catalog {
                     });
             }
         });
+        row(
+            ui,
+            "ui.floating_panel",
+            "Moved by its title bar, resized by its edges",
+            |ui| {
+                if ui.button("Show panel").outline().clicked() {
+                    self.panel.get_or_insert(((48.0, 96.0), (280.0, 160.0)));
+                }
+                if let Some((at, size)) = &mut self.panel {
+                    let panel = ui.floating_panel(at).title("Layers").closable().resizable(size);
+                    let ((), response) = panel.children_with_response(|ui| {
+                        for layer in ["Background", "Outline", "Guides"] {
+                            ui.text(layer).text_sm();
+                        }
+                    });
+                    if response.closed() {
+                        self.panel = None;
+                    }
+                }
+            },
+        );
         row(ui, "ui.separator", "Separator", |ui| {
             ui.column().w_fill().gap(6).children(|ui| {
                 ui.text("Above").text_sm();
