@@ -3,7 +3,7 @@
 use crate::common;
 
 use common::Driver;
-use cpui::accesskit::Role;
+use cpui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
 use cpui::{App, Date, Key, Locale, Time, Ui};
 
 fn date(year: i32, month: u8, day: u8) -> Option<Date> {
@@ -545,5 +545,16 @@ fn a_locale_that_counts_to_12_adds_the_morning_or_afternoon() {
         assert_eq!(d.app.time, Time::new(18, 0), "{keys}");
         let period = d.node(Role::SpinButton, locale.day_period);
         assert_eq!(period.value(), Some(locale.pm), "{keys}");
+        // Assistive technology sets the hour as the segment reads: of the afternoon here.
+        let request = ActionRequest {
+            action: Action::SetValue,
+            target_tree: TreeId::ROOT,
+            target_node: d.id(Role::SpinButton, locale.hour),
+            data: Some(ActionData::Value("3".into())),
+        };
+        assert!(d.ctx.accessibility_action(request));
+        d.frame();
+        d.frame();
+        assert_eq!(d.app.time, Time::new(15, 30), "{keys}");
     }
 }
