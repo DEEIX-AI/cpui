@@ -745,7 +745,13 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                 view.read_touchpad();
                 self.frame(event_loop, index);
             }
-            event => view.input(event, trace),
+            event => {
+                let sized = matches!(event, WindowEvent::Resized(_));
+                view.input(event, trace);
+                if sized && view.draws_rescaled() {
+                    self.frame(event_loop, index);
+                }
+            }
         }
     }
 

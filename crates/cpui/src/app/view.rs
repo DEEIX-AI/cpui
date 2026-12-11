@@ -218,6 +218,8 @@ pub(super) struct View {
     /// Zero size because minimized (Windows, which sends no `WindowEvent::Occluded`). Neither draw
     /// nor lay out then, or scroll positions would change.
     minimized: bool,
+    /// The scale changed and no frame was drawn since.
+    rescaled: bool,
     /// Android: last IME state change and last inset read.
     #[cfg(target_os = "android")]
     pub(super) insets_polled: (Instant, Instant),
@@ -311,6 +313,7 @@ impl View {
             lifted: false,
             wheel_ended: None,
             minimized: false,
+            rescaled: false,
             touched: false,
             attention: Asked::default(),
             #[cfg(target_os = "android")]
@@ -343,6 +346,13 @@ impl View {
         if let Some(window) = self.window() {
             window.request_redraw();
         }
+    }
+
+    /// Whether the size the window has just taken came with a new scale and is to be drawn at
+    /// once. Windows gives a window that size before it asks for a frame, and until one is drawn
+    /// shows what the window held at the old scale, with the rest of it empty.
+    pub(super) fn draws_rescaled(&self) -> bool {
+        cfg!(windows) && self.rescaled && self.shown
     }
 
     /// Re-reads the appearance and the text size, and updates the title bar.
@@ -507,6 +517,7 @@ impl View {
         if startup {
             shared.mark("first frame started");
         }
+        self.rescaled = false;
         // The timer counts from the start, so that drawing does not lengthen the interval.
         self.last_frame = Instant::now();
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
@@ -1048,6 +1059,7 @@ impl View {
             WindowEvent::ScaleFactorChanged { .. } => {
                 // The screens changed, or the window went to another.
                 self.ctx.monitors.take();
+                self.rescaled = true;
                 self.resized();
             }
             WindowEvent::Moved(_) => {
