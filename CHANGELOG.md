@@ -6,8 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Tray` in `cpui-desktop` puts an icon with a tooltip and a menu in the menu bar of macOS, the notification area of Windows, or the panel of a Linux desktop that hosts status icons, and reports a click and each item picked, for an app that keeps running without its window. (#PR)
-- `Bitmap::rgba` gives the pixels of a bitmap. (#PR)
+- `Tray` in `cpui-desktop` puts an icon with a tooltip and a menu in the menu bar of macOS, the notification area of Windows, or the panel of a Linux desktop that hosts status icons, and reports a click and each item picked, for an app that keeps running without its window. (#397)
+- `Bitmap::rgba` gives the pixels of a bitmap. (#397)
 - `GlobalShortcuts` in `cpui-desktop` registers shortcuts that work whichever application has the keyboard, such as one that brings a window forward, and reports each press as an event, on macOS, Windows, X11 and, through the desktop portal, Wayland. (#388)
 - `cpui-desktop`, an optional crate for what the system offers a desktop program beyond a window, with `SingleInstance`: a launch that finds the application already running hands it the arguments and directory it was started with and exits, and the running one reads them to open a file or come forward, on macOS, Windows and Linux. (#387)
 - `creatable` on a combobox and a multiple combobox ends the list with a row that creates an option from the typed text when no option has it, and writes the text to an `Option<String>` for the app to add and choose, as the first tag of a kind. (#386)
