@@ -805,9 +805,9 @@ fn panel<V, T: Display>(
                 && scroll.viewport > 0.0
             {
                 let top = state.active as f32 * height;
-                let lowest = top + height + 2.0 * PAD - scroll.viewport;
-                // Its top if it is taller than the view. A fling or wheel glide would carry it off.
-                let offset = scroll.offset.max(lowest).min(top).max(0.0);
+                let offset =
+                    super::list::reveal(scroll.offset, scroll.viewport, top, height + 2.0 * PAD);
+                // A fling or wheel glide would carry it off.
                 if offset != scroll.offset {
                     scroll.offset = offset;
                     ui.ctx.stop_scrolling(list);

@@ -57,7 +57,8 @@ impl std::fmt::Debug for Shared {
 impl Backend {
     pub(crate) fn new(inbox: &Arc<Mailbox<Event>>) -> Result<Backend, Error> {
         let (connection, screen) = RustConnection::connect(None).map_err(unavailable)?;
-        let root = connection.setup().roots[screen].root;
+        let roots = &connection.setup().roots;
+        let root = roots.get(screen).ok_or_else(|| unavailable("no such X screen"))?.root;
         // A held key then repeats as presses alone, which are told from a new press by the
         // release that a new press follows.
         if let Ok(reply) = connection.xkb_use_extension(1, 0).map_err(unavailable)?.reply()

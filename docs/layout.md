@@ -329,6 +329,9 @@ determine its size along the scrolling direction, so set one of the following:
 Without any of these, it shrinks to its padding along the scrolling direction. A container with
 `.overflow_hidden()` is sized the same way along its direction: a column in height, a row in width.
 
+With `.flex_row().flex_wrap()` its children wrap into lines and it scrolls vertically through
+them: set its width, and `h(…)`, `h_fill()` or `max_h(…)` for its height.
+
 `.both_axes()` makes it scroll down and across at once, for a sheet or a diagram larger than it
 both ways: its content then sizes it in neither direction, so set its width and height.
 

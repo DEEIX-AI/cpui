@@ -52,6 +52,13 @@ impl<A: App> Driver<A> {
         self.find(role, label).0
     }
 
+    /// The label of what has the keyboard, for assistive technology.
+    pub fn focused_label(&self) -> Option<String> {
+        let tree = self.ctx.accessibility();
+        let found = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
+        found.and_then(|(_, n)| n.label().map(str::to_owned))
+    }
+
     fn find(&self, role: Role, label: &str) -> (NodeId, Node) {
         let found =
             (self.nodes().into_iter()).find(|(_, n)| n.role() == role && n.label() == Some(label));

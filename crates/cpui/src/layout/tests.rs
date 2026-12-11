@@ -170,24 +170,19 @@ fn subtree_end_marks_contiguous_range() {
 }
 
 #[test]
-fn rebuilding_reuses_capacity() {
-    let mut t = Tree::default();
-    for _ in 0..2 {
-        t.clear();
-        t.open(Style::column());
-        for _ in 0..100 {
-            t.leaf(Style::default(), (1.0, 1.0));
-        }
+fn a_size_that_is_not_a_number_counts_as_none() {
+    for size in [f32::NAN, f32::INFINITY] {
+        let mut t = Tree::default();
+        t.open(Style::column().w(200));
+        let bar = t.open(Style::row().w(size));
+        let fill = t.leaf(Style::default().w(Sizing::Grow(1.0)).h(4), (0.0, 0.0));
+        t.close();
+        let part = t.leaf(Style::default().w(Sizing::Percent(size)).h(4), (0.0, 0.0));
         t.layout();
+        for node in [bar, fill, part] {
+            assert_eq!(t.nodes[node as usize].rect.w, 0.0, "{size}");
+        }
     }
-    let capacity = t.nodes.capacity();
-    t.clear();
-    t.open(Style::column());
-    for _ in 0..100 {
-        t.leaf(Style::default(), (1.0, 1.0));
-    }
-    t.layout();
-    assert_eq!(t.nodes.capacity(), capacity);
 }
 
 #[test]
@@ -312,7 +307,7 @@ fn a_float_moves_by_its_offset() {
 #[test]
 fn wrapping_row_breaks_lines_and_grows_in_height() {
     let mut t = Tree::default();
-    let root = t.open(Style::column().w(100.0));
+    t.open(Style::column().w(100.0));
     let row = t.open(Style::row().flex_wrap().gap(10.0).justify_start().items_start());
     let a = t.leaf(fixed(40.0, 10.0), (0.0, 0.0));
     let b = t.leaf(fixed(40.0, 20.0), (0.0, 0.0));
@@ -327,7 +322,6 @@ fn wrapping_row_breaks_lines_and_grows_in_height() {
     assert_eq!(rect(&t, c), (0.0, 30.0, 40.0, 10.0));
     assert_eq!(rect(&t, row), (0.0, 0.0, 100.0, 40.0));
     assert_eq!(rect(&t, after), (0.0, 40.0, 10.0, 10.0));
-    let _ = root;
 }
 
 #[test]

@@ -227,6 +227,9 @@ fn controls_take_their_height_from_the_theme() {
         dense.control_height_lg,
     );
     assert_eq!(heights(dense), [sm, md, lg, md, sm, md, md, md]);
+    // Rows shrink with the controls.
+    assert_eq!(dense.row_height, 24.0);
+    assert!(dense.row_height < t.row_height && dense.row_height <= dense.control_height);
 }
 
 #[test]
@@ -241,14 +244,6 @@ fn pressed_danger_differs_from_hovered_as_accent_does() {
     }
     let light = Theme::light();
     assert!(sum(light.danger_active) < sum(light.danger_hover));
-}
-
-#[test]
-fn compact_rows_shrink_with_controls() {
-    let (t, dense) = (Theme::light(), Theme::light().compact());
-    assert_eq!(dense.row_height, 24.0);
-    assert!(dense.row_height < t.row_height);
-    assert!(dense.row_height <= dense.control_height);
 }
 
 #[test]

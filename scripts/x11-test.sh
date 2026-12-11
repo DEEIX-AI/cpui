@@ -13,11 +13,12 @@ hello=${CARGO_TARGET_DIR:-target}/release/examples/hello
 
 Xvfb :99 -screen 0 1000x700x24 >/dev/null 2>&1 &
 xvfb=$!
+# Set before anything else can fail, so that the server never outlives the script.
+trap 'kill $xvfb 2>/dev/null || true' EXIT
 export DISPLAY=:99
 sleep 1
 openbox >/dev/null 2>&1 &
 sleep 0.5
-trap 'kill $xvfb 2>/dev/null || true' EXIT
 
 fail() {
     echo "FAILED: $1" >&2

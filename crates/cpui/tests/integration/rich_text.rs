@@ -197,9 +197,7 @@ fn a_link_shows_a_hand_and_plain_text_an_i_beam() {
 fn tab_reaches_links_and_tags_in_order_and_enter_or_space_activates() {
     let mut d = Driver::new(Page::new("", &[]));
     d.key(Key::Tab);
-    let tree = d.ctx.accessibility();
-    let focused = (tree.nodes.iter()).find(|(id, _)| *id == tree.focus);
-    assert_eq!(focused.and_then(|(_, n)| n.label()), Some("@alice"));
+    assert_eq!(d.focused_label().as_deref(), Some("@alice"));
     d.key(Key::Enter);
     d.key(Key::Tab);
     d.key(Key::Space);
@@ -387,11 +385,7 @@ fn a_link_cut_off_by_the_ellipsis_cannot_be_reached() {
         width: 600.0,
         clicked: None,
     });
-    let focused = |d: &Driver<Cut>| {
-        let tree = d.ctx.accessibility();
-        let found = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
-        found.and_then(|(_, n)| n.label().map(str::to_owned))
-    };
+    let focused = |d: &Driver<Cut>| d.focused_label();
     // Shown in full, it is a link like any other.
     d.key(Key::Tab);
     assert_eq!(focused(&d).as_deref(), Some("hidden"));
@@ -448,10 +442,7 @@ fn tab_scrolls_each_link_of_a_tall_paragraph_into_view() {
     assert!(y1_one < 0.0, "one is out of view");
     d.key(Key::Tab);
     d.frame();
-    let tree = d.ctx.accessibility();
-    let found = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
-    let label = found.and_then(|(_, n)| n.label().map(str::to_owned));
-    let label = label.expect("a link has focus");
+    let label = d.focused_label().expect("a link has focus");
     assert_ne!(label, "one");
     let (_, y0, _, y1) = bounds(&d.node(Role::Link, &label));
     assert!(y0 >= 0.0 && y1 <= 60.5, "{label} at {y0}–{y1}");

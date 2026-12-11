@@ -180,3 +180,41 @@ fn snapping_areas_and_lists_rest_on_a_row_after_scrolling_and_a_fling_lands_on_o
         );
     }
 }
+
+/// Twelve tiles, two to a line, in an area 100 high that wraps them.
+#[derive(Default)]
+struct Tiles {
+    set: Option<f32>,
+    offset: f32,
+    first: f32,
+}
+
+impl App for Tiles {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let first = &mut self.first;
+        let area = ui.scroll().flex_row().flex_wrap().w(320).h(100);
+        let area = area.children_with_response(|ui| {
+            for n in 0..12 {
+                let tile = ui.row().w(150).h(40).children_with_response(|_| {}).1;
+                if n == 0 {
+                    *first = tile.rect().y;
+                }
+            }
+        });
+        if let Some(offset) = self.set.take() {
+            ui.set_scroll_offset(&area.1, offset);
+        }
+        self.offset = ui.scroll_offset(&area.1);
+    }
+}
+
+#[test]
+fn an_area_that_wraps_its_rows_scrolls_down() {
+    let mut d = Driver::new(Tiles::default());
+    let top = d.app.first;
+    d.app.set = Some(30.0);
+    d.frame();
+    d.frame();
+    assert_eq!(d.app.offset, 30.0);
+    assert_eq!(d.app.first, top - 30.0);
+}

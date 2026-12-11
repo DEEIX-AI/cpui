@@ -395,6 +395,8 @@ pub struct Context {
     /// Of each open dialog: the focus before it showed, and whether its ring was visible.
     pub(crate) dialog_focus: IdMap<Id, (Option<Id>, bool)>,
     pub(crate) toggles: IdMap<Id, (bool, u64)>,
+    /// Of a tree's branch declared inside another: that other.
+    pub(crate) inside: IdMap<Id, Id>,
     pub(crate) forms: IdMap<Id, (f32, u64)>,
     /// State of `Ui::local`.
     pub(crate) locals: IdMap<Id, (Box<dyn std::any::Any>, u64)>,
@@ -760,6 +762,7 @@ impl Context {
             dismissed: Vec::new(),
             dialog_focus: IdMap::default(),
             toggles: IdMap::default(),
+            inside: IdMap::default(),
             forms: IdMap::default(),
             locals: IdMap::default(),
             pending_drag: None,
@@ -978,11 +981,16 @@ impl Context {
         self.draw(&mut target.renderer, app)
     }
 
-    pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
-        if renderer.zoom() != self.zoom {
-            renderer.set_zoom(self.zoom);
-        }
+    /// Gives the renderer the zoom asked for and takes its scale; whether the zoom changed.
+    fn sync_zoom(&mut self, renderer: &mut Renderer) -> bool {
+        let changed = renderer.zoom() != self.zoom;
+        renderer.set_zoom(self.zoom);
         self.scale = renderer.scale();
+        changed
+    }
+
+    pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
+        self.sync_zoom(renderer);
         let ime_area = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
         self.declare_hints(renderer);
@@ -1032,18 +1040,11 @@ impl Context {
                 self.settle = true;
             }
             self.settle |= self.apply_access_request();
-            if renderer.zoom() != self.zoom {
-                renderer.set_zoom(self.zoom);
-                self.scale = renderer.scale();
-            }
+            self.sync_zoom(renderer);
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
-        if renderer.zoom() != self.zoom {
-            renderer.set_zoom(self.zoom);
-            self.scale = renderer.scale();
-            self.repaint = true;
-        }
+        self.repaint |= self.sync_zoom(renderer);
         if ends_press {
             self.menu_held = None;
         }
@@ -1144,6 +1145,19 @@ impl Context {
         self.settle || self.relayout || self.hover_changed() || !self.triggering.is_empty()
     }
 
+    /// Forgets what the pass before reported: every pass finds these anew.
+    fn reset_pass(&mut self) {
+        self.wake = None;
+        self.cursor = CursorIcon::Default;
+        (self.clicked, self.released) = (None, None);
+        self.dismissed.clear();
+        self.press_started = None;
+        self.access_value = None;
+        self.middle_clicked = None;
+        self.focus_claimed = false;
+        self.ime = None;
+    }
+
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
         let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
@@ -1154,16 +1168,8 @@ impl Context {
         (self.hot, self.hot_decoration) = (hot, decoration);
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.dt = 0.0;
-        self.wake = None;
-        self.cursor = CursorIcon::Default;
-        (self.clicked, self.released) = (None, None);
-        self.dismissed.clear();
-        self.press_started = None;
-        self.access_value = None;
+        self.reset_pass();
         self.secondary = None;
-        self.middle_clicked = None;
-        self.focus_claimed = false;
-        self.ime = None;
         // Scrolling by a drag at an edge goes on, as a fling does.
         self.repaint = self.inertia.iter().any(Inertia::active)
             || self.drag.as_ref().is_some_and(|d| d.scrolls);
@@ -1202,17 +1208,9 @@ impl Context {
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
         (self.hot, self.hot_decoration) = (hot, decoration);
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
-        self.wake = None;
-        self.cursor = CursorIcon::Default;
-        (self.clicked, self.released) = (None, None);
-        self.dismissed.clear();
-        self.press_started = None;
-        self.access_value = None;
+        self.reset_pass();
         self.secondary = self.hot.filter(|_| self.input.secondary);
-        self.middle_clicked = None;
         self.touch_begin();
-        self.focus_claimed = false;
-        self.ime = None;
         self.repaint = false;
         self.relayout = false;
         self.fade_theme();
@@ -1386,6 +1384,19 @@ impl Context {
         self.scope_of(i).map(|s| &s.ink)
     }
 
+    /// Whether the branch `id` of a tree was not declared because a branch around it is closed:
+    /// it then keeps whether it is open for when that one opens again.
+    fn inside_closed_branch(&self, mut id: Id, frame: u64) -> bool {
+        while let Some(&outer) = self.inside.get(&id) {
+            match self.toggles.get(&outer) {
+                Some(&(open, seen)) if seen == frame => return !open,
+                Some(_) => id = outer,
+                None => break,
+            }
+        }
+        false
+    }
+
     fn after_layout(&mut self) -> Option<Rect> {
         let n = self.tree.nodes.len();
         let scale = self.scale;
@@ -1453,7 +1464,17 @@ impl Context {
         // A dialog may not be declared on the frame it opens: keep it one more.
         self.dialogs.retain(|_, seen| *seen + 1 >= frame);
         self.dialog_focus.retain(|id, _| self.dialogs.contains_key(id));
-        self.toggles.retain(|_, &mut (_, seen)| seen == frame);
+        // Allocates only when something goes.
+        let mut gone = Vec::new();
+        for (&id, &(_, seen)) in &self.toggles {
+            if seen != frame && !self.inside_closed_branch(id, frame) {
+                gone.push(id);
+            }
+        }
+        for id in gone {
+            self.toggles.remove(&id);
+            self.inside.remove(&id);
+        }
         self.forms.retain(|_, &mut (_, seen)| seen == frame);
         // `Drop` does the cleanup.
         self.locals.retain(|_, (_, seen)| *seen == frame);

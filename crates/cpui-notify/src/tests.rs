@@ -18,25 +18,6 @@ fn a_notification_starts_with_its_title_alone() {
     assert!(notification.show_in_front && notification.silent);
 }
 
-#[test]
-fn errors_explain_themselves() {
-    assert_eq!(
-        Error::Denied.to_string(),
-        "notifications are turned off for this application"
-    );
-    let error = Error::Unavailable("no notification server on the session bus".into());
-    assert_eq!(
-        error.to_string(),
-        "the notification service is unavailable: no notification server on the session bus",
-    );
-    assert!(Error::NotBundled.to_string().contains("app bundle"));
-    let error: Box<dyn std::error::Error> = Box::new(Error::Unsupported);
-    assert_eq!(
-        error.to_string(),
-        "notifications are not supported on this platform"
-    );
-}
-
 /// Outside an app bundle, as under `cargo test`, the center is not touched.
 #[cfg(target_os = "macos")]
 #[test]

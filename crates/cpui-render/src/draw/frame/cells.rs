@@ -377,10 +377,10 @@ impl Frame<'_> {
         let Some(ligated) = self.glyphs.ligatures(kind, style.italic, size, run) else {
             return false;
         };
-        let chars: Vec<char> = run.chars().collect();
         for &(at, glyph, dx, dy) in &ligated.glyphs {
             let pen = (x + at as f32 * cell + dx * size, baseline - dy * size);
-            let base = chars.get(at).copied().unwrap_or(' ');
+            // A run is a few symbols long.
+            let base = run.chars().nth(at).unwrap_or(' ');
             let synthesized = (self.slanted(style, ligated.slot), 0);
             self.draw_glyph(
                 synthesized,
@@ -396,7 +396,6 @@ impl Frame<'_> {
     }
 }
 
-/// Whether `c` is drawn to reach the cell edges and join the next cell.
 /// Whether `c` is a letter or digit that stays itself when narrowed. East Asian wide characters
 /// and enclosed ones, whose circles would turn into ovals, are scaled down instead.
 fn narrowable(c: char) -> bool {

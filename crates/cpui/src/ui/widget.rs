@@ -1194,6 +1194,14 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             self.ui.ctx.maximize_button = Some(response.id);
         }
         self.describe(response.id, described, first);
+        // What only shows something, as plain text does, is not under the pointer by itself. It
+        // goes under its own parts, as the links of a paragraph.
+        let hit = |&(id, _): &(Id, u32)| id == response.id;
+        if self.tooltip.is_some() && !self.ui.ctx.widgets[parts..].iter().any(hit) {
+            let ctx = &mut *self.ui.ctx;
+            ctx.widgets.insert(parts, (response.id, first as u32));
+            ctx.decorations.push((response.id, first as u32));
+        }
         if let Some(text) = self.tooltip.take() {
             self.ui.tooltip_range(
                 &response,

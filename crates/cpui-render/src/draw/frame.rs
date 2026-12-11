@@ -1009,16 +1009,29 @@ impl Frame<'_> {
             return;
         }
         let s = self.scale;
-        let clip = self.clip(clip);
-        self.settle(clip);
-        let shift = self.shift;
+        let (clip, shift) = (self.clip(clip), self.shift);
+        let scaled = &mut self.scratch.points;
+        scaled.clear();
+        scaled.extend(points.iter().map(|&(x, y)| (x * s, y * s)));
+        // Only glyphs under the polygon, not under all of the clip, are drawn before it.
+        let none = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
+        let (x0, y0, x1, y1) = scaled.iter().fold(none, |(x0, y0, x1, y1), &(x, y)| {
+            (x0.min(x), y0.min(y), x1.max(x), y1.max(y))
+        });
+        // Kept where moving it cannot overflow.
+        let px = |v: f32| v.clamp(-1e9, 1e9) as i32;
+        let area = IRect {
+            x0: px(x0.floor()),
+            y0: px(y0.floor()),
+            x1: px(x1.ceil()),
+            y1: px(y1.ceil()),
+        };
+        self.settle(area.translate(shift).intersect(clip));
         let Scratch {
             points: scaled,
             cover,
             ..
         } = &mut *self.scratch;
-        scaled.clear();
-        scaled.extend(points.iter().map(|&(x, y)| (x * s, y * s)));
         self.canvas.polygon(scaled, shift, color.argb(), clip, cover);
     }
 

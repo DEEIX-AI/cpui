@@ -158,7 +158,8 @@ enum Kind {
     Pagination,
 }
 
-const KINDS: usize = 27;
+/// How many kinds there are: one past the last.
+const KINDS: usize = Kind::Pagination as usize + 1;
 
 /// The animation slot of the focus ring, apart from those widgets use for themselves.
 const RING_SLOT: u8 = u8::MAX;
