@@ -981,11 +981,16 @@ impl Context {
         self.draw(&mut target.renderer, app)
     }
 
-    pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
-        if renderer.zoom() != self.zoom {
-            renderer.set_zoom(self.zoom);
-        }
+    /// Gives the renderer the zoom asked for and takes its scale; whether the zoom changed.
+    fn sync_zoom(&mut self, renderer: &mut Renderer) -> bool {
+        let changed = renderer.zoom() != self.zoom;
+        renderer.set_zoom(self.zoom);
         self.scale = renderer.scale();
+        changed
+    }
+
+    pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
+        self.sync_zoom(renderer);
         let ime_area = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
         self.declare_hints(renderer);
@@ -1035,18 +1040,11 @@ impl Context {
                 self.settle = true;
             }
             self.settle |= self.apply_access_request();
-            if renderer.zoom() != self.zoom {
-                renderer.set_zoom(self.zoom);
-                self.scale = renderer.scale();
-            }
+            self.sync_zoom(renderer);
             ime_area = self.pass(renderer, app);
             passes += 1;
         }
-        if renderer.zoom() != self.zoom {
-            renderer.set_zoom(self.zoom);
-            self.scale = renderer.scale();
-            self.repaint = true;
-        }
+        self.repaint |= self.sync_zoom(renderer);
         if ends_press {
             self.menu_held = None;
         }
@@ -1147,6 +1145,19 @@ impl Context {
         self.settle || self.relayout || self.hover_changed() || !self.triggering.is_empty()
     }
 
+    /// Forgets what the pass before reported: every pass finds these anew.
+    fn reset_pass(&mut self) {
+        self.wake = None;
+        self.cursor = CursorIcon::Default;
+        (self.clicked, self.released) = (None, None);
+        self.dismissed.clear();
+        self.press_started = None;
+        self.access_value = None;
+        self.middle_clicked = None;
+        self.focus_claimed = false;
+        self.ime = None;
+    }
+
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
         let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
@@ -1157,16 +1168,8 @@ impl Context {
         (self.hot, self.hot_decoration) = (hot, decoration);
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.dt = 0.0;
-        self.wake = None;
-        self.cursor = CursorIcon::Default;
-        (self.clicked, self.released) = (None, None);
-        self.dismissed.clear();
-        self.press_started = None;
-        self.access_value = None;
+        self.reset_pass();
         self.secondary = None;
-        self.middle_clicked = None;
-        self.focus_claimed = false;
-        self.ime = None;
         // Scrolling by a drag at an edge goes on, as a fling does.
         self.repaint = self.inertia.iter().any(Inertia::active)
             || self.drag.as_ref().is_some_and(|d| d.scrolls);
@@ -1205,17 +1208,9 @@ impl Context {
         self.tooltip_pressed |= hot.is_some() && self.input.pressed;
         (self.hot, self.hot_decoration) = (hot, decoration);
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
-        self.wake = None;
-        self.cursor = CursorIcon::Default;
-        (self.clicked, self.released) = (None, None);
-        self.dismissed.clear();
-        self.press_started = None;
-        self.access_value = None;
+        self.reset_pass();
         self.secondary = self.hot.filter(|_| self.input.secondary);
-        self.middle_clicked = None;
         self.touch_begin();
-        self.focus_claimed = false;
-        self.ime = None;
         self.repaint = false;
         self.relayout = false;
         self.fade_theme();

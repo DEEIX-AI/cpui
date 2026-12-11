@@ -808,9 +808,9 @@ pub struct Input {
     pub file_dialog_unavailable: Option<crate::Id>,
     /// Frame time, `None` for now. Fix it in tests for reproducible transitions.
     pub time: Option<crate::platform::Instant>,
-    /// The keys added with [`push_key`](Input::push_key), each with the length `text` had then.
     /// The wheel came with Control held by its own account, as a Windows touchpad pinch does.
     pub(crate) wheel_control: bool,
+    /// The keys added with [`push_key`](Input::push_key), each with the length `text` had then.
     key_text: Vec<(Key, usize)>,
     /// Text and keys held back for a later pass, as in `text` and `key_text`.
     held_text: String,
