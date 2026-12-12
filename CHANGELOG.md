@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::avatar` takes `bg`, `bg_gradient`, and `text_color` to style its initials when it has no picture.
+- `Ui::avatar` takes `bg`, `bg_gradient`, and `text_color` to style its initials when it has no picture. (#427)
 
 ## [0.3.0] - 2026-12-12
 
