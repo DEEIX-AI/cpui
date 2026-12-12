@@ -12,7 +12,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
-- On Windows, a frame that changes nothing is skipped instead of copying the whole window to the system again, so an application that asks for a frame every refresh while it waits uses less processor time and releases its window buffer as an idle one does. (#426)
+- On Windows, a frame that changes nothing is skipped instead of copying the whole window to the system again, so an application that asks for a frame every refresh while it waits uses less processor time and releases its window buffer as an idle one does. (#428)
 
 ## [0.3.0] - 2026-12-12
 
