@@ -10,7 +10,7 @@ CPUI 需要 Rust 1.89 或更高版本。在项目的依赖中加入 CPUI：
 
 ```toml
 [dependencies]
-cpui = "0.2.1"
+cpui = "0.3.0"
 ```
 
 可选功能提供并非每个应用都需要的能力：
@@ -24,7 +24,7 @@ cpui = "0.2.1"
 
 ```toml
 [dependencies]
-cpui = { version = "0.2.1", features = ["jpeg", "i18n"] }
+cpui = { version = "0.3.0", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. 第一个窗口
