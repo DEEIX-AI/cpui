@@ -185,14 +185,15 @@ impl Presenter {
         0
     }
 
-    /// Whether the last frame is still shown, so an unchanged one can be skipped: only by a
-    /// layered window. Otherwise a repaint request must present again.
+    /// Whether the last frame is still shown, so an unchanged one can be skipped: by a layered
+    /// window, and by any other window on Windows unless the system has marked part of it for
+    /// repainting. Elsewhere a repaint request must present again.
     pub(crate) fn retains(&self) -> bool {
         #[cfg(windows)]
         if let Some(layered) = &self.layered {
             return layered.retains();
         }
-        false
+        cfg!(windows) && !invalidated(&self.window)
     }
 
     /// Shows the alpha of the frames, which are premultiplied, or not; returns whether it does.

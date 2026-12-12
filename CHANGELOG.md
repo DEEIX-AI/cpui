@@ -10,6 +10,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Containers and `Style` take `box_shadow` to move a single outer shadow along both axes and expand or contract its shape independently of blur. (#430)
 - `Ui::avatar` takes `bg`, `bg_gradient`, and `text_color` to style its initials when it has no picture. (#427)
 
+### Changed
+
+- On Windows, a frame that changes nothing is skipped instead of copying the whole window to the system again, so an application that asks for a frame every refresh while it waits uses less processor time and releases its window buffer as an idle one does. (#428)
+
 ## [0.3.0] - 2026-12-12
 
 Headless UI testing, desktop integration, drag and drop between apps, and new guidance for accessible and large interfaces.
