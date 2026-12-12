@@ -53,7 +53,7 @@ mod element;
 mod harness;
 mod snapshot;
 
-/// Compiles the code in the README and the testing guide as doc tests.
+/// Compiles the code in the README, the testing guide and the accessibility guide as doc tests.
 #[cfg(doctest)]
 mod guides {
     #[doc = include_str!("../README.md")]
@@ -64,6 +64,12 @@ mod guides {
 
     #[doc = include_str!("../../../docs/zh-CN/testing.md")]
     mod testing_zh {}
+
+    #[doc = include_str!("../../../docs/accessibility.md")]
+    mod accessibility {}
+
+    #[doc = include_str!("../../../docs/zh-CN/accessibility.md")]
+    mod accessibility_zh {}
 }
 
 use cpui::{FontSet, FontSpec};

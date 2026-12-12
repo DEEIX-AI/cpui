@@ -1,6 +1,7 @@
 //! CPUI benchmarks: `cargo run --release -p cpui-bench`.
 //!
-//! - Frame times: draws fixed scenes offscreen at 2× and checks p50 and p95 against budgets.
+//! - Frame times: draws fixed scenes offscreen at 2×, reports p50 and p95, and checks p95 against
+//!   each scene's budget.
 //! - Window (macOS only): a child process opens a real window to measure time to show, peak
 //!   startup memory, idle memory, CPU time and frames. `--at x,y` places it and `--size w,h`
 //!   sizes it (logical pixels; the budgets assume the default 800×600), `--skip-window` skips it. Metrics disturbed by pointer or key events do not count. A fully
@@ -32,8 +33,8 @@ const FULL_6K: (f32, f32) = (2764.0, 1660.0);
 const TREE_BUDGET: f64 = 2.3;
 const SELECT_BUDGET: f64 = 0.12;
 const TEXTAREA_BUDGET: f64 = 2.25;
-const CARDS_BUDGET: f64 = 2.85;
-const CARDS_6K_BUDGET: f64 = 4.55;
+const CARDS_BUDGET: f64 = 0.75;
+const CARDS_6K_BUDGET: f64 = 2.1;
 
 /// Idle memory budget (MB) of an 800×600 window at 2×.
 const BUDGET_IDLE_MB: f64 = 30.0;
@@ -271,7 +272,7 @@ fn center(r: Rect) -> (f32, f32) {
 
 /// Each scene's name, p95 budget (ms) and timing.
 ///
-/// A budget is twice the worst p95 of several runs on the reference machine, rounded up.
+/// Set each budget using twice the worst p95 on the reference machine as a guideline.
 /// Recalibrate after changing machines or scenes.
 fn frame_timings() -> Vec<(&'static str, f64, Timing)> {
     let scroll = |ctx: &mut Context, _: &List, _| {
@@ -285,7 +286,7 @@ fn frame_timings() -> Vec<(&'static str, f64, Timing)> {
     vec![
         (
             "idle frame 800×600",
-            0.02,
+            0.01,
             measure(SMALL, Hello::default(), false, |_, _, _| {}),
         ),
         (
@@ -317,7 +318,7 @@ fn frame_timings() -> Vec<(&'static str, f64, Timing)> {
         ),
         (
             "Arabic full frame 800×600",
-            0.55,
+            0.35,
             measure(SMALL, Arabic, true, |_, _, _| {}),
         ),
         (
