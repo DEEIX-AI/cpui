@@ -584,9 +584,16 @@ impl Catalog {
                 let picture = self.picture.get_or_insert_with(picture::landscape);
                 ui.row().gap(12).children(|ui| {
                     ui.avatar("Ada Lovelace").image(picture);
-                    // Without a picture, the initials.
                     ui.avatar("Grace Hopper");
-                    ui.avatar("Linus");
+                    let theme = ui.theme();
+                    ui.avatar("Linus Torvalds")
+                        .bg(theme.accent)
+                        .text_color(theme.accent_foreground);
+                    let blue = Color::hex(0x1d4ed8);
+                    let violet = Color::hex(0x6d28d9);
+                    ui.avatar("Alan Turing")
+                        .bg_gradient(Gradient::linear(135.0, blue, violet))
+                        .text_color(Color::hex(0xffffff));
                 });
             },
         );

@@ -135,6 +135,7 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 | Checkbox, switch | `accent`, `accent_foreground`, `border_strong`, `radius_sm` |
 | Slider, progress bar | `accent`, `muted`, `surface` |
 | Badge, alert | `muted` and `foreground`, or a faint tint of `accent`, `success`, `warning` or `danger` with that color as text |
+| Avatar initials | `muted` and `muted_foreground` by default; use `.bg()` and `.text_color()` to override them, and `.bg_gradient()` to layer a gradient over the base |
 | Card | `surface`, `border`, `radius_lg`, `shadow` |
 | Popover, dialog | `surface`, `border`, `radius_lg`, `shadow`; dialogs also use `scrim` |
 | Tooltip | `tooltip`, `tooltip_foreground` |
