@@ -35,8 +35,8 @@
 
 ```toml
 [dependencies]
-cpui = "0.2.1"
-cpui-desktop = "0.2.1"
+cpui = "0.3.0"
+cpui-desktop = "0.3.0"
 ```
 
 ## 2. 单实例

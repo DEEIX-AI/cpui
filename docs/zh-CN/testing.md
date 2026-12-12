@@ -16,7 +16,7 @@
 
 ```toml
 [dev-dependencies]
-cpui-test = "0.2.1"
+cpui-test = "0.3.0"
 ```
 
 测试写在 Rust 测试通常所在的位置：`tests/` 下的文件，或 `#[cfg(test)]` 模块里。
