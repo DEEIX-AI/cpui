@@ -16,6 +16,7 @@ mod color_picker;
 mod combobox;
 mod controls;
 mod custom_widgets;
+mod description_list;
 mod design;
 mod dialog;
 mod drawer;

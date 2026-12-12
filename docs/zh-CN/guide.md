@@ -178,6 +178,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 分页 | `pagination(&mut page, 页数)`，`siblings(n)` 设置当前页两侧显示几页，`simple()` 只显示当前页和总数 |
 | 步骤条 | `steps(current).children(…)` 里用 `item("账户")` 声明每一步，可设置 `description`、`icon`、`failed`；`current` 之前的步骤显示对勾，`vertical()` 让步骤竖排 |
 | 面包屑 | `breadcrumb().children(…)` 里用 `item("主页")` 声明返回上级的链接（用 `.clicked()` 读取点击），用 `current("收件箱")` 声明当前页面，放在最后 |
+| 描述列表 | `description_list().children(…)` 里用 `item("状态")` 声明每一项，用 `.text("已发货")` 给出值，值是徽标或链接时用 `.children(…)`；`vertical()` 让标签位于值的上方 |
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
 | 状态 | `progress`（工作量未知时传 `None`）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |

@@ -194,6 +194,10 @@ impl App for Everything {
                     steps.item("账户");
                     steps.item("资料").description("姓名和头像");
                 });
+                ui.description_list().children(|list| {
+                    list.item("状态").text("已发货");
+                    list.item("次数").text(self.count);
+                });
                 ui.spacer();
             });
             let t = ui.theme();

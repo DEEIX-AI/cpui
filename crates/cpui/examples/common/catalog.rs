@@ -1593,6 +1593,22 @@ impl Catalog {
                 steps.item("Review");
             });
         });
+        row(
+            ui,
+            "ui.description_list",
+            "Read-only values beside their labels",
+            |ui| {
+                ui.description_list().children(|list| {
+                    list.item("Status").children(|ui| {
+                        ui.badge("Shipped").success();
+                    });
+                    list.item("Customer").children(|ui| {
+                        ui.button("Ada Lovelace").link();
+                    });
+                    list.item("Delivery address").text("12 St James's Square, London");
+                });
+            },
+        );
         row(ui, "ui.tree", "Tree: expanding, arrow keys", |ui| {
             ui.tree(&mut self.folder).children(|tree| {
                 tree.item(1, "src").icon(IconName::Folder).default_open(true).children(|tree| {
