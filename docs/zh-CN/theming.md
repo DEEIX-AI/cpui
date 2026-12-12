@@ -121,6 +121,7 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 | 复选框、开关 | `accent`、`accent_foreground`、`border_strong`、`radius_sm` |
 | 滑块、进度条 | `accent`、`muted`、`surface` |
 | 徽章、提示条 | `muted` 和 `foreground`，或 `accent`、`success`、`warning`、`danger` 的淡色底配同色文字 |
+| 头像首字母 | 默认用 `muted` 和 `muted_foreground`；用 `.bg()` 和 `.text_color()` 自定义底色和文字色，用 `.bg_gradient()` 在底色上叠加渐变 |
 | 卡片 | `surface`、`border`、`radius_lg`、`shadow` |
 | 弹出面板、对话框 | `surface`、`border`、`radius_lg`、`shadow`；对话框另用 `scrim` |
 | 提示 | `tooltip`、`tooltip_foreground` |
