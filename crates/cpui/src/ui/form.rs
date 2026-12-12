@@ -325,7 +325,7 @@ impl<'a> Field<'_, 'a> {
 }
 
 impl Ui<'_> {
-    fn label_width(&self, text: &str, size: f32) -> f32 {
+    pub(super) fn label_width(&self, text: &str, size: f32) -> f32 {
         self.renderer.font_system().measure(label_font(size), text).ceil()
     }
 
@@ -348,7 +348,7 @@ impl Ui<'_> {
         self.label_text(text, size, color)
     }
 
-    fn label_text(&mut self, text: Range<u32>, size: f32, color: Color) -> u32 {
+    pub(super) fn label_text(&mut self, text: Range<u32>, size: f32, color: Color) -> u32 {
         self.text_node(TextSpec {
             text,
             font: label_font(size),
