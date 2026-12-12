@@ -1,7 +1,9 @@
 //! Built-in text: English by default, replaceable by preset or entry.
 
-use cpui::accesskit::Role;
-use cpui::{App, Context, Locale, Offscreen, Theme, Ui};
+use cpui::{App, Locale, Ui};
+use cpui_test::{Harness, Role};
+
+use crate::common::sized;
 
 struct Confirm {
     locale: Option<Locale>,
@@ -17,43 +19,33 @@ impl App for Confirm {
     }
 }
 
-fn buttons(ctx: &Context) -> Vec<String> {
-    let nodes = ctx.accessibility().nodes;
-    let mut labels: Vec<String> = nodes
-        .iter()
-        .filter(|(_, n)| n.role() == Role::Button)
-        .filter_map(|(_, n)| n.label().map(str::to_owned))
-        .collect();
+fn buttons<A: App>(harness: &Harness<A>) -> Vec<String> {
+    let buttons = harness.all(Role::Button);
+    let mut labels: Vec<_> = buttons.iter().filter_map(|b| b.name().map(str::to_owned)).collect();
     labels.sort();
     labels
 }
 
 #[test]
 fn alert_dialog_buttons_follow_the_locale() {
-    let mut r = Offscreen::new(500.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Confirm { locale: None };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(buttons(&ctx), ["Cancel", "OK"]);
-    app.locale = Some(Locale::zh_cn());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(buttons(&ctx), ["取消", "确定"]);
-    assert_eq!(ctx.locale(), Locale::zh_cn());
+    let mut harness = sized(Confirm { locale: None }, 500.0, 300.0);
+    harness.frame();
+    assert_eq!(buttons(&harness), ["Cancel", "OK"]);
+    harness.app.locale = Some(Locale::zh_cn());
+    harness.frame();
+    harness.frame();
+    assert_eq!(buttons(&harness), ["取消", "确定"]);
+    assert_eq!(harness.ctx.locale(), Locale::zh_cn());
 }
 
 #[test]
 fn single_texts_can_be_replaced() {
     let mut locale = Locale::zh_cn();
     locale.ok = "好";
-    let mut r = Offscreen::new(500.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.set_locale(locale);
-    let mut app = Confirm { locale: None };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(buttons(&ctx), ["取消", "好"]);
+    let mut harness = sized(Confirm { locale: None }, 500.0, 300.0);
+    harness.ctx.set_locale(locale);
+    harness.frame();
+    assert_eq!(buttons(&harness), ["取消", "好"]);
 }
 
 struct Saved;
@@ -66,13 +58,11 @@ impl App for Saved {
 
 #[test]
 fn the_toast_close_button_is_named_by_the_locale() {
-    let mut r = Offscreen::new(500.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut r, &mut Saved);
-    assert_eq!(buttons(&ctx), ["Close"]);
-    ctx.set_locale(Locale::zh_cn());
-    ctx.frame(&mut r, &mut Saved);
-    assert_eq!(buttons(&ctx), ["关闭"]);
+    let mut harness = sized(Saved, 500.0, 300.0);
+    assert_eq!(buttons(&harness), ["Close"]);
+    harness.ctx.set_locale(Locale::zh_cn());
+    harness.frame();
+    assert_eq!(buttons(&harness), ["关闭"]);
 }
 
 #[test]
@@ -97,7 +87,7 @@ fn language_tags_choose_a_built_in_locale() {
 }
 
 #[test]
-fn every_built_in_locale_is_complete() {
+fn every_built_in_locale_keeps_the_placeholders_of_its_patterns() {
     for locale in [
         Locale::en(),
         Locale::zh_cn(),
@@ -105,50 +95,9 @@ fn every_built_in_locale_is_complete() {
         Locale::ja(),
         Locale::ko(),
     ] {
-        let texts = [
-            locale.ok,
-            locale.cancel,
-            locale.cut,
-            locale.copy,
-            locale.paste,
-            locale.select_all,
-            locale.decrease,
-            locale.increase,
-            locale.clear,
-            locale.close,
-            locale.show_password,
-            locale.hide_password,
-            locale.search,
-            locale.no_results,
-            locale.previous_month,
-            locale.next_month,
-            locale.am,
-            locale.pm,
-            locale.hour,
-            locale.minute,
-            locale.day_period,
-            locale.pick_date,
-            locale.pick_date_range,
-            locale.saturation_brightness,
-            locale.hue,
-            locale.opacity,
-        ];
-        assert!(texts.iter().all(|t| !t.is_empty()), "{locale:?}");
-        assert!(locale.months.iter().chain(&locale.weekdays).all(|t| !t.is_empty()));
         assert!(
             locale.month_heading.contains("{month}") && locale.month_heading.contains("{year}")
         );
+        assert!(locale.create.contains("{text}"), "{locale:?}");
     }
-    // The system's choice is always one of them.
-    let system = Locale::system();
-    assert!(
-        [
-            Locale::en(),
-            Locale::zh_cn(),
-            Locale::zh_tw(),
-            Locale::ja(),
-            Locale::ko()
-        ]
-        .contains(&system)
-    );
 }

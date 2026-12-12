@@ -222,7 +222,7 @@ breaks their lines at word boundaries. It is off by default because its dictiona
 1.1 MB to the program. Without it, such text breaks between any two characters.
 
 ```toml
-cpui = { version = "0.2.1", features = ["word-break"] }
+cpui = { version = "0.3.0", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
@@ -329,6 +329,9 @@ determine its size along the scrolling direction, so set one of the following:
 Without any of these, it shrinks to its padding along the scrolling direction. A container with
 `.overflow_hidden()` is sized the same way along its direction: a column in height, a row in width.
 
+With `.flex_row().flex_wrap()` its children wrap into lines and it scrolls vertically through
+them: set its width, and `h(…)`, `h_fill()` or `max_h(…)` for its height.
+
 `.both_axes()` makes it scroll down and across at once, for a sheet or a diagram larger than it
 both ways: its content then sizes it in neither direction, so set its width and height.
 
@@ -374,7 +377,8 @@ glides on at an even pace while it keeps turning.
 
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not built
-yet. Both scroll just enough and take effect in the same frame. `ui.scroll_offset(&area)` tells how
+yet. Both scroll just enough and take effect in the same frame; a list made with `scroll_smooth()`
+glides to the row instead, and in a window without motion jumps. `ui.scroll_offset(&area)` tells how
 far a scroll area, list, table or text input is scrolled, and `ui.set_scroll_offset(&area, offset)`
 scrolls it there, for example to open it where the user left off. `ui.scroll_metrics(&area)` adds
 how much of the content shows and how long it is: its `progress()` keeps a preview as far through
@@ -621,6 +625,35 @@ fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
         });
 }
 ```
+
+A panel the user moves, such as the layers of an editor or the inspector of a tool, is a
+`ui.floating_panel`. It takes where it is, from the top left of the window, as a `&mut (f32, f32)`
+and updates it while its title bar is dragged. `.resizable(size)` lets the edges and corners resize
+it too, and keeps the width and height in a `&mut (f32, f32)`. The app keeps both, so it can save
+them with its settings. A panel is shown for as long as it is declared; `.closable()` adds a close
+button, and `closed()` on the response tells when it was pressed. It takes no space, stays inside
+the window and blocks nothing, unlike a dialog.
+
+```rust
+use cpui::Ui;
+
+fn layers(ui: &mut Ui<'_>, open: &mut bool, at: &mut (f32, f32), size: &mut (f32, f32)) {
+    if !*open {
+        return;
+    }
+    let panel = ui.floating_panel(at).title("Layers").closable().resizable(size);
+    let (_, response) = panel.children_with_response(|ui| {
+        ui.checkbox(&mut true, "Background");
+        ui.checkbox(&mut false, "Guides");
+    });
+    *open = !response.closed();
+}
+```
+
+The title bar takes the focus; the arrow keys move the panel from there, and with Shift they resize
+a resizable one. A panel is in front of those declared before it. To bring the one that is
+pressed to the front, declare each under `ui.key` and move the one whose response says `pressed()`
+to the end of the list.
 
 ## 10. Troubleshooting
 

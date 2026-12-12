@@ -337,6 +337,22 @@ impl Context {
         self.input.down && self.input.pointer != pressed_at
     }
 
+    /// Moves the window with the press that is held, once the pointer is further from where the
+    /// press began than a click moves: until then the press is still a click, and from then it
+    /// ends in none.
+    pub(crate) fn move_window_with_press(&mut self) {
+        self.moves_window = true;
+        self.start_window_drag();
+    }
+
+    pub(super) fn start_window_drag(&mut self) {
+        // Asked of one press, it ends with that press.
+        self.moves_window &= self.input.down && !self.input.cancel;
+        if self.moves_window && self.moved_from_press() {
+            (self.moves_window, self.drag_window, self.active) = (false, true, None);
+        }
+    }
+
     /// Higher layers win, then later declarations.
     pub(super) fn topmost(&self, hits: &[(Id, Rect, u16)]) -> Option<(Id, u16)> {
         topmost_at(hits, self.input.pointer?)

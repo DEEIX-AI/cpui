@@ -1,5 +1,9 @@
 //! Icons from the `cpui-icons` set, drawn as strokes.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use cpui_icons::Placement;
 use cpui_render::{Color, Rect, Stroke};
 
 use super::{Bitmap, Element, Kind, Response, Ui, Widget};
@@ -201,8 +205,11 @@ impl Shapes {
     /// [`IconName::placement`] says.
     pub(crate) fn of(name: IconName, rect: Rect, scale: f32) -> Shapes {
         let source = name.shapes();
-        let side = rect.w * scale;
-        let place = name.placement(side, cpui_icons::STROKE_WIDTH * side / cpui_icons::GRID);
+        debug_assert!(
+            source.len() <= MOST,
+            "an icon of more shapes than are drawn"
+        );
+        let place = placement(name, rect.w * scale);
         let unit = place.side / scale / cpui_icons::GRID;
         let origin = (
             rect.x + place.offset.0 / scale,
@@ -248,4 +255,26 @@ impl Shapes {
     pub(crate) fn width(&self) -> f32 {
         self.width
     }
+}
+
+/// [`IconName::placement`] of `name` at `side` physical pixels, kept from the frame before: it is
+/// the same in every frame, and takes several times as long to find as the strokes take to place.
+fn placement(name: IconName, side: f32) -> Placement {
+    /// How many placements are kept before all are forgotten.
+    const REMEMBERED: usize = 512;
+    thread_local! {
+        static KNOWN: RefCell<HashMap<(IconName, u32), Placement>> = RefCell::new(HashMap::new());
+    }
+    let key = (name, side.to_bits());
+    if let Some(known) = KNOWN.with_borrow(|known| known.get(&key).copied()) {
+        return known;
+    }
+    let place = name.placement(side, cpui_icons::STROKE_WIDTH * side / cpui_icons::GRID);
+    KNOWN.with_borrow_mut(|known| {
+        if known.len() >= REMEMBERED {
+            known.clear();
+        }
+        known.insert(key, place);
+    });
+    place
 }

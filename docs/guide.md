@@ -13,7 +13,7 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.2.1"
+cpui = "0.3.0"
 ```
 
 Optional features add capabilities that not every application needs:
@@ -27,7 +27,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.2.1", features = ["jpeg", "i18n"] }
+cpui = { version = "0.3.0", features = ["jpeg", "i18n"] }
 ```
 
 ## 2. A first window
@@ -202,16 +202,18 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `radio_group(&mut V)` for a named set of them, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `h_fill` makes it take the remaining height, as in an editor, `no_wrap` keeps its lines whole and `mono` sets the monospace font, for code and logs |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64` |
-| Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
+| Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `creatable(&mut Option<String>)` on both for options the user types, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
 | Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`; `time_input(&mut Option<Time>)`, with `min`, `max` and `step` in minutes, on the 12-hour clock where the locale uses it |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Pagination | `pagination(&mut page, pages)`, with `siblings(n)` for the pages either side and `simple()` for just the page and count |
+| Steps | `steps(current).children(…)` declares each `item("Account")`, with `description`, `icon` and `failed`; those before `current` show a check mark, and `vertical()` stacks them |
 | Breadcrumb | `breadcrumb().children(…)` declares `item("Home")`, a link back up the path whose `.clicked()` is reported, and `current("Inbox")`, the page itself, last |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
-| Status | `progress`, `badge`, `alert` (`closable` adds a close button, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
+| Status | `progress`, with `None` while the length of the work is unknown, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
+| Floating panel | `floating_panel(&mut (x, y))`, a panel the user moves by its title bar; `resizable` adds resizing by its edges, `closable` a close button |
 | Menu bar | `menu_bar`, `menu`, with `menu_item`, `submenu`, `menu_separator`, `menu_label` |
 | Groups | `card`, `collapsible`, `accordion`, `separator`, `vertical_separator` |
 | Image, icon | `image`, `icon`; the `icon` of a button, menu item or other widget takes an `IconName` or a `&Bitmap` |
@@ -353,6 +355,44 @@ fn log(ui: &mut Ui<'_>, lines: &[String]) {
 }
 ```
 
+A list or a table shows the rows it is given, so filtering them is the app's: keep the rows that
+match, and declare those. Work them out again when the query or the rows change, and once to
+begin with.
+
+```rust
+use cpui::{TableColumn, Ui};
+
+struct Files {
+    names: Vec<String>,
+    query: String,
+    /// The rows that match the query.
+    shown: Vec<usize>,
+}
+
+impl Files {
+    /// Call when the query or the names change, and once to begin with.
+    fn filter(&mut self) {
+        let matches = |row: &usize| self.names[*row].contains(&self.query);
+        self.shown.clear();
+        self.shown.extend((0..self.names.len()).filter(matches));
+    }
+
+    fn listing(&mut self, ui: &mut Ui<'_>) {
+        if ui.text_input(&mut self.query).placeholder("Filter").changed() {
+            self.filter();
+        }
+        if self.shown.is_empty() {
+            ui.empty("No matching files");
+            return;
+        }
+        let columns = [TableColumn::new("Name")];
+        ui.table(&columns, self.shown.len()).show(|row, i| {
+            row.text(&self.names[self.shown[i]]);
+        });
+    }
+}
+```
+
 To let the user reorder items, make each one a drag source and a drop target. A drag starts when
 the mouse moves a few pixels with its button held, or from a long press on a touch screen. Escape
 cancels it, `ui.drag_preview` shows content beside the pointer, and a drag near the edge of a
@@ -427,7 +467,9 @@ on every widget: `.tooltip("…")`. It shows while the pointer rests on the widg
 focus is on it, and Escape closes it. By default it appears below the widget once the pointer has
 rested on it for a tenth of a second;
 `ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))`
-places it elsewhere and has it wait longer.
+places it elsewhere and has it wait longer. Ending that with `.children(|ui| …)` shows content of
+its own in place of the text, such as a title over a line that explains it; the text is still
+what assistive technology reads.
 
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that
@@ -556,7 +598,9 @@ are drawn.
   unchanged badge or request costs nothing. The web and mobile ignore all three, and Linux the
   badge.
 - System notifications come from the optional `cpui-notify` crate; see
-  [Notifications](notifications.md).
+  [Notifications](notifications.md). Keeping an application to one running instance,
+  shortcuts that work in any application, and a tray icon come from the optional `cpui-desktop`
+  crate; see [Desktop integration](desktop.md).
 - `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
   then shows only the window buttons. Keep a bar of your own clear of them with
   `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
@@ -574,7 +618,10 @@ are drawn.
   active, for a bar that dims as the system's does. On Windows, a right click on the bar's empty
   space and Alt + Space show the window menu, and `ui.show_window_menu(x, y)` shows it from an
   app icon in the bar. Mark the maximize button with `.maximize_button()`, and Windows 11 shows
-  Snap Layouts while the pointer rests on it.
+  Snap Layouts while the pointer rests on it. A part that only moves the window and handles
+  its own clicks, such as the body of a small floating window, calls `ui.drag_window()` while
+  it is pressed: the window moves once the pointer has gone further than a click moves, a press
+  let go before that is still a click, and a right click shows no window menu.
 - `Options::transparent(true)` makes the window show what is behind it wherever the interface
   draws nothing, as around a rounded overlay. The window has no background of its own, so give
   the parts that need one a background, such as `.bg_surface()`. Like an opaque one, it redraws
@@ -590,7 +637,9 @@ are drawn.
   `ui.set_window_position(x, y)` and `ui.set_window_size(width, height)` move and resize it, for
   example to open a window where it was last. Asked for in the first frame, the window opens
   there. `Options::centered()` opens it in the middle of the main screen's work area, or of its
-  parent. Wayland tells no position and lets no window place itself.
+  parent. `Options::maximized(true)` opens it maximized, with the size and position as the place
+  it returns to: keep `ui.window_maximized()` with them to open it as it was left. Wayland tells
+  no position and lets no window place itself.
 - `ui.monitors()` lists the screens and `ui.window_monitor()` returns the one the window is on,
   each with its bounds, its work area without the menu bar, Dock or taskbar, and its scale, in
   the same logical pixels as the window position: keep a restored window on a connected screen,
@@ -598,9 +647,10 @@ are drawn.
 - `Ui` gives the native window and display handles of the `raw-window-handle` crate, re-exported
   as `cpui::raw_window_handle`, for platform APIs and libraries that take a window: to parent a
   system dialog, for example.
-- `ui.dropped_files()` returns the files dropped onto the window this frame.
+- `ui.dropped_files()` returns the files dropped onto the window this frame, and `ui.files_hovering()` tells whether files are being dragged over it, for a drop hint. On Windows and macOS, text and links dragged in from other programs arrive in `ui.dropped_text()`, with `ui.text_hovering()` for the hint; the pointer is where they are, so `response.hovered()` of a widget tells which one they were dropped on, and a `text_input` takes the text at that place. Linux reports files only. A program running as administrator on Windows takes no drops from programs that do not, which is how Windows keeps them apart.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.
+- `ui.drag_out(&response, || DragOut::text(..))` makes a widget a source of text or files for other programs, on Windows and macOS. It starts as `drag_source` does, the system carries the drag with a small picture of its label, and the call returns `DragEnd::Dropped` or `DragEnd::Cancelled` on the frame after. Programs get a copy, and the drag can be dropped on this window too. `DragOut::files` drags files by their paths.
 - File dialogs do not block the interface. `ui.show_file_dialog(key, dialog)` opens a dialog after
   this frame. After the user chooses, `ui.file_dialog_result(key)` returns the paths in a later
   frame. A cancelled dialog produces no result; `ui.file_dialog_outcome(key)` also tells a cancel
@@ -868,8 +918,14 @@ fn main() -> Result<(), cpui::Error> {
 
 ## 11. Testing
 
-An interface can be driven frame by frame without opening a window. `Offscreen` is the drawing
-target, and `Context` holds the interface state and receives input.
+The optional `cpui-test` crate runs an app in a harness for tests: it finds widgets by role and
+name, clicks and types as a user does, keeps a clock of its own and compares what was drawn with
+reference images. See [Testing](testing.md).
+
+The harness is built on two types that are public themselves, for a test that needs more, or a
+host that draws the interface into something other than a window. An interface can be driven
+frame by frame without opening one: `Offscreen` is the drawing target, and `Context` holds the
+interface state and receives input.
 
 ```rust
 use cpui::{App, Context, Offscreen, Theme, Ui};

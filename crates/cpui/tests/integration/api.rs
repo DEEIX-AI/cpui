@@ -1,25 +1,19 @@
 //! API ergonomics: stable ids, keys, canvas recording and widget sizes.
 
-use crate::common::{Driver, rect_center};
-use cpui::{Align, App, Color, Context, Font, Offscreen, Rect, Sizing, Style, Theme, Ui};
+use cpui::{Align, App, Color, Font, Rect, Sizing, Style, Theme, Ui};
+use cpui_test::{Harness, Role};
 
-fn renderer() -> Offscreen {
-    Offscreen::new(600.0, 400.0, 1.0).unwrap()
-}
+use crate::common::{sized, window};
 
-fn click(ctx: &mut Context, r: &mut Offscreen, app: &mut impl App, at: (f32, f32)) {
-    ctx.input.pointer = Some(at);
-    ctx.input.pressed = true;
-    ctx.frame(r, app);
-    ctx.input.released = true;
-    ctx.frame(r, app);
+/// Runs `app` in the 600 × 400 window these tests are written for.
+fn large<A: App>(app: A) -> Harness<A> {
+    sized(app, 600.0, 400.0)
 }
 
 #[derive(Default)]
 struct Hint {
     show_hint: bool,
     name: String,
-    input: Rect,
 }
 
 impl App for Hint {
@@ -27,64 +21,55 @@ impl App for Hint {
         if self.show_hint {
             ui.text("提示：名字不能为空");
         }
-        self.input = ui.text_input(&mut self.name).placeholder("名字").response().rect();
+        ui.text_input(&mut self.name).placeholder("名字");
         ui.text("在输入框后面的文字");
     }
 }
 
 #[test]
 fn conditional_label_does_not_move_focus_off_the_input() {
-    let (mut r, mut ctx, mut app) = (renderer(), Context::new(Theme::light()), Hint::default());
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let at = rect_center(app.input);
-    click(&mut ctx, &mut r, &mut app, at);
-    ctx.input.text.push('张');
-    ctx.frame(&mut r, &mut app);
+    let mut harness = large(Hint::default());
+    harness.frame();
+    harness.frame();
+    let at = harness.only(Role::TextInput).center();
+    harness.click_at(at);
+    harness.type_text("张");
 
     // Ids counted per kind survive the extra text.
-    app.show_hint = true;
-    ctx.input.text.push('三');
-    let out = ctx.frame(&mut r, &mut app);
+    harness.app.show_hint = true;
+    let out = harness.type_text("三");
     assert!(out.ime);
-    assert_eq!(app.name, "张三");
+    assert_eq!(harness.app.name, "张三");
 }
 
 struct Todos {
     items: Vec<(u32, String)>,
-    inputs: Vec<(u32, Rect)>,
 }
 
 impl App for Todos {
     fn ui(&mut self, ui: &mut Ui<'_>) {
-        self.inputs.clear();
         for (key, text) in &mut self.items {
-            let rect = ui.key(*key, |ui| {
-                ui.text_input(text).placeholder("待办").response().rect()
+            ui.key(*key, |ui| {
+                ui.text_input(text).placeholder("待办");
             });
-            self.inputs.push((*key, rect));
         }
     }
 }
 
 #[test]
 fn keyed_items_keep_focus_when_reordered() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Todos {
+    let mut harness = large(Todos {
         items: vec![(1, "买菜".into()), (2, "写代码".into())],
-        inputs: Vec::new(),
-    };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let second = app.inputs.iter().find(|(k, _)| *k == 2).unwrap().1;
-    click(&mut ctx, &mut r, &mut app, rect_center(second));
+    });
+    harness.frame();
+    harness.frame();
+    harness.click_at(harness.all(Role::TextInput)[1].center());
 
     // Focus follows the keyed item.
-    app.items.swap(0, 1);
-    ctx.input.text.push('！');
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.items[0], (2, "写代码！".into()));
-    assert_eq!(app.items[1], (1, "买菜".into()));
+    harness.app.items.swap(0, 1);
+    harness.type_text("！");
+    assert_eq!(harness.app.items[0], (2, "写代码！".into()));
+    assert_eq!(harness.app.items[1], (1, "买菜".into()));
 }
 
 struct Chart {
@@ -116,31 +101,29 @@ impl App for Chart {
 
 #[test]
 fn canvas_records_draws_and_skips_unchanged_frames() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = Chart {
+    let mut harness = large(Chart {
         value: 0.5,
         sizes: Vec::new(),
-    };
+    });
 
     // The first presented frame already uses real sizes.
-    let first = ctx.frame(&mut r, &mut app);
-    assert!(!first.repaint);
-    assert_eq!(app.sizes, vec![(0.0, 0.0), (560.0, 100.0)]);
+    assert!(!harness.output().repaint);
+    assert_eq!(harness.app.sizes, vec![(0.0, 0.0), (560.0, 100.0)]);
 
-    let image = r.snapshot();
+    let image = harness.snapshot();
     let px = |x: u32, y: u32| image.pixels[(y * image.width + x) as usize] & 0x00ff_ffff;
     assert_eq!(px(150, 100), 0x00ff00);
     assert_eq!(px(450, 100), 0x101418);
 
-    assert_eq!(ctx.frame(&mut r, &mut app).damaged, 0.0);
-    app.value = 0.8;
-    let changed = ctx.frame(&mut r, &mut app);
+    assert_eq!(harness.frame().damaged, 0.0);
+    harness.app.value = 0.8;
+    let changed = harness.frame();
     assert!(
         changed.damaged > 0.0 && changed.damaged < 600.0 * 400.0 * 0.4,
         "{}",
         changed.damaged
     );
-    let image = r.snapshot();
+    let image = harness.snapshot();
     assert_eq!(
         image.pixels[(100 * image.width + 450) as usize] & 0x00ff_ffff,
         0x00ff00
@@ -167,11 +150,8 @@ fn a_faded_opaque_canvas_blends_over_the_background() {
         }
     }
 
-    let draw = |opacity: f32, opaque: bool| {
-        let mut r = renderer();
-        Context::new(Theme::light()).frame(&mut r, &mut Faded { opacity, opaque });
-        r.snapshot().pixels.clone()
-    };
+    let draw =
+        |opacity: f32, opaque: bool| large(Faded { opacity, opaque }).snapshot().pixels.clone();
     // Faded or hidden, it draws as a canvas that is not opaque.
     for opacity in [0.0, 0.5] {
         assert!(
@@ -205,14 +185,13 @@ impl App for Paragraph {
 fn long_labels_wrap_to_their_container() {
     let mut y = [0.0; 2];
     for (k, wrap) in [false, true].into_iter().enumerate() {
-        let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-        let mut app = Paragraph {
+        let mut harness = large(Paragraph {
             wrap,
             after: Rect::new(0.0, 0.0, 0.0, 0.0),
-        };
-        ctx.frame(&mut r, &mut app);
-        ctx.frame(&mut r, &mut app);
-        y[k] = app.after.y;
+        });
+        harness.frame();
+        harness.frame();
+        y[k] = harness.app.after.y;
     }
     // Wraps to at least three lines.
     let line = Theme::light().font_size * 1.5;
@@ -240,23 +219,22 @@ impl App for LongRow {
 
 #[test]
 fn list_rows_keep_text_on_one_line_with_an_ellipsis() {
-    let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-    let mut app = LongRow {
+    let mut harness = large(LongRow {
         button: Rect::new(0.0, 0.0, 0.0, 0.0),
-    };
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
+    });
+    harness.frame();
+    harness.frame();
     assert!(
-        app.button.x + app.button.w <= 200.5,
+        harness.app.button.x + harness.app.button.w <= 200.5,
         "button pushed out of the row: {:?}",
-        app.button
+        harness.app.button
     );
-    let image = r.snapshot();
+    let image = harness.snapshot();
     let px = |x: usize, y: usize| image.pixels[y * image.width as usize + x];
     let background = px(590, 390);
     let spilled = (32..120).any(|y| (0..200).any(|x| px(x, y) != background));
     assert!(!spilled, "text spilled out of the fixed-height row");
-    let text_right = app.button.x as usize;
+    let text_right = harness.app.button.x as usize;
     let ends_near_button =
         (0..30).any(|y| (text_right - 20..text_right).any(|x| px(x, y) != background));
     assert!(
@@ -289,21 +267,17 @@ impl App for Spaced {
 
 #[test]
 fn a_line_height_sets_the_height_of_each_line() {
-    let mut d = Driver::new(Spaced);
-    d.frame();
+    let mut harness = window(Spaced);
+    harness.frame();
     // Text takes no pointer, so read heights from the accessibility tree.
-    let nodes = d.nodes();
-    let height = |text: &str| {
-        let named = |n: &cpui::accesskit::Node| n.value() == Some(text) || n.label() == Some(text);
-        let bounds = nodes.iter().find(|(_, n)| named(n)).unwrap().1.bounds().unwrap();
-        bounds.y1 - bounds.y0
-    };
+    let tall = |role: Role, text: &str| f64::from(harness.get(role, text).rect().h);
+    let height = |text: &str| tall(Role::Label, text);
     let heights = [height("一行"), height("运行 cargo test"), height("自己的")];
     assert_eq!(heights, [30.0, 30.0, 12.0]);
     let wrapped = height(LONG);
     assert!(wrapped >= 60.0 && wrapped % 30.0 == 0.0, "{wrapped}");
     // Headings and the text of built-in widgets keep their own.
-    assert_eq!(height("标题一"), height("标题二"));
+    assert_eq!(tall(Role::Heading, "标题一"), tall(Role::Heading, "标题二"));
     assert_eq!(height("分组一"), height("分组二"));
 }
 
@@ -326,15 +300,10 @@ impl App for Clamped {
 
 #[test]
 fn a_line_clamp_keeps_text_to_its_lines() {
-    let mut d = Driver::new(Clamped);
-    d.frame();
+    let mut harness = window(Clamped);
+    harness.frame();
     // Text takes no pointer, so read heights from the accessibility tree.
-    let nodes = d.nodes();
-    let height = |text: &str| {
-        let named = |n: &cpui::accesskit::Node| n.value() == Some(text);
-        let bounds = nodes.iter().find(|(_, n)| named(n)).unwrap().1.bounds().unwrap();
-        bounds.y1 - bounds.y0
-    };
+    let height = |text: &str| f64::from(harness.get(Role::Label, text).rect().h);
     assert_eq!(
         [height(BODY), height(&format!("通知：{BODY}"))],
         [40.0, 40.0]
@@ -355,10 +324,9 @@ impl App for Aligned {
 fn wrapped_lines_follow_the_text_alignment() {
     // The leftmost inked x of the last line.
     let last_line_start = |align: Align| {
-        let (mut r, mut ctx) = (renderer(), Context::new(Theme::light()));
-        let mut app = Aligned(align);
-        ctx.frame(&mut r, &mut app);
-        let image = r.snapshot();
+        let mut harness = large(Aligned(align));
+        harness.frame();
+        let image = harness.snapshot();
         let (w, bg) = (image.width as usize, image.pixels[0]);
         let inked = |y: usize| (0..w).find(|&x| image.pixels[y * w + x] != bg);
         let last = (0..image.height as usize).rev().find(|&y| inked(y).is_some());

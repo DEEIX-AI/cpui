@@ -180,7 +180,7 @@ fn card(ui: &mut Ui<'_>, unread: u32) {
 泰文、老挝文、高棉文和缅甸文的词与词之间没有空格。`word-break` 功能使这些文字在词的边界处折行。该功能默认关闭，因为所需的词典会使程序增大约 1.1 MB。关闭时，这些文字在任意两个字符之间断开。
 
 ```toml
-cpui = { version = "0.2.1", features = ["word-break"] }
+cpui = { version = "0.3.0", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` 使文字保持单行，放不下时以“…”截短。表格行和定高的 `ui.list` 行中的文字默认截短。
@@ -264,6 +264,8 @@ fn settings(ui: &mut Ui<'_>, name: &mut String, note: &mut String) {
 
 三项都未设置时，它在滚动方向上缩到只剩内边距。设置了 `.overflow_hidden()` 的容器沿排列方向也按同样的规则确定尺寸：纵向容器是高度，横向容器是宽度。
 
+加 `.flex_row().flex_wrap()` 后子组件换行排列，它沿这些行纵向滚动：需要设置宽度，高度用 `h(…)`、`h_fill()` 或 `max_h(…)` 设置。
+
 `.both_axes()` 让它同时纵向和横向滚动，适合两个方向都比它大的表格或图表。此时内容在两个方向上都不决定它的尺寸，需要同时设置宽和高。
 
 ```rust
@@ -293,7 +295,7 @@ fn suggestions(ui: &mut Ui<'_>, items: &[&str]) {
 
 行数多时，使用 `ui.list(行数).row_height(行高).show(|ui, row| …)`，它只构建可见的行。各行高度不同时（例如消息），改用 `estimated_row_height(估计行高)`，每行按内容撑高，尚未量过的行按估计值计算。视口上方会增删行时，用 `row_key` 为每行指定标识，视口中的行就留在原处。使用估计行高的列表，在各行显示过之前，滚动偏移只是近似值；记录阅读位置请用 `ui.top_row(&list)`，回到该处用 `ui.set_top_row`。带表头的数据使用 `ui.table`，其表体同样只构建可见的行。列宽超过表格时，表头和各行一起横向滚动，表格获得键盘焦点时可用左右方向键；自动填充的列至少保留 40 逻辑像素。放在本身可以横向滚动的滚动区里时，表格与各列总宽一致，由外层滚动。滚动区或列表嵌套时，内层先滚动：一次手势滚到内层边界就停在那里，下一次手势才滚动外层。弹出框和对话框内的滚动不会带动下面的页面。鼠标滚轮按行滚动：macOS 上每行与系统自带的滚动视图相同，其他平台为主题正文的行距；每格的行数跟随系统设置，连续滚动时速度保持均匀。
 
-需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效。`ui.scroll_offset(&area)` 返回滚动区、列表、表格或输入框已经滚动的距离，`ui.set_scroll_offset(&area, 距离)` 滚动到指定距离，例如下次打开时回到用户上次看到的位置。`ui.scroll_metrics(&area)` 还给出可见部分和内容的总长度，用它的 `progress()` 可以让预览滚动到与旁边文字相同的比例位置。对表格和同时纵横滚动的区域，这些方法作用于纵向，横向用 `ui.scroll_offset_x`、`ui.set_scroll_offset_x` 和 `ui.scroll_metrics_x`。多行输入框和滚动区一样，可以用滚轮、触摸和滚动条滚动，光标移动时会回到光标处；设置 `no_wrap` 后还能横向滚动。用 `h_fill()` 或 `h(240)` 可以直接设定高度，不再按行数。
+需要从代码里滚动时，`ui.scroll_into_view(&response)` 把一个控件滚进可见区域，不改变焦点；`ui.scroll_to_row(&list, row)` 让列表显示指定的行，即使那一行离当前位置很远、还没有构建。两者都只滚动到刚好可见，并在当帧生效；列表设置了 `scroll_smooth()` 时，`scroll_to_row` 改为平滑滑动过去，在没有动效的窗口里仍然直接跳转。`ui.scroll_offset(&area)` 返回滚动区、列表、表格或输入框已经滚动的距离，`ui.set_scroll_offset(&area, 距离)` 滚动到指定距离，例如下次打开时回到用户上次看到的位置。`ui.scroll_metrics(&area)` 还给出可见部分和内容的总长度，用它的 `progress()` 可以让预览滚动到与旁边文字相同的比例位置。对表格和同时纵横滚动的区域，这些方法作用于纵向，横向用 `ui.scroll_offset_x`、`ui.set_scroll_offset_x` 和 `ui.scroll_metrics_x`。多行输入框和滚动区一样，可以用滚轮、触摸和滚动条滚动，光标移动时会回到光标处；设置 `no_wrap` 后还能横向滚动。用 `h_fill()` 或 `h(240)` 可以直接设定高度，不再按行数。
 
 聊天记录或日志的最新内容在末尾。在滚动区或列表上加 `.stick_to_end()`，它在末尾时就保持在末尾：末尾新增的内容始终可见；用户往回翻阅时停止跟随，翻回末尾后继续跟随。`ui.is_scrolled_to_end(&area)` 返回末尾是否可见，`ui.scroll_to_end(&area)` 滚动到末尾，例如做一个跳到最新内容的按钮。
 
@@ -498,6 +500,26 @@ fn editor(ui: &mut Ui<'_>, sidebar: &mut f32, inspector: &mut f32) {
         });
 }
 ```
+
+用户可以移动的面板，例如编辑器的图层或工具的检查器，使用 `ui.floating_panel`。它以 `&mut (f32, f32)` 接收自己相对窗口左上角的位置，拖动标题栏时更新该值。`.resizable(size)` 还允许拖动边和角调整大小，宽高保存在一个 `&mut (f32, f32)` 中。位置和大小都由应用保存，因此可以存入设置。面板只要被声明就会显示；`.closable()` 添加关闭按钮，响应的 `closed()` 表示它被按下。与对话框不同，它不占用空间，始终留在窗口内，也不阻塞其他内容。
+
+```rust
+use cpui::Ui;
+
+fn layers(ui: &mut Ui<'_>, open: &mut bool, at: &mut (f32, f32), size: &mut (f32, f32)) {
+    if !*open {
+        return;
+    }
+    let panel = ui.floating_panel(at).title("图层").closable().resizable(size);
+    let (_, response) = panel.children_with_response(|ui| {
+        ui.checkbox(&mut true, "背景");
+        ui.checkbox(&mut false, "参考线");
+    });
+    *open = !response.closed();
+}
+```
+
+标题栏可以获得焦点；此时方向键移动面板，按住 Shift 则调整可调整大小的面板。面板显示在先声明的面板之上。要让被按下的面板移到最前，给每个面板套上 `ui.key`，再把响应 `pressed()` 为真的那个移到列表末尾。
 
 ## 10. 常见问题
 

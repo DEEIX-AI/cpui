@@ -4,14 +4,15 @@
 //! and keys too.
 
 use std::ops::Range;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use crate::common::Driver;
+use crate::common::window;
 use cpui::accesskit::Role;
 use cpui::{
-    App, Context, Element, Font, Frame, Key, Offscreen, Rect, Response, Sizing, Style, TextCluster,
-    TextDirection, Theme, Ui, Widget,
+    App, Element, Font, Frame, Key, Rect, Response, Sizing, Style, TextCluster, TextDirection, Ui,
+    Widget,
 };
+use cpui_test::{Harness, Setup};
 
 /// Stars from 0 to `max`, set with the arrow keys.
 struct Stars<'v> {
@@ -96,97 +97,96 @@ impl App for Page {
     }
 }
 
-fn node(d: &Driver<Page>, label: &str) -> cpui::accesskit::Node {
-    let nodes = d.nodes();
-    let found = nodes.into_iter().find(|(_, n)| n.label() == Some(label));
-    found.unwrap_or_else(|| panic!("no node {label}")).1
-}
-
 #[test]
 fn a_canvas_is_a_tab_stop_and_takes_its_keys() {
-    let mut d = Driver::new(Page::default());
-    d.key(Key::Tab);
-    assert!(d.ctx.accessibility().focus == d.id(Role::Slider, "Quality"));
-    d.app.window_right = false;
-    d.key(Key::Right);
-    d.key(Key::Right);
-    assert_eq!((d.app.quality, d.app.price), (2, 0), "only the focused one");
+    let mut harness = window(Page::default());
+    harness.key(Key::Tab);
+    assert_eq!(harness.focused().unwrap().name(), Some("Quality"));
+    harness.app.window_right = false;
+    harness.key(Key::Right);
+    harness.key(Key::Right);
+    assert_eq!(
+        (harness.app.quality, harness.app.price),
+        (2, 0),
+        "only the focused one"
+    );
     assert!(
-        !d.app.window_right,
+        !harness.app.window_right,
         "the window does not see a key the canvas takes"
     );
-    d.key(Key::Tab);
+    harness.key(Key::Tab);
     for _ in 0..5 {
-        d.key(Key::Right);
+        harness.key(Key::Right);
     }
-    assert_eq!(d.app.price, 3, "the setting chained on the element");
+    assert_eq!(harness.app.price, 3, "the setting chained on the element");
     // Without focus there, the window has the key.
-    d.click_at((390.0, 290.0));
-    assert!(d.ctx.accessibility().focus != d.id(Role::Slider, "Price"));
-    d.app.window_right = false;
-    d.key(Key::Right);
-    assert!(d.app.window_right);
+    harness.click_at((390.0, 290.0));
+    assert!(harness.focused().is_none_or(|focused| focused.name() != Some("Price")));
+    harness.app.window_right = false;
+    harness.key(Key::Right);
+    assert!(harness.app.window_right);
 }
 
 #[test]
 fn a_canvas_describes_itself() {
-    let d = Driver::new(Page::default());
-    let quality = node(&d, "Quality");
-    assert_eq!(quality.role(), Role::Slider);
+    let harness = window(Page::default());
+    let quality = harness.get(Role::Slider, "Quality").node;
     assert_eq!(
         (quality.numeric_value(), quality.max_numeric_value()),
         (Some(0.0), Some(5.0))
     );
     assert_eq!(quality.value(), Some("0 of 5 stars"));
-    assert_eq!(node(&d, "Price").max_numeric_value(), Some(3.0));
+    assert_eq!(
+        harness.get(Role::Slider, "Price").node.max_numeric_value(),
+        Some(3.0)
+    );
     // A name alone makes it an image.
-    assert_eq!(node(&d, "Chart").role(), Role::Image);
+    harness.get(Role::Image, "Chart");
 }
 
 #[test]
 fn a_custom_area_takes_focus_and_keys_unless_disabled() {
-    let mut d = Driver::new(Page::default());
-    let map = d.id(Role::Image, "Map");
+    let mut harness = window(Page::default());
+    let map = harness.get(Role::Image, "Map").id;
     for _ in 0..3 {
-        d.key(Key::Tab);
+        harness.key(Key::Tab);
     }
-    assert!(d.ctx.accessibility().focus == map);
-    d.app.window_right = false;
-    d.key(Key::Right);
-    assert!(d.app.map_right && !d.app.window_right);
+    assert_eq!(harness.focused().map(|focused| focused.id), Some(map));
+    harness.app.window_right = false;
+    harness.key(Key::Right);
+    assert!(harness.app.map_right && !harness.app.window_right);
 
-    let mut d = Driver::new(Page {
+    let mut harness = window(Page {
         map_off: true,
         ..Page::default()
     });
-    assert!(node(&d, "Map").is_disabled());
+    assert!(harness.get(Role::Image, "Map").node.is_disabled());
     for _ in 0..3 {
-        d.key(Key::Tab);
+        harness.key(Key::Tab);
     }
-    assert!(d.ctx.accessibility().focus != map, "not a Tab stop");
+    assert_ne!(
+        harness.focused().map(|focused| focused.id),
+        Some(map),
+        "not a Tab stop"
+    );
 }
 
 #[test]
 fn a_tooltip_can_follow_the_pointer() {
-    let mut d = Driver::new(Page::default());
-    let start = Instant::now();
-    let tip = |d: &Driver<Page>| {
-        let nodes = d.nodes();
-        let (_, tip) = nodes.iter().find(|(_, n)| n.role() == Role::Tooltip)?;
-        let texts = nodes.iter().filter(|(id, _)| tip.children().contains(id));
-        texts.filter_map(|(_, n)| n.value().map(str::to_owned)).next()
+    let mut harness = window(Page::default());
+    let tip = |harness: &Harness<Page>| {
+        let tip = harness.all(Role::Tooltip).pop()?;
+        let mut texts = harness.all(Role::Label).into_iter();
+        let text = texts.find(|text| tip.node.children().contains(&text.id))?;
+        text.name().map(str::to_owned)
     };
-    let chart = d.app.chart;
-    d.ctx.input.time = Some(start);
-    d.ctx.input.pointer = Some((chart.x + 45.0, chart.y + 10.0));
-    d.frame();
-    assert_eq!(tip(&d), None, "not before the delay");
-    d.ctx.input.time = Some(start + Duration::from_millis(300));
-    d.frame();
-    assert_eq!(tip(&d).as_deref(), Some("Point 2"));
-    d.ctx.input.pointer = Some((chart.x + 125.0, chart.y + 10.0));
-    d.frame();
-    assert_eq!(tip(&d).as_deref(), Some("Point 6"));
+    let chart = harness.app.chart;
+    harness.move_to((chart.x + 45.0, chart.y + 10.0));
+    assert_eq!(tip(&harness), None, "not before the delay");
+    harness.advance(Duration::from_millis(300));
+    assert_eq!(tip(&harness).as_deref(), Some("Point 2"));
+    harness.move_to((chart.x + 125.0, chart.y + 10.0));
+    assert_eq!(tip(&harness).as_deref(), Some("Point 6"));
 }
 
 const FONT: Font = Font::ui(14.0);
@@ -264,9 +264,8 @@ impl App for Editor {
 #[test]
 fn layout_measures_text_as_the_frame_draws_it_at_any_scale() {
     for scale in [1.0, 2.0] {
-        let mut window = Offscreen::new(300.0, 120.0, scale).unwrap();
-        let mut editor = Editor::default();
-        Context::new(Theme::light()).frame(&mut window, &mut editor);
+        let setup = Setup::new().size(300, 120).scale(scale);
+        let editor = Harness::with(setup, Editor::default()).app;
         let layout = &editor.layout;
         assert_eq!(layout.scale, scale);
         assert_eq!(layout.index, part().start);

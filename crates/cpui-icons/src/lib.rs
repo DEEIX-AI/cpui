@@ -567,30 +567,58 @@ impl IconName {
     /// assert!(matches!(close[0], Shape::Line { .. }));
     /// ```
     pub fn shapes(self) -> Shapes {
-        let mut shapes = Shapes {
-            items: [Shape::Line {
-                from: (0.0, 0.0),
-                to: (0.0, 0.0),
-            }; MAX_SHAPES],
-            len: 0,
-        };
-        draw(self, &mut shapes);
-        shapes
+        let at = self as usize;
+        Shapes(&TABLE.0[usize::from(TABLE.1[at])..usize::from(TABLE.1[at + 1])])
     }
 }
 
+/// How many shapes the icons have between them.
+const TOTAL: usize = {
+    let (mut total, mut at) = (0, 0);
+    while at < IconName::ALL.len() {
+        let mut shapes = Drawing::EMPTY;
+        draw(IconName::ALL[at], &mut shapes);
+        total += shapes.len;
+        at += 1;
+    }
+    // The table counts in `u16`.
+    assert!(total <= u16::MAX as usize);
+    total
+};
+
+/// The shapes of every icon one after another, in the order of [`IconName::ALL`], and where
+/// those of each begin. Worked out as the crate is built, which takes less room in a program
+/// than code that draws each icon.
+static TABLE: ([Shape; TOTAL], [u16; IconName::ALL.len() + 1]) = {
+    let mut all = [Drawing::EMPTY.items[0]; TOTAL];
+    let mut starts = [0; IconName::ALL.len() + 1];
+    let (mut total, mut at) = (0, 0);
+    while at < IconName::ALL.len() {
+        // The place of an icon in the table is its number.
+        assert!(IconName::ALL[at] as usize == at);
+        let mut shapes = Drawing::EMPTY;
+        draw(IconName::ALL[at], &mut shapes);
+        let mut shape = 0;
+        while shape < shapes.len {
+            all[total + shape] = shapes.items[shape];
+            shape += 1;
+        }
+        total += shapes.len;
+        at += 1;
+        starts[at] = total as u16;
+    }
+    (all, starts)
+};
+
 /// The strokes of an icon, returned by [`IconName::shapes`]. It dereferences to a slice.
 #[derive(Debug, Clone, Copy)]
-pub struct Shapes {
-    items: [Shape; MAX_SHAPES],
-    len: usize,
-}
+pub struct Shapes(&'static [Shape]);
 
 impl core::ops::Deref for Shapes {
     type Target = [Shape];
 
     fn deref(&self) -> &[Shape] {
-        &self.items[..self.len]
+        self.0
     }
 }
 
@@ -603,43 +631,57 @@ impl<'a> IntoIterator for &'a Shapes {
     }
 }
 
-impl Shapes {
-    fn push(&mut self, shape: Shape) {
-        debug_assert!(self.len < MAX_SHAPES, "too many shapes in an icon");
-        if let Some(slot) = self.items.get_mut(self.len) {
-            *slot = shape;
-            self.len += 1;
-        }
+/// The shapes of one icon while they are drawn into the table.
+struct Drawing {
+    items: [Shape; MAX_SHAPES],
+    len: usize,
+}
+
+impl Drawing {
+    const EMPTY: Drawing = Drawing {
+        items: [Shape::Line {
+            from: (0.0, 0.0),
+            to: (0.0, 0.0),
+        }; MAX_SHAPES],
+        len: 0,
+    };
+
+    const fn push(&mut self, shape: Shape) {
+        assert!(self.len < MAX_SHAPES, "too many shapes in an icon");
+        self.items[self.len] = shape;
+        self.len += 1;
     }
 
-    fn line(&mut self, from: (f32, f32), to: (f32, f32)) {
+    const fn line(&mut self, from: (f32, f32), to: (f32, f32)) {
         self.push(Shape::Line { from, to });
     }
 
-    fn path(&mut self, points: &[(f32, f32)]) {
-        for pair in points.windows(2) {
-            self.line(pair[0], pair[1]);
+    const fn path(&mut self, points: &[(f32, f32)]) {
+        let mut at = 1;
+        while at < points.len() {
+            self.line(points[at - 1], points[at]);
+            at += 1;
         }
     }
 
     /// A closed outline through `points`.
-    fn polygon(&mut self, points: &[(f32, f32)]) {
+    const fn polygon(&mut self, points: &[(f32, f32)]) {
         self.path(points);
         if let (Some(&first), Some(&last)) = (points.first(), points.last()) {
             self.line(last, first);
         }
     }
 
-    fn circle(&mut self, center: (f32, f32), radius: f32) {
+    const fn circle(&mut self, center: (f32, f32), radius: f32) {
         self.push(Shape::Circle { center, radius });
     }
 
-    fn dot(&mut self, center: (f32, f32)) {
+    const fn dot(&mut self, center: (f32, f32)) {
         self.circle(center, 0.25);
     }
 
     /// Angles in degrees, clockwise, with 0 pointing right.
-    fn arc(&mut self, center: (f32, f32), radius: f32, start: f32, end: f32) {
+    const fn arc(&mut self, center: (f32, f32), radius: f32, start: f32, end: f32) {
         self.push(Shape::Arc {
             center,
             radius,
@@ -648,7 +690,7 @@ impl Shapes {
         });
     }
 
-    fn rounded(&mut self, (x, y): (f32, f32), (w, h): (f32, f32), r: f32) {
+    const fn rounded(&mut self, (x, y): (f32, f32), (w, h): (f32, f32), r: f32) {
         let (right, bottom) = (x + w, y + h);
         self.line((x + r, y), (right - r, y));
         self.line((right, y + r), (right, bottom - r));
@@ -661,7 +703,7 @@ impl Shapes {
     }
 
     /// A page with its top right corner folded over in a curve, under the file icons.
-    fn page(&mut self) {
+    const fn page(&mut self) {
         self.arc((9.375, 7.5), 4.5, 180.0, 270.0);
         self.path(&[(9.375, 3.0), (14.85, 3.0), (19.125, 7.275), (19.125, 16.5)]);
         self.arc((14.625, 16.5), 4.5, 0.0, 90.0);
@@ -673,7 +715,7 @@ impl Shapes {
     }
 
     /// An open tray with rounded bottom corners, under the download and upload icons.
-    fn tray(&mut self) {
+    const fn tray(&mut self) {
         self.line((4.0, 15.0), (4.0, 18.0));
         self.arc((6.0, 18.0), 2.0, 90.0, 180.0);
         self.line((6.0, 20.0), (18.0, 20.0));
@@ -682,7 +724,7 @@ impl Shapes {
     }
 }
 
-fn draw(name: IconName, s: &mut Shapes) {
+const fn draw(name: IconName, s: &mut Drawing) {
     use IconName as I;
     match name {
         I::ArrowUp => {
@@ -859,9 +901,9 @@ fn draw(name: IconName, s: &mut Shapes) {
             s.path(&[(3.5, 7.0), (12.0, 13.0), (20.5, 7.0)]);
         }
         I::Menu => {
-            for y in [6.0, 12.0, 18.0] {
-                s.line((4.0, y), (20.0, y));
-            }
+            s.line((4.0, 6.0), (20.0, 6.0));
+            s.line((4.0, 12.0), (20.0, 12.0));
+            s.line((4.0, 18.0), (20.0, 18.0));
         }
         I::Minus => s.line((5.0, 12.0), (19.0, 12.0)),
         I::Moon => {
@@ -941,11 +983,14 @@ fn draw(name: IconName, s: &mut Shapes) {
                 (0.0, -1.0),
                 (D, -D),
             ];
-            for (dx, dy) in rays {
+            let mut ray = 0;
+            while ray < rays.len() {
+                let (dx, dy) = rays[ray];
                 s.line(
                     (12.0 + 7.0 * dx, 12.0 + 7.0 * dy),
                     (12.0 + 9.0 * dx, 12.0 + 9.0 * dy),
                 );
+                ray += 1;
             }
         }
         I::Trash => {

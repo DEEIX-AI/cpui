@@ -1,8 +1,9 @@
 //! The accessibility tree and actions from assistive technology.
 
-use crate::common::Driver;
-use cpui::accesskit::{Action, ActionData, ActionRequest, Node, NodeId, Role, Toggled, TreeId};
-use cpui::{App, Bitmap, Context, Key, Offscreen, Response, Style, Theme, Ui, Widget};
+use crate::common::{sized, window};
+use cpui::accesskit::{Action, ActionData, ActionRequest, Node, Role, Toggled, TreeId};
+use cpui::{App, Bitmap, Context, Key, Response, Style, Ui, Widget};
+use cpui_test::{Element, Harness, Setup};
 
 #[derive(Default)]
 struct Form {
@@ -43,103 +44,109 @@ impl App for Form {
 
 #[test]
 fn a_modal_blocks_background_typing_and_accessibility_and_restores_focus() {
-    let mut d = form(Form {
+    let mut harness = form(Form {
         name: "original".into(),
         ..Form::default()
     });
-    act(&mut d, Role::TextInput, Action::Focus, None);
-    let (field, _) = d.first_of(Role::TextInput);
-    let (target_node, _) = d.first_of(Role::Button);
-    d.app.dialog = true;
-    d.frame();
-    assert!(d.nodes().iter().all(|(id, _)| *id != field && *id != target_node));
-    assert!(!d.ctx.accessibility_action(ActionRequest {
+    act(&mut harness, Role::TextInput, Action::Focus, None);
+    let field = harness.only(Role::TextInput).id;
+    let target_node = harness.only(Role::Button).id;
+    harness.app.dialog = true;
+    harness.frame();
+    assert!(
+        harness
+            .ctx
+            .accessibility()
+            .nodes
+            .iter()
+            .all(|(id, _)| *id != field && *id != target_node)
+    );
+    assert!(!harness.ctx.accessibility_action(ActionRequest {
         action: Action::Click,
         target_tree: TreeId::ROOT,
         target_node,
         data: None,
     }));
-    d.ctx.input.text.push_str("background");
-    d.frame();
-    assert_eq!(d.app.name, "original");
-    assert_eq!(d.app.clicks, 0);
+    harness.type_text("background");
+    assert_eq!(harness.app.name, "original");
+    assert_eq!(harness.app.clicks, 0);
 
     // Stop sending the open request, then dismiss the dialog as a user would.
-    d.app.dialog = false;
-    d.ctx.input.keys.push(Key::Escape);
-    d.frame();
-    d.frame();
-    assert_eq!(d.ctx.accessibility().focus, field);
+    harness.app.dialog = false;
+    harness.key(Key::Escape);
+    harness.frame();
+    assert_eq!(harness.focused().map(|focused| focused.id), Some(field));
 }
 
 /// The form on a screen at twice the scale, with its second frame built.
-fn form(app: Form) -> Driver<Form> {
-    let mut d = Driver::with_scale(app, 400.0, 500.0, 2.0);
-    d.frame();
-    d
+fn form(app: Form) -> Harness<Form> {
+    let mut harness = Harness::with(Setup::new().size(400, 500).scale(2.0), app);
+    harness.frame();
+    harness
 }
 
 /// Sends `action` to the first node of `role`, then draws an idle frame.
-fn act(d: &mut Driver<Form>, role: Role, action: Action, data: Option<ActionData>) {
+fn act(harness: &mut Harness<Form>, role: Role, action: Action, data: Option<ActionData>) {
     let request = ActionRequest {
         action,
         target_tree: TreeId::ROOT,
-        target_node: d.first_of(role).0,
+        target_node: harness.only(role).id,
         data,
     };
-    assert!(d.ctx.accessibility_action(request));
-    d.frame();
-    d.frame();
+    assert!(harness.ctx.accessibility_action(request));
+    harness.frame();
+    harness.frame();
 }
 
 #[test]
 fn widgets_describe_their_role_name_and_state() {
-    let d = form(Form {
+    let harness = form(Form {
         name: "张三".into(),
         agree: true,
         volume: 4.0,
         ..Form::default()
     });
-    let update = d.ctx.accessibility();
+    let update = harness.ctx.accessibility();
     let root = update.tree.as_ref().unwrap().root;
     let (_, window) = update.nodes.iter().find(|(id, _)| *id == root).unwrap();
     assert_eq!(window.role(), Role::Window);
     assert!(!window.children().is_empty());
 
-    assert_eq!(d.first(Role::Heading).label(), Some("设置"));
-    assert_eq!(d.first(Role::Label).value(), Some("说明文字"));
-    assert_eq!(d.first(Role::TextInput).value(), Some("张三"));
-    assert_eq!(d.first(Role::Button).label(), Some("提交"));
-    let check = d.first(Role::CheckBox);
+    assert_eq!(harness.only(Role::Heading).node.label(), Some("设置"));
+    assert_eq!(harness.only(Role::Label).node.value(), Some("说明文字"));
+    assert_eq!(harness.only(Role::TextInput).node.value(), Some("张三"));
+    assert_eq!(harness.only(Role::Button).node.label(), Some("提交"));
+    let check = harness.only(Role::CheckBox).node;
     assert_eq!(
         (check.label(), check.toggled()),
         (Some("同意条款"), Some(Toggled::True))
     );
-    let slider = d.first(Role::Slider);
+    let slider = harness.only(Role::Slider).node;
     let range = (slider.min_numeric_value(), slider.max_numeric_value());
     assert_eq!(
         (slider.numeric_value(), range),
         (Some(4.0), (Some(0.0), Some(10.0)))
     );
-    let combo = d.first(Role::ComboBox);
+    let combo = harness.only(Role::ComboBox).node;
     assert_eq!(
         (combo.value(), combo.is_expanded()),
         (Some("苹果"), Some(false))
     );
-    let tabs = d.first(Role::TabList);
+    let tabs = harness.only(Role::TabList).node;
     assert_eq!(tabs.children().len(), 2);
-    assert_eq!(d.first(Role::Tab).is_selected(), Some(true));
-    assert_eq!(d.first(Role::ProgressIndicator).numeric_value(), Some(0.25));
-    assert!(d.first(Role::Button).bounds().is_some_and(|b| b.x1 > b.x0));
+    assert_eq!(harness.all(Role::Tab)[0].node.is_selected(), Some(true));
+    assert_eq!(
+        harness.only(Role::ProgressIndicator).node.numeric_value(),
+        Some(0.25)
+    );
+    assert!(harness.only(Role::Button).node.bounds().is_some_and(|b| b.x1 > b.x0));
 }
 
 #[test]
 fn text_inside_a_widget_is_not_listed_twice() {
-    let d = form(Form::default());
-    let labels: Vec<_> = (d.nodes().into_iter())
-        .filter(|(_, n)| n.role() == Role::Label)
-        .map(|(_, n)| n.value().unwrap_or_default().to_owned())
-        .collect();
+    let harness = form(Form::default());
+    let labels = harness.all(Role::Label);
+    let labels: Vec<_> = labels.iter().filter_map(|label| label.name()).collect();
     assert_eq!(
         labels,
         ["说明文字"],
@@ -158,10 +165,8 @@ fn keys_and_alerts_are_read_once() {
             ui.alert("已保存").title("完成");
         }
     }
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut target, &mut Page);
-    let update = ctx.accessibility();
+    let harness = sized(Page, 300.0, 200.0);
+    let update = harness.ctx.accessibility();
     let spoken: Vec<_> = (update.nodes.iter())
         .filter(|(_, n)| n.role() != Role::Window)
         .map(|(_, n)| (n.role(), n.label(), n.value()))
@@ -199,27 +204,91 @@ fn a_closable_alert_reports_its_button_apart_from_a_press_on_it() {
         }
     }
 
-    let mut d = Driver::new(Page::default());
+    let mut harness = window(Page::default());
     let alert = |text: &str| {
-        let nodes = d.nodes().into_iter().map(|(_, node)| node);
-        let found = |node: &Node| node.role() == Role::Alert && node.value() == Some(text);
-        nodes.into_iter().find(found).unwrap()
+        let mut alerts = harness.all(Role::Alert).into_iter();
+        alerts.find(|alert| alert.node.value() == Some(text)).unwrap()
     };
     let (plain, short, saved) = (alert("Plain"), alert("Short"), alert(LONG));
-    let tall = |node: &Node| node.bounds().unwrap().height();
+    let tall = |alert: &Element| alert.rect().h;
     assert_eq!(tall(&short), tall(&plain), "the button adds no height");
     assert!(
         tall(&saved) > tall(&plain),
         "the long word breaks onto more lines"
     );
-    d.click_node(&saved);
-    assert!(d.app.pressed && !d.app.closed);
+    harness.click_at(saved.center());
+    assert!(harness.app.pressed && !harness.app.closed);
     // The button is listed by its name, and takes the keyboard; the first Tab is the short one's.
-    d.node(Role::Button, "Close");
-    d.key(Key::Tab);
-    d.key(Key::Tab);
-    d.key(Key::Enter);
-    assert!(d.app.closed);
+    assert_eq!(harness.all(Role::Button)[0].name(), Some("Close"));
+    harness.key(Key::Tab);
+    harness.key(Key::Tab);
+    harness.key(Key::Enter);
+    assert!(harness.app.closed);
+}
+
+#[test]
+fn a_closable_badge_lists_its_button_described_by_the_badge() {
+    struct Page {
+        tags: Vec<&'static str>,
+        locked: bool,
+        clicked: bool,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            // In a card clicked as a whole, as the tags of an item in a list are.
+            let card = ui.row().gap(6).p(8).children_with_response(|ui| {
+                ui.badge("Plain");
+                self.tags.retain(|tag| !ui.badge(tag).closable().closed());
+                self.locked |= ui.badge("Locked").closable().disabled(true).closed();
+            });
+            self.clicked |= card.1.clicked();
+        }
+    }
+
+    let mut harness = window(Page {
+        tags: vec!["Rust", "Design", "Docs"],
+        locked: false,
+        clicked: false,
+    });
+    // A badge is found by its text, and its button by the text of the badge it closes.
+    let find = |harness: &Harness<Page>, role: Role, text: &str| {
+        let found = |node: &Node| node.value() == Some(text) || node.description() == Some(text);
+        let mut elements = harness.all(role).into_iter();
+        elements.find(|element| found(&element.node)).unwrap()
+    };
+    let badge = |harness: &Harness<Page>, text: &str| find(harness, Role::Label, text);
+    let close = |harness: &Harness<Page>, text: &str| find(harness, Role::Button, text);
+    let rect = |element: Element| element.node.bounds().unwrap();
+    let (plain, rust) = (
+        rect(badge(&harness, "Plain")),
+        rect(badge(&harness, "Rust")),
+    );
+    assert_eq!(rust.height(), plain.height(), "the button adds no height");
+    let button = rect(close(&harness, "Rust"));
+    assert_eq!(rust.union(button), rust, "the button is inside the badge");
+    // Every button has the same name, and the text of its badge tells them apart.
+    assert_eq!(close(&harness, "Docs").name(), Some("Close"));
+    // It takes the keyboard; the first Tab is the first badge's.
+    harness.key(Key::Tab);
+    harness.key(Key::Enter);
+    assert_eq!(harness.app.tags, ["Design", "Docs"]);
+    harness.click_at(close(&harness, "Docs").center());
+    assert_eq!(harness.app.tags, ["Design"]);
+    assert!(
+        !harness.app.clicked,
+        "the button takes its presses from the card"
+    );
+    harness.click_at(badge(&harness, "Design").center());
+    assert!(
+        harness.app.clicked,
+        "the rest of the badge leaves them to the card"
+    );
+    // A disabled one is listed as such and ignores presses.
+    let locked = close(&harness, "Locked");
+    assert!(locked.node.is_disabled());
+    harness.click_at(locked.center());
+    assert!(!harness.app.locked);
 }
 
 /// A widget in a field is named by it unless it has its own name.
@@ -238,14 +307,8 @@ fn controls_are_named_by_their_aria_label() {
             });
         }
     }
-    let mut target = Offscreen::new(300.0, 400.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut target, &mut Page::default());
-    let update = ctx.accessibility();
-    let name = |role: Role| {
-        let node = update.nodes.iter().find(|(_, n)| n.role() == role);
-        node.and_then(|(_, n)| n.label().map(str::to_owned))
-    };
+    let harness = sized(Page::default(), 300.0, 400.0);
+    let name = |role: Role| harness.only(role).name().map(str::to_owned);
     assert_eq!(name(Role::Slider).as_deref(), Some("音量"));
     assert_eq!(name(Role::ProgressIndicator).as_deref(), Some("进度"));
     assert_eq!(name(Role::SpinButton).as_deref(), Some("席位"));
@@ -264,24 +327,19 @@ fn images_are_named_by_their_alt_text() {
         }
     }
     let bitmap = Bitmap::from_rgba(4, 4, vec![0x80; 4 * 4 * 4]).unwrap();
-    let mut target = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut target, &mut Page(bitmap));
-    let update = ctx.accessibility();
-    let images: Vec<_> = (update.nodes.iter())
-        .filter(|(_, n)| n.role() == Role::Image)
-        .map(|(_, n)| n.label())
-        .collect();
+    let harness = sized(Page(bitmap), 300.0, 200.0);
+    let images = harness.all(Role::Image);
+    let images: Vec<_> = images.iter().map(|image| image.name()).collect();
     assert_eq!(images, [Some("头像")]);
 }
 
 #[test]
 fn dialogs_are_modal_and_named_by_their_title() {
-    let d = form(Form {
+    let harness = form(Form {
         dialog: true,
         ..Form::default()
     });
-    let dialog = d.first(Role::Dialog);
+    let dialog = harness.only(Role::Dialog).node;
     assert_eq!(
         (dialog.label(), dialog.is_modal()),
         (Some("确认删除"), true)
@@ -290,55 +348,43 @@ fn dialogs_are_modal_and_named_by_their_title() {
 }
 
 #[test]
-fn focus_follows_the_keyboard() {
-    let mut d = form(Form::default());
-    d.ctx.input.keys.push(Key::Tab);
-    d.frame();
-    d.frame();
-    let (input, _) = d.first_of(Role::TextInput);
-    assert_eq!(d.ctx.accessibility().focus, input);
-}
-
-#[test]
 fn assistive_actions_click_set_values_and_step_sliders() {
-    let mut d = form(Form::default());
-    act(&mut d, Role::Button, Action::Click, None);
-    assert_eq!(d.app.clicks, 1);
-    act(&mut d, Role::CheckBox, Action::Click, None);
-    assert!(d.app.agree);
+    let mut harness = form(Form::default());
+    act(&mut harness, Role::Button, Action::Click, None);
+    assert_eq!(harness.app.clicks, 1);
+    act(&mut harness, Role::CheckBox, Action::Click, None);
+    assert!(harness.app.agree);
     act(
-        &mut d,
+        &mut harness,
         Role::TextInput,
         Action::SetValue,
         Some(ActionData::Value("李四".into())),
     );
-    assert_eq!(d.app.name, "李四");
-    act(&mut d, Role::Slider, Action::Increment, None);
-    act(&mut d, Role::Slider, Action::Increment, None);
-    assert_eq!(d.app.volume, 2.0);
-    act(&mut d, Role::Slider, Action::Decrement, None);
-    assert_eq!(d.app.volume, 1.0);
-    act(&mut d, Role::Button, Action::Focus, None);
-    let (button, _) = d.first_of(Role::Button);
-    assert_eq!(d.ctx.accessibility().focus, button);
+    assert_eq!(harness.app.name, "李四");
+    act(&mut harness, Role::Slider, Action::Increment, None);
+    act(&mut harness, Role::Slider, Action::Increment, None);
+    assert_eq!(harness.app.volume, 2.0);
+    act(&mut harness, Role::Slider, Action::Decrement, None);
+    assert_eq!(harness.app.volume, 1.0);
+    act(&mut harness, Role::Button, Action::Focus, None);
+    assert_eq!(harness.focused(), Some(harness.only(Role::Button)));
 }
 
 #[test]
 fn trees_are_valid_for_the_platform_adapters() {
     // `accesskit_consumer`, used by platform adapters, fails on incomplete trees.
-    let mut d = form(Form {
+    let mut harness = form(Form {
         dialog: true,
         ..Form::default()
     });
-    let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
+    let tree = accesskit_consumer::Tree::new(harness.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
-    d.app.dialog = false;
-    d.ctx.input.keys.push(Key::Escape);
-    d.frame();
-    act(&mut d, Role::ComboBox, Action::Click, None);
-    assert_eq!(d.first(Role::ComboBox).is_expanded(), Some(true));
-    assert_eq!(d.first(Role::ListBox).children().len(), 2);
-    let tree = accesskit_consumer::Tree::new(d.ctx.accessibility(), true);
+    harness.app.dialog = false;
+    harness.key(Key::Escape);
+    act(&mut harness, Role::ComboBox, Action::Click, None);
+    assert_eq!(harness.only(Role::ComboBox).node.is_expanded(), Some(true));
+    assert_eq!(harness.only(Role::ListBox).node.children().len(), 2);
+    let tree = accesskit_consumer::Tree::new(harness.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
 }
 
@@ -358,14 +404,10 @@ fn duplicate_keys_keep_the_tree_valid() {
             });
         }
     }
-    let mut r = Offscreen::new(300.0, 300.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut r, &mut Duplicates);
-    ctx.frame(&mut r, &mut Duplicates);
-    let update = ctx.accessibility();
-    let buttons = (update.nodes.iter()).filter(|(_, n)| n.role() == Role::Button);
-    assert_eq!(buttons.count(), 2);
-    let tree = accesskit_consumer::Tree::new(update, true);
+    let mut harness = sized(Duplicates, 300.0, 300.0);
+    harness.frame();
+    assert_eq!(harness.all(Role::Button).len(), 2);
+    let tree = accesskit_consumer::Tree::new(harness.ctx.accessibility(), true);
     assert!(tree.state().root().children().count() > 0);
 }
 
@@ -387,37 +429,37 @@ fn focus_on_a_control_the_tree_leaves_out_falls_on_the_window() {
             ui.add(Card).aria_role(Role::Button).aria_label("Card");
         }
     }
-    let mut r = Offscreen::new(300.0, 200.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    ctx.frame(&mut r, &mut Form);
-    ctx.input.keys.push(Key::Tab);
-    ctx.frame(&mut r, &mut Form);
-    ctx.frame(&mut r, &mut Form);
-    let update = ctx.accessibility();
-    assert!(update.nodes.iter().all(|(_, n)| n.role() != Role::TextInput));
-    assert_eq!(update.focus, update.tree.as_ref().unwrap().root);
-    accesskit_consumer::Tree::new(update, true);
+    let mut harness = sized(Form, 300.0, 200.0);
+    harness.key(Key::Tab);
+    harness.frame();
+    assert!(harness.all(Role::TextInput).is_empty());
+    assert_eq!(harness.focused(), None);
+    accesskit_consumer::Tree::new(harness.ctx.accessibility(), true);
 }
 
 #[test]
 fn read_only_inputs_only_advertise_and_accept_focus() {
-    let mut d = form(Form {
+    let mut harness = form(Form {
         name: "original".into(),
         read_only: true,
         ..Form::default()
     });
-    let (target_node, node) = d.first_of(Role::TextInput);
+    let cpui_test::Element {
+        id: target_node,
+        node,
+        ..
+    } = harness.only(Role::TextInput);
     assert!(node.supports_action(Action::Focus));
     assert!(!node.supports_action(Action::SetValue));
-    let accepted = d.ctx.accessibility_action(ActionRequest {
+    let accepted = harness.ctx.accessibility_action(ActionRequest {
         action: Action::SetValue,
         target_tree: TreeId::ROOT,
         target_node,
         data: Some(ActionData::Value("replacement".into())),
     });
     assert!(!accepted);
-    d.frame();
-    assert_eq!(d.app.name, "original");
+    harness.frame();
+    assert_eq!(harness.app.name, "original");
 }
 
 /// Pairs of controls for requests queued before one frame.
@@ -443,16 +485,13 @@ impl App for Pair {
     }
 }
 
-fn pair() -> (Offscreen, Context, Pair) {
-    let mut r = Offscreen::new(400.0, 320.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Pair {
+fn pair() -> Harness<Pair> {
+    let pair = Pair {
         sliders: [2.0, 6.0],
         text: ["old 0".into(), "old 1".into()],
         clicks: [0, 0],
     };
-    ctx.frame(&mut r, &mut app);
-    (r, ctx, app)
+    sized(pair, 400.0, 320.0)
 }
 
 /// Sends `action` to the node labeled `label`.
@@ -471,85 +510,71 @@ fn request(ctx: &mut Context, label: &str, action: Action, data: Option<ActionDa
     assert!(ctx.accessibility_action(request), "{label}");
 }
 
-fn node_of(ctx: &Context, label: &str) -> NodeId {
-    let nodes = ctx.accessibility().nodes;
-    nodes
-        .into_iter()
-        .find(|(_, n)| n.label() == Some(label))
-        .map(|(id, _)| id)
-        .unwrap()
-}
-
 #[test]
 fn requests_queued_before_a_frame_each_reach_their_target() {
-    let (mut r, mut ctx, mut app) = pair();
-    request(&mut ctx, "Slider 0", Action::Increment, None);
-    request(&mut ctx, "Slider 1", Action::Increment, None);
+    let mut harness = pair();
+    request(&mut harness.ctx, "Slider 0", Action::Increment, None);
+    request(&mut harness.ctx, "Slider 1", Action::Increment, None);
     for i in 0..2 {
         let value = Some(ActionData::Value(format!("new {i}").into()));
-        request(&mut ctx, &format!("Text {i}"), Action::SetValue, value);
+        request(
+            &mut harness.ctx,
+            &format!("Text {i}"),
+            Action::SetValue,
+            value,
+        );
     }
-    request(&mut ctx, "Button 0", Action::Click, None);
-    request(&mut ctx, "Button 1", Action::Click, None);
+    request(&mut harness.ctx, "Button 0", Action::Click, None);
+    request(&mut harness.ctx, "Button 1", Action::Click, None);
     // Six requests, one per pass: they may take a second frame.
-    assert!(ctx.frame(&mut r, &mut app).repaint);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.sliders, [3.0, 7.0]);
-    assert_eq!(app.text, ["new 0", "new 1"]);
-    assert_eq!(app.clicks, [1, 1]);
+    assert!(harness.frame().repaint);
+    harness.frame();
+    assert_eq!(harness.app.sliders, [3.0, 7.0]);
+    assert_eq!(harness.app.text, ["new 0", "new 1"]);
+    assert_eq!(harness.app.clicks, [1, 1]);
 }
 
 #[test]
 fn a_step_then_a_focus_elsewhere_steps_the_first_control() {
-    let (mut r, mut ctx, mut app) = pair();
-    request(&mut ctx, "Slider 0", Action::Increment, None);
-    request(&mut ctx, "Text 1", Action::Focus, None);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.sliders, [3.0, 6.0]);
-    assert_eq!(ctx.accessibility().focus, node_of(&ctx, "Text 1"));
+    let mut harness = pair();
+    request(&mut harness.ctx, "Slider 0", Action::Increment, None);
+    request(&mut harness.ctx, "Text 1", Action::Focus, None);
+    harness.frame();
+    assert_eq!(harness.app.sliders, [3.0, 6.0]);
+    assert_eq!(harness.focused().unwrap().name(), Some("Text 1"));
 }
 
 #[test]
 fn requests_beyond_a_frame_carry_over_in_order() {
-    let (mut r, mut ctx, mut app) = pair();
+    let mut harness = pair();
     for _ in 0..4 {
-        request(&mut ctx, "Slider 0", Action::Increment, None);
-        request(&mut ctx, "Slider 1", Action::Decrement, None);
+        request(&mut harness.ctx, "Slider 0", Action::Increment, None);
+        request(&mut harness.ctx, "Slider 1", Action::Decrement, None);
     }
-    let mut frames = 0;
-    while ctx.frame(&mut r, &mut app).repaint {
-        frames += 1;
-        assert!(frames < 10, "settles");
-    }
-    assert_eq!(app.sliders, [6.0, 2.0]);
-    assert_eq!(ctx.accessibility().focus, node_of(&ctx, "Slider 1"));
+    harness.settle();
+    assert_eq!(harness.app.sliders, [6.0, 2.0]);
+    assert_eq!(harness.focused().unwrap().name(), Some("Slider 1"));
 }
 
 #[test]
 fn typed_text_reaches_the_focused_field_before_a_request_moves_focus() {
-    let (mut r, mut ctx, mut app) = pair();
-    request(&mut ctx, "Text 0", Action::Focus, None);
-    ctx.frame(&mut r, &mut app);
-    ctx.input.text.push('!');
-    request(&mut ctx, "Text 1", Action::Focus, None);
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.text, ["old 0!", "old 1"]);
-    assert_eq!(ctx.accessibility().focus, node_of(&ctx, "Text 1"));
+    let mut harness = pair();
+    request(&mut harness.ctx, "Text 0", Action::Focus, None);
+    harness.frame();
+    harness.ctx.input.text.push('!');
+    request(&mut harness.ctx, "Text 1", Action::Focus, None);
+    harness.frame();
+    assert_eq!(harness.app.text, ["old 0!", "old 1"]);
+    assert_eq!(harness.focused().unwrap().name(), Some("Text 1"));
 }
 
 #[test]
 fn a_pointer_click_and_a_requested_click_in_one_frame_both_count() {
-    let (mut r, mut ctx, mut app) = pair();
-    let nodes = ctx.accessibility().nodes;
-    let (_, button) = nodes.iter().find(|(_, n)| n.label() == Some("Button 0")).unwrap();
-    let b = button.bounds().unwrap();
-    ctx.input.pointer = Some((((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
-    ctx.input.pressed = true;
-    ctx.frame(&mut r, &mut app);
-    request(&mut ctx, "Button 1", Action::Click, None);
-    ctx.input.released = true;
-    ctx.frame(&mut r, &mut app);
-    assert_eq!(app.clicks, [1, 1]);
+    let mut harness = pair();
+    harness.press_at(harness.get(Role::Button, "Button 0").center());
+    request(&mut harness.ctx, "Button 1", Action::Click, None);
+    harness.release();
+    assert_eq!(harness.app.clicks, [1, 1]);
 }
 
 #[test]
@@ -569,17 +594,13 @@ fn a_request_behind_a_dialog_an_earlier_one_opened_is_dropped() {
             });
         }
     }
-    let mut r = Offscreen::new(400.0, 320.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    let mut app = Confirm::default();
-    ctx.frame(&mut r, &mut app);
-    request(&mut ctx, "Delete", Action::Click, None);
-    request(&mut ctx, "Behind", Action::Click, None);
-    ctx.frame(&mut r, &mut app);
-    ctx.frame(&mut r, &mut app);
-    let nodes = ctx.accessibility().nodes;
-    assert!(nodes.iter().any(|(_, n)| n.role() == Role::Dialog), "open");
-    assert_eq!(app.behind, 0);
+    let mut harness = sized(Confirm::default(), 400.0, 320.0);
+    request(&mut harness.ctx, "Delete", Action::Click, None);
+    request(&mut harness.ctx, "Behind", Action::Click, None);
+    harness.frame();
+    harness.frame();
+    harness.only(Role::Dialog);
+    assert_eq!(harness.app.behind, 0);
 }
 
 #[test]
@@ -607,7 +628,7 @@ fn controls_are_described_by_the_app_else_by_their_tooltip() {
         }
     }
 
-    let d = Driver::new(Settings::default());
+    let harness = window(Settings::default());
     for (role, name, description) in [
         (Role::Switch, "Sync", Some("Every hour")),
         (Role::Button, "Save", Some("Writes the file")),
@@ -617,6 +638,10 @@ fn controls_are_described_by_the_app_else_by_their_tooltip() {
         // The input inside a combobox is what is named and described.
         (Role::ComboBox, "Fruit", Some("One a day")),
     ] {
-        assert_eq!(d.node(role, name).description(), description, "{name}");
+        assert_eq!(
+            harness.get(role, name).node.description(),
+            description,
+            "{name}"
+        );
     }
 }

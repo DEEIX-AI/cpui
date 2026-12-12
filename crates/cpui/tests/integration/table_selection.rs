@@ -1,12 +1,12 @@
 //! Multiple selection in tables.
 
-use crate::common;
+use crate::common::window;
 
 use std::collections::BTreeSet;
 
-use common::Driver;
 use cpui::accesskit::Role;
 use cpui::{Align, App, Key, ScrollMetrics, TableColumn, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -36,106 +36,102 @@ impl App for Page {
     }
 }
 
-fn click(d: &mut Driver<Page>, row: usize, command: bool, shift: bool) {
-    let rows: Vec<_> = (d.nodes().into_iter()).filter(|(_, n)| n.role() == Role::Row).collect();
-    (d.ctx.input.command, d.ctx.input.shift) = (command, shift);
-    d.click_node(&rows[row].1);
-    (d.ctx.input.command, d.ctx.input.shift) = (false, false);
+fn click(harness: &mut Harness<Page>, row: usize, command: bool, shift: bool) {
+    let rows = harness.all(Role::Row);
+    harness.hold_command(command);
+    harness.hold_shift(shift);
+    harness.click_at(rows[row].center());
+    harness.hold_command(false);
+    harness.hold_shift(false);
 }
 
-fn picked(d: &Driver<Page>) -> Vec<usize> {
-    d.app.picked.iter().copied().collect()
+fn picked(harness: &Harness<Page>) -> Vec<usize> {
+    harness.app.picked.iter().copied().collect()
 }
 
 #[test]
 fn clicks_select_one_row_toggle_with_command_and_extend_with_shift() {
-    let mut d = Driver::new(Page::default());
-    click(&mut d, 1, false, false);
-    assert_eq!((picked(&d), d.app.last), (vec![1], Some(1)));
-    click(&mut d, 4, true, false);
-    assert_eq!(picked(&d), [1, 4]);
-    click(&mut d, 4, true, false);
-    assert_eq!(picked(&d), [1]);
+    let mut harness = window(Page::default());
+    click(&mut harness, 1, false, false);
+    assert_eq!((picked(&harness), harness.app.last), (vec![1], Some(1)));
+    click(&mut harness, 4, true, false);
+    assert_eq!(picked(&harness), [1, 4]);
+    click(&mut harness, 4, true, false);
+    assert_eq!(picked(&harness), [1]);
     // Shift selects from the last anchor.
-    click(&mut d, 6, false, true);
-    assert_eq!(picked(&d), [4, 5, 6]);
-    click(&mut d, 2, false, true);
-    assert_eq!(picked(&d), [2, 3, 4]);
-    click(&mut d, 0, false, false);
-    assert_eq!(picked(&d), [0]);
-    let selected: Vec<_> = (d.nodes().into_iter())
-        .filter(|(_, n)| n.role() == Role::Row)
-        .map(|(_, n)| n.is_selected())
-        .collect();
+    click(&mut harness, 6, false, true);
+    assert_eq!(picked(&harness), [4, 5, 6]);
+    click(&mut harness, 2, false, true);
+    assert_eq!(picked(&harness), [2, 3, 4]);
+    click(&mut harness, 0, false, false);
+    assert_eq!(picked(&harness), [0]);
+    let rows = harness.all(Role::Row);
+    let selected: Vec<_> = rows.iter().map(|row| row.node.is_selected()).collect();
     assert_eq!(selected[..2], [Some(true), Some(false)]);
 }
 
 #[test]
 fn the_keyboard_moves_extends_and_selects_all() {
-    let mut d = Driver::new(Page::default());
-    click(&mut d, 2, false, false);
-    d.key(Key::Down);
-    assert_eq!(picked(&d), [3]);
-    d.ctx.input.shift = true;
-    d.key(Key::Down);
-    d.key(Key::Down);
+    let mut harness = window(Page::default());
+    click(&mut harness, 2, false, false);
+    harness.key(Key::Down);
+    assert_eq!(picked(&harness), [3]);
+    harness.hold_shift(true);
+    harness.key(Key::Down);
+    harness.key(Key::Down);
     assert_eq!(
-        picked(&d),
+        picked(&harness),
         [3, 4, 5],
         "Shift with an arrow extends from the anchor"
     );
-    d.key(Key::Up);
-    assert_eq!(picked(&d), [3, 4]);
-    d.ctx.input.shift = false;
-    d.key(Key::SelectAll);
-    assert_eq!(picked(&d), (0..8).collect::<Vec<_>>());
-    let changes = d.app.changes;
-    d.key(Key::SelectAll);
-    d.frame();
-    assert_eq!(d.app.changes, changes);
+    harness.key(Key::Up);
+    assert_eq!(picked(&harness), [3, 4]);
+    harness.hold_shift(false);
+    harness.key(Key::SelectAll);
+    assert_eq!(picked(&harness), (0..8).collect::<Vec<_>>());
+    let changes = harness.app.changes;
+    harness.key(Key::SelectAll);
+    harness.frame();
+    assert_eq!(harness.app.changes, changes);
 }
 
 #[test]
 fn rows_that_are_gone_leave_the_selection() {
-    let mut d = Driver::new(Page::default());
-    click(&mut d, 6, false, false);
-    let changes = d.app.changes;
-    d.app.shrunk = true;
-    d.frame();
-    assert_eq!((picked(&d), d.app.last), (vec![], None));
-    assert!(d.app.changes > changes, "reported as a change");
+    let mut harness = window(Page::default());
+    click(&mut harness, 6, false, false);
+    let changes = harness.app.changes;
+    harness.app.shrunk = true;
+    harness.frame();
+    assert_eq!((picked(&harness), harness.app.last), (vec![], None));
+    assert!(harness.app.changes > changes, "reported as a change");
     // Back, row 6 is another record: it stays deselected, so Enter activates nothing.
-    d.app.shrunk = false;
-    d.frame();
-    assert_eq!((picked(&d), d.app.last), (vec![], None));
+    harness.app.shrunk = false;
+    harness.frame();
+    assert_eq!((picked(&harness), harness.app.last), (vec![], None));
     // Shift selects from the target, as the anchor is gone too.
-    click(&mut d, 1, false, true);
-    assert_eq!(picked(&d), [1]);
+    click(&mut harness, 1, false, true);
+    assert_eq!(picked(&harness), [1]);
 }
 
 #[test]
 fn a_secondary_click_keeps_a_selection_it_lands_on() {
-    let mut d = Driver::new(Page::default());
-    click(&mut d, 1, false, false);
-    click(&mut d, 3, false, true);
-    let rows: Vec<_> = (d.nodes().into_iter()).filter(|(_, n)| n.role() == Role::Row).collect();
-    let secondary = |d: &mut Driver<Page>, row: usize| {
-        d.ctx.input.pointer = Some(common::center(&rows[row].1));
-        d.ctx.input.secondary = true;
-        d.frame();
-        d.frame();
+    let mut harness = window(Page::default());
+    click(&mut harness, 1, false, false);
+    click(&mut harness, 3, false, true);
+    let rows = harness.all(Role::Row);
+    let secondary = |harness: &mut Harness<Page>, row: usize| {
+        harness.secondary_click_at(rows[row].center());
+        harness.frame();
     };
-    secondary(&mut d, 2);
-    assert_eq!(picked(&d), [1, 2, 3]);
-    secondary(&mut d, 6);
-    assert_eq!(picked(&d), [6]);
+    secondary(&mut harness, 2);
+    assert_eq!(picked(&harness), [1, 2, 3]);
+    secondary(&mut harness, 6);
+    assert_eq!(picked(&harness), [6]);
 }
 
 /// Where the text `value` is shown.
-fn shown<A: App>(d: &Driver<A>, value: &str) -> cpui::accesskit::Rect {
-    let nodes = d.nodes();
-    let found = nodes.iter().find(|(_, n)| n.value() == Some(value));
-    found.unwrap().1.bounds().unwrap()
+fn shown<A: App>(harness: &Harness<A>, value: &str) -> cpui::accesskit::Rect {
+    harness.get(Role::Label, value).node.bounds().unwrap()
 }
 
 struct Wide;
@@ -156,48 +152,44 @@ impl App for Wide {
 /// No narrower than the minimum; a double click restores the declared width.
 #[test]
 fn dragging_a_header_edge_resizes_the_column() {
-    let mut d = Driver::new(Wide);
+    let mut harness = window(Wide);
     // Left edges of the second column's header and body text.
-    let second = |d: &Driver<Wide>| (shown(d, "大小").x0, shown(d, "乙0").x0);
+    let second = |harness: &Harness<Wide>| (shown(harness, "大小").x0, shown(harness, "乙0").x0);
     assert_eq!(
-        second(&d),
+        second(&harness),
         (145.0, 145.0),
         "border 1, padding 12, first column 120, gap 12"
     );
     assert_eq!(
-        (shown(&d, "名称").x1, shown(&d, "甲0").x1),
+        (shown(&harness, "名称").x1, shown(&harness, "甲0").x1),
         (133.0, 133.0),
         "the handle takes nothing from its column"
     );
     // The handle is 7 wide, in the gap after the column, centered at 139.5.
-    let drag = |d: &mut Driver<Wide>, from: f32, x: f32| {
-        d.ctx.input.pointer = Some((from, 11.0));
-        (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-        d.frame();
-        d.ctx.input.pointer = Some((x, 11.0));
-        d.frame();
-        (d.ctx.input.released, d.ctx.input.down) = (true, false);
-        d.frame();
-        d.frame();
+    let drag = |harness: &mut Harness<Wide>, from: f32, x: f32| {
+        harness.press_at((from, 11.0));
+        harness.move_to((x, 11.0));
+        harness.release();
+        harness.frame();
     };
-    drag(&mut d, 139.5, 219.5);
+    drag(&mut harness, 139.5, 219.5);
     assert_eq!(
-        second(&d),
+        second(&harness),
         (225.0, 225.0),
         "the handle's centre follows the pointer: 80 wider"
     );
-    drag(&mut d, 219.5, 20.0);
+    drag(&mut harness, 219.5, 20.0);
     assert_eq!(
-        second(&d),
+        second(&harness),
         (65.0, 65.0),
         "not below the minimum width of 40"
     );
     // The handle is now at 13 + 40 + 6.5.
     let at = (59.5, 11.0);
-    d.click_at(at);
-    d.click_at(at);
-    d.frame();
-    assert_eq!(second(&d), (145.0, 145.0));
+    harness.click_at(at);
+    harness.click_at(at);
+    harness.frame();
+    assert_eq!(second(&harness), (145.0, 145.0));
 }
 
 /// The app's empty vector gets filled; drags write to it and its widths are used.
@@ -222,28 +214,28 @@ impl App for Kept {
 
 #[test]
 fn column_widths_can_be_bound_to_the_application() {
-    let mut d = Driver::new(Kept::default());
+    let mut harness = window(Kept::default());
     assert_eq!(
-        d.app.widths,
+        harness.app.widths,
         [-1.0, -1.0],
         "columns never dragged are negative"
     );
-    let second = |d: &Driver<Kept>| shown(d, "乙0").x0;
-    d.ctx.input.pointer = Some((139.5, 11.0));
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    assert_eq!(d.app.widths, [-1.0, -1.0], "a press alone records no width");
-    d.ctx.input.pointer = Some((219.5, 11.0));
-    d.frame();
-    (d.ctx.input.released, d.ctx.input.down) = (true, false);
-    d.frame();
-    d.frame();
-    assert_eq!(d.app.widths, [200.0, -1.0]);
-    assert_eq!(second(&d), 225.0);
-    d.app.widths = vec![60.0, -1.0];
-    d.frame();
-    d.frame();
-    assert_eq!(second(&d), 85.0);
+    let second = |harness: &Harness<Kept>| shown(harness, "乙0").x0;
+    harness.press_at((139.5, 11.0));
+    assert_eq!(
+        harness.app.widths,
+        [-1.0, -1.0],
+        "a press alone records no width"
+    );
+    harness.move_to((219.5, 11.0));
+    harness.release();
+    harness.frame();
+    assert_eq!(harness.app.widths, [200.0, -1.0]);
+    assert_eq!(second(&harness), 225.0);
+    harness.app.widths = vec![60.0, -1.0];
+    harness.frame();
+    harness.frame();
+    assert_eq!(second(&harness), 85.0);
 }
 
 /// The column's own left edge moves as the one before it takes the room it gives up.
@@ -262,16 +254,14 @@ impl App for AfterFill {
 
 #[test]
 fn a_column_after_a_filling_one_narrows_as_far_as_the_pointer_moves() {
-    let mut d = Driver::new(AfterFill(Vec::new()));
+    let mut harness = window(AfterFill(Vec::new()));
     // The column ends at 400 - 13; its handle is centered 6.5 past that.
-    d.ctx.input.pointer = Some((393.5, 11.0));
-    (d.ctx.input.pressed, d.ctx.input.down) = (true, true);
-    d.frame();
-    d.ctx.input.pointer = Some((383.5, 11.0));
-    for _ in 0..4 {
-        d.frame();
+    harness.press_at((393.5, 11.0));
+    harness.move_to((383.5, 11.0));
+    for _ in 0..3 {
+        harness.frame();
     }
-    assert_eq!(d.app.0, [-1.0, 190.0]);
+    assert_eq!(harness.app.0, [-1.0, 190.0]);
 }
 
 /// Columns of 300 and 200 in the 360 beside a strip, as beside an app's sidebar, and then in a
@@ -311,39 +301,47 @@ impl App for Panned {
 
 #[test]
 fn columns_wider_than_the_table_scroll_across_with_their_headers() {
-    let mut d = Driver::new(Panned::default());
-    d.frame();
-    let across = |d: &Driver<Panned>| {
-        let m = d.app.across.unwrap();
+    let mut harness = window(Panned::default());
+    harness.frame();
+    let across = |harness: &Harness<Panned>| {
+        let m = harness.app.across.unwrap();
         (m.offset, m.viewport, m.extent)
     };
-    assert_eq!(across(&d), (0.0, 358.0, 536.0), "the table keeps its place");
+    assert_eq!(
+        across(&harness),
+        (0.0, 358.0, 536.0),
+        "the table keeps its place"
+    );
     // The wheel over the header scrolls as over the rows.
-    d.ctx.input.pointer = Some((200.0, 11.0));
-    d.frame();
-    d.ctx.input.scroll_x = 40.0;
-    d.frame();
-    d.frame();
-    assert_eq!((shown(&d, "大小").x0, shown(&d, "乙").x0), (325.0, 325.0));
+    harness.scroll_at((200.0, 11.0), 40.0, 0.0);
+    harness.frame();
+    assert_eq!(
+        (shown(&harness, "大小").x0, shown(&harness, "乙").x0),
+        (325.0, 325.0)
+    );
     // Past the first column's edge, the second's, out of view until focused.
-    d.key(Key::Tab);
-    d.key(Key::Tab);
-    let edge = d.node(Role::Splitter, "大小").bounds().unwrap();
+    harness.key(Key::Tab);
+    harness.key(Key::Tab);
+    let edge = harness.get(Role::Splitter, "大小").node.bounds().unwrap();
     assert!(edge.x1 <= 400.0, "{edge:?}");
     // Then the table, which Left and Right scroll.
-    d.key(Key::Tab);
-    let from = across(&d).0;
-    d.key(Key::Left);
-    d.frame();
-    assert_eq!(across(&d).0, from - 40.0);
-    d.app.widths = vec![150.0, 100.0];
-    d.frame();
-    d.frame();
-    assert_eq!(across(&d), (0.0, 358.0, 358.0), "they fit again");
-    (d.app.wrapped, d.app.widths) = (true, Vec::new());
-    d.frame();
-    d.frame();
-    assert_eq!(across(&d), (0.0, 536.0, 536.0), "the area around scrolls");
+    harness.key(Key::Tab);
+    let from = across(&harness).0;
+    harness.key(Key::Left);
+    harness.frame();
+    assert_eq!(across(&harness).0, from - 40.0);
+    harness.app.widths = vec![150.0, 100.0];
+    harness.frame();
+    harness.frame();
+    assert_eq!(across(&harness), (0.0, 358.0, 358.0), "they fit again");
+    (harness.app.wrapped, harness.app.widths) = (true, Vec::new());
+    harness.frame();
+    harness.frame();
+    assert_eq!(
+        across(&harness),
+        (0.0, 536.0, 536.0),
+        "the area around scrolls"
+    );
 }
 
 /// With nothing selected, keys toward the end start from the end, as in a list box.
@@ -357,34 +355,37 @@ fn without_a_selection_keys_start_from_the_end_they_point_to() {
         (Key::PageUp, 7),
         (Key::End, 7),
     ] {
-        let mut d = Driver::new(Page::default());
-        d.key(Key::Tab);
-        d.key(key);
-        assert_eq!(d.app.last, Some(row), "{key:?}");
+        let mut harness = window(Page::default());
+        harness.key(Key::Tab);
+        harness.key(key);
+        assert_eq!(harness.app.last, Some(row), "{key:?}");
     }
 }
 
 /// The edge is a Tab stop: arrows step the width, Enter restores the declared one.
 #[test]
 fn the_keyboard_resizes_a_column_from_its_edge() {
-    let mut d = Driver::new(Wide);
-    let second = |d: &Driver<Wide>| shown(d, "乙0").x0;
-    let edge = d.node(Role::Splitter, "名称");
+    let mut harness = window(Wide);
+    let second = |harness: &Harness<Wide>| shown(harness, "乙0").x0;
+    let edge = harness.get(Role::Splitter, "名称").node;
     let range = (edge.min_numeric_value(), edge.max_numeric_value());
     assert_eq!(edge.numeric_value(), Some(120.0));
     assert_eq!(range.0, Some(40.0));
     assert!(range.1 >= Some(120.0));
-    d.key(Key::Tab);
-    d.key(Key::Right);
-    d.frame();
-    assert_eq!(second(&d), 161.0);
-    assert_eq!(d.node(Role::Splitter, "名称").numeric_value(), Some(136.0));
+    harness.key(Key::Tab);
+    harness.key(Key::Right);
+    harness.frame();
+    assert_eq!(second(&harness), 161.0);
+    assert_eq!(
+        harness.get(Role::Splitter, "名称").node.numeric_value(),
+        Some(136.0)
+    );
     for _ in 0..8 {
-        d.key(Key::Left);
+        harness.key(Key::Left);
     }
-    d.frame();
-    assert_eq!(second(&d), 65.0, "not below the minimum width of 40");
-    d.key(Key::Enter);
-    d.frame();
-    assert_eq!(second(&d), 145.0);
+    harness.frame();
+    assert_eq!(second(&harness), 65.0, "not below the minimum width of 40");
+    harness.key(Key::Enter);
+    harness.frame();
+    assert_eq!(second(&harness), 145.0);
 }

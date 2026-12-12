@@ -1,8 +1,9 @@
 //! Scroll areas and lists that keep to their end while there, scrolling to the end, and reading and
 //! setting how far they are scrolled.
 
-use crate::common::Driver;
+use crate::common::window;
 use cpui::{App, Ui};
+use cpui_test::{Harness, Role};
 
 /// A log of `lines` lines in a 200 × 100 scroll area at the top left, sticky or not, or a list of
 /// as many rows.
@@ -54,206 +55,219 @@ impl App for Log {
     }
 }
 
-fn log(lines: usize, sticky: bool) -> Driver<Log> {
-    let mut d = Driver::new(Log {
+fn log(lines: usize, sticky: bool) -> Harness<Log> {
+    let mut harness = window(Log {
         lines,
         sticky,
         ..Log::default()
     });
-    d.frame();
-    d
+    harness.frame();
+    harness
 }
 
 /// Where line `line` is, if it is built.
-fn line(d: &Driver<Log>, line: usize) -> Option<cpui::accesskit::Rect> {
+fn line(harness: &Harness<Log>, line: usize) -> Option<cpui::accesskit::Rect> {
     let text = format!("Line {line}");
-    let nodes = d.nodes().into_iter();
-    nodes
-        .filter(|(_, n)| n.value() == Some(text.as_str()))
-        .find_map(|(_, n)| n.bounds())
+    let texts = harness.all(Role::Label).into_iter();
+    texts
+        .filter(|shown| shown.name() == Some(text.as_str()))
+        .find_map(|shown| shown.node.bounds())
 }
 
 /// Whether line `line` is wholly inside the area.
-fn in_view(d: &Driver<Log>, number: usize) -> bool {
-    line(d, number).is_some_and(|r| r.x0 >= 0.0 && r.x1 <= 200.5 && r.y0 >= 0.0 && r.y1 <= 100.5)
+fn in_view(harness: &Harness<Log>, number: usize) -> bool {
+    line(harness, number)
+        .is_some_and(|r| r.x0 >= 0.0 && r.x1 <= 200.5 && r.y0 >= 0.0 && r.y1 <= 100.5)
 }
 
 /// Scrolls with the wheel over the area.
-fn wheel(d: &mut Driver<Log>, dy: f32) {
-    d.ctx.input.pointer = Some((10.0, 10.0));
-    d.ctx.input.scroll = dy;
-    d.frame();
-    d.frame();
+fn wheel(harness: &mut Harness<Log>, dy: f32) {
+    harness.scroll_at((10.0, 10.0), 0.0, dy);
+    harness.frame();
 }
 
 #[test]
 fn a_sticky_area_starts_at_its_end_and_follows_new_lines_in_the_same_frame() {
-    let mut d = log(20, true);
-    assert!(in_view(&d, 19) && !in_view(&d, 0));
-    assert!(d.app.at_end);
+    let mut harness = log(20, true);
+    assert!(in_view(&harness, 19) && !in_view(&harness, 0));
+    assert!(harness.app.at_end);
     for lines in [21, 30, 31] {
-        d.app.lines = lines;
-        d.frame();
-        assert!(in_view(&d, lines - 1), "line {} of {lines}", lines - 1);
+        harness.app.lines = lines;
+        harness.frame();
+        assert!(
+            in_view(&harness, lines - 1),
+            "line {} of {lines}",
+            lines - 1
+        );
     }
 }
 
 #[test]
 fn scrolling_away_stops_following_and_scrolling_back_follows_again() {
-    let mut d = log(20, true);
-    wheel(&mut d, -60.0);
-    assert!(!d.app.at_end);
-    let before = line(&d, 10);
-    d.app.lines = 25;
-    d.frame();
-    assert_eq!(line(&d, 10), before, "what the user reads stays in place");
-    assert!(!in_view(&d, 24));
-    wheel(&mut d, 1000.0);
-    assert!(d.app.at_end && in_view(&d, 24));
-    d.app.lines = 26;
-    d.frame();
-    assert!(in_view(&d, 25), "follows again");
+    let mut harness = log(20, true);
+    wheel(&mut harness, -60.0);
+    assert!(!harness.app.at_end);
+    let before = line(&harness, 10);
+    harness.app.lines = 25;
+    harness.frame();
+    assert_eq!(
+        line(&harness, 10),
+        before,
+        "what the user reads stays in place"
+    );
+    assert!(!in_view(&harness, 24));
+    wheel(&mut harness, 1000.0);
+    assert!(harness.app.at_end && in_view(&harness, 24));
+    harness.app.lines = 26;
+    harness.frame();
+    assert!(in_view(&harness, 25), "follows again");
 }
 
 #[test]
 fn an_area_that_does_not_stick_keeps_its_place() {
-    let mut d = log(20, false);
-    assert!(in_view(&d, 0) && !d.app.at_end);
-    d.app.lines = 25;
-    d.frame();
-    assert!(in_view(&d, 0));
+    let mut harness = log(20, false);
+    assert!(in_view(&harness, 0) && !harness.app.at_end);
+    harness.app.lines = 25;
+    harness.frame();
+    assert!(in_view(&harness, 0));
 }
 
 #[test]
 fn scroll_to_end_reaches_lines_added_in_the_same_frame() {
-    let mut d = log(20, false);
-    d.app.lines = 40;
-    d.app.jump = true;
-    d.frame();
-    assert!(in_view(&d, 39));
+    let mut harness = log(20, false);
+    harness.app.lines = 40;
+    harness.app.jump = true;
+    harness.frame();
+    assert!(in_view(&harness, 39));
     // Asked every pass at the end already, the window idles.
-    d.app.keep_jumping = true;
-    d.frame();
-    assert!(!d.frame().repaint);
+    harness.app.keep_jumping = true;
+    harness.frame();
+    assert!(!harness.frame().repaint);
     // A sticky area brought back to its end follows again.
-    let mut d = log(20, true);
-    wheel(&mut d, -60.0);
-    d.app.jump = true;
-    d.frame();
-    d.app.lines = 21;
-    d.frame();
-    assert!(in_view(&d, 20));
+    let mut harness = log(20, true);
+    wheel(&mut harness, -60.0);
+    harness.app.jump = true;
+    harness.frame();
+    harness.app.lines = 21;
+    harness.frame();
+    assert!(in_view(&harness, 20));
 }
 
 #[test]
 fn content_that_fits_is_at_its_end() {
-    let d = log(3, false);
-    assert!(d.app.at_end && in_view(&d, 0) && in_view(&d, 2));
+    let harness = log(3, false);
+    assert!(harness.app.at_end && in_view(&harness, 0) && in_view(&harness, 2));
 }
 
 #[test]
 fn a_sticky_list_builds_and_shows_its_last_rows() {
-    let mut d = Driver::new(Log {
+    let mut harness = window(Log {
         lines: 10_000,
         sticky: true,
         list: true,
         ..Log::default()
     });
-    d.frame();
-    assert!(in_view(&d, 9_999) && d.app.at_end);
-    d.app.lines = 10_050;
-    d.frame();
+    harness.frame();
+    assert!(in_view(&harness, 9_999) && harness.app.at_end);
+    harness.app.lines = 10_050;
+    harness.frame();
     assert!(
-        in_view(&d, 10_049),
+        in_view(&harness, 10_049),
         "rows added at the end are built and shown"
     );
-    wheel(&mut d, -100.0);
-    assert!(!d.app.at_end);
-    d.app.lines = 10_060;
-    d.frame();
-    assert!(!in_view(&d, 10_059));
-    d.app.jump = true;
-    d.frame();
-    assert!(in_view(&d, 10_059) && d.app.at_end);
+    wheel(&mut harness, -100.0);
+    assert!(!harness.app.at_end);
+    harness.app.lines = 10_060;
+    harness.frame();
+    assert!(!in_view(&harness, 10_059));
+    harness.app.jump = true;
+    harness.frame();
+    assert!(in_view(&harness, 10_059) && harness.app.at_end);
 }
 
 #[test]
 fn a_horizontal_area_sticks_to_its_right_end() {
-    let mut d = Driver::new(Log {
+    let mut harness = window(Log {
         lines: 12,
         sticky: true,
         horizontal: true,
         ..Log::default()
     });
-    d.frame();
-    assert!(in_view(&d, 11) && !in_view(&d, 0));
-    d.app.lines = 13;
-    d.frame();
-    assert!(in_view(&d, 12));
+    harness.frame();
+    assert!(in_view(&harness, 11) && !in_view(&harness, 0));
+    harness.app.lines = 13;
+    harness.frame();
+    assert!(in_view(&harness, 12));
 }
 
 #[test]
 fn scrolling_away_by_less_than_a_pixel_a_frame_stops_following() {
     for (list, horizontal) in [(false, false), (true, false), (false, true)] {
-        let mut d = Driver::new(Log {
+        let mut harness = window(Log {
             lines: 200,
             sticky: true,
             list,
             horizontal,
             ..Log::default()
         });
-        d.frame();
+        harness.frame();
         // Half a pixel a frame, as a slow trackpad scrolls, while lines are added.
         for step in 0..80 {
-            d.app.lines += usize::from(step % 10 == 0);
-            wheel(&mut d, -0.5);
+            harness.app.lines += usize::from(step % 10 == 0);
+            wheel(&mut harness, -0.5);
         }
         let case = format!("list: {list}, horizontal: {horizontal}");
-        assert!(!d.app.at_end && !in_view(&d, d.app.lines - 1), "{case}");
-        d.app.lines += 1;
-        d.frame();
-        assert!(!in_view(&d, d.app.lines - 1), "no longer follows: {case}");
-        wheel(&mut d, 1000.0);
-        d.app.lines += 1;
-        d.frame();
         assert!(
-            d.app.at_end && in_view(&d, d.app.lines - 1),
+            !harness.app.at_end && !in_view(&harness, harness.app.lines - 1),
+            "{case}"
+        );
+        harness.app.lines += 1;
+        harness.frame();
+        assert!(
+            !in_view(&harness, harness.app.lines - 1),
+            "no longer follows: {case}"
+        );
+        wheel(&mut harness, 1000.0);
+        harness.app.lines += 1;
+        harness.frame();
+        assert!(
+            harness.app.at_end && in_view(&harness, harness.app.lines - 1),
             "follows again: {case}"
         );
     }
     // Content that fits is at its end, whichever way it is scrolled.
-    let mut d = log(3, true);
-    wheel(&mut d, -0.5);
-    d.app.lines = 20;
-    d.frame();
-    assert!(d.app.at_end && in_view(&d, 19));
+    let mut harness = log(3, true);
+    wheel(&mut harness, -0.5);
+    harness.app.lines = 20;
+    harness.frame();
+    assert!(harness.app.at_end && in_view(&harness, 19));
 }
 
 #[test]
 fn the_offset_reads_how_far_an_area_is_scrolled_and_sets_it_in_the_same_frame() {
     for list in [false, true] {
-        let mut d = Driver::new(Log {
+        let mut harness = window(Log {
             lines: 200,
             list,
             ..Log::default()
         });
-        d.frame();
-        let start = line(&d, 0).unwrap().y0;
-        assert_eq!(d.app.offset, 0.0);
-        wheel(&mut d, 30.0);
-        assert_eq!(d.app.offset, 30.0, "list: {list}");
+        harness.frame();
+        let start = line(&harness, 0).unwrap().y0;
+        assert_eq!(harness.app.offset, 0.0);
+        wheel(&mut harness, 30.0);
+        assert_eq!(harness.app.offset, 30.0, "list: {list}");
         // The first line moves up by 2000; a list, which builds only rows near the view, puts
         // row 100 of its 20 high rows where the first was.
-        d.app.set = Some(2000.0);
-        d.frame();
-        assert_eq!(d.app.offset, 2000.0);
-        assert!(!d.frame().repaint, "asked again, it idles");
+        harness.app.set = Some(2000.0);
+        harness.frame();
+        assert_eq!(harness.app.offset, 2000.0);
+        assert!(!harness.frame().repaint, "asked again, it idles");
         let (row, moved) = if list { (100, 0.0) } else { (0, 2000.0) };
-        let at = line(&d, row).map(|r| r.y0 + moved);
+        let at = line(&harness, row).map(|r| r.y0 + moved);
         assert_eq!(at, Some(start), "list: {list}");
         // Past the end, as far as the content allows.
-        d.app.set = Some(1.0e9);
-        d.frame();
-        assert!(d.app.at_end && in_view(&d, 199), "list: {list}");
+        harness.app.set = Some(1.0e9);
+        harness.frame();
+        assert!(harness.app.at_end && in_view(&harness, 199), "list: {list}");
     }
 }

@@ -43,6 +43,7 @@ pub struct Catalog {
     pub sort: Option<Sort>,
     pub folder: Option<u32>,
     pub overlay: bool,
+    pub panel: Option<((f32, f32), (f32, f32))>,
     pub picture: Option<Bitmap>,
     pub layers: [bool; 3],
     pub price: (u32, u32),
@@ -114,6 +115,9 @@ pub struct Catalog {
     pub appearance: u8,
     pub browse: u8,
     pub stops: Vec<&'static str>,
+    pub labels: Vec<(String, String)>,
+    pub label_values: Vec<String>,
+    pub new_label: Option<String>,
     pub width: String,
     pub height: String,
     pub region: &'static str,
@@ -133,7 +137,11 @@ pub struct Catalog {
     pub widths: Vec<f32>,
     pub split: f32,
     pub alert_open: bool,
+    pub tags: Vec<&'static str>,
 }
+
+/// The tags the closable badges start with.
+const TAGS: [&str; 3] = ["Design", "Urgent", "Q3"];
 
 impl Catalog {
     pub fn new() -> Catalog {
@@ -162,6 +170,7 @@ impl Catalog {
             sort: Some(Sort::ascending(0)),
             folder: Some(2),
             overlay: false,
+            panel: None,
             picture: None,
             layers: [true, false, true],
             price: (200, 650),
@@ -234,6 +243,9 @@ impl Catalog {
             appearance: 2,
             browse: 0,
             stops: vec!["sh", "hz"],
+            labels: ["Bug", "Docs", "Performance"].map(|l| (l.to_lowercase(), l.to_owned())).into(),
+            label_values: vec!["bug".to_owned()],
+            new_label: None,
             width: "320".to_owned(),
             height: "200".to_owned(),
             region: "gz",
@@ -253,6 +265,7 @@ impl Catalog {
             widths: Vec::new(),
             split: 48.0,
             alert_open: true,
+            tags: TAGS.to_vec(),
         }
     }
 }
@@ -638,6 +651,14 @@ impl Catalog {
                 ui.badge("Conflict").danger().icon(IconName::Warning);
             });
         });
+        row(ui, "ui.badge", "Closable", |ui| {
+            ui.row().gap(6).children(|ui| {
+                self.tags.retain(|tag| !ui.badge(tag).closable().closed());
+                if self.tags.is_empty() && ui.button("Show again").clicked() {
+                    self.tags = TAGS.to_vec();
+                }
+            });
+        });
         row(ui, "ui.alert", "Alert", |ui| {
             ui.alert("Renamed 12 files. You can undo this.").success();
         });
@@ -734,6 +755,9 @@ impl Catalog {
         });
         row(ui, "ui.progress", "Fixed width", |ui| {
             ui.progress(0.3).w(160);
+        });
+        row(ui, "ui.progress", "Of unknown length", |ui| {
+            ui.progress(None);
         });
         row(ui, "ui.progress", "With a label", |ui| {
             ui.row().w_fill().gap(12).children(|ui| {
@@ -1169,6 +1193,16 @@ impl Catalog {
             ];
             ui.multi_combobox(&mut self.stops, &cities).placeholder("Add cities").w(280);
         });
+        row(ui, "ui.multi_combobox", "Creating options", |ui| {
+            ui.multi_combobox(&mut self.label_values, &self.labels)
+                .placeholder("Add labels")
+                .creatable(&mut self.new_label)
+                .w(280);
+            if let Some(label) = self.new_label.take() {
+                self.labels.push((label.to_lowercase(), label.clone()));
+                self.label_values.push(label.to_lowercase());
+            }
+        });
         row(ui, "ui.combobox", "Sizes", |ui| {
             let cities = [("bj", "Beijing"), ("sh", "Shanghai"), ("gz", "Guangzhou")];
             ui.row().gap(8).children(|ui| {
@@ -1542,6 +1576,13 @@ impl Catalog {
                 });
             },
         );
+        row(ui, "ui.steps", "Done, current and to come", |ui| {
+            ui.steps(1).children(|steps| {
+                steps.item("Account");
+                steps.item("Profile").description("Name and photo");
+                steps.item("Review");
+            });
+        });
         row(ui, "ui.tree", "Tree: expanding, arrow keys", |ui| {
             ui.tree(&mut self.folder).children(|tree| {
                 tree.item(1, "src").icon(IconName::Folder).default_open(true).children(|tree| {
@@ -1970,6 +2011,13 @@ impl Catalog {
                     .delay(std::time::Duration::from_millis(600));
             },
         );
+        row(ui, "ui.tooltip_with", "With content of its own", |ui| {
+            let hover = ui.button("Hover me").outline().response();
+            ui.tooltip_with(&hover, "Save: writes the file to disk").children(|ui| {
+                ui.text("Save").font_medium();
+                ui.text("Writes the file to disk");
+            });
+        });
         row(
             ui,
             "ui.hover_card",
@@ -2303,6 +2351,27 @@ impl Catalog {
                     });
             }
         });
+        row(
+            ui,
+            "ui.floating_panel",
+            "Moved by its title bar, resized by its edges",
+            |ui| {
+                if ui.button("Show panel").outline().clicked() {
+                    self.panel.get_or_insert(((48.0, 96.0), (280.0, 160.0)));
+                }
+                if let Some((at, size)) = &mut self.panel {
+                    let panel = ui.floating_panel(at).title("Layers").closable().resizable(size);
+                    let ((), response) = panel.children_with_response(|ui| {
+                        for layer in ["Background", "Outline", "Guides"] {
+                            ui.text(layer).text_sm();
+                        }
+                    });
+                    if response.closed() {
+                        self.panel = None;
+                    }
+                }
+            },
+        );
         row(ui, "ui.separator", "Separator", |ui| {
             ui.column().w_fill().gap(6).children(|ui| {
                 ui.text("Above").text_sm();

@@ -103,19 +103,26 @@ fn render_hello() {
             name: "中文输入".into(),
             ..Hello::default()
         };
-        ctx.frame(&mut renderer, &mut app);
-        ctx.frame(&mut renderer, &mut app);
+        // A clock of its own, so that the focus ring and the scrollbar are as far along on every run.
+        let mut time = std::time::Instant::now();
+        let mut frame = |ctx: &mut Context, app: &mut Hello| {
+            ctx.input.time = Some(time);
+            ctx.frame(&mut renderer, app);
+            time += std::time::Duration::from_millis(16);
+        };
+        frame(&mut ctx, &mut app);
+        frame(&mut ctx, &mut app);
         let at = (app.input.x + 40.0, app.input.y + 10.0);
         ctx.input.pointer = Some(at);
         ctx.input.pressed = true;
-        ctx.frame(&mut renderer, &mut app);
+        frame(&mut ctx, &mut app);
         ctx.input.released = true;
         ctx.input.preedit = "pin'yin".into();
-        ctx.frame(&mut renderer, &mut app);
+        frame(&mut ctx, &mut app);
         ctx.input.pointer = Some((300.0, 300.0));
         ctx.input.scroll = 130.0;
-        ctx.frame(&mut renderer, &mut app);
-        ctx.frame(&mut renderer, &mut app);
+        frame(&mut ctx, &mut app);
+        frame(&mut ctx, &mut app);
         println!("{}", save(&renderer, name).display());
     }
 }

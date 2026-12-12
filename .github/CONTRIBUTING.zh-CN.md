@@ -30,9 +30,10 @@ scripts/check.sh
 | 改动 | 命令 |
 |---|---|
 | 平台相关代码 | `cargo clippy -p cpui --all-targets --target aarch64-apple-ios-sim -- -D warnings`<br>`cargo clippy -p cpui --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui --lib --target aarch64-linux-android -- -D warnings` |
+| 桌面集成（`cpui-desktop`） | `cargo clippy -p cpui-desktop --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-desktop --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-desktop --all-targets --target aarch64-apple-ios-sim -- -D warnings` |
 | 系统通知（`cpui-notify`） | `cargo clippy -p cpui-notify --all-targets --target x86_64-pc-windows-msvc -- -D warnings`<br>`cargo clippy -p cpui-notify --all-targets --target x86_64-unknown-linux-gnu -- -D warnings`<br>`cargo clippy -p cpui-notify --lib --target aarch64-apple-ios-sim -- -D warnings` |
-| Linux 上的深浅色外观、字体设置和文件对话框 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
-| Linux 上的窗口、输入或剪贴板 | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip、xrdb 和 ImageMagick |
+| Linux 上的深浅色外观、字体设置、文件对话框、全局快捷键（Wayland）和托盘图标 | `scripts/portal-test.sh`，需要 `dbus`、`python3-dbus` 和 `python3-gi` |
+| Linux 上的窗口、输入、剪贴板或全局快捷键（X11） | `scripts/x11-test.sh`，需要 Xvfb、openbox、xdotool、xclip、xrdb 和 ImageMagick |
 | iOS 或 Android | `scripts/ios-sim.sh` 或 `scripts/android.sh`，所需工具见各脚本开头的注释 |
 | 绘制或布局 | `cargo run -p cpui-snapshots`，然后检查 `target/snapshots/` 中的截图 |
 | 每帧执行的代码 | `cargo build --release -p cpui --example hello` 和 `cargo run --release -p cpui-bench` |
@@ -55,7 +56,7 @@ scripts/check.sh
 ### 代码
 
 - **结构。** 发布的 crate 位于 `crates/`，开发工具位于 `tools/`。每个文件只负责一个主题：每个组件一个文件（`crates/cpui/src/ui/`），平台相关代码按平台放在 `platform/` 下。
-- **测试。** 单元测试放在被测模块旁的 `模块名/tests.rs`。行为测试是 `crates/cpui/tests/integration/` 下的模块，编译成一个测试程序，用其中 `common` 模块的 `Driver` 运行应用、点击、输入，并通过无障碍树查找组件。单个测试文件专用的辅助方法写在 `impl Driver<App>` 中。需要时钟、动画或特定帧序列的测试使用自己的驱动。会改变整个进程共享状态的测试，例如安装翻译或替换内存分配器，在 `crates/cpui/tests/` 下单独成文件。
+- **测试。** 单元测试放在被测模块旁的 `模块名/tests.rs`。行为测试是 `crates/cpui/tests/integration/` 下的模块，编译成一个测试程序，在 [`cpui-test`](../docs/zh-CN/testing.md) 的测试台中运行应用（由其中 `common` 模块的 `window` 创建），点击、输入、推进时钟，并通过无障碍树查找组件。测试按角色和名称查找组件，用测试台的方法操作；窗口会上报但没有对应方法的输入，例如触摸或拖入的文件，写进 `harness.ctx.input`。单个测试文件专用的辅助方法写成为 `Harness<App>` 实现的 trait。针对帧循环本身的测试，例如对比两个上下文或画到自己的目标上，直接调用 `Context` 和 `Offscreen`。会改变整个进程共享状态的测试，例如安装翻译或替换内存分配器，在 `crates/cpui/tests/` 下单独成文件。
 - **依赖。** 版本统一在根目录 `Cargo.toml` 的 `[workspace.dependencies]` 中声明。新增依赖须说明理由，因为可执行文件的大小是一项预算。
 - **unsafe 代码**一律禁止。平台模块确需使用时，在模块开头显式允许，并为每个 `unsafe` 块写 `// SAFETY:` 注释。
 - **注释**使用英文，保持简短。只写代码无法表达的内容：用途、约定、限制，以及非显而易见做法的原因。不复述代码，不记录修改历史、测量数据或方案讨论。
@@ -84,7 +85,7 @@ scripts/check.sh
 1. 在 `dev` 上修改 `Cargo.toml` 中 `[workspace.package]` 的 `version`，把 `CHANGELOG.md` 中的 `[Unreleased]` 改为该版本的章节，写上日期和一句话概述，并更新文末的链接。通过标题为 `chore: release <version>` 的 pull request 合并。
 2. 从 `dev` 向 `main` 提交 pull request。检查会确认它来自 `dev`，且该版本尚未发布。
 3. 合并后，提交被打上 `v<version>` 标签，并自动创建一个草稿 GitHub Release，说明取自改动记录中的对应章节。
-4. 发布草稿后，`cpui-icons`、`cpui-render`、`cpui` 和 `cpui-notify` 会按此顺序上传到 crates.io。新 crate 的第一个版本需要手动发布，因为 crates.io 只信任已存在的 crate 的发布工作流：工作流会跳过它并给出警告，维护者等它依赖的 crate 上传后运行 `cargo publish -p <crate>`，再在 crates.io 上该 crate 的设置里把本仓库和 `publish.yml` 设为受信任的发布者。
+4. 发布草稿后，`cpui-icons`、`cpui-render`、`cpui`、`cpui-notify`、`cpui-desktop` 和 `cpui-test` 会按此顺序上传到 crates.io。新 crate 的第一个版本需要手动发布，因为 crates.io 只信任已存在的 crate 的发布工作流：工作流会跳过它并给出警告，维护者等它依赖的 crate 上传后运行 `cargo publish -p <crate>`，再在 crates.io 上该 crate 的设置里把本仓库和 `publish.yml` 设为受信任的发布者。
 
 ## 许可
 

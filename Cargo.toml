@@ -4,7 +4,7 @@ resolver = "3"
 members = ["crates/*", "tools/*"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.89"
 publish = false
@@ -14,10 +14,10 @@ homepage = "https://cpui.io"
 authors = ["Chenyme", "DEEIX AI"]
 
 [workspace.dependencies]
-cpui = { path = "crates/cpui", version = "0.2.1" }
-cpui-render = { path = "crates/cpui-render", version = "0.2.1" }
-cpui-icons = { path = "crates/cpui-icons", version = "0.2.1", default-features = false }
-winit = { version = "0.30", features = ["android-native-activity"] }
+cpui = { path = "crates/cpui", version = "0.3.0" }
+cpui-render = { path = "crates/cpui-render", version = "0.3.0" }
+cpui-icons = { path = "crates/cpui-icons", version = "0.3.0", default-features = false }
+winit = { version = "0.30.13", features = ["android-native-activity"] }
 # Text shaping.
 harfrust = "0.16.2"
 # Font tables, glyph outlines with hinting, color and bitmap glyphs.
@@ -27,7 +27,7 @@ zeno = "0.3.3"
 # General categories and emoji properties of characters.
 unicode-properties = { version = "0.1.5", default-features = false, features = ["general-category", "emoji"] }
 # Inflates the PNG images of emoji bitmap glyphs.
-miniz_oxide = "0.8"
+miniz_oxide = "0.9"
 memmap2 = "0.9"
 libc = "0.2"
 fontconfig = { version = "0.11", features = ["dlopen"] }
@@ -54,7 +54,7 @@ fluent-bundle = "0.16"
 fluent-syntax = "0.12"
 fluent-langneg = "0.13"
 unic-langid = "0.9"
-softbuffer = "0.4"
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen", "wayland", "wayland-dlopen"] }
 ndk = { version = "0.9", default-features = false }
 zune-jpeg = { version = "0.5", default-features = false, features = ["std", "neon", "x86"] }
 image-webp = "0.2"

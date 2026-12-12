@@ -769,6 +769,16 @@ impl Widget for TextInput<'_> {
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| response.secondary_clicked) {
             editor.secondary(ctx, id, at);
         }
+        if !disabled
+            && !read_only
+            && response.hovered
+            && let (Some(text), Some(at)) = (
+                ctx.input.dropped_text.clone(),
+                ctx.input.pointer.map(to_text),
+            )
+        {
+            response.changed |= editor.drop_text(ctx, id, at, &text);
+        }
         if !disabled {
             ctx.editables.push(id);
         }
@@ -810,7 +820,7 @@ impl Widget for TextInput<'_> {
         let composition = (focused && !read_only && !ctx.input.preedit.is_empty()).then(|| {
             let from = ctx.strings.len() as u32;
             match editor.layout.password {
-                true => ctx.strings.push_str(&masked(editor.value)),
+                true => masked(editor.value, |dots| ctx.strings.push_str(dots)),
                 false => ctx.strings.push_str(editor.value),
             }
             committed = Some(from..ctx.strings.len() as u32);

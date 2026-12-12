@@ -17,6 +17,7 @@ mod combobox;
 mod container;
 pub(crate) mod drag;
 mod feedback;
+mod floating_panel;
 mod form;
 mod icon;
 mod image;
@@ -37,6 +38,7 @@ mod segmented;
 mod select;
 mod sidebar;
 mod slider;
+mod steps;
 mod switch;
 mod table;
 mod tabs;
@@ -64,6 +66,7 @@ pub use combobox::Combobox;
 pub use container::Container;
 pub use drag::DropTarget;
 pub use feedback::{Alert, Badge, Empty, Kbd, Spinner, Tone};
+pub use floating_panel::FloatingPanel;
 pub use form::{Field, Form};
 pub(crate) use icon::Shapes;
 pub use icon::{Icon, IconCategory, IconName, IconSource};
@@ -90,6 +93,7 @@ pub use segmented::{Segmented, SegmentedItem, SegmentedUi};
 pub use select::Select;
 pub use sidebar::SidebarItem;
 pub use slider::{Progress, RangeSlider, Slider};
+pub use steps::{StepItem, Steps, StepsUi};
 pub use switch::Switch;
 pub use table::{Sort, SortDirection, Table, TableColumn, TableResponse, TableRow};
 pub use tabs::Tabs;
@@ -158,7 +162,8 @@ enum Kind {
     Pagination,
 }
 
-const KINDS: usize = 27;
+/// How many kinds there are: one past the last.
+const KINDS: usize = Kind::Pagination as usize + 1;
 
 /// The animation slot of the focus ring, apart from those widgets use for themselves.
 const RING_SLOT: u8 = u8::MAX;
@@ -251,6 +256,8 @@ pub struct Ui<'a> {
     line_height: Option<f32>,
     /// Digits of one width in text inside.
     tabular_nums: bool,
+    /// Weight, slant and family that containers give text inside.
+    font: text::InheritedFont,
     /// Form label column: last frame's width and this frame's widest so far.
     form: Option<(f32, f32)>,
     /// The popover being built, by trigger id.
@@ -282,6 +289,7 @@ impl<'a> Ui<'a> {
             text_size: None,
             line_height: None,
             tabular_nums: false,
+            font: text::InheritedFont::default(),
             form: None,
             popover: None,
             tooltip_pending: false,
@@ -887,6 +895,46 @@ impl<'a> Ui<'a> {
         self.ctx.input.file_hover
     }
 
+    /// Returns the text dropped onto the window from another program this frame, such as a
+    /// selection or a link. On Windows and macOS only: elsewhere it is `None`.
+    ///
+    /// Where it was dropped is where the pointer is: a widget with
+    /// [`hovered`](Response::hovered) is the one it landed on. A [`text_input`](Self::text_input)
+    /// takes dropped text at the place it was dropped, and the text is still returned here.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut note = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let zone = ui.button("Drop a link here").outline().response();
+    /// if zone.hovered()
+    ///     && let Some(text) = ui.dropped_text()
+    /// {
+    ///     note = text.trim().to_owned();
+    /// }
+    /// # });
+    /// ```
+    pub fn dropped_text(&self) -> Option<&str> {
+        self.ctx.input.dropped_text.as_deref()
+    }
+
+    /// Returns whether text is being dragged over the window from another program, for a drop
+    /// hint. On Windows and macOS only: elsewhere it is false.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.text_hovering() {
+    ///     ui.text("Release to insert the text").muted();
+    /// }
+    /// # });
+    /// ```
+    pub fn text_hovering(&self) -> bool {
+        self.ctx.input.text_hover
+    }
+
     /// Sets the window title. Setting the same title again, as every frame may, costs nothing.
     ///
     /// # Examples
@@ -958,8 +1006,8 @@ impl<'a> Ui<'a> {
         self.renderer.font_system()
     }
 
-    /// Returns the time since the interface started, as of this frame. A clock for animations
-    /// that also works in the browser, where `std::time::Instant` does not.
+    /// Returns the time since the first frame of the interface, as of this frame. A clock for
+    /// animations that also works in the browser, where `std::time::Instant` does not.
     ///
     /// # Examples
     ///
@@ -1081,6 +1129,7 @@ impl<'a> Ui<'a> {
             self.text_size.take(),
             self.line_height.take(),
             std::mem::take(&mut self.tabular_nums),
+            std::mem::take(&mut self.font),
             std::mem::take(&mut self.single_line),
         );
         let result = self.nested(id, f);
@@ -1089,6 +1138,7 @@ impl<'a> Ui<'a> {
             self.text_size,
             self.line_height,
             self.tabular_nums,
+            self.font,
             self.single_line,
         ) = inherited;
         self.ctx.tree.close();

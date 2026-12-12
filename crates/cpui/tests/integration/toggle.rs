@@ -1,8 +1,9 @@
 //! Toggles: buttons that stay pressed.
 
-use crate::common::Driver;
+use crate::common::window;
 use cpui::accesskit::{Role, Toggled};
 use cpui::{App, Key, Ui};
+use cpui_test::Harness;
 
 #[derive(Default)]
 struct Page {
@@ -20,25 +21,31 @@ impl App for Page {
 
 #[test]
 fn a_click_or_a_key_flips_it_and_it_says_so() {
-    let mut d = Driver::new(Page::default());
-    assert_eq!(d.node(Role::Button, "Bold").toggled(), Some(Toggled::False));
-    d.click(Role::Button, "Bold");
-    assert!(d.app.bold);
-    assert_eq!(d.node(Role::Button, "Bold").toggled(), Some(Toggled::True));
+    let mut harness = window(Page::default());
+    assert_eq!(
+        harness.get(Role::Button, "Bold").node.toggled(),
+        Some(Toggled::False)
+    );
+    harness.click(Role::Button, "Bold");
+    assert!(harness.app.bold);
+    assert_eq!(
+        harness.get(Role::Button, "Bold").node.toggled(),
+        Some(Toggled::True)
+    );
     // It took focus with the click, so Space and Enter flip it too.
-    d.key(Key::Space);
-    assert!(!d.app.bold);
-    d.key(Key::Enter);
-    assert!(d.app.bold);
-    assert_eq!(d.app.changes, 3);
+    harness.key(Key::Space);
+    assert!(!harness.app.bold);
+    harness.key(Key::Enter);
+    assert!(harness.app.bold);
+    assert_eq!(harness.app.changes, 3);
 }
 
 #[test]
 fn a_disabled_one_stays_as_it_is() {
-    let mut d = Driver::new(Page::default());
-    d.click(Role::Button, "Locked");
-    assert!(!d.app.off);
-    assert!(d.node(Role::Button, "Locked").is_disabled());
+    let mut harness = window(Page::default());
+    harness.click(Role::Button, "Locked");
+    assert!(!harness.app.off);
+    assert!(harness.get(Role::Button, "Locked").node.is_disabled());
 }
 
 #[derive(Default)]
@@ -63,34 +70,34 @@ impl App for Groups {
     }
 }
 
-fn pressed(d: &Driver<Groups>, label: &str) -> bool {
-    d.node(Role::Button, label).toggled() == Some(Toggled::True)
+fn pressed(harness: &Harness<Groups>, label: &str) -> bool {
+    harness.get(Role::Button, label).node.toggled() == Some(Toggled::True)
 }
 
 #[test]
 fn a_group_keeps_one_pressed_or_none() {
-    let mut d = Driver::new(Groups::default());
+    let mut harness = window(Groups::default());
     // Named by its label.
-    d.node(Role::Group, "Alignment");
-    d.click(Role::Button, "Left");
-    assert_eq!(d.app.align, Some(0));
-    d.click(Role::Button, "Center");
-    assert_eq!(d.app.align, Some(1));
-    assert!(pressed(&d, "Center") && !pressed(&d, "Left"));
+    harness.get(Role::Group, "Alignment");
+    harness.click(Role::Button, "Left");
+    assert_eq!(harness.app.align, Some(0));
+    harness.click(Role::Button, "Center");
+    assert_eq!(harness.app.align, Some(1));
+    assert!(pressed(&harness, "Center") && !pressed(&harness, "Left"));
     // Pressing it again releases it.
-    d.click(Role::Button, "Center");
-    assert_eq!((d.app.align, d.app.changes), (None, 3));
-    d.click(Role::Button, "Right");
-    assert_eq!(d.app.align, None, "a disabled one cannot be pressed");
+    harness.click(Role::Button, "Center");
+    assert_eq!((harness.app.align, harness.app.changes), (None, 3));
+    harness.click(Role::Button, "Right");
+    assert_eq!(harness.app.align, None, "a disabled one cannot be pressed");
 }
 
 #[test]
 fn a_multiple_group_keeps_any_number_pressed() {
-    let mut d = Driver::new(Groups::default());
-    d.click(Role::Button, "Italic");
-    d.click(Role::Button, "Bold");
-    assert_eq!(d.app.styles, ["italic", "bold"]);
-    assert!(pressed(&d, "Italic") && pressed(&d, "Bold"));
-    d.click(Role::Button, "Italic");
-    assert_eq!(d.app.styles, ["bold"]);
+    let mut harness = window(Groups::default());
+    harness.click(Role::Button, "Italic");
+    harness.click(Role::Button, "Bold");
+    assert_eq!(harness.app.styles, ["italic", "bold"]);
+    assert!(pressed(&harness, "Italic") && pressed(&harness, "Bold"));
+    harness.click(Role::Button, "Italic");
+    assert_eq!(harness.app.styles, ["bold"]);
 }

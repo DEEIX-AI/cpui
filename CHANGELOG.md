@@ -2,6 +2,62 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [0.3.0] - 2026-12-12
+
+Headless UI testing, desktop integration, drag and drop between apps, and new guidance for accessible and large interfaces.
+
+### Added
+
+- `Ui::steps` shows the stages of a task, such as the pages of a wizard, joined by lines across a row or, with `vertical`, down a column: steps before the current one show a check mark, a step takes a `description` and an `icon`, and `failed` marks one in the danger color. Screen readers read them as a list, with the current step and those done. (#419)
+- `List::scroll_smooth` makes a list glide to the row that `Ui::scroll_to_row` or `Ui::set_top_row` scrolls it to, where it jumped, and follow the row as rows of their own heights are measured on the way, so that it ends in place; a window without motion still jumps. (#418)
+- `Ui::drag_out` makes a widget a source of text or files for other programs, with a small picture of what is dragged beside the pointer, and says how the drag ended with `DragEnd`, on Windows and macOS. (#421)
+- Text and links dragged in from another program arrive in `Ui::dropped_text`, with `Ui::text_hovering` for a drop hint and the pointer where they are dropped, and a `text_input` takes dropped text at that place, on Windows and macOS; dropped files now come with the pointer too. (#421)
+- An accessibility guide: what widgets tell a screen reader on their own, naming widgets that have no text, describing custom widgets and the keyboard; and a section of the performance guide on writing large interfaces, with what a scroll area of many rows costs against a list. The performance guide's measurements and comparison are renewed. (#422)
+- `cpui-test`, an optional crate for tests: a `Harness` runs an app without a window, finds widgets by role and name, clicks, types and presses shortcuts as a user does, lets time pass by its own clock, and compares what was drawn with reference images, the same on every machine. (#415)
+- `Input::push_shortcut` adds a key pressed with modifier keys as a window delivers it, the editing key it stands for included, for a host or a test that feeds input itself. (#415)
+- A container takes `font_weight`, the nine named weights from `font_thin` to `font_black`, `italic`, `not_italic`, `mono` and `font`, and gives them to the text and rich text inside, as `text_color` and `text_size` do, so that a group of text is set in one place; `not_italic` is also on text and on a run of rich text. (#416)
+- `Ui::floating_panel` shows a panel over the window that the user moves by its title bar and, with `resizable`, resizes by its edges, keeping its position and size in the app's own state. (#414)
+- `Options::maximized` opens a window maximized, with its size and position as where it returns to when restored, so that an application can open as it was left. (#414)
+- `Tooltip::children` shows content of its own in a tooltip made with `Ui::tooltip_with`, such as a title over a line that explains it, while the text stays what assistive technology reads. (#413)
+- A badge takes `closable` for a close button, as on the tags of an item or the filters of a search, and `closed` tells when it was pressed. (#390)
+- `Metrics::on_pixel_grid` gives the metrics with a cell a whole number of physical pixels wide at a scale, so that `Frame::cell_char` draws every cell of a code editor or terminal alike at a fractional scale. (#398)
+- `Tray` in `cpui-desktop` puts an icon with a tooltip and a menu in the menu bar of macOS, the notification area of Windows, or the panel of a Linux desktop that hosts status icons, and reports a click and each item picked, for an app that keeps running without its window. (#397)
+- `Bitmap::rgba` gives the pixels of a bitmap. (#397)
+- `GlobalShortcuts` in `cpui-desktop` registers shortcuts that work whichever application has the keyboard, such as one that brings a window forward, and reports each press as an event, on macOS, Windows, X11 and, through the desktop portal, Wayland. (#388)
+- `cpui-desktop`, an optional crate for what the system offers a desktop program beyond a window, with `SingleInstance`: a launch that finds the application already running hands it the arguments and directory it was started with and exits, and the running one reads them to open a file or come forward, on macOS, Windows and Linux. (#387)
+- `creatable` on a combobox and a multiple combobox ends the list with a row that creates an option from the typed text when no option has it, and writes the text to an `Option<String>` for the app to add and choose, as the first tag of a kind. (#386)
+
+### Changed
+
+- `Theme::with_accent` gives the text on the accent the color, white or black, that has the higher contrast, so that a mid-tone accent such as green or orange gets black text where it got white text at 3:1. (#416)
+- A tooltip grows no wider than 320 pixels and wraps longer text, where it spread across the window. (#413)
+- **Breaking:** `Ui::progress` takes `impl Into<Option<f64>>`, and with `None` shows a part of the bar moving along it, for work whose length is not known yet, such as a download before its size arrives. Calls with a fraction stay as they are; an argument typed by the parameter, as `ui.progress(value.into())`, now names its type: `ui.progress(f64::from(value))`. (#413)
+- An executable is about 30 KB smaller and an icon costs less to paint: the shapes of the icons are worked out when CPUI is built, and where an icon falls on the pixel grid is remembered between frames. (#402)
+- A Linux build compiles five crates fewer, those of a display backend CPUI never used. (#402)
+- `Ui::drag_window` moves the window once the pointer has gone further than a click moves, so that what calls it while pressed, such as the body of a small floating window, is clicked, right-clicked and dragged each on its own, where it moved the window from the press itself, a press that slipped moved the window and a drag could end in a click. (#412)
+
+### Fixed
+
+- Text in the default themes reaches the 4.5:1 contrast of WCAG where it was between 3.2:1 and 4.4:1: muted text on a muted background and the text of success and warning in the light theme, and the text of primary and danger buttons in the dark theme, which is black. (#416)
+- Color emoji of a font that paints with gradients, clips and layers (`COLR` version 1), such as the emoji font of Android, are drawn in color, where they were drawn as nothing. (#417)
+- A spinner, a progress bar of unknown length and `Ui::elapsed` count time from the first frame, so that a test with a clock of its own draws them the same in every run. (#414)
+- On Windows, a window moved to a screen of another scale goes where the system places it, takes its new size once and is drawn at it as it takes it, where it showed its old picture in a corner and nothing in the rest until the next frame, a window without decorations changed size twice, and a dragged window could be placed back on the screen it came from. (#403)
+- On Android with `CpuiActivity`, the interface follows the keyboard, the system bars and the display cutout as soon as they change, without polling for them while a text input has focus. (#396)
+- On Android with `CpuiActivity`, the back button or gesture closes the open dialog, menu or other popup, as Escape does, instead of leaving the app. (#395)
+- On Android with `CpuiActivity`, the system bar icons follow the theme from the UI thread, as a future version of Android requires. (#394)
+- A character in `Frame::cell_char` looks the same in every cell at a fractional scale, where a symbol wider than its cell, such as a dash in a code editor, was scaled to sizes a pixel apart in neighboring cells and the line wobbled up and down; box drawing and block elements as wide as their cell now meet with no seam. (#398)
+- A size that is not a number, as from a division by zero in the app, counts as no size instead of hanging the layout. (#402)
+- A tooltip set on plain text, an icon or another widget that only shows something appears, where it showed only on widgets that take the pointer. (#402)
+- Zooming in and back out leaves the scale exactly as it was, where it could end a rounding error away. (#402)
+- The hour a screen reader or other assistive technology sets in a 12-hour time input is the hour it reads, where an afternoon hour was taken for a morning one. (#402)
+- On the web, copying text works on a page whose content security policy forbids code made from strings, where it raised an exception. (#402)
+- A steady frame allocates nothing with a number input or a password longer than 64 characters on screen, with more than 512 lines of text, or with `Frame::cell_ligatures` asked about the same run again. (#402)
+- A branch of a tree is as open as it was left when the branch around it is closed and opened again, where every branch inside came back closed unless the tree was given `expanded`. (#402)
+- A scroll area that wraps its children, as `ui.scroll().flex_row().flex_wrap()`, scrolls down through its lines, where it scrolled across and the lines below its height could not be reached. (#402)
+- A drawer dragged a little and let go returns over the theme's motion, and at once with motion off, where it moved faster on a display with a higher refresh rate. (#402)
+- After a frame for which the system gave no buffer, the next one redraws the whole window instead of a part that could miss what the lost frame changed. (#402)
+- A font cannot make an embedded color glyph larger than four times the size of its text. (#402)
+
 ## [0.2.1] - 2026-12-10
 
 Breadcrumbs, radio groups, tooltips on any side and after any delay, text inputs that fill a window's height, line breaks in wrapping rows, dialog dismissal, icon placement on whole pixels, Wayland windows with transparency, and letters that keep their height in cells and focus rings that stay whole in scroll areas.
@@ -458,6 +514,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[0.3.0]: https://github.com/DEEIX-AI/cpui/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/DEEIX-AI/cpui/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...v0.2.0
 [0.1.4]: https://github.com/DEEIX-AI/cpui/compare/v0.1.3...v0.1.4
