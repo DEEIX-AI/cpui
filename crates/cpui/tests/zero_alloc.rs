@@ -7,8 +7,8 @@ use std::cell::Cell;
 use std::collections::BTreeSet;
 
 use cpui::{
-    App, Color, Context, FillRule, Frame, Keymap, Offscreen, Path, Rect, Shortcut, Sizing,
-    StrokeStyle, Style, Theme, Ui,
+    App, BoxShadow, Color, Context, FillRule, Frame, Keymap, Offscreen, Path, Rect, Shortcut,
+    Sizing, StrokeStyle, Style, Theme, Ui,
 };
 
 cpui::actions! {
@@ -199,8 +199,14 @@ impl App for Everything {
             let t = ui.theme();
             let opened = ui.local("opened", || 0u32);
             ui.local_mut("opened", || 0u32, |n| *n = opened);
-            let card =
-                ui.row().p(8).rounded_md().bordered().overflow_hidden().hover(|s| s.bg(t.muted));
+            let card = ui
+                .row()
+                .p(8)
+                .rounded_md()
+                .bordered()
+                .box_shadow(BoxShadow::new(6, t.shadow).offset(3, 1).spread(-1))
+                .overflow_hidden()
+                .hover(|s| s.bg(t.muted));
             card.focus_within(|s| s.ring(3, t.ring)).children(|ui| {
                 ui.row().px(4).rounded_sm().bg(t.muted).overflow_hidden().children(|ui| {
                     ui.text("悬停时变色");

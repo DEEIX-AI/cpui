@@ -95,10 +95,7 @@ fn paint_range<A: App>(
             continue;
         }
         let node = &ctx.tree.nodes[i];
-        let out = node.style.outset() + ctx.elements[i].overflow();
-        let r = node.rect;
-        let reach = Rect::new(r.x - out, r.y - out, r.w + 2.0 * out, r.h + 2.0 * out);
-        let seen = ctx.clips[i].intersect(reach);
+        let seen = ctx.reach(i, 0.0);
         if seen.w <= 0.0 || seen.h <= 0.0 || ctx.opacities[i] <= 0.0 {
             // An invisible clipping container hides its whole subtree.
             i = if node.style.clip || ctx.opacities[i] <= 0.0 {
@@ -172,7 +169,7 @@ fn paint_rounded_clip<A: App>(
     let node = &ctx.tree.nodes[i];
     let style = &node.style;
     let scale = frame.scale();
-    if style.shadow.is_some() || style.ring.is_some() {
+    if style.has_outset() {
         in_place(ctx, frame, i, |frame, rect, clip| {
             decorate_outer(frame, style, boxed(style, rect, scale), clip, false)
         });
@@ -500,11 +497,14 @@ fn ring_inside(ctx: &Context, i: usize) -> bool {
 fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside: bool) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
-    if let Some(s) = style.shadow {
-        // A shadow shows around the box only, whatever the box is filled with.
+    if let Some(shadow) = style.visible_shadow()
+        && let Some(caster) = shadow.caster(rect)
+    {
+        // Keep the original box clear even if it has no background.
         let covered = Some(frame.covered(rect, radius));
+        let radii = shadow.caster_radii(rect, radius);
         frame.within(clip, |f| {
-            f.shadow(rect, radius, s.blur, s.offset, s.color, covered)
+            f.shadow(caster, radii, shadow.blur, 0.0, shadow.color, covered)
         });
     }
     if let Some((w, color)) = style.ring.filter(|_| !inside) {
@@ -944,7 +944,7 @@ pub(crate) fn rule(rect: Rect, scale: f32) -> Rect {
 
 /// Where a box in `rect` is drawn: one with a border on whole physical pixels, so that its border
 /// is as thick on every side. Layout and input keep `rect`.
-fn boxed(style: &Style, rect: Rect, scale: f32) -> Rect {
+pub(crate) fn boxed(style: &Style, rect: Rect, scale: f32) -> Rect {
     match style.border {
         Some(_) => snap(rect, scale),
         None => rect,
