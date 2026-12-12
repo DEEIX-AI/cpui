@@ -1941,7 +1941,12 @@ impl<'a> Ui<'a> {
         let metrics = LineBox::new(&m, face.size, spec.line_height);
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
         let (content, min) = if wrap {
-            let (w, min) = ctx.labels.widths(face, s, || crate::wrap::measure(s, width));
+            let (w, min) = ctx.labels.widths(face, s, || {
+                crate::wrap::measure(
+                    s,
+                    crate::wrap::LabelMeasure::new(self.renderer.font_system(), face, s),
+                )
+            });
             (w.ceil(), Some(min.ceil()))
         } else {
             (

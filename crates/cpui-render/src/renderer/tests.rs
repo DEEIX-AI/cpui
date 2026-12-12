@@ -33,6 +33,7 @@ fn lean(font: &str, italic: bool, c: char) -> (f32, f32) {
             step: 0,
             italic,
             tabular: false,
+            spacing: 0,
         };
         let text = c.to_string();
         frame.text(
@@ -187,6 +188,7 @@ fn bold_is_heavier_and_not_narrower() {
                     step: if bold { 3 } else { 0 },
                     italic: false,
                     tabular: false,
+                    spacing: 0,
                 };
                 advance = frame.advance(
                     Font {
@@ -241,6 +243,7 @@ fn faux_bold_thickens_every_letter() {
                         step: if bold { 3 } else { 0 },
                         italic: false,
                         tabular: false,
+                        spacing: 0,
                     };
                     let text = c.to_string();
                     let white = Color::hex(0xffffff);
@@ -749,6 +752,7 @@ fn faux_bold_is_heavier_and_wider() {
         step: 3,
         italic: false,
         tabular: false,
+        spacing: 0,
     };
     let (regular, regular_advance) = ink_of(&monaco, FontKind::Ui, FontStyle::default(), 'H');
     let (heavy, heavy_advance) = ink_of(&monaco, FontKind::Ui, bold, 'H');
@@ -775,6 +779,7 @@ fn ink_grows_with_each_weight() {
                 step,
                 italic: false,
                 tabular: false,
+                spacing: 0,
             };
             ink_of(&set, FontKind::Ui, style, 'H').0
         };
@@ -827,6 +832,7 @@ fn monospaced_italics_slant_without_an_italic_face() {
                 step: 0,
                 italic,
                 tabular: false,
+                spacing: 0,
             };
             let at = (5.0, 32.0);
             frame.cell_char(

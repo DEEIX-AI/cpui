@@ -47,6 +47,62 @@ fn dragging_across_a_selectable_label_selects_its_text() {
 }
 
 #[test]
+fn tracked_labels_wrap_and_copy_from_the_visible_line() {
+    use cpui::{Align, Font};
+    use cpui_test::Role;
+
+    const TEXT: &str = "AA AA";
+    const SPACING: f32 = 14.0;
+    #[derive(Default)]
+    struct Label {
+        spacing: f32,
+        clamp: Option<u32>,
+        first_edge: f32,
+    }
+    impl App for Label {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let font = Font::ui(18.0);
+            let fonts = ui.font_system();
+            let pair = fonts.measure(font, "AA") + SPACING;
+            let ellipsis = fonts.measure(font, "…");
+            let width = if self.clamp.is_some() {
+                (pair + ellipsis).ceil() + 2.0
+            } else {
+                // Both words would fit if the gap between the break units were dropped.
+                fonts.measure(font, TEXT) + 3.5 * SPACING
+            };
+            self.first_edge = (width - ellipsis) / 2.0;
+            let label = ui
+                .text(TEXT)
+                .text_size(18)
+                .letter_spacing(self.spacing)
+                .line_height(24)
+                .text_align(Align::Center)
+                .w(width)
+                .selectable();
+            if let Some(lines) = self.clamp {
+                label.line_clamp(lines);
+            }
+        }
+    }
+
+    let mut harness = window(Label::default());
+    let rect = |h: &Harness<Label>| h.get(Role::Label, TEXT).rect();
+    assert_eq!(rect(&harness).h, 24.0);
+    harness.app.spacing = SPACING;
+    harness.frame();
+    assert_eq!(rect(&harness).h, 48.0, "spacing wraps the second word");
+    harness.app.clamp = Some(1);
+    harness.frame();
+    let r = rect(&harness);
+    assert_eq!(r.h, 24.0);
+    // Begin at the first caret boundary and drag past the visible end, over the ellipsis.
+    harness.press_at((r.x + harness.app.first_edge, r.y + 12.0));
+    harness.move_to((r.right() - 1.0, r.y + 12.0));
+    harness.release();
+    assert_eq!(harness.key(Key::Copy).clipboard.as_deref(), Some("A"));
+}
+#[test]
 fn double_click_selects_a_word_and_triple_click_everything() {
     let mut harness = page();
     for _ in 0..2 {

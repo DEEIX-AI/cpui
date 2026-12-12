@@ -187,6 +187,38 @@ fn word_renderer(scale: f32) -> Renderer {
     Renderer::offscreen_with(400.0, 40.0, scale, Color::hex(0xffffff), &fonts).unwrap()
 }
 
+#[test]
+fn tracking_moves_the_drawn_glyphs_and_caret_edges_together() {
+    let mut renderer = word_renderer(1.0);
+    let fonts = renderer.font_system().clone();
+    let font = Font::ui(20.0);
+    let tracked = font.letter_spacing(3.0);
+    let regular = fonts.measure(font, "AV");
+    assert_eq!(fonts.measure(tracked, "AV"), regular + 3.0);
+    let tight = font.letter_spacing(-2.0);
+    assert_eq!(fonts.measure(tight, "AV"), regular - 2.0);
+    let first = fonts.measure(font, "A");
+    assert_eq!(fonts.measure(tracked, "A"), first);
+    for text in ["中文", "A\u{301}V", "A👩‍💻"] {
+        let width = fonts.measure(font, text);
+        assert_eq!(fonts.measure(tracked, text), width + 3.0, "{text}");
+    }
+    assert_eq!(fonts.measure(tracked, "بب"), fonts.measure(font, "بب"));
+
+    let edge = fonts.measure(font, "V") + 3.0;
+    assert_eq!(fonts.caret_x(tracked, "VV", Direction::Ltr, 1), edge);
+    let black = Color::hex(0);
+    renderer.draw(|frame| {
+        frame.text(tracked, (5.0, 27.0), "VV", black, frame.bounds());
+    });
+    let tracked_pixels = renderer.snapshot().unwrap().pixels.clone();
+    renderer.draw(|frame| {
+        frame.text(font, (5.0, 27.0), "V", black, frame.bounds());
+        frame.text(font, (5.0 + edge, 27.0), "V", black, frame.bounds());
+    });
+    assert!(renderer.snapshot().unwrap().pixels == tracked_pixels);
+}
+
 /// Only text with letters is shaped: it has to be as wide as text that is not.
 #[test]
 fn a_character_is_as_wide_shaped_as_alone_in_a_font_with_tracking() {

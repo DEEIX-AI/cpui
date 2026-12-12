@@ -1231,6 +1231,21 @@ impl Frame<'_> {
         }
     }
 
+    /// Measures one line in `dir`, as [`Self::text_line`] draws it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Direction, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let width = frame.measure_line(Font::ui(14.0), "שלום 123", Direction::Rtl);
+    /// assert!(width > 0.0);
+    /// # });
+    /// ```
+    pub fn measure_line(&mut self, font: Font, text: &str, dir: Direction) -> f32 {
+        self.glyphs.measure_line(font.parts(), text, dir)
+    }
+
     /// Returns the caret x before byte `index`, relative to the left end of a line.
     ///
     /// Where directions meet, the caret sits beside the character before `index`.

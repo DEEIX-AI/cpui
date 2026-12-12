@@ -628,6 +628,7 @@ fn optical_size_changes_advances_and_cached_word_shapes() {
         step: 0,
         italic: false,
         tabular: false,
+        spacing: 0,
     };
     for (size, width) in [
         (20.0, 10.0),

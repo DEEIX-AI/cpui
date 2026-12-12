@@ -235,6 +235,10 @@ cpui = { version = "0.3.0", features = ["word-break"] }
 - `ui.text(…).line_height(24)` makes each line 24 logical pixels tall, with the glyphs centered
   in it: one line is 24 tall, and three wrapped lines 72. Without it, a line is as tall as the
   font, and wrapped lines leave room between them. `rich_text` takes it too.
+- `ui.heading("PROJECT STATUS").letter_spacing(1)` adds one logical pixel between text units at a
+  text scale of 1. Negative values tighten the text; the default adds nothing. Spacing changes
+  measurement and wrapping, not just drawing, and leaves clusters and connected letters intact.
+  At each gap, the text tightens by at most half the narrower unit's advance.
 - `ui.text(…).tabular_nums(true)` gives digits one width, the font's tabular figures, so that
   numbers line up in a column and a timer keeps still as it counts. `rich_text`, its runs and
   containers take it too, and `false` keeps the font's own digits inside a container that sets it.

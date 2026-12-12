@@ -8,7 +8,7 @@
 use std::iter::Peekable;
 use std::ops::Range;
 
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod breaks;
 
@@ -116,6 +116,29 @@ pub(crate) fn align_offset(
     }
 }
 
+/// Offsets of the whole label line and its source text; an RTL ellipsis comes before the text.
+pub(crate) fn label_offsets(
+    align: crate::style::Align,
+    width: f32,
+    dir: cpui_render::Direction,
+    ellipsis: bool,
+    font: cpui_render::Font,
+    text: &str,
+    mut measure: impl FnMut(cpui_render::Font, &str, Option<cpui_render::Direction>) -> f32,
+) -> (f32, f32) {
+    if align == crate::style::Align::Start && !dir.is_rtl() {
+        return (0.0, 0.0);
+    }
+    let used = measure(font, text, (font.letter_spacing != 0.0).then_some(dir));
+    let marker = if ellipsis {
+        measure(font, ELLIPSIS, None)
+    } else {
+        0.0
+    };
+    let left = align_offset(align, (width - (used + marker)).max(0.0), dir);
+    (left, left + if dir.is_rtl() { marker } else { 0.0 })
+}
+
 /// Measures byte ranges of the text being wrapped, and says where a line must not break.
 ///
 /// A plain `FnMut(&str) -> f32` measures the text of each range on its own.
@@ -127,11 +150,53 @@ pub(crate) trait Measure {
     fn glued(&self, _at: usize) -> bool {
         false
     }
+
+    /// Whether adjacent ranges must be measured together rather than adding widths at a seam.
+    fn whole_line(&self) -> bool {
+        false
+    }
 }
 
 impl<F: FnMut(&str) -> f32> Measure for F {
     fn width(&mut self, text: &str, range: Range<usize>) -> f32 {
         self(&text[range])
+    }
+}
+
+/// Measures a display label with its font. Tracked text measures the actual candidate line,
+/// including gaps across words and the paragraph direction used when drawing it.
+pub(crate) struct LabelMeasure<'a> {
+    fonts: &'a cpui_render::FontSystem,
+    font: cpui_render::Font,
+    paragraphs: Paragraphs<'a>,
+}
+
+impl<'a> LabelMeasure<'a> {
+    pub(crate) fn new(
+        fonts: &'a cpui_render::FontSystem,
+        font: cpui_render::Font,
+        text: &'a str,
+    ) -> Self {
+        Self {
+            fonts,
+            font,
+            paragraphs: Paragraphs::new(text),
+        }
+    }
+}
+
+impl Measure for LabelMeasure<'_> {
+    fn width(&mut self, text: &str, range: Range<usize>) -> f32 {
+        let slice = &text[range.clone()];
+        if self.whole_line() {
+            self.fonts.measure_line(self.font, slice, self.paragraphs.dir(range.start))
+        } else {
+            self.fonts.measure(self.font, slice)
+        }
+    }
+
+    fn whole_line(&self) -> bool {
+        self.font.letter_spacing != 0.0
     }
 }
 
@@ -143,16 +208,22 @@ pub(crate) fn truncate(
     width: f32,
     width_of: &mut impl Measure,
 ) -> usize {
+    if width_of.whole_line() {
+        let start = range.start;
+        let end = fit_graphemes(text, range, width, width_of);
+        return trim_end(text, start..end).end;
+    }
     let mut used = 0.0;
     let mut end = range.start;
     let mut prev = None;
     let tabbed = text[range.clone()].contains('\t');
     for (at, g) in text[range.clone()].grapheme_indices(true) {
         let here = range.start + at..range.start + at + g.len();
-        let seam = prev.map_or(0.0, |prev| joint(text, prev, here.clone(), width_of));
-        used = match tabbed {
-            true => width_of.width(text, range.start..here.end),
-            false => used + width_of.width(text, here.clone()) + seam,
+        used = if tabbed {
+            width_of.width(text, range.start..here.end)
+        } else {
+            let seam = prev.map_or(0.0, |prev| joint(text, prev, here.clone(), width_of));
+            used + width_of.width(text, here.clone()) + seam
         };
         if used > width {
             break;
@@ -161,6 +232,47 @@ pub(crate) fn truncate(
         prev = Some(here);
     }
     range.start + text[range.start..end].trim_end_matches(BLANK).len()
+}
+
+/// Finds a fitting prefix between ordered candidates. Probe outward first so a narrow line does
+/// not shape most of a long paragraph. Only a candidate actually measured to fit is returned.
+fn fit_boundary(limit: usize, mut fits: impl FnMut(usize) -> bool) -> usize {
+    let (mut lo, mut hi) = (0, limit.min(1));
+    while lo < hi && fits(hi) {
+        lo = hi;
+        hi = hi.saturating_mul(2).min(limit);
+    }
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if fits(mid) {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    lo
+}
+
+/// Finds a measured prefix ending at a grapheme boundary, without storing every byte offset.
+fn fit_graphemes(text: &str, range: Range<usize>, width: f32, measure: &mut impl Measure) -> usize {
+    let slice = &text[range.clone()];
+    let mut cursor = GraphemeCursor::new(0, slice.len(), true);
+    let mut boundary = |mut at: usize| {
+        while !slice.is_char_boundary(at) {
+            at -= 1;
+        }
+        cursor.set_cursor(at);
+        if cursor.is_boundary(slice, 0) == Ok(true) {
+            at
+        } else {
+            cursor.prev_boundary(slice, 0).ok().flatten().unwrap_or(0)
+        }
+    };
+    let offset = fit_boundary(slice.len(), |at| {
+        let end = range.start + boundary(at);
+        measure.width(text, trim_end(text, range.start..end)) <= width
+    });
+    range.start + boundary(offset)
 }
 
 /// Returns how much wider (usually negative) `a` and `b` are joined than measured apart.
@@ -187,6 +299,7 @@ fn joint(text: &str, a: Range<usize>, b: Range<usize>, width_of: &mut impl Measu
 /// Leading indent counts with the first word.
 pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
     let (mut widest_line, mut widest_unit) = (0.0f32, 0.0f32);
+    let whole = width_of.whole_line();
     let mut base = 0;
     for paragraph in text.split('\n') {
         let (mut line, mut indent) = (0.0, Some(0.0));
@@ -194,7 +307,7 @@ pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
         let mut units = units(paragraph, base).peekable();
         while let Some(unit) = units.next() {
             let unit = glue(unit, &mut units, &width_of);
-            if let Some(prev) = prev.replace(unit.clone()) {
+            if !whole && let Some(prev) = prev.replace(unit.clone()) {
                 line += joint(text, prev, unit.clone(), &mut width_of);
             }
             let trimmed = trim_end(text, unit.clone());
@@ -202,20 +315,25 @@ pub(crate) fn measure(text: &str, mut width_of: impl Measure) -> (f32, f32) {
             let visible = if trimmed == unit {
                 full
             } else {
-                width_of.width(text, trimmed)
+                width_of.width(text, trimmed.clone())
             };
             match indent {
                 // Still in the leading spaces.
                 Some(lead) if visible == 0.0 => indent = Some(lead + full),
                 Some(lead) => {
-                    widest_unit = widest_unit.max(lead + visible);
+                    let first = if whole && lead > 0.0 {
+                        width_of.width(text, base..trimmed.end)
+                    } else {
+                        lead + visible
+                    };
+                    widest_unit = widest_unit.max(first);
                     indent = None;
                 }
                 None => widest_unit = widest_unit.max(visible),
             }
             line += full;
         }
-        if paragraph.contains('\t') {
+        if whole || paragraph.contains('\t') {
             line = width_of.width(text, base..base + paragraph.len());
         }
         widest_line = widest_line.max(line);
@@ -295,6 +413,48 @@ fn break_editable_lines(
     wrap_lines(text, width, &mut width_of, false, usize::MAX, line)
 }
 
+/// Wraps one tracked paragraph by measuring candidates as they will be drawn.
+fn wrap_tracked(
+    text: &str,
+    range: Range<usize>,
+    width: f32,
+    measure: &mut impl Measure,
+    ends: &mut Vec<usize>,
+    emit: &mut impl FnMut(Range<usize>) -> bool,
+) -> bool {
+    if measure.width(text, trim_end(text, range.clone())) <= width {
+        return emit(range);
+    }
+    ends.clear();
+    ends.extend(units(&text[range.clone()], range.start).map(|unit| unit.end));
+    let mut start = range.start;
+    while start < range.end {
+        let next = ends.partition_point(|&end| end <= start);
+        let candidates = &ends[next..];
+        // Indent belongs to the first visible unit, never on a row of its own.
+        let blanks = candidates.partition_point(|&end| trim_end(text, start..end).is_empty());
+        let candidates = &candidates[blanks..];
+        let count = fit_boundary(candidates.len(), |i| {
+            measure.width(text, trim_end(text, start..candidates[i - 1])) <= width
+        });
+        let next = if count > 0 {
+            candidates[count - 1]
+        } else {
+            let first = candidates.first().copied().unwrap_or(range.end);
+            let fit = fit_graphemes(text, start..first, width, measure);
+            let visible = text[start..first].trim_start_matches(BLANK);
+            let ink = visible.graphemes(true).next().map_or(0, str::len);
+            let keep = fit.max(first - visible.len() + ink);
+            first - text[keep..first].trim_start_matches(BLANK).len()
+        };
+        if emit(start..next) {
+            return true;
+        }
+        start = next;
+    }
+    false
+}
+
 /// Stops after `max` lines.
 fn wrap_lines(
     text: &str,
@@ -311,8 +471,18 @@ fn wrap_lines(
         lines += 1;
         lines >= max
     };
+    let whole = width_of.whole_line();
+    let mut ends = Vec::new();
     let mut base = 0;
     for paragraph in text.split('\n') {
+        let end = base + paragraph.len();
+        if whole {
+            if wrap_tracked(text, base..end, width, width_of, &mut ends, &mut emit) {
+                return lines;
+            }
+            base = end + 1;
+            continue;
+        }
         // `ink`: the line has visible text. `prev`: its last unit.
         let (mut start, mut used, mut ink) = (base, 0.0f32, false);
         let mut prev: Option<Range<usize>> = None;
@@ -327,7 +497,8 @@ fn wrap_lines(
             let trimmed = trim_end(text, unit.clone());
             let alone = width_of.width(text, trimmed.clone());
             let mut visible = alone;
-            let mut seam = (prev.replace(unit.clone()))
+            let mut seam = prev
+                .replace(unit.clone())
                 .map_or(0.0, |prev| joint(text, prev, unit.clone(), width_of));
             if tabbed && !trimmed.is_empty() {
                 let end = anchored + width_of.width(text, anchor..trimmed.end);
@@ -372,10 +543,10 @@ fn wrap_lines(
                 (anchor, anchored) = (unit.end, used);
             }
         }
-        if emit(start..base + paragraph.len()) {
+        if emit(start..end) {
             return lines;
         }
-        base += paragraph.len() + 1;
+        base = end + 1;
     }
     lines
 }

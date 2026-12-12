@@ -191,6 +191,23 @@ impl FontSystem {
         self.0.borrow_mut().measure(kind, style, size, text)
     }
 
+    /// Measures one line of a paragraph of direction `dir`, as [`Frame::text_line`] draws it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Direction, Font, FontSet, FontSystem};
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let fonts = FontSystem::new(&FontSet::default())?;
+    /// let width = fonts.measure_line(Font::ui(14.0), "שלום 123", Direction::Rtl);
+    /// assert!(width > 0.0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn measure_line(&self, font: Font, text: &str, dir: Direction) -> f32 {
+        self.0.borrow_mut().measure_line(font.parts(), text, dir)
+    }
+
     /// Returns the width of the byte `range` of `text` in logical pixels, measured as part of all
     /// of `text`, as [`Frame::measure_in`] does.
     ///

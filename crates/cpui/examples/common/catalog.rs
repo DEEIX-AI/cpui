@@ -529,6 +529,9 @@ impl Catalog {
         row(ui, "ui.heading", "Section heading", |ui| {
             ui.heading("Heading");
         });
+        row(ui, "ui.heading", "Letter spacing", |ui| {
+            ui.heading("PROJECT STATUS").letter_spacing(1);
+        });
         row(ui, "ui.title", "Page title", |ui| {
             ui.title("Title");
         });

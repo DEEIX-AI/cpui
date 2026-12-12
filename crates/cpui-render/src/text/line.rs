@@ -12,7 +12,7 @@ use std::rc::Rc;
 
 use harfrust::Script;
 use unicode_bidi::{BidiClass, BidiInfo, Level};
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 use crate::text::emoji as sequence;
 
@@ -258,6 +258,55 @@ fn edge(text: &str, c: &LineCluster, index: usize) -> f32 {
 }
 
 impl ShapedLine {
+    /// Adds tracking between visual clusters, without splitting a grapheme or connected letters.
+    fn apply_spacing(&mut self, text: &str, spacing: f32, digit: f32) {
+        let mut cursor = GraphemeCursor::new(0, text.len(), true);
+        let ascii = text.is_ascii();
+        let mut previous: Option<(usize, char)> = None;
+        let mut shift = 0.0;
+        for i in 0..self.clusters.len() {
+            let c = &self.clusters[i];
+            let start = c.range.start as usize;
+            let unit = &text[start..c.range.end as usize];
+            let first = unit.chars().next().unwrap_or(' ');
+            let tab = first == '\t';
+            let advance = c.w;
+            if tab || matches!(first, '\r' | '\n') {
+                previous = None;
+            } else if advance > 0.0 && !first.is_control() {
+                // Even when fallback fonts split a grapheme, its parts must stay together.
+                if let Some((j, before)) = previous {
+                    let p = &mut self.clusters[j];
+                    let separated = ascii || {
+                        cursor.set_cursor(start.max(p.range.start as usize));
+                        cursor.is_boundary(text, 0) == Ok(true)
+                    };
+                    if separated && !unicode::connected(before, first) {
+                        // Keep both caret positions distinct and successive cluster ends ordered.
+                        let gap = spacing.max(-0.5 * p.w.min(advance));
+                        p.w += gap;
+                        shift += gap;
+                    }
+                }
+                previous = Some((i, first));
+            }
+
+            let end = self.clusters.get(i + 1).map_or(self.glyphs.len(), |c| c.glyph as usize);
+            let c = &mut self.clusters[i];
+            c.x += shift;
+            c.pen += shift;
+            for glyph in &mut self.glyphs[c.glyph as usize..end] {
+                glyph.x += shift;
+            }
+            if tab {
+                let width = tab_stop(c.x, digit) - c.x;
+                shift += width - c.w;
+                c.w = width;
+            }
+        }
+        self.width += shift;
+    }
+
     /// Returns the clusters starting in byte `range` of a line without right-to-left runs, so
     /// that the cuts of adjacent ranges meet. A cluster split by the range start, such as a
     /// ligature, belongs to the range before.
@@ -710,6 +759,9 @@ impl GlyphCache {
         }
         let mut line = placement.line;
         line.width = placement.pen;
+        if style.spacing != 0 {
+            line.apply_spacing(text, f32::from_bits(style.spacing), digit);
+        }
         line.rtl = line.clusters.iter().any(|c| c.rtl);
         line.context = placement.decisions.into_boxed_slice();
         line.own_context = text.len() == context.len();
@@ -958,7 +1010,7 @@ impl GlyphCache {
         // place marks.
         let literal =
             [Script::LATIN, Script::GREEK, Script::CYRILLIC].contains(script) || is_shared(*script);
-        let ligatures = !(literal && self.fonts.monospaced(kind));
+        let ligatures = !(literal && (self.fonts.monospaced(kind) || style.spacing != 0));
         let size = placement.size;
         let settings = Settings {
             slot,
@@ -1177,7 +1229,7 @@ impl GlyphCache {
 /// Returns whether positioning requires shaping: complex text, tabular figures or a right-to-left
 /// paragraph.
 pub(crate) fn needs_line(text: &str, style: FontStyle, dir: Direction) -> bool {
-    !text.is_empty() && (dir.is_rtl() || needs_shaping(text, style))
+    !text.is_empty() && (style.spacing != 0 || dir.is_rtl() || needs_shaping(text, style))
 }
 
 /// Returns whether `text` in `style` needs shaping: it is complex, has digits to make tabular, or

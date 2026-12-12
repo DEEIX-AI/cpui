@@ -739,4 +739,7 @@ fn hash_cmd(cmd: &Cmd, strings: &str, h: &mut FxHasher) {
 fn hash_font(font: Font, h: &mut impl Hasher) {
     let style = (font.weight, font.italic, font.tabular_nums);
     (font.kind, font.size.to_bits(), style).hash(h);
+    if font.letter_spacing != 0.0 {
+        font.letter_spacing.to_bits().hash(h);
+    }
 }

@@ -18,7 +18,7 @@ use crate::cache::{FastMap, Generations};
 use crate::text::antialias::{DesktopTextSettings, LcdFilter, Raster, Rendering, SubpixelOrder};
 use crate::text::antialias::{subpixel_mask, threshold};
 use crate::text::font::{Face, Fonts};
-use crate::text::line::{LineCache, LineCluster, ShapedLine, needs_shaping};
+use crate::text::line::{Direction, LineCache, LineCluster, ShapedLine, needs_line};
 use crate::text::punctuation::{PunctuationContext, contextual};
 use crate::text::shaper::{Settings, Shaper};
 use crate::text::squeeze::{self, Blank, Mark};
@@ -346,6 +346,19 @@ impl GlyphCache {
         self.measure_in((kind, style, size), text, 0..text.len())
     }
 
+    pub(crate) fn measure_line(
+        &mut self,
+        (kind, style, size): (FontKind, FontStyle, f32),
+        text: &str,
+        dir: Direction,
+    ) -> f32 {
+        if needs_line(text, style, dir) {
+            self.line(kind, style, size, text, Some(dir)).width
+        } else {
+            self.measure(kind, style, size, text)
+        }
+    }
+
     pub(crate) fn measure_in(
         &mut self,
         face: (FontKind, FontStyle, f32),
@@ -379,8 +392,8 @@ impl GlyphCache {
             last.line.clone()
         } else {
             // A slice needs shaping only where all of `text` does.
-            let line =
-                needs_shaping(text, face.1).then(|| self.line_in(face, text, (text, 0), None));
+            let line = needs_line(text, face.1, Direction::Ltr)
+                .then(|| self.line_in(face, text, (text, 0), None));
             let last = &mut self.last_text;
             last.text.clear();
             last.text.push_str(text);
@@ -395,7 +408,7 @@ impl GlyphCache {
             return Some(RangeLine::Alone(whole));
         }
         let slice = &text[range.clone()];
-        if !needs_shaping(slice, face.1) {
+        if !needs_line(slice, face.1, Direction::Ltr) {
             return None;
         }
         Some(RangeLine::Alone(self.line_in(
