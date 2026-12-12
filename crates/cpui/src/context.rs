@@ -30,7 +30,7 @@ use crate::file_dialog::FileDialog;
 use crate::id::{Id, IdMap, IdSet};
 use crate::inertia::Inertia;
 use crate::input::{CursorIcon, Input, Key, KeySet};
-use crate::layout::{NONE, Tree};
+use crate::layout::{NONE, Place, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
@@ -1572,6 +1572,14 @@ impl Context {
             }
         }
         self.measure_rows();
+        // An overlay anchored to a widget reads that widget's previous layout's rect at build,
+        // so while a scroll moves it by whole pixels the frame must build again: the next pass
+        // anchors the overlay to the rect just laid out, and they agree on the same frame.
+        let anchored = self
+            .tree
+            .nodes
+            .iter()
+            .any(|n| matches!(n.float, Some(Place::Anchored { .. } | Place::Below(_))));
         for &(id, node, horizontal) in &self.scrollers {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;
@@ -1651,6 +1659,9 @@ impl Context {
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
             // What was built for an overflow that is gone, as its bar, goes with another pass.
             let overflowed = state.overflows();
+            // Where the layout put the area last pass, against where it will from this pass'
+            // offset (see the anchored note): the scroll moved it by whole pixels.
+            let laid_px = scroll_px(state.laid, scale);
             *state = ScrollState {
                 offset,
                 viewport,
@@ -1672,6 +1683,10 @@ impl Context {
             }
             let drawn = scroll_px(offset, scale) != drawn;
             self.relayout |= drawn || (resized && (max > 0.0 || overflowed)) || detached_changed;
+            // Moved by whole pixels since the last layout (see the anchored note): with an
+            // anchored overlay, build again so that it anchors to the rect just laid out
+            // rather than the previous one.
+            self.relayout |= anchored && scroll_px(offset, scale) != laid_px;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {

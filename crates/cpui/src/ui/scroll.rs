@@ -417,7 +417,10 @@ impl<'a> Ui<'a> {
             },
             Content::Box,
         );
-        let px = |state: &ScrollState| scroll_px(state.offset, self.ctx.scale);
+        // Within what the content allows: input and momentum can push the offset past an edge,
+        // and the layout clamps it back; drawing it as clamped keeps the content from moving
+        // past the edge for the pass that runs before that clamp.
+        let px = |state: &ScrollState| scroll_px(state.metrics().offset, self.ctx.scale);
         let scroll = match (x_state, horizontal) {
             (Some(x_state), _) => (px(&x_state), px(&state)),
             (None, true) => (px(&state), 0),

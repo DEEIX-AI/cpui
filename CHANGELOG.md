@@ -64,6 +64,7 @@ Headless UI testing, desktop integration, drag and drop between apps, and new gu
 - A drawer dragged a little and let go returns over the theme's motion, and at once with motion off, where it moved faster on a display with a higher refresh rate. (#402)
 - After a frame for which the system gave no buffer, the next one redraws the whole window instead of a part that could miss what the lost frame changed. (#402)
 - A font cannot make an embedded color glyph larger than four times the size of its text. (#402)
+- An overlay anchored to a widget, as `Place::Anchored` in a tooltip or popover, stays with it on the frame a wheel or a scrollbar moves the widget, instead of lagging a frame and snapping back; past the top or the bottom it holds still, instead of jumping by the overshoot for a frame. (#432)
 
 ## [0.2.1] - 2026-12-10
 
