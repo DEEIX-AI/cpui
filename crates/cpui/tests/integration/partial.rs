@@ -284,18 +284,19 @@ fn text_overflowing_its_squeezed_box_is_fully_redrawn() {
     assert_eq!(differ, 0, "partial repaint left {differ} stale pixels");
 }
 
-/// Glyphs taller than their lines leave nothing behind when the text changes.
+/// Glyphs taller than their lines or tightly tracked still repaint completely on a color change.
 #[test]
-fn text_taller_than_its_lines_is_fully_redrawn() {
+fn tight_text_is_fully_redrawn_when_its_color_changes() {
     struct Tight(Color);
     impl App for Tight {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.column().p(20).children(|ui| {
+            ui.column().p(20).gap(24).children(|ui| {
                 ui.text("Ågjpqy").text_size(28).line_height(8).text_color(self.0);
+                ui.text("Wi").text_size(16).letter_spacing(-25).text_color(self.0);
             });
         }
     }
-    let mut twins = Twins::new(|| Tight(Color::hex(0x111111)), (480.0, 360.0), 1.0, 1);
+    let mut twins = Twins::new(|| Tight(Color::hex(0x111111)), (480.0, 360.0), 2.0, 1);
     twins.step(|_| {});
     twins.each(|_, app| app.0 = Color::hex(0x2563eb));
     twins.step(|_| {});

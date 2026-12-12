@@ -114,6 +114,10 @@ fn truncate_keeps_whole_graphemes_and_drops_trailing_spaces() {
     assert_eq!(cut("ab cdef", 30.0), 2);
     assert_eq!(cut("中文字", 25.0), "中文".len());
     assert_eq!(cut("👍🏽x", 5.0), 0);
+    // The width can fit the first scalar of the emoji, but not its full grapheme.
+    let text = "AV👩‍💻X";
+    let end = fit_graphemes(text, 0..text.len(), 30.0, &mut w);
+    assert_eq!(&text[..end], "AV");
 }
 
 #[test]
@@ -131,6 +135,16 @@ fn leading_spaces_stay_with_the_first_word() {
     assert_eq!(lines("    hiya", 60.0), ["    hi", "ya"]);
     // Later breaks are at spaces.
     assert_eq!(lines("  ab cd", 50.0), ["  ab", "cd"]);
+
+    let text = "    hiya";
+    let mut out = Vec::new();
+    let mut breaks = Vec::new();
+    let mut emit = |range| {
+        out.push(&text[range]);
+        false
+    };
+    wrap_tracked(text, 0..text.len(), 30.0, &mut w, &mut breaks, &mut emit);
+    assert_eq!(out, ["    h", "iya"]);
 }
 
 #[test]

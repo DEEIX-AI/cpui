@@ -155,7 +155,7 @@ impl App for Everything {
             });
         });
         ui.container(Style::column().p(16.0).gap(10.0).w_fill()).children(|ui| {
-            ui.heading("你好，CPUI");
+            ui.heading("你好，CPUI").letter_spacing(0.5);
             // Punctuation fonts decided from the text around them.
             ui.text("他说“你好”。");
             ui.text("中文——English “引用”");

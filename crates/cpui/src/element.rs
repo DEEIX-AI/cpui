@@ -154,7 +154,7 @@ pub(crate) enum Cmd {
     Path { index: u32, hash: [u32; 2] },
 }
 
-const _: () = assert!(std::mem::size_of::<Cmd>() == 44);
+const _: () = assert!(std::mem::size_of::<Cmd>() == 48);
 
 /// Draws a recorded path. Set only once a canvas paints one, so apps that never do link no path
 /// rasterizer.

@@ -10,7 +10,7 @@ use crate::app::App;
 use crate::context::Context;
 use crate::element::{Cmd, Content, ReplayPath};
 use crate::layout::NONE;
-use crate::style::{Align, BorderStyle, Style};
+use crate::style::{BorderStyle, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
 
@@ -263,17 +263,6 @@ fn paint_node<A: App>(
             let whole = &ctx.strings[text.start as usize..text.end as usize];
             let mut paragraphs = crate::wrap::Paragraphs::new(whole);
             let mut dir_of = |a: u32| paragraphs.dir((a - text.start) as usize);
-            // Left-to-right lines aligned to the start need no measuring.
-            let start = |frame: &mut Frame<'_>, s: &str, dir: Direction, ellipsis: bool| {
-                if *align == Align::Start && !dir.is_rtl() {
-                    return inner.x;
-                }
-                let mut w = frame.measure(face, s);
-                if ellipsis {
-                    w += frame.measure(face, crate::wrap::ELLIPSIS);
-                }
-                inner.x + crate::wrap::align_offset(*align, (inner.w - w).max(0.0), dir)
-            };
             // Selection background of the line `s` at byte `a` of `strings`, top left `(x, top)`.
             let selected = (text.start + selection.start, text.start + selection.end);
             let m = frame.metrics(face);
@@ -294,15 +283,25 @@ fn paint_node<A: App>(
             let mut draw = |frame: &mut Frame<'_>, (a, b): (u32, u32), top, baseline, ends| {
                 let s = &ctx.strings[a as usize..b as usize];
                 let dir = dir_of(a);
-                let x = start(frame, s, dir, ends);
+                let (left, text_left) = crate::wrap::label_offsets(
+                    *align,
+                    inner.w,
+                    dir,
+                    ends,
+                    face,
+                    s,
+                    |font, text, dir| match dir {
+                        Some(dir) => frame.measure_line(font, text, dir),
+                        None => frame.measure(font, text),
+                    },
+                );
+                let text_left = inner.x + text_left;
                 let ell = crate::wrap::ELLIPSIS;
-                let lead = if ends && dir.is_rtl() {
-                    frame.text(face, (x, baseline), ell, *color, clip) - x
-                } else {
-                    0.0
-                };
-                highlight(frame, (a, s), dir, x + lead, top);
-                let end = frame.text_line(face, (x + lead, baseline), s, dir, *color, clip);
+                if ends && dir.is_rtl() {
+                    frame.text(face, (inner.x + left, baseline), ell, *color, clip);
+                }
+                highlight(frame, (a, s), dir, text_left, top);
+                let end = frame.text_line(face, (text_left, baseline), s, dir, *color, clip);
                 if ends && !dir.is_rtl() {
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }

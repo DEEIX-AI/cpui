@@ -48,7 +48,7 @@ impl Context {
             let node = &self.tree.nodes[i];
             let width = node.rect.w - node.style.padding.left - node.style.padding.right;
             let s = &self.strings[range.start as usize..range.end as usize];
-            let mut width_of = |t: &str| renderer.font_system().measure(face, t);
+            let mut width_of = crate::wrap::LabelMeasure::new(renderer.font_system(), face, s);
             let room = || renderer.font_system().measure(face, crate::wrap::ELLIPSIS);
             let start = self.lines.len() as u32;
             let lines = &mut self.lines;
@@ -524,6 +524,7 @@ impl Context {
             lines,
             metrics,
             align,
+            ellipsis,
             ..
         } = &self.elements[node as usize]
         else {
@@ -538,6 +539,7 @@ impl Context {
             lines: &self.lines[lines.start as usize..lines.end as usize],
             face,
             align: *align,
+            ellipsis: *ellipsis,
             left: n.rect.x + n.style.padding.left,
             top: n.rect.y + n.style.padding.top,
             inner: n.rect.w - n.style.padding.left - n.style.padding.right,
@@ -558,6 +560,7 @@ struct TextRows<'c> {
     lines: &'c [(u32, u32)],
     face: Font,
     align: crate::style::Align,
+    ellipsis: bool,
     /// Content top left and width, in window coordinates.
     left: f32,
     top: f32,
@@ -582,14 +585,20 @@ impl TextRows<'_> {
         let (a, b) = (a as usize, b as usize);
         let whole_end = self.whole.1 as usize;
         let dir = crate::wrap::paragraph_dir(&self.strings[self.start..whole_end], a - self.start);
-        let free =
-            (self.inner - renderer.font_system().measure(self.face, &self.strings[a..b])).max(0.0);
-        (
-            a,
-            b,
+        let fonts = renderer.font_system();
+        let (_, offset) = crate::wrap::label_offsets(
+            self.align,
+            self.inner,
             dir,
-            self.left + crate::wrap::align_offset(self.align, free, dir),
-        )
+            self.ellipsis && row + 1 == self.lines().len(),
+            self.face,
+            &self.strings[a..b],
+            |font, text, dir| match dir {
+                Some(dir) => fonts.measure_line(font, text, dir),
+                None => fonts.measure(font, text),
+            },
+        );
+        (a, b, dir, self.left + offset)
     }
 }
 

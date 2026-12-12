@@ -257,7 +257,7 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) {
-        let (kind, style, size) = font.parts();
+        let (kind, style, size) = font.letter_spacing(0.0).parts();
         let dir = Some(Direction::of(text));
         let line = self.glyphs.line(kind, style, size, text, dir);
         let offset = ((cell * cells as f32 - line.width) / 2.0).max(0.0);
