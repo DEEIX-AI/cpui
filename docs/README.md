@@ -13,6 +13,7 @@ If you are new to CPUI, read these in order.
 | [Theming](theming.md) | Theme tokens (the named colors and sizes of a theme), light and dark themes, custom themes |
 | [Internationalization](i18n.md) | Text in any script, the framework's text in other languages, translating an app with Fluent files, dates and right-to-left text |
 | [Custom widgets](widgets.md) | Three ways to write a widget: a function, a composition of existing widgets, or custom drawing |
+| [Accessibility](accessibility.md) | What widgets tell screen readers on their own, naming widgets that have no text, describing custom widgets, and the keyboard |
 | [Testing](testing.md) | Tests without a window with the optional `cpui-test` crate: finding widgets by role and name, the pointer and the keyboard, time, and reference images |
 | [Desktop integration](desktop.md) | Keeping to one running instance, shortcuts that work in any application, and a tray icon, with the optional `cpui-desktop` crate |
 | [Notifications](notifications.md) | System notifications with the optional `cpui-notify` crate: sending, replacing, clicks and permission |
@@ -28,7 +29,7 @@ These guides are also published at [cpui.io](https://cpui.io).
 | Document | What it covers |
 |---|---|
 | [Design](design.md) | What CPUI is for, how a frame works, and the principles behind the API |
-| [Performance](performance.md) | Performance budgets, memory use, and a comparison with other frameworks |
+| [Performance](performance.md) | Performance budgets, memory use, writing large interfaces, and a comparison with other frameworks |
 | [Roadmap](roadmap.md) | Platform support and planned work |
 | [Versioning](versioning.md) | Version numbers, which changes are breaking, and how APIs are deprecated |
 
