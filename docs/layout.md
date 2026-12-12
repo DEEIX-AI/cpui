@@ -479,7 +479,8 @@ Containers also set their own appearance:
 | `.rounded_t_md()`, `.rounded_t(radius)`, and the same for `r`, `b`, `l`, `tl`, `tr`, `br` and `bl` | The corners of one side (top, right, bottom, left) or one corner, with the sizes above (`_sm`, `_md`, `_lg`, `_full`) or a radius: `.rounded_t_md()` for a tab, `.rounded_lg().rounded_bl(0)` for a speech bubble |
 | `.border(width, color)`, `.bordered()` | Border; `.bordered()` is 1 pixel wide in the theme's border color |
 | `.border_dashed()`, `.border_dotted()`, `.border_solid()` | Draws the border in dashes or round dots, spaced evenly around the edges, for example around a drop zone, or as one line again |
-| `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Shadow; the named sizes use the theme's shadow color |
+| `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Outer shadow with a vertical offset; named sizes use the theme's shadow color |
+| `.box_shadow(BoxShadow::new(blur, color).offset(x, y).spread(distance))` | One outer shadow, replacing any already set. Positive `x` moves it right, positive `y` down; positive `spread` grows the shape before blur, and negative `spread` shrinks it. The shadow does not affect layout, hit testing or scroll size. |
 | `.ring(width, color)` | A ring outside the border, used as a focus ring |
 | `.opacity(0–1)` | Opacity of the container and everything inside it |
 | `.overflow_hidden()` | Clips children that extend beyond the container's bounds, following its corner radius when rounded. Along its direction, it is then sized like a [scroll container](#6-scrolling) |

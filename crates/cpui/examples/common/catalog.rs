@@ -4,8 +4,8 @@
 mod picture;
 
 use cpui::{
-    Align, App, Bitmap, Color, Date, Font, Frame, Gradient, IconName, Place, Rect, Shortcut, Side,
-    Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Ui,
+    Align, App, Bitmap, BoxShadow, Color, Date, Font, Frame, Gradient, IconName, Place, Rect,
+    Shortcut, Side, Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Ui,
 };
 
 cpui::actions! {
@@ -2215,10 +2215,10 @@ impl Catalog {
                 .rounded(12)
                 .border(1, t.accent)
                 .bg(t.surface)
-                .shadow(12, 2, t.shadow);
+                .box_shadow(BoxShadow::new(12, t.shadow).offset(6, 2).spread(-2));
             ui.container(style).children(|ui| {
                 ui.text("Custom styled container").font_bold();
-                ui.text("p(14) · rounded(12) · border · shadow").text_sm().muted();
+                ui.text("p(14) · rounded(12) · border · box_shadow").text_sm().muted();
             });
         });
         row(

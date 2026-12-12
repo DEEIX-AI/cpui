@@ -3,7 +3,7 @@
 
 use crate::common::{sized, window};
 use cpui::accesskit::Role;
-use cpui::{App, Color, Context, Offscreen, Rect, Style, Theme, Ui};
+use cpui::{App, BoxShadow, Color, Context, Offscreen, Rect, Style, Theme, Ui};
 
 #[derive(Default)]
 struct Page {
@@ -207,26 +207,55 @@ fn the_available_width_is_that_of_the_container_in_the_frame_shown() {
     assert!(harness.app.second.x > harness.app.first.x);
 }
 
-struct Shadowed;
+struct Shadowed(Style);
 
 impl App for Shadowed {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.column().p(40).children(|ui| {
-            ui.row().size(80, 40).shadow_lg().children(|_| {});
+            ui.container(self.0).children(|_| {});
         });
     }
 }
 
 #[test]
-fn a_shadow_stays_outside_a_box_with_no_background() {
-    let mut harness = window(Shadowed);
+fn an_outer_shadow_follows_its_own_geometry() {
+    let base = Style::row().size(80, 40);
+    let black = Color::hex(0);
+    let expanded = base.box_shadow(BoxShadow::new(0, black).offset(8, 6).spread(4));
+    let mut harness = window(Shadowed(expanded));
+    let pixel = |h: &cpui_test::Harness<Shadowed>, x, y| {
+        let image = h.snapshot();
+        image.pixels[(y * image.width + x) as usize] & 0xff_ffff
+    };
+    let page = pixel(&harness, 1, 1);
+    assert_eq!(pixel(&harness, 80, 60), page, "no ink inside the empty box");
+    assert_eq!(pixel(&harness, 131, 89), 0, "a sharp corner stays sharp");
+    assert_eq!(pixel(&harness, 39, 60), page, "no ink on the opposite side");
+
+    harness.app.0 = base.box_shadow(BoxShadow::new(0, black).offset(-12, -8).spread(-4));
     harness.frame();
-    let image = harness.snapshot();
-    let at = |x: u32, y: u32| image.pixels[(y * image.width + x) as usize] & 0xff_ffff;
-    let background = at(1, 1);
-    // The middle of the box is untouched; just below it the shadow darkens the page.
-    assert_eq!(at(80, 60), background);
-    assert_ne!(at(80, 84), background);
+    assert_eq!(pixel(&harness, 34, 55), 0, "negative x shifts left");
+    assert_eq!(pixel(&harness, 80, 38), 0, "negative y shifts up");
+    assert_eq!(pixel(&harness, 30, 55), page, "negative spread shrinks");
+
+    harness.app.0 = expanded.shadow(0, 10, black);
+    harness.frame();
+    assert_eq!(pixel(&harness, 80, 85), 0, "legacy vertical offset");
+    assert_eq!(pixel(&harness, 122, 60), page, "legacy replaces it");
+
+    harness.app.0 = base.box_shadow(BoxShadow::new(6, black).offset(36, 40).spread(-20));
+    harness.frame();
+    assert_eq!(pixel(&harness, 100, 100), page, "collapsed caster");
+
+    harness.app.0 = base;
+    harness.frame();
+    for shadow in [
+        BoxShadow::new(6, black.alpha(0.0)),
+        BoxShadow::new(0, black).spread(-2),
+    ] {
+        harness.app.0 = base.box_shadow(shadow);
+        assert_eq!(harness.frame().damaged, 0.0, "no ink means no redraw");
+    }
 }
 
 struct Tables;
