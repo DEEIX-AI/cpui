@@ -997,7 +997,7 @@ impl Context {
     /// # }
     /// ```
     pub fn frame<A: App>(&mut self, target: &mut Offscreen, app: &mut A) -> FrameOutput {
-        self.draw(&mut target.renderer, app)
+        self.draw(&mut target.renderer, app, false)
     }
 
     /// Gives the renderer the zoom asked for and takes its scale; whether the zoom changed.
@@ -1008,14 +1008,19 @@ impl Context {
         changed
     }
 
-    pub(crate) fn draw<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> FrameOutput {
+    pub(crate) fn draw<A: App>(
+        &mut self,
+        renderer: &mut Renderer,
+        app: &mut A,
+        app_frame: bool,
+    ) -> FrameOutput {
         self.sync_zoom(renderer);
         let ime_area = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
         self.declare_hints(renderer);
         let damaged = self.declare_damage(renderer);
         self.shrink_images();
-        let drawn = renderer.draw(|frame| paint(self, frame, app));
+        let drawn = renderer.draw_frame(app_frame, |frame| paint(self, frame, app));
         if drawn {
             self.keep_paints(renderer.logical_size());
         }

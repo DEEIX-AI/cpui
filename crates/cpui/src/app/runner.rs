@@ -50,6 +50,9 @@ pub(super) struct Runner<A: App> {
     app: A,
     /// The main window stays first until closed.
     views: Vec<View>,
+    /// A reused snapshot: building a frame can open or close windows.
+    #[cfg(windows)]
+    app_frames: Vec<WindowId>,
     /// The keys of `views`, for `App::update`.
     windows: Vec<Window>,
     /// The keys of the hidden ones.
@@ -128,6 +131,8 @@ impl<A: App> Runner<A> {
             hidden: Vec::new(),
             handles: Vec::new(),
             views,
+            #[cfg(windows)]
+            app_frames: Vec::new(),
             waker,
             started: false,
             shared,
@@ -315,7 +320,7 @@ impl<A: App> Runner<A> {
     /// system.
     fn draw_first(&mut self, event_loop: &ActiveEventLoop, index: usize) {
         if platform::DRAW_ON_CREATE {
-            self.frame(event_loop, index);
+            self.frame(event_loop, index, false);
         } else {
             self.views[index].redraw();
         }
@@ -419,15 +424,46 @@ impl<A: App> Runner<A> {
         Ok(())
     }
 
+    /// Runs application frames after queued window events, without a winit user event per frame.
+    #[cfg(windows)]
+    fn draw_app_frames(&mut self, event_loop: &ActiveEventLoop) {
+        let pending = |view: &View| {
+            let surface = view.surface.as_ref()?;
+            surface.native.clock.frame_pending().then(|| surface.window.id())
+        };
+        self.app_frames.clear();
+        self.app_frames.extend(self.views.iter().filter_map(pending));
+        for i in 0..self.app_frames.len() {
+            if event_loop.exiting() {
+                break;
+            }
+            if let Some(index) = self.find(self.app_frames[i])
+                && pending(&self.views[index]).is_some()
+            {
+                self.redraw_frame(event_loop, index, true);
+            }
+        }
+    }
+
+    /// Reads native input that arrived between frames, for either redraw source.
+    fn redraw_frame(&mut self, event_loop: &ActiveEventLoop, index: usize, app_frame: bool) {
+        let view = &mut self.views[index];
+        platform::take_text(&mut view.ctx.input, self.shared.trace);
+        view.read_touchpad();
+        #[cfg(any(windows, target_os = "macos"))]
+        view.read_drops();
+        self.frame(event_loop, index, app_frame);
+    }
+
     /// Draws a frame, then handles its requests that affect other windows or the app.
-    fn frame(&mut self, event_loop: &ActiveEventLoop, index: usize) {
+    fn frame(&mut self, event_loop: &ActiveEventLoop, index: usize, app_frame: bool) {
         // A window over another shows once that one has, where it was placed.
         let parent = self.views[index].parent.as_ref().map(|(parent, _)| *parent);
         let parent_shown =
             parent.is_none_or(|parent| self.views.iter().any(|v| v.key == parent && v.shown));
         let view = &mut self.views[index];
         let was_shown = view.shown;
-        let Some(output) = view.frame(&mut self.app, &self.shared, parent_shown) else {
+        let Some(output) = view.frame(&mut self.app, &self.shared, parent_shown, app_frame) else {
             return;
         };
         let shown = !was_shown && view.shown;
@@ -508,7 +544,7 @@ impl<A: App> Runner<A> {
             && let Some(index) = self.index(key)
             && self.views[index].held
         {
-            self.frame(event_loop, index);
+            self.frame(event_loop, index, false);
         }
         // The windows over it that waited for it show now.
         if shown {
@@ -749,26 +785,22 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                     self.update(event_loop, false);
                 }
             }
-            WindowEvent::RedrawRequested => {
-                platform::take_text(&mut view.ctx.input, trace);
-                view.read_touchpad();
-                #[cfg(any(windows, target_os = "macos"))]
-                view.read_drops();
-                self.frame(event_loop, index);
-            }
+            WindowEvent::RedrawRequested => self.redraw_frame(event_loop, index, false),
             event => {
                 let sized = matches!(event, WindowEvent::Resized(_));
                 view.input(event, trace);
                 if sized && view.draws_rescaled() {
-                    self.frame(event_loop, index);
+                    self.frame(event_loop, index, false);
                 }
             }
         }
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(windows)]
+        self.draw_app_frames(event_loop);
         let now = Instant::now();
-        let wake = (self.views.iter_mut()).filter_map(|view| view.poll(now)).min();
+        let wake = self.views.iter_mut().filter_map(|view| view.poll(now)).min();
         event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }

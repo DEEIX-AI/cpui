@@ -827,8 +827,11 @@ pub(crate) struct Native {
     #[cfg(target_os = "macos")]
     drops: Option<apple::DropTarget>,
     /// Requests a redraw on each display refresh while running. `None` if creation failed.
-    #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
+    #[cfg(any(target_vendor = "apple", target_os = "android"))]
     clock: Option<FrameClock>,
+    /// Also wakes the event loop for application timers if DWM is unavailable.
+    #[cfg(windows)]
+    pub(crate) clock: FrameClock,
 }
 
 #[cfg(target_os = "android")]
@@ -897,7 +900,7 @@ impl Native {
         #[cfg(any(target_vendor = "apple", target_os = "android"))]
         return self.clock.is_some();
         #[cfg(windows)]
-        return self.clock.as_ref().is_some_and(FrameClock::works);
+        return self.clock.works();
         #[cfg(not(any(target_vendor = "apple", target_os = "android", windows)))]
         false
     }
@@ -907,7 +910,9 @@ impl Native {
         allow(unused_variables)
     )]
     pub(crate) fn set_animating(&mut self, animating: bool) {
-        #[cfg(any(target_vendor = "apple", target_os = "android", windows))]
+        #[cfg(windows)]
+        self.clock.set_running(animating);
+        #[cfg(any(target_vendor = "apple", target_os = "android"))]
         if let Some(clock) = &mut self.clock {
             clock.set_running(animating);
         }

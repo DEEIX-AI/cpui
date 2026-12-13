@@ -1087,14 +1087,24 @@ impl Renderer {
     ///
     /// Returns `true` once drawn. Returns `false` without calling `paint` when no presentation
     /// buffer is free; retry at the next refresh, declaring damage, cover and base again.
-    pub fn draw(&mut self, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
-        // Nothing changed and the image is retained: skip.
-        let retained = match &self.target {
-            Target::Window(_, presenter) => presenter.retains(),
-            Target::Image(_) => true,
-        };
-        let unchanged = self.damage.as_ref().is_some_and(|r| r.area() == 0);
-        if retained && unchanged && !self.stale {
+    pub fn draw(&mut self, user: impl FnMut(&mut Frame<'_>)) -> bool {
+        self.draw_frame(false, user)
+    }
+
+    /// Draws a frame. On Windows only an application frame may skip presenting an unchanged opaque
+    /// window. A system redraw must pass `false`, even if its update rect is already clear.
+    #[doc(hidden)]
+    pub fn draw_frame(&mut self, _app_frame: bool, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
+        if !self.stale
+            && self.damage.as_ref().is_some_and(|r| r.area() == 0)
+            && match &self.target {
+                Target::Window(_, presenter) => presenter.retains(
+                    #[cfg(windows)]
+                    _app_frame,
+                ),
+                Target::Image(_) => true,
+            }
+        {
             (self.damage, self.cover, self.moved) = (None, None, None);
             self.base.clear();
             return true;
