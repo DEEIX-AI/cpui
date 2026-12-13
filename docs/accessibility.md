@@ -42,7 +42,9 @@ Everything a pointer reaches is reached from the keyboard. Tab and Shift + Tab m
 widgets, and Enter or Space activates the one that has the focus. Radio buttons and toggle groups
 are a single Tab stop and move with the arrow keys. Escape closes a popup, and focus returns to
 what opened a dialog or a sheet when it closes. The focus ring shows only while the keyboard is
-in use.
+in use. When the next widget or rich-text link is outside a vertical scroll area's viewport but can
+be scrolled into view, Tab or Shift + Tab reveals it on that keypress. If the app also asks to scroll
+that frame, the requested offset is adjusted only as needed to show the new focus.
 
 ## 2. Naming what has no text
 

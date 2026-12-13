@@ -148,6 +148,17 @@ impl Node {
         self.style.clip || matches!(self.pairs, PairLayout::List { .. })
     }
 
+    /// Clips a rectangle to this node alone, before applying any ancestor clips.
+    pub(crate) fn clip_rect(&self, rect: Rect) -> Rect {
+        if self.style.clip {
+            rect.intersect(self.rect)
+        } else if self.clips_x() {
+            rect.intersect(Rect::new(self.rect.x, rect.y, self.rect.w, rect.h))
+        } else {
+            rect
+        }
+    }
+
     /// Where its content draws when it draws in `rect`: `rect` without its padding.
     pub(crate) fn content_in(&self, rect: Rect) -> Rect {
         let pad = self.style.padding;

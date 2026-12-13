@@ -2,7 +2,7 @@
 
 use cpui_render::Rect;
 
-use super::Context;
+use super::{Context, ScrollState, scroll_px};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
 use crate::layout::NONE;
@@ -170,13 +170,12 @@ impl Context {
         }
     }
 
-    /// Tab and Shift+Tab: cycles through visible focusables, within the modal dialog if any.
-    pub(super) fn move_focus(&mut self) {
+    /// Tab and Shift+Tab cycle through reachable focusables within the top modal, if any.
+    pub(super) fn move_focus(&mut self) -> Option<Id> {
         let floor = self.modal_floor();
         let (tree, clips, layers) = (&self.tree, &self.clips, &self.layers);
         // What a table has scrolled away across is still reached, and then shown.
-        let panned = |n: usize| {
-            let rect = tree.nodes[n].rect;
+        let panned = |n: usize, rect: Rect| {
             let mut at = tree.nodes[n].parent;
             while at != NONE && !tree.nodes[at as usize].pans {
                 at = tree.nodes[at as usize].parent;
@@ -188,34 +187,104 @@ impl Context {
                 area.w > 0.0 && area.h > 0.0 && beside && level
             }
         };
-        // A link inside text counts by its own part shown, not its paragraph's.
-        let reachable = |&&(id, node): &&(Id, u32)| {
+        let reachable = |&(id, node): &(Id, u32)| {
             let n = node as usize;
-            let seen = clips[n].intersect(tree.nodes[n].rect);
-            layers[n] >= floor
-                && (seen.w > 0.0 && seen.h > 0.0 || panned(n))
-                && self.link_shown(id, node)
+            if layers[n] < floor || self.opacities[n] <= 0.0 {
+                return false;
+            }
+            let Some((seen, full)) = self.focus_rects(id, node) else {
+                return false;
+            };
+            let visible = seen.w > 0.0 && seen.h > 0.0;
+            if self.scrollers.is_empty() {
+                return visible;
+            }
+            self.reveal_plan(node, full, true, |_, _| {})
+                .is_some_and(|vertical| visible || vertical || panned(n, full))
         };
-        let all = || self.focusables.iter().filter(reachable).map(|&(id, _)| id);
-        let stops = || all().filter(|id| !self.tab_skipped.contains(id));
-        // From where the focus is, even on one Tab passes over, as after a click; around the
-        // ends, or from them without one.
-        let current = self.focus;
-        let other = |id: &Id| Some(*id) != current;
-        let next = match self.input.shift {
-            false => (all().skip_while(other).skip(1))
-                .find(|id| !self.tab_skipped.contains(id))
-                .or_else(|| stops().next()),
-            true => (all().take_while(other).filter(|id| !self.tab_skipped.contains(id)))
-                .last()
-                .or_else(|| stops().last()),
-        };
-        // None reachable, or Tab passes over them all.
-        if next.is_none() {
-            return;
-        }
+        // Use the focused stop as the origin, even if Tab would skip it after a click.
+        let split = self
+            .focusables
+            .iter()
+            .position(|stop| Some(stop.0) == self.focus && reachable(stop))
+            .map_or(0, |i| i + usize::from(!self.input.shift));
+        let (before, after) = self.focusables.split_at(split);
+        let eligible = |stop: &&(Id, u32)| !self.tab_skipped.contains(&stop.0) && reachable(stop);
+        let &(id, _) = if self.input.shift {
+            before.iter().rev().chain(after.iter().rev()).find(eligible)
+        } else {
+            after.iter().chain(before).find(eligible)
+        }?;
+        let next = Some(id);
         self.focus = next;
         (self.focus_visible, self.tabbed, self.reveal_focus) = (true, next, true);
+        next
+    }
+
+    /// Plans a reveal from the layout actually drawn. Returns whether the visible target moves
+    /// vertically, or `None` if it cannot be revealed. Nothing scrolls until the plan is applied.
+    fn reveal_plan(
+        &self,
+        mut node: u32,
+        mut rect: Rect,
+        tab: bool,
+        mut change: impl FnMut(Id, f32),
+    ) -> Option<bool> {
+        let nodes = &self.tree.nodes;
+        let mut vertical = false;
+        loop {
+            let child = &nodes[node as usize];
+            // Outer areas only need to reveal the portion that survives the inner clips.
+            rect = child.clip_rect(rect);
+            if rect.w <= 0.0 || rect.h <= 0.0 {
+                return None;
+            }
+            let parent = child.parent;
+            if parent == NONE || child.float.is_some() {
+                let visible = rect.intersect(nodes[0].rect);
+                return (visible.w > 0.0 && visible.h > 0.0).then_some(vertical);
+            }
+            node = parent;
+            // A pinned child stays put when its parent scrolls.
+            if child.pin.is_some() {
+                continue;
+            }
+            let area = &nodes[parent as usize];
+            let own = self.scroll_nodes.get(parent as usize).copied().unwrap_or_else(|| {
+                let mut axes = [None; 2];
+                if let Some(&(id, _, horizontal)) = self.scrollers.first().filter(|s| s.1 == parent)
+                {
+                    axes[usize::from(horizontal)] = Some(id);
+                }
+                axes
+            });
+            let followed = self.followers.iter().filter(|f| f.1 == parent);
+            for id in own.into_iter().flatten().chain(followed.map(|f| super::across(f.0))) {
+                let Some(state) = self.scroll.get(&id) else {
+                    continue;
+                };
+                let drawn = if state.horizontal {
+                    area.scroll.0
+                } else {
+                    area.scroll.1
+                };
+                let offset = if !tab && self.tab_offsets.iter().any(|&(area, _)| area == id) {
+                    state.offset
+                } else {
+                    state.offset_to_reveal(area.content_in(area.rect), rect, drawn, self.scale)
+                };
+                let pixels = scroll_px(offset, self.scale) - drawn;
+                if state.horizontal {
+                    rect.x -= pixels as f32 / self.scale;
+                } else {
+                    rect.y -= pixels as f32 / self.scale;
+                    vertical |= pixels != 0;
+                }
+                if offset != state.offset || (tab && pixels != 0) {
+                    change(id, offset);
+                }
+            }
+        }
     }
 
     /// Up and Down: cycles through the topmost menu, starting at an end if focus is outside.
@@ -251,14 +320,16 @@ impl Context {
     }
 
     /// Scrolls enclosing scroll areas minimally to show the focused widget; laid out next pass.
-    pub(super) fn reveal_focused(&mut self) {
+    pub(super) fn reveal_focused(&mut self, tab: bool) {
         let Some(focus) = self.focus else {
             return;
         };
         // Menu items are not tab stops but arrows focus them.
         let mut candidates = self.focusables.iter().chain(&self.menu_items);
         if let Some(&(_, node)) = candidates.find(|&&(id, _)| id == focus) {
-            self.reveal_link_or_node(focus, node);
+            if let Some((_, full)) = self.focus_rects(focus, node) {
+                self.reveal_rect(node, full, tab);
+            }
         } else {
             // A row far from view is built only once it has the focus, as the next pass does.
             self.reveal_focus = self.settle;
@@ -270,56 +341,61 @@ impl Context {
     pub(super) fn reveal_widget(&mut self, id: Id) {
         let mut candidates = self.widgets.iter().chain(&self.focusables);
         if let Some(&(_, node)) = candidates.find(|&&(widget, _)| widget == id) {
-            self.reveal_link_or_node(id, node);
+            let full =
+                self.focus_rects(id, node).map_or(self.tree.nodes[node as usize].rect, |r| r.1);
+            self.reveal_rect(node, full, false);
         }
     }
 
-    /// Scrolls the scroll areas around `node` minimally to show `rect`, part of it.
-    pub(super) fn reveal_rect(&mut self, node: u32, mut rect: Rect) {
-        /// Margin to the scroll area edge.
-        const MARGIN: f32 = 8.0;
-        let mut parent = self.tree.nodes[node as usize].parent;
-        while parent != NONE {
-            let n = &self.tree.nodes[parent as usize];
-            // Down and across, for an area that scrolls both ways.
-            let own = self.scrollers.iter().filter(|s| s.1 == parent).map(|s| s.0);
-            let followed = self.followers.iter().filter(|f| f.1 == parent);
-            for id in own.chain(followed.map(|f| super::across(f.0))) {
-                let Some(state) = self.scroll.get_mut(&id) else {
-                    continue;
-                };
-                let p = n.style.padding;
-                let len = state.viewport;
-                let (start, item) = if state.horizontal {
-                    (n.rect.x + p.left, (rect.x, rect.w))
-                } else {
-                    (n.rect.y + p.top, (rect.y, rect.h))
-                };
-                // Past the end scrolls back; if too big, align the start.
-                let before = item.0 - (start + MARGIN);
-                let after = item.0 + item.1 - (start + len - MARGIN);
-                let delta = if before < 0.0 {
-                    before
-                } else if after > 0.0 {
-                    after.min(before)
-                } else {
-                    0.0
-                };
-                let max = (state.extent - len).max(0.0);
-                let offset = (state.offset + delta).clamp(0.0, max);
-                let moved = offset - state.offset;
-                if moved != 0.0 {
+    /// Scrolls the enclosing scroll areas on the widget's layer minimally to show `rect`, part of it.
+    pub(super) fn reveal_rect(&mut self, node: u32, rect: Rect, tab: bool) {
+        if self.scrollers.is_empty() {
+            return;
+        }
+        let mut offsets = std::mem::take(&mut self.reveal_offsets);
+        if self
+            .reveal_plan(node, rect, tab, |id, offset| offsets.push((id, offset)))
+            .is_some()
+        {
+            for &(id, offset) in &offsets {
+                if tab {
+                    if let Some(entry) = self.tab_offsets.iter_mut().find(|entry| entry.0 == id) {
+                        entry.1 = offset;
+                    } else {
+                        self.tab_offsets.push((id, offset));
+                    }
+                }
+                let state = self.scroll.get_mut(&id).unwrap();
+                if state.offset != offset {
                     state.offset = offset;
                     self.inertia.iter_mut().for_each(|i| i.stop(id));
                     self.relayout = true;
-                    if state.horizontal {
-                        rect.x -= moved;
-                    } else {
-                        rect.y -= moved;
-                    }
                 }
             }
-            parent = n.parent;
         }
+        offsets.clear();
+        self.reveal_offsets = offsets;
+    }
+}
+
+impl ScrollState {
+    fn offset_to_reveal(&self, view: Rect, rect: Rect, drawn: i32, scale: f32) -> f32 {
+        const MARGIN: f32 = 8.0;
+        let (start, at, length) = if self.horizontal {
+            (view.x, rect.x, rect.w)
+        } else {
+            (view.y, rect.y, rect.h)
+        };
+        // An app request may have updated the offset after this rectangle was laid out.
+        let at = at - (scroll_px(self.offset, scale) - drawn) as f32 / scale;
+        let before = at - (start + MARGIN);
+        let after = at + length - (start + self.viewport - MARGIN);
+        // Scroll minimally; align the start of a target too large for the view.
+        let delta = if before < 0.0 {
+            before
+        } else {
+            after.max(0.0).min(before)
+        };
+        (self.offset + delta).clamp(0.0, (self.extent - self.viewport).max(0.0))
     }
 }

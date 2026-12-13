@@ -256,13 +256,16 @@ impl Context {
         }
     }
 
-    /// Returns whether the link or tag `id` of the paragraph at `node` shows on screen, as a
-    /// widget does when part of its node does.
-    pub(crate) fn link_shown(&self, id: Id, node: u32) -> bool {
-        if !matches!(self.elements[node as usize], Content::Rich { .. }) {
-            return true;
+    /// The visible and full bounds of a focus target, using the link's bounds for rich text.
+    pub(super) fn focus_rects(&self, id: Id, node: u32) -> Option<(Rect, Rect)> {
+        let i = node as usize;
+        if matches!(self.elements[i], Content::Rich { .. }) {
+            // Offscreen links have full bounds; a link removed by ellipsis has none.
+            self.rects.get(&id).copied()
+        } else {
+            let full = self.tree.nodes[i].rect;
+            Some((self.clips[i].intersect(full), full))
         }
-        (self.rects.get(&id)).is_some_and(|(seen, _)| seen.w > 0.0 && seen.h > 0.0)
     }
 
     /// Where the links and tags of the paragraph at `node` are; `None` without any.
@@ -302,16 +305,6 @@ impl Context {
             links[found].0,
             Rect::new(laid.left + x0, y, x1 - x0, m.glyphs),
         ))
-    }
-
-    /// Scrolls to the link or tag `id` of the paragraph at `node`, else to the node.
-    pub(super) fn reveal_link_or_node(&mut self, id: Id, node: u32) {
-        let link = match self.elements[node as usize] {
-            Content::Rich { .. } => self.rects.get(&id).map(|&(_, full)| full),
-            _ => None,
-        };
-        let rect = link.unwrap_or(self.tree.nodes[node as usize].rect);
-        self.reveal_rect(node, rect);
     }
 
     /// The box inside the padding of `node`.

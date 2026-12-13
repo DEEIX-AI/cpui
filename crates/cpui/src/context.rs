@@ -522,6 +522,9 @@ pub struct Context {
     pub(crate) end_requests: Vec<Id>,
     /// Offsets asked for through `Ui::set_scroll_offset` this frame.
     pub(crate) offset_requests: Vec<(Id, f32)>,
+    /// Keyboard reveal can refine an app's offset for the rest of this frame.
+    tab_offsets: Vec<(Id, f32)>,
+    reveal_offsets: Vec<(Id, f32)>,
     /// Edits asked for through `Ui::replace_text` and `Ui::select_text` this frame, in order.
     pub(crate) text_requests: Vec<(Id, TextRequest)>,
     /// Canvas nodes declared to fill themselves with an opaque color.
@@ -852,6 +855,8 @@ impl Context {
             sticky: Vec::new(),
             end_requests: Vec::new(),
             offset_requests: Vec::new(),
+            tab_offsets: Vec::new(),
+            reveal_offsets: Vec::new(),
             text_requests: Vec::new(),
             opaque: Vec::new(),
             cmds: Vec::new(),
@@ -1081,6 +1086,7 @@ impl Context {
         self.row_goals.retain(|goal| self.inertia[0].left_of(goal.list()).is_some());
         self.end_requests.clear();
         self.offset_requests.clear();
+        self.tab_offsets.clear();
         self.text_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
@@ -1472,15 +1478,11 @@ impl Context {
                     parent_px.2.min(right + dx),
                     parent_px.3,
                 );
-                let bounds = if node.style.clip {
+                if node.style.clip {
                     px.1 = px.1.max(top + dy);
                     px.3 = px.3.min(bottom + dy);
-                    node.rect
-                } else {
-                    // A bounded column clips horizontal overflow, not vertical decoration.
-                    Rect::new(node.rect.x, parent.y, node.rect.w, parent.h)
-                };
-                (parent.intersect(bounds), px)
+                }
+                (node.clip_rect(parent), px)
             } else {
                 (parent, parent_px)
             };
@@ -1632,15 +1634,17 @@ impl Context {
             }
             let scale = self.scale;
             let state = self.scroll.entry(id).or_default();
-            let asked = (self.offset_requests.iter())
-                .find(|&&(area, _)| area == id)
-                .map(|&(_, offset)| offset);
+            let find_offset = |requests: &[(Id, f32)]| {
+                requests.iter().find(|&&(area, _)| area == id).map(|&(_, offset)| offset)
+            };
+            let tab_offset = find_offset(&self.tab_offsets);
+            let asked = tab_offset.or_else(|| find_offset(&self.offset_requests));
             // Where input, or code setting the offset, took it since the last layout.
             let wanted = asked.unwrap_or(state.offset);
             let first = state.seen == 0;
             let moved_away = !first && wanted < state.laid;
             let moved_toward = !first && wanted > state.laid;
-            let end_requested = self.end_requests.contains(&id);
+            let end_requested = tab_offset.is_none() && self.end_requests.contains(&id);
             // At the end before this layout: a sticky area stays there as its content grows,
             // unless it was moved away from the end.
             let to_end =
@@ -1712,12 +1716,14 @@ impl Context {
         self.focus_parts();
         self.contain_modal_focus();
         self.apply_deferred_focus();
-        if self.input.keys.contains(&Key::Tab) {
-            self.move_focus();
-        }
+        let tab_focus = if self.input.keys.contains(&Key::Tab) {
+            self.move_focus()
+        } else {
+            None
+        };
         self.move_in_menu();
         if std::mem::take(&mut self.reveal_focus) {
-            self.reveal_focused();
+            self.reveal_focused(tab_focus.is_some() && tab_focus == self.focus);
         }
         if let Some(id) = self.reveal.take() {
             self.reveal_widget(id);
@@ -1725,7 +1731,7 @@ impl Context {
         if let Some((id, caret)) = self.reveal_caret.take()
             && let Some(&(_, node)) = self.widgets.iter().find(|&&(widget, _)| widget == id)
         {
-            self.reveal_rect(node, caret);
+            self.reveal_rect(node, caret, false);
         }
 
         let ImeTarget { node, caret, .. } = self.ime?;
