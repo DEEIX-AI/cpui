@@ -12,9 +12,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Containers and `Style` take `box_shadow` to move a single outer shadow along both axes and expand or contract its shape independently of blur. (#430)
 - `Ui::avatar` takes `bg`, `bg_gradient`, and `text_color` to style its initials when it has no picture. (#427)
 - `Ui::overlay_for` follows a widget by identity, even when the overlay's place uses a rectangle adjusted from the widget's bounds. (#432)
+- `Ui::switch` takes `min_w` and `min_h` to enlarge its pointer target while keeping the track the same size and scrolling it into view on Tab.
 
 ### Fixed
 
+- Touch taps no longer activate another control when the finger starts on one target and lifts on another.
 - `Ui::focus` ignores disabled targets even when called with an older response, without retrying when they are enabled. Keyboard-driven requests keep their focus ring, and delivering text to the new focus does not repeat app keyboard actions. (#447)
 - Tab and Shift+Tab scroll already-built widgets and rich-text links into view on the same keypress. They skip targets that cannot be revealed and adjust any scroll offset requested on that frame only as needed to show the focus. (#446)
 - An overlay anchored to a widget stays with it in the frame it scrolls, instead of lagging behind; scroll areas also no longer jump past either edge when a wheel glide reaches it. (#432)

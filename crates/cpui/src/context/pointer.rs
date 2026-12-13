@@ -74,10 +74,17 @@ impl Context {
             false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
         };
         let edges = scrollers.map(|area| area.filter(|&id| self.on_scrollbar_edge(id)));
-        let widget = top(&self.hits);
+        let (widget, decoration) =
+            self.input.pointer.map_or((None, None), |at| self.pointer_hit(at));
+        (widget, decoration, scrollers, edges)
+    }
+
+    /// The press owner and any decoration passing its press through, at a point in the last layout.
+    pub(crate) fn pointer_hit(&self, at: (f32, f32)) -> (Option<Id>, Option<Id>) {
+        let widget = topmost_at(&self.hits, at).map(|(id, _)| id);
         match widget.and_then(|id| self.pressed_through.get(&id)) {
-            Some(&owner) => (Some(owner), widget, scrollers, edges),
-            None => (widget, None, scrollers, edges),
+            Some(&owner) => (Some(owner), widget),
+            None => (widget, None),
         }
     }
 
@@ -135,9 +142,9 @@ impl Context {
     /// # }
     /// ```
     pub fn pointer_grabbed(&self) -> bool {
-        let widget = self.topmost(&self.hits).map(|(id, _)| id);
-        let widget = widget.map(|id| self.pressed_through.get(&id).copied().unwrap_or(id));
-        widget.is_some_and(|id| self.grabbers.contains(&id))
+        self.input
+            .pointer
+            .is_some_and(|at| self.pointer_hit(at).0.is_some_and(|id| self.grabbers.contains(&id)))
     }
 
     /// Whether the scroll area `id` is being dragged or flinging.

@@ -608,6 +608,39 @@ fn tab_reveals_the_part_of_a_widget_that_survives_an_inner_clip() {
 }
 
 #[test]
+fn tab_reveals_the_switch_track_rather_than_its_padding() {
+    struct Page(bool);
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().w(125).h(40).children(|ui| {
+                ui.column().h(110).children(|_| {});
+                ui.switch(&mut self.0, "").min_w(72).min_h(100).aria_label("Sync");
+                ui.column().h(160).children(|_| {});
+            });
+            ui.button("Next");
+        }
+    }
+    let mut h = sized(Page(false), 180.0, 160.0);
+    let switch = h.get(Role::Switch, "Sync");
+    assert!(switch.rect().y >= 40.0);
+    h.key(Key::Tab);
+    let focused = h.focused().unwrap();
+    assert_eq!(focused.id, switch.id);
+    let (x, y) = focused.center();
+    assert!(
+        (10.0..=30.0).contains(&y),
+        "track center at {y} in a 40 px viewport"
+    );
+    let image = h.snapshot();
+    assert_ne!(
+        image.pixels[(y as u32 * image.width + x as u32) as usize],
+        image.pixels[0]
+    );
+    h.key(Key::Tab);
+    assert_eq!(h.focused().unwrap().name(), Some("Next"));
+}
+
+#[test]
 fn a_secondary_press_on_a_part_is_one_on_the_widget() {
     #[derive(Default)]
     struct Month {
