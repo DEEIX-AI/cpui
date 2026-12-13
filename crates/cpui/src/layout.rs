@@ -94,6 +94,14 @@ pub(crate) const FLOAT_GAP: f32 = 4.0;
 
 pub(crate) const NONE: u32 = u32::MAX;
 
+/// A column of two-child rows sharing a label column, or the row itself.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum PairLayout {
+    None,
+    List { stacked: bool },
+    Row,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Node {
     pub(crate) style: Style,
@@ -112,6 +120,7 @@ pub(crate) struct Node {
     pub(crate) pans: bool,
     /// Narrower than its content where there is no room for it.
     pub(crate) yields: bool,
+    pub(crate) pairs: PairLayout,
     pub(crate) rect: Rect,
     /// Content width and height without padding: along the layout direction all children with
     /// gaps, across it the widest.
@@ -135,6 +144,10 @@ pub(crate) struct Node {
 }
 
 impl Node {
+    pub(crate) fn clips_x(&self) -> bool {
+        self.style.clip || matches!(self.pairs, PairLayout::List { .. })
+    }
+
     /// Where its content draws when it draws in `rect`: `rect` without its padding.
     pub(crate) fn content_in(&self, rect: Rect) -> Rect {
         let pad = self.style.padding;
@@ -172,6 +185,15 @@ enum Axis {
     Y,
 }
 
+#[derive(Default)]
+struct PairWidths {
+    label: f32,
+    value: f32,
+    label_min: f32,
+    value_min: f32,
+    gap: f32,
+}
+
 impl Tree {
     pub(crate) fn clear(&mut self) {
         self.nodes.clear();
@@ -205,6 +227,7 @@ impl Tree {
             both_axes: false,
             pans: false,
             yields: false,
+            pairs: PairLayout::None,
             rect: Rect::new(0.0, 0.0, 0.0, 0.0),
             extent: (0.0, 0.0),
             frozen: false,
@@ -415,6 +438,13 @@ impl Tree {
                 _ if along => (sum + gaps, min_sum + gaps),
                 _ => (max.max(above + below), min_max),
             };
+            let inner = match (axis, node.pairs) {
+                (Axis::X, PairLayout::List { stacked: false }) => {
+                    let widths = self.pair_widths(i);
+                    widths.label + widths.gap + widths.value
+                }
+                _ => inner,
+            };
             let (min_inner, shrink) = match node.yields {
                 true => (0.0, true),
                 false => (min_inner, shrink),
@@ -453,6 +483,16 @@ impl Tree {
                 Axis::Y => node.style.padding.top + node.style.padding.bottom,
             };
             let inner = (get(node.rect, axis) - pad).max(0.0);
+            if axis == Axis::X {
+                match node.pairs {
+                    PairLayout::List { stacked } => {
+                        self.size_pairs(i, inner, stacked);
+                        continue;
+                    }
+                    PairLayout::Row => continue, // The list has sized both slots.
+                    PairLayout::None => {}
+                }
+            }
             let along = main_axis(node.style.direction) == Some(axis);
             let gap = node.style.main_gap();
             let wraps = node.wraps();
@@ -544,6 +584,50 @@ impl Tree {
             if axis == Axis::X && !self.nodes[i].style.clip {
                 self.shrink_overflow(i, inner - gaps);
             }
+        }
+    }
+
+    fn pair_widths(&self, list: usize) -> PairWidths {
+        let mut widths = PairWidths::default();
+        for row in self.in_flow(list as u32) {
+            let label = &self.nodes[row.first as usize];
+            let value = &self.nodes[label.next as usize];
+            widths.label = widths.label.max(label.rect.w);
+            widths.value = widths.value.max(value.rect.w);
+            widths.label_min = widths.label_min.max(label.min_w);
+            widths.value_min = widths.value_min.max(value.min_w);
+            widths.gap = widths.gap.max(row.style.gaps().0);
+        }
+        widths
+    }
+
+    /// Uses one label width for the whole list, giving the value its minimum before stacking.
+    fn size_pairs(&mut self, list: usize, inner: f32, stacked: bool) {
+        let columns = if stacked {
+            None
+        } else {
+            let widths = self.pair_widths(list);
+            let available = inner - widths.gap;
+            let label = widths.label.min(available * 0.5).min(available - widths.value_min);
+            (label >= widths.label_min).then_some((label, available - label))
+        };
+        let (direction, align) = if columns.is_some() {
+            (Direction::Row, Align::Baseline)
+        } else {
+            (Direction::Column, Align::Start)
+        };
+        let mut row = self.nodes[list].first;
+        while row != NONE {
+            let item = &mut self.nodes[row as usize];
+            item.rect.w = inner;
+            (item.style.direction, item.style.cross) = (direction, align);
+            let label = item.first as usize;
+            row = item.next;
+            let value = self.nodes[label].next as usize;
+            let (label_w, value_w) =
+                columns.unwrap_or_else(|| (self.nodes[label].rect.w.min(inner), inner));
+            self.nodes[label].rect.w = label_w;
+            self.nodes[value].rect.w = value_w;
         }
     }
 

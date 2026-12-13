@@ -325,7 +325,7 @@ impl<'a> Field<'_, 'a> {
 }
 
 impl Ui<'_> {
-    pub(super) fn label_width(&self, text: &str, size: f32) -> f32 {
+    fn label_width(&self, text: &str, size: f32) -> f32 {
         self.renderer.font_system().measure(label_font(size), text).ceil()
     }
 
@@ -338,22 +338,28 @@ impl Ui<'_> {
         self.open(Style::row().gap(STAR_GAP), Content::Box);
         let node = self.label_leaf(text, size);
         let star = self.push_text("*");
-        self.label_text(star, size, danger);
+        self.label_text(star, size, danger, false);
         self.ctx.tree.close();
         node
     }
 
     fn label_leaf(&mut self, text: Range<u32>, size: f32) -> u32 {
         let color = self.text_color.unwrap_or(self.ctx.theme.foreground);
-        self.label_text(text, size, color)
+        self.label_text(text, size, color, false)
     }
 
-    pub(super) fn label_text(&mut self, text: Range<u32>, size: f32, color: Color) -> u32 {
+    pub(super) fn label_text(
+        &mut self,
+        text: Range<u32>,
+        size: f32,
+        color: Color,
+        wrap: bool,
+    ) -> u32 {
         self.text_node(TextSpec {
             text,
             font: label_font(size),
             color,
-            wrap: false,
+            wrap,
             line_clamp: None,
             shrink: false,
             line_height: None,

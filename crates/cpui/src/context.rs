@@ -1452,18 +1452,26 @@ impl Context {
                 (self.clips[p], self.clips_px[p], self.layers[p])
             };
             self.layers.push(layer);
-            let (clip, clip_px) = if node.style.clip {
+            let (clip, clip_px) = if node.clips_x() {
                 // Where the node draws, so that its clip moves with it by whole pixels.
                 let ((x, y), (dx, dy)) = self.tree.drawn[i];
-                let own = clip_pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
-                let own = (own.0 + dx, own.1 + dy, own.2 + dx, own.3 + dy);
-                let px = (
-                    parent_px.0.max(own.0),
-                    parent_px.1.max(own.1),
-                    parent_px.2.min(own.2),
-                    parent_px.3.min(own.3),
+                let (left, top, right, bottom) =
+                    clip_pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
+                let mut px = (
+                    parent_px.0.max(left + dx),
+                    parent_px.1,
+                    parent_px.2.min(right + dx),
+                    parent_px.3,
                 );
-                (parent.intersect(node.rect), px)
+                let bounds = if node.style.clip {
+                    px.1 = px.1.max(top + dy);
+                    px.3 = px.3.min(bottom + dy);
+                    node.rect
+                } else {
+                    // A bounded column clips horizontal overflow, not vertical decoration.
+                    Rect::new(node.rect.x, parent.y, node.rect.w, parent.h)
+                };
+                (parent.intersect(bounds), px)
             } else {
                 (parent, parent_px)
             };
