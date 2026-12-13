@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- Sliders and range sliders take `min_h` to provide a taller pointer target without enlarging the track or thumbs. Disabled sliders let pointer input pass through.
+- Sliders and range sliders take `min_h` to provide a taller pointer target without enlarging the track or thumbs. Disabled sliders let pointer input pass through. (#448)
 - `Ui::description_list` shows read-only details as aligned labels and values, stacking them when they cannot fit side by side or when `vertical` is set. Values can be text or widgets, and assistive technology sees each label and value. (#436)
 - Plain text, headings and titles take `letter_spacing` to open up or tighten text while keeping wrapping, drawing and selection aligned. (#434)
 - Containers and `Style` take `box_shadow` to move a single outer shadow along both axes and expand or contract its shape independently of blur. (#430)
