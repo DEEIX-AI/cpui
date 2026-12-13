@@ -8,6 +8,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - Containers and `Style` take `box_shadow` to move a single outer shadow along both axes and expand or contract its shape independently of blur. (#430)
 - `Ui::avatar` takes `bg`, `bg_gradient`, and `text_color` to style its initials when it has no picture. (#427)
+- `Ui::overlay_for` follows a widget by identity, even when the overlay's place uses a rectangle adjusted from the widget's bounds. (#432)
+
+### Fixed
+
+- An overlay anchored to a widget stays with it in the frame it scrolls, instead of lagging behind; scroll areas also no longer jump past either edge when a wheel glide reaches it. (#432)
 
 ## [0.3.0] - 2026-12-12
 
@@ -64,7 +69,6 @@ Headless UI testing, desktop integration, drag and drop between apps, and new gu
 - A drawer dragged a little and let go returns over the theme's motion, and at once with motion off, where it moved faster on a display with a higher refresh rate. (#402)
 - After a frame for which the system gave no buffer, the next one redraws the whole window instead of a part that could miss what the lost frame changed. (#402)
 - A font cannot make an embedded color glyph larger than four times the size of its text. (#402)
-- An overlay anchored to a widget, as `Place::Anchored` in a tooltip or popover, stays with it on the frame a wheel or a scrollbar moves the widget, instead of lagging a frame and snapping back; past the top or the bottom it holds still, instead of jumping by the overshoot for a frame. (#432)
 
 ## [0.2.1] - 2026-12-10
 

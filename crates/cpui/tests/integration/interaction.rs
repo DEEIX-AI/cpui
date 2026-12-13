@@ -929,19 +929,23 @@ fn a_scroll_area_that_disappears_forgets_its_offset() {
 }
 
 #[test]
-fn scrolling_a_page_with_a_nested_scroll_area_builds_once_per_frame() {
+fn scrolling_with_an_unrelated_anchor_builds_once_per_frame() {
     #[derive(Default)]
     struct Page {
         passes: u32,
-        inner_y: f32,
     }
     impl App for Page {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             self.passes += 1;
+            let fixed =
+                ui.button("Outside the scroll area").w(100).absolute().top(0).left(0).response();
+            ui.overlay_for(&fixed, Place::Below(fixed.rect())).children(|ui| {
+                ui.text("Fixed hint");
+            });
             ui.scroll().fill().children(|ui| {
                 ui.column().w_fill().gap(12).children(|ui| {
                     ui.scroll().w_fill().h(120).children(|ui| {
-                        self.inner_y = ui.button("Inner").response().rect().y;
+                        ui.button("Inner").w(100);
                         for i in 0..20 {
                             ui.text(format_args!("Inner {i}"));
                         }
@@ -955,164 +959,140 @@ fn scrolling_a_page_with_a_nested_scroll_area_builds_once_per_frame() {
     }
 
     let mut harness = large(Page::default());
-    harness.frame();
-    harness.frame();
-    let top = harness.app.inner_y;
-    // Moving the inner area is no layout change.
-    for step in 0..3 {
-        let passes = harness.app.passes;
-        harness.scroll_at((20.0, 300.0), 0.0, 25.0);
-        assert_eq!(harness.app.passes, passes + 1, "step {step}");
-    }
-    assert!(harness.app.inner_y < top, "the page scrolled");
+    // The fixed anchor and the moving button begin with the same rectangle.
+    assert_eq!(
+        harness.get(Role::Button, "Outside the scroll area").rect(),
+        harness.get(Role::Button, "Inner").rect(),
+    );
+    let before = harness.get(Role::Label, "Row 0").rect();
+    let passes = harness.app.passes;
+    harness.scroll_at((20.0, 300.0), 0.0, 25.0);
+    assert_eq!(harness.app.passes, passes + 1);
+    assert_eq!(harness.get(Role::Label, "Row 0").rect().y, before.y - 25.0);
 }
 
-/// An overlay anchored to a widget inside a scroll area follows the widget on the same frame the
-/// scroll moves it, while a wheel's notches glide. The overlay reads the widget's previous
-/// layout's rect at build, so the frame must rebuild once after the scroll moves the area: the
-/// second pass anchors the overlay to the rect just laid out.
-#[test]
-fn an_anchored_overlay_follows_its_widget_while_a_wheel_glides() {
-    struct Hint;
-    impl App for Hint {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.scroll().w_fill().h(240).children(|ui| {
-                for n in 0..8 {
-                    ui.text(format_args!("Row {n}"));
-                }
-                let button = ui.button("Anchor").response();
-                ui.overlay(Place::Anchored {
-                    anchor: button.rect(),
-                    side: cpui::Side::Bottom,
-                    align: cpui::Align::End,
-                })
-                .p(8)
-                .bg_surface()
-                .children(|ui| {
-                    ui.text("Hint");
-                });
-                for n in 0..30 {
-                    ui.text(format_args!("Below {n}"));
+#[derive(Default)]
+struct Anchors {
+    offset: Option<f32>,
+    builds: u32,
+    derived: bool,
+    edge_hints: bool,
+}
+
+impl App for Anchors {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.builds += 1;
+        let (_, area) = ui
+            .scroll()
+            .w_fill()
+            .h(240)
+            .scrollbar(cpui::Scrollbar::Never)
+            .children_with_response(|ui| {
+                if self.edge_hints {
+                    anchored_hint(ui, "Top", false);
+                    ui.row().h(560);
+                    anchored_hint(ui, "Bottom", false);
+                } else {
+                    ui.row().h(144);
+                    anchored_hint(ui, "Middle", self.derived);
+                    ui.row().h(420);
                 }
             });
+        if let Some(offset) = self.offset {
+            ui.set_scroll_offset(&area, offset);
         }
     }
-
-    let mut harness = gliding(Hint);
-    harness.frame();
-    harness.frame();
-    let button = harness.get(Role::Button, "Anchor").rect();
-    // The pointer is over the scroll area, as for a wheel.
-    harness.ctx.input.pointer = Some((button.x + button.w / 2.0, button.y + button.h / 2.0));
-    harness.frame();
-    // The hint sits fixed below the button's end.
-    let button = harness.get(Role::Button, "Anchor").rect();
-    let hint = harness.get(Role::Label, "Hint").rect();
-    let below = hint.y - button.bottom();
-    let right = button.right() - hint.right();
-    assert!(below > 0.0 && right > 0.0, "sits below, aligned right");
-
-    // Three wheel notches of 40 px, gliding over 16 ms frames: the overlay stays at that same
-    // offset from the button on every frame.
-    harness.ctx.input.scroll = 3.0 * 40.0;
-    harness.ctx.input.scroll_notches = true;
-    let mut frames = 0;
-    while frames < 120 {
-        let button = harness.get(Role::Button, "Anchor").rect();
-        let hint = harness.get(Role::Label, "Hint").rect();
-        let lag = (hint.y - button.bottom() - below).abs();
-        let sideways = (button.right() - hint.right() - right).abs();
-        assert!(
-            lag < 0.5 && sideways < 0.5,
-            "the hint lagged the button by {lag} px ({sideways} sideways): \
-             button {button:?}, hint {hint:?}"
-        );
-        harness.advance(Duration::from_millis(16));
-        frames += 1;
-    }
-    assert!(frames > 1, "the glide ran for frames");
 }
 
-/// A wheel that keeps going past the top or the bottom leaves the content still: an anchored
-/// overlay stays put with its widget instead of jumping by the overshoot for a frame.
+fn anchored_hint(ui: &mut Ui<'_>, name: &str, derived: bool) {
+    let anchor = ui.button(name).response();
+    let rect = anchor.rect();
+    let place = Place::Anchored {
+        anchor: if derived { rect.inset(2.0, 3.0) } else { rect },
+        side: cpui::Side::Right,
+        align: cpui::Align::Start,
+    };
+    let overlay = if derived {
+        ui.overlay_for(&anchor, place)
+    } else {
+        ui.overlay(place)
+    };
+    overlay.p(8).bg_surface().children(|ui| {
+        ui.text(format_args!("{name} hint"));
+    });
+}
+
+fn anchor_rects(harness: &Harness<Anchors>, widget: &str, hint: &str) -> (Rect, Rect) {
+    (
+        harness.get(Role::Button, widget).rect(),
+        harness.get(Role::Label, hint).rect(),
+    )
+}
+
+#[test]
+fn an_anchored_overlay_follows_scroll_requests_and_wheel_glides_in_the_same_frame() {
+    for derived in [false, true] {
+        let mut harness = gliding(Anchors {
+            derived,
+            ..Anchors::default()
+        });
+        let rects = |h: &Harness<Anchors>| anchor_rects(h, "Middle", "Middle hint");
+        let (button, hint) = rects(&harness);
+        let gap = hint.y - button.y;
+        assert_eq!(gap, if derived { 11.0 } else { 8.0 });
+        harness.app.offset = Some(32.0);
+        harness.frame();
+        harness.app.offset = None;
+        let (scrolled, hint) = rects(&harness);
+        assert_eq!(scrolled.y, button.y - 32.0);
+        assert_eq!(
+            hint.y - scrolled.y,
+            gap,
+            "programmatic scroll, derived={derived}"
+        );
+
+        harness.ctx.input.pointer = Some((20.0, 50.0));
+        harness.ctx.input.scroll = 80.0;
+        harness.ctx.input.scroll_notches = true;
+        for _ in 0..16 {
+            let frame = harness.advance(Duration::from_millis(16));
+            let (button, hint) = rects(&harness);
+            assert_eq!(hint.y - button.y, gap, "wheel glide, derived={derived}");
+            if !frame.repaint {
+                break;
+            }
+        }
+        assert!(rects(&harness).0.y < scrolled.y, "the wheel scrolled");
+    }
+}
+
 #[test]
 fn an_anchored_overlay_stays_put_when_the_wheel_goes_past_an_edge() {
-    struct Edges;
-    impl App for Edges {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.scroll().w_fill().h(240).children(|ui| {
-                edge_hint(ui, "Top");
-                for n in 1..=20 {
-                    ui.text(format_args!("Row {n}"));
-                }
-                edge_hint(ui, "Bottom");
-            });
+    let mut harness = gliding(Anchors {
+        edge_hints: true,
+        ..Anchors::default()
+    });
+    for (name, hint, step) in [("Top", "Top hint", -40.0), ("Bottom", "Bottom hint", 40.0)] {
+        if name == "Top" {
+            // Return to the top from within the area before testing a gesture at the edge.
+            harness.app.offset = Some(24.0);
+            harness.frame();
+            harness.app.offset = Some(0.0);
+        } else {
+            harness.app.offset = Some(1000.0);
+        }
+        harness.frame();
+        harness.app.offset = None;
+        harness.ctx.input.pointer = Some(harness.get(Role::Button, name).center());
+        harness.frame();
+        let edge = anchor_rects(&harness, name, hint);
+        harness.ctx.input.scroll = step;
+        harness.ctx.input.scroll_notches = true;
+        for _ in 0..8 {
+            let builds = harness.app.builds;
+            harness.advance(Duration::from_millis(16));
+            assert_eq!(anchor_rects(&harness, name, hint), edge, "past {name}");
+            assert_eq!(harness.app.builds, builds + 1, "overshoot at {name}");
         }
     }
-    // A button with a card anchored to its right, the same as a hover hint.
-    fn edge_hint(ui: &mut Ui<'_>, label: &str) {
-        let button = ui.button(label).response();
-        ui.overlay(Place::Anchored {
-            anchor: button.rect(),
-            side: cpui::Side::Right,
-            align: cpui::Align::End,
-        })
-        .p(10)
-        .bg_surface()
-        .children(|ui| {
-            ui.text(format_args!("{label} hint")).w(160);
-        });
-    }
-    let mut harness = gliding(Edges);
-    harness.frame();
-    harness.frame();
-
-    // Hover the top button, then push past the top: the hint holds its offset every frame.
-    let top = harness.get(Role::Button, "Top").center();
-    harness.ctx.input.pointer = Some(top);
-    harness.frame();
-    let below = hint_of(&harness, "Top").y - harness.get(Role::Button, "Top").rect().y;
-    harness.ctx.input.scroll = -40.0;
-    harness.ctx.input.scroll_notches = true;
-    for frame in 0..8 {
-        let at = hint_of(&harness, "Top").y - harness.get(Role::Button, "Top").rect().y;
-        assert!(
-            (at - below).abs() < 0.5,
-            "past the top, frame {frame}: the hint moved by {} px",
-            at - below
-        );
-        harness.advance(Duration::from_millis(16));
-    }
-
-    // Jump to the bottom, hover its button, then push past the bottom: it holds too.
-    harness.ctx.input.scroll = 4000.0;
-    harness.ctx.input.scroll_notches = true;
-    for _ in 0..30 {
-        harness.advance(Duration::from_millis(16));
-    }
-    let bottom = harness.get(Role::Button, "Bottom").center();
-    harness.ctx.input.pointer = Some(bottom);
-    harness.frame();
-    let below = hint_of(&harness, "Bottom").y - harness.get(Role::Button, "Bottom").rect().y;
-    harness.ctx.input.scroll = 40.0;
-    harness.ctx.input.scroll_notches = true;
-    for frame in 0..8 {
-        let at = hint_of(&harness, "Bottom").y - harness.get(Role::Button, "Bottom").rect().y;
-        assert!(
-            (at - below).abs() < 0.5,
-            "past the bottom, frame {frame}: the hint moved by {} px",
-            at - below
-        );
-        harness.advance(Duration::from_millis(16));
-    }
-}
-
-/// The drawn bounds of the hint text that starts with `label`.
-fn hint_of(harness: &Harness<impl App>, label: &str) -> Rect {
-    let elements = harness.all(Role::Label);
-    let found = elements
-        .iter()
-        .find(|e| e.name().is_some_and(|v| v.starts_with(label) && v.ends_with("hint")))
-        .expect("the hint is in the tree");
-    found.rect()
 }

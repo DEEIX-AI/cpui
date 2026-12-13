@@ -317,7 +317,7 @@ impl<'a> Menu<'_, 'a> {
             if open {
                 ui.ctx.claim_keys(KeySet::of(&[Key::Up, Key::Down]));
             }
-            let place = Place::Below(response.last_rect);
+            let place = Place::Below(response.last_rect).following(response.id);
             let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
             let outer = ui.menu_bar.take();
             let (value, outcome) = ui.inert_unless(open, |ui| {

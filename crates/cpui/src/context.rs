@@ -549,6 +549,8 @@ pub struct Context {
     hits: Vec<(Id, Rect, u16)>,
     /// Previous frame: visible and full rects.
     rects: IdMap<Id, (Rect, Rect)>,
+    /// The previous-pass anchors of the overlays declared in this pass.
+    overlay_anchors: Vec<(Id, Option<Rect>)>,
     /// Previous frame: vertical scroll areas.
     scroll_hits: Vec<(Id, Rect, u16)>,
     /// Previous frame: horizontal scroll areas.
@@ -864,6 +866,7 @@ impl Context {
             warned: IdSet::default(),
             hits: Vec::new(),
             rects: IdMap::default(),
+            overlay_anchors: Vec::new(),
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
             scroll: IdMap::default(),
@@ -1325,6 +1328,7 @@ impl Context {
         self.elements.clear();
         self.strings.clear();
         self.widgets.clear();
+        self.overlay_anchors.clear();
         self.decorations.clear();
         self.passive.clear();
         self.selectables.clear();
@@ -1551,6 +1555,8 @@ impl Context {
             self.relayout |= visible.h > 0.0 && (from < top - 0.5 || to > bottom + 0.5);
         }
         self.link_rects();
+        self.relayout = self.relayout
+            || self.overlay_anchors.iter().any(|&(id, old)| self.full_rect_of(id) != old);
         self.drop_focus_from_cut_links();
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
@@ -1572,14 +1578,6 @@ impl Context {
             }
         }
         self.measure_rows();
-        // An overlay anchored to a widget reads that widget's previous layout's rect at build,
-        // so while a scroll moves it by whole pixels the frame must build again: the next pass
-        // anchors the overlay to the rect just laid out, and they agree on the same frame.
-        let anchored = self
-            .tree
-            .nodes
-            .iter()
-            .any(|n| matches!(n.float, Some(Place::Anchored { .. } | Place::Below(_))));
         for &(id, node, horizontal) in &self.scrollers {
             let n = &self.tree.nodes[node as usize];
             let p = n.style.padding;
@@ -1659,9 +1657,6 @@ impl Context {
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
             // What was built for an overflow that is gone, as its bar, goes with another pass.
             let overflowed = state.overflows();
-            // Where the layout put the area last pass, against where it will from this pass'
-            // offset (see the anchored note): the scroll moved it by whole pixels.
-            let laid_px = scroll_px(state.laid, scale);
             *state = ScrollState {
                 offset,
                 viewport,
@@ -1683,10 +1678,6 @@ impl Context {
             }
             let drawn = scroll_px(offset, scale) != drawn;
             self.relayout |= drawn || (resized && (max > 0.0 || overflowed)) || detached_changed;
-            // Moved by whole pixels since the last layout (see the anchored note): with an
-            // anchored overlay, build again so that it anchors to the rect just laid out
-            // rather than the previous one.
-            self.relayout |= anchored && scroll_px(offset, scale) != laid_px;
             let hits = if horizontal {
                 &mut self.scroll_hits_x
             } else {
@@ -1818,6 +1809,26 @@ impl Context {
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
+    }
+
+    /// Keeps the geometry an overlay used so that a change can request another layout pass.
+    pub(crate) fn track_overlay_anchor(&mut self, place: Place, widget: Option<Id>) {
+        if self.relayout {
+            return;
+        }
+        if let Some(id) = widget {
+            self.overlay_anchors.push((id, self.full_rect_of(id)));
+        } else if let Place::Anchored { anchor, .. } | Place::Below(anchor) = place
+            && anchor.w > 0.0
+            && anchor.h > 0.0
+        {
+            // Legacy rect-only placement has no ID: match only exact previous full bounds.
+            self.overlay_anchors.extend(
+                self.rects
+                    .iter()
+                    .filter_map(|(&id, &(_, full))| (full == anchor).then_some((id, Some(full)))),
+            );
+        }
     }
 
     /// Full rect after the previous layout.

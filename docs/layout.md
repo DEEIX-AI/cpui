@@ -453,13 +453,17 @@ The rectangle usually comes from a widget's `Response::rect`. Tooltips, popovers
 and dialogs are built on overlays; in most cases, use `.tooltip(…)`, `ui.popover`,
 `ui.context_menu` and `ui.dialog` instead of `ui.overlay`.
 
+Use `ui.overlay_for(&response, place)` when the overlay follows a widget. It tracks that widget
+by ID, even if `place` uses a rectangle inset from `response.rect()`. `ui.overlay(place)` takes a
+standalone position; when given a rectangle, it can only infer a widget from an exact match.
+
 ```rust
 use cpui::{Place, Ui};
 
 fn hint(ui: &mut Ui<'_>, visible: bool) {
     let help = ui.button("Help").response();
     if visible {
-        let tip = ui.overlay(Place::Below(help.rect())).p(12).bg_surface();
+        let tip = ui.overlay_for(&help, Place::Below(help.rect())).p(12).bg_surface();
         tip.bordered().rounded_lg().children(|ui| {
             ui.text("Press F1 for the full help.");
         });

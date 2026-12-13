@@ -204,6 +204,22 @@ impl Size {
     }
 }
 
+/// Geometry and, when known, the widget it came from.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OverlayPlace(Place, Option<Id>);
+
+impl From<Place> for OverlayPlace {
+    fn from(place: Place) -> Self {
+        Self(place, None)
+    }
+}
+
+impl Place {
+    pub(crate) fn following(self, widget: Id) -> OverlayPlace {
+        OverlayPlace(self, Some(widget))
+    }
+}
+
 /// Content and typography of a text node.
 #[derive(Debug, Clone)]
 pub(crate) struct TextSpec {
@@ -1113,12 +1129,14 @@ impl<'a> Ui<'a> {
     /// not inherited.
     pub(crate) fn float_layer<R>(
         &mut self,
-        place: Place,
+        place: impl Into<OverlayPlace>,
         style: Style,
         interactive: bool,
         f: impl FnOnce(&mut Ui<'a>) -> R,
     ) -> (R, Id, u32) {
         let id = self.next_id(Kind::Overlay);
+        let OverlayPlace(place, widget) = place.into();
+        self.ctx.track_overlay_anchor(place, widget);
         let node = self.ctx.tree.open_float(style, place);
         self.ctx.elements.push(Content::Box);
         if interactive {
@@ -1149,7 +1167,7 @@ impl<'a> Ui<'a> {
     /// Padding goes inside the scroll area, whose clip would otherwise cut focus rings.
     pub(crate) fn panel_layer<R>(
         &mut self,
-        place: Place,
+        place: impl Into<OverlayPlace>,
         style: Style,
         margin: f32,
         f: impl FnOnce(&mut Ui<'a>) -> R,

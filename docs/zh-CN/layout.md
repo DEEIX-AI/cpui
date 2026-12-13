@@ -345,13 +345,15 @@ fn gallery(ui: &mut Ui<'_>, photos: &[&str]) {
 
 矩形通常取自组件的 `Response::rect`。提示文字、弹出框、右键菜单和对话框都基于浮层实现，多数情况下应使用 `.tooltip(…)`、`ui.popover`、`ui.context_menu` 和 `ui.dialog`，而不是 `ui.overlay`。
 
+需要浮层跟随指定控件时，用 `ui.overlay_for(&response, place)`。即使 `place` 使用的是由 `response.rect()` 内缩得到的矩形，也会按控件 ID 跟随。`ui.overlay(place)` 接收独立位置，只能通过完全相同的矩形推断对应控件。
+
 ```rust
 use cpui::{Place, Ui};
 
 fn hint(ui: &mut Ui<'_>, visible: bool) {
     let help = ui.button("帮助").response();
     if visible {
-        let tip = ui.overlay(Place::Below(help.rect())).p(12).bg_surface();
+        let tip = ui.overlay_for(&help, Place::Below(help.rect())).p(12).bg_surface();
         tip.bordered().rounded_lg().children(|ui| {
             ui.text("按 F1 查看完整的帮助。");
         });

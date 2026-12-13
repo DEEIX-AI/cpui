@@ -654,7 +654,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             });
             let clicked = panel(
                 ui,
-                anchor,
+                response,
                 filtered.then_some(matches.as_slice()),
                 options,
                 &mut state,
@@ -781,13 +781,14 @@ impl Display for Create<'_> {
 /// `shown` and taking no input once closed. Returns the row clicked this frame.
 fn panel<V, T: Display>(
     ui: &mut Ui<'_>,
-    anchor: crate::Rect,
+    response: Response,
     matches: Option<&[(usize, Range<u32>)]>,
     options: &[(V, T)],
     state: &mut State,
     (moved, open, shown, off): (bool, bool, f32, (u32, u32)),
     is_chosen: impl Fn(usize) -> bool,
 ) -> Option<Row> {
+    let anchor = response.last_rect;
     let t = ui.ctx.theme;
     let locale = ui.ctx.locale;
     let mut chosen = None;
@@ -798,7 +799,8 @@ fn panel<V, T: Display>(
     // An option is a row tall, or its text's line if taller.
     let height = t.row_height.max(ui.glyph_height(t.font_size));
     let layer = |ui: &mut Ui<'_>| {
-        ui.float_layer(Place::Below(anchor), style, true, |ui| {
+        let place = Place::Below(anchor).following(response.id);
+        ui.float_layer(place, style, true, |ui| {
             let list = ui.peek_id(Kind::Scroll);
             if state.reveal
                 && let Some(scroll) = ui.ctx.scroll.get_mut(&list)

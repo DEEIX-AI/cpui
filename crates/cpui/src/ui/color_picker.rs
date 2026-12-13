@@ -386,7 +386,8 @@ impl Widget for ColorPicker<'_> {
             let edit = button.id.with("hex");
             let frames = ui.ctx.frames;
             ui.inert_unless(open, |ui| {
-                ui.panel_layer(Place::Below(anchor), style, FLOAT_GAP, |ui| {
+                let place = Place::Below(anchor).following(button.response.id);
+                ui.panel_layer(place, style, FLOAT_GAP, |ui| {
                     let mut state = ui.local_mut(
                         "hsv",
                         || Hsv::of(color),

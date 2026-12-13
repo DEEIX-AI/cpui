@@ -4,7 +4,7 @@ use cpui_render::{Color, FontKind, FontWeight};
 
 use super::scroll::{ScrollSetup, Scrollbar};
 use super::text::InheritedFont;
-use super::{Kind, Response, Ui};
+use super::{Kind, OverlayPlace, Response, Ui};
 use crate::element::Content;
 use crate::layout::Place;
 use crate::style::{Align, BoxShadow, Edges, Gradient, Length, Look, Sizing, Style};
@@ -14,7 +14,7 @@ use crate::theme::Theme;
 enum Mode {
     Plain,
     Scroll,
-    Overlay(Place),
+    Overlay(OverlayPlace),
 }
 
 /// A container being declared: chain style methods, then call [`children`](Container::children).
@@ -1428,6 +1428,7 @@ impl<'a> Ui<'a> {
 
     /// A floating layer positioned by `place`. It takes no space, is not clipped by its container,
     /// stays inside the window, and its widgets get the pointer first.
+    /// Use [`Self::overlay_for`] when the placement should track a particular widget.
     ///
     /// # Examples
     ///
@@ -1456,6 +1457,30 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn overlay(&mut self, place: Place) -> Container<'_, 'a> {
-        Container::new(self, Style::column(), Mode::Overlay(place))
+        Container::new(self, Style::column(), Mode::Overlay(place.into()))
+    }
+
+    /// Declares a floating container that follows `anchor`. `place` still sets its geometry:
+    /// derive it from `anchor.rect()` in `App::ui`, even if the rectangle needs to be adjusted.
+    /// If the widget moves or changes size during layout, the overlay is rebuilt in that frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Place;
+    /// # cpui::doctest::show(move |ui| {
+    /// let help = ui.button("Help").response();
+    /// let place = Place::Below(help.rect().inset(2.0, 0.0));
+    /// ui.overlay_for(&help, place).p(8).bg_surface().children(|ui| {
+    ///     ui.text("Use F1 for more help");
+    /// });
+    /// # });
+    /// ```
+    pub fn overlay_for(&mut self, anchor: &Response, place: Place) -> Container<'_, 'a> {
+        Container::new(
+            self,
+            Style::column(),
+            Mode::Overlay(place.following(anchor.id)),
+        )
     }
 }

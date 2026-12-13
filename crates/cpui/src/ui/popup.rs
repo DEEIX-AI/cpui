@@ -285,7 +285,7 @@ impl<'a> Ui<'a> {
             side,
             align,
         };
-        let (result, id, node) = self.float_layer(place, style, false, f);
+        let (result, id, node) = self.float_layer(place.following(target.id), style, false, f);
         if open {
             // Over everything, it takes Escape first, as in a dialog.
             self.ctx.register_closer_at(closer, node);
@@ -1020,7 +1020,8 @@ impl<'a> Popover<'_, 'a> {
             anchor: self.trigger.last_rect,
             side: self.side,
             align: self.align,
-        };
+        }
+        .following(self.trigger.id);
         // Menu items in it can open submenus.
         let panel = ui.peek_id(Kind::Overlay);
         let ((result, panel, node), _) = ui.inert_unless(open, |ui| {
@@ -1217,7 +1218,8 @@ impl<'a> HoverCard<'_, 'a> {
             anchor: trigger.last_rect,
             side: self.side,
             align: self.align,
-        };
+        }
+        .following(trigger.id);
         let widgets = ui.ctx.widgets.len();
         let (result, panel, node) =
             ui.inert_unless(open, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
@@ -1416,7 +1418,8 @@ impl<'a> DropdownMenu<'_, 'a> {
             anchor,
             side: self.side,
             align: self.align,
-        };
+        }
+        .following(id);
         let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
         let (result, outcome) = ui.inert_unless(open, |ui| {
             ui.menu_panel(place, style, accesskit::Role::Menu, f)

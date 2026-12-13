@@ -1128,9 +1128,8 @@ fn picker(
         let anchor = button.response.last_rect;
         let style = ui.panel_style(t.spacing * 1.5).opacity(fade);
         ui.inert_unless(open, |ui| {
-            ui.float_layer(Place::Below(anchor), style, true, |ui| {
-                month(ui, pick, limits, true)
-            })
+            let place = Place::Below(anchor).following(button.response.id);
+            ui.float_layer(place, style, true, |ui| month(ui, pick, limits, true))
         })
     });
     if let Some(((grid, done), overlay, panel)) = calendar.filter(|_| open) {
