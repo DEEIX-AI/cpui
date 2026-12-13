@@ -247,7 +247,7 @@ impl<'u, 'a> Resizable<'u, 'a> {
         // Arrows move the divider, which away from the sized pane grows it.
         let step = if sized_second { -STEP } else { STEP };
         if focused {
-            for &key in &ui.ctx.input.keys {
+            for &key in ui.ctx.input.widget_keys() {
                 // Steps from where the divider is shown, not from a size beyond the limits.
                 value = match key {
                     Key::Left | Key::Up => value.clamp(min, limit) - step,

@@ -542,7 +542,7 @@ impl<'a> Submenu<'_, 'a> {
         let was_open = !disabled && ui.menu.is_some_and(|scope| scope.state.open == Some(id));
         let row = ui.respond(id);
         let focused = !disabled && ui.ctx.focus == Some(id);
-        let right = focused && ui.ctx.input.keys.contains(&Key::Right);
+        let right = focused && ui.ctx.input.widget_keys().contains(&Key::Right);
         let key_open = !disabled && (right || ui.activated(focused));
         let hover_opens = !disabled && row.hovered && ui.menu_hover_acts(id);
         let panel = ui.nested(id, |ui| ui.peek_id(Kind::Overlay));
@@ -550,7 +550,8 @@ impl<'a> Submenu<'_, 'a> {
         let mut open = was_open;
         let mut closed_by_key = false;
         if was_open {
-            let left = ui.ctx.input.keys.contains(&Key::Left) && ui.ctx.is_top_closer(panel);
+            let left =
+                ui.ctx.input.widget_keys().contains(&Key::Left) && ui.ctx.is_top_closer(panel);
             let escape = ui.ctx.escape_closes(panel);
             // The widget pressed decides, not the row's rect, which may be covered.
             let outside =

@@ -677,7 +677,7 @@ impl<'a> Ime<'a> {
     /// # });
     /// ```
     pub fn text(&self) -> &'a str {
-        &self.input.text
+        self.input.widget_text()
     }
 
     /// The user pasted with the keyboard this frame, whether or not the clipboard held text,
@@ -699,7 +699,7 @@ impl<'a> Ime<'a> {
     /// # });
     /// ```
     pub fn pasted(&self) -> bool {
-        self.input.shortcuts.iter().any(|shortcut| shortcut.pastes())
+        self.input.widget_pasted()
     }
 
     /// Text the input method is composing, not committed yet: draw it at the caret, usually

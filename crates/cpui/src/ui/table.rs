@@ -830,7 +830,7 @@ impl<'u, 'a> Table<'u, 'a> {
         }
         let (focused, ring) = ui.take_focus(table, keys);
         if focused && wide {
-            let step: f32 = (ui.ctx.input.keys.iter())
+            let step: f32 = (ui.ctx.input.widget_keys().iter())
                 .map(|key| match key {
                     Key::Left => -ACROSS_STEP,
                     Key::Right => ACROSS_STEP,
@@ -852,7 +852,7 @@ impl<'u, 'a> Table<'u, 'a> {
         let viewport = ui.ctx.scroll.get(&table).map(|state| state.viewport);
         let page = viewport.map_or(1, |h| ((h / row_height).floor() as usize).max(1));
         let (moved, mut activated, select_all) = match focused && rows > 0 {
-            true => navigate(&ui.ctx.input.keys, before, rows, page),
+            true => navigate(ui.ctx.input.widget_keys(), before, rows, page),
             false => (None, None, false),
         };
         // Shift selects from the anchor, the row last selected without Shift, to the target.
@@ -1230,7 +1230,7 @@ impl Ui<'_> {
         // Steps from the width shown, which is unknown until the column has been laid out.
         let mut stepped = None;
         if let Some(mut width) = edge.map(|r| r.w).filter(|_| focused) {
-            for &key in &self.ctx.input.keys {
+            for &key in self.ctx.input.widget_keys() {
                 width = match key {
                     Key::Left => (width - super::resizable::STEP).max(MIN_COLUMN),
                     Key::Right => width + super::resizable::STEP,

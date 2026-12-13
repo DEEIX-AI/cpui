@@ -171,7 +171,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
             response.changed |= changed;
         }
         let mut closing = None;
-        if focused && closes && ui.ctx.input.keys.iter().any(|k| CLOSE_KEYS.contains(k)) {
+        if focused && closes && ui.ctx.input.widget_keys().iter().any(|k| CLOSE_KEYS.contains(k)) {
             closing = current;
         }
         // The tabs lie over one mark, which slides to the selected tab.

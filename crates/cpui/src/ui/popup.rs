@@ -765,7 +765,7 @@ impl<'a> Ui<'a> {
         if ctx.full_rect_of(target).is_none() {
             return;
         }
-        ctx.request_focus(target);
+        ctx.request_focus(target, ctx.input.keyboard_origin());
         ctx.modal_focus_restored = true;
         // The ring shows only if the keyboard was in use both when it opened and when it closed.
         ctx.focus_visible &= visible;

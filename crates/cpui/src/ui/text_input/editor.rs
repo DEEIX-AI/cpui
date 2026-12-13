@@ -675,21 +675,21 @@ impl<'v> Editor<'v, '_> {
             (self.multiline, self.read_only, self.layout.password);
         let mut changed = false;
         // Reported apart from the text, which an image on the clipboard leaves empty.
-        let pasted = ctx.input.shortcuts.iter().any(|s| s.pastes());
+        let pasted = ctx.input.widget_pasted();
         response.pasted |= !read_only && pasted;
         if !read_only {
             // A paste is an undo step of its own; typed text joins the typing before it.
             let join = if pasted { Join::Never } else { Join::Typing };
-            let text = std::mem::take(&mut ctx.input.text);
+            let text = std::mem::take(ctx.input.widget_text_mut());
             if self.insert(ctx, &flatten(&text, multiline), join) {
                 changed = true;
                 self.relayout();
             }
-            ctx.input.text = text;
+            *ctx.input.widget_text_mut() = text;
         }
         let shift = ctx.input.shift;
-        for i in 0..ctx.input.keys.len() {
-            let key = ctx.input.keys[i];
+        for i in 0..ctx.input.widget_keys().len() {
+            let key = ctx.input.widget_keys()[i];
             let edited = match key {
                 Key::Backspace | Key::Delete | Key::Cut | Key::Undo | Key::Redo if read_only => {
                     false

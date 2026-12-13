@@ -366,7 +366,7 @@ impl<'a> Ui<'a> {
             return;
         }
         let shift = self.ctx.input.shift;
-        for &key in &self.ctx.input.keys {
+        for &key in self.ctx.input.widget_keys() {
             let (dx, dy) = match key {
                 Key::Left => (-STEP, 0.0),
                 Key::Right => (STEP, 0.0),

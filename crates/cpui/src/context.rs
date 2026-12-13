@@ -109,6 +109,12 @@ fn writes(text: impl std::fmt::Display, shown: &str) -> bool {
 /// can leave it a fraction short.
 const END_SLACK: f32 = 1.0;
 
+#[derive(Clone, Copy)]
+struct FocusRequest {
+    id: Id,
+    keyboard: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScrollState {
     /// Scrolled distance along the scroll axis, in logical pixels.
@@ -637,6 +643,8 @@ pub struct Context {
     pub(crate) focusables: Vec<(Id, u32)>,
     /// Those of them that Tab passes over, focused only by the pointer or the app.
     pub(crate) tab_skipped: IdSet<Id>,
+    /// Programmatic requests, newest last. A valid request can wait behind a modal.
+    focus_requests: Vec<FocusRequest>,
     /// The deferred focus target last given another pass to be built.
     pub(crate) sought_focus: Option<Id>,
     /// The Tab stops of each widget made of parts, as (widget, stop), the one that stands for it
@@ -712,8 +720,6 @@ pub struct Context {
     actions_off: Vec<ActionKey>,
     pub(crate) actions_set: Vec<(ActionKey, bool)>,
     pub(crate) modal_before: bool,
-    /// A widget's focus request waiting for the modal layer to allow it.
-    pub(crate) deferred_focus: Option<Id>,
     /// A dismissing dialog restored focus before the next pass removes its scrim.
     pub(crate) modal_focus_restored: bool,
     last_time: Option<Instant>,
@@ -915,6 +921,7 @@ impl Context {
             focus_visible: false,
             tabbed: None,
             focusables: Vec::new(),
+            focus_requests: Vec::new(),
             sought_focus: None,
             parts: Vec::new(),
             parts_before: Vec::new(),
@@ -958,7 +965,6 @@ impl Context {
             actions_off: Vec::new(),
             actions_set: Vec::new(),
             modal_before: false,
-            deferred_focus: None,
             modal_focus_restored: false,
             last_time: None,
             epoch: Instant::now(),
@@ -1055,7 +1061,7 @@ impl Context {
     fn run_passes<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> Option<Rect> {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
-        let mut held = self.input.hold_later();
+        self.input.hold_later();
         // The input that ends a press is gone after the first pass; the menu it held is not.
         let ends_press = self.input.released || self.input.cancel;
         self.begin();
@@ -1063,12 +1069,18 @@ impl Context {
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
-        while (held || self.unsettled() || !self.access_requests.is_empty()) && passes < MAX_PASSES
+        while (self.input.has_held() || self.unsettled() || !self.access_requests.is_empty())
+            && passes < MAX_PASSES
         {
             self.input.end_frame();
             self.resume();
-            if self.input.release_held() {
-                held = self.input.hold_later();
+            let waiting_for_focus = self.input.has_held_focus()
+                && self
+                    .focus_requests
+                    .last()
+                    .is_some_and(|request| self.sought_focus == Some(request.id));
+            if !waiting_for_focus && self.input.release_held() {
+                self.input.hold_later();
                 self.settle = true;
             }
             self.settle |= self.apply_access_request();
@@ -1090,7 +1102,7 @@ impl Context {
         self.text_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
-        self.repaint |= held
+        self.repaint |= self.input.has_held()
             || self.unsettled()
             || !self.access_requests.is_empty()
             || self.theme_fade.is_some();
@@ -1137,8 +1149,7 @@ impl Context {
             hide_window: std::mem::take(&mut self.hide_window),
         };
         self.drag_end_frame();
-        self.input.end_frame();
-        self.input.release_held();
+        self.input.finish_frame();
         output
     }
 
@@ -1715,8 +1726,8 @@ impl Context {
 
         self.focus_parts();
         self.contain_modal_focus();
-        self.apply_deferred_focus();
-        let tab_focus = if self.input.keys.contains(&Key::Tab) {
+        self.apply_focus_requests();
+        let tab_focus = if self.input.widget_keys().contains(&Key::Tab) {
             self.move_focus()
         } else {
             None

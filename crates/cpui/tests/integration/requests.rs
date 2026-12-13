@@ -11,6 +11,7 @@ use crate::common::sized;
 struct Search {
     query: String,
     other: String,
+    search_disabled: bool,
     /// Last frame's search box.
     search: Option<Response>,
     copied: u32,
@@ -24,7 +25,8 @@ impl App for Search {
             ui.focus(search);
         }
         ui.text_input(&mut self.other);
-        self.search = Some(ui.text_input(&mut self.query).response());
+        self.search =
+            Some(ui.text_input(&mut self.query).disabled(self.search_disabled).response());
         if ui.shortcut_pressed(Shortcut::command('k')) {
             ui.copy_text(format_args!("copied {}", self.copied));
             self.copied += 1;
@@ -44,11 +46,23 @@ fn focus_moves_to_the_widget_within_the_same_frame() {
         (harness.app.query.as_str(), harness.app.other.as_str()),
         ("", "")
     );
-    // Focus moves first, so text typed in the same frame lands in the search box.
+    harness.key(cpui::Key::Tab);
+    harness.app.search_disabled = true;
+    harness.ctx.input.shortcuts.push(Shortcut::command('f'));
+    harness.type_text("kept");
+    assert_eq!(
+        (harness.app.query.as_str(), harness.app.other.as_str()),
+        ("", "kept")
+    );
+
+    // A valid request ahead of declaration moves focus before delivering the same frame's text.
+    harness.app.search_disabled = false;
     harness.ctx.input.shortcuts.push(Shortcut::command('f'));
     harness.type_text("db");
-    assert_eq!(harness.app.query, "db");
-    assert_eq!(harness.app.other, "");
+    assert_eq!(
+        (harness.app.query.as_str(), harness.app.other.as_str()),
+        ("db", "kept")
+    );
 }
 
 #[test]

@@ -789,7 +789,7 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
     let mut picked = None;
     if focused {
         let before = at;
-        for &key in &ui.ctx.input.keys {
+        for &key in ui.ctx.input.widget_keys() {
             let from = at.unwrap_or(today);
             // Where the key leads, and which way to go on from a disabled date there.
             let (to, onward) = match key {

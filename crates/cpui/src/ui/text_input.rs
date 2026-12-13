@@ -626,7 +626,7 @@ impl Widget for TextInput<'_> {
         let id = ui.next_id(Kind::Input);
         let disabled = ui.disabled;
         if autofocus && !disabled && ui.ctx.full_rect_of(id).is_none() {
-            ui.ctx.request_widget_focus(id);
+            ui.ctx.request_autofocus(id);
         }
         let mut response = ui.respond(id);
         let theme = ui.ctx.theme;
@@ -843,7 +843,7 @@ impl Widget for TextInput<'_> {
         // The caret comes into view when it moves, its keys are pressed, the text or a composition
         // changes, or the focus arrives by other than a press; otherwise the wheel and the
         // scrollbar can take the text elsewhere.
-        let steered = focused && ctx.input.keys.iter().any(|&key| moves_caret(key));
+        let steered = focused && ctx.input.widget_keys().iter().any(|&key| moves_caret(key));
         let shown = composition.as_ref().map_or(("", 0), |composition| {
             (ctx.input.preedit.as_str(), composition.converting.end)
         });
@@ -872,14 +872,14 @@ impl Widget for TextInput<'_> {
         );
         ctx.carets.insert(id, (cursor, caret_rect, ctx.frames));
         // Growing, it may take the caret out of view in the area around it, which follows.
-        let keyed = !ctx.input.keys.is_empty() && cursor != before;
+        let keyed = !ctx.input.widget_keys().is_empty() && cursor != before;
         let composed_on = followed && composition.is_some();
         if multiline && max_rows.is_some() && (response.changed || keyed || composed_on) {
             ctx.reveal_caret = Some((id, caret_rect));
         }
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
         // long press on no text leaves only a caret, until typing or a key press.
-        let typed = !ctx.input.text.is_empty() || !ctx.input.keys.is_empty();
+        let typed = !ctx.input.widget_text().is_empty() || !ctx.input.widget_keys().is_empty();
         let collapsed = !cursor.has_selection();
         let keep =
             !collapsed || (!typed && (ctx.touch.long_press == Some(id) || ctx.touch.collapsed));

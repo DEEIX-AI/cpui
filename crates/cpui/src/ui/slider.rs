@@ -539,7 +539,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
 /// The value after key presses. Arrows move by the step, or 1% of the range without one.
 fn nudged<N: Num>(ui: &Ui<'_>, mut value: N, (lo, hi): (N, N), step: Option<N>) -> N {
     let span = hi.to_f64() - lo.to_f64();
-    for &key in &ui.ctx.input.keys {
+    for &key in ui.ctx.input.widget_keys() {
         let up = match key {
             Key::Left | Key::Down => false,
             Key::Right | Key::Up => true,

@@ -257,36 +257,47 @@ fn tab_passes_over_a_widget_that_is_no_tab_stop() {
 #[test]
 fn a_focus_ring_the_window_edge_would_cut_goes_inside() {
     // A window button drawn on a canvas, filled by its own painting.
-    struct Corner(cpui::Rect);
+    #[derive(Default)]
+    struct Corner {
+        target: Option<Response>,
+        ask: bool,
+    }
     impl App for Corner {
         fn ui(&mut self, ui: &mut Ui<'_>) {
+            if std::mem::take(&mut self.ask)
+                && let Some(target) = self.target
+            {
+                ui.focus(&target);
+            }
             ui.container(Style::row().w_fill().justify_end()).children(|ui| {
                 let button = ui.canvas(46, 32).focusable().paint(|p| {
                     let (w, h) = p.size();
                     p.rect(cpui::Rect::new(0.0, 0.0, w, h), p.theme().muted);
                 });
-                self.0 = button.rect();
+                self.target = Some(button);
             });
         }
     }
 
-    let mut harness = sized(Corner(cpui::Rect::default()), 200.0, 100.0);
-    // The button's last column, at its middle.
-    let (x, y) = (
-        (harness.app.0.right() - 1.0) as u32,
-        (harness.app.0.y + harness.app.0.h / 2.0) as u32,
-    );
-    let at = |harness: &Harness<Corner>| {
-        let image = harness.snapshot();
-        image.pixels[(y * image.width + x) as usize]
-    };
-    let before = at(&harness);
-    harness.key(Key::Tab);
-    assert_ne!(
-        at(&harness),
-        before,
-        "the ring shows inside the button, over its fill"
-    );
+    for programmatic in [false, true] {
+        let mut harness = sized(Corner::default(), 200.0, 100.0);
+        // The button's last column, at its middle.
+        let rect = harness.app.target.unwrap().rect();
+        let (x, y) = ((rect.right() - 1.0) as u32, (rect.y + rect.h / 2.0) as u32);
+        let at = |harness: &Harness<Corner>| {
+            let image = harness.snapshot();
+            image.pixels[(y * image.width + x) as usize]
+        };
+        let before = at(&harness);
+        if programmatic {
+            harness.app.ask = true;
+            harness.ctx.input.push_key(Key::Right);
+            harness.frame();
+        } else {
+            harness.key(Key::Tab);
+        }
+        assert_ne!(at(&harness), before, "programmatic: {programmatic}");
+    }
 }
 
 #[test]
@@ -614,4 +625,65 @@ fn a_secondary_press_on_a_part_is_one_on_the_widget() {
     let mut harness = window(Month::default());
     harness.secondary_click_at(rect_center(harness.app.rect));
     assert!(harness.app.pressed);
+}
+
+#[test]
+fn a_disabled_focus_request_neither_steals_focus_nor_waits_for_enable() {
+    #[derive(Clone, Copy)]
+    enum Request {
+        Previous,
+        Current,
+        Both,
+    }
+
+    #[derive(Default)]
+    struct Page {
+        disabled: bool,
+        ask: Option<Request>,
+        targets: Option<(Response, Response)>,
+    }
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let ask = self.ask.take();
+            if let Some((first, target)) = self.targets {
+                match ask {
+                    Some(Request::Previous) => ui.focus(&target),
+                    Some(Request::Both) => {
+                        ui.focus(&first);
+                        ui.focus(&target);
+                    }
+                    _ => {}
+                }
+            }
+            let first = ui.button("A").response();
+            let target = ui.button("D").disabled(self.disabled).response();
+            if matches!(ask, Some(Request::Current)) {
+                ui.focus(&target);
+            }
+            self.targets = Some((first, target));
+        }
+    }
+
+    let mut harness = window(Page::default());
+    harness.key(Key::Tab);
+    assert_eq!(harness.focused().unwrap().name(), Some("A"));
+    for ask in [Request::Previous, Request::Current] {
+        harness.app.disabled = true;
+        harness.app.ask = Some(ask);
+        harness.frame();
+        assert_eq!(harness.focused().unwrap().name(), Some("A"));
+        harness.app.disabled = false;
+        harness.frame();
+        assert_eq!(harness.focused().unwrap().name(), Some("A"));
+    }
+
+    harness.app.ask = Some(Request::Current);
+    harness.frame();
+    assert_eq!(harness.focused().unwrap().name(), Some("D"));
+    // Both requests precede declaration: dropping D must not also discard the queued A.
+    harness.app.disabled = true;
+    harness.app.ask = Some(Request::Both);
+    harness.frame();
+    assert_eq!(harness.focused().unwrap().name(), Some("A"));
 }

@@ -112,3 +112,73 @@ fn an_open_dialog_keeps_escape() {
     harness.frame();
     assert_eq!(harness.seen_after(Key::Escape), [Key::Escape]);
 }
+
+#[test]
+fn focus_replay_delivers_input_without_repeating_app_events() {
+    #[derive(Default)]
+    struct Search {
+        paste: bool,
+        actions: u32,
+        raw_events: u32,
+        received: u32,
+        target: Option<cpui::Response>,
+        text: String,
+    }
+
+    impl App for Search {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let paste = cpui::Shortcut::command('v');
+            let (trigger, raw) = if self.paste {
+                (
+                    ui.shortcut_pressed(paste),
+                    ui.input().shortcuts.contains(&paste),
+                )
+            } else {
+                (
+                    ui.key_pressed(Key::Escape),
+                    ui.input().keys.contains(&Key::Escape),
+                )
+            };
+            self.raw_events += u32::from(raw);
+            if trigger && let Some(target) = self.target {
+                self.actions += 1;
+                ui.focus(&target);
+            }
+            let target = if self.paste {
+                ui.text_input(&mut self.text).response()
+            } else {
+                ui.canvas(32, 24).keys(&[Key::Escape]).paint(|_| {})
+            };
+            let received = if self.paste {
+                target.pasted()
+            } else {
+                ui.key_pressed_on(&target, Key::Escape)
+            };
+            self.received += u32::from(received);
+            self.target = Some(target);
+        }
+    }
+
+    for paste in [false, true] {
+        let mut harness = window(Search {
+            paste,
+            ..Search::default()
+        });
+        if paste {
+            harness.ctx.input.push_shortcut(cpui::Shortcut::command('v'));
+            harness.ctx.input.text.push_str("abc");
+        } else {
+            harness.ctx.input.push_key(Key::Escape);
+        }
+        harness.frame();
+        let app = &harness.app;
+        assert_eq!(
+            (app.actions, app.raw_events, app.received),
+            (1, 1, 1),
+            "paste: {paste}"
+        );
+        if paste {
+            assert_eq!(app.text, "abc");
+        }
+    }
+}

@@ -441,7 +441,11 @@ impl Context {
     /// modal, unless this pass has typed input or a pointer click, which go first. Returns whether
     /// one was applied.
     pub(crate) fn apply_access_request(&mut self) -> bool {
-        if !self.input.keys.is_empty() || !self.input.text.is_empty() || self.clicked.is_some() {
+        if !self.input.widget_keys().is_empty()
+            || !self.input.widget_text().is_empty()
+            || self.input.widget_pasted()
+            || self.clicked.is_some()
+        {
             return false;
         }
         // An earlier request may have opened a modal or removed the target.

@@ -622,7 +622,7 @@ impl<'a> Ui<'a> {
     /// Focuses the widget of `response` (this or the previous frame) and scrolls it into view.
     ///
     /// Takes effect this frame. Widgets that cannot take focus, such as disabled ones, ignore it.
-    /// A request outside an open modal waits until the widget is reachable.
+    /// An otherwise valid request outside an open modal waits until the widget is reachable.
     ///
     /// # Examples
     ///
@@ -1548,7 +1548,8 @@ impl<'a> Ui<'a> {
     }
 
     fn activated(&self, focused: bool) -> bool {
-        focused && (self.ctx.input.keys.iter()).any(|k| matches!(k, Key::Space | Key::Enter))
+        focused
+            && (self.ctx.input.widget_keys().iter()).any(|k| matches!(k, Key::Space | Key::Enter))
     }
 
     /// Moves among `len` (> 0) choices, applying keys in the order they arrived. The arrows stop
@@ -1564,7 +1565,7 @@ impl<'a> Ui<'a> {
     ) -> (Option<usize>, bool) {
         let on = |&i: &usize| !self.is_off(off, i);
         let mut changed = false;
-        for &key in &self.ctx.input.keys {
+        for &key in self.ctx.input.widget_keys() {
             let next = match key {
                 _ if ends.is_some_and(|(first, _)| key == first) => (0..len).find(on),
                 _ if ends.is_some_and(|(_, last)| key == last) => (0..len).rfind(on),
@@ -1618,7 +1619,9 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn key_pressed_on(&self, response: &Response, key: Key) -> bool {
-        response.focused && self.ctx.has_focus(response.id) && self.ctx.input.keys.contains(&key)
+        response.focused
+            && self.ctx.has_focus(response.id)
+            && self.ctx.input.widget_keys().contains(&key)
     }
 
     /// Whether the Back button of a mouse or a keyboard was pressed, for going back in a history.

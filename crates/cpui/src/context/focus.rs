@@ -2,7 +2,7 @@
 
 use cpui_render::Rect;
 
-use super::{Context, ScrollState, scroll_px};
+use super::{Context, FocusRequest, ScrollState, scroll_px};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
 use crate::layout::NONE;
@@ -22,13 +22,13 @@ impl Context {
     }
 
     /// Focuses a widget and builds again to apply it this frame. Key-driven focus shows the ring.
-    pub(crate) fn request_focus(&mut self, id: Id) {
+    pub(crate) fn request_focus(&mut self, id: Id, keyboard: bool) {
         // Skip if focused, else per-frame callers never idle or scroll away.
         if self.has_focus(id) {
             return;
         }
         (self.focus, self.reveal_focus) = (Some(id), true);
-        self.focus_visible = !self.input.shortcuts.is_empty() || !self.input.keys.is_empty();
+        self.focus_visible = keyboard;
         self.settle = true;
     }
 
@@ -41,33 +41,58 @@ impl Context {
 
     /// Whether `id` has the focus or is about to, so that a widget keeps it built.
     pub(crate) fn wants_focus(&self, id: Id) -> bool {
-        self.focus == Some(id) || self.deferred_focus == Some(id)
+        self.focus == Some(id) || self.focus_requests.iter().any(|request| request.id == id)
     }
 
-    /// Hands what was asked of a widget made of parts, which is no Tab stop itself, to the part
-    /// that stands for it.
+    fn focus_target(&self, id: Id) -> Option<(Id, u32)> {
+        let candidates = || self.focusables.iter().chain(&self.menu_items);
+        candidates().find(|&&(target, _)| target == id).copied().or_else(|| {
+            let &(_, part) = self.parts.iter().find(|&&(whole, _)| whole == id)?;
+            candidates().find(|&&(target, _)| target == part).copied()
+        })
+    }
+
+    /// Restored focus on a composite belongs to its representative part.
     pub(super) fn focus_parts(&mut self) {
-        let part_of = |asked: Option<Id>| {
-            let whole = asked?;
-            if self.focusables.iter().any(|&(id, _)| id == whole) {
-                return None;
-            }
-            self.parts.iter().find(|&&(of, _)| of == whole).map(|&(_, part)| part)
-        };
-        let (focus, deferred) = (part_of(self.focus), part_of(self.deferred_focus));
-        if focus.is_some() {
-            (self.focus, self.settle) = (focus, true);
+        if !self.parts.is_empty()
+            && let Some(id) = self.focus
+            && let Some((target, _)) = self.focus_target(id)
+            && target != id
+        {
+            (self.focus, self.settle) = (Some(target), true);
         }
-        self.deferred_focus = deferred.or(self.deferred_focus);
     }
 
-    /// Waits for layout to establish which widgets are inside an open or just closing modal.
+    /// Validate against this pass's controls, even when the response comes from a previous frame.
     pub(crate) fn request_widget_focus(&mut self, id: Id) {
+        let keyboard = self.input.keyboard_origin();
+        let modal = self.modal_before || self.modal.is_some();
+        let target = self.focus_target(id);
+        if let Some((target, _)) = target
+            && !modal
+        {
+            self.focus_requests.clear();
+            self.request_focus(target, keyboard);
+            return;
+        }
+        if target.is_none() && self.access.iter().any(|a| a.id == id) {
+            return;
+        }
+        // A request ahead of declaration must not send the remaining keys to the old focus.
+        if !modal && !self.has_focus(id) && self.input.hold_for_focus(self.handling) {
+            self.settle = true;
+        }
+        self.focus_requests.retain(|request| request.id != id);
+        self.focus_requests.push(FocusRequest { id, keyboard });
+    }
+
+    /// An enabled input can take keys as it is first built, unless a modal owns the focus.
+    pub(crate) fn request_autofocus(&mut self, id: Id) {
         if self.modal_before || self.modal.is_some() {
-            self.deferred_focus = Some(id);
+            self.request_widget_focus(id);
         } else {
-            self.deferred_focus = None;
-            self.request_focus(id);
+            self.focus_requests.clear();
+            self.request_focus(id, self.input.keyboard_origin());
         }
     }
 
@@ -75,7 +100,7 @@ impl Context {
     /// select, whose arrows are claimed from the app either way.
     pub(crate) fn clear_focus(&mut self) {
         // A request waiting for a modal would take the focus back once the modal closes.
-        self.deferred_focus = None;
+        self.focus_requests.clear();
         // The menu may be declared after this call: then the last pass knows its items.
         let mut items = self.menu_items.iter().chain(&self.menu_items_before);
         if self.focus.is_some_and(|focus| items.any(|&(id, _)| id == focus)) {
@@ -87,30 +112,31 @@ impl Context {
         self.tabbed = None;
     }
 
-    pub(super) fn apply_deferred_focus(&mut self) {
-        let Some(id) = self.deferred_focus else {
-            return;
-        };
-        let node = self
-            .focusables
-            .iter()
-            .chain(&self.menu_items)
-            .find(|&&(target, _)| target == id)
-            .map(|&(_, node)| node);
-        let Some(node) = node else {
-            // A row far from view is built only once asked for: look once more after the next
-            // pass. Once, or asking each frame for what cannot take focus would never rest.
-            if self.sought_focus.replace(id) == Some(id) {
-                self.deferred_focus = None;
-            } else {
-                self.settle = true;
+    pub(super) fn apply_focus_requests(&mut self) {
+        let mut retry = true;
+        while let Some(request) = self.focus_requests.last().copied() {
+            let id = request.id;
+            if let Some((target, node)) = self.focus_target(id) {
+                self.sought_focus = None;
+                self.focus_requests.clear();
+                if self.layers[node as usize] >= self.modal_floor() {
+                    self.request_focus(target, request.keyboard);
+                } else {
+                    // Resolve the original widget again when the modal closes.
+                    self.focus_requests.push(request);
+                }
+                return;
             }
-            return;
-        };
-        self.sought_focus = None;
-        if self.layers[node as usize] >= self.modal_floor() {
-            self.deferred_focus = None;
-            self.request_focus(id);
+
+            // A declared but non-focusable widget ignores the request. A missing row may need
+            // one more pass to be built; that pass sees all the pending requests at once.
+            retry &= self.sought_focus != Some(id);
+            if retry && !self.rects.contains_key(&id) && !self.access.iter().any(|a| a.id == id) {
+                self.sought_focus = Some(id);
+                self.settle = true;
+                return;
+            }
+            self.focus_requests.pop();
         }
     }
 
@@ -289,7 +315,7 @@ impl Context {
 
     /// Up and Down: cycles through the topmost menu, starting at an end if focus is outside.
     pub(super) fn move_in_menu(&mut self) {
-        let step = (self.input.keys.iter()).fold(0i32, |step, key| match key {
+        let step = (self.input.widget_keys().iter()).fold(0i32, |step, key| match key {
             Key::Down => step + 1,
             Key::Up => step - 1,
             _ => step,
