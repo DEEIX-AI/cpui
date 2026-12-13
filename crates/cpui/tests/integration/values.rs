@@ -1,6 +1,6 @@
 //! Value widgets with odd ranges and large integers, and change reporting.
 
-use crate::common::sized;
+use crate::common::{rect_center, sized};
 use cpui::accesskit::{Action, ActionData, ActionRequest, Role, TreeId};
 use cpui::{App, Key, Ui};
 use cpui_test::Harness;
@@ -192,4 +192,67 @@ fn holding_a_float_slider_still_reports_no_change() {
         harness.frame();
     }
     assert_eq!(harness.app.changes, 1, "holding still is not a change");
+}
+
+#[test]
+fn a_taller_slider_extends_its_hit_area_without_changing_its_ink() {
+    #[derive(Default)]
+    struct Slider {
+        value: u8,
+        height: Option<f32>,
+        disabled: bool,
+        row_clicks: u32,
+    }
+
+    impl App for Slider {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let (_, row) = ui.row().w_fill().h(48).children_with_response(|ui| {
+                ui.slider(&mut self.value, 0..=100)
+                    .w(216)
+                    .when_some(self.height, |slider, height| slider.min_h(height))
+                    .disabled(self.disabled);
+            });
+            self.row_clicks += u32::from(row.clicked());
+        }
+    }
+
+    let mut h = sized(
+        Slider {
+            value: 20,
+            ..Slider::default()
+        },
+        260.0,
+        80.0,
+    );
+    let default = h.only(Role::Slider).rect();
+    assert_eq!(default.h, 16.0);
+    let pixels = h.snapshot().pixels.clone();
+    h.click_at((108.0, 6.0));
+    assert_eq!((h.app.value, h.app.row_clicks), (20, 1));
+    h.move_to((240.0, 60.0));
+    for (height, expected) in [(8.0, 16.0), (f32::INFINITY, 16.0), (40.0, 40.0)] {
+        h.app.height = Some(height);
+        h.frame();
+        assert_eq!(h.only(Role::Slider).rect().h, expected);
+    }
+    let taller = h.only(Role::Slider).rect();
+    assert_eq!(rect_center(taller), rect_center(default));
+    assert_eq!(h.snapshot().pixels, pixels);
+
+    // Still inside the row, but outside the expanded slider.
+    h.click_at((108.0, 2.0));
+    assert_eq!((h.app.value, h.app.row_clicks), (20, 2));
+    h.app.disabled = true;
+    h.frame();
+    assert!(h.only(Role::Slider).node.is_disabled());
+    h.click_at((108.0, 6.0));
+    assert_eq!((h.app.value, h.app.row_clicks), (20, 3));
+    h.app.disabled = false;
+    h.frame();
+    // The extra band starts the same drag, which stays captured outside the slider.
+    h.press_at((108.0, 6.0));
+    assert_eq!(h.app.value, 50);
+    h.move_to((168.0, 60.0));
+    h.release();
+    assert_eq!((h.app.value, h.app.row_clicks), (80, 3));
 }

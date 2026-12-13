@@ -2,10 +2,10 @@ use std::ops::RangeInclusive;
 
 use cpui_render::{Color, Rect};
 
-use super::{Element, Kind, Num, Painter, Response, Ui, Widget};
+use super::{Canvas, Element, Kind, Num, Painter, Response, Ui, Widget};
 use crate::element::Content;
 use crate::input::{Key, KeySet};
-use crate::style::{Sizing, Style};
+use crate::style::{Length, Sizing, Style};
 
 const THUMB: f32 = 16.0;
 /// Thickness of slider tracks and progress bars.
@@ -41,6 +41,7 @@ pub struct Slider<'v, N> {
     /// Greater than 0.
     step: Option<N>,
     width: Sizing,
+    height: f32,
 }
 
 impl<'a> Ui<'a> {
@@ -71,6 +72,7 @@ impl<'a> Ui<'a> {
             range,
             step: None,
             width: Sizing::FILL,
+            height: THUMB,
         };
         Element::new(self, slider)
     }
@@ -154,6 +156,22 @@ impl<N: Num> Element<'_, '_, Slider<'_, N>> {
     /// ```
     pub fn w_fill(self) -> Self {
         self.w(Sizing::FILL)
+    }
+
+    /// Sets the minimum layout and pointer-target height in logical pixels. The track and thumb
+    /// stay centered without growing. Heights below the thumb diameter (16), or non-finite
+    /// heights, use the default height.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut volume = 50_u8;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.slider(&mut volume, 0..=100).min_h(40);
+    /// # });
+    /// ```
+    pub fn min_h(self, height: impl Length) -> Self {
+        self.with(|slider| slider.height = slider_height(height))
     }
 }
 
@@ -246,6 +264,7 @@ impl<N: Num> Widget for Slider<'_, N> {
             range,
             step,
             width,
+            height,
         } = self;
         let disabled = ui.disabled;
         let (lo, hi) = N::bounds(&range);
@@ -270,18 +289,10 @@ impl<N: Num> Widget for Slider<'_, N> {
         }
         let t = fraction_of(value, lo, hi);
         let hover = ui.ctx.fade(id, 0, before.hovered || before.pressed, 1.0);
-        let mut response = ui.canvas(width, THUMB).paint(|p| {
-            let (w, h) = p.size();
-            let theme = *p.theme();
-            let accent = if disabled {
-                theme.border_strong
-            } else {
-                theme.accent
-            };
-            let y = (h - TRACK) / 2.0;
-            let x = t * (w - THUMB) + THUMB / 2.0;
-            p.rounded(Rect::new(0.0, y, w, TRACK), TRACK / 2.0, theme.muted);
-            p.rounded(Rect::new(0.0, y, x, TRACK), TRACK / 2.0, accent);
+        let mut response = slider_canvas(ui, width, height).paint(|p| {
+            let (track, accent) = slider_track(p, disabled);
+            let x = thumb_x(t, track.w);
+            p.rounded(Rect { w: x, ..track }, TRACK / 2.0, accent);
             thumb(p, x, accent, ring, hover);
         });
         if let Some(&(_, node)) = ui.ctx.widgets.last() {
@@ -318,6 +329,7 @@ pub struct RangeSlider<'v, N> {
     /// Greater than 0.
     step: Option<N>,
     width: Sizing,
+    height: f32,
 }
 
 impl<'a> Ui<'a> {
@@ -350,6 +362,7 @@ impl<'a> Ui<'a> {
             range,
             step: None,
             width: Sizing::FILL,
+            height: THUMB,
         };
         Element::new(self, slider)
     }
@@ -401,6 +414,22 @@ impl<N: Num> Element<'_, '_, RangeSlider<'_, N>> {
     pub fn w_fill(self) -> Self {
         self.w(Sizing::FILL)
     }
+
+    /// Sets the minimum layout and pointer-target height in logical pixels. The track and both
+    /// thumbs stay centered without growing. Heights below the thumb diameter (16), or non-finite
+    /// heights, use the default height.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let (mut low, mut high) = (20_u8, 80_u8);
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.range_slider(&mut low, &mut high, 0..=100).min_h(40);
+    /// # });
+    /// ```
+    pub fn min_h(self, height: impl Length) -> Self {
+        self.with(|slider| slider.height = slider_height(height))
+    }
 }
 
 impl<N: Num> Widget for RangeSlider<'_, N> {
@@ -412,6 +441,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
             range,
             step,
             width,
+            height,
         } = self;
         let disabled = ui.disabled;
         let (lo, hi) = N::bounds(&range);
@@ -468,35 +498,22 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
         }
         let (t_low, t_high) = (fraction_of(low, lo, hi), fraction_of(high, lo, hi));
         let held = before.hovered || before.pressed;
-        let hovers = (
-            ui.ctx.fade(id, 0, held && !grab_high, 1.0),
-            ui.ctx.fade(upper, 0, held && grab_high, 1.0),
-        );
-        let rings = (ring_low, ring_high);
-        let around = ui.open(Style::column().w(width).h(THUMB), Content::Box);
-        let mut response = ui.canvas(width, THUMB).paint(|p| {
-            let (w, h) = p.size();
-            let theme = *p.theme();
-            let accent = if disabled {
-                theme.border_strong
-            } else {
-                theme.accent
-            };
-            let y = (h - TRACK) / 2.0;
-            let x = |t: f32| t * (w - THUMB) + THUMB / 2.0;
-            let (x_low, x_high) = (x(t_low), x(t_high));
-            p.rounded(Rect::new(0.0, y, w, TRACK), TRACK / 2.0, theme.muted);
-            p.rect(Rect::new(x_low, y, x_high - x_low, TRACK), accent);
-            let thumbs = [
-                (x_low, rings.0, hovers.0, !grab_high),
-                (x_high, rings.1, hovers.1, grab_high),
+        let hover_low = ui.ctx.fade(id, 0, held && !grab_high, 1.0);
+        let hover_high = ui.ctx.fade(upper, 0, held && grab_high, 1.0);
+        let around = ui.open(Style::column().w(width).h(height), Content::Box);
+        let mut response = slider_canvas(ui, width, height).paint(|p| {
+            let (track, accent) = slider_track(p, disabled);
+            let (x_low, x_high) = (thumb_x(t_low, track.w), thumb_x(t_high, track.w));
+            p.rect(Rect::new(x_low, track.y, x_high - x_low, TRACK), accent);
+            let mut thumbs = [
+                (x_low, ring_low, hover_low),
+                (x_high, ring_high, hover_high),
             ];
-            for top in [false, true] {
-                for &(x, ring, hover, grabbed) in &thumbs {
-                    if grabbed == top {
-                        thumb(p, x, accent, ring, hover);
-                    }
-                }
+            if !grab_high {
+                thumbs.swap(0, 1);
+            }
+            for (x, ring, hover) in thumbs {
+                thumb(p, x, accent, ring, hover);
             }
         });
         if let Some(&(_, node)) = ui.ctx.widgets.last() {
@@ -577,6 +594,26 @@ fn value_at<N: Num>(x: f32, rect: Rect, (lo, hi): (N, N), step: Option<N>) -> N 
     }
 }
 
+// A disabled slider still draws and has bounds, but must not take presses from its parent.
+fn slider_canvas<'u, 'a>(ui: &'u mut Ui<'a>, width: Sizing, height: f32) -> Canvas<'u, 'a> {
+    let disabled = ui.disabled;
+    let canvas = ui.canvas(width, height);
+    if disabled {
+        canvas.pointer_events_none()
+    } else {
+        canvas
+    }
+}
+
+fn slider_height(height: impl Length) -> f32 {
+    let height = height.px();
+    if height.is_finite() {
+        height.max(THUMB)
+    } else {
+        THUMB
+    }
+}
+
 fn position_at(x: f32, rect: Rect) -> f32 {
     ((x - rect.x - THUMB / 2.0) / (rect.w - THUMB).max(1.0)).clamp(0.0, 1.0)
 }
@@ -589,6 +626,23 @@ fn fraction_of<N: Num>(value: N, lo: N, hi: N) -> f32 {
     } else {
         0.0
     }
+}
+
+fn slider_track(p: &mut Painter<'_>, disabled: bool) -> (Rect, Color) {
+    let (w, h) = p.size();
+    let theme = *p.theme();
+    let track = Rect::new(0.0, (h - TRACK) / 2.0, w, TRACK);
+    p.rounded(track, TRACK / 2.0, theme.muted);
+    let accent = if disabled {
+        theme.border_strong
+    } else {
+        theme.accent
+    };
+    (track, accent)
+}
+
+fn thumb_x(fraction: f32, width: f32) -> f32 {
+    fraction * (width - THUMB) + THUMB / 2.0
 }
 
 /// A thumb at `x`, its rim thinner as `hover` goes from 0 to 1.

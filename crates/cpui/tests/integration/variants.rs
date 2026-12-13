@@ -98,17 +98,28 @@ fn line_tabs_switch_like_the_default_ones_and_are_as_tall() {
     assert!((middle(&harness) - middle(&plain)).abs() <= 1.0);
 }
 
+#[derive(Default)]
 struct Range {
     low: i32,
     high: i32,
     changes: u32,
+    min_height: Option<f32>,
+    disabled: bool,
+    row_clicks: u32,
 }
 
 impl App for Range {
     fn ui(&mut self, ui: &mut Ui<'_>) {
-        // 216 wide minus the 16 thumb: 2 px of track per unit.
-        let slider = ui.range_slider(&mut self.low, &mut self.high, 0..=100);
-        self.changes += u32::from(slider.w(216).changed());
+        let (changed, row) = ui.column().w_fill().children_with_response(|ui| {
+            // 216 wide minus the 16 thumb: 2 px of track per unit.
+            ui.range_slider(&mut self.low, &mut self.high, 0..=100)
+                .w(216)
+                .when_some(self.min_height, |slider, height| slider.min_h(height))
+                .disabled(self.disabled)
+                .changed()
+        });
+        self.changes += u32::from(changed);
+        self.row_clicks += u32::from(row.clicked());
     }
 }
 
@@ -131,7 +142,8 @@ fn drag(harness: &mut Harness<Range>, value: f32, to: f32) {
     let b = harness.get(Role::Slider, "Minimum").node.bounds().unwrap();
     let x = |value: f32| b.x0 as f32 + 8.0 + 2.0 * value;
     let y = ((b.y0 + b.y1) / 2.0) as f32;
-    harness.press_at((x(value), y));
+    // Start inside the expanded hit area, above the track.
+    harness.press_at((x(value), b.y0 as f32 + 2.0));
     harness.move_to((x(to), y));
     harness.release();
 }
@@ -141,9 +153,21 @@ fn a_range_slider_moves_the_nearer_thumb_and_keeps_them_in_order() {
     let mut harness = window(Range {
         low: 20,
         high: 80,
-        changes: 0,
+        min_height: Some(40.0),
+        disabled: true,
+        ..Range::default()
     });
     assert_eq!(thumbs(&harness), [(20.0, 0.0, 80.0), (80.0, 20.0, 100.0)]);
+    let band = harness.get(Role::Slider, "Minimum").rect();
+    assert_eq!((band.h, harness.only(Role::Group).rect().h), (40.0, 40.0));
+    assert!(harness.all(Role::Slider).iter().all(|thumb| thumb.node.is_disabled()));
+    harness.click_at((band.x + 68.0, band.y + 2.0));
+    assert_eq!(
+        (harness.app.low, harness.app.high, harness.app.row_clicks),
+        (20, 80, 1)
+    );
+    harness.app.disabled = false;
+    harness.frame();
     drag(&mut harness, 30.0, 40.0);
     assert_eq!((harness.app.low, harness.app.high), (40, 80));
     drag(&mut harness, 70.0, 90.0);
@@ -159,6 +183,10 @@ fn a_range_slider_moves_the_nearer_thumb_and_keeps_them_in_order() {
     let changes = harness.app.changes;
     harness.frame();
     assert_eq!(harness.app.changes, changes, "no change reported when idle");
+    assert_eq!(
+        harness.app.row_clicks, 1,
+        "enabled drags belong to the slider"
+    );
 }
 
 #[test]
@@ -166,7 +194,7 @@ fn each_thumb_of_a_range_slider_takes_the_keyboard() {
     let mut harness = window(Range {
         low: 20,
         high: 22,
-        changes: 0,
+        ..Range::default()
     });
     harness.key(Key::Tab);
     harness.key(Key::Right);
