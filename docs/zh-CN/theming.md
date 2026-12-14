@@ -118,7 +118,8 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 | 边框和幽灵按钮 | `surface`、`muted`、`border_strong`、`foreground` |
 | 危险按钮 | `danger`、`danger_hover`、`danger_active`、`danger_foreground` |
 | 输入框 | `surface`、`border`、`border_strong`（悬停）、`accent`（光标）、`selection` |
-| 复选框、开关 | `accent`、`accent_foreground`、`border_strong`、`radius_sm` |
+| 复选框 | `accent`、`accent_foreground`、`border_strong`、`radius_sm` |
+| 开关 | 关闭态轨道用 `border_strong` 和 `muted_foreground`，开启态轨道用 `accent` 和 `accent_hover`；关闭态拇指用 `switch_thumb_off`（默认为白色），开启态拇指用 `accent_foreground` |
 | 滑块、进度条 | `accent`、`muted`、`surface` |
 | 徽章、提示条 | `muted` 和 `foreground`，或 `accent`、`success`、`warning`、`danger` 的淡色底配同色文字 |
 | 头像首字母 | 默认用 `muted` 和 `muted_foreground`；用 `.bg()` 和 `.text_color()` 自定义底色和文字色，用 `.bg_gradient()` 在底色上叠加渐变 |

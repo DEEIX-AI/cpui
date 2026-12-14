@@ -94,6 +94,8 @@ pub(crate) enum Content {
         on: f32,
         hover: f32,
         press: f32,
+        /// Resolved at build time so painting and damage use the same color.
+        thumb: Color,
     },
     /// Recorded by [`Ui::canvas`](crate::Ui::canvas) at `size`, taken from the previous frame.
     Drawing {

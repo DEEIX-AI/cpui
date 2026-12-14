@@ -537,8 +537,14 @@ impl Context {
                 }
                 hash_color(Some(*color), &mut h);
             }
-            Content::Switch { on, hover, press } => {
+            Content::Switch {
+                on,
+                hover,
+                press,
+                thumb,
+            } => {
                 (6u8, on.to_bits(), hover.to_bits(), press.to_bits()).hash(&mut h);
+                hash_color(Some(*thumb), &mut h);
             }
             Content::Input {
                 text: t,

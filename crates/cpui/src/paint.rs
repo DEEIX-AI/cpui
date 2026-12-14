@@ -439,9 +439,12 @@ fn paint_node<A: App>(
             hover,
         } => check(frame, theme, rect, clip, (*checked, *mixed, *hover)),
         Content::Radio { on, hover } => radio(frame, theme, rect, clip, *on, *hover),
-        Content::Switch { on, hover, press } => {
-            switch(frame, theme, rect, clip, (*on, *hover, *press))
-        }
+        Content::Switch {
+            on,
+            hover,
+            press,
+            thumb,
+        } => switch(frame, theme, rect, clip, (*on, *hover, *press), *thumb),
         Content::Drawing { cmds, .. } => {
             let paths = (&ctx.paths, ctx.replay_path);
             for cmd in &ctx.cmds[cmds.start as usize..cmds.end as usize] {
@@ -784,6 +787,7 @@ fn switch(
     rect: Rect,
     clip: Rect,
     (on, hover, press): (f32, f32, f32),
+    thumb: Color,
 ) {
     // The track deepens under the pointer.
     let off = theme.border_strong.mix(theme.muted_foreground, 0.3 * hover);
@@ -796,9 +800,7 @@ fn switch(
     frame.within(clip, |f| {
         f.shadow(knob, d / 2.0, 2.0, 1.0, Color::hex(0).alpha(0.18), None)
     });
-    // White on the neutral track; on the accent it takes the accent's text color for contrast.
-    let color = Color::hex(0xffffff).mix(theme.accent_foreground, on);
-    frame.rect_clipped(knob, d / 2.0, color, clip);
+    frame.rect_clipped(knob, d / 2.0, thumb, clip);
 }
 
 /// Replays `cmd` offset by the canvas origin.
