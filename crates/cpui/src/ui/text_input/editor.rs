@@ -847,6 +847,7 @@ impl<'v> Editor<'v, '_> {
         ui: &mut Ui<'_>,
         (placeholder, highlights): (Range<u32>, Range<u32>),
         (focused, composition): (bool, Option<&Composition>),
+        caret_visible: bool,
         caret_point: (f32, f32),
         scroll: (f32, f32),
     ) -> (Content, Range<u32>, bool, Rect) {
@@ -913,6 +914,7 @@ impl<'v> Editor<'v, '_> {
             advance: self.layout.advance,
             placeholder: placeholder_shown,
             focused,
+            caret: focused && caret_visible,
             size: self.layout.size,
             mono: self.layout.mono,
         };

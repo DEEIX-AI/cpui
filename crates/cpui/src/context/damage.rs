@@ -552,6 +552,7 @@ impl Context {
                 advance,
                 placeholder,
                 focused,
+                caret,
                 size,
                 mono,
             } => {
@@ -573,7 +574,7 @@ impl Context {
                 }
                 let floats = [caret_at.0, caret_at.1, scroll.0, scroll.1, *advance, *size];
                 floats.map(f32::to_bits).hash(&mut h);
-                (placeholder, focused).hash(&mut h);
+                (placeholder, focused, caret).hash(&mut h);
             }
             Content::Check {
                 checked,

@@ -2,6 +2,7 @@
 
 use std::fmt::Display;
 use std::ops::Range;
+use std::time::Duration;
 
 use cpui_render::{Color, Font, Rect};
 
@@ -18,6 +19,9 @@ use crate::style::{Sizing, Style};
 mod editor;
 
 use editor::{CARET, Editor, Layout, masked};
+
+/// How long a focused input's caret stays visible, and then hidden, on each blink.
+const CARET_BLINK: Duration = Duration::from_millis(530);
 
 /// A text input, declared with [`Ui::text_input`].
 ///
@@ -854,6 +858,38 @@ impl Widget for TextInput<'_> {
         if moved {
             scroll = editor.scroll_to(caret_point, scroll, view, line);
         }
+        // Blink the caret of a focused input at a steady cadence, starting lit whenever the user
+        // types, moves it, composes, or presses in the field. Only the next half-period boundary
+        // asks for a frame, so a quiet input does not spin.
+        let frame = ctx.frames;
+        let now = ctx.now();
+        let mut caret_wake = None;
+        let mut caret_on = false;
+        if focused {
+            let reset = moved
+                || pressing
+                || ctx.input.secondary
+                || !ctx.input.widget_keys().is_empty()
+                || !ctx.input.widget_text().is_empty();
+            let entry = ctx.caret_blinks.entry(id).or_insert((now, frame));
+            if reset {
+                entry.0 = now;
+            }
+            entry.1 = frame;
+            let half = CARET_BLINK.as_nanos();
+            let period = half * 2;
+            let elapsed = now.saturating_duration_since(entry.0).as_nanos();
+            let phase = elapsed % period;
+            caret_on = phase < half;
+            let wait = if caret_on {
+                half - phase
+            } else {
+                period - phase
+            };
+            caret_wake = Some(Duration::from_nanos(wait as u64));
+        } else {
+            ctx.caret_blinks.remove(&id);
+        }
         if fits {
             scroll.1 = 0.0;
         }
@@ -948,8 +984,17 @@ impl Widget for TextInput<'_> {
         // Candidates open where the composition starts, not along with its caret.
         let start = composition.as_ref().map(|c| editor.point(c.range.start));
         let shown = (focused, composition.as_ref());
-        let (element, text, placeholder_shown, caret) =
-            editor.element(ui, (placeholder, highlights), shown, caret_point, scroll);
+        let (element, text, placeholder_shown, caret) = editor.element(
+            ui,
+            (placeholder, highlights),
+            shown,
+            caret_on,
+            caret_point,
+            scroll,
+        );
+        if let Some(wait) = caret_wake {
+            ui.request_repaint_after(wait);
+        }
         let caret = start.map_or(caret, |(x, y)| {
             let (x, y) = ((x - scroll.0).max(0.0), (y - scroll.1).max(0.0));
             Rect::new(x, y, caret.w, caret.h)

@@ -554,9 +554,8 @@ fn inputs_with_an_icon_can_be_cleared() {
     assert_eq!(harness.app.value, "x", "focus stays in the input");
 }
 
-/// The column of the accent caret along the input's middle line, borders excluded.
-fn caret_column(harness: &mut Harness<Form>) -> usize {
-    harness.frame();
+/// The columns of accent pixels along the input's middle line, borders excluded.
+fn accent_caret_columns(harness: &Harness<Form>) -> Vec<usize> {
     let image = harness.snapshot();
     let accent = {
         let c = Theme::light().accent;
@@ -567,7 +566,118 @@ fn caret_column(harness: &mut Harness<Form>) -> usize {
     let y = (r.y + r.h / 2.0) as usize;
     let row = &image.pixels[y * image.width as usize..][..image.width as usize];
     let (from, to) = ((r.x + 4.0) as usize, (r.right() - 4.0) as usize);
-    (from..to).find(|&x| row[x] & 0x00ff_ffff == accent).expect("caret not found")
+    (from..to).filter(|&x| row[x] & 0x00ff_ffff == accent).collect()
+}
+
+/// Whether the accent caret is drawn along the input's middle line.
+fn caret_drawn(harness: &Harness<Form>) -> bool {
+    !accent_caret_columns(harness).is_empty()
+}
+
+/// The column of the accent caret along the input's middle line, borders excluded.
+fn caret_column(harness: &mut Harness<Form>) -> usize {
+    harness.frame();
+    accent_caret_columns(harness).into_iter().next().expect("caret not found")
+}
+
+#[test]
+fn a_focused_caret_blinks_at_a_steady_cadence_without_spinning() {
+    let mut harness = form("ab", false);
+    let half = Duration::from_millis(530);
+    harness.focus();
+    assert!(
+        caret_drawn(&harness),
+        "the focused input shows its caret at once"
+    );
+    let start = harness.now();
+    let output = harness.frame();
+    assert!(
+        !output.repaint,
+        "a quiet input does not ask for the next frame right away"
+    );
+    assert_eq!(
+        output.wake,
+        Some(start + half),
+        "only the next half-period boundary is scheduled"
+    );
+    harness.advance(half - Duration::from_millis(1));
+    assert!(
+        caret_drawn(&harness),
+        "still shown just before the half period"
+    );
+    harness.advance(Duration::from_millis(1));
+    assert!(!caret_drawn(&harness), "hidden at the half period");
+    assert!(!harness.output().repaint);
+    assert_eq!(harness.output().wake, Some(harness.now() + half));
+    harness.advance(half - Duration::from_millis(1));
+    assert!(
+        !caret_drawn(&harness),
+        "still hidden just before the next boundary"
+    );
+    harness.advance(Duration::from_millis(1));
+    assert!(caret_drawn(&harness), "shown again after a full period");
+    assert!(!harness.output().repaint);
+    assert_eq!(harness.output().wake, Some(harness.now() + half));
+}
+
+#[test]
+fn user_actions_reset_the_caret_blink_and_losing_focus_hides_it() {
+    let mut harness = form("alpha beta", false);
+    let half = Duration::from_millis(530);
+    let hide = |harness: &mut Harness<Form>| {
+        harness.advance(half);
+        assert!(
+            !caret_drawn(harness),
+            "hidden half a period after it was shown"
+        );
+    };
+    // Each action shows the caret at once and starts a new half period from then.
+    let relit = |harness: &mut Harness<Form>| {
+        assert!(caret_drawn(harness), "the action shows the caret again");
+        assert_eq!(harness.output().wake, Some(harness.now() + half));
+        harness.advance(half - Duration::from_millis(1));
+        assert!(caret_drawn(harness), "stays shown for half a period");
+        harness.advance(Duration::from_millis(1));
+        assert!(!caret_drawn(harness), "hidden at the new boundary");
+    };
+    harness.focus();
+    assert!(caret_drawn(&harness));
+    // Losing the focus hides a shown caret at once and stops the blink.
+    harness.click_at((500.0, 300.0));
+    assert!(harness.focused().is_none(), "the click left the input");
+    assert!(!caret_drawn(&harness), "an unfocused input draws no caret");
+    assert!(!harness.output().repaint);
+    assert_eq!(
+        harness.output().wake,
+        None,
+        "no blink is scheduled without focus"
+    );
+
+    harness.focus();
+    hide(&mut harness);
+    harness.type_text("!");
+    assert_eq!(harness.app.value, "alpha beta!");
+    relit(&mut harness);
+
+    harness.key(Key::Left);
+    relit(&mut harness);
+
+    let r = harness.app.input;
+    let (from, to) = ((r.x + 70.0, r.y + r.h / 2.0), (r.x + 20.0, r.y + r.h / 2.0));
+    harness.drag_at(from, to);
+    assert!(
+        harness.app.selection.is_some_and(|s| !s.range().is_empty()),
+        "the drag selected text"
+    );
+    relit(&mut harness);
+
+    harness.compose("ni");
+    relit(&mut harness);
+    harness.compose("");
+    hide(&mut harness);
+
+    harness.click_at((r.right() - 12.0, r.y + r.h / 2.0));
+    relit(&mut harness);
 }
 
 /// Without a position, or one off a character boundary, the caret is at the end.

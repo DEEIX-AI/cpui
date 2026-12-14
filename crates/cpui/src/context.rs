@@ -603,6 +603,8 @@ pub struct Context {
     pub(crate) pinched: Option<Id>,
     /// Input selection, scroll offset and frame last used.
     pub(crate) carets: IdMap<Id, (Cursor, Rect, u64)>,
+    /// Focused input caret blink: when it was last shown, and frame last used.
+    pub(crate) caret_blinks: IdMap<Id, (Instant, u64)>,
     /// Input undo histories, made by the first edit, and frame last used.
     pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
@@ -920,6 +922,7 @@ impl Context {
             pinchers: Vec::new(),
             pinched: None,
             carets: IdMap::default(),
+            caret_blinks: IdMap::default(),
             histories: IdMap::default(),
             wraps: IdMap::default(),
             labels: labels::Labels::default(),
@@ -1552,6 +1555,7 @@ impl Context {
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        self.caret_blinks.retain(|_, &mut (_, seen)| seen == frame);
         // Gone or without the focus, an input shows its caret again when it next has it.
         let held = |id: &Id| self.focus == Some(*id) && self.carets.contains_key(id);
         self.followed.input = self.followed.input.filter(held);

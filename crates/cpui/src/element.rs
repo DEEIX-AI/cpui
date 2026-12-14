@@ -73,6 +73,8 @@ pub(crate) enum Content {
         advance: f32,
         placeholder: bool,
         focused: bool,
+        /// Whether the blinking caret is shown in this frame.
+        caret: bool,
         size: f32,
         /// In the monospace font.
         mono: bool,

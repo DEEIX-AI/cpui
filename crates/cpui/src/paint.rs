@@ -340,6 +340,7 @@ fn paint_node<A: App>(
             advance,
             placeholder,
             focused,
+            caret,
             size,
             mono,
         } => {
@@ -422,7 +423,7 @@ fn paint_node<A: App>(
                     }
                 }
             }
-            if *focused {
+            if *caret {
                 let y = inner.y + caret_at.1;
                 let bar = Rect::new(
                     inner.x + caret_at.0,
