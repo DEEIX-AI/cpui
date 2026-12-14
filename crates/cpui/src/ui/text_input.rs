@@ -764,6 +764,13 @@ impl Widget for TextInput<'_> {
         let to_text =
             |(x, y): (f32, f32)| (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1);
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| !disabled) {
+            // A click inside the same input while a composition is active abandons the preedit:
+            // the OS IME keeps composing at the old caret while the rendered underline would jump
+            // to the new click offset. Clear the preedit so both sides start fresh.
+            if ctx.input.pressed && ctx.hot == Some(id) && !ctx.input.preedit.is_empty() {
+                ctx.input.preedit.clear();
+                ctx.input.preedit_cursor = None;
+            }
             editor.pointer(ctx, id, at);
         }
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| response.secondary_clicked) {
@@ -806,6 +813,26 @@ impl Widget for TextInput<'_> {
             }
         }
         if focused {
+            // Editing keys (Undo, Redo, Backspace, Delete, Cut, Enter) must not run while the OS
+            // IME has an active composition: the IME should consume them first. Navigation keys
+            // are still delivered so the caret can move between candidates.
+            if !ctx.input.preedit.is_empty() {
+                ctx.input.widget_keys_mut().retain(|k| {
+                    matches!(
+                        k,
+                        Key::Left
+                            | Key::Right
+                            | Key::Up
+                            | Key::Down
+                            | Key::WordLeft
+                            | Key::WordRight
+                            | Key::Home
+                            | Key::End
+                            | Key::PageUp
+                            | Key::PageDown
+                    )
+                });
+            }
             editor.keys(ctx, &mut response);
         }
         if ctx.secondary == Some(id) || ctx.text_menu.is_some_and(|m| m.target == id) {
