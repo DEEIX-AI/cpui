@@ -554,7 +554,7 @@ pub struct Context {
     pub(crate) end_requests: Vec<Id>,
     /// Offsets asked for through `Ui::set_scroll_offset` this frame.
     pub(crate) offset_requests: Vec<(Id, f32)>,
-    /// Keyboard reveal can refine an app's offset for the rest of this frame.
+    /// Focus reveals can refine an app's offset for the rest of this frame.
     focus_offsets: Vec<(Id, f32)>,
     reveal_offsets: Vec<(Id, f32)>,
     /// Edits asked for through `Ui::replace_text` and `Ui::select_text` this frame, in order.
@@ -689,6 +689,8 @@ pub struct Context {
     pub(crate) images: images::Images,
     /// Requests from assistive technology, applied in order, one per pass.
     pub(crate) access_requests: VecDeque<(Id, AccessRequest)>,
+    /// The assistive focus target to check against this pass's layout.
+    pub(crate) assistive_focus: Option<Id>,
     /// Input text set by assistive technology for its target to take this pass.
     pub(crate) access_value: Option<(Id, String)>,
     pub(crate) ime: Option<ImeTarget>,
@@ -958,6 +960,7 @@ impl Context {
             scale: 1.0,
             images: images::Images::default(),
             access_requests: VecDeque::new(),
+            assistive_focus: None,
             access_value: None,
             ime: None,
             repaint: false,
@@ -1766,6 +1769,7 @@ impl Context {
 
         self.focus_parts();
         self.contain_modal_focus();
+        let assistive_focus = self.apply_assistive_focus();
         self.apply_focus_requests();
         let entry_focus = self.apply_entry_focus();
         let tab_focus = if self.input.widget_keys().contains(&Key::Tab) {
@@ -1775,8 +1779,10 @@ impl Context {
         };
         self.move_in_menu();
         if std::mem::take(&mut self.reveal_focus) {
-            let override_scroll =
-                tab_focus.or(entry_focus).is_some_and(|id| self.focus == Some(id));
+            let override_scroll = tab_focus
+                .or(entry_focus)
+                .or(assistive_focus)
+                .is_some_and(|id| self.focus == Some(id));
             self.reveal_focused(override_scroll);
         }
         if let Some(id) = self.reveal.take() {

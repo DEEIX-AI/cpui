@@ -267,6 +267,8 @@ pub struct Ui<'a> {
     single_line: bool,
     /// In a disabled scope.
     disabled: bool,
+    /// The element being placed was disabled by an enclosing scope.
+    disabled_by_parent: bool,
     /// In a field with an error: controls show it in their frame.
     invalid: bool,
     text_color: Option<Color>,
@@ -306,6 +308,7 @@ impl<'a> Ui<'a> {
             counts: [0; KINDS],
             single_line: false,
             disabled: false,
+            disabled_by_parent: false,
             invalid: false,
             text_color: None,
             text_size: None,
@@ -627,7 +630,8 @@ impl<'a> Ui<'a> {
 
     /// Focuses the widget of `response` (this or the previous frame) and scrolls it into view.
     ///
-    /// Takes effect this frame. Widgets that cannot take focus, such as disabled ones, ignore it.
+    /// Takes effect this frame. Widgets that cannot take focus ignore it, including disabled
+    /// buttons unless they explicitly [keep focus available](Element::focusable_when_disabled).
     /// An otherwise valid request outside an open modal waits until the widget is reachable.
     ///
     /// # Examples
@@ -1491,6 +1495,12 @@ impl<'a> Ui<'a> {
             ctx.focus_claimed = true;
             ctx.focus_visible = false;
         }
+        self.focus_state(id, keys)
+    }
+
+    /// The keyboard focus and ring without also taking focus from a pointer press.
+    fn focus_state(&mut self, id: Id, keys: KeySet) -> (bool, f32) {
+        let ctx = &mut *self.ctx;
         let focused = ctx.focus == Some(id);
         if focused {
             ctx.claim_keys(keys);
@@ -1906,8 +1916,12 @@ impl<'a> Ui<'a> {
 
     /// Interaction from the previous frame's position and the input so far; disabled gets none.
     fn respond(&mut self, id: Id) -> Response {
+        self.respond_with_focus(id, !self.disabled)
+    }
+
+    fn respond_with_focus(&mut self, id: Id, focusable: bool) -> Response {
         let live = !self.disabled;
-        let focused = live && self.ctx.focus == Some(id);
+        let focused = focusable && self.ctx.focus == Some(id);
         if focused {
             self.ctx.focus_holders.push(id);
         }

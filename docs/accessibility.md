@@ -119,6 +119,9 @@ those while it has the focus. The [custom widgets](widgets.md) guide has a compl
   considered once per opening and does not take focus back after the user moves it.
 - `tab_stop(false)` leaves a widget out of the Tab order while a press or `ui.focus` still
   reaches it. Use it sparingly: what Tab skips must be reachable another way, such as a shortcut.
+- For a temporarily unavailable button that users still need to find, use
+  `focusable_when_disabled(true)` and give the reason with `tooltip` or `aria_description`. It
+  remains disabled and cannot be activated; the tooltip can still open on keyboard focus.
 - A shortcut that needs no focus belongs in the app's key bindings; see the
   [guide](guide.md#actions-and-key-bindings).
 
