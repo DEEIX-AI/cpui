@@ -195,7 +195,7 @@ fn file(owner: HWND, dialog: &FileDialog) -> Option<Vec<PathBuf>> {
     }
     // SAFETY: a zeroed struct is a valid initial value; strings and buffers are valid for the call,
     // with true lengths.
-    let chosen = unsafe {
+    let (chosen, file_offset) = unsafe {
         let mut options: OPENFILENAMEW = std::mem::zeroed();
         options.lStructSize = size_of::<OPENFILENAMEW>() as u32;
         options.hwndOwner = owner;
@@ -208,16 +208,17 @@ fn file(owner: HWND, dialog: &FileDialog) -> Option<Vec<PathBuf>> {
         options.lpstrTitle = title.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
         options.lpstrInitialDir = directory.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
         options.Flags = flags;
-        if save {
+        let chosen = if save {
             GetSaveFileNameW(&mut options)
         } else {
             GetOpenFileNameW(&mut options)
-        }
+        };
+        (chosen, options.nFileOffset)
     };
     match chosen {
         0 if cancelled() => Some(Vec::new()),
         0 => None,
-        _ => Some(selected(&buffer)),
+        _ => Some(selected(&buffer, many, file_offset)),
     }
 }
 
@@ -229,7 +230,19 @@ fn cancelled() -> bool {
 
 /// Paths in the buffer: one full path, or a folder followed by file names, NUL-separated and ending
 /// with two NULs.
-fn selected(buffer: &[u16]) -> Vec<PathBuf> {
+///
+/// A single selection is a single NUL-terminated path, but the buffer may still hold the tail of
+/// the `file_name` it was pre-filled with beyond that NUL. Only a multiple selection has a NUL
+/// immediately before `file_offset`; in a single full path that unit is the separator.
+fn selected(buffer: &[u16], many: bool, file_offset: u16) -> Vec<PathBuf> {
+    let multiple = many && file_offset > 0 && buffer.get(usize::from(file_offset) - 1) == Some(&0);
+    if !multiple {
+        let length = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
+        return match length {
+            0 => Vec::new(),
+            _ => vec![PathBuf::from(OsString::from_wide(&buffer[..length]))],
+        };
+    }
     let parts: Vec<PathBuf> = buffer
         .split(|&c| c == 0)
         .take_while(|part| !part.is_empty())
@@ -289,3 +302,6 @@ fn folder(owner: HWND, dialog: &FileDialog) -> Option<Vec<PathBuf>> {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

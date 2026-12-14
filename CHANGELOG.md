@@ -1,4 +1,4 @@
-# Changelog
+﻿# Changelog
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
@@ -21,6 +21,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Windows, a save or open dialog whose shorter file name is typed over a pre-filled `file_name` returns only the chosen path, instead of appending the rest of the old name as another path segment. (#479)
 - Touch taps no longer activate another control when the finger starts on one target and lifts on another. (#450)
 - On Windows, the candidate window of Chinese and Japanese input methods opens under the caret from the first letter, not one line below it. (#449)
 - `Ui::focus` ignores disabled targets even when called with an older response, without retrying when they are enabled. Keyboard-driven requests keep their focus ring, and delivering text to the new focus does not repeat app keyboard actions. (#447)
