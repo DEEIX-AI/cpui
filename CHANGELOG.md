@@ -13,7 +13,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::avatar` takes `bg`, `bg_gradient`, and `text_color` to style its initials when it has no picture. (#427)
 - `Ui::overlay_for` follows a widget by identity, even when the overlay's place uses a rectangle adjusted from the widget's bounds. (#432)
 - `Ui::switch` takes `min_w` and `min_h` to enlarge its pointer target while keeping the track the same size and scrolling it into view on Tab. (#450)
-- Scroll areas expose their clipped viewport; dialogs, popovers, hover cards and floating panels pass the built-in viewport to `children_with_viewport`.
+- Scroll areas expose their clipped viewport; dialogs, popovers, hover cards and floating panels pass the built-in viewport to `children_with_viewport`. (#451)
 
 ### Fixed
 
