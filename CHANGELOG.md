@@ -22,6 +22,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - Touch taps no longer activate another control when the finger starts on one target and lifts on another. (#450)
 - On Windows, the candidate window of Chinese and Japanese input methods opens under the caret from the first letter, not one line below it. (#449)
+- Clicking inside a focused `TextInput` while an IME composition is active no longer leaves the preedit underline at the old caret position; the composition is abandoned and the IME resets. (#462)
+- Undo, Redo, Backspace, Delete, Cut and Enter no longer execute inside a `TextInput` while the IME has an active composition. (#462)
+- The IME candidate window is not placed outside the viewport when the focused `TextInput` is scrolled out of its containing scroll area. (#463)
+- On Windows, switching the keyboard layout while a `TextInput` is focused now repositions the composition window even when the caret has not moved. (#463)
 - `Ui::focus` ignores disabled targets even when called with an older response, without retrying when they are enabled. Keyboard-driven requests keep their focus ring, and delivering text to the new focus does not repeat app keyboard actions. (#447)
 - Tab and Shift+Tab scroll already-built widgets and rich-text links into view on the same keypress. They skip targets that cannot be revealed and adjust any scroll offset requested on that frame only as needed to show the focus. (#446)
 - An overlay anchored to a widget stays with it in the frame it scrolls, instead of lagging behind; scroll areas also no longer jump past either edge when a wheel glide reaches it. (#432)

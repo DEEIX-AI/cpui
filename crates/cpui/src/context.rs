@@ -1819,13 +1819,18 @@ impl Context {
         }
 
         let ImeTarget { node, caret, .. } = self.ime?;
-        let node = &self.tree.nodes[node as usize];
+        let node_idx = node as usize;
+        let node = &self.tree.nodes[node_idx];
         let (rect, padding) = (node.rect, node.style.padding);
         let (x, y) = (
             rect.x + padding.left + caret.x,
             rect.y + padding.top + caret.y,
         );
-        Some(Rect::new(x, y, caret.w, caret.h))
+        let caret_rect = Rect::new(x, y, caret.w, caret.h);
+        // Clip against the scroll area that contains the input, so the candidate window is not
+        // placed outside the viewport when the caret is scrolled out of view.
+        let visible = self.clips[node_idx].intersect(caret_rect);
+        (visible.w > 0.0 && visible.h > 0.0).then_some(caret_rect)
     }
 
     /// Eases a transition (0–1) toward `target`; a new widget starts there.
