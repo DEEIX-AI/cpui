@@ -144,6 +144,83 @@ impl FontSystem {
         self.0.borrow().metrics(font.kind, font.size)
     }
 
+    /// Returns the advance of one character in logical pixels, as [`Frame::advance`].
+    ///
+    /// The character is resolved on its own, including fallback and synthesized weight. Use
+    /// [`Self::measure`] or [`Self::clusters`] for a shaped run with kerning and ligatures.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Font, FontSet, FontSystem};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let fonts = FontSystem::new(&FontSet::default())?;
+    /// assert_eq!(fonts.advance(Font::mono(14.0), '0'), fonts.advance(Font::mono(14.0), 'm'));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn advance(&self, font: Font, c: char) -> f32 {
+        let (kind, style, size) = font.parts();
+        self.0.borrow_mut().lookup_styled(kind, style, size, c).advance
+    }
+
+    /// Returns how far one character's ink reaches above and below its baseline, below positive.
+    ///
+    /// Measures at scale 1 with system hinting; `None` for characters without ink, such as spaces.
+    /// [`Frame::ink`] measures at the frame's display scale and text settings instead.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Font, FontSet, FontSystem};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let fonts = FontSystem::new(&FontSet::default())?;
+    /// assert!(fonts.ink(Font::ui(20.0), 'H').is_some());
+    /// assert_eq!(fonts.ink(Font::ui(20.0), ' '), None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn ink(&self, font: Font, c: char) -> Option<(f32, f32)> {
+        use crate::text::antialias::Raster;
+        use crate::text::glyphs::GlyphKey;
+
+        static LINEAR: [u8; 256] = {
+            let mut table = [0u8; 256];
+            let mut at = 0;
+            while at < table.len() {
+                table[at] = at as u8;
+                at += 1;
+            }
+            table
+        };
+
+        let (kind, style, size) = font.parts();
+        let mut cache = self.0.borrow_mut();
+        let resolved = cache.lookup_styled(kind, style, size, c);
+        let (quarters, size_px) = crate::text::quantize(size);
+        let hinted = cache.raster(resolved.slot, quarters, TextAntialias::System, false).1;
+        let key = GlyphKey {
+            slot: resolved.slot,
+            glyph: resolved.glyph,
+            size: quarters,
+            subpixel: 0,
+            oblique: style.italic && !cache.fonts.is_italic_slot(resolved.slot),
+            widen: resolved.widen,
+            squeeze: 0,
+            fit: 0,
+            dark: false,
+            raster: Raster::Grayscale,
+            hinted,
+        };
+        let glyph = cache.get(key, size_px, size, &LINEAR)?;
+        (glyph.height > 0).then(|| {
+            let top = f32::from(glyph.top);
+            (top, f32::from(glyph.height) - top)
+        })
+    }
+
     /// Returns a number that changes whenever the fonts change, through
     /// [`Renderer::set_fonts`]. Font systems not shared never have the same one. A cache of
     /// measurements is valid while it stays the same.

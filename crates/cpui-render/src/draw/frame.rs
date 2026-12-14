@@ -1566,6 +1566,40 @@ impl Frame<'_> {
         })
     }
 
+    /// Draws one character at a pen position and baseline, without shaping a run.
+    ///
+    /// Resolves fallback and synthesized style as [`Self::advance`] does. Use [`Self::text`] for
+    /// a run with kerning, ligatures, contextual punctuation or joined scripts.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let font = Font::mono(14.0);
+    /// let clip = frame.bounds();
+    /// let mut x = 8.0;
+    /// for c in "123".chars() {
+    ///     frame.glyph(font, (x, 24.0), c, Color::hex(0x18181b), clip);
+    ///     x += frame.advance(font, c);
+    /// }
+    /// # });
+    /// ```
+    pub fn glyph(&mut self, font: Font, at: (f32, f32), c: char, color: Color, clip: Rect) {
+        let (kind, style, size) = font.parts();
+        let resolved = self.glyphs.lookup_styled(kind, style, size, c);
+        let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
+        self.draw_glyph(
+            synthesized,
+            size,
+            at,
+            c,
+            (resolved.slot, resolved.glyph),
+            color,
+            clip,
+        );
+    }
+
     /// Returns the metrics of `kind` at `size`, as [`FontSystem::metrics`](crate::FontSystem::metrics).
     ///
     /// # Examples

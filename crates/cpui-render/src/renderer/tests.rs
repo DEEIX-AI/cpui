@@ -1262,3 +1262,62 @@ fn tabular_figures_give_digits_one_width() {
     let caret = fs.caret_x(tabular, "18", crate::Direction::Ltr, 1);
     assert_eq!(caret * 2.0, fs.measure(tabular, "18"), "carets follow");
 }
+
+#[test]
+fn character_measurements_outside_a_frame_match_at_scale_one() {
+    let inter = FontSpec::Bytes(include_bytes!("../../../../assets/fonts/Inter-Regular.ttf"));
+    let set = fonts(&[inter], &[]);
+    let mut renderer =
+        Renderer::offscreen_with(80.0, 60.0, 1.0, Color::hex(0xffffff), &set).unwrap();
+    let fonts = renderer.font_system().clone();
+    for size in [14.0, 14.2, 20.0] {
+        for font in [
+            Font::ui(size),
+            Font::ui(size).bold(),
+            Font::ui(size).italic(),
+        ] {
+            for c in ['H', 'g', '0', ' ', '中'] {
+                let advance = fonts.advance(font, c);
+                let ink = fonts.ink(font, c);
+                renderer.draw(|frame| {
+                    assert_eq!(frame.advance(font, c), advance, "{font:?} {c}");
+                    assert_eq!(frame.ink(font, c), ink, "{font:?} {c}");
+                });
+            }
+        }
+    }
+    assert_eq!(fonts.ink(Font::ui(20.0), ' '), None);
+}
+
+#[test]
+fn individual_glyphs_match_isolated_text_in_style_and_clipping() {
+    let inter = FontSpec::Bytes(include_bytes!("../../../../assets/fonts/Inter-Regular.ttf"));
+    let set = fonts(&[inter], &[]);
+    for scale in [1.0, 1.25, 2.0] {
+        for font in [
+            Font::ui(24.0),
+            Font::ui(24.0).bold(),
+            Font::ui(24.0).italic(),
+        ] {
+            for c in ['H', 'g', ' ', '\n'] {
+                let draw = |individual| {
+                    let mut renderer =
+                        Renderer::offscreen_with(40.0, 40.0, scale, Color::hex(0xffffff), &set)
+                            .unwrap();
+                    renderer.draw(|frame| {
+                        let at = (6.25, 28.0);
+                        let clip = Rect::new(8.0, 8.0, 15.0, 22.0);
+                        let color = Color::hex(0x18181b).alpha(0.7);
+                        if individual {
+                            frame.glyph(font, at, c, color, clip);
+                        } else {
+                            frame.text(font, at, &c.to_string(), color, clip);
+                        }
+                    });
+                    renderer.snapshot().unwrap().pixels.clone()
+                };
+                assert_eq!(draw(true), draw(false), "scale {scale}, {font:?}, {c:?}");
+            }
+        }
+    }
+}
