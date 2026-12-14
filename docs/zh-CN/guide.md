@@ -407,6 +407,8 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 
 弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。它默认显示在组件下方，指针停留 100 毫秒后出现；`ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))` 可以改到其他方位，并让它等得更久。在后面接 `.children(|ui| …)` 可以用自己声明的内容代替文字，例如标题下面加一行说明；文字仍然是辅助技术读到的内容。
 
+对话框、弹出框、悬停卡片和浮动面板可通过 `children_with_viewport(|ui, viewport| …)` 读取内置滚动区的裁剪矩形，直接与窗口逻辑坐标中的 `Response::rect()` 比较。内容可以滚过裁剪范围内的内边距。对话框标题随正文滚动，浮动面板的标题栏则在视口之外。首次测量前以及弹层自身或其父层淡出时，`viewport` 为 `None`。
+
 提示消息显示在窗口边缘。事件发生时调用一次 `ui.toast`，框架会使消息保持显示数秒。提示消息可以带一个触发动作的按钮（见第 10 节）：
 
 ```rust

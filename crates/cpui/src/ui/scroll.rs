@@ -2,12 +2,25 @@
 
 use std::time::Duration;
 
+use cpui_render::Rect;
+
 use super::{Kind, Response, Ui};
 use crate::context::{Context, ScrollState, across, scroll_px};
 use crate::element::Content;
 use crate::id::Id;
 use crate::layout::{NONE, Pin};
 use crate::style::{Align, Direction, Length, Sizing, Style};
+
+/// Reads the viewport from the same scroll scope that declares the panel's children.
+pub(super) fn with_body_viewport<'a, R>(
+    owner: Id,
+    f: impl FnOnce(&mut Ui<'a>, Option<Rect>) -> R,
+) -> impl FnOnce(&mut Ui<'a>) -> R {
+    move |ui| {
+        let viewport = ui.read_scroll_viewport(ui.parent, owner);
+        f(ui, viewport)
+    }
+}
 
 /// Logical pixels, as are those below: the bar's width, and its width under the pointer.
 const BAR: f32 = 6.0;
@@ -296,6 +309,42 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn scroll_metrics(&self, area: &Response) -> Option<ScrollMetrics> {
         self.metrics_of(area.id)
+    }
+
+    /// Returns the scroll area's clipped viewport in window logical pixels, as of the latest layout.
+    /// Includes padding inside the clip, but does not account for overlapping widgets. Pass the
+    /// response of a scroll container, list, table, or scrollable text input. Returns `None` before
+    /// the first layout or for a response that does not identify a scroll area.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let (_, area) = ui.scroll().h(120).children_with_response(|ui| {
+    ///     for n in 0..20 {
+    ///         ui.text(format_args!("Row {n}"));
+    ///     }
+    /// });
+    /// let _viewport = ui.scroll_viewport(&area);
+    /// # });
+    /// ```
+    pub fn scroll_viewport(&mut self, area: &Response) -> Option<Rect> {
+        self.read_scroll_viewport(area.id, area.id)
+    }
+
+    fn read_scroll_viewport(&mut self, id: Id, owner: Id) -> Option<Rect> {
+        if self.inert {
+            return None;
+        }
+        let state = match self.ctx.scroll.get_mut(&id) {
+            Some(state) => state,
+            None if self.ctx.scrollers.iter().any(|&(area, _, _)| area == id) => {
+                self.ctx.scroll.entry(id).or_default()
+            }
+            None => return None,
+        };
+        state.viewport_query = Some(owner);
+        state.viewport_for(id, owner)
     }
 
     /// Returns what [`Self::scroll_metrics`] does across, for a scroll area that scrolls

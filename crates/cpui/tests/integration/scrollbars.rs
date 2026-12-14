@@ -17,6 +17,8 @@ struct Rows {
     /// An offset to set from code once, and the one read.
     set: Option<f32>,
     offset: f32,
+    frame: cpui::Rect,
+    viewport: Option<cpui::Rect>,
 }
 
 impl App for Rows {
@@ -46,6 +48,8 @@ impl App for Rows {
             ui.set_scroll_offset(&area, offset);
         }
         self.offset = ui.scroll_offset(&area);
+        self.frame = area.rect();
+        self.viewport = ui.scroll_viewport(&area);
     }
 }
 
@@ -115,6 +119,13 @@ fn scrollbars_show_as_asked_and_a_gutter_keeps_the_far_edge_clear() {
     never.scroll_at((196.0, 40.0), 0.0, 30.0);
     never.frame();
     assert_eq!(never.app.offset, 30.0);
+    let bounds = cpui::Rect::new(0.0, 0.0, 200.0, 100.0);
+    assert_eq!(never.app.frame, bounds);
+    assert_eq!(never.app.viewport, Some(bounds));
+    never.resize(180, 80);
+    assert_eq!(never.app.frame, bounds);
+    let clipped = cpui::Rect::new(0.0, 0.0, 180.0, 80.0);
+    assert_eq!(never.app.viewport, Some(clipped));
 
     // The buttons end before the bar, whether it shows or not.
     let mut kept = rows(Scrollbar::Hover, true);
@@ -182,10 +193,19 @@ struct Tiles {
     set: Option<f32>,
     offset: f32,
     first: f32,
+    shift: f32,
+    hidden: bool,
+    area: Option<cpui::Response>,
+    viewport: Option<cpui::Rect>,
 }
 
 impl App for Tiles {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        if self.hidden {
+            self.viewport = self.area.and_then(|area| ui.scroll_viewport(&area));
+            return;
+        }
+        ui.row().h(self.shift);
         let first = &mut self.first;
         let area = ui.scroll().flex_row().flex_wrap().w(320).h(100);
         let area = area.children_with_response(|ui| {
@@ -200,6 +220,10 @@ impl App for Tiles {
             ui.set_scroll_offset(&area.1, offset);
         }
         self.offset = ui.scroll_offset(&area.1);
+        self.area = Some(area.1);
+        ui.overlay_for(&area.1, cpui::Place::Below(area.1.rect())).children(|ui| {
+            ui.text("Tiles hint");
+        });
     }
 }
 
@@ -212,4 +236,15 @@ fn an_area_that_wraps_its_rows_scrolls_down() {
     harness.frame();
     assert_eq!(harness.app.offset, 30.0);
     assert_eq!(harness.app.first, top - 30.0);
+
+    let hint = harness.get(Role::Label, "Tiles hint").rect();
+    harness.app.shift = 30.0;
+    harness.frame();
+    let moved = harness.get(Role::Label, "Tiles hint").rect();
+    assert_eq!(moved.y, hint.y + 30.0);
+
+    // A response can outlive its area; a read must settle to None when the area disappears.
+    harness.app.hidden = true;
+    harness.frame();
+    assert_eq!(harness.app.viewport, None);
 }

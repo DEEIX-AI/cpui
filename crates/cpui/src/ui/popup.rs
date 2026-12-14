@@ -11,6 +11,7 @@ use cpui_render::Rect;
 
 use super::collapsible::REVEAL;
 use super::menu::MENU_MIN_WIDTH;
+use super::scroll::with_body_viewport;
 use super::{Kind, Response, Ui};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
@@ -759,6 +760,15 @@ impl<'a> Ui<'a> {
     fn end_dialog(&mut self, id: Id) {
         self.ctx.dialogs.remove(&id);
         let ctx = &mut *self.ctx;
+        // A close and reopen can happen without a layout of the closed dialog in between.
+        for state in ctx.scroll.values_mut() {
+            if state.viewport_reader == Some(id) {
+                state.viewport_reader = None;
+            }
+            if state.viewport_query == Some(id) {
+                state.viewport_query = None;
+            }
+        }
         let Some((Some(target), visible)) = ctx.dialog_focus.remove(&id) else {
             return;
         };
@@ -809,7 +819,10 @@ impl<'a> Ui<'a> {
         let ctx = &mut *self.ctx;
         let before = (ctx.widgets.len(), ctx.focusables.len(), ctx.access.len());
         let focus = if open { ctx.focus } else { ctx.focus.take() };
+        let inert = self.inert;
+        self.inert |= !open;
         let result = f(self);
+        self.inert = inert;
         if !open {
             let ctx = &mut *self.ctx;
             let inside = ctx.widgets[before.0..].iter().any(|&(id, _)| Some(id) == focus);
@@ -983,6 +996,30 @@ impl<'a> Popover<'_, 'a> {
         self
     }
 
+    /// Declares the content with `f` and passes it the clipped scroll viewport.
+    ///
+    /// Uses the same window coordinates and layout timing as [`Dialog::children_with_viewport`].
+    /// The viewport is `None` before it is measured and during fade-out.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let trigger = ui.button("Details").response();
+    /// ui.popover(&trigger).children_with_viewport(|ui, viewport| {
+    ///     let detail = ui.button("More").response();
+    ///     let _in_view = viewport.is_some_and(|view| view.intersect(detail.rect()).h > 0.0);
+    /// });
+    /// # });
+    /// ```
+    pub fn children_with_viewport<R>(
+        self,
+        f: impl FnOnce(&mut Ui<'a>, Option<Rect>) -> R,
+    ) -> Option<R> {
+        let owner = self.trigger.id.with("popover");
+        self.children(with_body_viewport(owner, f))
+    }
+
     /// Declares the content with `f` while open.
     ///
     /// Returns the result of `f`, or `None` when closed. Once closed, it fades out: `f` still
@@ -1128,6 +1165,30 @@ impl<'a> HoverCard<'_, 'a> {
     pub fn w(mut self, width: impl Into<Sizing>) -> Self {
         self.width = Some(width.into());
         self
+    }
+
+    /// Declares the content with `f` and passes it the clipped scroll viewport.
+    ///
+    /// Uses the same window coordinates and layout timing as [`Dialog::children_with_viewport`].
+    /// The viewport is `None` before it is measured and during fade-out.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let trigger = ui.button("Details").response();
+    /// ui.hover_card(&trigger).children_with_viewport(|ui, viewport| {
+    ///     ui.text("More information");
+    ///     let _height = viewport.map(|view| view.h);
+    /// });
+    /// # });
+    /// ```
+    pub fn children_with_viewport<R>(
+        self,
+        f: impl FnOnce(&mut Ui<'a>, Option<Rect>) -> R,
+    ) -> Option<R> {
+        let owner = self.trigger.id.with("hover card");
+        self.children(with_body_viewport(owner, f))
     }
 
     /// Declares the content with `f` while open.
@@ -1468,6 +1529,36 @@ impl<'a> Dialog<'_, 'a> {
     pub fn title(mut self, title: impl Display) -> Self {
         self.title = Some(self.ui.push_text(title));
         self
+    }
+
+    /// Declares the content with `f` and passes it the dialog's scroll viewport.
+    ///
+    /// The viewport is the scroll area's clip in the same logical coordinates as [`Response::rect`].
+    /// The title scrolls inside it, and content can scroll through its padding. The rectangle is
+    /// from the latest layout, or `None` before it is measured or during fade-out.
+    /// A viewport inside a closing parent panel is also `None`.
+    /// This measures clipping by layout, not occlusion by another overlay.
+    /// As with [`Self::children`], the result is `None` when the dialog is closed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("downloads").title("Downloads").children_with_viewport(|ui, viewport| {
+    ///     let row = ui.button("Pause").response();
+    ///     let r = row.rect();
+    ///     let _fully_visible = viewport.is_some_and(|view| {
+    ///         r.w > 0.0 && r.h > 0.0 && view.intersect(r) == r
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn children_with_viewport<R>(
+        self,
+        f: impl FnOnce(&mut Ui<'a>, Option<Rect>) -> R,
+    ) -> Option<R> {
+        let owner = self.id;
+        self.children(with_body_viewport(owner, f))
     }
 
     /// Declares the content with `f` while open.

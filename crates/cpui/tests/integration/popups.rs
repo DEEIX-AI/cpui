@@ -277,13 +277,15 @@ fn keyboard_focus_shows_the_tooltip_and_escape_closes_it_before_the_dialog() {
 #[derive(Default)]
 struct Card {
     open: bool,
+    viewport: Option<Rect>,
 }
 
 impl App for Card {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20)).children(|ui| {
             let name = ui.button("@ada").link().response();
-            let shown = ui.hover_card(&name).children(|ui| {
+            let shown = ui.hover_card(&name).children_with_viewport(|ui, view| {
+                self.viewport = view;
                 ui.button("关注");
             });
             self.open = shown.is_some();
@@ -303,6 +305,8 @@ fn a_hover_card_opens_on_a_rest_and_stays_while_the_pointer_moves_into_it() {
     );
     harness.advance(ms(700));
     assert!(harness.app.open);
+    let follow = harness.get(Role::Button, "关注").rect();
+    assert_eq!(harness.app.viewport.unwrap().intersect(follow), follow);
     // Across the gap between the name and the card, then on the card.
     harness.move_to((name.x + 2.0, name.bottom() + 1.0));
     assert!(harness.app.open, "a moment to cross the gap");
@@ -339,6 +343,7 @@ fn the_keyboard_opens_a_hover_card_and_escape_closes_it() {
 #[derive(Default)]
 struct Pop {
     open: bool,
+    viewport: Option<Rect>,
     inside_clicks: u32,
 }
 
@@ -346,7 +351,8 @@ impl App for Pop {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.container(Style::column().p(20)).children(|ui| {
             let r: Response = ui.button("更多").response();
-            let shown = ui.popover(&r).children(|ui| {
+            let shown = ui.popover(&r).children_with_viewport(|ui, view| {
+                self.viewport = view;
                 self.inside_clicks += u32::from(ui.button("面板里的按钮").clicked());
             });
             self.open = shown.is_some();
@@ -360,10 +366,13 @@ fn popovers_close_on_escape_or_outside_press_and_fade_out() {
     harness.click(Role::Button, "更多");
     harness.settle();
     assert!(harness.app.open);
+    let button = harness.get(Role::Button, "面板里的按钮").rect();
+    assert_eq!(harness.app.viewport.unwrap().intersect(button), button);
     harness.click(Role::Button, "面板里的按钮");
     assert!(harness.app.open);
     harness.click_at((590.0, 390.0));
     assert!(!harness.app.open);
+    assert_eq!(harness.app.viewport, None, "no viewport during fade-out");
     harness.settle();
     harness.click(Role::Button, "更多");
     harness.settle();
@@ -539,6 +548,107 @@ fn dialogs_fade_in_and_out_without_taking_input_while_closing() {
     assert_eq!(harness.app.inside_clicks, 0);
     harness.settle();
     assert_eq!(dialog(&harness), None, "gone once faded out");
+}
+
+#[test]
+fn a_dialog_viewport_tracks_layout_and_expires_when_closed() {
+    #[derive(Default)]
+    struct Downloads {
+        open: bool,
+        close: bool,
+        nested: Option<Option<Rect>>,
+        insert_overlay: bool,
+        close_and_reopen: bool,
+        first: Rect,
+        view: Option<Rect>,
+        awaiting_layout: bool,
+        returned: Option<()>,
+    }
+    impl App for Downloads {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if std::mem::take(&mut self.open) {
+                ui.open_dialog("downloads");
+            }
+            if self.insert_overlay {
+                ui.overlay(cpui::Place::At(0.0, 0.0)).children(|_| {});
+            }
+            if std::mem::take(&mut self.close_and_reopen) {
+                ui.close_dialog("downloads");
+                ui.open_dialog("downloads");
+            }
+            if std::mem::take(&mut self.close) {
+                ui.close_dialog("downloads");
+            }
+            self.nested = None;
+            self.view = None;
+            let open = ui.is_dialog_open("downloads");
+            self.returned =
+                ui.dialog("downloads").title("Downloads").children_with_viewport(|ui, view| {
+                    self.awaiting_layout |= open && view.is_none();
+                    self.view = view;
+                    let first = ui.button("First").response();
+                    self.first = first.rect();
+                    ui.popover(&first).children_with_viewport(|ui, view| {
+                        self.nested = Some(view);
+                        ui.text("Details");
+                    });
+                    ui.column().h(400).children(|_| {});
+                    ui.button("Last");
+                });
+        }
+    }
+
+    let mut h = Harness::with(
+        Setup::new().size(400, 240).motion(true),
+        Downloads::default(),
+    );
+    h.app.open = true;
+    h.advance(ms(16));
+    assert!(h.app.awaiting_layout);
+    assert!(h.app.view.is_some(), "measured in the opening frame");
+    h.settle();
+
+    let view = h.app.view.unwrap();
+    let panel = h.only(Role::Dialog).rect();
+    let first = h.get(Role::Button, "First").rect();
+    assert_eq!(view, panel, "the clip includes padding inside the panel");
+    assert_eq!(view.intersect(first), first);
+    assert_eq!(view.intersect(h.get(Role::Button, "Last").rect()).h, 0.0);
+    h.app.insert_overlay = true;
+    h.app.awaiting_layout = false;
+    h.frame();
+    assert!(h.app.awaiting_layout, "expected a new scroll identity");
+    assert_eq!((h.app.view, h.app.first), (Some(view), first));
+
+    h.app.close_and_reopen = true;
+    h.app.awaiting_layout = false;
+    h.frame();
+    assert!(h.app.awaiting_layout, "close invalidates the viewport");
+    assert_eq!(h.app.view, Some(view));
+    let title = h.get(Role::Heading, "Downloads").rect();
+    h.scroll_at(rect_center(view), 0.0, 48.0);
+    assert!(h.get(Role::Heading, "Downloads").rect().y < title.y);
+    assert_eq!(
+        h.app.view,
+        Some(view),
+        "the title scrolls, not the viewport"
+    );
+    let first = h.get(Role::Button, "First").rect();
+    let y = (first.y.max(view.y) + first.bottom().min(title.y)) / 2.0;
+    assert!(y < title.y && first.contains(first.x + 4.0, y));
+    assert!(view.contains(first.x + 4.0, y));
+    h.click_at((first.x + 4.0, y));
+    assert_eq!(h.focused().unwrap().name(), Some("First"));
+
+    h.resize(360, 180);
+    let resized = h.app.view.unwrap();
+    assert!(resized.w < view.w && resized.h < view.h);
+    h.settle();
+    assert!(h.app.nested.is_some_and(|view| view.is_some()));
+    h.app.close = true;
+    h.frame();
+    assert_eq!(h.app.nested, Some(None), "closing ancestor");
+    assert_eq!((h.app.returned, h.app.view), (None, None));
 }
 
 /// A popover on `side`, aligned by `align`, around a button in the middle of the window.

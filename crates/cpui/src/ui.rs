@@ -289,6 +289,8 @@ pub struct Ui<'a> {
     /// In a menu: whether its items keep room for an icon, and whether one has had an icon.
     menu_icons: (bool, bool),
     pub(crate) in_modal: bool,
+    /// Inside a closing panel, including any layers declared by its content.
+    inert: bool,
     menu_bar: Option<menu_bar::BarScope>,
     menu: Option<menu::MenuScope>,
 }
@@ -315,6 +317,7 @@ impl<'a> Ui<'a> {
             avatars: None,
             menu_icons: (false, false),
             in_modal: false,
+            inert: false,
             menu_bar: None,
             menu: None,
         }

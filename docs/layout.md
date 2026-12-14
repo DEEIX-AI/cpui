@@ -392,6 +392,9 @@ input scrolls as an area does, by wheel, touch and its scrollbar, and back to th
 moves; with `no_wrap` it scrolls across too. Give it `h_fill()` or `h(240)` to set its height
 instead of rows.
 
+`ui.scroll_viewport(&area)` gives the clipped rectangle in window logical pixels, including
+padding that content can scroll through. A scroll container's `area.rect()` is its full layout box.
+
 A chat or a log reads from the newest line at the end. `.stick_to_end()` on a scroll area or a
 list keeps it at its end while it is there: lines added at the end stay in view, until the user
 scrolls away to read, and follow again once they scroll back. `ui.is_scrolled_to_end(&area)`

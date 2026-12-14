@@ -1,13 +1,14 @@
 //! Floating panels.
 
 use crate::common::sized;
-use cpui::{App, Key, Ui};
+use cpui::{App, Key, Rect, Ui};
 use cpui_test::{Harness, Role};
 
 struct Page {
     at: (f32, f32),
     size: (f32, f32),
     open: bool,
+    viewport: Option<Rect>,
 }
 
 impl App for Page {
@@ -16,7 +17,8 @@ impl App for Page {
             return;
         }
         let panel = ui.floating_panel(&mut self.at).title("Layers").closable();
-        let (_, response) = panel.resizable(&mut self.size).children_with_response(|ui| {
+        let (_, response) = panel.resizable(&mut self.size).children_with_viewport(|ui, view| {
+            self.viewport = view;
             ui.button("Hide");
         });
         self.open = !response.closed();
@@ -28,6 +30,7 @@ fn page() -> Harness<Page> {
         at: (40.0, 30.0),
         size: (200.0, 120.0),
         open: true,
+        viewport: None,
     };
     sized(app, 600.0, 400.0)
 }
@@ -41,6 +44,11 @@ fn the_title_bar_moves_the_panel_inside_the_window() {
     assert_eq!(harness.app.at, (140.0, 80.0));
     let at = harness.get(Role::Dialog, "Layers").node.bounds().unwrap();
     assert_eq!((at.x0, at.y0), (140.0, 80.0));
+    let view = harness.app.viewport.unwrap();
+    let header = harness.get(Role::TitleBar, "Layers").rect();
+    let button = harness.get(Role::Button, "Hide").rect();
+    assert!(view.y >= header.bottom());
+    assert_eq!(view.intersect(button), button);
 
     let bar = harness.get(Role::TitleBar, "Layers").center();
     harness.drag_at(bar, (-500.0, 900.0));

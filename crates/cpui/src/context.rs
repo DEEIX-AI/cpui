@@ -124,6 +124,11 @@ pub(crate) struct ScrollState {
     /// Content length in the previous frame.
     pub(crate) extent: f32,
     pub(crate) frame: Rect,
+    /// The scroll area's own clip, before adding any header that also takes wheel input.
+    pub(crate) clip: Rect,
+    /// Which caller read the clip for the last layout, and which is asking in this pass.
+    pub(crate) viewport_reader: Option<Id>,
+    pub(crate) viewport_query: Option<Id>,
     /// While dragging the scrollbar: press position relative to the thumb start.
     pub(crate) grab: f32,
     pub(crate) horizontal: bool,
@@ -150,6 +155,12 @@ impl ScrollState {
     /// Whether a layout has measured it.
     pub(crate) fn laid_out(&self) -> bool {
         self.seen > 0
+    }
+
+    /// The last layout's clip when it belongs to this reader.
+    pub(crate) fn viewport_for(&self, area: Id, owner: Id) -> Option<Rect> {
+        (self.laid_out() && (area == owner || self.viewport_reader == Some(owner)))
+            .then_some(self.clip)
     }
 
     /// Its offset within what its content allows, its viewport and its extent.
@@ -1581,8 +1592,6 @@ impl Context {
             self.relayout |= visible.h > 0.0 && (from < top - 0.5 || to > bottom + 0.5);
         }
         self.link_rects();
-        self.relayout = self.relayout
-            || self.overlay_anchors.iter().any(|&(id, old)| self.full_rect_of(id) != old);
         self.drop_focus_from_cut_links();
         let layer_of = |id: Id| (self.hits.iter()).find(|h| h.0 == id).map(|h| h.2);
         self.escape_target = (self.closers.iter().copied())
@@ -1633,6 +1642,9 @@ impl Context {
                 at = self.tree.nodes[at as usize].parent;
             }
             let mut visible = self.clips[node as usize].intersect(n.rect);
+            let clip = visible.intersect(self.tree.nodes[0].rect);
+            // A scroll container can anchor an overlay without becoming a pointer target.
+            self.rects.entry(id).or_insert((clip, n.rect));
             // A header and the area under it are one place to the wheel and touch.
             let head = (self.followers.iter()).find(|f| f.0 == id || across(f.0) == id);
             if let Some(&(_, head)) = head {
@@ -1685,11 +1697,17 @@ impl Context {
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
             // What was built for an overflow that is gone, as its bar, goes with another pass.
             let overflowed = state.overflows();
+            let viewport_reader = state.viewport_query.take();
+            self.relayout |=
+                viewport_reader.is_some_and(|owner| state.viewport_for(id, owner) != Some(clip));
             *state = ScrollState {
                 offset,
                 viewport,
                 extent,
                 frame: n.rect,
+                clip,
+                viewport_reader,
+                viewport_query: None,
                 grab: state.grab,
                 horizontal,
                 row: state.row,
@@ -1716,13 +1734,20 @@ impl Context {
         self.settle_snaps();
         self.lists.retain(|_, list| list.seen == frame);
         let inertia = &mut self.inertia;
+        let relayout = &mut self.relayout;
         self.scroll.retain(|&id, state| {
             let kept = state.seen == frame;
             if !kept {
                 inertia.iter_mut().for_each(|i| i.stop(id));
+                // A reader may still have used the last layout of an area that is now gone.
+                *relayout |= state
+                    .viewport_query
+                    .is_some_and(|owner| state.viewport_for(id, owner).is_some());
             }
             kept
         });
+        self.relayout = self.relayout
+            || self.overlay_anchors.iter().any(|&(id, old)| self.full_rect_of(id) != old);
 
         self.focus_parts();
         self.contain_modal_focus();

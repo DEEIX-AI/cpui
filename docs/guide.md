@@ -475,6 +475,12 @@ places it elsewhere and has it wait longer. Ending that with `.children(|ui| …
 its own in place of the text, such as a title over a line that explains it; the text is still
 what assistive technology reads.
 
+Dialogs, popovers, hover cards and floating panels pass their built-in scroll viewport to
+`children_with_viewport(|ui, viewport| …)`. Compare it with `Response::rect()` in window logical
+pixels. Content can scroll through the padding inside this clip. A dialog title scrolls with the
+body; a floating panel title bar stays outside it. The viewport is `None` until measured and, for
+popups, while they or an enclosing panel fade out.
+
 A toast is a message shown at an edge of the window. Call `ui.toast` once when an event occurs;
 the framework keeps the message visible for a few seconds. A toast can carry a button that
 triggers an action (see section 10):
