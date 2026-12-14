@@ -20,6 +20,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Text with no break in it no longer starts the next line with closing punctuation: the split carries `）`, `」`, `。` and `，` down with the character in front of them. (#478)
 - Touch taps no longer activate another control when the finger starts on one target and lifts on another. (#450)
 - On Windows, the candidate window of Chinese and Japanese input methods opens under the caret from the first letter, not one line below it. (#449)
 - `Ui::focus` ignores disabled targets even when called with an older response, without retrying when they are enabled. Keyboard-driven requests keep their focus ring, and delivering text to the new focus does not repeat app keyboard actions. (#447)
