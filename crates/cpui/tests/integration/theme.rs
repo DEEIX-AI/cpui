@@ -459,6 +459,60 @@ fn a_scoped_theme_paints_its_part_without_another_pass() {
 }
 
 #[test]
+fn switch_thumb_color_follows_theme_only_while_off() {
+    use cpui::accesskit::Role;
+
+    #[derive(Default)]
+    struct Switch {
+        scoped_thumb: Option<Color>,
+        on: bool,
+    }
+
+    impl App for Switch {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let mut theme = ui.theme();
+            if let Some(color) = self.scoped_thumb {
+                theme.switch_thumb_off = color;
+            }
+            ui.with_theme(theme, |ui| {
+                ui.switch(&mut self.on, "Sync");
+            });
+        }
+    }
+
+    let base = Theme::dark();
+    let mut h = themed(base, Switch::default());
+    let rect = h.only(Role::Switch).rect();
+    // At rest these sample the off and on thumb centers, respectively.
+    let at = |h: &Harness<Switch>, x: f32| pixel(h, rect.x + x, rect.y + 10.0);
+    let white = Color::hex(0xffffff);
+    let pale = Color::hex(0xd8dfeb);
+    assert_eq!(at(&h, 10.0), white);
+
+    h.app.scoped_thumb = Some(pale);
+    h.frame();
+    assert_eq!((at(&h, 10.0), at(&h, 26.0)), (pale, base.border_strong));
+
+    h.app.on = true;
+    h.settle();
+    h.app.scoped_thumb = None;
+    assert_eq!(h.frame().damaged, 0.0);
+    assert_eq!(at(&h, 26.0), base.accent_foreground);
+
+    h.app.on = false;
+    h.settle();
+    h.ctx.set_theme(Theme {
+        switch_thumb_off: pale,
+        ..base
+    });
+    h.advance(Duration::from_millis(32));
+    let mid = at(&h, 10.0);
+    assert!(mid != white && mid != pale);
+    h.settle();
+    assert_eq!(at(&h, 10.0), pale);
+}
+
+#[test]
 fn text_scales_replace_each_other_exactly() {
     let scales = [0.85, 1.0, 1.25, 1.5, 2.25];
     // Both platform sizes, and a denser theme.

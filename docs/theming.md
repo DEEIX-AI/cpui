@@ -132,7 +132,8 @@ fn meter(ui: &mut Ui<'_>, fraction: f32) {
 | Outline and ghost buttons | `surface`, `muted`, `border_strong`, `foreground` |
 | Danger button | `danger`, `danger_hover`, `danger_active`, `danger_foreground` |
 | Text input | `surface`, `border`, `border_strong` (hover), `accent` (caret), `selection` |
-| Checkbox, switch | `accent`, `accent_foreground`, `border_strong`, `radius_sm` |
+| Checkbox | `accent`, `accent_foreground`, `border_strong`, `radius_sm` |
+| Switch | `border_strong` and `muted_foreground` for the off track, `accent` and `accent_hover` for the on track, `switch_thumb_off` (white by default) and `accent_foreground` for the off and on thumb |
 | Slider, progress bar | `accent`, `muted`, `surface` |
 | Badge, alert | `muted` and `foreground`, or a faint tint of `accent`, `success`, `warning` or `danger` with that color as text |
 | Avatar initials | `muted` and `muted_foreground` by default; use `.bg()` and `.text_color()` to override them, and `.bg_gradient()` to layer a gradient over the base |

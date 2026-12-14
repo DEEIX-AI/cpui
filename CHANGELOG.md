@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Theme::switch_thumb_off` sets the switch thumb color when off, without changing the track or the on color. It defaults to white. (#472)
 - Buttons take `focusable_when_disabled` to stay reachable by keyboard and assistive technology while still reporting that they are disabled and rejecting activation. (#454)
 - Sliders and range sliders take `min_h` to provide a taller pointer target without enlarging the track or thumbs. Disabled sliders let pointer input pass through. (#448)
 - `Ui::description_list` shows read-only details as aligned labels and values, stacking them when they cannot fit side by side or when `vertical` is set. Values can be text or widgets, and assistive technology sees each label and value. (#436)
