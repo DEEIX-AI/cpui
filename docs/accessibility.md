@@ -115,6 +115,8 @@ those while it has the focus. The [custom widgets](widgets.md) guide has a compl
 
 - `ui.focus(&response)` moves the keyboard to a widget, as an app does to the first field of a
   form or to the field with an error; `autofocus` does it for an input when it first appears.
+- `ui.focus_on_open(&response)` nominates the initial focus from inside a regular dialog. It is
+  considered once per opening and does not take focus back after the user moves it.
 - `tab_stop(false)` leaves a widget out of the Tab order while a press or `ui.focus` still
   reaches it. Use it sparingly: what Tab skips must be reachable another way, such as a shortcut.
 - A shortcut that needs no focus belongs in the app's key bindings; see the

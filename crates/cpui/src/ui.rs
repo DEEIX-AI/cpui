@@ -291,6 +291,8 @@ pub struct Ui<'a> {
     pub(crate) in_modal: bool,
     /// Inside a closing panel, including any layers declared by its content.
     inert: bool,
+    /// The target nominated by a dialog body on its first build of an opening.
+    entry_target: Option<Option<Id>>,
     menu_bar: Option<menu_bar::BarScope>,
     menu: Option<menu::MenuScope>,
 }
@@ -318,6 +320,7 @@ impl<'a> Ui<'a> {
             menu_icons: (false, false),
             in_modal: false,
             inert: false,
+            entry_target: None,
             menu_bar: None,
             menu: None,
         }
@@ -641,6 +644,37 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn focus(&mut self, response: &Response) {
         self.ctx.request_widget_focus(response.id);
+    }
+
+    /// Nominates the initial keyboard focus of the regular dialog being built.
+    ///
+    /// Call from [`Dialog::children`] or [`Dialog::children_with_viewport`] with a response from
+    /// that dialog. The last nomination is considered once per opening, including when reopened.
+    /// An unavailable, disabled, or out-of-dialog target is ignored, not retried later. Outside
+    /// the first build of an opening this does nothing. Use [`Self::focus`] to move focus later.
+    /// A higher modal takes precedence; an entry request does not wait behind it.
+    /// A successful explicit [`Self::focus`] request takes precedence.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Review").clicked() {
+    ///     ui.open_dialog("review");
+    /// }
+    /// ui.dialog("review").title("Review changes").children(|ui| {
+    ///     let back = ui.button("Back").response();
+    ///     ui.focus_on_open(&back);
+    ///     ui.button("Continue");
+    /// });
+    /// # });
+    /// ```
+    pub fn focus_on_open(&mut self, response: &Response) {
+        if !self.inert
+            && let Some(target) = &mut self.entry_target
+        {
+            *target = Some(response.id);
+        }
     }
 
     /// Takes the keyboard focus from the widget that has it, for an app that reads the keys and

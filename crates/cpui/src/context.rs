@@ -115,6 +115,22 @@ struct FocusRequest {
     keyboard: bool,
 }
 
+pub(crate) struct DialogState {
+    pub(crate) seen: u64,
+    /// Keyboard origin while entry focus is still available for this opening.
+    pub(crate) opening: Option<bool>,
+    /// The previous focus, captured once when the dialog is first declared.
+    pub(crate) restore: Option<(Option<Id>, bool)>,
+}
+
+pub(crate) struct DialogFocus {
+    pub(crate) dialog: Id,
+    pub(crate) target: Id,
+    pub(crate) scrim: u32,
+    pub(crate) panel: u32,
+    pub(crate) keyboard: bool,
+}
+
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct ScrollState {
     /// Scrolled distance along the scroll axis, in logical pixels.
@@ -410,12 +426,11 @@ pub struct Context {
     pub(crate) widths: IdMap<Id, (f32, u64)>,
     /// Context menus: position and frame last seen.
     pub(crate) menus: IdMap<Id, ((f32, f32), u64)>,
-    /// Open dialogs and the frame last declared.
-    pub(crate) dialogs: IdMap<Id, u64>,
+    /// Dialogs that are open, by application key.
+    pub(crate) dialogs: IdMap<Id, DialogState>,
+    pub(crate) entry_focus: Option<DialogFocus>,
     /// Dialogs the user closed in this pass: Escape, the scrim, a drag or a cancel.
     pub(crate) dismissed: Vec<Id>,
-    /// Of each open dialog: the focus before it showed, and whether its ring was visible.
-    pub(crate) dialog_focus: IdMap<Id, (Option<Id>, bool)>,
     pub(crate) toggles: IdMap<Id, (bool, u64)>,
     /// Of a tree's branch declared inside another: that other.
     pub(crate) inside: IdMap<Id, Id>,
@@ -540,7 +555,7 @@ pub struct Context {
     /// Offsets asked for through `Ui::set_scroll_offset` this frame.
     pub(crate) offset_requests: Vec<(Id, f32)>,
     /// Keyboard reveal can refine an app's offset for the rest of this frame.
-    tab_offsets: Vec<(Id, f32)>,
+    focus_offsets: Vec<(Id, f32)>,
     reveal_offsets: Vec<(Id, f32)>,
     /// Edits asked for through `Ui::replace_text` and `Ui::select_text` this frame, in order.
     pub(crate) text_requests: Vec<(Id, TextRequest)>,
@@ -795,8 +810,8 @@ impl Context {
             row_scopes: Vec::new(),
             widths: IdMap::default(),
             dialogs: IdMap::default(),
+            entry_focus: None,
             dismissed: Vec::new(),
-            dialog_focus: IdMap::default(),
             toggles: IdMap::default(),
             inside: IdMap::default(),
             forms: IdMap::default(),
@@ -872,7 +887,7 @@ impl Context {
             sticky: Vec::new(),
             end_requests: Vec::new(),
             offset_requests: Vec::new(),
-            tab_offsets: Vec::new(),
+            focus_offsets: Vec::new(),
             reveal_offsets: Vec::new(),
             text_requests: Vec::new(),
             opaque: Vec::new(),
@@ -1109,7 +1124,7 @@ impl Context {
         self.row_goals.retain(|goal| self.inertia[0].left_of(goal.list()).is_some());
         self.end_requests.clear();
         self.offset_requests.clear();
-        self.tab_offsets.clear();
+        self.focus_offsets.clear();
         self.text_requests.clear();
         // Not stable at the limit, input or requests still waiting or a theme still fading:
         // continue next frame.
@@ -1396,6 +1411,7 @@ impl Context {
         self.context_menu_targets.clear();
         self.modal_before = self.modal.is_some();
         self.modal = None;
+        self.entry_focus = None;
         self.access.clear();
         self.keys.clear();
         self.theme_scopes.clear();
@@ -1533,8 +1549,7 @@ impl Context {
         self.popups.retain(|_, seen| *seen == frame);
         self.menus.retain(|_, &mut (_, seen)| seen == frame);
         // A dialog may not be declared on the frame it opens: keep it one more.
-        self.dialogs.retain(|_, seen| *seen + 1 >= frame);
-        self.dialog_focus.retain(|id, _| self.dialogs.contains_key(id));
+        self.dialogs.retain(|_, state| state.seen + 1 >= frame);
         // Allocates only when something goes.
         let mut gone = Vec::new();
         for (&id, &(_, seen)) in &self.toggles {
@@ -1660,14 +1675,14 @@ impl Context {
             let find_offset = |requests: &[(Id, f32)]| {
                 requests.iter().find(|&&(area, _)| area == id).map(|&(_, offset)| offset)
             };
-            let tab_offset = find_offset(&self.tab_offsets);
-            let asked = tab_offset.or_else(|| find_offset(&self.offset_requests));
+            let focus_offset = find_offset(&self.focus_offsets);
+            let asked = focus_offset.or_else(|| find_offset(&self.offset_requests));
             // Where input, or code setting the offset, took it since the last layout.
             let wanted = asked.unwrap_or(state.offset);
             let first = state.seen == 0;
             let moved_away = !first && wanted < state.laid;
             let moved_toward = !first && wanted > state.laid;
-            let end_requested = tab_offset.is_none() && self.end_requests.contains(&id);
+            let end_requested = focus_offset.is_none() && self.end_requests.contains(&id);
             // At the end before this layout: a sticky area stays there as its content grows,
             // unless it was moved away from the end.
             let to_end =
@@ -1752,6 +1767,7 @@ impl Context {
         self.focus_parts();
         self.contain_modal_focus();
         self.apply_focus_requests();
+        let entry_focus = self.apply_entry_focus();
         let tab_focus = if self.input.widget_keys().contains(&Key::Tab) {
             self.move_focus()
         } else {
@@ -1759,7 +1775,9 @@ impl Context {
         };
         self.move_in_menu();
         if std::mem::take(&mut self.reveal_focus) {
-            self.reveal_focused(tab_focus.is_some() && tab_focus == self.focus);
+            let override_scroll =
+                tab_focus.or(entry_focus).is_some_and(|id| self.focus == Some(id));
+            self.reveal_focused(override_scroll);
         }
         if let Some(id) = self.reveal.take() {
             self.reveal_widget(id);

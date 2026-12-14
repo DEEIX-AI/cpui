@@ -13,6 +13,7 @@ use super::collapsible::REVEAL;
 use super::menu::MENU_MIN_WIDTH;
 use super::scroll::with_body_viewport;
 use super::{Kind, Response, Ui};
+use crate::context::{DialogFocus, DialogState};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
 use crate::layout::{FLOAT_GAP, Place, Side};
@@ -453,8 +454,13 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn open_dialog(&mut self, key: impl Hash) {
-        let frame = self.ctx.frames;
-        self.ctx.dialogs.insert(dialog_id(key), frame);
+        let ctx = &mut *self.ctx;
+        let state = ctx.dialogs.entry(dialog_id(key)).or_insert_with(|| DialogState {
+            seen: ctx.frames,
+            opening: Some(ctx.input.keyboard_origin()),
+            restore: None,
+        });
+        state.seen = ctx.frames;
     }
 
     /// Closes the dialog `key`.
@@ -733,19 +739,21 @@ impl<'a> Ui<'a> {
     /// Keeps the dialog `id` for this frame and returns whether it is open. Escape, and with
     /// `scrim_closes` a click on the scrim, closes it first.
     fn dialog_open(&mut self, id: Id, scrim_closes: bool) -> bool {
-        let frame = self.ctx.frames;
-        let Some(seen) = self.ctx.dialogs.get_mut(&id) else {
+        let scrim = self.peek_id(Kind::Overlay);
+        let ctx = &mut *self.ctx;
+        let Some(state) = ctx.dialogs.get_mut(&id) else {
             return false;
         };
-        *seen = frame;
-        let scrim = self.peek_id(Kind::Overlay);
-        if self.ctx.escape_closes(scrim) || (scrim_closes && self.ctx.clicked == Some(scrim)) {
+        state.seen = ctx.frames;
+        if ctx.escape_closes(scrim) || (scrim_closes && ctx.clicked == Some(scrim)) {
             self.dismiss_dialog(id);
             return false;
         }
-        // Nothing in the dialog can have taken focus before its first declaration.
-        let before = (self.ctx.focus, self.ctx.focus_visible);
-        self.ctx.dialog_focus.entry(id).or_insert(before);
+        ctx.dialogs
+            .get_mut(&id)
+            .unwrap()
+            .restore
+            .get_or_insert((ctx.focus, ctx.focus_visible));
         true
     }
 
@@ -758,8 +766,11 @@ impl<'a> Ui<'a> {
     /// Closes the dialog `id` and gives focus back to the widget that had it before the dialog
     /// showed, if that is still there.
     fn end_dialog(&mut self, id: Id) {
-        self.ctx.dialogs.remove(&id);
+        let restore = self.ctx.dialogs.remove(&id).and_then(|state| state.restore);
         let ctx = &mut *self.ctx;
+        if ctx.entry_focus.as_ref().is_some_and(|entry| entry.dialog == id) {
+            ctx.entry_focus = None;
+        }
         // A close and reopen can happen without a layout of the closed dialog in between.
         for state in ctx.scroll.values_mut() {
             if state.viewport_reader == Some(id) {
@@ -769,7 +780,7 @@ impl<'a> Ui<'a> {
                 state.viewport_query = None;
             }
         }
-        let Some((Some(target), visible)) = ctx.dialog_focus.remove(&id) else {
+        let Some((Some(target), visible)) = restore else {
             return;
         };
         if ctx.full_rect_of(target).is_none() {
@@ -889,7 +900,7 @@ impl<'a> Ui<'a> {
         (title, description): (Option<Range<u32>>, Option<Range<u32>>),
         (open, shown): (bool, f32),
         f: impl FnOnce(&mut Ui<'a>) -> R,
-    ) -> (R, Id) {
+    ) -> (R, Id, u32) {
         let t = self.ctx.theme;
         let scrim = Style::default().bg(t.scrim).opacity(shown);
         self.float_layer(Place::Fill, scrim, open, |_| {});
@@ -912,7 +923,7 @@ impl<'a> Ui<'a> {
         if let Some(title) = title {
             access.label = title;
         }
-        (result, id)
+        (result, id, node)
     }
 }
 
@@ -1586,7 +1597,31 @@ impl<'a> Dialog<'_, 'a> {
             return None;
         }
         let panel = ui.dialog_panel(ui.ctx.theme.wider(DIALOG_WIDTH), shown);
-        let result = ui.modal(panel, (self.title, None), (open, shown), f).0;
+        let opening = if open && !ui.inert {
+            ui.ctx.dialogs.get_mut(&self.id).and_then(|state| state.opening.take())
+        } else {
+            None
+        };
+        let ((result, scrim, target), _, panel) =
+            ui.modal(panel, (self.title, None), (open, shown), |ui| {
+                let saved = std::mem::replace(&mut ui.entry_target, opening.map(|_| None));
+                let scrim = ui.ctx.modal;
+                let result = f(ui);
+                let target = std::mem::replace(&mut ui.entry_target, saved).flatten();
+                (result, scrim, target)
+            });
+        if let (Some(keyboard), Some(scrim), Some(target)) = (opening, scrim, target)
+            && ui.ctx.modal == Some(scrim)
+            && ui.ctx.dialogs.get(&self.id).is_some_and(|state| state.opening.is_none())
+        {
+            ui.ctx.entry_focus = Some(DialogFocus {
+                dialog: self.id,
+                target,
+                scrim,
+                panel,
+                keyboard,
+            });
+        }
         open.then_some(result)
     }
 }
@@ -1881,7 +1916,7 @@ impl<'a> Drawer<'_, 'a> {
         // The scrim clears as the drawer is dragged away.
         let dim = shown * (1.0 - (drag.down / height.max(1.0)).min(1.0));
         let panel = (Place::Edge(Side::Bottom), style, None);
-        let (result, _) = ui.modal(panel, (None, None), (open, dim), |ui| {
+        let (result, ..) = ui.modal(panel, (None, None), (open, dim), |ui| {
             let strip = Style::row().w_fill().h(DRAWER_GRIP).center();
             let node = ui.open(strip, crate::element::Content::Box);
             ui.ctx.widgets.push((grip, node));
@@ -2029,7 +2064,7 @@ impl AlertDialog<'_, '_> {
         let header = (Some(self.title.clone()), description);
         let frame = ui.dialog_panel(ui.ctx.theme.wider(ALERT_WIDTH), shown);
         let gap = ui.ctx.theme.spacing;
-        let (answer, panel) = ui.modal(frame, header, (open, shown), |ui| {
+        let (answer, panel, _) = ui.modal(frame, header, (open, shown), |ui| {
             ui.row().w_fill().gap(gap).justify_end().children(|ui| {
                 let cancel = ui.button_from(cancel).outline().response();
                 let confirm = ui

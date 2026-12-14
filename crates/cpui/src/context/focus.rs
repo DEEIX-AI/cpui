@@ -52,6 +52,26 @@ impl Context {
         })
     }
 
+    /// Commits an entry target only if it belongs to the dialog that still owns the keyboard.
+    pub(super) fn apply_entry_focus(&mut self) -> Option<Id> {
+        let entry = self.entry_focus.take()?;
+        if self.modal != Some(entry.scrim) {
+            return None;
+        }
+        let (target, node) = self.focus_target(entry.target)?;
+        // A different floating layer (even one declared later) is not the dialog's body.
+        if self.layers[node as usize] == self.layers[entry.panel as usize]
+            && self.opacities[node as usize] > 0.0
+            && let Some((_, full)) = self.focus_rects(target, node)
+            && self.reveal_plan(node, full, true, |_, _| {}).is_some()
+        {
+            self.request_focus(target, entry.keyboard);
+            self.reveal_focus = true;
+            return Some(target);
+        }
+        None
+    }
+
     /// Restored focus on a composite belongs to its representative part.
     pub(super) fn focus_parts(&mut self) {
         if !self.parts.is_empty()
@@ -121,6 +141,8 @@ impl Context {
                 self.focus_requests.clear();
                 if self.layers[node as usize] >= self.modal_floor() {
                     self.request_focus(target, request.keyboard);
+                    // A successful focus request wins over the dialog's default.
+                    self.entry_focus = None;
                 } else {
                     // Resolve the original widget again when the modal closes.
                     self.focus_requests.push(request);
@@ -253,7 +275,7 @@ impl Context {
         &self,
         mut node: u32,
         mut rect: Rect,
-        tab: bool,
+        override_scroll: bool,
         mut change: impl FnMut(Id, f32),
     ) -> Option<bool> {
         let nodes = &self.tree.nodes;
@@ -294,11 +316,12 @@ impl Context {
                 } else {
                     area.scroll.1
                 };
-                let offset = if !tab && self.tab_offsets.iter().any(|&(area, _)| area == id) {
-                    state.offset
-                } else {
-                    state.offset_to_reveal(area.content_in(area.rect), rect, drawn, self.scale)
-                };
+                let offset =
+                    if !override_scroll && self.focus_offsets.iter().any(|&(area, _)| area == id) {
+                        state.offset
+                    } else {
+                        state.offset_to_reveal(area.content_in(area.rect), rect, drawn, self.scale)
+                    };
                 let pixels = scroll_px(offset, self.scale) - drawn;
                 if state.horizontal {
                     rect.x -= pixels as f32 / self.scale;
@@ -306,7 +329,7 @@ impl Context {
                     rect.y -= pixels as f32 / self.scale;
                     vertical |= pixels != 0;
                 }
-                if offset != state.offset || (tab && pixels != 0) {
+                if offset != state.offset || (override_scroll && pixels != 0) {
                     change(id, offset);
                 }
             }
@@ -346,15 +369,15 @@ impl Context {
     }
 
     /// Scrolls enclosing scroll areas minimally to show the focused widget; laid out next pass.
-    pub(super) fn reveal_focused(&mut self, tab: bool) {
+    pub(super) fn reveal_focused(&mut self, override_scroll: bool) {
         let Some(focus) = self.focus else {
             return;
         };
-        // Menu items are not tab stops but arrows focus them.
+        // Menu items are not Tab stops but arrows focus them.
         let mut candidates = self.focusables.iter().chain(&self.menu_items);
         if let Some(&(_, node)) = candidates.find(|&&(id, _)| id == focus) {
             if let Some((_, full)) = self.focus_rects(focus, node) {
-                self.reveal_rect(node, full, tab);
+                self.reveal_rect(node, full, override_scroll);
             }
         } else {
             // A row far from view is built only once it has the focus, as the next pass does.
@@ -374,21 +397,23 @@ impl Context {
     }
 
     /// Scrolls the enclosing scroll areas on the widget's layer minimally to show `rect`, part of it.
-    pub(super) fn reveal_rect(&mut self, node: u32, rect: Rect, tab: bool) {
+    pub(super) fn reveal_rect(&mut self, node: u32, rect: Rect, override_scroll: bool) {
         if self.scrollers.is_empty() {
             return;
         }
         let mut offsets = std::mem::take(&mut self.reveal_offsets);
         if self
-            .reveal_plan(node, rect, tab, |id, offset| offsets.push((id, offset)))
+            .reveal_plan(node, rect, override_scroll, |id, offset| {
+                offsets.push((id, offset))
+            })
             .is_some()
         {
             for &(id, offset) in &offsets {
-                if tab {
-                    if let Some(entry) = self.tab_offsets.iter_mut().find(|entry| entry.0 == id) {
+                if override_scroll {
+                    if let Some(entry) = self.focus_offsets.iter_mut().find(|entry| entry.0 == id) {
                         entry.1 = offset;
                     } else {
-                        self.tab_offsets.push((id, offset));
+                        self.focus_offsets.push((id, offset));
                     }
                 }
                 let state = self.scroll.get_mut(&id).unwrap();
