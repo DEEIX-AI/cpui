@@ -996,6 +996,7 @@ impl View {
                     LogicalPosition::new(area.x, area.y),
                     LogicalSize::new(area.w, area.h),
                 );
+                platform::place_ime_composition(&window, area);
                 self.ime_area = sent;
             }
         }

@@ -966,6 +966,15 @@ pub(crate) fn sync_text_field(
     }
 }
 
+/// Places the composition window of the IME at the caret `area`, in logical pixels, after winit
+/// has placed the candidates. Only Windows needs it.
+pub(crate) fn place_ime_composition(window: &Window, area: Rect) {
+    #[cfg(windows)]
+    windows::place_composition(window, area);
+    #[cfg(not(windows))]
+    let _ = (window, area);
+}
+
 /// Merges system control input into `input` (iOS, Android); `trace` logs to stderr.
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn take_text(input: &mut Input, trace: bool) {
