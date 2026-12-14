@@ -97,6 +97,29 @@ fn too_long_unit_is_split_by_grapheme() {
     assert_eq!(lines("abcdefgh", 30.0), ["abc", "def", "gh"]);
 }
 
+/// The split of an over-wide run moves one character down rather than start a line with a mark
+/// the rules keep off one.
+#[test]
+fn a_forced_split_keeps_closing_punctuation_off_the_next_line() {
+    // 15 characters fit a line, and the run has no break in it.
+    assert_eq!(lines("aaaaaaaaaaaaaaa）", 150.0), ["aaaaaaaaaaaaaa", "a）"]);
+    assert_eq!(lines("aaaaaaaaaaaaaaa」", 150.0), ["aaaaaaaaaaaaaa", "a」"]);
+    assert_eq!(lines("aaaaaaaaaaaaaaa。", 150.0), ["aaaaaaaaaaaaaa", "a。"]);
+    assert_eq!(lines("aaaaaaaaaaaaaaa)", 150.0), ["aaaaaaaaaaaaaa", "a)"]);
+}
+
+/// A space before the marks is pulled down with them, so no line starts with either.
+#[test]
+fn a_forced_split_pulls_spaces_down_with_the_marks() {
+    assert_eq!(lines("aaaa ）", 50.0), ["aaa", "a ）"]);
+}
+
+/// With nothing in front of the marks to pull down, the run splits where it must.
+#[test]
+fn a_forced_split_of_only_marks_still_makes_progress() {
+    assert_eq!(lines("）））", 20.0), ["））", "）"]);
+}
+
 #[test]
 fn graphemes_are_never_split() {
     let text = "👍🏽👍🏽👍🏽";

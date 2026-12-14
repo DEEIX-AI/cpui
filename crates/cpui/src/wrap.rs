@@ -455,6 +455,28 @@ fn wrap_tracked(
     false
 }
 
+/// The break `at` pulled back to the grapheme before the run of marks a line may not start with,
+/// so that run follows a character that can; `at` itself when there is nothing to pull down, so the
+/// run still splits.
+fn pull_back(text: &str, start: usize, at: usize) -> usize {
+    let mut split = at;
+    while split > start {
+        // A letter or digit can start a line without asking the rules.
+        let mark = text[split..]
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_alphanumeric() && !breaks::may_start(c));
+        if !mark {
+            return split;
+        }
+        let Some((back, _)) = text[start..split].grapheme_indices(true).next_back() else {
+            break;
+        };
+        split = start + back;
+    }
+    at
+}
+
 /// Stops after `max` lines.
 fn wrap_lines(
     text: &str,
@@ -519,10 +541,11 @@ fn wrap_lines(
                     let w = width_of.width(text, at..at + g.len());
                     let visible = !g.trim().is_empty();
                     if ink && visible && used + w > width {
-                        if emit(start..at) {
+                        let split = pull_back(text, start, at);
+                        if emit(start..split) {
                             return lines;
                         }
-                        (start, used) = (at, 0.0);
+                        (start, used) = (split, width_of.width(text, split..at));
                     }
                     used += w;
                     ink |= visible;

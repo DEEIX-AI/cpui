@@ -25,6 +25,22 @@ pub(super) fn breaks(paragraph: &str) -> Breaks<'_> {
 const RULES: icu_segmenter::LineSegmenterBorrowed<'static> =
     LineSegmenter::new_for_non_complex_scripts(LineBreakOptions::default());
 
+/// Returns whether a line may start with `c`.
+///
+/// A space in front of it is all the break opportunity a line start needs, so the rules report one
+/// before `c` exactly when they allow it to begin a line. What they keep off a line start is
+/// closing punctuation, which the split of an over-wide run has to respect.
+pub(super) fn may_start(c: char) -> bool {
+    // A space and one character fit the 8 bytes of a buffer, so this asks without allocating.
+    let mut buf = [0u8; 8];
+    let space = ' '.encode_utf8(&mut buf).len();
+    let len = space + c.encode_utf8(&mut buf[space..]).len();
+    let Ok(text) = std::str::from_utf8(&buf[..len]) else {
+        return true;
+    };
+    breaks(text).any(|at| at == space)
+}
+
 pub(super) enum Breaks<'a> {
     Rules(LineBreakIterator<'static, 'a, Utf8>),
     /// Remembered offsets and the next one's index.
