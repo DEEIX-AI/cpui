@@ -475,6 +475,10 @@ places it elsewhere and has it wait longer. Ending that with `.children(|ui| …
 its own in place of the text, such as a title over a line that explains it; the text is still
 what assistive technology reads.
 
+Use `.focus_trigger(&control)` on `tooltip_with(&label, text)` to keep the tooltip by the label
+when the control has keyboard focus. Hover stays on the label, and the text describes the control
+for assistive technology unless it already has an explicit description.
+
 Dialogs, popovers, hover cards and floating panels pass their built-in scroll viewport to
 `children_with_viewport(|ui, viewport| …)`. Compare it with `Response::rect()` in window logical
 pixels. Content can scroll through the padding inside this clip. A dialog title scrolls with the

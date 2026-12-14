@@ -408,8 +408,7 @@ pub struct Context {
     /// Whether the hovered widget was pressed: its tooltip stays hidden until the pointer
     /// leaves it, so that it does not cover the popup the press opened.
     pub(crate) tooltip_pressed: bool,
-    /// The widget whose tooltip Escape or activating it closed: hidden until both the pointer and
-    /// the keyboard focus leave it.
+    /// Identity of the tooltip Escape or activation closed, until hover and focus leave.
     pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
@@ -505,6 +504,8 @@ pub struct Context {
     /// Those of them that only show something, such as images and icons, whose presses go to a
     /// widget they are in.
     pub(crate) decorations: Vec<(Id, u32)>,
+    /// Labels registered for tooltip hover only, not for pointer presses.
+    pub(crate) tooltip_labels: Vec<(Id, u32)>,
     /// Those of them the pointer passes through: laid out, but never hit.
     pub(crate) passive: IdSet<Id>,
     /// By the last layout: the widget each decoration's presses go to.
@@ -584,8 +585,8 @@ pub struct Context {
     hits: Vec<(Id, Rect, u16)>,
     /// Previous frame: visible and full rects.
     rects: IdMap<Id, (Rect, Rect)>,
-    /// The previous-pass anchors of the overlays declared in this pass.
-    overlay_anchors: Vec<(Id, Option<Rect>)>,
+    /// Previous-pass overlay anchors: by id, with or without a visibility requirement.
+    overlay_anchors: Vec<(Id, bool, Option<Rect>)>,
     /// Previous frame: vertical scroll areas.
     scroll_hits: Vec<(Id, Rect, u16)>,
     /// Previous frame: horizontal scroll areas.
@@ -628,6 +629,9 @@ pub struct Context {
     pub(crate) hot: Option<Id>,
     /// The decoration the pointer hovers in `hot`, which takes its presses.
     pub(crate) hot_decoration: Option<Id>,
+    pub(crate) hot_tooltip: Option<Id>,
+    /// The focused widget that handled an activation key this pass.
+    pub(crate) keyboard_activation: Option<Id>,
     /// Topmost vertical and horizontal scroll areas the mouse pointer hovers. A touch hovers none.
     pub(crate) hot_scroll: [Option<Id>; 2],
     /// Those of them at whose scrollbar's edge the pointer is.
@@ -865,6 +869,7 @@ impl Context {
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
             decorations: Vec::new(),
+            tooltip_labels: Vec::new(),
             passive: IdSet::default(),
             pressed_through: IdMap::default(),
             node_widgets: Vec::new(),
@@ -928,6 +933,8 @@ impl Context {
             followed: Default::default(),
             hot: None,
             hot_decoration: None,
+            hot_tooltip: None,
+            keyboard_activation: None,
             hot_scroll: [None; 2],
             hot_edge: [None; 2],
             active: None,
@@ -1232,16 +1239,17 @@ impl Context {
         self.middle_clicked = None;
         self.focus_claimed = false;
         self.ime = None;
+        self.keyboard_activation = None;
     }
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
-        if (hot, decoration) != (self.hot, self.hot_decoration) {
+        let (hot, decoration, tooltip, hot_scroll, hot_edge) = self.under_pointer();
+        if (hot, decoration, tooltip) != (self.hot, self.hot_decoration, self.hot_tooltip) {
             self.hot_since = self.last_time;
             self.tooltip_pressed = false;
         }
-        (self.hot, self.hot_decoration) = (hot, decoration);
+        (self.hot, self.hot_decoration, self.hot_tooltip) = (hot, decoration, tooltip);
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.dt = 0.0;
         self.reset_pass();
@@ -1277,16 +1285,16 @@ impl Context {
         self.touch_scrolling = self.input.touch_scroll
             || (self.input.down && self.inertia.iter().any(|i| i.dragging().is_some()));
         let top = self.topmost(&self.hits);
-        let (hot, decoration, hot_scroll, hot_edge) = self.under_pointer();
-        let moved = (hot, decoration) != (self.hot, self.hot_decoration);
+        let (hot, decoration, tooltip, hot_scroll, hot_edge) = self.under_pointer();
+        let moved = (hot, decoration, tooltip) != (self.hot, self.hot_decoration, self.hot_tooltip);
         if moved || self.hot_since.is_none() {
             self.hot_since = Some(now);
         }
         if moved {
             self.tooltip_pressed = false;
         }
-        self.tooltip_pressed |= hot.is_some() && self.input.pressed;
-        (self.hot, self.hot_decoration) = (hot, decoration);
+        self.tooltip_pressed |= (hot.is_some() || tooltip.is_some()) && self.input.pressed;
+        (self.hot, self.hot_decoration, self.hot_tooltip) = (hot, decoration, tooltip);
         (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
         self.reset_pass();
         self.secondary = self.hot.filter(|_| self.input.secondary);
@@ -1381,6 +1389,7 @@ impl Context {
         self.widgets.clear();
         self.overlay_anchors.clear();
         self.decorations.clear();
+        self.tooltip_labels.clear();
         self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
@@ -1602,6 +1611,14 @@ impl Context {
             }
         }
         self.press_through_decorations();
+        for &(id, node) in &self.tooltip_labels {
+            let i = node as usize;
+            let full = self.tree.nodes[i].rect;
+            let visible = self.clips[i].intersect(full);
+            if self.opacities[i] > 0.0 {
+                self.rects.entry(id).or_insert((visible, full));
+            }
+        }
         for &(id, node, top, bottom) in &self.culled {
             let full = self.tree.nodes[node as usize].rect;
             let visible = self.clips[node as usize].intersect(full);
@@ -1765,7 +1782,14 @@ impl Context {
             kept
         });
         self.relayout = self.relayout
-            || self.overlay_anchors.iter().any(|&(id, old)| self.full_rect_of(id) != old);
+            || self.overlay_anchors.iter().any(|&(id, visible, old)| {
+                let anchor = if visible {
+                    self.visible_anchor_rect(id)
+                } else {
+                    self.full_rect_of(id)
+                };
+                anchor != old
+            });
 
         self.focus_parts();
         self.contain_modal_focus();
@@ -1895,19 +1919,37 @@ impl Context {
         if self.relayout {
             return;
         }
+        // A tooltip can already be tracking the same anchor with a visibility check.
         if let Some(id) = widget {
-            self.overlay_anchors.push((id, self.full_rect_of(id)));
+            if self.overlay_anchors.last().is_some_and(|&(anchor, _, _)| anchor == id) {
+                return;
+            }
+            self.overlay_anchors.push((id, false, self.full_rect_of(id)));
         } else if let Place::Anchored { anchor, .. } | Place::Below(anchor) = place
             && anchor.w > 0.0
             && anchor.h > 0.0
         {
             // Legacy rect-only placement has no ID: match only exact previous full bounds.
-            self.overlay_anchors.extend(
-                self.rects
-                    .iter()
-                    .filter_map(|(&id, &(_, full))| (full == anchor).then_some((id, Some(full)))),
-            );
+            self.overlay_anchors.extend(self.rects.iter().filter_map(|(&id, &(_, full))| {
+                (full == anchor).then_some((id, false, Some(full)))
+            }));
         }
+    }
+
+    /// Uses the full bounds of a visible anchor, optionally tracking changes for a rebuild.
+    pub(crate) fn visible_anchor(&mut self, id: Id, track: bool) -> Option<Rect> {
+        let anchor = self.visible_anchor_rect(id);
+        if track && !self.relayout {
+            self.overlay_anchors.push((id, true, anchor));
+        }
+        anchor
+    }
+
+    fn visible_anchor_rect(&self, id: Id) -> Option<Rect> {
+        let (visible, full) = self.rects_of(id)?;
+        let (w, h) = self.built_size?;
+        let visible = visible.intersect(Rect::new(0.0, 0.0, w, h));
+        (visible.w > 0.0 && visible.h > 0.0).then_some(full)
     }
 
     /// Full rect after the previous layout.

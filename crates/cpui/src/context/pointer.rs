@@ -25,7 +25,13 @@ const GESTURE: Duration = Duration::from_millis(300);
 const WHEEL_ZOOM: f32 = 200.0;
 
 /// What [`Context::under_pointer`] returns.
-type Hovered = (Option<Id>, Option<Id>, [Option<Id>; 2], [Option<Id>; 2]);
+type Hovered = (
+    Option<Id>,
+    Option<Id>,
+    Option<Id>,
+    [Option<Id>; 2],
+    [Option<Id>; 2],
+);
 
 impl Context {
     /// Returns whether pointer motion changed the hover, requiring a redraw.
@@ -55,6 +61,7 @@ impl Context {
         let hot = (
             self.hot,
             self.hot_decoration,
+            self.hot_tooltip,
             self.hot_scroll,
             self.hot_edge,
         );
@@ -66,7 +73,7 @@ impl Context {
     /// scrollbar's edge it is at. A finger that scrolls is over nothing.
     pub(super) fn under_pointer(&self) -> Hovered {
         if self.touch_scrolling {
-            return (None, None, [None; 2], [None; 2]);
+            return (None, None, None, [None; 2], [None; 2]);
         }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
         let scrollers = match self.input.touch {
@@ -76,7 +83,28 @@ impl Context {
         let edges = scrollers.map(|area| area.filter(|&id| self.on_scrollbar_edge(id)));
         let (widget, decoration) =
             self.input.pointer.map_or((None, None), |at| self.pointer_hit(at));
-        (widget, decoration, scrollers, edges)
+        let tooltip = if self.input.touch || self.tooltip_labels.is_empty() {
+            None
+        } else {
+            self.input
+                .pointer
+                .and_then(|at| self.tooltip_at_pointer(at, decoration.or(widget)))
+        };
+        (widget, decoration, tooltip, scrollers, edges)
+    }
+
+    /// Labels observe hover in layout order, without taking part in press or touch routing.
+    fn tooltip_at_pointer(&self, (x, y): (f32, f32), hit: Option<Id>) -> Option<Id> {
+        let &(id, node) = self
+            .tooltip_labels
+            .iter()
+            .filter(|&&(id, _)| self.rects_of(id).is_some_and(|(rect, _)| rect.contains(x, y)))
+            .max_by_key(|&&(_, node)| (self.layers[node as usize], node))?;
+        let layer = self.layers[node as usize];
+        let above = hit.and_then(|hit| self.widgets.iter().rev().find(|&&(id, _)| id == hit));
+        above
+            .is_none_or(|&(_, n)| (layer, node) >= (self.layers[n as usize], n))
+            .then_some(id)
     }
 
     /// The press owner and any decoration passing its press through, at a point in the last layout.

@@ -125,7 +125,7 @@ use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
-use crate::layout::{NONE, Place, Side};
+use crate::layout::{NONE, Place};
 use crate::motion::Motion;
 use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
@@ -1594,9 +1594,18 @@ impl<'a> Ui<'a> {
         }
     }
 
-    fn activated(&self, focused: bool) -> bool {
-        focused
-            && (self.ctx.input.widget_keys().iter()).any(|k| matches!(k, Key::Space | Key::Enter))
+    fn activated(&mut self, focused: bool) -> bool {
+        let activated = focused
+            && self
+                .ctx
+                .input
+                .widget_keys()
+                .iter()
+                .any(|k| matches!(k, Key::Space | Key::Enter));
+        if activated {
+            self.ctx.keyboard_activation = self.ctx.focus;
+        }
+        activated
     }
 
     /// Moves among `len` (> 0) choices, applying keys in the order they arrived. The arrows stop
@@ -1818,7 +1827,7 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn tooltip(&mut self, response: &Response, text: impl Display) {
         let text = self.push_text(text);
-        self.tooltip_range(response, text, None, Side::Bottom, Align::Start, None);
+        self.tooltip_range(response, text, None);
     }
 
     /// Shows the tooltip `text` as [`tooltip`](Ui::tooltip) does, on the side of the widget, with

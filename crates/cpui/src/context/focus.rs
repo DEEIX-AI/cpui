@@ -44,7 +44,7 @@ impl Context {
         self.focus == Some(id) || self.focus_requests.iter().any(|request| request.id == id)
     }
 
-    fn focus_target(&self, id: Id) -> Option<(Id, u32)> {
+    pub(crate) fn focus_target(&self, id: Id) -> Option<(Id, u32)> {
         let candidates = || self.focusables.iter().chain(&self.menu_items);
         candidates().find(|&&(target, _)| target == id).copied().or_else(|| {
             let &(_, part) = self.parts.iter().find(|&&(whole, _)| whole == id)?;

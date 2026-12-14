@@ -16,6 +16,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::switch` takes `min_w` and `min_h` to enlarge its pointer target while keeping the track the same size and scrolling it into view on Tab. (#450)
 - Scroll areas expose their clipped viewport; dialogs, popovers, hover cards and floating panels pass the built-in viewport to `children_with_viewport`. (#451)
 - `Ui::focus_on_open` sets a custom dialog's initial focus without taking it back after Tab. (#453)
+- `Tooltip::focus_trigger` lets a tooltip stay by its label when a separate control has keyboard focus.
 
 ### Fixed
 

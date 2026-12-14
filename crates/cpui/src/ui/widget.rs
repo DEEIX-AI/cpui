@@ -8,7 +8,6 @@ use cpui_render::Rect;
 use super::{Kind, Ui};
 use crate::id::Id;
 use crate::input::Shortcut;
-use crate::layout::Side;
 use crate::style::{Align, Edges, Inset, Length, Style};
 
 /// A widget's interaction result.
@@ -1213,14 +1212,7 @@ impl<'u, 'a, W: Widget> Element<'u, 'a, W> {
             ctx.decorations.push((response.id, first as u32));
         }
         if let Some(text) = self.tooltip.take() {
-            self.ui.tooltip_range(
-                &response,
-                text,
-                self.tooltip_key,
-                Side::Bottom,
-                Align::Start,
-                None,
-            );
+            self.ui.tooltip_range(&response, text, self.tooltip_key);
         }
         response
     }
