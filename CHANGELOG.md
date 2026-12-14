@@ -25,6 +25,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::focus` ignores disabled targets even when called with an older response, without retrying when they are enabled. Keyboard-driven requests keep their focus ring, and delivering text to the new focus does not repeat app keyboard actions. (#447)
 - Tab and Shift+Tab scroll already-built widgets and rich-text links into view on the same keypress. They skip targets that cannot be revealed and adjust any scroll offset requested on that frame only as needed to show the focus. (#446)
 - An overlay anchored to a widget stays with it in the frame it scrolls, instead of lagging behind; scroll areas also no longer jump past either edge when a wheel glide reaches it. (#432)
+- Focused text inputs and textareas blink their caret, and show it again at once when the user types, moves it, selects text, clicks or composes with an input method. (#475)
 
 ### Changed
 
