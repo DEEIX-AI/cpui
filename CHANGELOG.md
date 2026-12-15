@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Frame::text_line_in` draws a byte range of a line shaped with all of it, so styled runs of one line keep the kerning, joined letters and bidirectional order that its neighbours give them, and parts drawn one after another meet where the whole places them. (#461)
+- `Frame::text_row`, `Frame::measure_row` and `Frame::selection_spans_row` draw, measure and highlight a row of a wrapped paragraph with the directions the rest of the paragraph gives its letters; `FontSystem::measure_row`, `FontSystem::caret_x_row` and `FontSystem::index_at_row` measure and hit test such a row before it is drawn. A paragraph longer than 4 KiB lays its rows out on their own rather than shaping all of it. (#461)
 - `Theme::switch_thumb_off` sets the switch thumb color when off, without changing the track or the on color. It defaults to white. (#472)
 - Buttons take `focusable_when_disabled` to stay reachable by keyboard and assistive technology while still reporting that they are disabled and rejecting activation. (#454)
 - Sliders and range sliders take `min_h` to provide a taller pointer target without enlarging the track or thumbs. Disabled sliders let pointer input pass through. (#448)
@@ -27,6 +29,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Undo, Redo, Backspace, Delete, Cut and Enter no longer execute inside a `TextInput` while the IME has an active composition. (#462)
 - The IME candidate window is not placed outside the viewport when the focused `TextInput` is scrolled out of its containing scroll area. (#463)
 - On Windows, switching the keyboard layout while a `TextInput` is focused now repositions the composition window even when the caret has not moved. (#463)
+- A right-to-left line in a `TextInput` is aligned at the input's right edge, as plain text is, and its caret and hit testing follow it; the selection tail of a newline no longer falls past the left edge. (#460)
+- A caret inside a multi-codepoint grapheme cluster is placed where the shaper places the cluster's edge, rather than partway through it. (#461)
+- Rows of a wrapped paragraph that mixes right-to-left and left-to-right text keep the order the whole paragraph gives their letters, so a bracket between letters that the break puts on different rows stays with them. Plain text and labels wrap, draw and hit test such rows alike. (#461)
+- Arabic letters keep their joined forms where a word is split across two runs of the same font, such as a colored or underlined part of a word; the runs are shaped as one line and measured as one. (#461)
 - `Ui::focus` ignores disabled targets even when called with an older response, without retrying when they are enabled. Keyboard-driven requests keep their focus ring, and delivering text to the new focus does not repeat app keyboard actions. (#447)
 - Tab and Shift+Tab scroll already-built widgets and rich-text links into view on the same keypress. They skip targets that cannot be revealed and adjust any scroll offset requested on that frame only as needed to show the focus. (#446)
 - An overlay anchored to a widget stays with it in the frame it scrolls, instead of lagging behind; scroll areas also no longer jump past either edge when a wheel glide reaches it. (#432)

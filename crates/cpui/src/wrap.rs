@@ -83,21 +83,33 @@ impl<'a> Paragraphs<'a> {
         Paragraphs { text, last: None }
     }
 
-    pub(crate) fn dir(&mut self, at: usize) -> cpui_render::Direction {
-        if let Some((range, dir)) = &self.last
-            && range.contains(&at)
+    /// The byte range of the paragraph containing byte `at`.
+    pub(crate) fn range(&mut self, at: usize) -> Range<usize> {
+        if let Some((range, _)) = &self.last
+            && range.start <= at
+            && at <= range.end
         {
-            return *dir;
+            return range.clone();
         }
         let text = self.text;
         let start = text[..at].rfind('\n').map_or(0, |i| i + 1);
         let end = text[at..].find('\n').map_or(text.len(), |i| at + i);
         let dir = cpui_render::Direction::of(&text[start..end]);
         // The end position belongs to the paragraph too, even an empty one.
-        self.last = Some((start..end + 1, dir));
-        dir
+        self.last = Some((start..end, dir));
+        start..end
+    }
+
+    pub(crate) fn dir(&mut self, at: usize) -> cpui_render::Direction {
+        self.range(at);
+        self.last.as_ref().map_or(cpui_render::Direction::Ltr, |&(_, dir)| dir)
     }
 }
+
+/// The longest paragraph whose rows are drawn in its context: shaped as one line, so that its
+/// neighbours resolve their direction across the rows. A longer one draws each row on its own, so
+/// that a huge paragraph is not shaped and cached as a single line.
+pub(crate) const PARAGRAPH_LIMIT: usize = 4 * 1024;
 
 /// Returns a line's offset within the `free` width. Right-to-left lines start on the right.
 pub(crate) fn align_offset(
@@ -117,25 +129,20 @@ pub(crate) fn align_offset(
 }
 
 /// Offsets of the whole label line and its source text; an RTL ellipsis comes before the text.
+///
+/// `used` measures the line as drawn, and `marker` is the width of the ellipsis ending it, if any.
+/// `used` is not called when the line starts at the left edge.
 pub(crate) fn label_offsets(
     align: crate::style::Align,
     width: f32,
     dir: cpui_render::Direction,
-    ellipsis: bool,
-    font: cpui_render::Font,
-    text: &str,
-    mut measure: impl FnMut(cpui_render::Font, &str, Option<cpui_render::Direction>) -> f32,
+    used: impl FnOnce() -> f32,
+    marker: f32,
 ) -> (f32, f32) {
     if align == crate::style::Align::Start && !dir.is_rtl() {
         return (0.0, 0.0);
     }
-    let used = measure(font, text, (font.letter_spacing != 0.0).then_some(dir));
-    let marker = if ellipsis {
-        measure(font, ELLIPSIS, None)
-    } else {
-        0.0
-    };
-    let left = align_offset(align, (width - (used + marker)).max(0.0), dir);
+    let left = align_offset(align, (width - (used() + marker)).max(0.0), dir);
     (left, left + if dir.is_rtl() { marker } else { 0.0 })
 }
 

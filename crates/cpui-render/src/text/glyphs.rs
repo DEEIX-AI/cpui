@@ -114,6 +114,10 @@ pub(crate) struct GlyphCache {
     pub(crate) shaper: Shaper,
     /// Shaped lines of complex text; see [`crate::text::line`].
     pub(crate) lines: LineCache,
+    /// Embedding levels of the paragraphs rows of text were shaped in.
+    pub(crate) bidi: crate::text::bidi::Bidi,
+    /// The levels of the row being shaped, kept to shape the next one without allocating.
+    pub(crate) row_levels: Vec<unicode_bidi::Level>,
     /// Shaped emoji sequences in new and old generations, at the last optical size used.
     sequences: [SequenceCache; 2],
     /// Cached because measuring [`heights`] may read outlines.
@@ -225,6 +229,8 @@ impl GlyphCache {
             advances: FastMap::default(),
             shaper: Shaper::default(),
             lines: Default::default(),
+            bidi: Default::default(),
+            row_levels: Vec::new(),
             sequences: Default::default(),
             metrics: RefCell::default(),
             blanks: FastMap::default(),
@@ -586,6 +592,7 @@ impl GlyphCache {
     pub(crate) fn new_frame(&mut self) {
         self.glyphs.new_frame();
         self.lines.new_frame();
+        self.bidi.new_frame();
     }
 
     /// Returns the metrics of `kind` at `size` logical pixels; see

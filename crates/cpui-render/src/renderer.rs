@@ -280,6 +280,110 @@ impl FontSystem {
         self.0.borrow_mut().caret_x(kind, style, size, text, dir, index)
     }
 
+    /// Measures the row `range` of the paragraph `text` in direction `dir`, as
+    /// [`Frame::measure_row`] does, for layout before drawing.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Direction, Font, FontSet, FontSystem};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let fonts = FontSystem::new(&FontSet::default())?;
+    /// let width = fonts.measure_row(Font::ui(14.0), "abc (def)", 4..9, Direction::Ltr);
+    /// assert!(width > 0.0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn measure_row(
+        &self,
+        font: Font,
+        text: &str,
+        range: std::ops::Range<usize>,
+        dir: Direction,
+    ) -> f32 {
+        let (kind, style, size) = font.parts();
+        let row = self.0.borrow_mut().line_row((kind, style, size), text, range.clone(), dir);
+        match row {
+            Some(line) => line.width,
+            None => self.measure_line(font, &text[range], dir),
+        }
+    }
+
+    /// Returns the caret x before byte `index` of the paragraph `text`, from the left edge of its
+    /// row `range`, as [`Frame::text_row`] draws it and [`Self::caret_x`] places a whole line's.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Direction, Font, FontSet, FontSystem};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let fonts = FontSystem::new(&FontSet::default())?;
+    /// let font = Font::ui(14.0);
+    /// let x = fonts.caret_x_row(font, "abc (def)", 4..9, Direction::Ltr, 4);
+    /// assert_eq!(x, 0.0);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn caret_x_row(
+        &self,
+        font: Font,
+        text: &str,
+        range: std::ops::Range<usize>,
+        dir: Direction,
+        index: usize,
+    ) -> f32 {
+        let index = index.clamp(range.start, range.end);
+        let start = range.start;
+        let (kind, style, size) = font.parts();
+        let row = self.0.borrow_mut().line_row((kind, style, size), text, range.clone(), dir);
+        match row {
+            Some(line) => line.caret_x(&text[range], index - start),
+            None => {
+                self.0.borrow_mut().caret_x(kind, style, size, &text[range], dir, index - start)
+            }
+        }
+    }
+
+    /// Returns the byte of `text` whose caret is nearest `x` from the left edge of its row
+    /// `range`, cut to the row, as [`Self::index_at`] does for a whole line.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Direction, Font, FontSet, FontSystem};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let fonts = FontSystem::new(&FontSet::default())?;
+    /// let font = Font::ui(14.0);
+    /// let text = "abc (def)";
+    /// assert_eq!(fonts.index_at_row(font, text, 4..9, Direction::Ltr, -5.0), 4);
+    /// assert_eq!(fonts.index_at_row(font, text, 4..9, Direction::Ltr, 500.0), 9);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn index_at_row(
+        &self,
+        font: Font,
+        text: &str,
+        range: std::ops::Range<usize>,
+        dir: Direction,
+        x: f32,
+    ) -> usize {
+        let start = range.start;
+        let (kind, style, size) = font.parts();
+        let row = self.0.borrow_mut().line_row((kind, style, size), text, range.clone(), dir);
+        match row {
+            Some(line) => start + line.index_at(&text[range], x),
+            None => start + self.0.borrow_mut().index_at(kind, style, size, &text[range], dir, x),
+        }
+    }
+
     /// Returns the byte index whose caret is nearest `x`, as [`Frame::index_at`] does, for hit
     /// testing before drawing.
     ///

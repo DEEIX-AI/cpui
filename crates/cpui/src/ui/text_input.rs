@@ -718,6 +718,8 @@ impl Widget for TextInput<'_> {
                     true => crate::wrap::line_advance(line, size),
                     false => line,
                 },
+                // Where a right-to-left line is placed within the text area.
+                area_width: view.0,
                 password: password && !revealed,
                 mono,
             },

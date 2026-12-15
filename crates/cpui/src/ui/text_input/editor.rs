@@ -63,6 +63,8 @@ pub(super) struct Layout<'r> {
     pub(super) renderer: &'r Renderer,
     pub(super) size: f32,
     pub(super) advance: f32,
+    /// Width of the text area a line is placed in, in logical pixels.
+    pub(super) area_width: f32,
     /// Measured as dots; positions remain byte positions in the real text.
     pub(super) password: bool,
     /// In the monospace font.
@@ -92,6 +94,20 @@ impl Layout<'_> {
         } else {
             self.width(text)
         }
+    }
+
+    /// How far `line`, drawn in `dir`, is inset from the text area's left edge: nothing running
+    /// left to right, and the room its line leaves when it runs right to left.
+    fn align_left(&self, line: &str, dir: Direction) -> f32 {
+        if !dir.is_rtl() {
+            return 0.0;
+        }
+        let used = self.renderer.font_system().measure_line(self.face(), line, dir);
+        crate::wrap::align_offset(
+            crate::style::Align::Start,
+            (self.area_width - used).max(0.0),
+            dir,
+        )
     }
 
     /// Moves to the next visual grapheme or word in the direction of the key, from `pos` drawn
@@ -240,7 +256,7 @@ impl Layout<'_> {
             let (a, b) = (cluster.range.start, cluster.range.end);
             let first = stops.partition_point(|&i| i < a);
             let last = stops.partition_point(|&i| i <= b);
-            let count = line[a..b].chars().count().max(1);
+            let count = line[a..b].graphemes(true).count().max(1);
             for &i in &stops[first..last] {
                 // A cluster's start is against it, its end and inner boundaries before them.
                 let side = if i == a && a < b {
@@ -248,7 +264,9 @@ impl Layout<'_> {
                 } else {
                     Affinity::Before
                 };
-                let fraction = line[a..i].chars().count() as f32 / count as f32;
+                // Split it as the shaper does, by grapheme cluster, so a caret inside a
+                // multi-codepoint cluster lands where the cluster's own edge puts it.
+                let fraction = line[a..i].graphemes(true).count() as f32 / count as f32;
                 let fraction = if cluster.rtl {
                     1.0 - fraction
                 } else {
@@ -319,8 +337,10 @@ impl Layout<'_> {
         let (start, end) = lines[i];
         let dir = crate::wrap::paragraph_dir(text, start);
         let at = pos.clamp(start, end) - start;
+        let line = &text[start..end];
+        let left = self.align_left(line, dir);
         (
-            self.caret_x(&text[start..end], dir, at, affinity),
+            left + self.caret_x(line, dir, at, affinity),
             i as f32 * self.advance,
         )
     }
@@ -344,6 +364,8 @@ impl Layout<'_> {
         let i = ((y / self.advance).floor().max(0.0) as usize).min(lines.len() - 1);
         let (start, end) = lines[i];
         let (line, dir) = (&text[start..end], crate::wrap::paragraph_dir(text, start));
+        // A right-to-left line is drawn inset from the left edge; measure from where it starts.
+        let x = x - self.align_left(line, dir);
         let at = self.renderer.font_system().index_at(self.face(), line, dir, x);
         // Where the direction changes, the position nearest `x` may be drawn against the
         // character after it.

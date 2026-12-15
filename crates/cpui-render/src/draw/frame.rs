@@ -1198,7 +1198,8 @@ impl Frame<'_> {
 
     /// Draws one line of a paragraph with direction `dir` and returns the x of its right end.
     ///
-    /// Complex scripts are shaped and reordered. `at` is the left end on the baseline.
+    /// Complex scripts are shaped and reordered. `at` is the left end on the baseline. To draw
+    /// part of a line, as styled runs of one line do, use [`Self::text_line_in`].
     ///
     /// # Examples
     ///
@@ -1228,6 +1229,165 @@ impl Frame<'_> {
             self.draw_line(style, size, at, &line, color, clip)
         } else {
             self.text(font, at, text, color, clip)
+        }
+    }
+
+    /// Draws `range`, a part of the line `text`, in direction `dir` and returns the x coordinate
+    /// of its right end.
+    ///
+    /// All of `text` is shaped as one line, so kerning, joined letters and bidirectional order
+    /// stay as in it: parts drawn one after another meet exactly where the whole places them, and
+    /// a stretch drawn on its own is not reordered. A cluster, such as a ligature, belongs to the
+    /// range holding its first character. To draw a row of a wrapped paragraph, whose order the
+    /// rest of the paragraph gives it, use [`Self::text_row`].
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Direction, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let text = "مرحبا world";
+    /// let dir = Direction::of(text);
+    /// let face = Font::ui(14.0);
+    /// let ink = Color::hex(0x18181b);
+    /// let clip = frame.bounds();
+    /// let part = (text, 0.."مرحبا".len());
+    /// let end = frame.text_line_in(face, (10.0, 30.0), part, dir, ink, clip);
+    /// assert!(end > 10.0 && end < 10.0 + frame.measure_line(face, text, dir));
+    /// # });
+    /// ```
+    pub fn text_line_in(
+        &mut self,
+        font: Font,
+        (x, baseline): (f32, f32),
+        (text, range): (&str, Range<usize>),
+        dir: Direction,
+        color: Color,
+        clip: Rect,
+    ) -> f32 {
+        let (kind, style, size) = font.parts();
+        if !needs_line(text, style, dir) {
+            // Laid out per character, a part sits where the whole puts it.
+            return self.text_in(font, (x, baseline), text, range, color, clip);
+        }
+        let line = self.glyphs.line(kind, style, size, text, Some(dir));
+        let cut = line.cut(range);
+        let at = (x - cut.start, baseline);
+        self.draw_glyphs(style, size, at, &line.glyphs[cut.glyphs], color, clip);
+        x + cut.end - cut.start
+    }
+
+    /// Draws the row `range` of the paragraph `text` and returns the x of its right end.
+    ///
+    /// The row is shaped in direction `dir` with the directions the rest of the paragraph gives
+    /// its letters, as a row of a wrapped paragraph keeps them: a row of an Arabic paragraph
+    /// starting with a Latin word still runs right to left, and a bracket among the Latin words
+    /// of a row stays with them even when the words around it lie on other rows. Unlike
+    /// [`Self::text_line_in`], rows drawn one after another are lines of their own.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Direction, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let text = "abc (def) שלום";
+    /// let face = Font::ui(14.0);
+    /// let ink = Color::hex(0x18181b);
+    /// let clip = frame.bounds();
+    /// let row = 0.."(def)".len() + 4;
+    /// let end = frame.text_row(face, (10.0, 30.0), (text, row), Direction::Rtl, ink, clip);
+    /// assert!(end > 10.0);
+    /// # });
+    /// ```
+    pub fn text_row(
+        &mut self,
+        font: Font,
+        at: (f32, f32),
+        (text, range): (&str, Range<usize>),
+        dir: Direction,
+        color: Color,
+        clip: Rect,
+    ) -> f32 {
+        let (kind, style, size) = font.parts();
+        match self.glyphs.line_row((kind, style, size), text, range.clone(), dir) {
+            Some(line) => self.draw_line(style, size, at, &line, color, clip),
+            None => self.text_line(font, at, &text[range], dir, color, clip),
+        }
+    }
+
+    /// Measures the row `range` of the paragraph `text` in direction `dir`, as [`Self::text_row`]
+    /// draws it.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the range is out of bounds, reversed, or splits a character.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Direction, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let text = "abc (def) שלום";
+    /// let face = Font::ui(14.0);
+    /// let row = frame.measure_row(face, (text, 4..9), Direction::Rtl);
+    /// let all = frame.measure_line(face, text, Direction::Rtl);
+    /// assert!(row > 0.0 && row < all);
+    /// # });
+    /// ```
+    pub fn measure_row(
+        &mut self,
+        font: Font,
+        (text, range): (&str, Range<usize>),
+        dir: Direction,
+    ) -> f32 {
+        let (kind, style, size) = font.parts();
+        match self.glyphs.line_row((kind, style, size), text, range.clone(), dir) {
+            Some(line) => line.width,
+            None => self.measure_line(font, &text[range], dir),
+        }
+    }
+
+    /// Calls `span` with the horizontal extent of each visual piece of the selected bytes `range`
+    /// of the paragraph `text`, left to right, from the left edge of its row `row`.
+    ///
+    /// The row keeps the order the rest of the paragraph gives it, as [`Self::text_row`] draws it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Direction, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let face = Font::ui(14.0);
+    /// let text = "abc (def) שלום";
+    /// let mut width = 0.0;
+    /// frame.selection_spans_row(face, (text, 4..9), Direction::Rtl, 4..9, |left, right| {
+    ///     width += right - left;
+    /// });
+    /// assert!(width > 0.0);
+    /// # });
+    /// ```
+    pub fn selection_spans_row(
+        &mut self,
+        font: Font,
+        (text, row): (&str, Range<usize>),
+        dir: Direction,
+        range: Range<usize>,
+        span: impl FnMut(f32, f32),
+    ) {
+        let (kind, style, size) = font.parts();
+        let start = row.start;
+        let selected = range.start.saturating_sub(start)..range.end.saturating_sub(start);
+        match self.glyphs.line_row((kind, style, size), text, row.clone(), dir) {
+            Some(line) => line.spans(&text[row], selected, span),
+            None => self.selection_spans(font, &text[row], dir, selected, span),
         }
     }
 

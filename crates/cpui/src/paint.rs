@@ -262,46 +262,72 @@ fn paint_node<A: App>(
             let face = *font;
             let whole = &ctx.strings[text.start as usize..text.end as usize];
             let mut paragraphs = crate::wrap::Paragraphs::new(whole);
-            let mut dir_of = |a: u32| paragraphs.dir((a - text.start) as usize);
-            // Selection background of the line `s` at byte `a` of `strings`, top left `(x, top)`.
+            // Selection background of the line at byte `a` of `strings`, top left `(x, top)`.
             let selected = (text.start + selection.start, text.start + selection.end);
             let m = frame.metrics(face);
             let line = metrics.line;
-            let highlight = |frame: &mut Frame<'_>, (a, s): (u32, &str), dir, x: f32, top: f32| {
-                let lo = selected.0.max(a) as usize - a as usize;
-                let hi = (selected.1.min(a + s.len() as u32)).saturating_sub(a) as usize;
-                if lo < hi {
-                    let (bands, n) = spans(frame, face, s, dir, lo..hi);
-                    for &(x1, x2) in &bands[..n] {
-                        let band = Rect::new(x + x1, top, x2 - x1, line);
-                        frame.rect_clipped(band, 0.0, theme.selection, clip);
-                    }
-                }
-            };
             // Draws the line `(a, b)` of `strings` at `top` and `baseline`, ending with an
             // ellipsis if `ends`: at the text's end, so on the left for right-to-left.
             let mut draw = |frame: &mut Frame<'_>, (a, b): (u32, u32), top, baseline, ends| {
                 let s = &ctx.strings[a as usize..b as usize];
-                let dir = dir_of(a);
+                let para = paragraphs.range((a - text.start) as usize);
+                let para = text.start as usize + para.start..text.start as usize + para.end;
+                let dir = paragraphs.dir((a - text.start) as usize);
+                // The row as part of its paragraph, when it lies in one and that is short enough:
+                // it then keeps the order the rest of the paragraph gives its letters.
+                let within = para.start <= a as usize && b as usize <= para.end;
+                let row = match within && para.len() <= crate::wrap::PARAGRAPH_LIMIT {
+                    true => Some((
+                        &ctx.strings[para.clone()],
+                        a as usize - para.start..b as usize - para.start,
+                    )),
+                    false => None,
+                };
+                let marker = match ends {
+                    true => frame.measure(face, crate::wrap::ELLIPSIS),
+                    false => 0.0,
+                };
                 let (left, text_left) = crate::wrap::label_offsets(
                     *align,
                     inner.w,
                     dir,
-                    ends,
-                    face,
-                    s,
-                    |font, text, dir| match dir {
-                        Some(dir) => frame.measure_line(font, text, dir),
-                        None => frame.measure(font, text),
+                    || match row.clone() {
+                        Some(row) => frame.measure_row(face, row, dir),
+                        None => match (face.letter_spacing != 0.0).then_some(dir) {
+                            Some(dir) => frame.measure_line(face, s, dir),
+                            None => frame.measure(face, s),
+                        },
                     },
+                    marker,
                 );
                 let text_left = inner.x + text_left;
                 let ell = crate::wrap::ELLIPSIS;
                 if ends && dir.is_rtl() {
                     frame.text(face, (inner.x + left, baseline), ell, *color, clip);
                 }
-                highlight(frame, (a, s), dir, text_left, top);
-                let end = frame.text_line(face, (text_left, baseline), s, dir, *color, clip);
+                let (lo, hi) = (selected.0.max(a), selected.1.min(a + s.len() as u32));
+                if lo < hi {
+                    let (bands, n) = match row.clone() {
+                        Some(row) => spans_row(
+                            frame,
+                            face,
+                            row,
+                            dir,
+                            (lo as usize - para.start)..(hi as usize - para.start),
+                        ),
+                        None => spans(frame, face, s, dir, (lo - a) as usize..(hi - a) as usize),
+                    };
+                    for &(x1, x2) in &bands[..n] {
+                        let band = Rect::new(text_left + x1, top, x2 - x1, line);
+                        frame.rect_clipped(band, 0.0, theme.selection, clip);
+                    }
+                }
+                let end = match row {
+                    Some(row) => {
+                        frame.text_row(face, (text_left, baseline), row, dir, *color, clip)
+                    }
+                    None => frame.text_line(face, (text_left, baseline), s, dir, *color, clip),
+                };
                 if ends && !dir.is_rtl() {
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
@@ -359,7 +385,6 @@ fn paint_node<A: App>(
             let strings = &ctx.strings;
             let lines = &ctx.input_lines[lines.start as usize..lines.end as usize];
             let sel = text.start + selection.start..text.start + selection.end;
-            let x0 = inner.x - scroll.0;
             let value = &strings[text.start as usize..text.end as usize];
             let mut paragraphs = crate::wrap::Paragraphs::new(value);
             for (i, &(a, b)) in lines.iter().enumerate() {
@@ -370,6 +395,20 @@ fn paint_node<A: App>(
                 let baseline = baseline_of(frame, top, &m, line);
                 let s = &strings[a as usize..b as usize];
                 let dir = paragraphs.dir((a - text.start) as usize);
+                // A line starts where its direction puts it: flush left running left to right,
+                // and inset from the left when right to left, as plain text is.
+                let left = match dir.is_rtl() {
+                    true => {
+                        let used = frame.measure_line(face, s, dir);
+                        crate::wrap::align_offset(
+                            crate::style::Align::Start,
+                            (inner.w - used).max(0.0),
+                            dir,
+                        )
+                    }
+                    false => 0.0,
+                };
+                let x0 = inner.x + left - scroll.0;
                 let highlights = highlights.start as usize..highlights.end as usize;
                 for (range, color) in &ctx.input_highlights[highlights] {
                     let (lo, hi) = (
@@ -398,7 +437,13 @@ fn paint_node<A: App>(
                     if sel.end > b {
                         let tail = *size * 0.3;
                         let end = x0 + frame.caret_x(face, s, dir, s.len());
-                        let x = if dir.is_rtl() { end - tail } else { end };
+                        // The newline follows the line's last character: to its right running
+                        // left to right, and to its left running right to left, where it must
+                        // stay inside the text area rather than fall past its left edge.
+                        let x = match dir.is_rtl() {
+                            true => (end - tail).max(inner.x),
+                            false => end,
+                        };
                         let band = Rect::new(x, top, tail, line);
                         frame.rect_clipped(band, 0.0, theme.selection, area);
                     }
@@ -889,6 +934,25 @@ pub(crate) fn spans(
     let mut bands = [(0.0, 0.0); SPANS];
     let mut n = 0;
     frame.selection_spans(face, s, dir, range, |x1, x2| {
+        if n < SPANS {
+            bands[n] = (x1, x2);
+            n += 1;
+        }
+    });
+    (bands, n)
+}
+
+/// Returns the selection's x spans in a row `row` of the paragraph `text`, at most [`SPANS`].
+pub(crate) fn spans_row(
+    frame: &mut Frame<'_>,
+    face: Font,
+    (text, row): (&str, std::ops::Range<usize>),
+    dir: Direction,
+    range: std::ops::Range<usize>,
+) -> ([(f32, f32); SPANS], usize) {
+    let mut bands = [(0.0, 0.0); SPANS];
+    let mut n = 0;
+    frame.selection_spans_row(face, (text, row), dir, range, |x1, x2| {
         if n < SPANS {
             bands[n] = (x1, x2);
             n += 1;
