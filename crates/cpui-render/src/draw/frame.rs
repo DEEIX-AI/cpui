@@ -167,6 +167,15 @@ impl Frame<'_> {
         clip.to_pixels_outer(self.scale).translate(self.shift).intersect(self.limit)
     }
 
+    /// Whether drawing `rect` could reach any pixel being redrawn: a partial redraw draws each
+    /// changed part in turn, and what cannot reach it is skipped rather than drawn and clipped.
+    /// Logical pixels, where they are drawn. For `cpui`.
+    #[doc(hidden)]
+    pub fn damaged(&self, rect: Rect) -> bool {
+        let area = rect.to_pixels_outer(self.scale).translate(self.shift);
+        !area.intersect(self.canvas.region).intersect(self.limit).is_empty()
+    }
+
     /// [`Self::limit`] in logical pixels, where it is before the shift.
     pub(crate) fn limit_rect(&self) -> Rect {
         let (s, l) = (
@@ -1141,6 +1150,17 @@ impl Frame<'_> {
         let face @ (_, style, size) = font.parts();
         let (start, end) = (range.start, range.end);
         let slice = &text[range.clone()];
+        // A line above or below what draws goes unshaped; glyphs can reach past the metrics by
+        // about their size at worst.
+        let metrics = self.metrics(font);
+        let rows = self.limit_rect().intersect(clip);
+        if rows.w <= 0.0
+            || rows.h <= 0.0
+            || baseline + metrics.descent + size < rows.y
+            || baseline - metrics.ascent - size > rows.bottom()
+        {
+            return x;
+        }
         let mut context = PunctuationContext::new(text);
         match self.glyphs.range_line(face, text, range.clone()) {
             Some(RangeLine::Cut(line)) => {

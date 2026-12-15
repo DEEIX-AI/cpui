@@ -1033,15 +1033,25 @@ impl Renderer {
         }
     }
 
-    /// Marks all but the displayed buffer purgeable on Apple platforms, and elsewhere releases the
-    /// window buffers (except Wayland) until the next frame.
+    /// Releases the drawing buffers a peak frame grew, marks all but the displayed buffer purgeable
+    /// on Apple platforms, and elsewhere releases the window buffers (except Wayland) until the
+    /// next frame.
     ///
     /// Does nothing until enough time has passed since the last frame.
     pub fn make_idle_purgeable(&mut self) {
-        self.seam = Vec::new();
+        self.release_scratch();
         if let Target::Window(_, presenter) = &mut self.target {
             presenter.make_idle_purgeable();
         }
+    }
+
+    /// Releases the buffers a peak frame grew, which an idle or hidden renderer needs no longer.
+    fn release_scratch(&mut self) {
+        self.seam = Vec::new();
+        self.row = Vec::new();
+        self.wall_rects = Vec::new();
+        self.pending = Pending::default();
+        self.scratch = Scratch::default();
     }
 
     /// Returns and resets the count of presentation buffers whose content the system reclaimed
@@ -1064,9 +1074,13 @@ impl Renderer {
 
     /// Sets whether the window is fully invisible (covered, minimized, or on another desktop).
     ///
-    /// Apple platforms then make the displayed buffer purgeable too. Do not draw while invisible,
-    /// and redraw as soon as it is visible, as the content may be gone. Does nothing offscreen.
+    /// The drawing buffers are released, and Apple platforms make the displayed buffer purgeable
+    /// too. Do not draw while invisible, and redraw as soon as it is visible, as the content may
+    /// be gone. Does nothing offscreen.
     pub fn set_occluded(&mut self, occluded: bool) {
+        if occluded {
+            self.release_scratch();
+        }
         if let Target::Window(_, presenter) = &mut self.target {
             self.stale |= presenter.set_occluded(occluded);
         }

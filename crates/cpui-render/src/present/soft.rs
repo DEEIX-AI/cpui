@@ -94,8 +94,13 @@ impl Presenter {
 
     /// Sizes below 1 become 1. A released surface picks the size up when rebuilt.
     pub(crate) fn resize(&mut self, width: u32, height: u32, _scale: f64) {
-        self.width = width.max(1);
-        self.height = height.max(1);
+        let (width, height) = (width.max(1), height.max(1));
+        if (self.width, self.height) != (width, height) {
+            // What the window shows is no longer the frame presented at the old size.
+            self.presented = None;
+        }
+        self.width = width;
+        self.height = height;
         #[cfg(windows)]
         if let Some(layered) = &mut self.layered {
             layered.resize(self.width, self.height);
@@ -128,7 +133,11 @@ impl Presenter {
         }
         #[cfg(target_os = "linux")]
         if let Some(wayland) = &mut self.wayland {
-            return wayland.frame(paint);
+            let presented = wayland.frame(paint);
+            if presented {
+                self.presented = Some(Instant::now());
+            }
+            return presented;
         }
         let (width, height) = (self.width as usize, self.height as usize);
         if self.surface.is_none() {
@@ -195,8 +204,9 @@ impl Presenter {
             }
             app_frame && !invalidated(&self.window)
         }
+        // The window keeps what was presented: an unchanged frame need not be drawn again.
         #[cfg(not(windows))]
-        false
+        self.presented.is_some()
     }
 
     /// Shows the alpha of the frames, which are premultiplied, or not; returns whether it does.

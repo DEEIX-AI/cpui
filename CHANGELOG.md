@@ -47,6 +47,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Changed
 
 - On Windows, an unchanged frame from the app's animation clock or a timer no longer copies an opaque window to the system. System redraws still present, and the idle buffer can be released. (#428)
+- A partial redraw draws only the widgets and text rows that can reach what changed, instead of walking and clipping the rest of the tree once per changed part. Touching damage rectangles that share a whole edge merge into one. (#467)
+- On Linux, an unchanged frame is neither drawn nor presented on X11 or Wayland, rather than presenting every frame and marking the whole surface damaged on a transparent Wayland window. (#459)
+- An idle or hidden renderer releases the drawing buffers and oversized cache tables a peak frame grew, instead of keeping that memory for the window's life. (#470)
 
 ## [0.3.0] - 2026-12-12
 

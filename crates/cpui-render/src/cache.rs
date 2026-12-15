@@ -119,6 +119,11 @@ impl<K: Hash + Eq + Copy, V> Generations<K, V> {
         // Cleared rather than replaced, so that it does not grow again from nothing.
         self.new.clear();
         self.bytes = 0;
+        // One spike would otherwise keep its bucket table for good; one far larger than the
+        // generation that replaced it is replaced, and a fitting one is allocated when needed.
+        if self.new.capacity() > 256 && self.new.capacity() > 4 * self.old.capacity().max(64) {
+            self.new = FastMap::default();
+        }
     }
 
     /// Drops both generations.

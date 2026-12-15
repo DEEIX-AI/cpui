@@ -106,9 +106,16 @@ fn paint_range<A: App>(
             continue;
         }
         let has_inner = i + 1 < node.end as usize || !matches!(ctx.elements[i], Content::Box);
-        if node.style.clip && node.style.radius.max() > 0.0 && has_inner {
+        let rounded = node.style.clip && node.style.radius.max() > 0.0;
+        if rounded && has_inner {
+            // Its children are drawn inside its corners, so they are not visited on their own.
             paint_rounded_clip(ctx, frame, app, layer, i);
             i = node.end as usize;
+            continue;
+        }
+        // A partial redraw skips what it cannot reach; the children are visited on their own.
+        if !frame.damaged(seen.inset(-2.0, -2.0)) {
+            i += 1;
             continue;
         }
         in_place(ctx, frame, i, |frame, rect, clip| {
@@ -343,13 +350,17 @@ fn paint_node<A: App>(
                 let mut baseline = baseline_of(frame, inner.y, &m, line);
                 for (i, &bytes) in lines.iter().enumerate() {
                     let top = inner.y + i as f32 * advance;
-                    draw(
-                        frame,
-                        bytes,
-                        top,
-                        baseline,
-                        *ellipsis && i + 1 == lines.len(),
-                    );
+                    // A line outside what is redrawn goes without shaping.
+                    let row = Rect::new(clip.x, top, clip.w, line);
+                    if frame.damaged(row.inset(-2.0, -2.0)) {
+                        draw(
+                            frame,
+                            bytes,
+                            top,
+                            baseline,
+                            *ellipsis && i + 1 == lines.len(),
+                        );
+                    }
                     baseline += advance;
                 }
             }
