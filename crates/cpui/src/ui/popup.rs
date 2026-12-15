@@ -495,6 +495,7 @@ impl<'a> Ui<'a> {
         let ctx = &mut *self.ctx;
         let state = ctx.dialogs.entry(dialog_id(key)).or_insert_with(|| DialogState {
             seen: ctx.frames,
+            clicks: ctx.clicks,
             opening: Some(ctx.input.keyboard_origin()),
             restore: None,
         });
@@ -783,7 +784,10 @@ impl<'a> Ui<'a> {
             return false;
         };
         state.seen = ctx.frames;
-        if ctx.escape_closes(scrim) || (scrim_closes && ctx.clicked == Some(scrim)) {
+        // A click that continues the double click which opened the dialog is not one outside
+        // it: its press began before the scrim and the panel were there.
+        let continued = state.clicks > 0 && ctx.clicks > state.clicks;
+        if ctx.escape_closes(scrim) || (scrim_closes && ctx.clicked == Some(scrim) && !continued) {
             self.dismiss_dialog(id);
             return false;
         }

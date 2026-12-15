@@ -129,6 +129,9 @@ struct FocusRequest {
 
 pub(crate) struct DialogState {
     pub(crate) seen: u64,
+    /// The click count of the press that opened it: a later click of that double click lands
+    /// on the scrim and leaves it open, as `dialog_open` tells.
+    pub(crate) clicks: u32,
     /// Keyboard origin while entry focus is still available for this opening.
     pub(crate) opening: Option<bool>,
     /// The previous focus, captured once when the dialog is first declared.
@@ -653,6 +656,8 @@ pub struct Context {
     /// Whether the pointer left the window while a press held it: its last point still tells a
     /// drag where the pointer is, but nothing is hovered past the edge.
     pub(crate) pointer_outside: bool,
+    /// A canvas or custom area under the pointer that asks for a frame on every move in it.
+    pub(crate) pointer_tracked: bool,
     pub(crate) active: Option<Id>,
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
@@ -956,6 +961,7 @@ impl Context {
             hot_scroll: [None; 2],
             hot_edge: [None; 2],
             pointer_outside: false,
+            pointer_tracked: false,
             active: None,
             touched: None,
             clicked: None,
@@ -1281,6 +1287,7 @@ impl Context {
 
     fn begin(&mut self) {
         self.position_read.set(false);
+        self.pointer_tracked = false;
         // The framework's text follows the installed translations' language.
         #[cfg(feature = "i18n")]
         if let Some(locale) = crate::i18n::locale_since(&mut self.translations_seen) {

@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::canvas` and `Ui::custom_area` take `track_pointer`, which asks for a frame on every move of the pointer over the area, for a hand cursor over a link, a crosshair or a readout under the pointer. `Ui::pointer` and `Ui::set_cursor` say when a frame follows the pointer. (#488)
 - `Frame::text_line_in` draws a byte range of a line shaped with all of it, so styled runs of one line keep the kerning, joined letters and bidirectional order that its neighbours give them, and parts drawn one after another meet where the whole places them. (#461)
 - `Frame::text_row`, `Frame::measure_row` and `Frame::selection_spans_row` draw, measure and highlight a row of a wrapped paragraph with the directions the rest of the paragraph gives its letters; `FontSystem::measure_row`, `FontSystem::caret_x_row` and `FontSystem::index_at_row` measure and hit test such a row before it is drawn. A paragraph longer than 4 KiB lays its rows out on their own rather than shaping all of it. (#461)
 - `Theme::switch_thumb_off` sets the switch thumb color when off, without changing the track or the on color. It defaults to white. (#472)
@@ -23,6 +24,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Double-clicking the widget that opens a dialog, sheet or drawer keeps it open: the second click lands on the scrim, and a scrim click that continues the double click which opened the dialog no longer dismisses it. (#489)
 - A context menu opens up and to the left of the press when it would run past the window's bottom or right edge, so the pointer stays on the corner it was opened from. A popover that fits neither side of its anchor opens on the roomier one, and a menu, select or dropdown scrolls its body within that side's room instead of being pushed across its trigger. (#464)
 - On Windows, saving under a shorter name than the dialog was prefilled with returns just the chosen path, without the tail of the previous name as another segment. One file picked in a multiple-file dialog is returned the same way. (#476)
 - A word too wide for its row no longer splits right before a closing mark: closing punctuation, small kana and marks that sit on the character before them come down with the character they follow, so `）」` or `。` does not open the next row. (#466)

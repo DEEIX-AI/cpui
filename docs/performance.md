@@ -54,8 +54,8 @@ CPUI window adds about 9 MB:
 - The rest is heap, of which CPUI allocates about 0.7 MB, including 0.3 MB of glyph cache.
 
 Presentation buffers are returned to the system while the window is idle, unfocused or covered.
-While the pointer moves over the window, the window is redrawn continuously and holds two more
-buffers; the peak is about 43 MB.
+While the pointer moves over the window and each move redraws it, as over a canvas or custom area
+that tracks the pointer, the window holds two more buffers; the peak is about 43 MB.
 
 ## Compared with other frameworks
 

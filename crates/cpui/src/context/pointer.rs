@@ -68,6 +68,35 @@ impl Context {
         self.under_pointer() != hot
     }
 
+    /// Returns whether motion of the pointer asks for a frame: the hover changed, a button is
+    /// held, or the pointer is over a [`canvas`](crate::Ui::canvas) or
+    /// [`custom_area`](crate::Ui::custom_area) that [tracks it](crate::Element::track_pointer).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # struct Hello;
+    /// # impl cpui::App for Hello {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.button("Hello");
+    /// #     }
+    /// # }
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # let mut target = cpui::Offscreen::new(200.0, 100.0, 1.0)?;
+    /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// # let mut app = Hello;
+    /// # ctx.frame(&mut target, &mut app);
+    /// ctx.input.pointer = Some((10.0, 10.0));
+    /// if ctx.pointer_moved() {
+    ///     ctx.frame(&mut target, &mut app);
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn pointer_moved(&self) -> bool {
+        self.hover_changed() || self.input.down || self.pointer_tracked
+    }
+
     /// The widget under the pointer, the decoration in it the pointer is on, the vertical and
     /// horizontal scroll areas it hovers, which a touch does not, and those of them whose
     /// scrollbar's edge it is at. A finger that scrolls is over nothing.

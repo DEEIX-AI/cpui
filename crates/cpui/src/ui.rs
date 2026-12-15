@@ -593,6 +593,11 @@ impl<'a> Ui<'a> {
 
     /// Returns the pointer position in logical pixels.
     ///
+    /// Moving the pointer asks for a frame when the hovered widget changes, while a button is
+    /// held, and over a [`canvas`](Self::canvas) or [`custom_area`](Self::custom_area) that
+    /// [tracks the pointer](Canvas::track_pointer); a move inside one widget otherwise leaves
+    /// this position as it was.
+    ///
     /// # Examples
     ///
     /// ```
@@ -839,6 +844,10 @@ impl<'a> Ui<'a> {
     }
 
     /// Sets the pointer shape. Call it every frame that needs it.
+    ///
+    /// A shape that follows the pointer inside a widget needs a frame on every move, which a
+    /// [`canvas`](Self::canvas) or [`custom_area`](Self::custom_area) asks for with
+    /// [`track_pointer`](Canvas::track_pointer).
     ///
     /// # Examples
     ///

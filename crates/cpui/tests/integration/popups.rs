@@ -617,6 +617,50 @@ fn dialogs_block_the_window_and_close_on_escape_or_scrim() {
     assert_eq!(harness.app.base_clicks, 1);
 }
 
+/// A button that opens a dialog, the way a row that opens a confirmation does.
+#[derive(Default)]
+struct Opener {
+    open: bool,
+    base: Rect,
+    dismissed: u32,
+}
+
+impl App for Opener {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let b = ui.button("打开文件").response();
+        self.base = b.rect();
+        if b.clicked() {
+            self.open = true;
+        }
+        if self.open {
+            ui.open_dialog("d");
+        }
+        ui.dialog("d").title("打开这个文件？").children(|ui| {
+            ui.button("打开");
+        });
+        self.dismissed += u32::from(ui.dialog_dismissed("d"));
+        self.open = ui.is_dialog_open("d");
+    }
+}
+
+#[test]
+fn the_second_click_of_a_double_click_that_opened_a_dialog_leaves_it_open() {
+    let mut harness = large(Opener::default());
+    harness.frame();
+    let at = rect_center(harness.app.base);
+    harness.click_at(at);
+    assert!(harness.app.open, "the first click opens it");
+    // The second lands on the scrim, where the button was: it continues the double click.
+    harness.click_at(at);
+    assert!(harness.app.open);
+    assert_eq!(harness.app.dismissed, 0);
+    // A click of its own, once the double click is over, closes it as ever.
+    harness.advance(Duration::from_millis(600));
+    harness.click_at(at);
+    assert!(!harness.app.open);
+    assert_eq!(harness.app.dismissed, 1);
+}
+
 #[test]
 fn dialogs_fade_in_and_out_without_taking_input_while_closing() {
     let dialog = |harness: &Harness<Modal>| harness.all(Role::Dialog).first().map(Element::rect);
