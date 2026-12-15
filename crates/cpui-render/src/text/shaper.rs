@@ -2,7 +2,9 @@
 
 use std::ops::Range;
 
-use harfrust::{Buffer, Direction, Feature, Script, ShapeOptions, ShapePlan, ShaperFont, Tag};
+use harfrust::{
+    Buffer, BufferFlags, Direction, Feature, Script, ShapeOptions, ShapePlan, ShaperFont, Tag,
+};
 use skrifa::Font;
 use skrifa::raw::TableProvider as _;
 
@@ -79,6 +81,10 @@ impl Shaper {
         });
         buffer.clear();
         buffer.push_str(text);
+        // A variation selector or a joiner draws nothing of its own: left to the shaper's
+        // default it becomes the invisible glyph, which a font that has a space for one still
+        // counts, so take it out rather than set it aside.
+        buffer.set_flags(BufferFlags::REMOVE_DEFAULT_IGNORABLES);
         buffer.set_direction(direction);
         buffer.set_script(Some(settings.script));
         let options = ShapeOptions::new().plan(Some(plan)).features(features);
@@ -146,4 +152,54 @@ fn tracking(
         let own = font.glyph_metrics().h_advance(info.glyph_id.into());
         position.x_advance - (own * 64.0).round() as i32
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::text::test_font;
+
+    /// Shapes `text` in a font drawing `a` and a space, at one pixel per em unit.
+    fn shape(text: &str) -> (f32, Vec<u16>) {
+        let data: Arc<dyn AsRef<[u8]> + Send + Sync> = Arc::new(test_font::font_with_glyphs(
+            "Test",
+            &[('a', 500, [0, 0, 500, 700]), (' ', 250, [0, 0, 0, 0])],
+        ));
+        let font = Font::new(data, 0).expect("the test font opens");
+        let settings = Settings {
+            slot: 0,
+            optical: 0,
+            script: Script::LATIN,
+            rtl: false,
+            ligatures: true,
+            tabular: false,
+            kerning: true,
+        };
+        let mut shaper = Shaper::default();
+        let (mut advance, mut ids) = (0.0, Vec::new());
+        shaper.shape(&font, settings, text, 1.0, |_, glyphs| {
+            advance += glyphs.iter().map(|glyph| glyph.3).sum::<f32>();
+            ids.extend(glyphs.iter().map(|glyph| glyph.0));
+        });
+        (advance, ids)
+    }
+
+    #[test]
+    fn a_default_ignorable_the_font_lacks_shows_nothing() {
+        let (plain, ids) = shape("a");
+        assert_eq!(
+            ids,
+            [2],
+            "one letter, its glyph after the space the font also maps"
+        );
+        assert_eq!(plain, 500.0);
+        // Neither a variation selector nor a joiner is drawn in the space the font has for one.
+        for ignorable in ['\u{fe0f}', '\u{fe0e}', '\u{200d}', '\u{200b}'] {
+            let (marked, marked_ids) = shape(&format!("a{ignorable}"));
+            assert_eq!(marked_ids, ids, "{ignorable:?} takes no glyph");
+            assert_eq!(marked, plain, "{ignorable:?} takes no room");
+        }
+    }
 }

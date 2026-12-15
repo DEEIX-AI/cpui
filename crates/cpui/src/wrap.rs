@@ -357,6 +357,52 @@ fn trim_end(text: &str, range: Range<usize>) -> Range<usize> {
     range.start..range.start + text[range].trim_end_matches(BLANK).len()
 }
 
+/// Characters that may not begin a line: closing brackets and quotes, the punctuation that follows
+/// what it closes, small kana and marks that sit on the character before them.
+fn no_break_before(c: char) -> bool {
+    matches!(c,
+        ')' | ']' | '}' | '\u{00BB}' | '\u{203A}' | '\u{2019}' | '\u{201D}'
+        | '\u{3001}'..='\u{3002}' | '\u{3005}'                              // 、。々
+        | '\u{3009}' | '\u{300B}' | '\u{300D}' | '\u{300F}' | '\u{3011}'    // 〉》」』】
+        | '\u{3015}' | '\u{3017}' | '\u{3019}' | '\u{301B}'                 // 〕〗〙〛
+        | '\u{301C}' | '\u{301E}'..='\u{301F}'                              // 〜〞〟
+        | '\u{3041}' | '\u{3043}' | '\u{3045}' | '\u{3047}' | '\u{3049}'    // ぁぃぅぇぉ
+        | '\u{3063}' | '\u{3083}' | '\u{3085}' | '\u{3087}' | '\u{308E}'    // っゃゅょゎ
+        | '\u{3095}'..='\u{3096}' | '\u{309B}'..='\u{309E}'                 // ゕゖ゛゜ゝゞ
+        | '\u{30A1}' | '\u{30A3}' | '\u{30A5}' | '\u{30A7}' | '\u{30A9}'    // ァィゥェォ
+        | '\u{30C3}' | '\u{30E3}' | '\u{30E5}' | '\u{30E7}' | '\u{30EE}'    // ッャュョヮ
+        | '\u{30F5}'..='\u{30F6}' | '\u{30FB}'..='\u{30FC}'                 // ヵヶ・ー
+        | '\u{30FD}'..='\u{30FE}'                                           // ヽヾ
+        | '\u{FF01}' | '\u{FF09}' | '\u{FF0C}'..='\u{FF0E}'                 // ！），．
+        | '\u{FF1A}'..='\u{FF1B}' | '\u{FF1F}'                              // ：；？
+        | '\u{FF3D}' | '\u{FF5D}'                                           // ］｝
+        | '\u{FF61}' | '\u{FF63}'..='\u{FF65}'                              // ｡｣､･
+    )
+}
+
+/// The end of the first grapheme of `range` that shows ink, if one does.
+fn first_ink(text: &str, range: Range<usize>) -> Option<usize> {
+    text[range.clone()]
+        .grapheme_indices(true)
+        .find(|(_, g)| !g.trim().is_empty())
+        .map(|(at, g)| range.start + at + g.len())
+}
+
+/// Moves a break at `at` back over the marks that may not start a line, so that each stays with
+/// the character it closes. It moves no further back than `least`, the end of the line's first
+/// visible grapheme, which a line keeps.
+fn break_before_marks(text: &str, least: usize, at: usize) -> usize {
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
+    let mut cut = at;
+    while cut > least && text[cut..].chars().next().is_some_and(no_break_before) {
+        match cursor.prev_boundary(text, 0) {
+            Ok(Some(prev)) if prev >= least => cut = prev,
+            _ => break,
+        }
+    }
+    cut
+}
+
 /// Extends `unit` over the units after it that `measure` keeps on its line.
 fn glue(
     mut unit: Range<usize>,
@@ -451,8 +497,12 @@ fn wrap_tracked(
             let fit = fit_graphemes(text, start..first, width, measure);
             let visible = text[start..first].trim_start_matches(BLANK);
             let ink = visible.graphemes(true).next().map_or(0, str::len);
-            let keep = fit.max(first - visible.len() + ink);
-            first - text[keep..first].trim_start_matches(BLANK).len()
+            // A row keeps one visible grapheme, the first, and the indent before it.
+            let least = first - visible.len() + ink;
+            let keep = fit.max(least);
+            let next = first - text[keep..first].trim_start_matches(BLANK).len();
+            // A mark that may not start a row moves the row's end back with what it closes.
+            break_before_marks(text, least, next)
         };
         if emit(start..next) {
             return true;
@@ -526,10 +576,16 @@ fn wrap_lines(
                     let w = width_of.width(text, at..at + g.len());
                     let visible = !g.trim().is_empty();
                     if ink && visible && used + w > width {
-                        if emit(start..at) {
+                        // A mark that may not start a line moves the break back with what it
+                        // closes, and comes down to the next line with it.
+                        let least = first_ink(text, start..at).unwrap_or(at);
+                        let cut = break_before_marks(text, least, at);
+                        if emit(start..cut) {
                             return lines;
                         }
-                        (start, used) = (at, 0.0);
+                        let moved = cut..at;
+                        (start, used) = (cut, width_of.width(text, moved.clone()));
+                        ink = first_ink(text, moved).is_some();
                     }
                     used += w;
                     ink |= visible;

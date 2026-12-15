@@ -23,6 +23,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A word too wide for its row no longer splits right before a closing mark: closing punctuation, small kana and marks that sit on the character before them come down with the character they follow, so `）」` or `。` does not open the next row. (#466)
+- A variation selector, joiner or other default-ignorable character that a font does not map draws no glyph and takes no width, rather than becoming the font's blank glyph. (#458)
 - Touch taps no longer activate another control when the finger starts on one target and lifts on another. (#450)
 - A focused `TextInput` blinks its caret, showing it for 530 ms and hiding it for 530 ms while focus stays. Typing, moving the caret, selecting, pressing the input and IME composition show it at once and restart the shown half, so an idle input asks for a repaint only at the next change rather than every frame. (#474)
 - A window that loses focus shows no caret, and drops a press or drag it may never see the release of; nothing stays pressed when it returns. (#465)
