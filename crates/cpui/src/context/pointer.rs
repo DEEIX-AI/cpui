@@ -75,6 +75,11 @@ impl Context {
         if self.touch_scrolling {
             return (None, None, None, [None; 2], [None; 2]);
         }
+        // A press holds the pointer past the edge, where its last point still tells a drag where
+        // it is: nothing out there is hovered.
+        if self.pointer_outside {
+            return (None, None, None, [None; 2], [None; 2]);
+        }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
         let scrollers = match self.input.touch {
             true => [None; 2],
@@ -329,6 +334,36 @@ impl Context {
         }
     }
 
+    /// Forgets the pointer as it leaves the window. A press, or the drag it began, holds it past
+    /// the edge, where the system keeps sending its moves: its last point stays, so that drag
+    /// selection and edge autoscroll go on until the release, and nothing out there is hovered.
+    pub(crate) fn pointer_left(&mut self) {
+        if self.input.down || self.drag.is_some() || self.moves_window {
+            self.pointer_outside = true;
+        } else {
+            self.input.pointer = None;
+        }
+    }
+
+    /// Drops a press and what it began: a window that loses focus may never see the release.
+    pub(crate) fn cancel_pointer(&mut self) {
+        self.input.down = false;
+        self.input.pressed = false;
+        self.input.released = false;
+        self.input.middle_down = false;
+        self.input.middle_pressed = false;
+        self.input.middle_released = false;
+        self.active = None;
+        self.middle_active = None;
+        self.moves_window = false;
+        self.drag_window = false;
+        // A drag out to another program goes on: the focus went with it.
+        if self.drag_out.is_none() {
+            self.drag = None;
+            self.pending_drag = None;
+        }
+    }
+
     /// Releasing on the pressed widget clicks it.
     pub(super) fn release(&mut self) {
         self.clicked = self.active.filter(|&a| self.hot == Some(a));
@@ -552,4 +587,29 @@ fn topmost_at(hits: &[(Id, Rect, u16)], (x, y): (f32, f32)) -> Option<(Id, u16)>
         }
     }
     best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Theme;
+
+    #[test]
+    fn a_press_keeps_the_pointer_past_the_edge() {
+        let mut ctx = Context::new(Theme::light());
+        ctx.input.pointer = Some((120.0, 80.0));
+        ctx.input.down = true;
+        ctx.pointer_left();
+        assert_eq!(
+            ctx.input.pointer,
+            Some((120.0, 80.0)),
+            "a drag goes on past the edge"
+        );
+        assert!(ctx.pointer_outside, "nothing past the edge is hovered");
+
+        // Its button let go elsewhere, the pointer leaves with nothing to hold it.
+        ctx.input.down = false;
+        ctx.pointer_left();
+        assert_eq!(ctx.input.pointer, None);
+    }
 }

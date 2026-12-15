@@ -800,9 +800,8 @@ impl View {
     pub(super) fn hide(&mut self) {
         self.visible = false;
         (self.held, self.focus_on_show) = (false, false);
-        // Shown again where the pointer then is.
+        // Shown again where the pointer then is, with no press carried over.
         self.ctx.input.pointer = None;
-        self.ctx.input.down = false;
         self.edge = None;
         self.ctx.set_window_focused(false);
         let Some(surface) = &mut self.surface else {
@@ -1174,6 +1173,7 @@ impl View {
                     return;
                 }
                 self.ctx.input.pointer = Some((p.x, p.y));
+                self.ctx.pointer_outside = false;
                 // A mouse moved after a touch hovers again.
                 let was_touch = std::mem::take(&mut self.ctx.input.touch);
                 // Pointer motion redraws only on hover change or drag.
@@ -1183,7 +1183,7 @@ impl View {
             }
             WindowEvent::CursorLeft { .. } => {
                 self.track_edge(None);
-                self.ctx.input.pointer = None;
+                self.ctx.pointer_left();
                 if self.ctx.hover_changed() || self.ctx.is_dragging() {
                     self.redraw();
                 }
@@ -1380,6 +1380,7 @@ impl View {
                 // Screens may have changed unannounced, as on Wayland, while it was in the back.
                 self.ctx.monitors.take();
                 if focused != self.ctx.window_focused {
+                    // Losing it drops a press or drag the window may never see the end of.
                     self.ctx.set_window_focused(focused);
                     self.redraw();
                 }

@@ -18,6 +18,7 @@ pub(crate) use settings::zoom_within;
 use crate::platform::Instant;
 use std::collections::VecDeque;
 use std::sync::Arc;
+use std::time::Duration;
 
 use cpui_render::{Color, Rect, Renderer, TextAntialias};
 
@@ -65,6 +66,17 @@ pub(crate) struct ImeTarget {
     pub(crate) node: u32,
     pub(crate) caret: Rect,
 }
+
+/// The focused text input whose caret blinks, and when its shown half began.
+#[derive(Clone, Copy)]
+struct Blink {
+    id: Id,
+    /// From the start of the half it shows in.
+    since: Instant,
+}
+
+/// How long a focused text input's caret shows, and then how long it hides.
+const BLINK: Duration = Duration::from_millis(530);
 
 /// Text the app shows on its window or icon, such as the title: kept, so that setting the same
 /// text again, as every frame may, neither allocates nor reaches the system.
@@ -412,6 +424,8 @@ pub struct Context {
     pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
+    /// The input whose caret blinks, if one has focus.
+    caret_blink: Option<Blink>,
     /// Widgets with an open menu or panel, and the frame last seen.
     pub(crate) popups: IdMap<Id, u64>,
     /// Containers whose available width was queried this frame.
@@ -636,6 +650,9 @@ pub struct Context {
     pub(crate) hot_scroll: [Option<Id>; 2],
     /// Those of them at whose scrollbar's edge the pointer is.
     pub(crate) hot_edge: [Option<Id>; 2],
+    /// Whether the pointer left the window while a press held it: its last point still tells a
+    /// drag where the pointer is, but nothing is hovered past the edge.
+    pub(crate) pointer_outside: bool,
     pub(crate) active: Option<Id>,
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
@@ -810,6 +827,7 @@ impl Context {
             tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
+            caret_blink: None,
             popups: IdMap::default(),
             measured: Vec::new(),
             culled: Vec::new(),
@@ -937,6 +955,7 @@ impl Context {
             keyboard_activation: None,
             hot_scroll: [None; 2],
             hot_edge: [None; 2],
+            pointer_outside: false,
             active: None,
             touched: None,
             clicked: None,
@@ -1917,6 +1936,47 @@ impl Context {
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
+    }
+
+    /// Keeps the caret of the focused input `id` blinking, showing it from the start when another
+    /// input's caret blinked before.
+    pub(crate) fn blink_caret(&mut self, id: Id) {
+        if self.caret_blink.is_none_or(|blink| blink.id != id) {
+            self.restart_caret(id);
+        }
+    }
+
+    /// Shows the caret of `id` again from the start of its shown half: it moved, or the input was
+    /// typed in, pressed, or composed in.
+    pub(crate) fn restart_caret(&mut self, id: Id) {
+        self.caret_blink = Some(Blink {
+            id,
+            since: self.now(),
+        });
+    }
+
+    /// Stops the caret of `id` blinking: its input, or its window, lost focus.
+    pub(crate) fn end_caret(&mut self, id: Id) {
+        if self.caret_blink.is_some_and(|blink| blink.id == id) {
+            self.caret_blink = None;
+        }
+    }
+
+    /// Whether the focused input shows its caret now.
+    pub(crate) fn caret_shown(&self) -> bool {
+        let Some(blink) = self.caret_blink else {
+            return false;
+        };
+        let elapsed = self.now().saturating_duration_since(blink.since);
+        (elapsed.as_millis() / BLINK.as_millis()).is_multiple_of(2)
+    }
+
+    /// When the focused input's caret next shows or hides.
+    pub(crate) fn caret_next(&self) -> Option<Instant> {
+        let blink = self.caret_blink?;
+        let elapsed = self.now().saturating_duration_since(blink.since);
+        let left = BLINK - Duration::from_millis((elapsed.as_millis() % BLINK.as_millis()) as u64);
+        self.now().checked_add(left)
     }
 
     /// Keeps the geometry an overlay used so that a change can request another layout pass.

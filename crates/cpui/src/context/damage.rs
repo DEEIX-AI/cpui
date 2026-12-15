@@ -558,10 +558,11 @@ impl Context {
                 advance,
                 placeholder,
                 focused,
+                caret,
                 size,
                 mono,
             } => {
-                (2u8, mono).hash(&mut h);
+                (2u8, mono, caret).hash(&mut h);
                 (
                     text(t),
                     preedit.clone(),

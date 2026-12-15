@@ -12,6 +12,7 @@ mod avatar;
 mod bidi;
 mod breadcrumb;
 mod calendar;
+mod caret;
 mod color_picker;
 mod combobox;
 mod controls;

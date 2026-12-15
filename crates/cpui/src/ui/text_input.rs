@@ -857,6 +857,30 @@ impl Widget for TextInput<'_> {
             let input = (ctx.input.preedit.as_str(), ctx.input.preedit_cursor);
             editor.compose(&mut composed, input, &mut ctx.input_highlights[marked])
         });
+        // The caret blinks while focus stays, and shows at once when it moves, the input is
+        // pressed, its text changes or a composition starts or ends.
+        let blinking = focused && ctx.window_focused;
+        // A composition shows the caret throughout: the input method sends the frames.
+        let composing = composition.is_some();
+        let was_composing = !ctx.followed.preedit.is_empty();
+        if blinking {
+            // A preedit that came or went shows the caret at once, on its first and last frames.
+            let composed = composing != was_composing;
+            let again = composed
+                || response.pressed
+                || response.changed
+                || kept.is_some_and(|kept| kept != cursor);
+            match again {
+                true => ctx.restart_caret(id),
+                false => ctx.blink_caret(id),
+            }
+            if !composing && let Some(at) = ctx.caret_next() {
+                ctx.wake_at(at);
+            }
+        } else {
+            ctx.end_caret(id);
+        }
+        let caret_shown = blinking && (composing || ctx.caret_shown());
         let caret_point = editor.caret_point();
         // A growing input is as tall as its text, up to its limit, and does not scroll until then.
         let advance = editor.layout.advance;
@@ -976,7 +1000,7 @@ impl Widget for TextInput<'_> {
         let extent = editor.extent();
         // Candidates open where the composition starts, not along with its caret.
         let start = composition.as_ref().map(|c| editor.point(c.range.start));
-        let shown = (focused, composition.as_ref());
+        let shown = (focused, caret_shown, composition.as_ref());
         let (element, text, placeholder_shown, caret) =
             editor.element(ui, (placeholder, highlights), shown, caret_point, scroll);
         let caret = start.map_or(caret, |(x, y)| {

@@ -24,6 +24,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - Touch taps no longer activate another control when the finger starts on one target and lifts on another. (#450)
+- A focused `TextInput` blinks its caret, showing it for 530 ms and hiding it for 530 ms while focus stays. Typing, moving the caret, selecting, pressing the input and IME composition show it at once and restart the shown half, so an idle input asks for a repaint only at the next change rather than every frame. (#474)
+- A window that loses focus shows no caret, and drops a press or drag it may never see the release of; nothing stays pressed when it returns. (#465)
+- A drag that leaves the window keeps the pointer, so drag selection and scrolling at an edge go on until the release, while nothing past the edge is hovered. (#465)
 - On Windows, the candidate window of Chinese and Japanese input methods opens under the caret from the first letter, not one line below it. (#449)
 - Clicking inside a focused `TextInput` while an IME composition is active no longer leaves the preedit underline at the old caret position; the composition is abandoned and the IME resets. (#462)
 - Undo, Redo, Backspace, Delete, Cut and Enter no longer execute inside a `TextInput` while the IME has an active composition. (#462)
