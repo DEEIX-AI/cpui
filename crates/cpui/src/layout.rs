@@ -1126,7 +1126,21 @@ fn float_origin(place: Place, rect: Rect, (dx, dy): (f32, f32), window: Rect) ->
             };
             return (x + dx, y + dy);
         }
-        Place::At(x, y) => (x, y),
+        Place::At(x, y) => {
+            // A menu opens away from its point, up or left when down or right runs short, so the
+            // pointer stays on the corner it was opened from.
+            let flip = |v: f32, len: f32, start: f32, size: f32| {
+                if v + len > start + size - FLOAT_GAP && v - len >= start + FLOAT_GAP {
+                    v - len
+                } else {
+                    v
+                }
+            };
+            (
+                flip(x, w, window.x, window.w),
+                flip(y, h, window.y, window.h),
+            )
+        }
         Place::Center => (
             window.x + (window.w - w) / 2.0,
             window.y + (window.h - h) / 2.0,
@@ -1147,6 +1161,21 @@ fn float_origin(place: Place, rect: Rect, (dx, dy): (f32, f32), window: Rect) ->
     )
 }
 
+/// The room a float on `place` may take before it is sized: the taller side of its anchor, or the
+/// whole window where the place names no side.
+pub(crate) fn float_room(place: Place, window: Rect) -> f32 {
+    let (above, below) = match place {
+        Place::Below(anchor)
+        | Place::Anchored {
+            anchor,
+            side: Side::Top | Side::Bottom,
+            ..
+        } => (anchor.y - window.y, window.bottom() - anchor.bottom()),
+        _ => return window.h,
+    };
+    above.max(below)
+}
+
 /// Origin of a float `(w, h)` on `side` of `anchor`, or on the opposite side when only that one
 /// has room in `window`.
 fn beside(anchor: Rect, side: Side, align: Align, (w, h): (f32, f32), window: Rect) -> (f32, f32) {
@@ -1158,13 +1187,18 @@ fn beside(anchor: Rect, side: Side, align: Align, (w, h): (f32, f32), window: Re
     };
     // Across it: `before` the anchor's start if asked and there is room, or after its end.
     let across = |start: f32, end: f32, size: f32, (low, high): (f32, f32), before: bool| {
-        let (ahead, behind) = (start - FLOAT_GAP - size, end + FLOAT_GAP);
-        let fits_ahead = ahead >= low + FLOAT_GAP;
-        let fits_behind = behind + size <= high - FLOAT_GAP;
-        match before {
-            true if fits_ahead || !fits_behind => ahead,
-            false if !fits_behind && fits_ahead => ahead,
-            _ => behind,
+        let (room_ahead, room_behind) = (start - low, high - end);
+        let needed = size + 2.0 * FLOAT_GAP;
+        let ahead = match (room_ahead >= needed, room_behind >= needed) {
+            (true, true) => before,
+            (true, false) => true,
+            (false, true) => false,
+            // Neither side holds it: the roomier one, which the clamp then presses inside.
+            (false, false) => room_ahead > room_behind,
+        };
+        match ahead {
+            true => start - FLOAT_GAP - size,
+            false => end + FLOAT_GAP,
         }
     };
     match side {

@@ -23,6 +23,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A context menu opens up and to the left of the press when it would run past the window's bottom or right edge, so the pointer stays on the corner it was opened from. A popover that fits neither side of its anchor opens on the roomier one, and a menu, select or dropdown scrolls its body within that side's room instead of being pushed across its trigger. (#464)
+- On Windows, saving under a shorter name than the dialog was prefilled with returns just the chosen path, without the tail of the previous name as another segment. One file picked in a multiple-file dialog is returned the same way. (#476)
 - A word too wide for its row no longer splits right before a closing mark: closing punctuation, small kana and marks that sit on the character before them come down with the character they follow, so `）」` or `。` does not open the next row. (#466)
 - A variation selector, joiner or other default-ignorable character that a font does not map draws no glyph and takes no width, rather than becoming the font's blank glyph. (#458)
 - Touch taps no longer activate another control when the finger starts on one target and lifts on another. (#450)

@@ -280,6 +280,86 @@ fn floats_flip_above_and_stay_inside_the_window() {
 }
 
 #[test]
+fn a_menu_at_a_point_opens_up_and_left_when_it_does_not_fit() {
+    let place = |(x, y): (f32, f32), (w, h): (f32, f32)| {
+        let mut t = Tree::default();
+        t.open(fixed(400.0, 300.0));
+        let menu = t.open_float(Style::default(), Place::At(x, y));
+        t.leaf(fixed(w, h), (0.0, 0.0));
+        t.close();
+        t.layout();
+        rect(&t, menu)
+    };
+    // Room on both sides: down and right of the point.
+    assert_eq!(
+        place((20.0, 20.0), (100.0, 80.0)),
+        (20.0, 20.0, 100.0, 80.0)
+    );
+    // Near the bottom right, up and left of it, so the pointer stays on its corner.
+    assert_eq!(
+        place((380.0, 280.0), (100.0, 80.0)),
+        (280.0, 200.0, 100.0, 80.0)
+    );
+    // Cramped on one axis only: that axis flips, the other stays.
+    assert_eq!(
+        place((380.0, 20.0), (100.0, 80.0)),
+        (280.0, 20.0, 100.0, 80.0)
+    );
+    assert_eq!(
+        place((20.0, 280.0), (100.0, 80.0)),
+        (20.0, 200.0, 100.0, 80.0)
+    );
+    // Too large for either side: kept inside the window.
+    assert_eq!(
+        place((10.0, 10.0), (500.0, 400.0)),
+        (4.0, 4.0, 500.0, 400.0)
+    );
+}
+
+#[test]
+fn a_float_too_tall_for_either_side_opens_on_the_roomier_one() {
+    let place = |side: Side| {
+        let mut t = Tree::default();
+        t.open(fixed(200.0, 300.0));
+        let anchor = Rect::new(10.0, 200.0, 60.0, 20.0);
+        let place = Place::Anchored {
+            anchor,
+            side,
+            align: Align::Start,
+        };
+        let panel = t.open_float(Style::default(), place);
+        t.leaf(fixed(60.0, 197.0), (0.0, 0.0));
+        t.close();
+        t.layout();
+        rect(&t, panel).1
+    };
+    // 80 below the anchor, 200 above: the panel fits neither, so it opens above, roomier.
+    assert_eq!(place(Side::Bottom), 4.0);
+    // The roomier side wins whichever side was asked for.
+    assert_eq!(place(Side::Top), 4.0);
+}
+
+#[test]
+fn a_panel_takes_the_room_on_the_roomier_side() {
+    let window = Rect::new(0.0, 0.0, 300.0, 200.0);
+    // 120 above the anchor, 60 below it.
+    let anchor = Rect::new(10.0, 120.0, 80.0, 20.0);
+    let below = Place::Below(anchor);
+    assert_eq!(float_room(below, window), 120.0);
+    let above = Place::Anchored {
+        anchor,
+        side: Side::Top,
+        align: Align::Start,
+    };
+    assert_eq!(float_room(above, window), 120.0);
+    // An anchor near the top takes the room below it.
+    let anchor = Rect::new(10.0, 20.0, 80.0, 20.0);
+    assert_eq!(float_room(Place::Below(anchor), window), 160.0);
+    // A dialog in the middle takes all of the window.
+    assert_eq!(float_room(Place::Center, window), 200.0);
+}
+
+#[test]
 fn fill_and_center_floats_use_the_window() {
     let mut t = Tree::default();
     t.open(fixed(200.0, 100.0));

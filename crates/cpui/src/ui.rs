@@ -125,7 +125,7 @@ use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
-use crate::layout::{NONE, Place};
+use crate::layout::{NONE, Place, float_room};
 use crate::motion::Motion;
 use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
@@ -1206,8 +1206,9 @@ impl<'a> Ui<'a> {
         (result, id, node)
     }
 
-    /// A floating panel with a scrolling body, at least `margin` from the window's top and bottom.
-    /// Padding goes inside the scroll area, whose clip would otherwise cut focus rings.
+    /// A floating panel with a scrolling body, at least `margin` from the window's edges and the
+    /// anchor, taking at most the room on the roomier side of its anchor. Padding goes inside the
+    /// scroll area, whose clip would otherwise cut focus rings.
     pub(crate) fn panel_layer<R>(
         &mut self,
         place: impl Into<OverlayPlace>,
@@ -1215,13 +1216,16 @@ impl<'a> Ui<'a> {
         margin: f32,
         f: impl FnOnce(&mut Ui<'a>) -> R,
     ) -> (R, Id, u32) {
-        let (_, window) = self.renderer.logical_size();
+        let (width, height) = self.renderer.logical_size();
+        let place = place.into();
+        let window = Rect::new(0.0, 0.0, width, height);
+        let room = float_room(place.0, window);
         let border = style.border.map_or(0.0, |(width, _)| width);
         let body = Style::column()
             .w_fill()
             .gap(style.gap)
             .padding(style.padding)
-            .max_h((window - 2.0 * margin - 2.0 * border).max(0.0));
+            .max_h((room - 2.0 * margin - 2.0 * border).max(0.0));
         let panel = Style {
             gap: 0.0,
             padding: Default::default(),
