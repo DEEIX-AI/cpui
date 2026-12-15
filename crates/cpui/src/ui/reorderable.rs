@@ -440,9 +440,13 @@ impl<'a, T, H: Hash, K: Fn(&T) -> H> Reorderable<'_, 'a, T, K> {
             };
             let (w, h) = if row { (size, width) } else { (width, size) };
             let response = ui.respond(item);
+            // The card is drawn only: its parts take no input, so the pointer still reaches the
+            // scroll area under it and the drag keeps scrolling near its edge.
+            let widgets = ui.ctx.widgets.len();
             let (_, _, node) = ui.float_layer(place, Style::column().w(w).h(h), false, |ui| {
                 ui.nested(item, |ui| f(ui, &mut items[index], &response));
             });
+            ui.ctx.widgets.truncate(widgets);
             ui.describe(item, node, accesskit::Role::ListItem).position_in_set = Some(shown_at);
             // A shadow raises the item as drawn, shaped by its surface: the first part of it with
             // a fill or a border, else its outermost. Without an opaque fill, it lies on the

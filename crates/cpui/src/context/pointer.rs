@@ -18,6 +18,9 @@ const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
 const SCROLL_EDGE: f32 = 32.0;
 /// How fast a drag at the very edge of a scroll area scrolls it, in logical pixels per second.
 const SCROLL_SPEED: f32 = 960.0;
+/// The part of [`SCROLL_SPEED`] a drag scrolls at from the inner end of the edge band: creeping
+/// only once the pointer is almost at the border feels unreliable.
+const SCROLL_FLOOR: f32 = 0.35;
 /// Wheel and trackpad scrolls this close together make one gesture, which keeps to one area,
 /// unless [`Input::scroll_began`](crate::Input::scroll_began) tells a new one began.
 const GESTURE: Duration = Duration::from_millis(300);
@@ -542,28 +545,22 @@ impl Context {
             } else {
                 &self.scroll_hits
             };
-            let Some((id, layer)) = self.topmost(hits) else {
+            let Some(near) = scroll_near(hits, horizontal, (x, y)) else {
                 continue;
             };
-            let Some(&(_, area, _)) = hits.iter().find(|h| h.0 == id) else {
-                continue;
-            };
-            if top.is_some_and(|top| layer < top) {
+            if top.is_some_and(|top| top > near.layer) {
                 continue;
             }
-            let (at, start, len) = match horizontal {
-                true => (x, area.x, area.w),
-                false => (y, area.y, area.h),
-            };
-            let edge = SCROLL_EDGE.min(len / 4.0);
-            let toward = if at < start + edge {
-                (at - start) / edge - 1.0
-            } else if at > start + len - edge {
-                1.0 - (start + len - at) / edge
+            let edge = SCROLL_EDGE.min(near.len / 4.0);
+            let toward = if near.at < near.start + edge {
+                (near.at - near.start) / edge - 1.0
+            } else if near.at > near.start + near.len - edge {
+                1.0 - (near.start + near.len - near.at) / edge
             } else {
                 continue;
             };
-            let Some(state) = self.scroll.get_mut(&id) else {
+            let toward = toward.signum() * (SCROLL_FLOOR + (1.0 - SCROLL_FLOOR) * toward.abs());
+            let Some(state) = self.scroll.get_mut(&near.id) else {
                 continue;
             };
             let end = state.metrics().max_offset();
@@ -576,6 +573,66 @@ impl Context {
         }
         more
     }
+}
+
+/// A scroll area a drag scrolls, and where the pointer is along its scrolling axis.
+struct DragScroll {
+    id: Id,
+    layer: u16,
+    at: f32,
+    start: f32,
+    len: f32,
+}
+
+impl DragScroll {
+    /// Measures `area` along the axis the drag scrolls it on.
+    fn new(id: Id, area: &Rect, layer: u16, horizontal: bool, at: (f32, f32)) -> Self {
+        let (at, start, len) = if horizontal {
+            (at.0, area.x, area.w)
+        } else {
+            (at.1, area.y, area.h)
+        };
+        Self {
+            id,
+            layer,
+            at,
+            start,
+            len,
+        }
+    }
+
+    /// How far the pointer is past an end of the area, zero while it is inside that span.
+    fn past_end(&self) -> f32 {
+        (self.start - self.at).max(self.at - (self.start + self.len))
+    }
+}
+
+/// The scroll area a drag at `at` scrolls: the one under the pointer, else the nearest one the
+/// pointer is just past an end of — dragging beyond the end of a list keeps it scrolling, as
+/// dragging at its edge does.
+fn scroll_near(hits: &[(Id, Rect, u16)], horizontal: bool, at: (f32, f32)) -> Option<DragScroll> {
+    // Under the pointer: the area of the topmost hit, as a scroll area inside another wins.
+    if let Some((id, _)) = topmost_at(hits, at)
+        && let Some(&(_, area, layer)) = hits.iter().find(|h| h.0 == id)
+    {
+        return Some(DragScroll::new(id, &area, layer, horizontal, at));
+    }
+    // Else the nearest area whose end the pointer is just past, across its full width.
+    hits.iter()
+        .filter_map(|&(id, area, layer)| {
+            let near = DragScroll::new(id, &area, layer, horizontal, at);
+            let (cross, cross_start, cross_len) = if horizontal {
+                (at.1, area.y, area.h)
+            } else {
+                (at.0, area.x, area.w)
+            };
+            let across = cross >= cross_start && cross <= cross_start + cross_len;
+            let past = near.past_end();
+            (past > 0.0 && past <= SCROLL_EDGE.min(near.len / 4.0) && across)
+                .then_some((past, near))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, near)| near)
 }
 
 /// The hit at `(x, y)`: higher layers win, then later declarations.

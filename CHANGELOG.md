@@ -23,6 +23,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A drag that carries a card over a list, or goes past the list's end, keeps scrolling it, and a drag at the inner end of the edge band scrolls at a usable speed. (#485)
 - Touch taps no longer activate another control when the finger starts on one target and lifts on another. (#450)
 - A focused `TextInput` blinks its caret, showing it for 530 ms and hiding it for 530 ms while focus stays. Typing, moving the caret, selecting, pressing the input and IME composition show it at once and restart the shown half, so an idle input asks for a repaint only at the next change rather than every frame. (#474)
 - A window that loses focus shows no caret, and drops a press or drag it may never see the release of; nothing stays pressed when it returns. (#465)

@@ -1,9 +1,11 @@
 //! Dragging and dropping in a window: the threshold that keeps clicks, drop targets, Escape,
 //! scrolling at an edge, and dropping outside the window.
 
+use std::time::Duration;
+
 use crate::common::{sized, window};
 use cpui::accesskit::Role;
-use cpui::{App, CursorIcon, DragEnd, DragOut, Key, Shortcut, Style, Ui};
+use cpui::{App, CursorIcon, DragEnd, DragOut, IconName, Key, Shortcut, Style, Ui};
 use cpui_test::Harness;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -195,6 +197,98 @@ fn a_drag_near_the_edge_of_a_scroll_area_scrolls_it_to_the_end() {
         harness.app.first < top && last.y1 <= 100.5,
         "scrolled to the end"
     );
+}
+
+/// A long list in a short scroll area, each row carrying a grip and a body of its own that takes
+/// input — as most real lists have.
+struct LongList {
+    items: Vec<u32>,
+}
+
+impl App for LongList {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.scroll().w_fill().h(120).children(|ui| {
+            ui.reorderable(&mut self.items, |item| *item)
+                .w_fill()
+                .gap(4.0)
+                .show(|ui, item, _| {
+                    ui.row().w_fill().h(30).children(|ui| {
+                        ui.row().w(22.0).h_fill().children(|ui| {
+                            ui.icon(IconName::GripVertical);
+                        });
+                        ui.row().w_fill().h_fill().children_with_response(|ui| {
+                            ui.text(format_args!("Row {item}"));
+                        });
+                    });
+                });
+        });
+    }
+}
+
+fn long_list() -> Harness<LongList> {
+    window(LongList {
+        items: (0..20).collect(),
+    })
+}
+
+/// Presses the grip of the first row, starting to carry it.
+fn carry_first(harness: &mut Harness<LongList>) {
+    let row = harness.get(Role::Label, "Row 0").center();
+    harness.press_at((8.0, row.1));
+    harness.move_to((8.0, row.1 + 10.0));
+}
+
+/// Where the last row is, in the window: it starts out far below the 120 tall area.
+fn last_row(harness: &Harness<LongList>) -> f32 {
+    harness.get(Role::Label, "Row 19").rect().y
+}
+
+/// The carried card under the pointer does not keep the area below it from scrolling: over the
+/// card's own controls, the bottom band scrolls the list to its end.
+#[test]
+fn dragging_over_a_carried_card_still_scrolls_the_area_under_it() {
+    let mut harness = long_list();
+    carry_first(&mut harness);
+    // The pointer over the card's body, which takes input.
+    harness.move_to((120.0, 110.0));
+    harness.settle();
+    assert!(last_row(&harness) < 120.0, "scrolled to the end");
+    harness.release();
+}
+
+/// Dragging past the end of the area keeps it scrolling, as at its edge; far past, it stops.
+#[test]
+fn dragging_past_the_end_of_a_list_keeps_it_scrolling() {
+    let mut harness = long_list();
+    carry_first(&mut harness);
+    harness.move_to((8.0, 130.0));
+    harness.settle();
+    assert!(last_row(&harness) < 120.0, "scrolled to the end");
+    harness.release();
+
+    let mut harness = long_list();
+    carry_first(&mut harness);
+    let before = last_row(&harness);
+    harness.move_to((8.0, 200.0));
+    harness.settle();
+    assert_eq!(last_row(&harness), before, "no scroll far from the list");
+    harness.release();
+}
+
+/// Even at the inner end of the edge band a drag scrolls at a good part of the full speed.
+#[test]
+fn a_drag_at_the_inner_end_of_the_edge_band_scrolls_at_a_good_speed() {
+    let mut harness = long_list();
+    carry_first(&mut harness);
+    let before = last_row(&harness);
+    // Inside the bottom band at its innermost pixel: the band is 32 px, or a quarter of the
+    // 120 px area, which is 30.
+    harness.move_to((8.0, 120.0 - 30.0 + 1.0));
+    harness.advance(Duration::from_millis(50));
+    // Full speed for 50 ms is 48 px; creeping at the inner end would be a couple.
+    let scrolled = before - last_row(&harness);
+    assert!(scrolled > 12.0, "scrolled {scrolled} px");
+    harness.release();
 }
 
 struct Tasks {
