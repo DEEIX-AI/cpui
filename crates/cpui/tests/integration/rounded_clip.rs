@@ -369,3 +369,41 @@ fn translucent_rounded_borders_blend_each_pixel_once_at_any_position() {
         }
     }
 }
+
+#[test]
+fn a_rounded_clip_with_a_child_draws_fractional_borders_alike_under_a_subtree_scale() {
+    struct Scene {
+        zoom: f32,
+        width: f32,
+    }
+    impl App for Scene {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.stack().fill().scale(self.zoom).children(|ui| {
+                let style = Style::column()
+                    .size(100, 60)
+                    .rounded(8)
+                    .overflow_hidden()
+                    .bg(Color::hex(0xffffff))
+                    .border(self.width, Color::hex(0xff0000));
+                ui.container(style).children(|ui| {
+                    ui.row().size(1, 1);
+                });
+            });
+        }
+    }
+
+    // The same physical surface, by the display scale or by the scale of a subtree.
+    let draw = |(side, dpi): (f32, f32), zoom, width| {
+        let mut target = Offscreen::new(side, side * 2.0 / 3.0, dpi).unwrap();
+        let mut ctx = Context::new(Theme::light());
+        ctx.frame(&mut target, &mut Scene { zoom, width });
+        target.snapshot().pixels.to_vec()
+    };
+    for width in [0.5, 1.5] {
+        assert!(
+            draw((120.0, 2.0), 1.0, width) == draw((240.0, 1.0), 2.0, width),
+            "border of {width}"
+        );
+    }
+}
+
