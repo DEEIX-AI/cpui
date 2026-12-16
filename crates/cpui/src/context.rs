@@ -31,6 +31,7 @@ use crate::file_dialog::FileDialog;
 use crate::id::{Id, IdMap, IdSet};
 use crate::inertia::Inertia;
 use crate::input::{CursorIcon, Input, Key, KeySet};
+use crate::inspect::{FOCUS_LOG, FocusChange, FocusVia, FrameTiming, TIMINGS};
 use crate::layout::{NONE, Place, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
@@ -684,6 +685,17 @@ pub struct Context {
     pub(crate) reveal: Option<Id>,
     /// The caret of a growing text input to scroll into view after layout: the input and where.
     pub(crate) reveal_caret: Option<(Id, Rect)>,
+    /// Whether frames are timed, and the last ones timed, oldest first.
+    timing: bool,
+    timings: Vec<FrameTiming>,
+    /// Whether the focused widget is outlined, and the focus changes kept while it is.
+    inspect: bool,
+    focus_log: Vec<FocusChange>,
+    /// The widget focus was with when last recorded, what moved it there, and whether the
+    /// inspector drew the last frame.
+    focused_seen: Option<Id>,
+    focus_via: FocusVia,
+    inspected: bool,
     /// Rows to scroll lists to, with `Ui::scroll_to_row` and `Ui::set_top_row`.
     pub(crate) row_requests: Vec<RowRequest>,
     /// Rows lists glide to, which go on after the frame that asked.
@@ -804,6 +816,13 @@ impl Context {
             locale: Locale::en(),
             zoom: 1.0,
             themes: [theme; 2],
+            timing: false,
+            timings: Vec::new(),
+            inspect: false,
+            focus_log: Vec::new(),
+            focused_seen: None,
+            focus_via: FocusVia::Other,
+            inspected: false,
             appearance: Appearance::System,
             system_dark: false,
             text_scale: TextScale::System,
@@ -1089,16 +1108,51 @@ impl Context {
         app: &mut A,
         app_frame: bool,
     ) -> FrameOutput {
+        let start = Instant::now();
         self.sync_zoom(renderer);
-        let ime_area = self.run_passes(renderer, app);
+        // What moves focus this frame says how, unless the frame says otherwise.
+        self.focus_via = FocusVia::Other;
+        let passes = Instant::now();
+        let (ime_area, input) = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
         self.declare_hints(renderer);
         let damaged = self.declare_damage(renderer);
         self.shrink_images();
-        let drawn = renderer.draw_frame(app_frame, |frame| paint(self, frame, app));
+        let layout = passes.elapsed().saturating_sub(input);
+        if self.inspect && self.focus != self.focused_seen {
+            self.focused_seen = self.focus;
+            if let Some(id) = self.focus {
+                if self.focus_log.len() >= FOCUS_LOG {
+                    self.focus_log.remove(0);
+                }
+                self.focus_log.push(FocusChange {
+                    id,
+                    via: self.focus_via,
+                });
+            }
+        }
+        let painted = Instant::now();
+        let drawn = renderer.draw_frame(app_frame, |frame| {
+            paint(self, frame, app);
+            if self.inspect {
+                crate::paint::inspect(self, frame);
+            }
+        });
         if drawn {
             self.keep_paints(renderer.logical_size());
         }
+        if self.timing {
+            if self.timings.len() >= TIMINGS {
+                self.timings.remove(0);
+            }
+            self.timings.push(FrameTiming {
+                input,
+                layout,
+                paint: painted.elapsed(),
+                total: start.elapsed(),
+            });
+        }
+        self.inspected = self.inspect;
         self.finish_output(drawn, ime_area, damaged)
     }
 
@@ -1118,15 +1172,22 @@ impl Context {
         self.painted_with = Some((self.theme, size, self.scale));
     }
 
-    /// Rebuilds the interface until it is stable.
-    fn run_passes<A: App>(&mut self, renderer: &mut Renderer, app: &mut A) -> Option<Rect> {
+    /// Rebuilds the interface until it is stable, and returns the input method area with how
+    /// long routing the input took.
+    fn run_passes<A: App>(
+        &mut self,
+        renderer: &mut Renderer,
+        app: &mut A,
+    ) -> (Option<Rect>, Duration) {
         // Input that has to follow a key's effect waits for a later pass, as do requests from
         // assistive technology after the first.
         self.input.hold_later();
         // The input that ends a press is gone after the first pass; the menu it held is not.
         let ends_press = self.input.released || self.input.cancel;
+        let beginning = Instant::now();
         self.begin();
         self.drag_begin(renderer.logical_size());
+        let input = beginning.elapsed();
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
@@ -1167,7 +1228,7 @@ impl Context {
             || self.unsettled()
             || !self.access_requests.is_empty()
             || self.theme_fade.is_some();
-        ime_area
+        (ime_area, input)
     }
 
     /// Collects the output of a drawn frame and clears the per-frame input.
@@ -2111,3 +2172,116 @@ pub(crate) fn scroll_px(offset: f32, scale: f32) -> i32 {
 
 #[cfg(test)]
 mod tests;
+
+impl Context {
+    /// Starts or stops timing frames, keeping the last 120 of them for
+    /// [`frame_times`](Self::frame_times) and [`frame_trace`](Self::frame_trace). Off by default,
+    /// and turning it off forgets the frames kept so far.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// ctx.profile_frames(true);
+    /// assert!(ctx.frame_times().is_empty());
+    /// ```
+    pub fn profile_frames(&mut self, on: bool) {
+        self.timing = on;
+        if !on {
+            self.timings.clear();
+        }
+    }
+
+    /// The frames timed since [`profile_frames`](Self::profile_frames) turned it on, oldest
+    /// first.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let ctx = cpui::Context::new(cpui::Theme::light());
+    /// assert!(ctx.frame_times().is_empty());
+    /// ```
+    pub fn frame_times(&self) -> &[FrameTiming] {
+        &self.timings
+    }
+
+    /// The frames timed since [`profile_frames`](Self::profile_frames) turned it on, as JSON for a
+    /// profiler: `{"frames":[{"input":0.012,"layout":0.345,"paint":0.210,"total":0.601}]}`, each
+    /// phase in milliseconds, oldest first.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # struct Counter(u32);
+    /// # impl cpui::App for Counter {
+    /// #     fn ui(&mut self, ui: &mut cpui::Ui<'_>) {
+    /// #         ui.profile_frames(true);
+    /// #         ui.text(format_args!("{}", self.0));
+    /// #     }
+    /// # }
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # let mut target = cpui::Offscreen::new(200.0, 100.0, 1.0)?;
+    /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// # let mut app = Counter(0);
+    /// # ctx.frame(&mut target, &mut app);
+    /// let trace = ctx.frame_trace();
+    /// assert!(trace.starts_with("{\"frames\":[{\"input\":"));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn frame_trace(&self) -> String {
+        use std::fmt::Write;
+
+        let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+        let mut trace = String::with_capacity(self.timings.len() * 64 + 16);
+        trace.push_str("{\"frames\":[");
+        for (i, time) in self.timings.iter().enumerate() {
+            if i > 0 {
+                trace.push(',');
+            }
+            let _ = write!(
+                trace,
+                "{{\"input\":{:.3},\"layout\":{:.3},\"paint\":{:.3},\"total\":{:.3}}}",
+                ms(time.input),
+                ms(time.layout),
+                ms(time.paint),
+                ms(time.total)
+            );
+        }
+        trace.push_str("]}");
+        trace
+    }
+
+    /// Outlines the focused widget with its id, role and bounds, and keeps the focus changes for
+    /// [`focus_history`](Self::focus_history). Off by default, and turning it off forgets the
+    /// history kept so far. While it is on, the whole frame is redrawn each time it is drawn, so
+    /// that the outline leaves nothing behind.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut ctx = cpui::Context::new(cpui::Theme::light());
+    /// ctx.inspect_focus(true);
+    /// assert!(ctx.focus_history().is_empty());
+    /// ```
+    pub fn inspect_focus(&mut self, on: bool) {
+        self.inspect = on;
+        if !on {
+            self.focus_log.clear();
+            self.focused_seen = None;
+        }
+    }
+
+    /// The focus changes since [`inspect_focus`](Self::inspect_focus) turned it on, oldest first,
+    /// up to 32, each with the widget focused and what moved it there.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let ctx = cpui::Context::new(cpui::Theme::light());
+    /// assert!(ctx.focus_history().is_empty());
+    /// ```
+    pub fn focus_history(&self) -> &[FocusChange] {
+        &self.focus_log
+    }
+}

@@ -5,6 +5,7 @@ use cpui_render::Rect;
 use super::{Context, FocusRequest, ScrollState, scroll_px};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
+use crate::inspect::FocusVia;
 use crate::layout::NONE;
 
 impl Context {
@@ -265,6 +266,10 @@ impl Context {
         }?;
         let next = Some(id);
         self.focus = next;
+        self.focus_via = match self.input.shift {
+            true => FocusVia::BackTab,
+            false => FocusVia::Tab,
+        };
         (self.focus_visible, self.tabbed, self.reveal_focus) = (true, next, true);
         next
     }

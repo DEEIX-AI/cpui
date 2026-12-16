@@ -165,3 +165,8 @@ with `cpui-test`.
 
 Set `CPUI_TRACE=1` to write window events and every frame to standard error. An idle window
 writes nothing.
+
+While debugging, `ui.profile_frames(true)` times each frame as it routes input, builds and lays
+out the interface and paints it. `ui.frame_times()` hands back the last 120 frames, and
+`ui.frame_trace()` writes them as JSON for a profiler. Nothing is timed unless asked, and the
+overhead is a few clock reads per frame.

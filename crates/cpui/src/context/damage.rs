@@ -200,8 +200,16 @@ impl Context {
             });
         }
         let (w, h) = renderer.logical_size();
-        if renderer.is_invalidated() || self.painted_with != Some((self.theme, (w, h), self.scale))
+        // The focus inspector draws over the frame wherever it likes: redraw all of it while it is
+        // on, and once more when it is turned off, so that the outline leaves nothing behind.
+        let inspected = self.inspect || self.inspected;
+        if renderer.is_invalidated()
+            || self.painted_with != Some((self.theme, (w, h), self.scale))
+            || inspected
         {
+            if inspected {
+                renderer.damage_next_frame(Rect::new(0.0, 0.0, w, h));
+            }
             return w * h;
         }
         if let Some(moved) = self.moved_area(renderer) {

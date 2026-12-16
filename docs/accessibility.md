@@ -122,6 +122,9 @@ those while it has the focus. The [custom widgets](widgets.md) guide has a compl
 - For a temporarily unavailable button that users still need to find, use
   `focusable_when_disabled(true)` and give the reason with `tooltip` or `aria_description`. It
   remains disabled and cannot be activated; the tooltip can still open on keyboard focus.
+- To see where Tab and Shift+Tab go, `ui.inspect_focus(true)` outlines the focused widget with
+  its id, role and bounds, and `ui.focus_history()` lists the focus changes with what moved
+  focus. It is a development aid, off by default.
 - A shortcut that needs no focus belongs in the app's key bindings; see the
   [guide](guide.md#actions-and-key-bindings).
 

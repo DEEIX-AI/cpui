@@ -490,6 +490,18 @@ impl Context {
         }
         true
     }
+
+    /// The role of the record that describes widget `id`, itself or through the widget whose
+    /// part it is, if one does.
+    pub(crate) fn role_of(&self, id: Id) -> Option<Role> {
+        let role = |id| self.access.iter().find(|access| access.is_of(id)).map(|a| a.role);
+        role(id).or_else(|| {
+            let whole = (self.parts.iter().chain(&self.parts_before))
+                .find(|&&(_, part)| part == id)
+                .map(|&(whole, _)| whole)?;
+            role(whole)
+        })
+    }
 }
 
 /// An action from assistive technology waiting for its pass.

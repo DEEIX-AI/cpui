@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Ui::profile_frames` times each frame as it routes input, builds and lays out the interface and paints it; `Ui::frame_times` hands back the last 120 frames, and `Ui::frame_trace` writes them as JSON for a profiler. Nothing is timed unless asked. (#481)
+- `Ui::inspect_focus` outlines the focused widget with its id, role and bounds, and `Ui::focus_history` lists the focus changes with whether Tab or Shift+Tab made them. It is off by default. (#480)
 - `installed_fonts()` can be read again with `refresh_installed_fonts()`, so fonts installed while the app runs appear without a restart. `FontFamily::aliases` holds the other names a family goes by, its localized family names and its PostScript name, and a font requested by any of them resolves. (#469)
 - macOS lists `SF Pro Rounded`, `SF Compact` and `New York` among the installed families. (#469)
 - `Ui::canvas` and `Ui::custom_area` take `track_pointer`, which asks for a frame on every move of the pointer over the area, so a hand cursor over a link, a crosshair or a readout under the pointer no longer goes stale; `Context::pointer_moved` is the check a host applies to each move. (#488)
