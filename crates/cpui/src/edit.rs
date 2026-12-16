@@ -126,29 +126,29 @@ pub(crate) enum Join {
 const JOIN: Duration = Duration::from_secs(1);
 
 /// Undo steps kept; the oldest go first.
-const STEPS: usize = 100;
+pub(crate) const STEPS: usize = 100;
 
 /// An undoable change: `removed` replaced by `inserted` at byte `at`.
-struct Step {
-    at: usize,
-    removed: String,
-    inserted: String,
-    join: Join,
+pub(crate) struct Step {
+    pub(crate) at: usize,
+    pub(crate) removed: String,
+    pub(crate) inserted: String,
+    pub(crate) join: Join,
     /// The selection before the change and after it.
-    before: Cursor,
-    after: Cursor,
+    pub(crate) before: Cursor,
+    pub(crate) after: Cursor,
 }
 
 /// The undo and redo steps of one text, holding only the text each step changed.
 #[derive(Default)]
 pub(crate) struct History {
-    steps: VecDeque<Step>,
+    pub(crate) steps: VecDeque<Step>,
     /// The steps before this index are done; the rest were undone and can be redone.
-    done: usize,
+    pub(crate) done: usize,
     /// When the last step was made or extended; none after undo and redo, which nothing joins.
-    last: Option<Instant>,
+    pub(crate) last: Option<Instant>,
     /// A hash of the text as the history last left it, to tell when it was replaced from outside.
-    text: u64,
+    pub(crate) text: u64,
 }
 
 impl History {
@@ -208,12 +208,29 @@ impl History {
     /// Undoes the last step done; false if there is none.
     pub(crate) fn undo(&mut self, text: &mut String, cursor: &mut Cursor) -> bool {
         self.sync(text);
-        let Some(step) = self.done.checked_sub(1).map(|at| &self.steps[at]) else {
+        let Some(index) = self.done.checked_sub(1).filter(|&index| index < self.steps.len()) else {
             return false;
         };
-        text.replace_range(step.at..step.at + step.inserted.len(), &step.removed);
-        *cursor = step.before;
-        self.done -= 1;
+        let bounds = {
+            let step = &self.steps[index];
+            step.at
+                .checked_add(step.inserted.len())
+                .filter(|&end| {
+                    step.at <= text.len()
+                        && end <= text.len()
+                        && text.is_char_boundary(step.at)
+                        && text.is_char_boundary(end)
+                })
+                .map(|end| (step.at, end))
+        };
+        let Some((at, end)) = bounds else {
+            *self = History::default();
+            return false;
+        };
+        let before = self.steps[index].before;
+        text.replace_range(at..end, &self.steps[index].removed);
+        *cursor = before.clamp(text);
+        self.done = index;
         self.moved(text);
         true
     }
@@ -221,12 +238,30 @@ impl History {
     /// Does the last step undone again; false if there is none.
     pub(crate) fn redo(&mut self, text: &mut String, cursor: &mut Cursor) -> bool {
         self.sync(text);
-        let Some(step) = self.steps.get(self.done) else {
+        let index = self.done;
+        if index >= self.steps.len() {
+            return false;
+        }
+        let bounds = {
+            let step = &self.steps[index];
+            step.at
+                .checked_add(step.removed.len())
+                .filter(|&end| {
+                    step.at <= text.len()
+                        && end <= text.len()
+                        && text.is_char_boundary(step.at)
+                        && text.is_char_boundary(end)
+                })
+                .map(|end| (step.at, end))
+        };
+        let Some((at, end)) = bounds else {
+            *self = History::default();
             return false;
         };
-        text.replace_range(step.at..step.at + step.removed.len(), &step.inserted);
-        *cursor = step.after;
-        self.done += 1;
+        let after = self.steps[index].after;
+        text.replace_range(at..end, &self.steps[index].inserted);
+        *cursor = after.clamp(text);
+        self.done = index + 1;
         self.moved(text);
         true
     }

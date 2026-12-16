@@ -139,15 +139,20 @@ mod ui;
 mod window;
 mod wrap;
 
+pub mod services;
+
 pub use accesskit;
 pub use action::{Action, Keymap, KeymapProblem};
 #[cfg(target_os = "android")]
 pub use app::AndroidApp;
 #[cfg(not(any(target_os = "android", target_os = "ios", target_arch = "wasm32")))]
 pub use app::run_in_background;
-pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run};
+pub use app::{
+    App, AppControl, AppRequests, Appearance, Error, Options, TextScale, Waker, run, update_app,
+};
 pub use clipboard::ClipboardImage;
 pub use context::{Context, FrameOutput};
+pub use cpui_macros::hmr;
 pub use cpui_render::{
     Color, ColorStop, Corners, Covered, Direction as TextDirection, FillRule, Font, FontError,
     FontKind, FontSet, FontSpec, FontStack, FontSystem, FontWeight, FontWeights, Frame,
@@ -155,7 +160,7 @@ pub use cpui_render::{
     StrokeStyle, SubpixelOrder, TextAntialias, TextCluster,
 };
 pub use date::{Date, Time};
-pub use drag_out::{DragEnd, DragOut};
+pub use drag_out::{DragEnd, DragImage, DragOut};
 pub use file_dialog::{FileDialog, FileDialogKind, FileDialogOutcome, FileFilter};
 pub use id::Id;
 pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Pinch, Shortcut};

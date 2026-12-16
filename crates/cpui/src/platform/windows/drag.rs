@@ -30,7 +30,7 @@ use crate::drag_out::{DragEnd, DragImage, DragOut};
 
 /// What a drag carries, in the formats of the clipboard.
 #[implement(IDataObject)]
-struct Data {
+pub(super) struct Data {
     /// The text as UTF-16 with a NUL at its end and `\r\n` for line breaks.
     text: Option<Vec<u8>>,
     /// A `DROPFILES` header and the paths as UTF-16, each ended by a NUL, and one more at the end.
@@ -38,7 +38,7 @@ struct Data {
 }
 
 impl Data {
-    fn new(out: &DragOut) -> Data {
+    pub(super) fn new(out: &DragOut) -> Data {
         let text = out.text.as_deref().filter(|t| !t.is_empty()).map(|text| {
             let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
             let units = text.encode_utf16().chain([0]);

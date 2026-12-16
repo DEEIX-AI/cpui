@@ -897,7 +897,7 @@ impl<'a> Ui<'a> {
         match (&self.ctx.clipboard, &self.ctx.clipboard_image) {
             (Some(text), _) => Some(text.clone()),
             (None, Some(_)) => None,
-            (None, None) => crate::platform::clipboard_text(),
+            (None, None) => crate::services::clipboard_text(),
         }
     }
 
@@ -928,7 +928,7 @@ impl<'a> Ui<'a> {
         match (&self.ctx.clipboard_image, &self.ctx.clipboard) {
             (Some(image), _) => Some(image.clone()),
             (None, Some(_)) => None,
-            (None, None) => crate::platform::clipboard_image(),
+            (None, None) => crate::services::clipboard_image(),
         }
     }
 
@@ -1935,6 +1935,63 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn input(&self) -> &crate::input::Input {
         &self.ctx.input
+    }
+
+    /// A number that changes once for each frame built for this window, the same in every pass
+    /// of that frame. A host runtime uses it to run per-frame work once.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let frame = ui.frame_id();
+    /// # let _ = frame;
+    /// # });
+    /// ```
+    pub fn frame_id(&self) -> u64 {
+        self.ctx.frame_id
+    }
+
+    /// Returns the system text size factor in use for this window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let _scale = ui.system_text_scale();
+    /// # });
+    /// ```
+    pub fn system_text_scale(&self) -> f32 {
+        self.ctx.system_text_scale()
+    }
+
+    /// Sets whether this window wants the input method enabled and where its candidates open,
+    /// overriding the focused widget's own state for this frame. A host runtime that shows an
+    /// interface rendered elsewhere calls it with the hosted interface's IME state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.set_host_ime(false, None);
+    /// # });
+    /// ```
+    pub fn set_host_ime(&mut self, allowed: bool, area: Option<Rect>) {
+        self.ctx.host_ime = Some((allowed, area));
+    }
+
+    /// Sets the hosted interface's current IME target so the host can reset the input method when
+    /// focus moves between inputs. `None` means the hosted interface has no IME target.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.set_host_ime_target(None);
+    /// # });
+    /// ```
+    pub fn set_host_ime_target(&mut self, target: Option<Id>) {
+        self.ctx.host_ime_target = Some(target);
     }
 
     /// Shows the tooltip `text` once the pointer rests on the widget of `response`, as

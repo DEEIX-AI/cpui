@@ -17,6 +17,21 @@ fn text_after_a_key_waits_for_a_later_pass() {
 }
 
 #[test]
+fn begin_frame_keeps_held_input_for_the_next_frame() {
+    let mut input = Input::default();
+    input.push_key(Key::Backspace);
+    input.text.push('x');
+    input.hold_later();
+    input.end_frame();
+    assert!(input.has_held());
+    input.begin_frame();
+    assert_eq!(input.text, "");
+    assert!(input.has_held());
+    assert!(input.release_held());
+    assert_eq!(input.text, "x");
+}
+
+#[test]
 fn keys_after_tab_wait_and_keep_their_place() {
     let mut input = Input::default();
     input.keys.push(Key::Left);

@@ -73,6 +73,8 @@ mod guides {
 )]
 mod freedesktop;
 mod platform;
+#[doc(hidden)]
+pub mod remote;
 // Unused where notifications are unsupported.
 #[cfg_attr(any(target_os = "android", not(any(unix, windows))), allow(dead_code))]
 mod shared;
@@ -86,6 +88,11 @@ use std::sync::Arc;
 pub use cpui::Waker;
 
 use shared::Shared;
+
+enum Backend {
+    Native(platform::Backend),
+    Remote(remote::RemoteNotifications),
+}
 
 /// The system notification center of the application. Create one and keep it.
 ///
@@ -106,7 +113,7 @@ use shared::Shared;
 /// ```
 pub struct Notifications {
     shared: Arc<Shared>,
-    backend: platform::Backend,
+    backend: Backend,
 }
 
 impl Notifications {
@@ -140,7 +147,12 @@ impl Notifications {
     /// ```
     pub fn new(app_name: impl Into<String>, waker: Waker) -> Result<Notifications, Error> {
         let shared = Arc::new(Shared::new(waker));
-        let backend = platform::Backend::new(&app_name.into(), shared.clone())?;
+        let app_name = app_name.into();
+        let backend = if cpui::services::installed().is_some() {
+            Backend::Remote(remote::RemoteNotifications::new(&app_name, shared.clone())?)
+        } else {
+            Backend::Native(platform::Backend::new(&app_name, shared.clone())?)
+        };
         Ok(Notifications { shared, backend })
     }
 
@@ -180,7 +192,10 @@ impl Notifications {
     /// }
     /// ```
     pub fn send(&self, key: impl Into<String>, notification: Notification) -> Result<(), Error> {
-        self.backend.send(key.into(), notification)
+        match &self.backend {
+            Backend::Native(backend) => backend.send(key.into(), notification),
+            Backend::Remote(backend) => backend.send(&key.into(), notification),
+        }
     }
 
     /// Removes the notification shown under `key`, for example once its request was answered in
@@ -200,7 +215,10 @@ impl Notifications {
     /// # });
     /// ```
     pub fn remove(&self, key: &str) {
-        self.backend.remove(key);
+        match &self.backend {
+            Backend::Native(backend) => backend.remove(key),
+            Backend::Remote(backend) => backend.remove(key),
+        }
     }
 
     /// Removes all notifications of the application.
@@ -220,7 +238,10 @@ impl Notifications {
     /// # });
     /// ```
     pub fn clear(&self) {
-        self.backend.clear();
+        match &self.backend {
+            Backend::Native(backend) => backend.clear(),
+            Backend::Remote(backend) => backend.clear(),
+        }
     }
 
     /// Returns the keys of the notifications clicked since the last call, oldest first.
@@ -244,6 +265,9 @@ impl Notifications {
     /// ```
     #[must_use]
     pub fn clicked(&self) -> Vec<String> {
+        if let Backend::Remote(backend) = &self.backend {
+            backend.poll();
+        }
         self.shared.take_clicks()
     }
 
@@ -270,6 +294,9 @@ impl Notifications {
     /// ```
     #[must_use]
     pub fn permission(&self) -> Permission {
+        if let Backend::Remote(backend) = &self.backend {
+            backend.poll();
+        }
         self.shared.permission()
     }
 
@@ -292,13 +319,18 @@ impl Notifications {
     /// # });
     /// ```
     pub fn request_permission(&self) {
-        self.backend.request_permission();
+        match &self.backend {
+            Backend::Native(backend) => backend.request_permission(),
+            Backend::Remote(backend) => backend.request_permission(),
+        }
     }
 }
 
 impl std::fmt::Debug for Notifications {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Notifications").field("permission", &self.permission()).finish()
+        f.debug_struct("Notifications")
+            .field("permission", &self.shared.permission())
+            .finish()
     }
 }
 

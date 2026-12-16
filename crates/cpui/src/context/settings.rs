@@ -143,6 +143,55 @@ impl Context {
         }
     }
 
+    /// Mirrors the interface settings every window shares: themes, appearance, locale, zoom,
+    /// text scale and keymap, from another window's context.
+    ///
+    /// A host runtime showing an interface rendered in another module calls this after a window
+    /// changes a shared setting, so its other windows follow.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut window = Context::new(Theme::light());
+    /// let mut other = Context::new(Theme::light());
+    /// window.set_zoom(1.5);
+    /// other.copy_shared_settings_from(&window);
+    /// assert_eq!(other.zoom(), 1.5);
+    /// ```
+    pub fn copy_shared_settings_from(&mut self, other: &Context) {
+        let mut changed = false;
+        if self.themes != other.themes {
+            self.themes = other.themes;
+            changed = true;
+        }
+        if self.appearance != other.appearance {
+            self.appearance = other.appearance;
+            changed = true;
+        }
+        if self.locale != other.locale {
+            self.locale = other.locale;
+            changed = true;
+        }
+        if self.text_scale != other.text_scale {
+            self.text_scale = other.text_scale;
+            changed = true;
+        }
+        if self.zoom != other.zoom {
+            self.zoom = other.zoom;
+            changed = true;
+        }
+        if *self.keymap != *other.keymap {
+            self.keymap = Arc::clone(&other.keymap);
+            changed = true;
+        }
+        if changed {
+            self.resolve_theme();
+            self.settle = true;
+        }
+    }
+
     pub(crate) fn themes(&self) -> (Theme, Theme) {
         (self.themes[0], self.themes[1])
     }
@@ -476,6 +525,37 @@ impl Context {
     /// ```
     pub fn set_waker(&mut self, waker: Waker) {
         self.waker = waker;
+    }
+
+    /// Returns the system text size factor in use.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    /// let ctx = Context::new(Theme::light());
+    /// assert_eq!(ctx.system_text_scale(), 1.0);
+    /// ```
+    pub fn system_text_scale(&self) -> f32 {
+        self.system_text_scale
+    }
+
+    /// Sets the screens a host runtime reports, replacing any read from a native window.
+    ///
+    /// A hosted interface has no native window of its own, so its host calls this with the screens
+    /// it sees.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Monitor, Rect, Theme};
+    /// let area = Rect::new(0.0, 0.0, 1280.0, 720.0);
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_monitors(vec![Monitor::new(area, area, 1.0, true)]);
+    /// ```
+    pub fn set_monitors(&mut self, monitors: Vec<crate::window::Monitor>) {
+        self.monitors.take();
+        let _ = self.monitors.set((monitors, Vec::new()));
     }
 }
 

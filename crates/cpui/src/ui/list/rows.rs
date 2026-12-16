@@ -124,6 +124,54 @@ pub(crate) struct ListRows {
     pub(crate) seen: u64,
 }
 
+/// Persistent state of a virtual list: its top row and key, and measured row heights.
+#[derive(Clone)]
+pub(crate) struct ListRowsSnapshot {
+    pub(crate) top: usize,
+    pub(crate) key: Option<Id>,
+    pub(crate) fixed: f32,
+    pub(crate) count: usize,
+    /// Estimated height and per-row measured heights (negative when not measured).
+    pub(crate) heights: Option<(f32, Vec<f32>)>,
+}
+
+impl ListRows {
+    /// Copies the state worth keeping across a reload.
+    pub(crate) fn snapshot(&self) -> ListRowsSnapshot {
+        ListRowsSnapshot {
+            top: self.top,
+            key: self.key,
+            fixed: self.fixed,
+            count: self.count,
+            heights: self.heights.as_ref().map(|heights| (heights.estimate, heights.rows.clone())),
+        }
+    }
+
+    /// Restores a snapshot; the next update and layout fill in built rows and visibility.
+    pub(crate) fn restore(snapshot: ListRowsSnapshot) -> ListRows {
+        let heights = snapshot.heights.map(|(estimate, rows)| {
+            let mut heights = Heights {
+                estimate,
+                rows,
+                sums: Vec::new(),
+                smallest: None,
+            };
+            heights.rebuild();
+            heights.smallest =
+                heights.rows.iter().filter(|&&height| height >= 0.0).copied().reduce(f32::min);
+            heights
+        });
+        ListRows {
+            heights,
+            fixed: snapshot.fixed,
+            count: snapshot.count,
+            top: snapshot.top,
+            key: snapshot.key,
+            ..ListRows::default()
+        }
+    }
+}
+
 impl ListRows {
     pub(super) fn places(&self) -> Places<'_> {
         match &self.heights {
@@ -150,9 +198,9 @@ impl ListRows {
                 return None;
             }
             // Most often as many rows came or went above it as the count changed by.
-            let guess = (self.top + count).saturating_sub(self.count);
-            let near = |d| [self.top.checked_sub(d), Some(self.top + d)];
-            let outward = (1..count.max(self.top + 1)).flat_map(near).flatten();
+            let guess = self.top.saturating_add(count).saturating_sub(self.count);
+            let near = |d| [self.top.checked_sub(d), self.top.checked_add(d)];
+            let outward = (1..count.max(self.top.saturating_add(1))).flat_map(near).flatten();
             std::iter::once(guess).chain(outward).find(|&row| at(row))
         });
         if let Some(row) = moved {

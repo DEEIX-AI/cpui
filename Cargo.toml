@@ -15,8 +15,12 @@ authors = ["Chenyme", "DEEIX AI"]
 
 [workspace.dependencies]
 cpui = { path = "crates/cpui", version = "0.3.0" }
+cpui-macros = { path = "crates/cpui-macros", version = "0.3.0" }
 cpui-render = { path = "crates/cpui-render", version = "0.3.0" }
 cpui-icons = { path = "crates/cpui-icons", version = "0.3.0", default-features = false }
+proc-macro2 = "1"
+quote = "1"
+syn = { version = "2", features = ["full", "visit"] }
 winit = { version = "0.30.13", features = ["android-native-activity"] }
 # Text shaping.
 harfrust = "0.16.2"
@@ -78,6 +82,10 @@ web-time = "1"
 wasm-bindgen = "0.2"
 js-sys = "0.3"
 web-sys = "0.3"
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+bincode = { version = "2", features = ["serde"] }
+serde_json = "1"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

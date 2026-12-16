@@ -1,0 +1,17 @@
+[package]
+name = "cpui-view"
+description = "Protocol, guest harness and C ABI for CPUI apps loaded into a dev host. Not published."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+cpui.workspace = true
+accesskit = { workspace = true, features = ["serde"] }
+serde.workspace = true
+bincode.workspace = true
+
+[lints]
+workspace = true

@@ -61,7 +61,35 @@ pub enum Acquired {
 #[derive(Debug)]
 pub struct SingleInstance {
     shared: Arc<Shared>,
-    _endpoint: platform::Endpoint,
+    endpoint: Endpoint,
+}
+
+#[allow(dead_code)]
+#[derive(Debug)]
+enum Endpoint {
+    Native(platform::Endpoint),
+    Remote(u64),
+}
+
+impl SingleInstance {
+    pub(crate) fn from_remote(host_id: u64) -> SingleInstance {
+        SingleInstance {
+            shared: Arc::new(Mailbox::default()),
+            endpoint: Endpoint::Remote(host_id),
+        }
+    }
+
+    pub(crate) fn receive_remote(&self, args: Vec<OsString>, cwd: PathBuf, token: Option<String>) {
+        self.shared.push(Activation { args, cwd, token });
+    }
+}
+
+impl Drop for SingleInstance {
+    fn drop(&mut self) {
+        if let Endpoint::Remote(host_id) = &self.endpoint {
+            crate::remote::release_remote(*host_id);
+        }
+    }
 }
 
 impl SingleInstance {
@@ -126,6 +154,9 @@ impl SingleInstance {
         args: impl IntoIterator<Item = A>,
     ) -> Result<Acquired, Error> {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        if cpui::services::installed().is_some() {
+            return crate::remote::acquire_remote(id, args);
+        }
         SingleInstance::acquire_with_token(id, args, launch_token())
     }
 
@@ -142,7 +173,7 @@ impl SingleInstance {
                 Claim::Held(endpoint) => {
                     return Ok(Acquired::Held(SingleInstance {
                         shared,
-                        _endpoint: endpoint,
+                        endpoint: Endpoint::Native(endpoint),
                     }));
                 }
                 Claim::Taken => {
@@ -198,6 +229,11 @@ impl SingleInstance {
     /// }
     /// ```
     pub fn activations(&self) -> impl Iterator<Item = Activation> + use<> {
+        if let Endpoint::Remote(host_id) = &self.endpoint {
+            for activation in crate::remote::remote_activations(*host_id) {
+                self.shared.push(activation);
+            }
+        }
         self.shared.take()
     }
 }
@@ -220,9 +256,9 @@ impl SingleInstance {
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Activation {
-    args: Vec<OsString>,
-    cwd: PathBuf,
-    token: Option<String>,
+    pub(crate) args: Vec<OsString>,
+    pub(crate) cwd: PathBuf,
+    pub(crate) token: Option<String>,
 }
 
 impl Activation {

@@ -1,0 +1,29 @@
+[package]
+name = "cpui-dev"
+description = "A stable dev host that hot-swaps an in-process CPUI app module. Not published."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lib]
+name = "cpui_dev"
+path = "src/lib.rs"
+
+[[bin]]
+name = "cpui-dev"
+path = "src/main.rs"
+
+[dependencies]
+cpui.workspace = true
+cpui-desktop = { path = "../../crates/cpui-desktop" }
+cpui-notify = { path = "../../crates/cpui-notify" }
+cpui-view = { path = "../cpui-view" }
+libloading.workspace = true
+bincode.workspace = true
+serde_json.workspace = true
+syn.workspace = true
+
+[lints]
+workspace = true

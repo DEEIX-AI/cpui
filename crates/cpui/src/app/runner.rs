@@ -706,7 +706,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             }
             Event::Access(event) => {
                 if let Some(index) = self.find(event.window_id) {
-                    self.views[index].access_event(event.window_event, trace);
+                    self.views[index].access_event(&mut self.app, event.window_event, trace);
                 }
             }
             Event::Quit => self.quit_requested(event_loop),

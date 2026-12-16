@@ -3,12 +3,7 @@
 #[path = "common/gallery.rs"]
 mod gallery;
 
-use cpui::{Locale, Options};
-
+#[cpui::hmr(snapshot = serde)]
 fn main() -> Result<(), cpui::Error> {
-    let options = Options::new("CPUI Gallery")
-        .size(1040, 720)
-        .min_size(360, 320)
-        .locale(Locale::zh_cn());
-    cpui::run(options, gallery::Gallery::new())
+    cpui::run(gallery::options(), gallery::Gallery::new())
 }

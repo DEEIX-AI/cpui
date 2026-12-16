@@ -18,6 +18,7 @@ use cpui::{Bitmap, Waker};
 use crate::Error;
 use crate::mailbox::Mailbox;
 
+pub(crate) use menu::Entry;
 pub use menu::{TrayItem, TrayMenu};
 
 /// What the user did to a [`Tray`], read with [`Tray::events`].
@@ -118,9 +119,15 @@ pub enum TrayEvent {
 #[derive(Debug)]
 pub struct Tray {
     inbox: Arc<Mailbox<TrayEvent>>,
-    backend: platform::Backend,
+    backend: Backend,
     /// What the system keeps for the thread that made it.
     _thread: PhantomData<*const ()>,
+}
+
+#[derive(Debug)]
+enum Backend {
+    Native(platform::Backend),
+    Remote(crate::remote::RemoteTray),
 }
 
 impl Tray {
@@ -154,7 +161,11 @@ impl Tray {
     /// ```
     pub fn new(app_id: &str, icon: &Bitmap) -> Result<Tray, Error> {
         let inbox = Arc::new(Mailbox::default());
-        let backend = platform::Backend::new(&inbox, app_id, icon)?;
+        let backend = if cpui::services::installed().is_some() {
+            Backend::Remote(crate::remote::RemoteTray::new(app_id, icon)?)
+        } else {
+            Backend::Native(platform::Backend::new(&inbox, app_id, icon)?)
+        };
         Ok(Tray {
             inbox,
             backend,
@@ -176,7 +187,10 @@ impl Tray {
     /// # }
     /// ```
     pub fn set_icon(&self, icon: &Bitmap) {
-        self.backend.set_icon(icon);
+        match &self.backend {
+            Backend::Native(backend) => backend.set_icon(icon),
+            Backend::Remote(backend) => backend.set_icon(icon),
+        }
     }
 
     /// Sets the text shown when the pointer rests on the icon: at most 127 characters on Windows,
@@ -192,7 +206,10 @@ impl Tray {
     /// # }
     /// ```
     pub fn set_tooltip(&self, tooltip: &str) {
-        self.backend.set_tooltip(tooltip);
+        match &self.backend {
+            Backend::Native(backend) => backend.set_tooltip(tooltip),
+            Backend::Remote(backend) => backend.set_tooltip(tooltip),
+        }
     }
 
     /// Sets the menu the user opens from the icon, in place of the one before. A tray made with
@@ -208,7 +225,10 @@ impl Tray {
     /// # }
     /// ```
     pub fn set_menu(&self, menu: &TrayMenu) {
-        self.backend.set_menu(menu);
+        match &self.backend {
+            Backend::Native(backend) => backend.set_menu(menu),
+            Backend::Remote(backend) => backend.set_menu(menu),
+        }
     }
 
     /// Sets the waker that requests a frame whenever the user uses the icon, so that
@@ -244,7 +264,12 @@ impl Tray {
     /// # }
     /// ```
     pub fn events(&self) -> impl Iterator<Item = TrayEvent> + use<> {
-        self.inbox.take()
+        if let Backend::Remote(backend) = &self.backend {
+            for event in backend.events() {
+                self.inbox.push(event);
+            }
+        }
+        self.inbox.take().collect::<Vec<_>>().into_iter()
     }
 }
 
