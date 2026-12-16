@@ -108,9 +108,9 @@ pub mod __private {
     ) -> Result<(Options, Box<dyn Backend>), String>
     where
         A: cpui::App + serde::Serialize + serde::de::DeserializeOwned,
-        F: FnOnce() -> (Options, A),
+        F: FnOnce() -> Result<(Options, A), String>,
     {
-        let (options, fresh) = factory();
+        let (options, fresh) = factory()?;
         let app: A = crate::snapshot::load_serde_or_init(app_bytes, || fresh);
         let saved: fn(&A) -> Vec<u8> = crate::snapshot::save_serde;
         let guest = Guest::new(options.clone(), app, saved, true, bridge, restored);
@@ -126,9 +126,9 @@ pub mod __private {
     ) -> Result<(Options, Box<dyn Backend>), String>
     where
         A: cpui::App + Snapshot,
-        F: FnOnce() -> (Options, A),
+        F: FnOnce() -> Result<(Options, A), String>,
     {
-        let (options, fresh) = factory();
+        let (options, fresh) = factory()?;
         let app: A = crate::load_or_init::<A>(app_bytes, || fresh);
         let saved: fn(&A) -> Vec<u8> = |app| <A as Snapshot>::save(app);
         let guest = Guest::new(options.clone(), app, saved, true, bridge, restored);
@@ -144,13 +144,47 @@ pub mod __private {
     ) -> Result<(Options, Box<dyn Backend>), String>
     where
         A: cpui::App,
-        F: FnOnce() -> (Options, A),
+        F: FnOnce() -> Result<(Options, A), String>,
     {
         let _ = app_bytes;
-        let (options, app) = factory();
+        let (options, app) = factory()?;
         let saved: fn(&A) -> Vec<u8> = |_| Vec::new();
         let guest = Guest::new(options.clone(), app, saved, false, bridge, restored);
         Ok((options, Box::new(guest) as Box<dyn Backend>))
+    }
+
+    /// Finishes a captured setup body, turning a missing `cpui::run` into a module error.
+    pub trait CaptureResult {
+        fn finish<A: cpui::App>(self, out: Option<(Options, A)>) -> Result<(Options, A), String>;
+    }
+
+    impl CaptureResult for () {
+        fn finish<A: cpui::App>(self, out: Option<(Options, A)>) -> Result<(Options, A), String> {
+            out.ok_or_else(|| "cpui::run was not called while initializing the module".to_owned())
+        }
+    }
+
+    impl<E: std::fmt::Display> CaptureResult for Result<(), E> {
+        fn finish<A: cpui::App>(self, out: Option<(Options, A)>) -> Result<(Options, A), String> {
+            match self {
+                Ok(()) => out.ok_or_else(|| {
+                    "cpui::run was not called while initializing the module".to_owned()
+                }),
+                Err(error) => Err(error.to_string()),
+            }
+        }
+    }
+
+    /// Runs a transformed main body that captures `(Options, App)` at `cpui::run`.
+    pub fn capture_factory<A, F, R>(body: F) -> Result<(Options, A), String>
+    where
+        A: cpui::App,
+        F: FnOnce(&mut Option<(Options, A)>) -> R,
+        R: CaptureResult,
+    {
+        let mut out = None;
+        let result = body(&mut out);
+        result.finish(out)
     }
 }
 
@@ -183,17 +217,62 @@ macro_rules! __cpui_hmr_exports_expr {
 macro_rules! __cpui_hmr_exports_factory {
     (factory = $factory:block, snapshot = serde $(,)?) => {
         $crate::__cpui_hmr_exports_body!(|bridge, app_bytes, restored| {
-            $crate::__private::create_serde_factory(app_bytes, || $factory, bridge, restored)
+            $crate::__private::create_serde_factory(
+                app_bytes,
+                || ::core::result::Result::<_, String>::Ok($factory),
+                bridge,
+                restored,
+            )
         });
     };
     (factory = $factory:block, snapshot = custom $(,)?) => {
         $crate::__cpui_hmr_exports_body!(|bridge, app_bytes, restored| {
-            $crate::__private::create_snapshot_factory(app_bytes, || $factory, bridge, restored)
+            $crate::__private::create_snapshot_factory(
+                app_bytes,
+                || ::core::result::Result::<_, String>::Ok($factory),
+                bridge,
+                restored,
+            )
         });
     };
     (factory = $factory:block $(,)?) => {
         $crate::__cpui_hmr_exports_body!(|bridge, app_bytes, restored| {
-            $crate::__private::create_fresh_factory(app_bytes, || $factory, bridge, restored)
+            $crate::__private::create_fresh_factory(
+                app_bytes,
+                || ::core::result::Result::<_, String>::Ok($factory),
+                bridge,
+                restored,
+            )
+        });
+    };
+    (capture = $capture:expr, snapshot = serde $(,)?) => {
+        $crate::__cpui_hmr_exports_body!(|bridge, app_bytes, restored| {
+            $crate::__private::create_serde_factory(
+                app_bytes,
+                || $crate::__private::capture_factory($capture),
+                bridge,
+                restored,
+            )
+        });
+    };
+    (capture = $capture:expr, snapshot = custom $(,)?) => {
+        $crate::__cpui_hmr_exports_body!(|bridge, app_bytes, restored| {
+            $crate::__private::create_snapshot_factory(
+                app_bytes,
+                || $crate::__private::capture_factory($capture),
+                bridge,
+                restored,
+            )
+        });
+    };
+    (capture = $capture:expr $(,)?) => {
+        $crate::__cpui_hmr_exports_body!(|bridge, app_bytes, restored| {
+            $crate::__private::create_fresh_factory(
+                app_bytes,
+                || $crate::__private::capture_factory($capture),
+                bridge,
+                restored,
+            )
         });
     };
 }

@@ -20,10 +20,14 @@ cpui.workspace = true
 cpui-desktop = { path = "../../crates/cpui-desktop" }
 cpui-notify = { path = "../../crates/cpui-notify" }
 cpui-view = { path = "../cpui-view" }
+notify = "8"
 libloading.workspace = true
 bincode.workspace = true
 serde_json.workspace = true
 syn.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = ["Win32_System_Console"] }
 
 [lints]
 workspace = true

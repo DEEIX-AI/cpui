@@ -467,8 +467,9 @@ impl App for HostApp {
     }
 
     fn update(&mut self, app: &mut AppControl<'_>) {
+        let artifact = self.shared.take_artifact();
         self.shared.set_waker(app.waker());
-        if let Some(module) = self.shared.take_artifact() {
+        if let Some(module) = artifact {
             self.swap(module);
         }
         let current: Vec<u64> = app.windows().iter().map(|w| w.to_bits()).collect();

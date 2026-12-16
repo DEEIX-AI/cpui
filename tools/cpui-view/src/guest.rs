@@ -609,12 +609,28 @@ mod tests {
         unsafe { buf.free() };
     }
 
+    extern "C" fn mock_register_waker(
+        _: *mut std::ffi::c_void,
+        _: extern "C" fn(*mut std::ffi::c_void),
+        _: extern "C" fn(*mut std::ffi::c_void),
+        _: *mut std::ffi::c_void,
+    ) -> u64 {
+        0
+    }
+
+    extern "C" fn mock_unregister_waker(_: *mut std::ffi::c_void, _: u64) {}
+
+    extern "C" fn mock_waker_wake(_: usize) {}
+
     fn bridge() -> Bridge {
         let vtable = HostVtable {
             ctx: std::ptr::null_mut(),
             wake: mock_wake,
             call: mock_call,
             free: mock_free,
+            register_waker: mock_register_waker,
+            unregister_waker: mock_unregister_waker,
+            waker_wake: mock_waker_wake,
         };
         bridge::Bridge::new(vtable, std::ptr::null_mut())
     }

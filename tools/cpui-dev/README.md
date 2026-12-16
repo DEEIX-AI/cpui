@@ -54,7 +54,7 @@ cpui-dev process (single long-lived application process)
 │  │  drag/drop, tray, global shortcuts, single instance, notifications
 │  ├─ HostApp state: last frames, window commands, pending dialogs,
 │  │  restored titles/theme, error overlay
-│  ├─ watcher/build thread: poll sources -> cargo build cdylib -> queue copy
+│  ├─ watcher/build thread: OS file events -> cargo build cdylib -> queue copy
 │  └─ libloading
 │     └─ app module (cdylib, swapped in process)
 │        └─ cpui-view guest harness
@@ -71,7 +71,8 @@ The host lives in `tools/cpui-dev`:
 - `main.rs` parses the CLI, prepares the generated shim, builds the initial module and starts the watcher.
 - `host.rs` implements `HostApp`, the `cpui::App` passed to `cpui::run`. It owns the real windows and forwards window/platform requests. It also stores each window's latest `Bitmap`, keeps the last successful frame on errors, and reports build/module failures in the terminal, window title and a persistent danger toast.
 - `module.rs` loads a cdylib with `libloading`, checks the ABI version, resolves the exported symbols, copies frames out of module memory immediately, and implements the host-side service bridge (clipboard reads plus desktop/notification services).
-- `build.rs` runs `cargo build --message-format=json-render-diagnostics`, selects the resulting cdylib artifact, copies it to a unique versioned path so Windows never locks cargo's output, and polls watched files on a background thread.
+- `build.rs` runs `cargo build --message-format=json-render-diagnostics`, selects the resulting cdylib artifact, copies it to a unique versioned path so Windows never locks cargo's output, and watches source changes with OS file events on a background thread (with a polling fallback when the OS watcher is unavailable).
+- `log.rs` prints colored `hmr update` / `hmr error` / warnings when stderr is a terminal; it honors `NO_COLOR`, `CLICOLOR=0` and `CLICOLOR_FORCE=1`, and leaves output plain when piped or redirected.
 - `shim.rs` discovers the example or binary target from `cargo metadata`, generates the small cdylib wrapper crate under `target/cpui-dev/<name>/`, refreshes the copied target source tree before every build, and rewrites the build parameters to point at that shim.
 
 The host owns all native resources and callbacks: window handles, winit event loop, IME state, AccessKit adapters, clipboard, dialogs, drag sessions, tray, global shortcuts, single-instance endpoint and notifications. A module never owns an OS callback or a long-lived thread. Cross-module work goes through the host bridge and is called on the host UI thread.
@@ -92,18 +93,18 @@ Every ABI entry point catches panics at the module boundary (`catch_unwind`) so 
 
 The boundary is deliberately narrow:
 
-- A versioned C ABI (`cpui_view` exports, currently `ABI_VERSION = 5`) exposes create/destroy, initial style, window open/close, update, tick, frame pointer, accessibility and state save/load.
+- A versioned C ABI (`cpui_view` exports, currently `ABI_VERSION = 6`) exposes create/destroy, initial style, window open/close, update, tick, frame pointer, accessibility and state save/load.
 - Messages are plain data encoded with `bincode` + `serde`; Rust structs, trait objects, closures and winit types never cross the boundary.
 - Buffers are allocated by the side that hands them out and freed via that side's free function.
 - The frame export returns a pointer plus width, height and scale; the host copies it before the next module call.
-- The host passes a small vtable for `wake`, service `call` and buffer `free`. `cpui::Waker` from the guest only wakes the host event loop and never calls module code on another thread.
+- The host passes a small vtable for `wake`, service `call`, buffer `free` and hosted-waker registration. Wakers created in a hosted module are registered with the host and dispatch through host code instead of retaining module code pointers.
 
 ### Startup and hot-swap flow
 
 1. **Prepare**: `cargo metadata` selects the package and target, validates the target source, generates `target/cpui-dev/<name>/` with a `[lib] crate-type = ["cdylib"]` wrapper, copies the target and its `#[path]`/`mod` files, and writes the shim manifest with the target's dependencies plus `cpui-view`/`cpui`.
 2. **Initial build**: `cargo build` builds the generated shim in dev profile. The resulting library is copied to a unique path in the temp directory.
 3. **Load**: the host checks the ABI version, calls the module factory with the host bridge and any saved snapshot, and reads the initial `Options` from the module to create the real host window.
-4. **Watch**: the watcher polls source files, `#[path]`/`mod` includes and the package manifest (plus any `--watch` paths), with debounce/settle handling. It ignores `target`, VCS and `node_modules`.
+4. **Watch**: the watcher listens for OS file events on source files, `#[path]`/`mod`/inline-module/`include!` files and the package manifest (plus any `--watch` paths), then debounces and diffs mtime/size stamps before rebuilding. It ignores `target`, VCS and `node_modules` events. If OS watching is unavailable it falls back to polling.
 5. **Rebuild**: on changes it refreshes the shim's source copies from the live target tree (including new or deleted `#[path]`/`mod` files), then runs the same cargo build. A failed build is reported as `hmr error` with compiler diagnostics; the old module keeps rendering and the window stays open.
 6. **Swap transaction**: on a successful build the host:
    1. asks the active module for a state snapshot;
@@ -157,7 +158,7 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-`cpui::hmr` reads the `options` and `app` expressions from the `cpui::run(...)` call, so no metadata is needed. In a normal `cargo build`/`cargo run` the attribute leaves the function unchanged; `cpui-dev` compiles the generated shim with the `cpui-hmr-shim` feature enabled, which makes the macro export the module ABI.
+`cpui::hmr` reads the `options` and `app` expressions from the `cpui::run(...)` call, so no metadata is needed. In a normal `cargo build`/`cargo run` the attribute leaves the function unchanged; the `cpui-dev` host compiles the generated shim with the `cpui-hmr-shim` feature enabled, which makes the macro export the module ABI.
 
 The generated shim:
 
@@ -169,7 +170,7 @@ The generated shim:
 Limits of the attribute path:
 
 - the function must contain a two-argument `cpui::run(options, app)` call;
-- statements before the call are evaluated in the generated module factory, so local `let` bindings used by `options`/`app` work; early `?`/`return`/branches in that setup are not part of the generated factory and must stay outside it;
+- the macro captures `(options, app)` by transforming the function body in the generated factory, so local `let` bindings, `?`, early returns and branches work for a no-argument, non-async main-style function;
 - compiler diagnostics point at copies under `target/cpui-dev/...`;
 - `cpui_view::cpui_hmr!` (alias: `cpui_view::export_app!`) remains available for custom manual module wrappers. The supported startup path is `--example <name>`/`--bin <name>` with a `#[cpui::hmr]` entry.
 
@@ -189,9 +190,10 @@ The module never owns an OS callback or window. `cpui-view` installs an in-proce
 ## Module rules and limits
 
 - The module must be built with the dev profile (`panic = "unwind"`). Release `panic = "abort"` cannot be caught.
-- The module must not register OS callbacks or keep long-lived background threads; platform work goes through the host bridge. A waker obtained from `Ui`/`AppControl` is host-backed and safe to call from a background thread across a reload; a waker built from a module closure (`Waker::new(...)`) or a remote service handle still contains module code, so do not let it outlive a reload: the old module library is unloaded when a swap succeeds.
-- Only app code (and its `cpui::hmr` shim) is hot-swapped. Changes to `cpui-dev` itself or host-facing platform code require restarting `cpui-dev`.
-- Changes to the package's `Cargo.toml` dependencies/features require restarting `cpui-dev`, because the generated shim manifest is regenerated only at startup. The shim inherits the package edition, feature definitions, workspace profile tables and normal dependency declarations; the package's default features are enabled alongside `cpui-hmr-shim`.
+- The module must not register OS callbacks or keep long-lived background threads; platform work goes through the host bridge. Wakers obtained from `Ui`/`AppControl` and wakers created with `Waker::new(...)` in a hosted module are host-backed, so the waker object itself does not retain module code. A thread spawned by the module still executes module code (and service handles still contain module code), so all guest threads must finish before a swap: the old module library is unloaded when a swap succeeds.
+- Only app code (and its `cpui::hmr` shim) is hot-swapped. Changes to the host (`tools/cpui-dev`) itself or host-facing platform code require restarting `cpui-dev`.
+- The generated shim manifest and sources are regenerated before every rebuild, so dependency and feature changes in `Cargo.toml` are picked up without restarting `cpui-dev`.
+- The generated shim inherits the package edition, feature definitions, workspace profile tables and normal dependency declarations; the package's default features are enabled alongside `cpui-hmr-shim`.
 - `Ui::local` (`Box<dyn Any>`) is not serialized; hover/pressed/drag/animation state resets on reload. `Snapshot` covers app-owned values and `Context::snapshot/restore` covers stable UI state.
 - Raw native window handles (`Ui::window_handle`) are not available to a hosted guest; screen information comes from host state.
 - Because this is a single process, a native crash, `panic = "abort"`, invalid FFI or memory corruption in a module can still take down the host. Ordinary panics at ABI boundaries are caught and reported, but process isolation is intentionally not provided.

@@ -6,7 +6,7 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use crate::ClipboardImage;
+use crate::{ClipboardImage, Waker};
 
 /// Services the host process provides to a hosted interface.
 pub trait HostServices: Send + Sync {
@@ -31,6 +31,17 @@ pub trait HostServices: Send + Sync {
     }
     /// Wakes the host's event loop, safely callable from any thread.
     fn wake(&self);
+    /// Wraps `wake` in a host-owned waker that remains safe if the host later unloads the module.
+    ///
+    /// # Errors
+    ///
+    /// Returns `wake` back when the host does not support hosted wakers.
+    fn create_waker(
+        &self,
+        wake: Box<dyn Fn() + Send + Sync>,
+    ) -> Result<Waker, Box<dyn Fn() + Send + Sync>> {
+        Err(wake)
+    }
 }
 
 fn slot() -> &'static Mutex<Option<Arc<dyn HostServices>>> {
@@ -109,6 +120,20 @@ pub fn take_events_for(service: &str, id: u64) -> Vec<Vec<u8>> {
 pub fn wake() {
     if let Some(services) = installed() {
         services.wake();
+    }
+}
+
+/// Wraps `wake` in a host-owned waker when services are installed.
+///
+/// # Errors
+///
+/// Returns `wake` back when no host services are installed or the host cannot register it.
+pub fn create_waker(
+    wake: Box<dyn Fn() + Send + Sync>,
+) -> Result<Waker, Box<dyn Fn() + Send + Sync>> {
+    match installed() {
+        Some(services) => services.create_waker(wake),
+        None => Err(wake),
     }
 }
 

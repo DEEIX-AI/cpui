@@ -11,11 +11,22 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde_json::Value;
+use syn::visit::Visit;
 
 use crate::build::BuildConfig;
 
 /// Generates the shim for `config` and points the build at it.
 pub fn prepare(config: &mut BuildConfig) -> Result<(), String> {
+    if config.request.is_none() {
+        config.request = Some(crate::build::BuildRequest {
+            package: config.package.clone(),
+            manifest_path: config.manifest_path.clone(),
+            watch: config.watch.clone(),
+            cwd: config.cwd.clone(),
+            example: config.example.clone(),
+            bin: config.bin.clone(),
+        });
+    }
     let metadata = cargo_metadata(config)?;
     let workspace_root = string_field(&metadata, "workspace_root")?;
     let target_directory = string_field(&metadata, "target_directory")?;
@@ -247,6 +258,10 @@ fn prepare_target(
     let mut watch = config.watch.clone();
     watch.push(package_dir.clone());
     watch.push(package_manifest.to_path_buf());
+    let workspace_manifest = Path::new(workspace_root).join("Cargo.toml");
+    if workspace_manifest.is_file() {
+        watch.push(workspace_manifest);
+    }
     if let Some(shim) = &config.shim {
         watch.push(shim.root_dir.clone());
     }
@@ -259,6 +274,28 @@ fn prepare_target(
     config.module_name = Some(name);
     config.explicit_watch = explicit_watch;
     config.shim_lib = Some(shim_lib);
+    Ok(())
+}
+
+/// Regenerates the shim manifest and sources from the original CLI selection.
+///
+/// Called before every rebuild so dependency and feature changes in `Cargo.toml` reach the
+/// running module without restarting the host.
+pub fn refresh(config: &mut BuildConfig) -> Result<(), String> {
+    let Some(request) = config.request.clone() else {
+        return Ok(());
+    };
+    let mut fresh = BuildConfig {
+        package: request.package,
+        manifest_path: request.manifest_path,
+        watch: request.watch,
+        cwd: request.cwd,
+        example: request.example,
+        bin: request.bin,
+        ..BuildConfig::default()
+    };
+    prepare(&mut fresh)?;
+    *config = fresh;
     Ok(())
 }
 
@@ -458,8 +495,37 @@ fn collect_rust_items(
                     }
                 }
             }
-            _ => {}
+            _ => {
+                let mut visitor = IncludeVisitor {
+                    file_parent,
+                    module_dir,
+                    files,
+                    crates,
+                };
+                visitor.visit_item(item);
+            }
         }
+    }
+}
+
+struct IncludeVisitor<'a> {
+    file_parent: &'a Path,
+    module_dir: &'a Path,
+    files: &'a mut BTreeSet<PathBuf>,
+    crates: &'a mut BTreeSet<String>,
+}
+
+impl<'ast> Visit<'ast> for IncludeVisitor<'_> {
+    fn visit_macro(&mut self, mac: &'ast syn::Macro) {
+        if mac.path.is_ident("include")
+            && let Ok(path) = syn::parse2::<syn::LitStr>(mac.tokens.clone())
+        {
+            let candidate = self.file_parent.join(path.value());
+            if candidate.is_file() {
+                collect_rust_file(&candidate, self.module_dir, self.files, self.crates);
+            }
+        }
+        syn::visit::visit_macro(self, mac);
     }
 }
 

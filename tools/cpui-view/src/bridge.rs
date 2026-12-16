@@ -1,7 +1,7 @@
 //! The host callbacks a guest module may call.
 
 use std::ffi::c_void;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use cpui::ClipboardImage;
 use cpui::services::HostServices;
@@ -86,6 +86,17 @@ pub struct HostVtable {
     ) -> i32,
     /// Frees a buffer allocated by `call`.
     pub free: extern "C" fn(*mut c_void, HostBuf),
+    /// Registers a hosted waker callback and returns its token.
+    pub register_waker: extern "C" fn(
+        *mut c_void,
+        extern "C" fn(*mut c_void),
+        extern "C" fn(*mut c_void),
+        *mut c_void,
+    ) -> u64,
+    /// Unregisters a hosted waker and releases its callback.
+    pub unregister_waker: extern "C" fn(*mut c_void, u64),
+    /// Wakes the callback registered under a token, safely from any thread.
+    pub waker_wake: extern "C" fn(usize),
 }
 
 /// A copy of the host callbacks with its context pointer.
@@ -116,6 +127,23 @@ impl Bridge {
         cpui::Waker::from_host(self.vtable.wake, self.ctx as usize)
     }
 
+    pub(crate) fn register_waker(
+        &self,
+        wake: extern "C" fn(*mut c_void),
+        release: extern "C" fn(*mut c_void),
+        data: *mut c_void,
+    ) -> u64 {
+        (self.vtable.register_waker)(self.ctx, wake, release, data)
+    }
+
+    pub(crate) fn unregister_waker(&self, token: u64) {
+        (self.vtable.unregister_waker)(self.ctx, token);
+    }
+
+    pub(crate) fn waker_wake_fn(&self) -> extern "C" fn(usize) {
+        self.vtable.waker_wake
+    }
+
     fn call(&self, service: u32, request: &[u8]) -> (i32, Vec<u8>) {
         let mut out = HostBuf::null();
         let status =
@@ -130,6 +158,7 @@ impl Bridge {
 
 struct ModuleServices {
     bridge: Bridge,
+    wakers: Mutex<Vec<u64>>,
 }
 
 impl HostServices for ModuleServices {
@@ -183,6 +212,47 @@ impl HostServices for ModuleServices {
     fn wake(&self) {
         self.bridge.wake();
     }
+
+    fn create_waker(
+        &self,
+        wake: Box<dyn Fn() + Send + Sync>,
+    ) -> Result<cpui::Waker, Box<dyn Fn() + Send + Sync>> {
+        extern "C" fn invoke(data: *mut c_void) {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // SAFETY: `data` is the pointer from `Box::into_raw(Box::new(wake))`.
+                let wake = unsafe { &*data.cast::<Box<dyn Fn() + Send + Sync>>() };
+                wake();
+            }));
+        }
+        extern "C" fn release(data: *mut c_void) {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                // SAFETY: called once by the host after unregister with this pointer.
+                drop(unsafe { Box::from_raw(data.cast::<Box<dyn Fn() + Send + Sync>>()) });
+            }));
+        }
+        let data = Box::into_raw(Box::new(wake)).cast::<c_void>();
+        let token = self.bridge.register_waker(invoke, release, data);
+        if token == 0 {
+            // SAFETY: registration failed, so we still own the boxed closure.
+            let wake = *unsafe { Box::from_raw(data.cast::<Box<dyn Fn() + Send + Sync>>()) };
+            return Err(wake);
+        }
+        self.wakers.lock().unwrap_or_else(|error| error.into_inner()).push(token);
+        Ok(cpui::Waker::from_host(
+            self.bridge.waker_wake_fn(),
+            token as usize,
+        ))
+    }
+}
+
+impl Drop for ModuleServices {
+    fn drop(&mut self) {
+        let wakers =
+            std::mem::take(&mut *self.wakers.lock().unwrap_or_else(|error| error.into_inner()));
+        for token in wakers {
+            self.bridge.unregister_waker(token);
+        }
+    }
 }
 
 fn decode_events(bytes: &[u8]) -> Vec<Vec<u8>> {
@@ -215,5 +285,8 @@ fn read_u32(bytes: &[u8], pos: &mut usize) -> Option<u32> {
 }
 
 pub(crate) fn install(bridge: Bridge) {
-    cpui::services::install(Arc::new(ModuleServices { bridge }));
+    cpui::services::install(Arc::new(ModuleServices {
+        bridge,
+        wakers: Mutex::new(Vec::new()),
+    }));
 }

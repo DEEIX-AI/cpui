@@ -4,7 +4,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant, SystemTime};
+
+use notify::{RecursiveMode, Watcher as NotifyWatcher};
 
 use crate::module::{BuiltModule, HostShared};
 
@@ -19,6 +22,17 @@ pub struct ShimPaths {
     pub include_dir: PathBuf,
     /// Generated crate root that includes the entry source.
     pub lib_rs: PathBuf,
+}
+
+/// The original CLI selection, kept so manifest changes can regenerate the shim.
+#[derive(Debug, Clone)]
+pub struct BuildRequest {
+    pub package: Option<String>,
+    pub manifest_path: Option<PathBuf>,
+    pub watch: Vec<PathBuf>,
+    pub cwd: PathBuf,
+    pub example: Option<String>,
+    pub bin: Option<String>,
 }
 
 /// Parameters for building the app's cdylib.
@@ -46,6 +60,8 @@ pub struct BuildConfig {
     pub shim_lib: Option<String>,
     /// Set once `shim::prepare` has generated the shim, so builds refresh its copied sources.
     pub shim: Option<ShimPaths>,
+    /// Original CLI request, used by `shim::refresh` before each rebuild.
+    pub request: Option<BuildRequest>,
 }
 
 impl Default for BuildConfig {
@@ -62,6 +78,7 @@ impl Default for BuildConfig {
             explicit_watch: Vec::new(),
             shim_lib: None,
             shim: None,
+            request: None,
         }
     }
 }
@@ -282,30 +299,126 @@ impl Watcher {
     }
 }
 
+fn excluded_event_path(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(
+            component.as_os_str().to_str(),
+            Some("target" | ".git" | ".hg" | ".svn" | "node_modules")
+        )
+    })
+}
+
+fn setup_os_watcher(roots: &[PathBuf], tx: mpsc::Sender<()>) -> Option<notify::RecommendedWatcher> {
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        let Ok(event) = event else {
+            return;
+        };
+        if !matches!(
+            event.kind,
+            notify::EventKind::Create(_)
+                | notify::EventKind::Modify(_)
+                | notify::EventKind::Remove(_)
+                | notify::EventKind::Any
+                | notify::EventKind::Other
+        ) {
+            return;
+        }
+        if event.paths.iter().all(|path| excluded_event_path(path)) {
+            return;
+        }
+        let _ = tx.send(());
+    })
+    .ok()?;
+    let mut dirs: Vec<PathBuf> = Vec::new();
+    let mut files: Vec<PathBuf> = Vec::new();
+    for root in roots {
+        let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.clone());
+        if root.is_dir() {
+            if dirs.iter().any(|dir| root.starts_with(dir)) {
+                continue;
+            }
+            dirs.retain(|dir| !dir.starts_with(&root));
+            dirs.push(root);
+        } else if root.is_file() {
+            files.push(root);
+        }
+    }
+    let mut ok = true;
+    for dir in &dirs {
+        if let Err(error) = watcher.watch(dir, RecursiveMode::Recursive) {
+            crate::log::warning(&format!("cannot watch {}: {error}", dir.display()));
+            ok = false;
+        }
+    }
+    for file in files {
+        if dirs.iter().any(|dir| file.starts_with(dir)) {
+            continue;
+        }
+        if let Err(error) = watcher.watch(&file, RecursiveMode::NonRecursive) {
+            crate::log::warning(&format!("cannot watch {}: {error}", file.display()));
+            ok = false;
+        }
+    }
+    ok.then_some(watcher)
+}
+
 /// Starts the watch/build thread. It queues new module artifacts on `shared` and wakes the host.
 pub fn spawn_watcher(config: BuildConfig, shared: Arc<HostShared>) -> std::thread::JoinHandle<()> {
     let roots = watched_roots(&config);
     let explicit = config.explicit_watch.clone();
     let watcher = Watcher::new(roots.clone(), explicit);
     let banner_name = config.module_name.clone().or_else(|| config.package.clone());
+    let (events, receiver) = mpsc::channel();
+    let os_watcher = setup_os_watcher(&roots, events);
+    if os_watcher.is_none() {
+        crate::log::warning("OS file watcher unavailable; falling back to polling");
+    }
     std::thread::Builder::new()
         .name("cpui-dev-watch".into())
         .spawn(move || {
             crate::log::banner(banner_name.as_deref(), &roots);
+            let mut config = config;
             let mut watcher = watcher;
+            let _os_watcher = os_watcher;
             let mut sequence = 1000u64;
             while !shared.is_stopped() {
-                std::thread::sleep(Duration::from_millis(200));
+                let triggered = if _os_watcher.is_some() {
+                    match receiver.recv_timeout(Duration::from_millis(250)) {
+                        Ok(()) => true,
+                        Err(RecvTimeoutError::Timeout) => false,
+                        Err(RecvTimeoutError::Disconnected) => break,
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(200));
+                    true
+                };
                 if shared.is_stopped() {
                     break;
+                }
+                if !triggered {
+                    continue;
+                }
+                // Let editors finish writing; coalesce a burst of events.
+                if _os_watcher.is_some() {
+                    let deadline = Instant::now() + Duration::from_millis(500);
+                    loop {
+                        let now = Instant::now();
+                        if now >= deadline {
+                            break;
+                        }
+                        let wait = (deadline - now).min(Duration::from_millis(150));
+                        match receiver.recv_timeout(wait) {
+                            Ok(()) => continue,
+                            Err(_) => break,
+                        }
+                    }
+                } else {
+                    std::thread::sleep(Duration::from_millis(150));
                 }
                 let mut changed = watcher.changed();
                 if changed.is_empty() {
                     continue;
                 }
-                // Let editors finish writing.
-                std::thread::sleep(Duration::from_millis(150));
-                changed.extend(watcher.changed());
                 changed.sort();
                 changed.dedup();
                 // Shorter paths in the log when they are under the working directory.
@@ -316,7 +429,8 @@ pub fn spawn_watcher(config: BuildConfig, shared: Arc<HostShared>) -> std::threa
                     })
                     .collect();
                 let started = Instant::now();
-                match build_cdylib(&config) {
+                let built = crate::shim::refresh(&mut config).and_then(|()| build_cdylib(&config));
+                match built {
                     Ok(artifact) => {
                         sequence += 1;
                         match crate::module::copy_library(&artifact, sequence) {

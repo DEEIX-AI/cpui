@@ -2,11 +2,12 @@
 
 #![allow(unsafe_code)]
 
+use std::collections::HashMap;
 use std::ffi::c_void;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::thread::ThreadId;
 use std::time::Duration;
 
@@ -21,6 +22,21 @@ use libloading::Library;
 
 /// Upper bound on a frame copied from a module, to reject corrupt dimensions.
 const MAX_FRAME_BYTES: usize = 512 * 1024 * 1024;
+
+struct GuestWaker {
+    wake: extern "C" fn(*mut c_void),
+    release: extern "C" fn(*mut c_void),
+    data: usize,
+}
+
+type WakerSlot = Arc<Mutex<Option<GuestWaker>>>;
+
+fn waker_slots() -> &'static Mutex<HashMap<u64, WakerSlot>> {
+    static SLOTS: OnceLock<Mutex<HashMap<u64, WakerSlot>>> = OnceLock::new();
+    SLOTS.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
+static NEXT_WAKER: AtomicU64 = AtomicU64::new(1);
 
 /// A rebuilt module waiting for the host to swap it in, with what to report when it does.
 pub struct BuiltModule {
@@ -366,6 +382,57 @@ extern "C" fn host_wake(ctx: usize) {
     }));
 }
 
+extern "C" fn host_register_waker(
+    _ctx: *mut c_void,
+    wake: extern "C" fn(*mut c_void),
+    release: extern "C" fn(*mut c_void),
+    data: *mut c_void,
+) -> u64 {
+    catch_unwind(AssertUnwindSafe(|| {
+        let token = NEXT_WAKER.fetch_add(1, Ordering::Relaxed);
+        let slot = Arc::new(Mutex::new(Some(GuestWaker {
+            wake,
+            release,
+            data: data as usize,
+        })));
+        waker_slots()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .insert(token, slot);
+        token
+    }))
+    .unwrap_or(0)
+}
+
+extern "C" fn host_unregister_waker(_ctx: *mut c_void, token: u64) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let slot = waker_slots().lock().unwrap_or_else(|error| error.into_inner()).remove(&token);
+        if let Some(slot) = slot {
+            let callback = slot.lock().unwrap_or_else(|error| error.into_inner()).take();
+            if let Some(callback) = callback {
+                (callback.release)(callback.data as *mut c_void);
+            }
+        }
+    }));
+}
+
+extern "C" fn host_waker_wake(token: usize) {
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        let slot = waker_slots()
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .get(&(token as u64))
+            .cloned();
+        if let Some(slot) = slot {
+            if let Ok(guard) = slot.try_lock() {
+                if let Some(callback) = guard.as_ref() {
+                    (callback.wake)(callback.data as *mut c_void);
+                }
+            }
+        }
+    }));
+}
+
 extern "C" fn host_call(
     ctx: *mut c_void,
     service: u32,
@@ -494,6 +561,9 @@ impl LoadedModule {
             wake: host_wake,
             call: host_call,
             free: host_free,
+            register_waker: host_register_waker,
+            unregister_waker: host_unregister_waker,
+            waker_wake: host_waker_wake,
         };
         let mut error = HostBuf::null();
         let (ptr, len) = if snapshot.is_empty() {
@@ -682,6 +752,29 @@ mod tests {
             .err()
             .expect("missing module fails");
         assert!(error.contains("cannot load module"), "{error}");
+    }
+
+    #[test]
+    fn hosted_wakers_wake_by_token_until_unregistered() {
+        static COUNT: AtomicU64 = AtomicU64::new(0);
+        extern "C" fn wake(data: *mut c_void) {
+            // SAFETY: the test passes a pointer to `COUNT`.
+            let count = unsafe { &*data.cast::<AtomicU64>() };
+            count.fetch_add(1, Ordering::Relaxed);
+        }
+        extern "C" fn release(_: *mut c_void) {}
+        let token = host_register_waker(
+            std::ptr::null_mut(),
+            wake,
+            release,
+            (&COUNT as *const AtomicU64).cast_mut().cast(),
+        );
+        assert_ne!(token, 0);
+        host_waker_wake(token as usize);
+        assert_eq!(COUNT.load(Ordering::Relaxed), 1);
+        host_unregister_waker(std::ptr::null_mut(), token);
+        host_waker_wake(token as usize);
+        assert_eq!(COUNT.load(Ordering::Relaxed), 1);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use quote::quote;
 use syn::parse::Parser;
 use syn::punctuated::Punctuated;
 use syn::visit::{self, Visit};
+use syn::visit_mut::{self, VisitMut};
 use syn::{Expr, ItemFn, Meta, Token};
 
 fn is_run_call(call: &syn::ExprCall) -> bool {
@@ -62,6 +63,11 @@ pub fn hmr(attr: TokenStream, item: TokenStream) -> TokenStream {
         SnapshotMode::Custom => quote!(snapshot = custom,),
         SnapshotMode::None => quote!(),
     };
+    let plain_main = function.sig.inputs.is_empty()
+        && function.sig.generics.params.is_empty()
+        && function.sig.asyncness.is_none()
+        && function.sig.constness.is_none()
+        && function.sig.unsafety.is_none();
     let mut prefix = Vec::new();
     for statement in &function.block.stmts {
         let mut probe = RunProbe(false);
@@ -75,6 +81,28 @@ pub fn hmr(attr: TokenStream, item: TokenStream) -> TokenStream {
         &format!("__cpui_hmr_{}", function.sig.ident),
         function.sig.ident.span(),
     );
+    let out = syn::Ident::new("__cpui_out", proc_macro2::Span::mixed_site());
+    let mut block = (*function.block).clone();
+    let mut replacer = ReplaceRun {
+        out: out.clone(),
+        replaced: 0,
+    };
+    replacer.visit_block_mut(&mut block);
+    let export = if plain_main && replacer.replaced > 0 {
+        let output = &function.sig.output;
+        quote! {
+            capture = |#out| #output #block,
+            #snapshot
+        }
+    } else {
+        quote! {
+            factory = {
+                #(#prefix)*
+                (#options, #app)
+            },
+            #snapshot
+        }
+    };
     let expanded = quote! {
         #[allow(dead_code)]
         #function
@@ -84,15 +112,35 @@ pub fn hmr(attr: TokenStream, item: TokenStream) -> TokenStream {
             use super::*;
             #[cfg(feature = "cpui-hmr-shim")]
             cpui_view::__cpui_hmr_exports_factory! {
-                factory = {
-                    #(#prefix)*
-                    (#options, #app)
-                },
-                #snapshot
+                #export
             }
         }
     };
     expanded.into()
+}
+
+struct ReplaceRun {
+    out: syn::Ident,
+    replaced: usize,
+}
+
+impl VisitMut for ReplaceRun {
+    fn visit_expr_mut(&mut self, expr: &mut syn::Expr) {
+        if let syn::Expr::Call(call) = expr
+            && is_run_call(call)
+        {
+            let options = call.args[0].clone();
+            let app = call.args[1].clone();
+            let out = &self.out;
+            *expr = syn::parse_quote!({
+                *#out = ::core::option::Option::Some((#options, #app));
+                ::core::result::Result::<(), ::cpui::Error>::Ok(())
+            });
+            self.replaced += 1;
+            return;
+        }
+        visit_mut::visit_expr_mut(self, expr);
+    }
 }
 
 enum SnapshotMode {

@@ -608,7 +608,10 @@ impl Waker {
     /// waker.wake();
     /// ```
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
-        Waker(WakerInner::Local(Arc::new(wake)))
+        match crate::services::create_waker(Box::new(wake)) {
+            Ok(waker) => waker,
+            Err(wake) => Waker(WakerInner::Local(Arc::from(wake))),
+        }
     }
 
     /// Wakes the app.

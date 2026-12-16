@@ -130,10 +130,10 @@ Options:
 
 An example or binary whose `main` is annotated with `#[cpui::hmr]` is compiled into
 a generated cdylib shim with no config. For a normal single-binary package, just
-run `cpui-dev -p <package>`; use `--bin`/`--example` to choose another target.
-cpui-dev generates a small cdylib shim under target/cpui-dev/<name>, builds it,
-watches its sources, saves app and interface state, and
-swaps the new module into the running window without restarting the process. Build errors
-keep the previous module."
+run `cpui-dev serve -p <package>` (or `cpui-dev -p <package>`); use `--bin`/`--example`
+to choose another target. cpui-dev generates a small cdylib shim under
+target/cpui-dev/<name>, builds it, watches its sources, saves app and interface
+state, and swaps the new module into the running window without restarting the
+process. Build errors keep the previous module."
     );
 }
