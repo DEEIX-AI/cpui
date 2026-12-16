@@ -1320,7 +1320,7 @@ impl Tree {
 /// used.
 fn float_origin(
     place: Place,
-    _at_pointer: bool,
+    at_pointer: bool,
     rect: Rect,
     (dx, dy): (f32, f32),
     window: Rect,
@@ -1336,7 +1336,7 @@ fn float_origin(
             };
             return (x + dx, y + dy);
         }
-        Place::At(x, y) => {
+        Place::At(x, y) if at_pointer => {
             // A menu opens away from its point, up or left when down or right runs short, so the
             // pointer stays on the corner it was opened from.
             let flip = |v: f32, len: f32, start: f32, size: f32| {
@@ -1351,6 +1351,7 @@ fn float_origin(
                 flip(y, h, window.y, window.h),
             )
         }
+        Place::At(x, y) => (x, y),
         Place::Center => (
             window.x + (window.w - w) / 2.0,
             window.y + (window.h - h) / 2.0,
