@@ -311,6 +311,49 @@ fn a_dragged_item_moves_past_the_middle_of_its_neighbors() {
     assert_eq!(harness.app.tasks, ["B", "A", "D"]);
 }
 
+/// The drop finds the carried item by its key and the slot under the release point in the list
+/// as it is then, so a list that changed or a last movement made with the release both hold.
+#[test]
+fn a_drop_uses_the_list_and_pointer_of_the_release() {
+    let carry = |harness: &mut Harness<Tasks>| {
+        let a = task(harness, "A");
+        harness.press_at(a);
+        harness.move_to((a.0, a.1 + 8.0));
+        (a.0, a.1 + 100.0)
+    };
+
+    // The last item is removed after the carried one passed it.
+    let mut harness = tasks();
+    let end = carry(&mut harness);
+    harness.move_to(end);
+    harness.app.tasks.pop();
+    harness.release();
+    assert_eq!(harness.app.tasks, ["B", "C", "A"]);
+
+    // Two items are swapped: the carried one still goes to the end.
+    let mut harness = tasks();
+    let end = carry(&mut harness);
+    harness.move_to(end);
+    harness.app.tasks.swap(0, 1);
+    harness.release();
+    assert_eq!(harness.app.tasks, ["B", "C", "D", "A"]);
+
+    // The pointer only reaches the end with the release.
+    let mut harness = tasks();
+    let end = carry(&mut harness);
+    harness.release_at(end);
+    assert_eq!(harness.app.tasks, ["B", "C", "D", "A"]);
+
+    // The carried item is removed and a list that shrank is left as it is.
+    let mut harness = tasks();
+    let end = carry(&mut harness);
+    harness.move_to(end);
+    harness.app.tasks.retain(|&task| task != "A");
+    harness.release();
+    assert_eq!(harness.app.tasks, ["B", "C", "D"]);
+    assert!(harness.app.moves.is_empty());
+}
+
 /// Each item takes focus, Alt with an arrow moves it, and screen readers know its place.
 #[test]
 fn alt_and_an_arrow_move_the_focused_item() {
