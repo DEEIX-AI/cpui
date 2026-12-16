@@ -206,19 +206,25 @@ impl Size {
     }
 }
 
-/// Geometry and, when known, the widget it came from.
+/// Geometry, the widget it came from when known, and whether it is a point such as the pointer.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct OverlayPlace(Place, Option<Id>);
+pub(crate) struct OverlayPlace(Place, Option<Id>, bool);
 
 impl From<Place> for OverlayPlace {
     fn from(place: Place) -> Self {
-        Self(place, None)
+        Self(place, None, false)
     }
 }
 
 impl Place {
     pub(crate) fn following(self, widget: Id) -> OverlayPlace {
-        OverlayPlace(self, Some(widget))
+        OverlayPlace(self, Some(widget), false)
+    }
+
+    /// A [`Place::At`] that is a point such as the pointer, which a float opens away from when
+    /// down or right runs short.
+    pub(crate) fn at_pointer(self) -> OverlayPlace {
+        OverlayPlace(self, None, true)
     }
 }
 
@@ -1300,9 +1306,12 @@ impl<'a> Ui<'a> {
         f: impl FnOnce(&mut Ui<'a>) -> R,
     ) -> (R, Id, u32) {
         let id = self.next_id(Kind::Overlay);
-        let OverlayPlace(place, widget) = place.into();
+        let OverlayPlace(place, widget, at_pointer) = place.into();
         self.ctx.track_overlay_anchor(place, widget);
-        let node = self.ctx.tree.open_float(style, place);
+        let node = match at_pointer {
+            true => self.ctx.tree.open_pointer_float(style, place),
+            false => self.ctx.tree.open_float(style, place),
+        };
         self.ctx.elements.push(Content::Box);
         if interactive {
             self.ctx.widgets.push((id, node));
