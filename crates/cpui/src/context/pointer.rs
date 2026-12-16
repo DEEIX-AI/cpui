@@ -14,7 +14,8 @@ const DOUBLE_CLICK_TIME: Duration = Duration::from_millis(500);
 /// Largest distance within a double click, in logical pixels.
 const DOUBLE_CLICK_DISTANCE: f32 = 4.0;
 
-/// How near the edge of a scroll area a drag scrolls it, in logical pixels.
+/// How near the edge of a scroll area a drag scrolls it at least, in logical pixels. A taller
+/// area scrolls from further off, up to three times as far.
 const SCROLL_EDGE: f32 = 32.0;
 /// How fast a drag at the very edge of a scroll area scrolls it, in logical pixels per second.
 const SCROLL_SPEED: f32 = 960.0;
@@ -556,14 +557,17 @@ impl Context {
         Some((visible, full))
     }
 
-    /// Scrolls the area under the pointer toward an edge it is near, faster nearer the edge.
-    /// Returns whether it can go on scrolling, so that frames keep coming.
+    /// Scrolls the area under the pointer toward an edge it is near, faster nearer the edge, and
+    /// the area the dragged widget came from once the pointer has left it, as when an item is
+    /// carried past the end of its list. Returns whether it can go on scrolling, so that frames
+    /// keep coming.
     pub(crate) fn drag_scroll(&mut self) -> bool {
         let Some((x, y)) = self.input.pointer else {
             return false;
         };
         // Areas covered by a higher layer, such as an open menu, do not scroll.
         let top = self.topmost(&self.hits).map(|(_, layer)| layer);
+        let origin = self.drag.as_ref().map(|drag| drag.origin);
         let mut more = false;
         for horizontal in [false, true] {
             let hits = if horizontal {
@@ -571,10 +575,7 @@ impl Context {
             } else {
                 &self.scroll_hits
             };
-            let Some((id, layer)) = self.topmost(hits) else {
-                continue;
-            };
-            let Some(&(_, area, _)) = hits.iter().find(|h| h.0 == id) else {
+            let Some((id, area, layer)) = aim(hits, (x, y), horizontal, origin) else {
                 continue;
             };
             if top.is_some_and(|top| layer < top) {
@@ -584,11 +585,11 @@ impl Context {
                 true => (x, area.x, area.w),
                 false => (y, area.y, area.h),
             };
-            let edge = SCROLL_EDGE.min(len / 4.0);
-            let toward = if at < start + edge {
-                (at - start) / edge - 1.0
-            } else if at > start + len - edge {
-                1.0 - (start + len - at) / edge
+            let band = edge(len);
+            let toward = if at < start + band {
+                ((at - start) / band - 1.0).max(-1.0)
+            } else if at > start + len - band {
+                (1.0 - (start + len - at) / band).min(1.0)
             } else {
                 continue;
             };
@@ -605,6 +606,45 @@ impl Context {
         }
         more
     }
+}
+
+/// How near an edge of a scroll area `len` long a drag scrolls it: a sixth of it, within
+/// [`SCROLL_EDGE`] and three times it, and never more than a quarter of a short area.
+fn edge(len: f32) -> f32 {
+    (len / 6.0).clamp(SCROLL_EDGE, SCROLL_EDGE * 3.0).min(len / 4.0)
+}
+
+/// The area one axis of a drag scrolls: the one the pointer is in, and when it is in none, the
+/// nearest one the dragged widget started in, so that carrying an item past the end of its list
+/// keeps the list moving.
+fn aim(
+    hits: &[(Id, Rect, u16)],
+    at: (f32, f32),
+    horizontal: bool,
+    origin: Option<Rect>,
+) -> Option<(Id, Rect, u16)> {
+    let gap = |area: &Rect| {
+        let (start, len) = match horizontal {
+            true => (area.x, area.w),
+            false => (area.y, area.h),
+        };
+        let at = match horizontal {
+            true => at.0,
+            false => at.1,
+        };
+        (start - at).max(at - start - len).max(0.0)
+    };
+    hits.iter()
+        .rev()
+        .filter(|(_, area, _)| {
+            gap(area) == 0.0
+                || origin.is_some_and(|origin| {
+                    let shared = area.intersect(origin);
+                    shared.w > 0.0 && shared.h > 0.0
+                })
+        })
+        .min_by(|a, b| gap(&a.1).total_cmp(&gap(&b.1)).then(b.2.cmp(&a.2)))
+        .map(|&(id, area, layer)| (id, area, layer))
 }
 
 /// The hit at `(x, y)`: higher layers win, then later declarations.
