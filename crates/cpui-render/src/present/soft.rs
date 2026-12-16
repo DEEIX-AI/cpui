@@ -183,10 +183,13 @@ impl Presenter {
             Canvas::new(&mut buffer[..], width, height, width),
             (age > 0).then_some(age),
         );
+        #[cfg(target_os = "linux")]
         let banded = self
             .wire
             .as_mut()
             .is_some_and(|wire| wire.present(&buffer[..], self.width, self.height));
+        #[cfg(not(target_os = "linux"))]
+        let banded = false;
         if !banded {
             let mut rects = [UNSET; region::MAX];
             let size = (self.width, self.height);
