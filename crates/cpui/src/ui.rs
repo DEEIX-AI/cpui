@@ -619,6 +619,87 @@ impl<'a> Ui<'a> {
         self.ctx.input.pointer
     }
 
+    /// Starts or stops timing frames, keeping the last 120 of them for
+    /// [`frame_times`](Self::frame_times) and [`frame_trace`](Self::frame_trace). Off by default;
+    /// turning it off forgets the frames kept. The clock is read only while frames are timed, so
+    /// timing starts with the next frame: the one this is called in has already begun.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.profile_frames(true);
+    /// # });
+    /// ```
+    pub fn profile_frames(&mut self, on: bool) {
+        self.ctx.profile_frames(on);
+    }
+
+    /// The frames timed since [`profile_frames`](Self::profile_frames) turned it on, oldest
+    /// first.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if let Some(time) = ui.frame_times().last() {
+    ///     let ms = time.total.as_secs_f64() * 1000.0;
+    ///     ui.text(format_args!("{ms:.1} ms"));
+    /// }
+    /// # });
+    /// ```
+    pub fn frame_times(&self) -> &[crate::FrameTiming] {
+        self.ctx.frame_times()
+    }
+
+    /// The frames timed since [`profile_frames`](Self::profile_frames) turned it on, as JSON for a
+    /// profiler: `{"frames":[{"input":0.012,"layout":0.345,"paint":0.210,"total":0.601}]}`, each
+    /// phase in milliseconds, oldest first.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.profile_frames(true);
+    /// assert!(ui.frame_trace().starts_with("{\"frames\":["));
+    /// # });
+    /// ```
+    pub fn frame_trace(&self) -> String {
+        self.ctx.frame_trace()
+    }
+
+    /// Outlines the focused widget with its id, role and bounds, and keeps the focus changes for
+    /// [`focus_history`](Self::focus_history). Off by default. While it is on, the whole frame is
+    /// redrawn each time it is drawn, so that the outline leaves nothing behind.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.inspect_focus(true);
+    /// # });
+    /// ```
+    pub fn inspect_focus(&mut self, on: bool) {
+        self.ctx.inspect_focus(on);
+    }
+
+    /// The focus changes since [`inspect_focus`](Self::inspect_focus) turned it on, oldest first,
+    /// up to 32, each with the widget focused and what moved it there.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let changes = ui.focus_history().to_vec();
+    /// for change in changes {
+    ///     ui.text(format_args!("{:?} {:?}", change.id, change.via));
+    /// }
+    /// # });
+    /// ```
+    pub fn focus_history(&self) -> &[crate::FocusChange] {
+        self.ctx.focus_history()
+    }
+
     /// Makes the widget behind `response` handle touch drags instead of scrolling.
     ///
     /// Its press arrives as a finger touches down. Other widgets are pressed when the finger
