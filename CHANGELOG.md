@@ -30,6 +30,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A reorderable list drops the carried item where the pointer is released, in the list as it is then: an item removed or reordered by the application just before the release no longer panics or moves the wrong item, and a last movement that arrives with the release counts. (#502)
 - On Linux, an X11 window whose server shares no memory, as one forwarded over `ssh -X` has, draws a 4K frame completely: it goes over the connection in bands that stay under the server's request limit, instead of one request too large for the server to take. (#496)
 - On Windows, `SingleInstance` no longer hangs when the instance is dropped while another launch is handing over, no longer leaves a thread behind when the instance does not answer, and takes launches that start together at once instead of one at a time with a 1 ms poll. (#457)
 - A font fallback asks the system only for characters that none of the fallback faces already open shows, and a font file that cannot be opened is not tried again, so text in a fallback font no longer pays a system lookup for every new character. (#471)
