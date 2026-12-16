@@ -416,6 +416,38 @@ fn several_options_are_chosen_and_removed() {
 }
 
 #[test]
+fn keys_that_arrive_with_text_act_on_the_options_the_text_leaves() {
+    // Text and Enter in one frame choose from the new matches, not the row shown before.
+    let mut harness = window(Many {
+        fruits: vec![1],
+        changes: 0,
+    });
+    open(&mut harness);
+    harness.ctx.input.text.push_str("Banana");
+    harness.ctx.input.push_key(Key::Enter);
+    harness.frame();
+    assert_eq!(harness.app.fruits, [1, 3]);
+
+    let mut harness = window(Page::default());
+    open(&mut harness);
+    harness.ctx.input.text.push_str("gr");
+    harness.ctx.input.push_key(Key::Enter);
+    harness.frame();
+    assert_eq!(harness.app.fruit, 5);
+
+    // Backspace after text deletes that text and leaves the chosen option.
+    let mut harness = window(Many {
+        fruits: vec![1],
+        changes: 0,
+    });
+    open(&mut harness);
+    harness.ctx.input.text.push('x');
+    harness.ctx.input.push_key(Key::Backspace);
+    harness.frame();
+    assert_eq!(harness.app.fruits, [1]);
+}
+
+#[test]
 fn list_keys_leave_the_chosen_options_while_preedit_is_active() {
     for key in [Key::Backspace, Key::Enter] {
         let mut harness = window(Many {
