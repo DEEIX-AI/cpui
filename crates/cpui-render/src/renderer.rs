@@ -548,7 +548,9 @@ fn thread_count(threads: usize, pixels: usize) -> usize {
 }
 
 pub(crate) enum Target {
-    Window(Arc<Window>, Presenter),
+    /// Boxed: a presenter holds a platform connection, far more than an offscreen target, and
+    /// one renderer has exactly one.
+    Window(Arc<Window>, Box<Presenter>),
     Image(Images),
 }
 
@@ -672,7 +674,7 @@ impl Renderer {
         let presenter = Presenter::new(&window).map_err(Error::Surface)?;
         let scale = window.scale_factor() as f32;
         Ok(Self::with_target(
-            Target::Window(window, presenter),
+            Target::Window(window, Box::new(presenter)),
             fonts,
             scale,
             background,

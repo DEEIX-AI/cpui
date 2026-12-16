@@ -7,7 +7,8 @@
 //! Windows, whose compositor keeps covered parts, and on Wayland. Windows still presents everything
 //! when it has marked part of the window for repainting, such as after its compositor restarts.
 //! An X server without a compositor drops covered parts and asks for a redraw without saying
-//! where, so X11 hands over the whole window.
+//! where, so X11 hands over the whole window. Without shared memory it does so in bands that a
+//! server limiting request size accepts, see [`Wire`].
 //!
 //! A window that keeps alpha is presented as it is on X11, whose buffer has an alpha channel
 //! when the window's visual does. On Windows it goes through [`Layered`] instead, and on Linux
@@ -26,6 +27,8 @@ use crate::draw::canvas::{Canvas, IRect};
 use crate::present::layered::Layered;
 #[cfg(target_os = "linux")]
 use crate::present::wayland::WaylandAlpha;
+#[cfg(target_os = "linux")]
+use crate::present::x11::Wire;
 use crate::region::{self, Region};
 
 /// Idle time before releasing the buffer; longer than the caret blink.
@@ -57,6 +60,9 @@ pub(crate) struct Presenter {
     /// Presents `Argb8888` `wl_shm` buffers while the window keeps alpha on Wayland.
     #[cfg(target_os = "linux")]
     wayland: Option<WaylandAlpha>,
+    /// Draws the frame into an X11 window that shares no memory, in bands of rows.
+    #[cfg(target_os = "linux")]
+    wire: Option<Wire>,
 }
 
 impl Presenter {
@@ -86,6 +92,8 @@ impl Presenter {
             layered: None,
             #[cfg(target_os = "linux")]
             wayland: None,
+            #[cfg(target_os = "linux")]
+            wire: Wire::new(window),
         };
         let size = super::surface_size(window);
         presenter.resize(size.width, size.height, window.scale_factor());
@@ -98,6 +106,10 @@ impl Presenter {
         if (self.width, self.height) != (width, height) {
             // What the window shows is no longer the frame presented at the old size.
             self.presented = None;
+            #[cfg(target_os = "linux")]
+            if let Some(wire) = &mut self.wire {
+                wire.forget();
+            }
         }
         self.width = width;
         self.height = height;
@@ -147,6 +159,10 @@ impl Presenter {
             };
             let _ = surface.resize(nonzero(self.width), nonzero(self.height));
             self.surface = Some(surface);
+            #[cfg(target_os = "linux")]
+            if let Some(wire) = &mut self.wire {
+                wire.forget();
+            }
         }
         let Some(Ok(mut buffer)) = self.surface.as_mut().map(|s| s.buffer_mut()) else {
             return true;
@@ -156,18 +172,29 @@ impl Presenter {
             return true;
         }
         let partial = self.partial && !invalidated(&self.window);
-        // Buffer age; 0 means unknown.
-        let age = u32::from(buffer.age());
+        // Buffer age; 0 means unknown. `softbuffer` does not count the frames [`Wire`] draws,
+        // whose pixels stay in the buffer.
+        #[cfg(target_os = "linux")]
+        let held = self.wire.as_ref().is_some_and(|wire| wire.holds());
+        #[cfg(not(target_os = "linux"))]
+        let held = false;
+        let age = u32::from(buffer.age()).max(u32::from(held));
         let painted = paint(
             Canvas::new(&mut buffer[..], width, height, width),
             (age > 0).then_some(age),
         );
-        let mut rects = [UNSET; region::MAX];
-        let size = (self.width, self.height);
-        let _ = match damage(painted.filter(|_| partial), size, &mut rects) {
-            Some(rects) => buffer.present_with_damage(rects),
-            None => buffer.present(),
-        };
+        let banded = self
+            .wire
+            .as_mut()
+            .is_some_and(|wire| wire.present(&buffer[..], self.width, self.height));
+        if !banded {
+            let mut rects = [UNSET; region::MAX];
+            let size = (self.width, self.height);
+            let _ = match damage(painted.filter(|_| partial), size, &mut rects) {
+                Some(rects) => buffer.present_with_damage(rects),
+                None => buffer.present(),
+            };
+        }
         flush_copies();
         self.presented = Some(Instant::now());
         true
@@ -184,6 +211,10 @@ impl Presenter {
         if self.purgeable_at().is_some_and(|at| Instant::now() >= at) {
             self.surface = None;
             self.presented = None;
+            #[cfg(target_os = "linux")]
+            if let Some(wire) = &mut self.wire {
+                wire.forget();
+            }
         }
     }
 
