@@ -242,6 +242,23 @@ pub(crate) fn name(font: &Font, id: NameId) -> Option<String> {
     Some(name.name().chars().collect())
 }
 
+/// Every name `id` of `font`, in each language it is given in.
+#[cfg(any(not(target_vendor = "apple"), test))]
+pub(crate) fn names(font: &Font, id: NameId) -> Vec<String> {
+    let Some(name) = font.names().get(id) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for localized in name.iter() {
+        let text: String = localized.name().chars().collect();
+        let text = text.trim();
+        if !text.is_empty() {
+            found.push(text.to_owned());
+        }
+    }
+    found
+}
+
 /// The typographic family name of `font`, which groups all weights, else its family name.
 pub(crate) fn family(font: &Font) -> Option<String> {
     name(font, NameId::TYPOGRAPHIC_FAMILY_NAME).or_else(|| name(font, NameId::FAMILY_NAME))

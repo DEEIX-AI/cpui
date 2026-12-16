@@ -21,7 +21,7 @@ use face::REGULAR;
 pub(crate) use face::actual_style;
 pub(crate) use face::{Face, built_in, glyph, has_char, load, postscript_name, select};
 #[cfg(any(not(target_vendor = "apple"), test))]
-pub(crate) use face::{family, font_count, fonts, name};
+pub(crate) use face::{family, font_count, fonts, name, names};
 
 /// A kind of font.
 ///
@@ -292,8 +292,19 @@ const SYSTEM_FALLBACKS: usize = 32;
 /// Misses in one 256-code-point block after which the system is no longer asked.
 const BLOCK_MISSES: u8 = 4;
 
+/// Font files the system has named that could not be opened, after which a full cache is
+/// cleared.
+const UNOPENABLE_FILES: usize = 16;
+
 /// Maximum entries in each resolution cache; cleared when full.
 const RESOLVED_ENTRIES: usize = 1 << 16;
+
+// Counts how often the system is asked for a font showing a character, for tests of the
+// fallback caches.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SYSTEM_LOOKUPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
 
 /// The fonts of one kind of text.
 struct Family {
@@ -344,6 +355,8 @@ pub(crate) struct Fonts {
     emoji: u8,
     /// System fallback fonts, the weight shift they were opened at and their slots.
     system: Vec<(FontFile, i16, u8)>,
+    /// Files the system named that could not be opened, which it is not asked for again.
+    unopenable: Vec<FontFile>,
     /// Misses per block (code point / 256).
     block_misses: FastMap<u32, u8>,
 }
@@ -407,6 +420,7 @@ impl Fonts {
             emoji_choice: candidates.emoji,
             emoji: 0,
             system: Vec::new(),
+            unopenable: Vec::new(),
             block_misses: FastMap::default(),
         };
         if let Some((face, file)) = mono {
@@ -749,7 +763,21 @@ impl Fonts {
     }
 
     fn system_font_for(&mut self, shift: i16, c: char) -> Option<(u8, u16)> {
+        // A face already open may show it: the system is asked only when none does.
+        if let Some(open) =
+            self.system.iter().filter(|(_, at, _)| *at == shift).find_map(|(_, _, slot)| {
+                let glyph = self.face(*slot)?.glyph(c);
+                (glyph != 0).then_some((*slot, glyph))
+            })
+        {
+            return Some(open);
+        }
+        #[cfg(test)]
+        SYSTEM_LOOKUPS.with(|asked| asked.set(asked.get() + 1));
         let file = font_for_char(c)?;
+        if self.unopenable.contains(&file) {
+            return None;
+        }
         let glyph_in = |face: &Face| Some(face.glyph(c)).filter(|&glyph| glyph != 0);
         let known = self.system.iter().find(|(known, at, _)| *known == file && *at == shift);
         if let Some(&(_, _, slot)) = known {
@@ -758,7 +786,13 @@ impl Fonts {
         if self.system.len() >= SYSTEM_FALLBACKS || self.slots.len() >= usize::from(u8::MAX) {
             return None;
         }
-        let face = Face::open_at(&file, shift)?;
+        let Some(face) = Face::open_at(&file, shift) else {
+            if self.unopenable.len() >= UNOPENABLE_FILES {
+                self.unopenable.clear();
+            }
+            self.unopenable.push(file);
+            return None;
+        };
         let glyph = glyph_in(&face)?;
         self.slots.push(Slot::opened(face, file.clone(), shift));
         let slot = self.slots.len() as u8 - 1;
