@@ -201,7 +201,8 @@ fn paint_rounded_clip<A: App>(
     let scale = frame.scale();
     if style.has_outset() {
         in_place(ctx, frame, i, |frame, rect, clip| {
-            decorate_outer(frame, style, boxed(style, rect, scale), clip, false)
+            let rect = boxed(style, rect, frame.scale());
+            decorate_outer(frame, style, rect, clip, false)
         });
     }
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
@@ -222,7 +223,7 @@ fn paint_rounded_clip<A: App>(
                     frame.rect_clipped(rect, 0.0, bg, clip);
                 }
                 if let Some(gradient) = style.gradient {
-                    let w = solid_width(style, scale);
+                    let w = solid_width(style, frame.scale());
                     let (stops, n) = gradient.stops();
                     let inner = rect.inset(w, w);
                     frame.fill_gradient(inner, 0.0, gradient.shape, &stops[..n], clip);
@@ -232,8 +233,10 @@ fn paint_rounded_clip<A: App>(
         }
         paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
         if let Some((w, color)) = border {
-            let w = line_width(w, scale);
             in_place(ctx, frame, i, |frame, rect, clip| {
+                // Under a subtree scale the frame's scale is the display scale times it.
+                let scale = frame.scale();
+                let w = line_width(w, scale);
                 let rect = boxed(style, rect, scale);
                 match style.border_style {
                     BorderStyle::Solid => {
