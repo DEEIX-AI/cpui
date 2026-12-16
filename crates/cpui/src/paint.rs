@@ -550,7 +550,14 @@ fn paint_node<A: App>(
         }
     }
     // Over what the node draws, such as a canvas's own hover fill.
-    if let Some((w, color)) = style.ring.filter(|_| inside) {
+    if inside {
+        paint_inset_ring(frame, style, rect, clip);
+    }
+}
+
+/// Strokes the ring of `style` inside the box at `rect`.
+fn paint_inset_ring(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
+    if let Some((w, color)) = style.ring {
         let middle = boxed(style, rect, frame.scale()).inset(w / 2.0, w / 2.0);
         let path = Stroke::rounded_rect(middle, style.radius.map(|r| (r - w / 2.0).max(0.0)));
         frame.stroke(&path, w, color, clip);
