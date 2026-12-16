@@ -104,7 +104,12 @@ pub(crate) fn find_family(name: &str) -> Option<&'static FontFamily> {
     if target.is_empty() {
         return None;
     }
-    installed_fonts().iter().find(|family| family.matches(&target))
+    let families = installed_fonts();
+    // A family goes by its own name before one that only answers to it in another language.
+    families
+        .iter()
+        .find(|family| normalize(&family.name) == target)
+        .or_else(|| families.iter().find(|family| family.matches(&target)))
 }
 
 /// Sorts by name, keeping one of each normalized name.
