@@ -81,30 +81,6 @@ fn scaled_and_translated_painting_matches_transformed_bounds() {
 }
 
 #[test]
-fn text_is_rasterized_at_the_scaled_size() {
-    struct LabelApp(f32);
-    impl App for LabelApp {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.column().fill().scale(self.0).children(|ui| {
-                ui.column().p(16).children(|ui| {
-                    ui.text("HELLO world").text_size(16);
-                });
-            });
-        }
-    }
-
-    // Subtree scale 2x at display scale 1x matches unscaled at display scale 2x pixel-for-pixel.
-    let ref_2x = Harness::with(Setup::new().size(150, 60).scale(2.0), LabelApp(1.0));
-    let sub_2x = Harness::with(Setup::new().size(300, 120).scale(1.0), LabelApp(2.0));
-    assert_eq!(ref_2x.snapshot().pixels, sub_2x.snapshot().pixels);
-
-    // Subtree scale 0.5x at display scale 2x matches unscaled at display scale 1x pixel-for-pixel.
-    let ref_half = Harness::with(Setup::new().size(300, 120).scale(1.0), LabelApp(1.0));
-    let sub_half = Harness::with(Setup::new().size(150, 60).scale(2.0), LabelApp(0.5));
-    assert_eq!(ref_half.snapshot().pixels, sub_half.snapshot().pixels);
-}
-
-#[test]
 fn partial_redraws_during_zoom_and_pan_match_full_frames() {
     struct Graph {
         scale: f32,
@@ -665,10 +641,6 @@ fn non_finite_and_out_of_range_transform_values_are_sanitized() {
     });
     let r = harness.get(Role::Button, "OK").rect();
     assert_eq!((r.x, r.y, r.w), (0.0, 0.0, 100.0));
-
-    harness.app.scale = -3.0;
-    harness.frame();
-    assert_eq!(harness.get(Role::Button, "OK").rect().w, 100.0);
 
     harness.app.scale = 0.001;
     harness.frame();

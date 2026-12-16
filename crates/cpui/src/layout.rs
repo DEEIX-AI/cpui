@@ -1061,7 +1061,17 @@ impl Tree {
                 y: parent_t.y + parent_t.scale * oy,
             };
             let local = Rect::new(0.0, 0.0, inner_w, inner_h);
-            (local, local, (0, 0), child_t, scale * child_t.scale)
+            // The container's own box in the space of its children, which absolute and pinned
+            // children are placed against: its size with the padding taken out of the local
+            // origin, so that the box edges stay where an untransformed container puts them, and
+            // `translate` moves them as it moves every other child.
+            let boxed = Rect::new(
+                -pad.left / local_t.scale,
+                -pad.top / local_t.scale,
+                node.rect.w / local_t.scale,
+                node.rect.h / local_t.scale,
+            );
+            (local, boxed, (0, 0), child_t, scale * child_t.scale)
         } else {
             let (rect, shift) = self.unscrolled(i);
             let content = Rect::new(

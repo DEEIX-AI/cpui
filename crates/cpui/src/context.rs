@@ -1811,6 +1811,9 @@ impl Context {
             let clip = visible.intersect(self.tree.nodes[0].rect);
             // A scroll container can anchor an overlay without becoming a pointer target.
             self.rects.entry(id).or_insert((clip, win_rect));
+            if !t.is_identity() {
+                self.local_rects.entry(id).or_insert((n.rect, t));
+            }
             // A header and the area under it are one place to the wheel and touch.
             let head = (self.followers.iter()).find(|f| f.0 == id || across(f.0) == id);
             if let Some(&(_, head)) = head {

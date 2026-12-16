@@ -940,6 +940,12 @@ fn scaled_and_translated_containers_size_and_transform_their_children() {
     );
     let a = t.leaf(fixed(40.0, 20.0), (0.0, 0.0));
     let b = t.leaf(fixed(40.0, 20.0), (0.0, 0.0));
+    // Absolute children are placed against the container's own box, padding excluded and
+    // `translate` included, although the box itself is not transformed.
+    let badge = t.leaf(
+        fixed(10.0, 10.0).absolute().right(0.0).bottom(0.0),
+        (0.0, 0.0),
+    );
     t.close();
 
     // Fixed viewport scaled by 0.5 gives its children 2x the local room.
@@ -976,6 +982,11 @@ fn scaled_and_translated_containers_size_and_transform_their_children() {
         t.window_rect(b as usize),
         Rect::new(42.0, 1.0, 20.0, 10.0),
         "second child at local x=50 -> 17 + 25 = 42"
+    );
+    assert_eq!(
+        t.window_rect(badge as usize),
+        Rect::new(62.0, 11.0, 5.0, 5.0),
+        "pinned to the box's bottom-right corner, moved by its translate"
     );
 
     // Viewport sits below fit_box at y=20.

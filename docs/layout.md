@@ -217,7 +217,8 @@ fn card(ui: &mut Ui<'_>, unread: u32) {
 container's content top-left corner, for widget-based canvases such as node editors or diagrams.
 The container's own box, border and clip stay in its parent's coordinates while its children are
 laid out, drawn, hit-tested, focused and described to assistive technology at the transformed
-coordinates. Pointer positions and response rectangles stay in window coordinates; divide their
+coordinates. Absolute and pinned children keep the distances from the container's box that they
+would have without a transform, and then move and scale with the rest. Pointer positions and response rectangles stay in window coordinates; divide their
 difference by `ui.subtree_scale()` to get local coordinates inside a custom widget or canvas. Text
 is rasterized at the scaled size, popups open in unscaled window coordinates anchored to the
 transformed trigger, and scroll areas and overlays ignore the methods on themselves (place a scaled
