@@ -320,3 +320,50 @@ fn closable_tabs_scroll_to_the_selection_and_close() {
     harness.click_at((before.x1 as f32 - 14.0, before.y0 as f32 + 12.0));
     assert_eq!((harness.app.asked, harness.app.file), (Some(6), 7));
 }
+
+/// Files in a bar too narrow for them, named by the app.
+struct Named {
+    names: Vec<(u8, &'static str)>,
+    file: u8,
+}
+
+impl App for Named {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.tabs(&mut self.file, &self.names).closable(&mut None);
+    }
+}
+
+fn named(last: &'static str) -> Harness<Named> {
+    let names = vec![(1, "A"), (2, "B"), (3, "C"), (4, "D"), (5, last), (6, "F")];
+    let mut harness = sized(Named { names, file: 4 }, 240.0, 100.0);
+    harness.settle();
+    harness
+}
+
+#[test]
+fn tabs_keep_the_selection_shown_when_tabs_change_around_it() {
+    let right = |harness: &Harness<Named>, name: &str| {
+        harness.get(Role::Tab, name).node.bounds().unwrap().x1
+    };
+    assert!(right(&named("E"), "D") <= 240.0);
+    // A longer name before the selected tab pushes it out of the bar.
+    let mut harness = named("E");
+    harness.app.names[0].1 = "a considerably longer file name";
+    harness.settle();
+    assert!(right(&harness, "D") <= 240.0);
+    // Closing the selected tab selects the wider one in its place.
+    let mut harness = named("A longer file name");
+    harness.app.names.remove(3);
+    harness.settle();
+    assert_eq!(harness.app.file, 5);
+    assert!(right(&harness, "A longer file name") <= 240.0);
+}
+
+#[test]
+fn tabs_stay_where_the_user_scrolled_them() {
+    let mut harness = named("a considerably longer file name");
+    harness.scroll_at((120.0, 16.0), 400.0, 0.0);
+    harness.settle();
+    let tab = harness.get(Role::Tab, "D").node.bounds().unwrap();
+    assert!(tab.x1 <= 0.0, "{tab:?}");
+}
