@@ -923,3 +923,123 @@ fn absolute_children_take_no_space_and_sit_by_their_insets() {
     assert_eq!(rect(&t, cover), (0.0, 0.0, 60.0, 40.0));
     assert_eq!(rect(&t, centered), (25.0, 15.0, 10.0, 10.0));
 }
+
+#[test]
+fn scaled_and_translated_containers_size_and_transform_their_children() {
+    let mut t = Tree::default();
+    let root = t.open(Style::column().w(400.0).h(300.0).items_start());
+    // Content-sized scaled row: two 40x20 children with gap 10 -> 90x20 local, 45x10 in parent.
+    let fit_box = t.open(Style::row().gap(10.0).p(5.0));
+    t.set_child_transform(
+        fit_box,
+        Transform {
+            scale: 0.5,
+            x: 12.0,
+            y: -4.0,
+        },
+    );
+    let a = t.leaf(fixed(40.0, 20.0), (0.0, 0.0));
+    let b = t.leaf(fixed(40.0, 20.0), (0.0, 0.0));
+    t.close();
+
+    // Fixed viewport scaled by 0.5 gives its children 2x the local room.
+    let view = t.open(Style::row().w(200.0).h(100.0));
+    t.set_child_transform(
+        view,
+        Transform {
+            scale: 0.5,
+            x: 20.0,
+            y: 10.0,
+        },
+    );
+    let fill = t.leaf(Style::default().w_fill().h_fill(), (0.0, 0.0));
+    let abs = t.leaf(
+        fixed(60.0, 30.0).absolute().left(100.0).top(40.0),
+        (0.0, 0.0),
+    );
+    // A float inside escapes the transform and stays in window space.
+    let float = t.open_float(fixed(50.0, 20.0), Place::At(10.0, 15.0));
+    t.close();
+    t.close();
+    t.close();
+    t.layout();
+
+    assert_eq!(rect(&t, root), (0.0, 0.0, 400.0, 300.0));
+    // Padding stays unscaled: 90 * 0.5 + 10 = 55 wide, 20 * 0.5 + 10 = 20 tall.
+    assert_eq!(rect(&t, fit_box), (0.0, 0.0, 55.0, 20.0));
+    assert_eq!(
+        t.window_rect(a as usize),
+        Rect::new(17.0, 1.0, 20.0, 10.0),
+        "content origin (5, 5) + translate (12, -4) + local (0, 0) * 0.5"
+    );
+    assert_eq!(
+        t.window_rect(b as usize),
+        Rect::new(42.0, 1.0, 20.0, 10.0),
+        "second child at local x=50 -> 17 + 25 = 42"
+    );
+
+    // Viewport sits below fit_box at y=20.
+    assert_eq!(rect(&t, view), (0.0, 20.0, 200.0, 100.0));
+    // Filling child gets 400x200 local room, which maps back to 200x100 on screen.
+    assert_eq!(rect(&t, fill), (0.0, 0.0, 400.0, 200.0));
+    assert_eq!(
+        t.window_rect(fill as usize),
+        Rect::new(20.0, 30.0, 200.0, 100.0)
+    );
+    assert_eq!(
+        t.window_rect(abs as usize),
+        Rect::new(70.0, 50.0, 30.0, 15.0)
+    );
+    // Float escapes to identity transform at window coordinates.
+    assert_eq!(t.transform_of(float as usize), Transform::IDENTITY);
+    assert_eq!(
+        t.window_rect(float as usize),
+        Rect::new(10.0, 15.0, 50.0, 20.0)
+    );
+}
+
+#[test]
+fn nested_child_transforms_compose_and_sanitize_inputs() {
+    assert_eq!(sanitize_scale(0.0), 1.0);
+    assert_eq!(sanitize_scale(-2.0), 1.0);
+    assert_eq!(sanitize_scale(f32::NAN), 1.0);
+    assert_eq!(sanitize_scale(f32::INFINITY), 1.0);
+    assert_eq!(sanitize_scale(0.001), MIN_SCALE);
+    assert_eq!(sanitize_scale(100.0), MAX_SCALE);
+    assert_eq!(sanitize_translate(f32::NAN), 0.0);
+    assert_eq!(sanitize_translate(f32::NEG_INFINITY), 0.0);
+
+    let mut t = Tree::default();
+    t.open(Style::column().w(400.0).h(300.0).items_start());
+    let outer = t.open(Style::stack().w(200.0).h(200.0));
+    t.set_child_transform(
+        outer,
+        Transform {
+            scale: 0.5,
+            x: 40.0,
+            y: 20.0,
+        },
+    );
+    let inner = t.open(Style::column().absolute().left(20.0).top(10.0));
+    t.set_child_transform(
+        inner,
+        Transform {
+            scale: 2.0,
+            x: 6.0,
+            y: 4.0,
+        },
+    );
+    let leaf = t.leaf(fixed(30.0, 12.0), (0.0, 0.0));
+    t.close();
+    t.close();
+    t.close();
+    t.layout();
+
+    // Inner sits at local (20, 10) -> window (40 + 10, 20 + 5) = (50, 25).
+    // Inner's translate (6, 4) in outer-local space -> window +(3, 2) -> (53, 27).
+    // Effective scale is 0.5 * 2.0 = 1.0, so leaf is 30x12 at (53, 27).
+    assert_eq!(
+        t.window_rect(leaf as usize),
+        Rect::new(53.0, 27.0, 30.0, 12.0)
+    );
+}

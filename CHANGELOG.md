@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Containers take `scale` and `translate` to zoom and pan a widget subtree while keeping layout, painting, pointer hit testing, drags, keyboard focus, IME, scrolling and accessibility in the transformed coordinates; text is rasterized at the scaled size, popups open in unscaled window coordinates anchored to the transformed trigger, and scroll areas and overlays ignore the methods on themselves.
 - `Ui::canvas` and `Ui::custom_area` take `track_pointer`, which asks for a frame on every move of the pointer over the area, so a hand cursor over a link, a crosshair or a readout under the pointer no longer goes stale; `Context::pointer_moved` is the check a host applies to each move. (#488)
 - `Frame::text_line_in` draws a byte range of a line shaped with all of it, so styled runs of one line keep the kerning, joined letters and bidirectional order that its neighbours give them, and parts drawn one after another meet where the whole places them. (#461)
 - `Frame::text_row`, `Frame::measure_row` and `Frame::selection_spans_row` draw, measure and highlight a row of a wrapped paragraph with the directions the rest of the paragraph gives its letters; `FontSystem::measure_row`, `FontSystem::caret_x_row` and `FontSystem::index_at_row` measure and hit test such a row before it is drawn. A paragraph longer than 4 KiB lays its rows out on their own rather than shaping all of it. (#461)

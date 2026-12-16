@@ -211,6 +211,34 @@ fn card(ui: &mut Ui<'_>, unread: u32) {
 }
 ```
 
+### Scaled and panned subtrees
+
+`.scale(factor)` and `.translate(x, y)` on a container zoom and pan its children around the
+container's content top-left corner, for widget-based canvases such as node editors or diagrams.
+The container's own box, border and clip stay in its parent's coordinates while its children are
+laid out, drawn, hit-tested, focused and described to assistive technology at the transformed
+coordinates. Text is rasterized at the scaled size, popups open in unscaled window coordinates
+anchored to the transformed trigger, and scroll areas and overlays ignore the methods on
+themselves (place a scaled container inside one, or a scroll area inside a scaled container).
+
+```rust
+use cpui::Ui;
+
+fn canvas(ui: &mut Ui<'_>, zoom: f32, pan: (f32, f32), gain: &mut f32) {
+    ui.stack()
+        .fill()
+        .overflow_hidden()
+        .scale(zoom)
+        .translate(pan.0, pan.1)
+        .children(|ui| {
+            ui.card().absolute().left(40).top(40).w(200).children(|ui| {
+                ui.heading("Oscillator");
+                ui.slider(gain, 0.0..=1.0);
+            });
+        });
+}
+```
+
 ## 4. Text
 
 Text wraps to the width of its container according to the Unicode line-breaking rules: CJK text

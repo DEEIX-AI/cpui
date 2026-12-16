@@ -317,7 +317,7 @@ impl Widget for CustomArea {
         }
         if self.ime && response.focused {
             // Until `Ui::set_ime_caret`, candidates open at the area.
-            let size = ui.ctx.full_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
+            let size = ui.ctx.local_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
             let caret = Rect::new(0.0, 0.0, size.0, size.1);
             ui.ctx.ime = Some(ImeTarget { id, node, caret });
         }
@@ -633,7 +633,7 @@ impl Canvas<'_, '_> {
         if self.focusable {
             (response.focused, response.ring) = ui.take_focus(id, self.keys);
         }
-        let size = ui.ctx.full_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
+        let size = ui.ctx.local_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
         let start = ui.ctx.cmds.len() as u32;
         let ctx = &mut *ui.ctx;
         let (cmds, strings, paths, replay_path, theme) = (

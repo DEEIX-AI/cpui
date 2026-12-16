@@ -229,9 +229,10 @@ impl Context {
                 at = tree.nodes[at as usize].parent;
             }
             at != NONE && {
-                let area = clips[at as usize].intersect(tree.nodes[at as usize].rect);
-                let beside = rect.x >= area.right() || rect.right() <= area.x;
-                let level = rect.y < area.bottom() && rect.bottom() > area.y;
+                let area = clips[at as usize].intersect(tree.window_rect(at as usize));
+                let win = tree.transform_of(n).rect(rect);
+                let beside = win.x >= area.right() || win.right() <= area.x;
+                let level = win.y < area.bottom() && win.bottom() > area.y;
                 area.w > 0.0 && area.h > 0.0 && beside && level
             }
         };
@@ -293,11 +294,13 @@ impl Context {
                 return (visible.w > 0.0 && visible.h > 0.0).then_some(vertical);
             }
             node = parent;
+            rect = self.tree.child_to_parent(parent as usize, rect);
             // A pinned child stays put when its parent scrolls.
             if child.pin.is_some() {
                 continue;
             }
             let area = &nodes[parent as usize];
+            let eff_scale = self.scale * self.tree.transform_of(parent as usize).scale;
             let own = self.scroll_nodes.get(parent as usize).copied().unwrap_or_else(|| {
                 let mut axes = [None; 2];
                 if let Some(&(id, _, horizontal)) = self.scrollers.first().filter(|s| s.1 == parent)
@@ -320,13 +323,13 @@ impl Context {
                     if !override_scroll && self.focus_offsets.iter().any(|&(area, _)| area == id) {
                         state.offset
                     } else {
-                        state.offset_to_reveal(area.content_in(area.rect), rect, drawn, self.scale)
+                        state.offset_to_reveal(area.content_in(area.rect), rect, drawn, eff_scale)
                     };
-                let pixels = scroll_px(offset, self.scale) - drawn;
+                let pixels = scroll_px(offset, eff_scale) - drawn;
                 if state.horizontal {
-                    rect.x -= pixels as f32 / self.scale;
+                    rect.x -= pixels as f32 / eff_scale;
                 } else {
-                    rect.y -= pixels as f32 / self.scale;
+                    rect.y -= pixels as f32 / eff_scale;
                     vertical |= pixels != 0;
                 }
                 if offset != state.offset || (override_scroll && pixels != 0) {

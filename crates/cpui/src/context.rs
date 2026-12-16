@@ -31,7 +31,7 @@ use crate::file_dialog::FileDialog;
 use crate::id::{Id, IdMap, IdSet};
 use crate::inertia::Inertia;
 use crate::input::{CursorIcon, Input, Key, KeySet};
-use crate::layout::{NONE, Place, Tree};
+use crate::layout::{NONE, Place, Transform, Tree};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion};
 use crate::offscreen::Offscreen;
@@ -155,6 +155,8 @@ pub(crate) struct ScrollState {
     /// Content length in the previous frame.
     pub(crate) extent: f32,
     pub(crate) frame: Rect,
+    /// Local-to-window transform of the scroll area's node.
+    pub(crate) transform: Transform,
     /// The scroll area's own clip, before adding any header that also takes wheel input.
     pub(crate) clip: Rect,
     /// Which caller read the clip for the last layout, and which is asking in this pass.
@@ -602,6 +604,8 @@ pub struct Context {
     hits: Vec<(Id, Rect, u16)>,
     /// Previous frame: visible and full rects.
     rects: IdMap<Id, (Rect, Rect)>,
+    /// Previous frame: local full rect and transform for widgets inside transformed subtrees.
+    local_rects: IdMap<Id, (Rect, Transform)>,
     /// Previous-pass overlay anchors: by id, with or without a visibility requirement.
     overlay_anchors: Vec<(Id, bool, Option<Rect>)>,
     /// Previous frame: vertical scroll areas.
@@ -933,6 +937,7 @@ impl Context {
             warned: IdSet::default(),
             hits: Vec::new(),
             rects: IdMap::default(),
+            local_rects: IdMap::default(),
             overlay_anchors: Vec::new(),
             scroll_hits: Vec::new(),
             scroll_hits_x: Vec::new(),
@@ -1543,22 +1548,44 @@ impl Context {
                 (self.clips[p], self.clips_px[p], self.layers[p])
             };
             self.layers.push(layer);
+            let t = self.tree.transform_of(i);
             let (clip, clip_px) = if node.clips_x() {
-                // Where the node draws, so that its clip moves with it by whole pixels.
-                let ((x, y), (dx, dy)) = self.tree.drawn[i];
-                let (left, top, right, bottom) =
-                    clip_pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
-                let mut px = (
-                    parent_px.0.max(left + dx),
-                    parent_px.1,
-                    parent_px.2.min(right + dx),
-                    parent_px.3,
-                );
-                if node.style.clip {
-                    px.1 = px.1.max(top + dy);
-                    px.3 = px.3.min(bottom + dy);
+                if t.is_identity() {
+                    // Where the node draws, so that its clip moves with it by whole pixels.
+                    let ((x, y), (dx, dy)) = self.tree.drawn[i];
+                    let (left, top, right, bottom) =
+                        clip_pixels(Rect::new(x, y, node.rect.w, node.rect.h), scale);
+                    let mut px = (
+                        parent_px.0.max(left + dx),
+                        parent_px.1,
+                        parent_px.2.min(right + dx),
+                        parent_px.3,
+                    );
+                    if node.style.clip {
+                        px.1 = px.1.max(top + dy);
+                        px.3 = px.3.min(bottom + dy);
+                    }
+                    (node.clip_rect(parent), px)
+                } else {
+                    let win = t.rect(node.rect);
+                    let (left, top, right, bottom) = clip_pixels(win, scale);
+                    let mut px = (
+                        parent_px.0.max(left),
+                        parent_px.1,
+                        parent_px.2.min(right),
+                        parent_px.3,
+                    );
+                    if node.style.clip {
+                        px.1 = px.1.max(top);
+                        px.3 = px.3.min(bottom);
+                    }
+                    let clip = if node.style.clip {
+                        parent.intersect(win)
+                    } else {
+                        parent.intersect(Rect::new(win.x, parent.y, win.w, parent.h))
+                    };
+                    (clip, px)
                 }
-                (node.clip_rect(parent), px)
             } else {
                 (parent, parent_px)
             };
@@ -1608,6 +1635,8 @@ impl Context {
         for &(id, node) in &self.measured {
             let n = &self.tree.nodes[node as usize];
             let inner = (n.rect.w - n.style.padding.left - n.style.padding.right).max(0.0);
+            let child_scale = self.tree.child_transform_of(node as usize).map_or(1.0, |t| t.scale);
+            let inner = inner / child_scale;
             let known = self.widths.insert(id, (inner, frame)).map_or(window, |(w, _)| w);
             self.relayout |= (known - inner).abs() > 0.5;
         }
@@ -1615,6 +1644,7 @@ impl Context {
 
         self.hits.clear();
         self.rects.clear();
+        self.local_rects.clear();
         let mut next = 0;
         while let Some(&(id, node)) = self.widgets.get(next) {
             next += 1;
@@ -1623,15 +1653,20 @@ impl Context {
                 next += count - 1;
                 continue;
             }
-            let full = self.tree.nodes[node as usize].rect;
+            let local = self.tree.nodes[node as usize].rect;
+            let t = self.tree.transform_of(node as usize);
+            let full = t.rect(local);
             let visible = self.clips[node as usize].intersect(full);
             if !self.passive.contains(&id) {
                 self.hits.push((id, visible, self.layers[node as usize]));
             }
             self.rects.insert(id, (visible, full));
+            if !t.is_identity() {
+                self.local_rects.insert(id, (local, t));
+            }
             // Canvas commands depend on the size known at build time.
             if let Content::Drawing { size, .. } = self.elements[node as usize]
-                && size != (full.w, full.h)
+                && size != (local.w, local.h)
             {
                 self.relayout = true;
             }
@@ -1639,17 +1674,24 @@ impl Context {
         self.press_through_decorations();
         for &(id, node) in &self.tooltip_labels {
             let i = node as usize;
-            let full = self.tree.nodes[i].rect;
+            let full = self.tree.window_rect(i);
             let visible = self.clips[i].intersect(full);
             if self.opacities[i] > 0.0 {
                 self.rects.entry(id).or_insert((visible, full));
             }
         }
         for &(id, node, top, bottom) in &self.culled {
-            let full = self.tree.nodes[node as usize].rect;
-            let visible = self.clips[node as usize].intersect(full);
+            let i = node as usize;
+            let local = self.tree.nodes[i].rect;
+            let t = self.tree.transform_of(i);
+            let full = t.rect(local);
+            let visible = self.clips[i].intersect(full);
             self.rects.insert(id, (visible, full));
-            let (from, to) = (visible.y - full.y, visible.bottom() - full.y);
+            if !t.is_identity() {
+                self.local_rects.insert(id, (local, t));
+            }
+            let local_visible = t.inverse_rect(visible);
+            let (from, to) = (local_visible.y - local.y, local_visible.bottom() - local.y);
             self.relayout |= visible.h > 0.0 && (from < top - 0.5 || to > bottom + 0.5);
         }
         self.link_rects();
@@ -1702,21 +1744,23 @@ impl Context {
                 parent = self.scroll_nodes[at as usize][usize::from(horizontal)];
                 at = self.tree.nodes[at as usize].parent;
             }
-            let mut visible = self.clips[node as usize].intersect(n.rect);
+            let t = self.tree.transform_of(node as usize);
+            let win_rect = t.rect(n.rect);
+            let mut visible = self.clips[node as usize].intersect(win_rect);
             let clip = visible.intersect(self.tree.nodes[0].rect);
             // A scroll container can anchor an overlay without becoming a pointer target.
-            self.rects.entry(id).or_insert((clip, n.rect));
+            self.rects.entry(id).or_insert((clip, win_rect));
             // A header and the area under it are one place to the wheel and touch.
             let head = (self.followers.iter()).find(|f| f.0 == id || across(f.0) == id);
             if let Some(&(_, head)) = head {
-                let rect = self.tree.nodes[head as usize].rect;
+                let rect = self.tree.window_rect(head as usize);
                 let head = self.clips[head as usize].intersect(rect);
                 if head.w > 0.0 && head.h > 0.0 {
                     let bottom = visible.bottom().max(head.bottom());
                     visible = Rect::new(head.x, head.y, head.w, bottom - head.y);
                 }
             }
-            let scale = self.scale;
+            let scale = self.scale * t.scale;
             let state = self.scroll.entry(id).or_default();
             let find_offset = |requests: &[(Id, f32)]| {
                 requests.iter().find(|&&(area, _)| area == id).map(|&(_, offset)| offset)
@@ -1766,6 +1810,7 @@ impl Context {
                 viewport,
                 extent,
                 frame: n.rect,
+                transform: t,
                 clip,
                 viewport_reader,
                 viewport_query: None,
@@ -1852,7 +1897,7 @@ impl Context {
             rect.x + padding.left + caret.x,
             rect.y + padding.top + caret.y,
         );
-        let caret_rect = Rect::new(x, y, caret.w, caret.h);
+        let caret_rect = self.tree.transform_of(node_idx).rect(Rect::new(x, y, caret.w, caret.h));
         // Clip against the scroll area that contains the input, so the candidate window is not
         // placed outside the viewport when the caret is scrolled out of view.
         let visible = self.clips[node_idx].intersect(caret_rect);
@@ -2032,6 +2077,35 @@ impl Context {
     /// The previous pass's visible and full rects of `id`.
     pub(crate) fn rects_of(&self, id: Id) -> Option<(Rect, Rect)> {
         self.rects.get(&id).copied()
+    }
+
+    /// The previous pass's full rect of `id` in its own local coordinates.
+    pub(crate) fn local_rect_of(&self, id: Id) -> Option<Rect> {
+        self.local_rects
+            .get(&id)
+            .map(|&(rect, _)| rect)
+            .or_else(|| self.full_rect_of(id))
+    }
+
+    /// The previous pass's visible and full rects of `id` in its own local coordinates.
+    pub(crate) fn local_rects_of(&self, id: Id) -> Option<(Rect, Rect)> {
+        if let Some(&(local, t)) = self.local_rects.get(&id) {
+            let (visible, _) = self.rects.get(&id).copied()?;
+            Some((t.inverse_rect(visible), local))
+        } else {
+            self.rects_of(id)
+        }
+    }
+
+    /// The previous pass's local-to-window transform of `id`, or identity.
+    pub(crate) fn widget_transform(&self, id: Id) -> Transform {
+        self.local_rects.get(&id).map_or(Transform::IDENTITY, |&(_, t)| t)
+    }
+
+    /// The pointer mapped into `id`'s local coordinates from the previous pass.
+    pub(crate) fn local_pointer_for(&self, id: Id) -> Option<(f32, f32)> {
+        let at = self.input.pointer?;
+        Some(self.widget_transform(id).inverse_point(at))
     }
 
     /// Records a key and warns once about duplicates in debug builds.

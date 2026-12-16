@@ -245,6 +245,32 @@ impl Frame<'_> {
         result
     }
 
+    /// Runs `paint` at `scale` physical pixels per local logical pixel, moved by `shift` whole
+    /// physical pixels and limited to `clip`, physical pixels `(x0, y0, x1, y1)` of the frame,
+    /// and returns its result. For transformed subtrees of `cpui`.
+    #[doc(hidden)]
+    pub fn transformed<R>(
+        &mut self,
+        scale: f32,
+        shift: (i32, i32),
+        (x0, y0, x1, y1): (i32, i32, i32, i32),
+        paint: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let outer = (self.scale, self.bounds, self.limit, self.shift);
+        self.limit = self.limit.intersect(IRect { x0, y0, x1, y1 });
+        self.scale = scale;
+        self.shift = (outer.3.0 + shift.0, outer.3.1 + shift.1);
+        self.bounds = Rect::new(
+            -self.shift.0 as f32 / scale,
+            -self.shift.1 as f32 / scale,
+            self.canvas.width as f32 / scale,
+            self.canvas.height as f32 / scale,
+        );
+        let result = paint(self);
+        (self.scale, self.bounds, self.limit, self.shift) = outer;
+        result
+    }
+
     /// Runs `paint` clipped to the rounded rectangle `rect` (moved by `shift` whole physical
     /// pixels) with corner `radius` (logical pixels), within `clip` (physical pixels), and returns
     /// its result.

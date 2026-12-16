@@ -521,7 +521,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         let hover = ui.ctx.animate(id, 0, if hovered { 1.0 } else { 0.0 });
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
         // As the chosen options wrap onto another line the field grows smoothly, not at once.
-        let natural = ui.ctx.full_rect_of(chosen_box).map(|r| r.h.max(height));
+        let natural = ui.ctx.local_rect_of(chosen_box).map(|r| r.h.max(height));
         let eased = natural.map(|h| (h, ui.ctx.animate_length(id, 2, h, REVEAL)));
         // Always the eased height once it is known: the frame an option is added draws the old
         // height, and the next ones ease to the new.

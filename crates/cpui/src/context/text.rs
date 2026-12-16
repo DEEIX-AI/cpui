@@ -208,9 +208,10 @@ impl Context {
             return None;
         }
         let (clip, layer) = (self.clips[node as usize], self.layers[node as usize]);
+        let t = self.tree.transform_of(node as usize);
         for k in laid.pieces.clone() {
             if let Some((id, full)) = self.link_piece(&laid, k) {
-                self.hits.push((id, clip.intersect(full), layer));
+                self.hits.push((id, clip.intersect(t.rect(full)), layer));
             }
         }
         // The paragraph's links are its last widgets.
@@ -226,10 +227,12 @@ impl Context {
                 continue;
             };
             let clip = self.clips[node as usize];
+            let t = self.tree.transform_of(node as usize);
             for k in laid.pieces.clone() {
                 let Some((id, full)) = self.link_piece(&laid, k) else {
                     continue;
                 };
+                let full = t.rect(full);
                 let seen = clip.intersect(full);
                 let seen = (seen.w > 0.0 && seen.h > 0.0).then_some(seen);
                 let both = self.rects.entry(id).or_insert((Rect::new(0.0, 0.0, 0.0, 0.0), full));
@@ -256,15 +259,18 @@ impl Context {
         }
     }
 
-    /// The visible and full bounds of a focus target, using the link's bounds for rich text.
+    /// The visible (window) and full (node-local) bounds of a focus target, using the link's
+    /// bounds for rich text.
     pub(super) fn focus_rects(&self, id: Id, node: u32) -> Option<(Rect, Rect)> {
         let i = node as usize;
+        let t = self.tree.transform_of(i);
         if matches!(self.elements[i], Content::Rich { .. }) {
             // Offscreen links have full bounds; a link removed by ellipsis has none.
-            self.rects.get(&id).copied()
+            let (seen, full) = self.rects.get(&id).copied()?;
+            Some((seen, t.inverse_rect(full)))
         } else {
-            let full = self.tree.nodes[i].rect;
-            Some((self.clips[i].intersect(full), full))
+            let local = self.tree.nodes[i].rect;
+            Some((self.clips[i].intersect(t.rect(local)), local))
         }
     }
 
@@ -464,30 +470,37 @@ impl Context {
     /// Window x, line top and bottom of a byte position. At a line break, `end` picks the earlier
     /// line.
     fn text_point(&self, renderer: &Renderer, node: u32, pos: usize, end: bool) -> End {
-        if let Some(laid) = self.laid(node) {
-            return laid.point(renderer.font_system(), pos, end);
-        }
-        let Some(rows) = self.text_rows(node) else {
+        let t = self.tree.transform_of(node as usize);
+        let (x, top, bottom) = if let Some(laid) = self.laid(node) {
+            laid.point(renderer.font_system(), pos, end)
+        } else if let Some(rows) = self.text_rows(node) {
+            let lines = rows.lines();
+            let at = rows.start + pos;
+            let index = (lines.iter())
+                .position(|&(_, b)| {
+                    if end {
+                        at <= b as usize
+                    } else {
+                        at < b as usize
+                    }
+                })
+                .unwrap_or(lines.len() - 1);
+            let x = rows.row(renderer, index).caret_x(renderer.font_system(), at);
+            let y = rows.top + index as f32 * rows.advance;
+            (x, y, y + rows.line)
+        } else {
             return (0.0, 0.0, 0.0);
         };
-        let lines = rows.lines();
-        let at = rows.start + pos;
-        let index = (lines.iter())
-            .position(|&(_, b)| {
-                if end {
-                    at <= b as usize
-                } else {
-                    at < b as usize
-                }
-            })
-            .unwrap_or(lines.len() - 1);
-        let x = rows.row(renderer, index).caret_x(renderer.font_system(), at);
-        let y = rows.top + index as f32 * rows.advance;
-        (x, y, y + rows.line)
+        (
+            t.x + x * t.scale,
+            t.y + top * t.scale,
+            t.y + bottom * t.scale,
+        )
     }
 
     /// Nearest byte position to a window point.
-    fn text_offset(&self, renderer: &Renderer, node: u32, (x, y): (f32, f32)) -> usize {
+    fn text_offset(&self, renderer: &Renderer, node: u32, at: (f32, f32)) -> usize {
+        let (x, y) = self.tree.transform_of(node as usize).inverse_point(at);
         if let Some(laid) = self.laid(node) {
             return laid.offset(renderer.font_system(), (x, y));
         }

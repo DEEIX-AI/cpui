@@ -278,7 +278,7 @@ impl Context {
                 continue;
             }
             let mut node = Node::new(a.role);
-            let r = nodes[a.node as usize].rect;
+            let r = self.tree.window_rect(a.node as usize);
             let r = (self.rects_of(a.id).map(|(_, full)| full)).filter(|_| a.own_rect).unwrap_or(r);
             node.set_bounds(Rect {
                 x0: f64::from(r.x),

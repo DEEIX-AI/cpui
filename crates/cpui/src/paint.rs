@@ -137,6 +137,29 @@ fn in_place(
     let run = |frame: &mut Frame<'_>| {
         let rect = ctx.tree.nodes[i].rect;
         let ((x, y), shift) = ctx.tree.drawn[i];
+        let t = ctx.tree.transform_of(i);
+        if !t.is_identity() {
+            let w_scale = frame.scale();
+            let eff_scale = w_scale * t.scale;
+            let tx_px = t.x * w_scale + shift.0 as f32;
+            let ty_px = t.y * w_scale + shift.1 as f32;
+            let shift_x = round_half_up(tx_px) as i32;
+            let shift_y = round_half_up(ty_px) as i32;
+            let rem_x = (tx_px - shift_x as f32) / eff_scale;
+            let rem_y = (ty_px - shift_y as f32) / eff_scale;
+            let clip = ctx.clips_px[i];
+            let (x0, y0, x1, y1) = clip;
+            let local_rect = Rect::new(x + rem_x, y + rem_y, rect.w, rect.h);
+            let within = Rect::new(
+                (x0 - shift_x) as f32 / eff_scale,
+                (y0 - shift_y) as f32 / eff_scale,
+                (x1 - x0) as f32 / eff_scale,
+                (y1 - y0) as f32 / eff_scale,
+            );
+            return frame.transformed(eff_scale, (shift_x, shift_y), clip, |f| {
+                paint(f, local_rect, within)
+            });
+        }
         if shift == (0, 0) {
             return paint(frame, rect, ctx.clips[i]);
         }
@@ -181,11 +204,17 @@ fn paint_rounded_clip<A: App>(
             decorate_outer(frame, style, boxed(style, rect, scale), clip, false)
         });
     }
-    let ((x, y), shift) = ctx.tree.drawn[i];
-    let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
-    let outer = boxed(style, unscrolled, scale);
-    frame.within_rounded(outer, style.radius, shift, ctx.clips_px[i], |frame| {
+    let t = ctx.tree.transform_of(i);
+    let (outer, radius, shift) = if t.is_identity() {
+        let ((x, y), shift) = ctx.tree.drawn[i];
+        let unscrolled = Rect::new(x, y, node.rect.w, node.rect.h);
+        (boxed(style, unscrolled, scale), style.radius, shift)
+    } else {
+        let outer = boxed(style, t.rect(node.rect), scale);
+        (outer, style.radius.map(|r| r * t.scale), (0, 0))
+    };
+    frame.within_rounded(outer, radius, shift, ctx.clips_px[i], |frame| {
         let filled = style.background.is_some() || style.gradient.is_some();
         if filled || !matches!(ctx.elements[i], Content::Box) {
             in_place(ctx, frame, i, |frame, rect, clip| {
@@ -348,11 +377,12 @@ fn paint_node<A: App>(
             } else {
                 let advance = metrics.advance;
                 let mut baseline = baseline_of(frame, inner.y, &m, line);
+                let pad = (2.0 * ctx.scale / frame.scale()).max(2.0);
                 for (i, &bytes) in lines.iter().enumerate() {
                     let top = inner.y + i as f32 * advance;
                     // A line outside what is redrawn goes without shaping.
                     let row = Rect::new(clip.x, top, clip.w, line);
-                    if frame.damaged(row.inset(-2.0, -2.0)) {
+                    if frame.damaged(row.inset(-pad, -pad)) {
                         draw(
                             frame,
                             bytes,
@@ -510,7 +540,7 @@ fn paint_node<A: App>(
         }
         Content::Image(bitmap) => {
             // Drawn smaller, the copy averaged to the size.
-            let bitmap = ctx.images.get(bitmap, inner, ctx.scale).unwrap_or(bitmap);
+            let bitmap = ctx.images.get(bitmap, inner, frame.scale()).unwrap_or(bitmap);
             let (w, h) = bitmap.size();
             frame.pixels_scaled(inner, w, h, bitmap.rgba(), visible);
         }
@@ -542,7 +572,9 @@ fn ring_inside(ctx: &Context, i: usize) -> bool {
         parent => window.intersect(ctx.clips[parent as usize]),
     };
     // Where it is laid out, which drawing may shift while scrolling.
-    let laid = node.rect;
+    let t = ctx.tree.transform_of(i);
+    let laid = t.rect(node.rect);
+    let w = w * t.scale;
     let outer = laid.inset(-w, -w);
     let room = laid.w >= 4.0 * w && laid.h >= 4.0 * w;
     let cut = outer.x < shown.x

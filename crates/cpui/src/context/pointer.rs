@@ -345,6 +345,8 @@ impl Context {
             if !moved[axis] {
                 continue;
             }
+            let scale = self.scroll.get(&id).map_or(1.0, |s| s.transform.scale);
+            let delta = delta / scale;
             if !touch {
                 self.scroll_gesture[axis] = Some((id, now));
             }
@@ -596,7 +598,8 @@ impl Context {
                 continue;
             };
             let end = state.metrics().max_offset();
-            state.offset = (state.offset + toward * SCROLL_SPEED * self.dt).clamp(0.0, end);
+            let scale = state.transform.scale;
+            state.offset = (state.offset + toward * SCROLL_SPEED * self.dt / scale).clamp(0.0, end);
             more |= if toward < 0.0 {
                 state.offset > 0.0
             } else {

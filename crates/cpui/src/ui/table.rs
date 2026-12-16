@@ -932,7 +932,8 @@ impl<'u, 'a> Table<'u, 'a> {
                 ..setup.make_room(Style::column().w_fill().h(row_height), true, false)
             };
             let band = ui.open(band, Content::Box);
-            ui.ctx.tree.nodes[band as usize].scroll = (scroll_px(offset, ui.ctx.scale), 0);
+            let scale = ui.effective_scale();
+            ui.ctx.tree.nodes[band as usize].scroll = (scroll_px(offset, scale), 0);
             ui.pan(band);
             ui.ctx.followers.push((table, band));
             let header = row_style.h(row_height).min_w(content);
@@ -1152,7 +1153,7 @@ impl Ui<'_> {
     ) -> Option<usize> {
         let muted = self.ctx.theme.muted_foreground;
         let mut sorted = None;
-        let room = self.ctx.full_rect_of(table).map(|r| r.w);
+        let room = self.ctx.local_rect_of(table).map(|r| r.w);
         self.open(style, Content::Box);
         for (i, column) in columns.iter().enumerate() {
             let cell = column.cell(widths.get(i).copied().unwrap_or(-1.0));
@@ -1177,7 +1178,7 @@ impl Ui<'_> {
                 });
             }
             if column.resizable {
-                let edge = self.ctx.full_rect_of(outer);
+                let edge = self.ctx.local_rect_of(outer);
                 let handle = table.with(("resize", i));
                 if let Some(width) = self.resize_handle(handle, column.title, edge, room) {
                     widths[i] = width;
@@ -1259,7 +1260,7 @@ impl Ui<'_> {
             self.local_mut((id, "stepped"), || false, |kept| *kept = true);
             return stepped;
         }
-        let ((x, _), shown) = (self.ctx.input.pointer?, edge?.w);
+        let ((x, _), shown) = (self.ctx.local_pointer_for(id)?, edge?.w);
         // The column widens by as far as the pointer moves from where it grabbed, wherever the
         // column's left edge goes meanwhile.
         if self.ctx.input.pressed && self.ctx.hot == Some(id) {

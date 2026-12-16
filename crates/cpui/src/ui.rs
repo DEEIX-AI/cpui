@@ -297,6 +297,8 @@ pub struct Ui<'a> {
     entry_target: Option<Option<Id>>,
     menu_bar: Option<menu_bar::BarScope>,
     menu: Option<menu::MenuScope>,
+    /// Accumulated scale factor of enclosing transformed containers (1 outside any).
+    subtree_scale: f32,
 }
 
 impl<'a> Ui<'a> {
@@ -326,7 +328,13 @@ impl<'a> Ui<'a> {
             entry_target: None,
             menu_bar: None,
             menu: None,
+            subtree_scale: 1.0,
         }
+    }
+
+    /// Physical pixels per local logical pixel at this point in the tree.
+    pub(crate) fn effective_scale(&self) -> f32 {
+        self.ctx.scale * self.subtree_scale
     }
 
     /// Returns the current theme, scoped within [`Ui::with_theme`]. Read it before a setting chain,
@@ -1201,6 +1209,7 @@ impl<'a> Ui<'a> {
             std::mem::take(&mut self.tabular_nums),
             std::mem::take(&mut self.font),
             std::mem::take(&mut self.single_line),
+            std::mem::replace(&mut self.subtree_scale, 1.0),
         );
         let result = self.nested(id, f);
         (
@@ -1210,6 +1219,7 @@ impl<'a> Ui<'a> {
             self.tabular_nums,
             self.font,
             self.single_line,
+            self.subtree_scale,
         ) = inherited;
         self.ctx.tree.close();
         (result, id, node)
@@ -1265,7 +1275,7 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn available_width(&mut self) -> f32 {
         let (id, node) = (self.parent, self.ctx.tree.current());
-        let window = self.renderer.logical_size().0;
+        let window = self.renderer.logical_size().0 / self.subtree_scale;
         if node == NONE {
             return window;
         }

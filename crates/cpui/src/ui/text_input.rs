@@ -670,7 +670,8 @@ impl Widget for TextInput<'_> {
         }
         let focus_group = focus_group || reveal_response.is_some_and(|r| r.clicked);
         let reveal_hover = reveal_response.is_some_and(|r| r.hovered);
-        let last = response.last_rect;
+        let transform = ui.ctx.widget_transform(id);
+        let last = ui.ctx.local_rect_of(id).unwrap_or(response.last_rect);
         let view = (last.w - 2.0 * inset, last.h - 2.0 * pad.1);
         // Without a width, a multiline input cannot wrap, nor a focused one show its caret;
         // rebuild after layout.
@@ -763,8 +764,10 @@ impl Widget for TextInput<'_> {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);
         }
         editor.relayout();
-        let to_text =
-            |(x, y): (f32, f32)| (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1);
+        let to_text = |p: (f32, f32)| {
+            let (x, y) = transform.inverse_point(p);
+            (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1)
+        };
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| !disabled) {
             // A click inside the same input while a composition is active abandons the preedit:
             // the OS IME keeps composing at the old caret while the rendered underline would jump
@@ -917,18 +920,18 @@ impl Widget for TextInput<'_> {
         if let Some(x) = sideways.filter(|_| moved) {
             ctx.scroll.entry(x).or_default().offset = scroll.0;
         }
-        let caret_rect = Rect::new(
+        let local_caret_rect = Rect::new(
             last.x + inset - scroll.0 + caret_point.0,
             last.y + pad.1 - scroll.1 + caret_point.1,
             CARET,
             line,
         );
-        ctx.carets.insert(id, (cursor, caret_rect, ctx.frames));
+        ctx.carets.insert(id, (cursor, transform.rect(local_caret_rect), ctx.frames));
         // Growing, it may take the caret out of view in the area around it, which follows.
         let keyed = !ctx.input.widget_keys().is_empty() && cursor != before;
         let composed_on = followed && composition.is_some();
         if multiline && max_rows.is_some() && (response.changed || keyed || composed_on) {
-            ctx.reveal_caret = Some((id, caret_rect));
+            ctx.reveal_caret = Some((id, local_caret_rect));
         }
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
         // long press on no text leaves only a caret, until typing or a key press.
@@ -950,7 +953,11 @@ impl Widget for TextInput<'_> {
                     && x <= last.right() + 1.0
                     && y >= last.y - 1.0
                     && y + line <= last.bottom() + 1.0;
-                inside.then_some((x, y, y + line))
+                inside.then_some((
+                    transform.x + x * transform.scale,
+                    transform.y + y * transform.scale,
+                    transform.y + (y + line) * transform.scale,
+                ))
             });
             ctx.touch.write(ctx.theme, true, ends, collapsed);
         }
@@ -993,7 +1000,7 @@ impl Widget for TextInput<'_> {
         };
         // Drawn by whole physical pixels, as scroll areas are: by fractions, characters of different
         // widths round apart from each other and their spacing shifts as the text scrolls.
-        let scale = ui.ctx.scale;
+        let scale = ui.effective_scale();
         let px = (scroll_px(scroll.0, scale), scroll_px(scroll.1, scale));
         let scroll = (px.0 as f32 / scale, px.1 as f32 / scale);
         // Before the lines go back to the context with the element.
