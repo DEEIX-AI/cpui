@@ -407,3 +407,36 @@ fn a_rounded_clip_with_a_child_draws_fractional_borders_alike_under_a_subtree_sc
     }
 }
 
+#[test]
+fn a_rounded_clip_with_a_child_draws_a_ring_the_window_edge_would_cut_inside() {
+    struct Card {
+        child: bool,
+        strength: f32,
+    }
+    impl App for Card {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let style = Style::column()
+                .size(100, 60)
+                .rounded(8)
+                .overflow_hidden()
+                .bg(Color::hex(0xffffff))
+                .focus_ring(&ui.theme(), self.strength);
+            ui.container(style).children(|ui| {
+                if self.child {
+                    ui.row().size(1, 1);
+                }
+            });
+        }
+    }
+
+    // The middle of the top edge, which only an inside ring changes.
+    let top = |child, strength| {
+        let mut target = Offscreen::new(240.0, 160.0, 1.0).unwrap();
+        let mut ctx = Context::new(Theme::light());
+        ctx.frame(&mut target, &mut Card { child, strength });
+        pixel(&target, 50, 0)
+    };
+    for child in [false, true] {
+        assert_ne!(top(child, 0.0), top(child, 1.0), "child {child}");
+    }
+}
