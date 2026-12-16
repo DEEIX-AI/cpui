@@ -364,7 +364,7 @@ impl<A: App> Backend for Guest<A> {
         let mut output = UpdateOutput {
             close: requests.close.iter().map(|w| w.to_bits()).collect(),
             request_close: requests.request_close.iter().map(|w| w.to_bits()).collect(),
-            focus: requests.focus.iter().map(|w| w.to_bits()).collect(),
+            focus: requests.focus.iter().map(|(w, token)| (w.to_bits(), token.clone())).collect(),
             minimize: requests.minimize.iter().map(|w| w.to_bits()).collect(),
             show: requests.show.iter().map(|(w, show)| (w.to_bits(), *show)).collect(),
             quit: requests.quit,

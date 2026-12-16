@@ -204,8 +204,8 @@ pub struct AppRequests {
     pub close: Vec<Window>,
     /// Windows to close if the app agrees.
     pub request_close: Vec<Window>,
-    /// Windows to focus, showing them if hidden.
-    pub focus: Vec<Window>,
+    /// Windows to focus, showing them if hidden, with the token that lets a compositor allow it.
+    pub focus: Vec<(Window, Option<String>)>,
     /// Windows to minimize.
     pub minimize: Vec<Window>,
     /// Windows to show (`true`) or hide (`false`).

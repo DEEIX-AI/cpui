@@ -150,11 +150,12 @@ impl Context {
             .dialogs
             .iter()
             .take(MAX_ITEMS as usize)
-            .map(|(&id, state)| (id, state.opening, state.restore))
+            .map(|(&id, state)| (id, state.clicks, state.opening, state.restore))
             .collect();
         w.u32(dialogs.len() as u32);
-        for (id, opening, restore) in dialogs {
+        for (id, clicks, opening, restore) in dialogs {
             w.id(id);
+            w.u32(clicks);
             w.opt_bool(opening);
             match restore {
                 Some((restore_id, keyboard)) => {
@@ -415,6 +416,7 @@ impl Snapshot {
         let mut dialogs = Vec::new();
         for _ in 0..dialogs_count {
             let id = r.id()?;
+            let clicks = r.u32()?;
             let opening = r.opt_bool()?;
             let restore = if r.bool()? {
                 let restore_id = r.opt_id()?;
@@ -427,6 +429,7 @@ impl Snapshot {
                 id,
                 DialogState {
                     seen: 0,
+                    clicks,
                     opening,
                     restore,
                 },
@@ -763,6 +766,7 @@ mod tests {
             dialog,
             DialogState {
                 seen: 9,
+                clicks: 3,
                 opening: Some(true),
                 restore: Some((Some(id(5)), true)),
             },
@@ -772,6 +776,7 @@ mod tests {
             empty_dialog,
             DialogState {
                 seen: 9,
+                clicks: 0,
                 opening: Some(false),
                 restore: Some((None, false)),
             },
@@ -828,6 +833,7 @@ mod tests {
             Some((12.0, 34.0))
         );
         let dialog_state = restored.dialogs.get(&dialog).expect("dialog restored");
+        assert_eq!(dialog_state.clicks, 3);
         assert_eq!(dialog_state.opening, Some(true));
         assert_eq!(dialog_state.restore, Some((Some(id(5)), true)));
         let empty_state = restored.dialogs.get(&empty_dialog).expect("empty dialog restored");

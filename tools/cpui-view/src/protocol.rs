@@ -1109,8 +1109,8 @@ pub struct UpdateOutput {
     pub close: Vec<u64>,
     /// Windows to close if agreed.
     pub request_close: Vec<u64>,
-    /// Windows to focus.
-    pub focus: Vec<u64>,
+    /// Windows to focus, each with the token that lets a compositor allow it.
+    pub focus: Vec<(u64, Option<String>)>,
     /// Windows to minimize.
     pub minimize: Vec<u64>,
     /// Windows to show (true) or hide (false).
@@ -1590,7 +1590,7 @@ mod tests {
             open: vec![(3, style.clone())],
             close: vec![1],
             request_close: vec![2],
-            focus: vec![3],
+            focus: vec![(3, Some("launch-token".into()))],
             minimize: vec![2],
             show: vec![(1, true), (2, false)],
             quit: false,

@@ -149,8 +149,8 @@ impl HostApp {
         for bits in output.request_close {
             app.request_close(Window::from_bits(bits));
         }
-        for bits in output.focus {
-            app.focus_window(Window::from_bits(bits));
+        for (bits, token) in output.focus {
+            app.focus_window_with_token(Window::from_bits(bits), token.as_deref());
         }
         for bits in output.minimize {
             app.minimize_window(Window::from_bits(bits));
