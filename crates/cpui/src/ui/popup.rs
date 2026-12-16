@@ -1424,7 +1424,7 @@ impl<'a> ContextMenu<'_, 'a> {
             (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
         }
         let at = ui.local(key, || (0.0, 0.0));
-        let place = Place::At(at.0, at.1);
+        let place = Place::At(at.0, at.1).at_pointer();
         let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
         let (result, outcome) = ui.inert_unless(open, |ui| {
             ui.menu_panel(place, style, accesskit::Role::Menu, f)
