@@ -317,6 +317,24 @@ fn a_menu_at_a_point_opens_up_and_left_when_it_does_not_fit() {
 }
 
 #[test]
+fn a_float_at_a_position_stays_against_the_margin_without_flipping() {
+    let place = |(x, y): (f32, f32)| {
+        let mut t = Tree::default();
+        t.open(fixed(400.0, 300.0));
+        let float = t.open_float(Style::default(), Place::At(x, y));
+        t.leaf(fixed(100.0, 80.0), (0.0, 0.0));
+        t.close();
+        t.layout();
+        rect(&t, float)
+    };
+    assert_eq!(place((20.0, 20.0)), (20.0, 20.0, 100.0, 80.0));
+    // One pixel past the margin moves it one pixel, where a pointer would flip a full width.
+    assert_eq!(place((297.0, 217.0)), (296.0, 216.0, 100.0, 80.0));
+    assert_eq!(place((380.0, 280.0)), (296.0, 216.0, 100.0, 80.0));
+    assert_eq!(place((-30.0, -30.0)), (4.0, 4.0, 100.0, 80.0));
+}
+
+#[test]
 fn a_float_too_tall_for_either_side_opens_on_the_roomier_one() {
     let place = |side: Side| {
         let mut t = Tree::default();

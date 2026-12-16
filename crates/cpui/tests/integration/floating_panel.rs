@@ -83,3 +83,17 @@ fn the_edges_resize_the_panel_down_to_its_minimum() {
     harness.key(Key::Right);
     assert_eq!(harness.app.size.0, 176.0);
 }
+
+#[test]
+fn a_narrower_window_moves_a_panel_by_the_shortfall_only() {
+    let mut harness = page();
+    harness.app.at = (396.0, 80.0);
+    harness.settle();
+    let left =
+        |harness: &Harness<Page>| harness.get(Role::Dialog, "Layers").node.bounds().unwrap().x0;
+    assert_eq!(left(&harness), 396.0);
+    harness.resize(599, 400);
+    harness.settle();
+    assert_eq!(left(&harness), 395.0);
+    assert_eq!(harness.app.at, (396.0, 80.0), "the saved position is kept");
+}
