@@ -258,15 +258,22 @@ impl<A: App> Runner<A> {
                 platform::minimize(window);
             }
         }
-        for window in requests.focus {
-            self.focus(event_loop, window, true);
+        for (window, token) in requests.focus {
+            self.focus(event_loop, window, true, token.as_deref());
         }
         closed
     }
 
     /// Brings an open window to the front, showing it if hidden. Without `keyboard`, one opened
-    /// without taking the keyboard comes back without taking it.
-    fn focus(&mut self, event_loop: &ActiveEventLoop, key: Window, keyboard: bool) {
+    /// without taking the keyboard comes back without taking it. `token` is the user's activation
+    /// token, if there is one.
+    fn focus(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        key: Window,
+        keyboard: bool,
+        token: Option<&str>,
+    ) {
         let Some(index) = self.index(key) else {
             return;
         };
@@ -281,7 +288,7 @@ impl<A: App> Runner<A> {
         match view.window() {
             // Shown with its next frame.
             _ if !view.shown => view.focus_on_show |= keyboard && view.visible,
-            Some(window) if keyboard => platform::focus_window(window),
+            Some(window) if keyboard => platform::focus_window(window, token),
             Some(window) if !MOBILE => window.set_minimized(false),
             _ => {}
         }
@@ -564,7 +571,7 @@ impl<A: App> Runner<A> {
     /// Opens a window, or raises it if already open, showing it if hidden.
     fn open(&mut self, event_loop: &ActiveEventLoop, key: Window, options: Options) {
         if self.index(key).is_some() {
-            self.focus(event_loop, key, false);
+            self.focus(event_loop, key, false, None);
             return;
         }
         if MOBILE {

@@ -653,7 +653,7 @@ impl View {
             window.set_maximized(maximized);
         }
         if output.focus_window {
-            platform::focus_window(&window);
+            platform::focus_window(&window, None);
         }
         if let Some(wanted) = output.attention
             && let Some(attention) = self.attention.ask(wanted)
@@ -765,7 +765,7 @@ impl View {
         let parent = self.parent.as_ref().and_then(|(_, parent)| parent.upgrade());
         platform::show_window(window, self.options.focused, parent.as_deref());
         if std::mem::take(&mut self.focus_on_show) {
-            platform::focus_window(window);
+            platform::focus_window(window, None);
         }
         (self.shown, self.held) = (true, false);
     }

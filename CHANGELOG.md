@@ -8,6 +8,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - `Ui::profile_frames` times each frame as it routes input, builds and lays out the interface and paints it; `Ui::frame_times` hands back the last 120 frames, and `Ui::frame_trace` writes them as JSON for a profiler. Nothing is timed unless asked. (#481)
 - `Ui::inspect_focus` outlines the focused widget with its id, role and bounds, and `Ui::focus_history` lists the focus changes with whether Tab or Shift+Tab made them. It is off by default. (#480)
+- On Wayland, `AppControl::focus_window_with_token` raises a window through `xdg_activation_v1` on the token of the user's own action, and `Activation::activation_token` carries the token (`XDG_ACTIVATION_TOKEN`, or else `DESKTOP_STARTUP_ID`) of a launch that `SingleInstance` turned away, so a second launch brings the running window forward where it used to only flash in the task bar. The message a launch hands over changed, so a launch of this version does not reach an instance of an earlier one still running. (#468)
 - `installed_fonts()` can be read again with `refresh_installed_fonts()`, so fonts installed while the app runs appear without a restart. `FontFamily::aliases` holds the other names a family goes by, its localized family names and its PostScript name, and a font requested by any of them resolves. (#469)
 - macOS lists `SF Pro Rounded`, `SF Compact` and `New York` among the installed families. (#469)
 - `Ui::canvas` and `Ui::custom_area` take `track_pointer`, which asks for a frame on every move of the pointer over the area, so a hand cursor over a link, a crosshair or a readout under the pointer no longer goes stale; `Context::pointer_moved` is the check a host applies to each move. (#488)
@@ -28,6 +29,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Windows, `SingleInstance` no longer hangs when the instance is dropped while another launch is handing over, no longer leaves a thread behind when the instance does not answer, and takes launches that start together at once instead of one at a time with a 1 ms poll. (#457)
 - A font fallback asks the system only for characters that none of the fallback faces already open shows, and a font file that cannot be opened is not tried again, so text in a fallback font no longer pays a system lookup for every new character. (#471)
 - Double-clicking the widget that opens a dialog, sheet or drawer keeps it open: the second click lands on the scrim, and a scrim click that continues the double click which opened the dialog no longer dismisses it. (#489)
 - Dragging an item to the end of a scrollable list starts scrolling it from further off: a tall area's edge band grows with its height, and the area the item came from keeps scrolling once the pointer passes its edge. (#484)

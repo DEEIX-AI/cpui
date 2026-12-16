@@ -341,12 +341,13 @@ pub(crate) fn watch_desktop_text(window: &Window, changed: impl Fn() + Send + 's
 }
 
 /// Brings `window` to the front with the keyboard, restoring it if minimized. Wayland lets a
-/// window take focus only from the user's own action, so there it asks for attention instead.
+/// window take focus only from the user's own action, so there it asks for attention instead,
+/// unless the `token` the desktop gave that action says it is the user's.
 #[cfg_attr(
-    any(target_os = "ios", target_os = "android", target_arch = "wasm32"),
+    not(all(unix, not(any(target_vendor = "apple", target_os = "android")))),
     allow(unused_variables)
 )]
-pub(crate) fn focus_window(window: &Window) {
+pub(crate) fn focus_window(window: &Window, token: Option<&str>) {
     #[cfg(not(any(target_os = "ios", target_os = "android", target_arch = "wasm32")))]
     {
         window.set_minimized(false);
@@ -355,7 +356,7 @@ pub(crate) fn focus_window(window: &Window) {
         apple::dock::activate();
         window.focus_window();
         #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-        if linux::is_wayland(window) {
+        if linux::is_wayland(window) && !token.is_some_and(|token| linux::activate(window, token)) {
             window.request_user_attention(Some(winit::window::UserAttentionType::Informational));
         }
     }
