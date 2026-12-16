@@ -158,15 +158,26 @@ fn releasing_outside_window_triggers_detach() {
     assert_eq!(harness.app.tabs, ["main.rs", "Cargo.toml"]);
 }
 
-#[derive(Default)]
 struct Rows {
+    height: f32,
+    count: usize,
     first: f32,
+}
+
+impl Default for Rows {
+    fn default() -> Self {
+        Self {
+            height: 100.0,
+            count: 20,
+            first: 0.0,
+        }
+    }
 }
 
 impl App for Rows {
     fn ui(&mut self, ui: &mut Ui<'_>) {
-        ui.scroll().h(100).w(200).children(|ui| {
-            for i in 0..20 {
+        ui.scroll().h(self.height).w(200).children(|ui| {
+            for i in 0..self.count {
                 let row = ui.key(i, |ui| {
                     ui.button(format_args!("Row {i}")).w_fill().response()
                 });
@@ -214,31 +225,15 @@ fn a_drag_past_the_end_of_a_scroll_area_keeps_scrolling_it() {
     );
 }
 
-#[derive(Default)]
-struct Tall {
-    first: f32,
-}
-
-impl App for Tall {
-    fn ui(&mut self, ui: &mut Ui<'_>) {
-        ui.scroll().h(600).w(200).children(|ui| {
-            for i in 0..40 {
-                let row = ui.key(i, |ui| {
-                    ui.button(format_args!("Tall {i}")).w_fill().response()
-                });
-                ui.drag_source(&row, || i);
-                if i == 0 {
-                    self.first = row.rect().y;
-                }
-            }
-        });
-    }
-}
-
 #[test]
 fn a_tall_area_scrolls_from_further_off_than_a_short_one() {
-    let mut harness = sized(Tall::default(), 400.0, 700.0);
-    let row = harness.get(Role::Button, "Tall 0").center();
+    let tall = Rows {
+        height: 600.0,
+        count: 40,
+        ..Rows::default()
+    };
+    let mut harness = sized(tall, 400.0, 700.0);
+    let row = harness.get(Role::Button, "Row 0").center();
     harness.press_at(row);
     let top = harness.app.first;
     // 90 pixels from the bottom of a 600 pixel area: past the least reach, inside its band.
