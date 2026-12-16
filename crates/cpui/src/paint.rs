@@ -199,10 +199,11 @@ fn paint_rounded_clip<A: App>(
     let node = &ctx.tree.nodes[i];
     let style = &node.style;
     let scale = frame.scale();
+    let inside = ring_inside(ctx, i);
     if style.has_outset() {
         in_place(ctx, frame, i, |frame, rect, clip| {
             let rect = boxed(style, rect, frame.scale());
-            decorate_outer(frame, style, rect, clip, false)
+            decorate_outer(frame, style, rect, clip, inside)
         });
     }
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
@@ -232,19 +233,24 @@ fn paint_rounded_clip<A: App>(
             });
         }
         paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
-        if let Some((w, color)) = border {
+        if border.is_some() || inside {
             in_place(ctx, frame, i, |frame, rect, clip| {
                 // Under a subtree scale the frame's scale is the display scale times it.
                 let scale = frame.scale();
-                let w = line_width(w, scale);
-                let rect = boxed(style, rect, scale);
-                match style.border_style {
-                    BorderStyle::Solid => {
-                        paint_clipped_border(frame, rect, style.radius, w, color, clip)
+                if let Some((w, color)) = border {
+                    let w = line_width(w, scale);
+                    let rect = boxed(style, rect, scale);
+                    match style.border_style {
+                        BorderStyle::Solid => {
+                            paint_clipped_border(frame, rect, style.radius, w, color, clip)
+                        }
+                        broken => {
+                            paint_broken_border(frame, rect, style.radius, (w, color, broken), clip)
+                        }
                     }
-                    broken => {
-                        paint_broken_border(frame, rect, style.radius, (w, color, broken), clip)
-                    }
+                }
+                if inside {
+                    paint_inset_ring(frame, style, rect, clip);
                 }
             });
         }
