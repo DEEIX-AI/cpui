@@ -577,13 +577,9 @@ impl Canvas<'_, '_> {
     /// # Examples
     ///
     /// ```
-    /// # use cpui::{CursorIcon, Rect};
+    /// # use cpui::CursorIcon;
     /// # cpui::doctest::show(move |ui| {
-    /// let chart = ui.canvas(200, 100).track_pointer().paint(|p| {
-    ///     let (w, h) = p.size();
-    ///     let color = p.theme().surface;
-    ///     p.rect(Rect::new(0.0, 0.0, w, h), color);
-    /// });
+    /// let chart = ui.canvas(200, 100).track_pointer().paint(|_| {});
     /// if chart.hovered() {
     ///     let x = ui.pointer().map_or(0.0, |p| p.0);
     ///     ui.set_cursor(CursorIcon::Crosshair);
