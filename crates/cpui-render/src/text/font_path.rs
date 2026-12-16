@@ -78,7 +78,7 @@ pub enum FontError {
 }
 
 /// A resolved font: its file, and the PostScript name and collection index to use.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct FontFile {
     /// The path of the font file.
     pub path: PathBuf,

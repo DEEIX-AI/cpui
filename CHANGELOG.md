@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `installed_fonts()` can be read again with `refresh_installed_fonts()`, so fonts installed while the app runs appear without a restart. `FontFamily::aliases` holds the other names a family goes by, its localized family names and its PostScript name, and a font requested by any of them resolves. (#469)
+- macOS lists `SF Pro Rounded`, `SF Compact` and `New York` among the installed families. (#469)
 - `Ui::canvas` and `Ui::custom_area` take `track_pointer`, which asks for a frame on every move of the pointer over the area, so a hand cursor over a link, a crosshair or a readout under the pointer no longer goes stale; `Context::pointer_moved` is the check a host applies to each move. (#488)
 - `Frame::text_line_in` draws a byte range of a line shaped with all of it, so styled runs of one line keep the kerning, joined letters and bidirectional order that its neighbours give them, and parts drawn one after another meet where the whole places them. (#461)
 - `Frame::text_row`, `Frame::measure_row` and `Frame::selection_spans_row` draw, measure and highlight a row of a wrapped paragraph with the directions the rest of the paragraph gives its letters; `FontSystem::measure_row`, `FontSystem::caret_x_row` and `FontSystem::index_at_row` measure and hit test such a row before it is drawn. A paragraph longer than 4 KiB lays its rows out on their own rather than shaping all of it. (#461)
@@ -24,6 +26,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A font fallback asks the system only for characters that none of the fallback faces already open shows, and a font file that cannot be opened is not tried again, so text in a fallback font no longer pays a system lookup for every new character. (#471)
 - Double-clicking the widget that opens a dialog, sheet or drawer keeps it open: the second click lands on the scrim, and a scrim click that continues the double click which opened the dialog no longer dismisses it. (#489)
 - A context menu opens up and to the left of the press when it would run past the window's bottom or right edge, so the pointer stays on the corner it was opened from. A popover that fits neither side of its anchor opens on the roomier one, and a menu, select or dropdown scrolls its body within that side's room instead of being pushed across its trigger. (#464)
 - On Windows, saving under a shorter name than the dialog was prefilled with returns just the chosen path, without the tail of the previous name as another segment. One file picked in a multiple-file dialog is returned the same way. (#476)

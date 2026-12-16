@@ -747,3 +747,20 @@ fn thai_marks_are_placed_by_the_font() {
     assert_ne!(shaped, plain);
     assert_eq!(line.clusters.len(), 1);
 }
+
+#[test]
+fn a_font_already_open_serves_a_character_before_the_system_is_asked() {
+    let mut fonts = defaults();
+    // The interface font stands in for a fallback the system opened for an earlier character.
+    let (file, shift, slot) = fonts.placed[0].clone();
+    fonts.system.push((file, shift, slot));
+    let glyph = fonts.face(slot).expect("opened").glyph('A');
+    assert_ne!(glyph, 0);
+    let asked = SYSTEM_LOOKUPS.with(std::cell::Cell::get);
+    assert_eq!(fonts.system_font_for(shift, 'A'), Some((slot, glyph)));
+    assert_eq!(
+        SYSTEM_LOOKUPS.with(std::cell::Cell::get),
+        asked,
+        "no lookup for a face already open"
+    );
+}
