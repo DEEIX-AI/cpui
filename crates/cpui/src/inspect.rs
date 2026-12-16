@@ -27,7 +27,7 @@ pub(crate) const FOCUS_LOG: usize = 32;
 /// }
 /// # });
 /// ```
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 #[non_exhaustive]
 pub struct FrameTiming {
     /// Routing the frame's input to the widgets: presses, keys, the wheel and drags.
@@ -62,13 +62,12 @@ pub struct FocusChange {
 }
 
 /// What moved the keyboard focus.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FocusVia {
     /// Tab moved it forward.
     Tab,
     /// Shift+Tab moved it back.
     BackTab,
-    /// A press, the app's `ui.focus` or assistive technology moved it, or focus was dropped.
-    #[default]
+    /// A press, the app's `ui.focus` or assistive technology moved it.
     Other,
 }

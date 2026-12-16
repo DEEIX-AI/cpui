@@ -1104,10 +1104,10 @@ pub(crate) fn inspect(ctx: &Context, frame: &mut Frame<'_>) {
         "{id:?} {role} {:.0}×{:.0} at {:.0},{:.0}",
         rect.w, rect.h, rect.x, rect.y
     );
-    let width = frame.measure_line(face, &text, Direction::Ltr);
+    let text_width = frame.measure_line(face, &text, Direction::Ltr);
     let height = m.ascent + m.descent;
     let top = (rect.y - height - 4.0).max(clip.y);
-    let band = Rect::new(rect.x, top, width + 6.0, height + 4.0);
+    let band = Rect::new(rect.x, top, text_width + 6.0, height + 4.0);
     frame.rect_clipped(band, 3.0, ctx.theme.foreground, clip);
     frame.text_line(
         face,

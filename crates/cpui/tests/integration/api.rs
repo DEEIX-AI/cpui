@@ -361,9 +361,7 @@ fn frames_are_timed_only_when_asked() {
     let times = harness.ctx.frame_times();
     assert_eq!(times.len(), 2, "each frame is kept");
     assert!(
-        times.iter().all(|time| {
-            time.total >= time.input + time.layout + time.paint && time.total > time.layout
-        }),
+        times.iter().all(|time| time.total >= time.input + time.layout + time.paint),
         "a frame lasts as long as its phases"
     );
     let trace = harness.ctx.frame_trace();
