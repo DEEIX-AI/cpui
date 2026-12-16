@@ -613,7 +613,8 @@ impl<'a> Ui<'a> {
 
     /// Starts or stops timing frames, keeping the last 120 of them for
     /// [`frame_times`](Self::frame_times) and [`frame_trace`](Self::frame_trace). Off by default;
-    /// turning it off forgets the frames kept.
+    /// turning it off forgets the frames kept. The clock is read only while frames are timed, so
+    /// timing starts with the next frame: the one this is called in has already begun.
     ///
     /// # Examples
     ///

@@ -1108,17 +1108,17 @@ impl Context {
         app: &mut A,
         app_frame: bool,
     ) -> FrameOutput {
-        let start = Instant::now();
+        let start = self.timing.then(Instant::now);
         self.sync_zoom(renderer);
         // What moves focus this frame says how, unless the frame says otherwise.
         self.focus_via = FocusVia::Other;
-        let passes = Instant::now();
+        let passes = self.timing.then(Instant::now);
         let (ime_area, input) = self.run_passes(renderer, app);
         self.sync_renderer(renderer);
         self.declare_hints(renderer);
         let damaged = self.declare_damage(renderer);
         self.shrink_images();
-        let layout = passes.elapsed().saturating_sub(input);
+        let layout = passes.map(|passes| passes.elapsed().saturating_sub(input));
         if self.inspect && self.focus != self.focused_seen {
             self.focused_seen = self.focus;
             if let Some(id) = self.focus {
@@ -1131,7 +1131,7 @@ impl Context {
                 });
             }
         }
-        let painted = Instant::now();
+        let painted = self.timing.then(Instant::now);
         let drawn = renderer.draw_frame(app_frame, |frame| {
             paint(self, frame, app);
             if self.inspect {
@@ -1141,7 +1141,7 @@ impl Context {
         if drawn {
             self.keep_paints(renderer.logical_size());
         }
-        if self.timing {
+        if let (Some(start), Some(layout), Some(painted)) = (start, layout, painted) {
             if self.timings.len() >= TIMINGS {
                 self.timings.remove(0);
             }
@@ -1184,10 +1184,10 @@ impl Context {
         self.input.hold_later();
         // The input that ends a press is gone after the first pass; the menu it held is not.
         let ends_press = self.input.released || self.input.cancel;
-        let beginning = Instant::now();
+        let beginning = self.timing.then(Instant::now);
         self.begin();
         self.drag_begin(renderer.logical_size());
-        let input = beginning.elapsed();
+        let input = beginning.map_or(Duration::ZERO, |beginning| beginning.elapsed());
         let mut ime_area = self.pass(renderer, app);
         // Rebuild until stable. A clicked action is true only in the next pass, so three is common.
         let mut passes = 1;
@@ -2178,6 +2178,9 @@ impl Context {
     /// [`frame_times`](Self::frame_times) and [`frame_trace`](Self::frame_trace). Off by default,
     /// and turning it off forgets the frames kept so far.
     ///
+    /// The clock is read only while frames are timed, so timing starts with the next frame: the
+    /// one this is called in has already begun.
+    ///
     /// # Examples
     ///
     /// ```
@@ -2223,6 +2226,7 @@ impl Context {
     /// # let mut target = cpui::Offscreen::new(200.0, 100.0, 1.0)?;
     /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
     /// # let mut app = Counter(0);
+    /// # ctx.frame(&mut target, &mut app);
     /// # ctx.frame(&mut target, &mut app);
     /// let trace = ctx.frame_trace();
     /// assert!(trace.starts_with("{\"frames\":[{\"input\":"));

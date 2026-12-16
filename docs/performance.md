@@ -168,5 +168,5 @@ writes nothing.
 
 While debugging, `ui.profile_frames(true)` times each frame as it routes input, builds and lays
 out the interface and paints it. `ui.frame_times()` hands back the last 120 frames, and
-`ui.frame_trace()` writes them as JSON for a profiler. Nothing is timed unless asked, and the
-overhead is a few clock reads per frame.
+`ui.frame_trace()` writes them as JSON for a profiler. Nothing is timed and no clock is read
+unless asked; while it is on, a frame costs a few clock reads.
