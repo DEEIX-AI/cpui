@@ -284,3 +284,15 @@ fn undo_does_not_run_while_preedit_is_active() {
         "Undo must be suppressed while preedit is active"
     );
 }
+
+#[test]
+fn navigation_keys_keep_the_caret_while_preedit_is_active() {
+    let mut harness = window(Compose::default());
+    harness.click(Role::TextInput, "Name");
+    harness.type_text("abcd");
+    harness.compose("ni");
+    harness.key(Key::Left);
+    assert_eq!(harness.ctx.input.preedit, "ni");
+    harness.type_text("你");
+    assert_eq!(harness.app.value, "abcd你");
+}

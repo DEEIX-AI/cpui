@@ -415,6 +415,21 @@ fn several_options_are_chosen_and_removed() {
     assert_eq!(harness.app.changes, 6);
 }
 
+#[test]
+fn list_keys_leave_the_chosen_options_while_preedit_is_active() {
+    for key in [Key::Backspace, Key::Enter] {
+        let mut harness = window(Many {
+            fruits: vec![1],
+            changes: 0,
+        });
+        open(&mut harness);
+        harness.compose("ni");
+        harness.key(key);
+        assert_eq!(harness.ctx.input.preedit, "ni");
+        assert_eq!(harness.app.fruits, [1], "{key:?}");
+    }
+}
+
 /// Tags the user may create: the app adds each one to its options and chooses it.
 #[derive(Default)]
 struct Tags {
