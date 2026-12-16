@@ -448,7 +448,9 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         if focused {
             let keys = [Key::Up, Key::Down, Key::Enter];
             let taken = if open { &keys[..] } else { &keys[..2] };
-            for &key in ui.ctx.input.widget_keys() {
+            // The list stays as it is while an input method composes.
+            let composing = !ui.ctx.input.preedit.is_empty();
+            for &key in ui.ctx.input.widget_keys().iter().filter(|_| !composing) {
                 match key {
                     Key::Up | Key::Down if !open => (open, opened) = (true, true),
                     Key::Down => {
