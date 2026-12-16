@@ -289,6 +289,7 @@ impl Tree {
         self.nodes.clear();
         self.open.clear();
         self.child_transforms.clear();
+        self.transforms.clear();
     }
 
     /// Sets the 2D transform applied to the children of `index`.

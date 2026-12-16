@@ -975,27 +975,25 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
-    /// Scales the container's children and their subtrees by `factor` around the container's
-    /// content top-left corner, for zoomable views such as node graphs, diagrams or previews.
+    /// Scales the container's children and their subtrees by `factor`.
     ///
-    /// The container's own box (size, padding, background, border, radius, shadow and clip) stays
-    /// in its parent's coordinate space; its children are laid out at unscaled sizes and drawn,
-    /// hit-tested, focused and described to assistive technology at the scaled coordinates. A
-    /// content-sized container fits the scaled bounds of its children; a fixed or filling one
-    /// gives its children `1 / factor` as much local room. Pair with
-    /// [`translate`](Container::translate) to pan and
+    /// Scaling pivots around the container's content top-left corner, for zoomable views such as
+    /// node graphs, diagrams or previews. The container's own box (size, padding, background,
+    /// border, radius, shadow and clip) stays in its parent's coordinate space; its children are
+    /// laid out at unscaled sizes and drawn, hit-tested, focused and described to assistive
+    /// technology at the scaled coordinates. A content-sized container fits the scaled bounds of
+    /// its children; a fixed or filling one gives its children `1 / factor` as much local room.
+    /// Pair with [`translate`](Container::translate) to pan and
     /// [`overflow_hidden`](Container::overflow_hidden) to clip to a viewport.
     ///
     /// `factor` is clamped to `0.05..=16.0` (and composed nested scales stay within that range);
-    /// non-positive or non-finite values fall back to `1.0`.
-    ///
-    /// Limits:
-    /// - Text keeps its unscaled layout advances and is rasterized crisply at the scaled size.
-    /// - Popups, menus, tooltips, selects, comboboxes and overlays declared inside open in
-    ///   unscaled window coordinates, anchored to the widget's transformed bounds.
-    /// - [`Ui::pointer`] and [`Response::rect`] report window logical coordinates.
-    /// - Scroll areas and overlays ignore it; place a scaled container inside a scroll area or an
-    ///   overlay, or a scroll area inside a scaled container, instead.
+    /// non-positive or non-finite values fall back to `1.0`. Text keeps its unscaled layout
+    /// advances and is rasterized crisply at the scaled size. Popups, menus, tooltips, selects,
+    /// comboboxes and overlays declared inside open in unscaled window coordinates, anchored to
+    /// the widget's transformed bounds. [`Ui::pointer`] and [`Response::rect`] report window
+    /// logical coordinates; divide their difference by [`Ui::subtree_scale`] to recover local
+    /// coordinates. A scroll area or an overlay ignores this method; place a scaled container
+    /// inside one, or a scroll area inside a scaled container, instead.
     ///
     /// # Examples
     ///
@@ -1015,12 +1013,13 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
-    /// Shifts the container's children and their subtrees by `(x, y)` logical pixels in the
-    /// container's own coordinate space, after [`scale`](Container::scale): a child point
-    /// `(lx, ly)` maps to `(content_x + x + lx * scale, content_y + y + ly * scale)`.
+    /// Shifts the container's children and their subtrees by `(x, y)` logical pixels.
     ///
-    /// The container's own size does not change. Non-finite values count as `0`. Scroll areas and
-    /// overlays ignore it; place a translated container inside one instead.
+    /// The shift applies in the container's own coordinate space after
+    /// [`scale`](Container::scale): a child point `(lx, ly)` maps to
+    /// `(content_x + x + lx * scale, content_y + y + ly * scale)`. The container's own size does
+    /// not change. Non-finite values count as `0`. A scroll area or an overlay ignores it; place a
+    /// translated container inside one instead.
     ///
     /// # Examples
     ///

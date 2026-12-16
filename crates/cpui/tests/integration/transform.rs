@@ -1,9 +1,16 @@
 //! Subtree 2D scale and translate transforms: layout, painting, partial redraws, pointer
-//! interaction, drags, focus, scrolling, popups, IME and accessibility.
+//! interaction, drags, focus, scrolling, popups, IME, accessibility and widget coverage.
+
+use std::time::Duration;
 
 use crate::common::{rect_center, sized, window};
 use cpui::accesskit::Role;
-use cpui::{App, Color, Context, CursorIcon, Key, Offscreen, Rect, Theme, Ui};
+use cpui::{
+    App, Color, Context, CursorIcon, IconName, Key, Offscreen, Place, Rect, TableColumn, Theme, Ui,
+};
+use cpui_test::{Harness, Setup};
+
+const FRUITS: [(u8, &str); 3] = [(1, "Apple"), (2, "Banana"), (3, "Cherry")];
 
 fn pixel(snap: &cpui::Snapshot, x: u32, y: u32) -> u32 {
     snap.pixels[(y * snap.width + x) as usize]
@@ -12,25 +19,6 @@ fn pixel(snap: &cpui::Snapshot, x: u32, y: u32) -> u32 {
 fn color_rgb(c: Color) -> u32 {
     let ch = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
     (ch(c.r) << 16) | (ch(c.g) << 8) | ch(c.b)
-}
-
-fn dark_bounds(snap: &cpui::Snapshot) -> Option<(u32, u32, u32, u32)> {
-    let mut bounds: Option<(u32, u32, u32, u32)> = None;
-    for y in 0..snap.height {
-        for x in 0..snap.width {
-            let p = pixel(snap, x, y);
-            let r = (p >> 16) & 0xff;
-            let g = (p >> 8) & 0xff;
-            let b = p & 0xff;
-            if r < 0xd0 || g < 0xd0 || b < 0xd0 {
-                bounds = Some(match bounds {
-                    Some((x0, y0, x1, y1)) => (x0.min(x), y0.min(y), x1.max(x), y1.max(y)),
-                    None => (x, y, x, y),
-                });
-            }
-        }
-    }
-    bounds
 }
 
 #[test]
@@ -72,11 +60,11 @@ fn scaled_and_translated_painting_matches_transformed_bounds() {
     let snap = harness.snapshot();
     let expected = color_rgb(fill);
     // Local (20, 10, 80, 40) at scale 0.5 + pan (50, 30) -> window (60, 35, 40, 20).
-    assert_eq!(pixel(snap, 70, 45) & 0x00ff_ffff, expected);
+    assert_eq!(pixel(snap, 60, 35) & 0x00ff_ffff, expected);
     assert_eq!(pixel(snap, 99, 54) & 0x00ff_ffff, expected);
     // Outside transformed box (and at old unscaled coords) stays background.
-    assert_ne!(pixel(snap, 58, 45) & 0x00ff_ffff, expected);
-    assert_ne!(pixel(snap, 102, 45) & 0x00ff_ffff, expected);
+    assert_ne!(pixel(snap, 59, 45) & 0x00ff_ffff, expected);
+    assert_ne!(pixel(snap, 100, 45) & 0x00ff_ffff, expected);
     assert_ne!(pixel(snap, 30, 20) & 0x00ff_ffff, expected);
 
     // Zoom to 2x and pan so part is clipped at the viewport's right edge.
@@ -86,8 +74,9 @@ fn scaled_and_translated_painting_matches_transformed_bounds() {
     let snap = harness.snapshot();
     // Local x=20..100 -> window x=260..420, clipped at viewport width 300.
     // Local y=10..50 -> window y=30..110.
-    assert_eq!(pixel(snap, 265, 50) & 0x00ff_ffff, expected);
-    assert_eq!(pixel(snap, 299, 105) & 0x00ff_ffff, expected);
+    assert_eq!(pixel(snap, 260, 30) & 0x00ff_ffff, expected);
+    assert_eq!(pixel(snap, 299, 109) & 0x00ff_ffff, expected);
+    assert_ne!(pixel(snap, 259, 50) & 0x00ff_ffff, expected);
     assert_ne!(pixel(snap, 70, 45) & 0x00ff_ffff, expected);
 }
 
@@ -96,36 +85,23 @@ fn text_is_rasterized_at_the_scaled_size() {
     struct LabelApp(f32);
     impl App for LabelApp {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.column().p(16).scale(self.0).children(|ui| {
-                ui.text("HELLO").text_size(16);
+            ui.column().fill().scale(self.0).children(|ui| {
+                ui.column().p(16).children(|ui| {
+                    ui.text("HELLO world").text_size(16);
+                });
             });
         }
     }
 
-    let h_half = sized(LabelApp(0.5), 300.0, 120.0);
-    let h_one = sized(LabelApp(1.0), 300.0, 120.0);
-    let h_two = sized(LabelApp(2.0), 300.0, 120.0);
+    // Subtree scale 2x at display scale 1x matches unscaled at display scale 2x pixel-for-pixel.
+    let ref_2x = Harness::with(Setup::new().size(150, 60).scale(2.0), LabelApp(1.0));
+    let sub_2x = Harness::with(Setup::new().size(300, 120).scale(1.0), LabelApp(2.0));
+    assert_eq!(ref_2x.snapshot().pixels, sub_2x.snapshot().pixels);
 
-    let size_of = |snap: &cpui::Snapshot| {
-        let (x0, y0, x1, y1) = dark_bounds(snap).expect("text should draw ink");
-        (x1 - x0 + 1, y1 - y0 + 1)
-    };
-    let (w_half, hh_half) = size_of(h_half.snapshot());
-    let (w_one, hh_one) = size_of(h_one.snapshot());
-    let (w_two, hh_two) = size_of(h_two.snapshot());
-
-    assert!(
-        w_half < w_one && w_one < w_two,
-        "text width should grow with scale: {w_half} < {w_one} < {w_two}"
-    );
-    assert!(
-        hh_half < hh_one && hh_one < hh_two,
-        "text height should grow with scale: {hh_half} < {hh_one} < {hh_two}"
-    );
-    let ratio_up = w_two as f32 / w_one as f32;
-    let ratio_down = w_one as f32 / w_half as f32;
-    assert!((1.7..=2.3).contains(&ratio_up), "2x ratio={ratio_up}");
-    assert!((1.7..=2.3).contains(&ratio_down), "0.5x ratio={ratio_down}");
+    // Subtree scale 0.5x at display scale 2x matches unscaled at display scale 1x pixel-for-pixel.
+    let ref_half = Harness::with(Setup::new().size(300, 120).scale(1.0), LabelApp(1.0));
+    let sub_half = Harness::with(Setup::new().size(150, 60).scale(2.0), LabelApp(0.5));
+    assert_eq!(ref_half.snapshot().pixels, sub_half.snapshot().pixels);
 }
 
 #[test]
@@ -228,9 +204,7 @@ fn pointer_hit_testing_hover_and_clicks_follow_scale_and_translate() {
     });
     // Button is at local (40, 20), width 120 -> window (120, 70), width 60.
     let rect = harness.app.button_rect;
-    assert!((rect.x - 120.0).abs() < 0.5, "rect={rect:?}");
-    assert!((rect.y - 70.0).abs() < 0.5, "rect={rect:?}");
-    assert!((rect.w - 60.0).abs() < 0.5, "rect={rect:?}");
+    assert_eq!((rect.x, rect.y, rect.w), (120.0, 70.0, 60.0));
 
     // Clicking at the old unscaled location (60, 30) must NOT hit.
     harness.click_at((60.0, 30.0));
@@ -254,6 +228,94 @@ fn pointer_hit_testing_hover_and_clicks_follow_scale_and_translate() {
         harness.click(Role::Button, "Trigger");
         assert_eq!(harness.app.clicks, before + 1, "scale={scale}");
     }
+}
+
+#[test]
+fn scaling_moves_siblings_and_hit_targets_and_keeps_focus() {
+    struct Node {
+        scale: f32,
+        hovered: bool,
+        clicks: u32,
+        value: u32,
+    }
+    impl App for Node {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.row().children(|ui| {
+                // Container's own padding stays in parent coordinates; children and gap scale.
+                ui.column().scale(self.scale).p(4).gap(6).children(|ui| {
+                    let button = ui.button("Run").w(100).response();
+                    self.hovered = button.hovered();
+                    if self.hovered {
+                        ui.set_cursor(CursorIcon::Pointer);
+                    }
+                    self.clicks += u32::from(button.clicked());
+                    ui.slider(&mut self.value, 0..=100).w(100);
+                });
+                ui.button("Next").w(60);
+            });
+        }
+    }
+
+    let mut h = window(Node {
+        scale: 2.0,
+        hovered: false,
+        clicks: 0,
+        value: 0,
+    });
+    let run = h.get(Role::Button, "Run");
+    let r = run.rect();
+    assert_eq!((r.x, r.w), (4.0, 200.0));
+    assert_eq!(h.get(Role::Button, "Next").rect().x, 208.0);
+    let slider = h.only(Role::Slider).rect();
+    assert_eq!((slider.y, slider.h), (r.bottom() + 12.0, 32.0));
+
+    let at = (r.right() - 5.0, run.center().1);
+    assert_eq!(h.move_to(at).cursor, CursorIcon::Pointer);
+    assert!(h.app.hovered);
+    h.click_at(at);
+    assert_eq!(h.app.clicks, 1);
+
+    h.app.scale = 0.25;
+    h.settle();
+    assert_eq!(h.get(Role::Button, "Run").rect().w, 25.0);
+    assert_eq!(h.get(Role::Button, "Next").rect().x, 33.0);
+    assert!(!h.app.hovered);
+    assert_eq!(h.focused().unwrap().id, run.id);
+
+    h.key(Key::Space);
+    assert_eq!(h.app.clicks, 2);
+    h.key(Key::Tab);
+    assert_eq!(h.focused().unwrap().id, h.only(Role::Slider).id);
+    h.click_at(at);
+    assert_eq!(h.app.clicks, 2);
+}
+
+#[test]
+fn dragging_uses_the_scaled_thumb_and_keeps_capture_outside() {
+    struct SliderNode {
+        value: u32,
+    }
+    impl App for SliderNode {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().scale(2.0).p(4).children(|ui| {
+                ui.slider(&mut self.value, 0..=100).w(100);
+            });
+        }
+    }
+
+    let mut h = window(SliderNode { value: 0 });
+    let slider = h.only(Role::Slider);
+    // Thumb radius is 8 local -> 16 window at 2x; usable track width is (100 - 16) * 2 = 168.
+    let x = slider.rect().x + 16.0;
+    let y = slider.center().1;
+    h.press_at((x, y));
+    h.move_to((x + 42.0, y));
+    assert_eq!(h.app.value, 25);
+    h.move_to((x + 210.0, y));
+    assert_eq!(h.app.value, 100);
+    h.release();
+    h.move_to((x, y));
+    assert_eq!(h.app.value, 100);
 }
 
 #[test]
@@ -301,22 +363,14 @@ fn slider_text_input_ime_and_cursor_work_inside_transformed_subtree() {
         300.0,
     );
 
-    // Drag slider from left edge to middle, then right edge in transformed window coordinates.
+    // Drag slider from left track edge to exact midpoint, then right track edge.
     let sr = harness.app.slider_rect;
-    assert!((sr.w - 80.0).abs() < 0.5, "160 local * 0.5 = 80: {sr:?}");
+    assert_eq!(sr.w, 80.0);
     let sy = sr.y + sr.h / 2.0;
-    harness.drag_at((sr.x + 2.0, sy), (sr.x + sr.w / 2.0, sy));
-    assert!(
-        (harness.app.gain - 50.0).abs() < 6.0,
-        "midpoint drag should set ~50, got {}",
-        harness.app.gain
-    );
-    harness.drag_at((sr.x + sr.w / 2.0, sy), (sr.right() - 1.0, sy));
-    assert!(
-        harness.app.gain > 95.0,
-        "right-edge drag should reach ~100, got {}",
-        harness.app.gain
-    );
+    harness.drag_at((sr.x + 4.0, sy), (sr.x + sr.w / 2.0, sy));
+    assert_eq!(harness.app.gain, 50.0);
+    harness.drag_at((sr.x + sr.w / 2.0, sy), (sr.right() - 4.0, sy));
+    assert_eq!(harness.app.gain, 100.0);
 
     // Hovering text input sets I-beam cursor; clicking focuses, types and sets transformed IME.
     let ir = harness.app.input_rect;
@@ -327,7 +381,7 @@ fn slider_text_input_ime_and_cursor_work_inside_transformed_subtree() {
     assert!(out.ime, "text input should enable IME");
     let ime = out.ime_area.expect("focused input should report IME area");
     assert!(
-        ime.x >= ir.x && ime.x <= ir.right() && ime.y >= ir.y && ime.y <= ir.bottom(),
+        ir.contains(ime.x, ime.y),
         "IME area {ime:?} should fall inside transformed input rect {ir:?}"
     );
     harness.type_text("!");
@@ -384,6 +438,46 @@ fn drag_and_drop_and_track_pointer_work_inside_transformed_subtree() {
 }
 
 #[test]
+fn a_drag_can_leave_the_scaled_subtree() {
+    struct Board(bool);
+    impl App for Board {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().scale(2.0).children(|ui| {
+                let card = ui.button("Card").w(80).response();
+                ui.drag_source(&card, || 1_u8);
+            });
+            let bin = ui.button("Bin").response();
+            self.0 |= ui.drop_target::<u8>(&bin).drop() == Some(1);
+        }
+    }
+
+    let mut h = window(Board(false));
+    let card = h.get(Role::Button, "Card").center();
+    let bin = h.get(Role::Button, "Bin").center();
+    h.press_at((card.0 + 40.0, card.1));
+    assert_eq!(h.move_to(bin).cursor, CursorIcon::Grabbing);
+    h.release();
+    assert!(h.app.0);
+}
+
+#[test]
+fn a_divider_drag_changes_the_pane_size_in_local_pixels() {
+    struct Panes(f32);
+    impl App for Panes {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().scale(2.0).fill().children(|ui| {
+                ui.resizable(&mut self.0).min(20).first(|_| {}).second(|_| {});
+            });
+        }
+    }
+
+    let mut h = window(Panes(70.0));
+    let (x, y) = h.only(Role::Splitter).center();
+    h.drag_at((x, y), (x + 40.0, y));
+    assert_eq!(h.app.0, 90.0);
+}
+
+#[test]
 fn keyboard_focus_and_scrolling_work_inside_transformed_subtree() {
     #[derive(Default)]
     struct ScrollNodeApp {
@@ -423,10 +517,7 @@ fn keyboard_focus_and_scrolling_work_inside_transformed_subtree() {
         300.0,
     );
     let sr = harness.app.scroll_rect;
-    assert!(
-        (sr.w - 90.0).abs() < 0.5 && (sr.h - 60.0).abs() < 0.5,
-        "sr={sr:?}"
-    );
+    assert_eq!((sr.w, sr.h), (90.0, 60.0));
 
     // Tab navigates focus into the scaled scroll area and scrolls hidden items into view.
     for _ in 0..8 {
@@ -477,19 +568,10 @@ fn popups_open_in_window_coordinates_anchored_to_transformed_triggers() {
 
     let trigger = harness.app.trigger_rect;
     let choice = harness.get(Role::Button, "Choice").rect();
-    // Popup is unscaled (Choice keeps full 100px width) and opens below the transformed trigger.
-    assert!(
-        (choice.w - 100.0).abs() < 1.0,
-        "popup should be unscaled: {choice:?}"
-    );
-    assert!(
-        choice.y >= trigger.bottom(),
-        "popup {choice:?} should anchor below transformed trigger {trigger:?}"
-    );
-    assert!(
-        (choice.x - trigger.x).abs() < 20.0,
-        "popup {choice:?} should align horizontally with transformed trigger {trigger:?}"
-    );
+    // Popover is unscaled with 16 px padding and opens 4 px below the transformed trigger.
+    assert_eq!(choice.w, 100.0);
+    assert_eq!(choice.x, trigger.x + 16.0);
+    assert_eq!(choice.y, trigger.bottom() + 4.0 + 16.0);
 }
 
 #[test]
@@ -501,28 +583,66 @@ fn nested_transforms_and_scroll_outer_compose() {
     }
     impl App for NestedApp {
         fn ui(&mut self, ui: &mut Ui<'_>) {
+            assert_eq!(ui.subtree_scale(), 1.0);
             ui.scroll().fill().children(|ui| {
                 ui.column().scale(0.5).translate(20.0, 10.0).children(|ui| {
+                    assert_eq!(ui.subtree_scale(), 0.5);
                     ui.column().scale(2.0).translate(10.0, 4.0).children(|ui| {
+                        assert_eq!(ui.subtree_scale(), 1.0);
                         let btn = ui.button("Deep").w(80).response();
                         self.btn_rect = btn.rect();
                         if btn.clicked() {
                             self.clicks += 1;
                         }
                     });
+                    assert_eq!(ui.subtree_scale(), 0.5);
                 });
             });
+            assert_eq!(ui.subtree_scale(), 1.0);
         }
     }
 
     let mut harness = window(NestedApp::default());
     // 0.5 * 2.0 = 1.0 net scale -> 80px width; origin = (20 + 10*0.5, 10 + 4*0.5) = (25, 12).
     let r = harness.app.btn_rect;
-    assert!((r.x - 25.0).abs() < 0.5, "r={r:?}");
-    assert!((r.y - 12.0).abs() < 0.5, "r={r:?}");
-    assert!((r.w - 80.0).abs() < 0.5, "r={r:?}");
+    assert_eq!((r.x, r.y, r.w), (25.0, 12.0, 80.0));
     harness.click(Role::Button, "Deep");
     assert_eq!(harness.app.clicks, 1);
+}
+
+#[test]
+fn subtree_scale_reports_composed_factor_and_resets_in_overlays() {
+    struct Layers(f32, f32);
+    impl App for Layers {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            assert_eq!(ui.subtree_scale(), 1.0);
+            ui.column().scale(self.0).children(|ui| {
+                assert_eq!(ui.subtree_scale(), self.0);
+                ui.row().scale(self.1).children(|ui| {
+                    let expected = (self.0 * self.1).clamp(0.05, 16.0);
+                    assert_eq!(ui.subtree_scale(), expected);
+                    ui.button("Inner").w(40);
+                    ui.overlay(Place::At(200.0, 20.0)).children(|ui| {
+                        assert_eq!(ui.subtree_scale(), 1.0);
+                        ui.button("Popup").w(80);
+                    });
+                });
+                assert_eq!(ui.subtree_scale(), self.0);
+            });
+            assert_eq!(ui.subtree_scale(), 1.0);
+        }
+    }
+
+    let mut h = window(Layers(2.0, 0.75));
+    assert_eq!(h.get(Role::Button, "Inner").rect().w, 60.0);
+    let popup = h.get(Role::Button, "Popup").rect();
+    assert_eq!((popup.x, popup.y, popup.w), (200.0, 20.0, 80.0));
+
+    h.app.0 = 8.0;
+    h.app.1 = 4.0;
+    h.frame();
+    // Composed 8.0 * 4.0 = 32.0 clamps to 16.0 -> 40 * 16 = 640.
+    assert_eq!(h.get(Role::Button, "Inner").rect().w, 640.0);
 }
 
 #[test]
@@ -544,18 +664,15 @@ fn non_finite_and_out_of_range_transform_values_are_sanitized() {
         pan: (f32::NAN, f32::INFINITY),
     });
     let r = harness.get(Role::Button, "OK").rect();
-    assert!((r.w - 100.0).abs() < 0.5, "r={r:?}");
-    assert_eq!((r.x, r.y), (0.0, 0.0));
+    assert_eq!((r.x, r.y, r.w), (0.0, 0.0, 100.0));
 
     harness.app.scale = -3.0;
     harness.frame();
-    let r = harness.get(Role::Button, "OK").rect();
-    assert!((r.w - 100.0).abs() < 0.5, "r={r:?}");
+    assert_eq!(harness.get(Role::Button, "OK").rect().w, 100.0);
 
     harness.app.scale = 0.001;
     harness.frame();
-    let r = harness.get(Role::Button, "OK").rect();
-    assert!((r.w - 5.0).abs() < 0.5, "clamped to 0.05: {r:?}");
+    assert_eq!(harness.get(Role::Button, "OK").rect().w, 5.0);
 }
 
 #[test]
@@ -596,10 +713,7 @@ fn rich_text_links_selectable_text_and_custom_area_work_when_transformed() {
 
     // Custom area draws at its transformed window coordinates.
     let cr = harness.app.custom_rect;
-    assert!(
-        (cr.w - 50.0).abs() < 0.5 && (cr.h - 20.0).abs() < 0.5,
-        "cr={cr:?}"
-    );
+    assert_eq!((cr.w, cr.h), (50.0, 20.0));
     let (cx, cy) = rect_center(cr);
     assert_eq!(
         pixel(harness.snapshot(), cx as u32, cy as u32) & 0x00ff_ffff,
@@ -623,21 +737,492 @@ fn scroll_areas_and_overlays_ignore_scale_and_translate_on_themselves() {
             ui.scroll().w(200).h(100).scale(0.5).translate(80, 40).children(|ui| {
                 ui.button("InsideScroll").w(100);
             });
-            ui.overlay(cpui::Place::At(20.0, 140.0))
-                .scale(0.5)
-                .translate(80, 40)
-                .children(|ui| {
-                    ui.button("InsideOverlay").w(100);
-                });
+            ui.overlay(Place::At(20.0, 140.0)).scale(0.5).translate(80, 40).children(|ui| {
+                ui.button("InsideOverlay").w(100);
+            });
         }
     }
 
     let harness = window(IgnoredApp);
-    let in_scroll = harness.get(Role::Button, "InsideScroll").rect();
-    let in_overlay = harness.get(Role::Button, "InsideOverlay").rect();
-    assert!((in_scroll.w - 100.0).abs() < 0.5, "in_scroll={in_scroll:?}");
-    assert!(
-        (in_overlay.w - 100.0).abs() < 0.5,
-        "in_overlay={in_overlay:?}"
+    assert_eq!(harness.get(Role::Button, "InsideScroll").rect().w, 100.0);
+    assert_eq!(harness.get(Role::Button, "InsideOverlay").rect().w, 100.0);
+}
+
+#[test]
+fn tabs_switch_selection_inside_scaled_subtree() {
+    struct TabApp {
+        scale: f32,
+        tab: u32,
+    }
+    impl App for TabApp {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().scale(self.scale).children(|ui| {
+                ui.column().w(220).p(8).children(|ui| {
+                    ui.tabs(&mut self.tab, &[(0, "One"), (1, "Two"), (2, "Three")]);
+                });
+            });
+        }
+    }
+
+    for scale in [2.0_f32, 0.5] {
+        let mut h = sized(TabApp { scale, tab: 0 }, 500.0, 200.0);
+        h.click(Role::Tab, "Three");
+        h.settle();
+        assert_eq!(h.app.tab, 2, "scale={scale}");
+        h.click(Role::Tab, "Two");
+        h.settle();
+        assert_eq!(h.app.tab, 1, "scale={scale}");
+    }
+}
+
+#[test]
+fn collapsible_animates_along_scaled_trajectory() {
+    struct Fold {
+        zoom: f32,
+        open: bool,
+    }
+    impl App for Fold {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().scale(self.zoom).children(|ui| {
+                ui.column().w(180).children(|ui| {
+                    ui.collapsible("More").open(&mut self.open).children(|ui| {
+                        for i in 0..6 {
+                            ui.text(format_args!("Line {i}"));
+                        }
+                    });
+                    ui.button("Below");
+                });
+            });
+        }
+    }
+
+    let sample = |logical: (f32, f32), dpi: f32, zoom: f32| {
+        let setup = Setup::new().size(logical.0, logical.1).scale(dpi).motion(true);
+        let mut h = Harness::with(setup, Fold { zoom, open: false });
+        h.settle();
+        let mut ys = vec![h.get(Role::Button, "Below").rect().y / zoom];
+        h.click(Role::Button, "More");
+        for _ in 0..8 {
+            h.advance(Duration::from_millis(32));
+            ys.push(h.get(Role::Button, "Below").rect().y / zoom);
+        }
+        h.advance(Duration::from_secs(2));
+        ys.push(h.get(Role::Button, "Below").rect().y / zoom);
+        (h.app.open, ys)
+    };
+
+    let (open_base, base) = sample((200.0, 300.0), 2.0, 1.0);
+    let (open_2x, zoomed) = sample((400.0, 600.0), 1.0, 2.0);
+    let (open_half, half) = sample((100.0, 150.0), 4.0, 0.5);
+    assert!(open_base && open_2x && open_half);
+    assert_eq!(base, zoomed);
+    assert_eq!(base, half);
+}
+
+#[test]
+fn combobox_and_multi_combobox_work_inside_scaled_subtree() {
+    struct ComboApp {
+        single: u8,
+        multi: Vec<u8>,
+    }
+    impl App for ComboApp {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().scale(2.0).children(|ui| {
+                ui.column().w(180).p(8).gap(8).children(|ui| {
+                    ui.combobox(&mut self.single, &FRUITS).placeholder("Single");
+                    ui.multi_combobox(&mut self.multi, &FRUITS).placeholder("Multi");
+                });
+            });
+        }
+    }
+
+    let mut h = sized(
+        ComboApp {
+            single: 1,
+            multi: vec![1],
+        },
+        500.0,
+        400.0,
     );
+    let combos = h.all(Role::ComboBox);
+    assert_eq!(combos.len(), 2);
+    let single_center = combos[0].center();
+    let multi_center = combos[1].center();
+
+    h.click_at(single_center);
+    h.click(Role::ListBoxOption, "Cherry");
+    assert_eq!(h.app.single, 3);
+
+    h.click_at(multi_center);
+    h.click(Role::ListBoxOption, "Banana");
+    assert_eq!(h.app.multi, vec![1, 2]);
+}
+
+#[test]
+fn virtual_list_scrolls_and_clicks_rows_inside_scaled_subtree() {
+    struct ListApp {
+        zoom: f32,
+        clicked: Option<usize>,
+    }
+    impl App for ListApp {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let clicked = &mut self.clicked;
+            ui.column().fill().scale(self.zoom).children(|ui| {
+                ui.column().w(180).children(|ui| {
+                    ui.list(1000).row_height(20.0).h(100).show(|ui, row| {
+                        if ui.button(format_args!("Row {row}")).w_fill().clicked() {
+                            *clicked = Some(row);
+                        }
+                    });
+                });
+            });
+        }
+    }
+
+    let run = |logical: (f32, f32), dpi: f32, zoom: f32, wheel: f32| {
+        let setup = Setup::new().size(logical.0, logical.1).scale(dpi);
+        let mut h = Harness::with(
+            setup,
+            ListApp {
+                zoom,
+                clicked: None,
+            },
+        );
+        h.settle();
+        let at = (50.0 * zoom, 50.0 * zoom);
+        h.scroll_at(at, 0.0, wheel * zoom);
+        h.settle();
+        h.click_at(at);
+        (h.app.clicked, h.snapshot().pixels.clone())
+    };
+
+    for wheel in [0.0_f32, 60.0, 2000.0] {
+        let (base_click, base_px) = run((200.0, 150.0), 2.0, 1.0, wheel);
+        let (zoom_click, zoom_px) = run((400.0, 300.0), 1.0, 2.0, wheel);
+        let (half_click, _) = run((100.0, 75.0), 4.0, 0.5, wheel);
+        assert!(base_click.is_some(), "wheel={wheel}");
+        assert_eq!(base_click, zoom_click, "wheel={wheel}");
+        assert_eq!(base_click, half_click, "wheel={wheel}");
+        assert_eq!(base_px, zoom_px, "wheel={wheel}");
+    }
+}
+
+#[test]
+fn table_and_tree_interact_inside_scaled_subtree() {
+    struct DataApp {
+        picked: Option<u32>,
+        row_clicks: u32,
+    }
+    impl App for DataApp {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().scale(2.0).children(|ui| {
+                ui.column().w(220).gap(8).children(|ui| {
+                    let columns = [TableColumn::new("Name"), TableColumn::new("Action").w(80)];
+                    ui.table(&columns, 30).row_height(24.0).h(80).show(|row, i| {
+                        row.text(format_args!("Item {i}"));
+                        row.cell(|ui| {
+                            if ui.button(format_args!("Open {i}")).clicked() {
+                                self.row_clicks += 1;
+                            }
+                        });
+                    });
+                    ui.tree(&mut self.picked).children(|tree| {
+                        tree.item(0u32, "src").default_open(false).children(|tree| {
+                            tree.item(1u32, "main.rs").show();
+                        });
+                        tree.item(2u32, "README").show();
+                    });
+                });
+            });
+        }
+    }
+
+    let mut h = sized(
+        DataApp {
+            picked: None,
+            row_clicks: 0,
+        },
+        600.0,
+        500.0,
+    );
+    h.click(Role::Button, "Open 0");
+    assert_eq!(h.app.row_clicks, 1);
+
+    // Tree folder starts closed; clicking disclosure expands it, then clicking child selects it.
+    assert!(h.find(Role::TreeItem, "main.rs").is_none());
+    let src = h.get(Role::TreeItem, "src").rect();
+    // Clicking near the chevron at the left of the scaled tree item expands the folder.
+    h.click_at((src.x + 16.0, src.y + src.h / 2.0));
+    h.settle();
+    h.click(Role::TreeItem, "main.rs");
+    assert_eq!(h.app.picked, Some(1));
+}
+
+#[test]
+fn reorderable_reorders_items_inside_scaled_subtree() {
+    struct OrderApp {
+        items: Vec<&'static str>,
+    }
+    impl App for OrderApp {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().scale(2.0).children(|ui| {
+                ui.column().w(160).children(|ui| {
+                    ui.reorderable(&mut self.items, |item| *item).w_fill().gap(4).show(
+                        |ui, item, _| {
+                            ui.row().w_fill().h(28).px(8).bg_muted().children(|ui| {
+                                ui.text(*item);
+                            });
+                        },
+                    );
+                });
+            });
+        }
+    }
+
+    let mut h = sized(
+        OrderApp {
+            items: vec!["First", "Second", "Third"],
+        },
+        400.0,
+        400.0,
+    );
+    // Each row is 28 local (56 window) tall, gap 4 local (8 window).
+    // Row 0 center y = 28, row 2 center y = 128 + 28 = 156.
+    h.press_at((60.0, 28.0));
+    h.move_to((60.0, 44.0));
+    h.move_to((60.0, 156.0));
+    h.release();
+    h.settle();
+    assert_eq!(h.app.items, vec!["Second", "Third", "First"]);
+}
+
+#[test]
+fn scaled_widgets_match_equivalent_display_scale_pixel_for_pixel() {
+    const WIDGETS: &[&str] = &[
+        "button",
+        "text",
+        "wrap",
+        "checkbox",
+        "switch",
+        "radio",
+        "slider",
+        "text_input",
+        "tabs",
+        "select",
+        "combobox",
+        "multi_combobox",
+        "progress",
+        "badge",
+        "collapsible",
+        "number_input",
+        "icon",
+        "segmented",
+        "card",
+        "list",
+        "table",
+        "tree",
+        "scroll",
+        "resizable",
+        "reorderable",
+        "custom_area",
+    ];
+
+    struct Showcase {
+        widget: &'static str,
+        zoom: f32,
+        on: bool,
+        tab: u32,
+        plan: u32,
+        fruit: u8,
+        fruits: Vec<u8>,
+        value: f32,
+        amount: f64,
+        name: String,
+        open: bool,
+        mode: u32,
+        picked: Option<u32>,
+        split: f32,
+        order: Vec<&'static str>,
+    }
+
+    impl Showcase {
+        fn new(widget: &'static str, zoom: f32) -> Self {
+            Self {
+                widget,
+                zoom,
+                on: true,
+                tab: 1,
+                plan: 1,
+                fruit: 2,
+                fruits: vec![1, 3],
+                value: 0.5,
+                amount: 3.0,
+                name: String::from("abc"),
+                open: true,
+                mode: 1,
+                picked: Some(1),
+                split: 70.0,
+                order: vec!["Alpha", "Beta"],
+            }
+        }
+    }
+
+    impl App for Showcase {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().scale(self.zoom).children(|ui| {
+                ui.column().w(180).p(8).gap(6).children(|ui| match self.widget {
+                    "button" => {
+                        ui.button("Run");
+                    }
+                    "text" => {
+                        ui.text("Hello world");
+                    }
+                    "wrap" => {
+                        ui.text("One two three four five six seven eight nine ten eleven twelve");
+                    }
+                    "checkbox" => {
+                        ui.checkbox(&mut self.on, "Guides");
+                    }
+                    "switch" => {
+                        ui.switch(&mut self.on, "Sync");
+                    }
+                    "radio" => {
+                        ui.radio(&mut self.plan, 0, "Apple");
+                        ui.radio(&mut self.plan, 1, "Pear");
+                    }
+                    "slider" => {
+                        ui.slider(&mut self.value, 0.0..=1.0);
+                    }
+                    "text_input" => {
+                        ui.text_input(&mut self.name);
+                    }
+                    "tabs" => {
+                        ui.tabs(&mut self.tab, &[(0, "One"), (1, "Two"), (2, "Three")]);
+                    }
+                    "select" => {
+                        ui.select(&mut self.fruit, &FRUITS);
+                    }
+                    "combobox" => {
+                        ui.combobox(&mut self.fruit, &FRUITS).placeholder("Pick");
+                    }
+                    "multi_combobox" => {
+                        ui.multi_combobox(&mut self.fruits, &FRUITS);
+                    }
+                    "progress" => {
+                        ui.progress(0.5);
+                    }
+                    "badge" => {
+                        ui.badge("New");
+                    }
+                    "collapsible" => {
+                        ui.collapsible("More").open(&mut self.open).children(|ui| {
+                            ui.text("Body");
+                        });
+                    }
+                    "number_input" => {
+                        ui.number_input(&mut self.amount, 0.0..=10.0);
+                    }
+                    "icon" => {
+                        ui.icon(IconName::Folder);
+                    }
+                    "segmented" => {
+                        ui.segmented(&mut self.mode).children(|group| {
+                            group.item(0, "Off");
+                            group.item(1, "On");
+                        });
+                    }
+                    "card" => {
+                        ui.card().children(|ui| {
+                            ui.text("Card");
+                        });
+                    }
+                    "list" => {
+                        ui.list(100).row_height(20.0).h(100).show(|ui, row| {
+                            ui.text(format_args!("Row {row}"));
+                        });
+                    }
+                    "table" => {
+                        let columns = [TableColumn::new("Name"), TableColumn::new("Size").w(60)];
+                        ui.table(&columns, 100).row_height(20.0).h(100).show(|row, i| {
+                            row.text(format_args!("Item {i}"));
+                            row.text(i);
+                        });
+                    }
+                    "tree" => {
+                        ui.tree(&mut self.picked).children(|tree| {
+                            tree.item(0u32, "src").default_open(true).children(|tree| {
+                                tree.item(1u32, "main.rs").show();
+                            });
+                            tree.item(2u32, "README").show();
+                        });
+                    }
+                    "scroll" => {
+                        ui.scroll().h(60).children(|ui| {
+                            for i in 0..10 {
+                                ui.text(format_args!("Line {i}"));
+                            }
+                        });
+                    }
+                    "resizable" => {
+                        ui.row().w(160).h(60).children(|ui| {
+                            ui.resizable(&mut self.split)
+                                .min(30)
+                                .first(|ui| {
+                                    ui.text("Left");
+                                })
+                                .second(|ui| {
+                                    ui.text("Right");
+                                });
+                        });
+                    }
+                    "reorderable" => {
+                        ui.reorderable(&mut self.order, |s| *s).w_fill().gap(4).show(|ui, s, _| {
+                            ui.row().w_fill().h(24).px(6).bg_muted().children(|ui| {
+                                ui.text(*s);
+                            });
+                        });
+                    }
+                    "custom_area" => {
+                        ui.custom_area(1, 120, 40);
+                    }
+                    other => panic!("unknown widget {other}"),
+                });
+            });
+        }
+
+        fn paint(&mut self, key: u32, frame: &mut cpui::Frame<'_>, rect: Rect) {
+            if key == 1 {
+                frame.rounded(rect, 6.0, Color::hex(0x2563eb));
+                frame.rect(
+                    Rect::new(rect.x + 8.0, rect.y + 8.0, 24.0, 12.0),
+                    Color::hex(0xffffff),
+                );
+            }
+        }
+    }
+
+    for (logical, dpi, zoom) in [
+        ((400.0_f32, 300.0_f32), 1.0_f32, 2.0_f32),
+        ((200.0, 150.0), 2.0, 0.5),
+        ((500.0, 375.0), 1.0, 1.25),
+    ] {
+        for &widget in WIDGETS {
+            let mut reference = Harness::with(
+                Setup::new().size(logical.0 / zoom, logical.1 / zoom).scale(dpi * zoom),
+                Showcase::new(widget, 1.0),
+            );
+            let mut zoomed = Harness::with(
+                Setup::new().size(logical.0, logical.1).scale(dpi),
+                Showcase::new(widget, zoom),
+            );
+            reference.settle();
+            zoomed.settle();
+            assert_eq!(
+                reference.snapshot().pixels,
+                zoomed.snapshot().pixels,
+                "widget={widget} dpi={dpi} zoom={zoom} must match display scale {}",
+                dpi * zoom
+            );
+        }
+    }
 }

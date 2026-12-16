@@ -1039,6 +1039,30 @@ impl<'a> Ui<'a> {
         self.renderer.logical_size()
     }
 
+    /// Returns the combined [container scale](Container::scale) active for the current subtree.
+    ///
+    /// Gives window logical pixels per local logical pixel, excluding display scale and window
+    /// zoom, and resets to `1.0` inside overlays and popups. For custom widgets and canvases,
+    /// subtract a [`Response::rect`] origin from [`Ui::pointer`] and divide by this factor to get
+    /// local coordinates.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().scale(2.0).children(|ui| {
+    ///     let area = ui.canvas(100, 20).paint(|_| {});
+    ///     if let Some((x, _)) = ui.pointer() {
+    ///         let local_x = (x - area.rect().x) / ui.subtree_scale();
+    ///         # let _ = local_x;
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn subtree_scale(&self) -> f32 {
+        self.subtree_scale
+    }
+
     /// Returns the display's scale: physical pixels per logical pixel, as [`Frame::scale`] gives
     /// while drawing. During layout it tells the size in pixels to prepare an image at, such as
     /// a diagram rendered in the background. It changes when the window moves to another
