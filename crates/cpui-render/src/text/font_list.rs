@@ -64,7 +64,8 @@ impl FontFamily {
 /// });
 /// ```
 pub fn installed_fonts() -> &'static [FontFamily] {
-    cached().unwrap_or_else(refresh_installed_fonts)
+    let cached = *cache().read().unwrap_or_else(PoisonError::into_inner);
+    cached.unwrap_or_else(refresh_installed_fonts)
 }
 
 /// Reads the installed fonts again and returns the new list, which [`installed_fonts`] then
@@ -91,10 +92,6 @@ pub fn refresh_installed_fonts() -> &'static [FontFamily] {
 fn cache() -> &'static RwLock<Option<&'static [FontFamily]>> {
     static FONTS: OnceLock<RwLock<Option<&'static [FontFamily]>>> = OnceLock::new();
     FONTS.get_or_init(|| RwLock::new(None))
-}
-
-fn cached() -> Option<&'static [FontFamily]> {
-    *cache().read().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Returns the family whose [`normalize`]d name, or that of one of its aliases, equals that of

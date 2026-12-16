@@ -356,7 +356,7 @@ pub(crate) struct Fonts {
     /// System fallback fonts, the weight shift they were opened at and their slots.
     system: Vec<(FontFile, i16, u8)>,
     /// Files the system named that could not be opened, which it is not asked for again.
-    unopenable: FastMap<FontFile, ()>,
+    unopenable: Vec<FontFile>,
     /// Misses per block (code point / 256).
     block_misses: FastMap<u32, u8>,
 }
@@ -420,7 +420,7 @@ impl Fonts {
             emoji_choice: candidates.emoji,
             emoji: 0,
             system: Vec::new(),
-            unopenable: FastMap::default(),
+            unopenable: Vec::new(),
             block_misses: FastMap::default(),
         };
         if let Some((face, file)) = mono {
@@ -764,18 +764,18 @@ impl Fonts {
 
     fn system_font_for(&mut self, shift: i16, c: char) -> Option<(u8, u16)> {
         // A face already open may show it: the system is asked only when none does.
-        let loaded =
+        if let Some(open) =
             self.system.iter().filter(|(_, at, _)| *at == shift).find_map(|(_, _, slot)| {
                 let glyph = self.face(*slot)?.glyph(c);
                 (glyph != 0).then_some((*slot, glyph))
-            });
-        if loaded.is_some() {
-            return loaded;
+            })
+        {
+            return Some(open);
         }
         #[cfg(test)]
         SYSTEM_LOOKUPS.with(|asked| asked.set(asked.get() + 1));
         let file = font_for_char(c)?;
-        if self.unopenable.contains_key(&file) {
+        if self.unopenable.contains(&file) {
             return None;
         }
         let glyph_in = |face: &Face| Some(face.glyph(c)).filter(|&glyph| glyph != 0);
@@ -790,7 +790,7 @@ impl Fonts {
             if self.unopenable.len() >= UNOPENABLE_FILES {
                 self.unopenable.clear();
             }
-            self.unopenable.insert(file, ());
+            self.unopenable.push(file);
             return None;
         };
         let glyph = glyph_in(&face)?;

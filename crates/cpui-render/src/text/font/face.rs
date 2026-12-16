@@ -242,17 +242,17 @@ pub(crate) fn name(font: &Font, id: NameId) -> Option<String> {
     Some(name.name().chars().collect())
 }
 
-/// Every name `id` of `font`, in each language it is given in, without repeats.
+/// Every name `id` of `font`, in each language it is given in.
 #[cfg(any(not(target_vendor = "apple"), test))]
 pub(crate) fn names(font: &Font, id: NameId) -> Vec<String> {
     let Some(name) = font.names().get(id) else {
         return Vec::new();
     };
-    let mut found: Vec<String> = Vec::new();
+    let mut found = Vec::new();
     for localized in name.iter() {
         let text: String = localized.name().chars().collect();
         let text = text.trim();
-        if !text.is_empty() && !found.iter().any(|known| known == text) {
+        if !text.is_empty() {
             found.push(text.to_owned());
         }
     }
