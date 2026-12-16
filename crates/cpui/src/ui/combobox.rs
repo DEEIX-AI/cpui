@@ -76,6 +76,9 @@ struct State {
     exact: bool,
     /// The text of the row that creates the typed text, while there is one.
     create: Option<Range<u32>>,
+    /// List keys that came with text the input has yet to take: the next pass handles them,
+    /// with the options the text leaves.
+    later: Vec<Key>,
 }
 
 impl State {
@@ -448,9 +451,19 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         if focused {
             let keys = [Key::Up, Key::Down, Key::Enter];
             let taken = if open { &keys[..] } else { &keys[..2] };
-            // The list stays as it is while an input method composes.
+            // The list stays as it is while an input method composes. Keys that came with text
+            // wait for the input to take it, so they act on the options it leaves.
             let composing = !ui.ctx.input.preedit.is_empty();
-            for &key in ui.ctx.input.widget_keys().iter().filter(|_| !composing) {
+            let pending = !ui.ctx.input.widget_text().is_empty() || ui.ctx.input.widget_pasted();
+            let replay = std::mem::take(&mut state.later);
+            let held = replay.iter().map(|&key| (true, key));
+            let fresh = ui.ctx.input.widget_keys().iter().map(|&key| (false, key));
+            for (replayed, key) in held.chain(fresh).filter(|_| !composing) {
+                if pending && !replayed && taken.contains(&key) {
+                    state.later.push(key);
+                    ui.ctx.relayout = true;
+                    continue;
+                }
                 match key {
                     Key::Up | Key::Down if !open => (open, opened) = (true, true),
                     Key::Down => {
@@ -475,7 +488,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                         }
                     }
                     // Backspace with nothing typed removes the last chosen option that can be.
-                    Key::Backspace if state.query.is_empty() => {
+                    Key::Backspace if state.query.is_empty() && !pending => {
                         if let Chosen::Many(values) = &mut value {
                             let removable = |v: &V| {
                                 let at = options.iter().position(|(o, _)| o == v);
