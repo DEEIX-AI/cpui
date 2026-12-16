@@ -720,6 +720,83 @@ fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
     assert!(caret.right() <= harness.app.input.right(), "{caret:?}");
 }
 
+struct Soft {
+    text: String,
+    input: Rect,
+    selection: Option<TextSelection>,
+}
+
+impl App for Soft {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let r = ui.textarea(&mut self.text).mono().w(160).multiline(6).autofocus().response();
+        self.input = r.rect();
+        self.selection = ui.text_selection(&r);
+    }
+}
+
+fn soft(text: &str) -> Harness<Soft> {
+    let mut harness = window(Soft {
+        text: text.into(),
+        input: Rect::default(),
+        selection: None,
+    });
+    harness.frame();
+    for _ in 0..12 {
+        harness.key(Key::Up);
+    }
+    harness.key(Key::Home);
+    harness
+}
+
+/// The byte offset and the row of the caret.
+fn caret_row(harness: &Harness<Soft>) -> (usize, f32) {
+    let selection = harness.app.selection.unwrap();
+    (selection.caret, selection.caret_rect.y)
+}
+
+#[test]
+fn end_stays_on_a_soft_wrapped_row_and_home_goes_back() {
+    // One word wraps where the row is full, words wrap at their space.
+    for text in ["0123456789".repeat(5), "word ".repeat(12)] {
+        let mut harness = soft(&text);
+        let (_, first_row) = caret_row(&harness);
+        harness.key(Key::End);
+        let (end, row) = caret_row(&harness);
+        assert!(end > 0 && end < text.len());
+        assert_eq!(row, first_row, "End keeps the caret on its row");
+        harness.key(Key::Home);
+        assert_eq!(caret_row(&harness), (0, first_row));
+
+        // From the end of the row, the next key moves on from there.
+        harness.key(Key::End);
+        harness.key(Key::Right);
+        let (right, row) = caret_row(&harness);
+        assert_eq!(right, end + 1);
+        assert!(row > first_row);
+        harness.key(Key::Up);
+        harness.key(Key::End);
+        harness.key(Key::Left);
+        assert_eq!(caret_row(&harness), (end - 1, first_row));
+
+        // Pressing End on the second row goes to the end of that row, not back.
+        harness.key(Key::Down);
+        harness.key(Key::End);
+        assert!(caret_row(&harness).0 > end);
+    }
+}
+
+#[test]
+fn a_click_past_a_soft_wrapped_row_puts_the_caret_at_its_end() {
+    let mut harness = soft(&"0123456789".repeat(5));
+    let (_, first_row) = caret_row(&harness);
+    let r = harness.app.input;
+    harness.advance(Duration::from_secs(1));
+    harness.click_at((r.right() - 2.0, r.y + 12.0));
+    let (caret, row) = caret_row(&harness);
+    assert!(caret > 0);
+    assert_eq!(row, first_row);
+}
+
 /// Typing undoes as one step and a paste as another.
 #[test]
 fn undo_takes_back_typing_and_pastes() {
