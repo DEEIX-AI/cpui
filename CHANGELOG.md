@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- On X11, windows no longer stay black until the first input or resize. (#<pr>)
+- On X11, windows no longer stay black until the first input or resize. (#531)
 
 ## [0.4.0] - 2026-12-17
 
