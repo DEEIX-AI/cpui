@@ -25,6 +25,38 @@ impl Id {
         key.hash(&mut hasher);
         Id(hasher.finish())
     }
+
+    /// Returns the opaque value of this id, for passing it across a host boundary.
+    ///
+    /// Ids are derived from an element's place in the interface and its keys; the value has no
+    /// meaning of its own, but [`Id::from_bits`] restores the same id in the same interface.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let id = ui.button("Save").response().id();
+    /// assert_eq!(cpui::Id::from_bits(id.to_bits()), id);
+    /// # });
+    /// ```
+    pub fn to_bits(self) -> u64 {
+        self.0
+    }
+
+    /// Restores an id from [`Id::to_bits`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let id = ui.button("Save").response().id();
+    /// let restored = cpui::Id::from_bits(id.to_bits());
+    /// assert_eq!(restored, id);
+    /// # });
+    /// ```
+    pub fn from_bits(bits: u64) -> Id {
+        Id(bits)
+    }
 }
 
 pub(crate) type IdMap<K, V> = HashMap<K, V, BuildHasherDefault<FxHasher>>;

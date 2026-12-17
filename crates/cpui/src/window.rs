@@ -94,6 +94,28 @@ pub struct Monitor {
     pub primary: bool,
 }
 
+impl Monitor {
+    /// Creates a screen description, as a host runtime provides one.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Monitor, Rect};
+    ///
+    /// let area = Rect::new(0.0, 0.0, 1920.0, 1080.0);
+    /// let monitor = Monitor::new(area, area, 1.0, true);
+    /// assert_eq!(monitor.scale, 1.0);
+    /// ```
+    pub const fn new(bounds: Rect, work_area: Rect, scale: f32, primary: bool) -> Monitor {
+        Monitor {
+            bounds,
+            work_area,
+            scale,
+            primary,
+        }
+    }
+}
+
 /// A window of the application.
 ///
 /// The main window opened by [`run`](crate::run) is [`Window::MAIN`]. Other windows are opened by
@@ -147,6 +169,34 @@ impl Window {
     /// ```
     pub fn named(key: impl Hash) -> Window {
         Window(Id::ROOT.with(("window", key)))
+    }
+
+    /// Returns the opaque value of this window key, for passing it across a host boundary.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Window;
+    ///
+    /// let settings = Window::named("settings");
+    /// assert_eq!(Window::from_bits(settings.to_bits()), settings);
+    /// ```
+    pub fn to_bits(self) -> u64 {
+        self.0.to_bits()
+    }
+
+    /// Restores a window key from [`Window::to_bits`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Window;
+    ///
+    /// let settings = Window::named("settings");
+    /// assert_eq!(Window::from_bits(settings.to_bits()), settings);
+    /// ```
+    pub fn from_bits(bits: u64) -> Window {
+        Window(Id::from_bits(bits))
     }
 }
 
@@ -337,14 +387,30 @@ impl Ui<'_> {
     /// # });
     /// ```
     pub fn window_monitor(&self) -> Option<Monitor> {
-        let bounds = platform::screens::bounds(&self.ctx.native.as_ref()?.current_monitor()?);
-        let (monitors, physical) = self.screens()?;
-        let at = physical.iter().position(|&b| b == bounds)?;
-        monitors.get(at).copied()
+        if let Some(window) = self.ctx.native.as_ref()
+            && let Some(monitor) = window.current_monitor()
+        {
+            let bounds = platform::screens::bounds(&monitor);
+            let (monitors, physical) = self.screens()?;
+            if let Some(at) = physical.iter().position(|&b| b == bounds)
+                && let Some(found) = monitors.get(at)
+            {
+                return Some(*found);
+            }
+        }
+        let (monitors, _) = self.screens()?;
+        monitors
+            .iter()
+            .find(|monitor| monitor.primary)
+            .or_else(|| monitors.first())
+            .copied()
     }
 
     /// The screens and their bounds in physical pixels, read once until they change.
     fn screens(&self) -> Option<&(Vec<Monitor>, Vec<Rect>)> {
+        if self.ctx.monitors.get().is_some() {
+            return self.ctx.monitors.get();
+        }
         let window = self.ctx.native.as_ref()?;
         Some(self.ctx.monitors.get_or_init(|| platform::monitors(window)))
     }
@@ -673,5 +739,38 @@ impl HasWindowHandle for Ui<'_> {
 impl HasDisplayHandle for Ui<'_> {
     fn display_handle(&self) -> Result<DisplayHandle<'_>, HandleError> {
         self.ctx.native.as_ref().ok_or(HandleError::Unavailable)?.display_handle()
+    }
+}
+
+impl Ui<'_> {
+    /// Starts dragging `drag` out of this window for the host runtime, when an interface rendered
+    /// elsewhere asks for it. `image` is the picture that interface drew to show beside the
+    /// pointer; without it the host draws one from the drag's label. The result arrives in
+    /// [`Input::drag_ended`](crate::Input::drag_ended).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let image = cpui::DragImage::from_rgba(1, 1, 1.0, vec![255, 255, 255, 255]);
+    /// ui.host_drag_out(cpui::DragOut::text("hello"), image);
+    /// # });
+    /// ```
+    pub fn host_drag_out(&mut self, drag: crate::DragOut, image: Option<crate::DragImage>) {
+        self.ctx.drag_out = Some(drag);
+        self.ctx.host_drag_image = image;
+    }
+
+    /// Performs what a double click on the title bar does in this window, for a host runtime.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.host_title_bar_double_click();
+    /// # });
+    /// ```
+    pub fn host_title_bar_double_click(&mut self) {
+        self.ctx.title_bar_double_click = true;
     }
 }

@@ -1,9 +1,66 @@
 //! Gallery shared by the `gallery` example, the documentation site and snapshot tests.
 
 use cpui::{
-    Align, App, Color, Date, IconName, Locale, Rect, Shortcut, Sizing, Sort, SortDirection, Style,
-    TableColumn, Ui,
+    Align, App, Color, Date, IconName, Locale, Options, Rect, Shortcut, Sizing, Sort,
+    SortDirection, Style, TableColumn, Ui,
 };
+
+mod date_wire {
+    use cpui::Date;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<Date>, s: S) -> Result<S::Ok, S::Error> {
+        value.map(|date| (date.year(), date.month(), date.day())).serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Date>, D::Error> {
+        Ok(Option::<(i32, u8, u8)>::deserialize(d)?
+            .and_then(|(year, month, day)| Date::new(year, month, day)))
+    }
+}
+
+mod sort_wire {
+    use cpui::{Sort, SortDirection};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Option<Sort>, s: S) -> Result<S::Ok, S::Error> {
+        value
+            .map(|sort| {
+                (
+                    sort.column,
+                    matches!(sort.direction, SortDirection::Descending),
+                )
+            })
+            .serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Sort>, D::Error> {
+        Ok(
+            Option::<(usize, bool)>::deserialize(d)?.map(|(column, descending)| Sort {
+                column,
+                direction: match descending {
+                    true => SortDirection::Descending,
+                    false => SortDirection::Ascending,
+                },
+            }),
+        )
+    }
+}
+
+mod swatch_wire {
+    use super::Swatch;
+    use cpui::Color;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S: Serializer>(value: &Swatch, s: S) -> Result<S::Ok, S::Error> {
+        [value.0.r, value.0.g, value.0.b, value.0.a].serialize(s)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Swatch, D::Error> {
+        let [r, g, b, a] = <[f32; 4]>::deserialize(d)?;
+        Ok(Swatch(Color { r, g, b, a }))
+    }
+}
 
 cpui::actions! {
     enum Command {
@@ -18,12 +75,14 @@ const COLUMN_MIN: f32 = 280.0;
 const GAP_X: f32 = 40.0;
 const GAP_Y: f32 = 48.0;
 
-#[derive(Default)]
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 pub struct Gallery {
     /// Shown on a web page, which scrolls: no menu bar, only room for focus rings around, and no
     /// dialog or toasts, which would cover only the gallery's part of the page.
+    #[serde(skip)]
     pub in_page: bool,
     /// Height of everything below the menu bar in the last frame.
+    #[serde(skip)]
     pub height: f32,
     pub name: String,
     pub note: String,
@@ -32,6 +91,7 @@ pub struct Gallery {
     pub tried: bool,
     /// The name of the project last created.
     pub created: Option<String>,
+    #[serde(with = "date_wire")]
     pub day: Option<Date>,
     pub notify: bool,
     pub motion: bool,
@@ -39,9 +99,12 @@ pub struct Gallery {
     pub density: usize,
     pub query: String,
     pub row: Option<usize>,
+    #[serde(with = "sort_wire")]
     pub sort: Option<Sort>,
     pub folder: Option<u32>,
+    #[serde(with = "date_wire")]
     pub due: Option<Date>,
+    #[serde(with = "swatch_wire")]
     pub color: Swatch,
     pub zone: usize,
     pub file_tab: usize,
@@ -58,10 +121,23 @@ pub struct Gallery {
     /// Changes the pattern of the cells.
     pub cells: u64,
     /// Where the name input, the template select and the popover button were last drawn.
+    #[serde(skip)]
     pub input: Rect,
+    #[serde(skip)]
     pub select: Rect,
+    #[serde(skip)]
     pub more: Rect,
+    #[serde(skip)]
     pub masonry: Masonry,
+}
+
+/// The library example's window options, shared by the example binary and hot-reload modules.
+#[allow(dead_code)] // Not read by every embedding, which shares the gallery's state only.
+pub fn options() -> Options {
+    Options::new("CPUI Gallery")
+        .size(1040, 720)
+        .min_size(360, 320)
+        .locale(Locale::zh_cn())
 }
 
 /// The color picker's color, blue to begin with.

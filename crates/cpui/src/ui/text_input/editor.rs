@@ -671,7 +671,7 @@ impl<'v> Editor<'v, '_> {
         let edited = match command {
             EditCommand::Cut => self.delete(ctx, self.cursor.selection(), Join::Never),
             EditCommand::Paste => {
-                let text = crate::platform::clipboard_text().unwrap_or_default();
+                let text = crate::services::clipboard_text().unwrap_or_default();
                 self.insert(ctx, &flatten(&text, self.multiline), Join::Never)
             }
             EditCommand::SelectAll => {

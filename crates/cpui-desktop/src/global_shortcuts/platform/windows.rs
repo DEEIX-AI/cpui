@@ -20,8 +20,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, VkKeyScanExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetMessageW, MSG, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY, WM_QUIT,
-    WM_USER,
+    GetMessageW, MSG, PM_NOREMOVE, PM_REMOVE, PeekMessageW, PostThreadMessageW, WM_APP, WM_HOTKEY,
+    WM_QUIT, WM_USER,
 };
 use windows::core::HRESULT;
 
@@ -91,19 +91,42 @@ impl Backend {
         .filter(|(held, _)| *held)
         .fold(MOD_NOREPEAT, |mods, (_, flag)| mods | flag);
         let id = self.next.fetch_add(1, Ordering::Relaxed);
+        let Some(previous) = self.ids.lock().ok().map(|mut ids| ids.insert(shortcut, id)) else {
+            return Err(unavailable(std::io::Error::other(
+                "shortcut ids lock poisoned",
+            )));
+        };
         let (done, result) = mpsc::channel();
-        self.send(Command::Register {
+        if let Err(error) = self.send(Command::Register {
             id,
             shortcut,
             mods,
             vk,
             done,
-        })?;
-        result.recv_timeout(WAIT).map_err(unavailable)??;
-        if let Ok(mut ids) = self.ids.lock() {
-            ids.insert(shortcut, id);
+        }) {
+            if let Ok(mut ids) = self.ids.lock() {
+                if previous.is_some() {
+                    ids.insert(shortcut, previous.unwrap_or(id));
+                } else {
+                    ids.remove(&shortcut);
+                }
+            }
+            return Err(error);
         }
-        Ok(())
+        match result.recv_timeout(WAIT) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(error)) => {
+                if let Ok(mut ids) = self.ids.lock() {
+                    if let Some(previous) = previous {
+                        ids.insert(shortcut, previous);
+                    } else {
+                        ids.remove(&shortcut);
+                    }
+                }
+                Err(error)
+            }
+            Err(error) => Err(unavailable(error)),
+        }
     }
 
     pub(crate) fn unregister(&self, shortcut: Shortcut) {
@@ -193,6 +216,21 @@ fn run(inbox: &Mailbox<Event>, ready: &Sender<u32>) {
                 }
             }
             _ => {}
+        }
+    }
+    // SAFETY: `message` is a live `MSG`; drain commands queued before the quit message.
+    while unsafe { PeekMessageW(&mut message, None, 0, 0, PM_REMOVE) }.0 != 0 {
+        if message.message == WM_APP {
+            // SAFETY: the pointer is the `Box` that `send` made and posted, taken once.
+            let command = unsafe { Box::from_raw(message.lParam.0 as *mut Command) };
+            match *command {
+                Command::Register { done, .. } => {
+                    let _ = done.send(Err(Error::Unavailable("shortcut thread stopped".into())));
+                }
+                Command::Unregister { done, .. } => {
+                    let _ = done.send(());
+                }
+            }
         }
     }
     for id in shortcuts.keys() {

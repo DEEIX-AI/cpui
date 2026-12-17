@@ -57,3 +57,29 @@ fn without_motion_the_target_is_shown_at_once() {
     assert_eq!(t.step(1.0, 0.016, 0.0), 1.0);
     assert_eq!(t.step(0.0, 0.016, 0.0), 0.0);
 }
+
+#[test]
+fn host_ime_state_overrides_the_hosted_interface() {
+    struct HostIme;
+    impl crate::App for HostIme {
+        fn ui(&mut self, ui: &mut crate::Ui<'_>) {
+            ui.set_host_ime(true, Some(crate::Rect::new(4.0, 8.0, 200.0, 24.0)));
+        }
+    }
+    let mut ctx = crate::Context::new(crate::Theme::light());
+    let mut target = crate::Offscreen::new(300.0, 120.0, 1.0).expect("target");
+    let output = ctx.frame(&mut target, &mut HostIme);
+    assert!(output.ime);
+    assert_eq!(
+        output.ime_area,
+        Some(crate::Rect::new(4.0, 8.0, 200.0, 24.0))
+    );
+
+    struct NoIme;
+    impl crate::App for NoIme {
+        fn ui(&mut self, _: &mut crate::Ui<'_>) {}
+    }
+    let output = ctx.frame(&mut target, &mut NoIme);
+    assert!(!output.ime);
+    assert_eq!(output.ime_area, None);
+}

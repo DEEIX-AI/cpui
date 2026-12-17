@@ -721,6 +721,78 @@ impl Input {
         let factor = self.pinch.map_or(1.0, |p| p.factor) * factor;
         self.pinch = Some(Pinch { factor, center });
     }
+
+    /// Whether this frame's wheel arrived with Control held by the platform itself, as a Windows
+    /// touchpad pinch does. A host runtime copies it across a module boundary.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut input = cpui::Input::default();
+    /// assert!(!input.wheel_control());
+    /// input.set_wheel_control(true);
+    /// assert!(input.wheel_control());
+    /// ```
+    pub fn wheel_control(&self) -> bool {
+        self.wheel_control
+    }
+
+    /// Sets [`Input::wheel_control`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let mut input = cpui::Input::default();
+    /// input.set_wheel_control(true);
+    /// ```
+    pub fn set_wheel_control(&mut self, held: bool) {
+        self.wheel_control = held;
+    }
+
+    /// Returns how long before now [`Input::scroll_at`] and [`Input::time`] are set, for a host
+    /// runtime carrying frame timing across a boundary without naming the platform's `Instant`.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use cpui::Input;
+    ///
+    /// let mut input = Input::default();
+    /// input.set_timing(Some(Duration::from_millis(5)), Some(Duration::from_millis(2)));
+    /// let (scroll_at, time) = input.timing();
+    /// assert!(scroll_at.is_some() && time.is_some());
+    /// ```
+    pub fn timing(&self) -> (Option<std::time::Duration>, Option<std::time::Duration>) {
+        let now = crate::platform::Instant::now();
+        (
+            self.scroll_at.map(|at| now.saturating_duration_since(at)),
+            self.time.map(|at| now.saturating_duration_since(at)),
+        )
+    }
+
+    /// Sets [`Input::scroll_at`] and [`Input::time`] to the given durations before now.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    /// use cpui::Input;
+    ///
+    /// let mut input = Input::default();
+    /// input.set_timing(Some(Duration::from_millis(4)), None);
+    /// assert!(input.scroll_at.is_some());
+    /// assert!(input.time.is_none());
+    /// ```
+    pub fn set_timing(
+        &mut self,
+        scroll_at: Option<std::time::Duration>,
+        time: Option<std::time::Duration>,
+    ) {
+        let now = crate::platform::Instant::now();
+        self.scroll_at = scroll_at.and_then(|ago| now.checked_sub(ago));
+        self.time = time.and_then(|ago| now.checked_sub(ago));
+    }
 }
 
 /// The input of one frame. Cleared at the end of the frame.
@@ -875,6 +947,30 @@ impl Input {
     pub fn push_key(&mut self, key: Key) {
         self.keys.push(key);
         self.key_text.push((key, self.text.len()));
+    }
+
+    /// Returns the keys added with [`push_key`](Input::push_key), each with the length of
+    /// [`text`](Input::text) when it was pressed.
+    ///
+    /// A host forwarding input to a hosted interface can carry these offsets so keys and text
+    /// apply in the same order as in a normal window.
+    pub fn key_text_offsets(&self) -> &[(Key, usize)] {
+        &self.key_text
+    }
+
+    /// Restores the key/text order of forwarded input after [`keys`](Input::keys) has been set.
+    ///
+    /// Each entry is a key and the length [`text`](Input::text) had when that key was pressed.
+    pub fn set_key_text_offsets(&mut self, offsets: Vec<(Key, usize)>) {
+        self.key_text = offsets;
+    }
+
+    /// Clears the events of one frame while keeping the pointer position, preedit and input held
+    /// back for a later pass.
+    ///
+    /// A host forwarding input into a module calls this before applying the next frame's events.
+    pub fn begin_frame(&mut self) {
+        self.end_frame();
     }
 
     /// Adds a key pressed with the modifier keys held, as a window delivers it: the shortcut

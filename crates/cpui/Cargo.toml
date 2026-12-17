@@ -16,6 +16,7 @@ categories = ["gui"]
 exclude = ["tests/integration/", "tests/fixtures/"]
 
 [dependencies]
+cpui-macros.workspace = true
 cpui-render.workspace = true
 cpui-icons.workspace = true
 winit.workspace = true
@@ -125,6 +126,8 @@ required-features = ["i18n"]
 
 [dev-dependencies]
 accesskit_consumer.workspace = true
+# The shared gallery example derives serde for its state snapshot.
+serde.workspace = true
 # The harness the integration tests drive apps with. By path alone: it depends on this crate, and
 # a published manifest leaves such a dependency out.
 cpui-test = { path = "../cpui-test" }

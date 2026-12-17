@@ -83,7 +83,13 @@ pub enum Event {
 pub struct GlobalShortcuts {
     inbox: Arc<Mailbox<Event>>,
     held: Mutex<HashSet<Shortcut>>,
-    backend: platform::Backend,
+    backend: Backend,
+}
+
+#[derive(Debug)]
+enum Backend {
+    Native(platform::Backend),
+    Remote(crate::remote::RemoteShortcuts),
 }
 
 impl GlobalShortcuts {
@@ -110,7 +116,11 @@ impl GlobalShortcuts {
     /// ```
     pub fn new(app_id: &str) -> Result<GlobalShortcuts, Error> {
         let inbox = Arc::new(Mailbox::default());
-        let backend = platform::Backend::new(&inbox, app_id)?;
+        let backend = if cpui::services::installed().is_some() {
+            Backend::Remote(crate::remote::RemoteShortcuts::new(app_id)?)
+        } else {
+            Backend::Native(platform::Backend::new(&inbox, app_id)?)
+        };
         Ok(GlobalShortcuts {
             inbox,
             held: Mutex::default(),
@@ -152,12 +162,23 @@ impl GlobalShortcuts {
     /// # }
     /// ```
     pub fn register(&self, shortcut: Shortcut, description: &str) -> Result<(), Error> {
+        if let Backend::Remote(backend) = &self.backend {
+            let mut held = self.held.lock().map_err(|_| poisoned())?;
+            if held.contains(&shortcut) {
+                return Err(Error::Taken);
+            }
+            backend.register(shortcut, description)?;
+            held.insert(shortcut);
+            return Ok(());
+        }
         let target = Target::of(shortcut)?;
         let mut held = self.held.lock().map_err(|_| poisoned())?;
         if held.contains(&shortcut) {
             return Err(Error::Taken);
         }
-        self.backend.register(shortcut, target, description)?;
+        if let Backend::Native(backend) = &self.backend {
+            backend.register(shortcut, target, description)?;
+        }
         held.insert(shortcut);
         Ok(())
     }
@@ -179,7 +200,10 @@ impl GlobalShortcuts {
         if let Ok(mut held) = self.held.lock()
             && held.remove(&shortcut)
         {
-            self.backend.unregister(shortcut);
+            match &self.backend {
+                Backend::Native(backend) => backend.unregister(shortcut),
+                Backend::Remote(backend) => backend.unregister(shortcut),
+            }
         }
     }
 
@@ -215,6 +239,11 @@ impl GlobalShortcuts {
     /// # }
     /// ```
     pub fn events(&self) -> impl Iterator<Item = Event> + use<> {
+        if let Backend::Remote(backend) = &self.backend {
+            for event in backend.events() {
+                self.inbox.push(event);
+            }
+        }
         let events: Vec<Event> = self.inbox.take().collect();
         // A shortcut the system turned down is free to register again.
         if let Ok(mut held) = self.held.lock() {

@@ -523,16 +523,18 @@ impl View {
         let done = move |end| {
             let _ = proxy.send_event(Event::DragOut(key, end));
         };
+        let host_image = self.ctx.host_drag_image.take();
         #[cfg(any(windows, target_os = "macos"))]
         let started = {
             let theme = *self.ctx.theme();
             let scale = window.scale_factor() as f32;
-            let image = drag_image(&out.label(), theme, &self.options.fonts, scale, zoom);
+            let image = host_image
+                .or_else(|| drag_image(&out.label(), theme, &self.options.fonts, scale, zoom));
             platform::drag_out(window, out, image.as_ref(), at, Box::new(done))
         };
         #[cfg(not(any(windows, target_os = "macos")))]
         let started = {
-            let _ = (window, out, at, done);
+            let _ = (window, out, at, done, host_image);
             false
         };
         // The release belongs to the system now, which keeps the pointer until it ends.
@@ -575,6 +577,7 @@ impl View {
         self.last_frame = Instant::now();
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
+        let key = self.key;
         ctx.native = Some(Arc::clone(&surface.window));
         let mut output = ctx.draw(&mut surface.renderer, app, app_frame);
         ctx.native = None;
@@ -583,7 +586,9 @@ impl View {
         platform::web::frame_drawn(self.last_frame.elapsed(), output.drawn, output.damaged);
         // Build the accessibility tree only when assistive technology is active.
         if output.drawn {
-            surface.access.update_if_active(|| ctx.accessibility());
+            surface.access.update_if_active(|| {
+                app.host_accessibility(key).unwrap_or_else(|| ctx.accessibility())
+            });
         }
         // Clear the pointer after a lift and redraw to drop hover.
         let lifted = std::mem::take(&mut self.lifted);
@@ -943,7 +948,8 @@ impl View {
         };
         let changed = self.ime != Some(output.ime);
         // Focus moved between targets: reset the IME so preedit does not carry over.
-        let target = self.ctx.ime.map(|target| target.id);
+        let target =
+            self.ctx.host_ime_target.unwrap_or_else(|| self.ctx.ime.map(|target| target.id));
         let switched = output.ime && !changed && target != self.ime_target;
         self.ime_target = target;
         if switched && !self.ctx.input.preedit.is_empty() {
@@ -1061,7 +1067,12 @@ impl View {
         changed
     }
 
-    pub(super) fn access_event(&mut self, event: accesskit_winit::WindowEvent, trace: bool) {
+    pub(super) fn access_event<A: App>(
+        &mut self,
+        app: &mut A,
+        event: accesskit_winit::WindowEvent,
+        trace: bool,
+    ) {
         match event {
             accesskit_winit::WindowEvent::InitialTreeRequested => {
                 if trace {
@@ -1071,7 +1082,8 @@ impl View {
             }
             accesskit_winit::WindowEvent::ActionRequested(request) => {
                 let (action, node) = (request.action, request.target_node);
-                let supported = self.ctx.accessibility_action(request);
+                let supported = app.host_accessibility_action(self.key, request.clone())
+                    || self.ctx.accessibility_action(request);
                 if trace {
                     eprintln!("cpui: access {action:?} on {node:?}, supported={supported}");
                 }

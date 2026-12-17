@@ -83,10 +83,21 @@ pub enum DragEnd {
     Cancelled,
 }
 
-/// A small picture shown beside the pointer while a drag out of the window is on, drawn by the
-/// window's own renderer so that it looks as the app does.
-#[cfg(any(windows, target_os = "macos"))]
-pub(crate) struct DragImage {
+/// A small picture shown beside the pointer while a drag out of the window is on.
+///
+/// A hosted interface draws it and passes it to the host, which shows it during
+/// [`Ui::host_drag_out`](crate::Ui::host_drag_out). The pixels are non-premultiplied RGBA when
+/// created with [`DragImage::from_rgba`] or read with [`DragImage::rgba`].
+///
+/// # Examples
+///
+/// ```
+/// let image = cpui::DragImage::from_rgba(2, 1, 1.0, vec![255, 0, 0, 255, 0, 0, 255, 128]).unwrap();
+/// assert_eq!((image.width(), image.height()), (2, 1));
+/// assert_eq!(image.rgba(), vec![255, 0, 0, 255, 0, 0, 255, 128]);
+/// ```
+#[derive(Debug, Clone, PartialEq)]
+pub struct DragImage {
     /// Physical pixels.
     pub(crate) width: u32,
     pub(crate) height: u32,
@@ -101,12 +112,130 @@ pub(crate) struct DragImage {
 }
 
 /// The widest the picture is, in logical pixels.
-#[cfg(any(windows, target_os = "macos"))]
 const IMAGE_MAX_WIDTH: f32 = 260.0;
 
-#[cfg(target_os = "macos")]
 impl DragImage {
-    /// The size in logical pixels of the window it was drawn for.
+    /// Draws `label` as a picture to show beside the pointer, with the app's `theme` and `fonts`,
+    /// at the window's `scale` and the app's `zoom`. `None` if nothing could be drawn: the drag
+    /// goes on without it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let theme = cpui::Theme::light();
+    /// let fonts = cpui::FontSet::default();
+    /// let image = cpui::DragImage::from_label("notes.txt", &theme, &fonts, 1.0, 1.0);
+    /// assert!(image.is_some_and(|image| image.width() > 0 && image.height() > 0));
+    /// ```
+    pub fn from_label(
+        label: &str,
+        theme: &crate::Theme,
+        fonts: &crate::FontSet,
+        scale: f32,
+        zoom: f32,
+    ) -> Option<DragImage> {
+        drag_image(label, *theme, fonts, scale, zoom)
+    }
+
+    /// Creates a picture from `width` × `height` non-premultiplied RGBA pixels at `scale`.
+    ///
+    /// Returns `None` when `rgba` does not hold exactly `width * height * 4` bytes or the size is
+    /// empty. A non-finite or non-positive scale becomes 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let nonempty = vec![255, 255, 255, 255];
+    /// let image = cpui::DragImage::from_rgba(1, 1, 2.0, nonempty).unwrap();
+    /// assert_eq!(image.scale(), 2.0);
+    /// assert!(cpui::DragImage::from_rgba(1, 1, 1.0, vec![0, 0, 0]).is_none());
+    /// ```
+    pub fn from_rgba(width: u32, height: u32, scale: f32, rgba: Vec<u8>) -> Option<DragImage> {
+        let count = (width as usize).checked_mul(height as usize)?;
+        if count == 0 || rgba.len() != count.checked_mul(4)? {
+            return None;
+        }
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let pixels = rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|pixel| {
+                let (red, green, blue, alpha) = (
+                    u32::from(pixel[0]),
+                    u32::from(pixel[1]),
+                    u32::from(pixel[2]),
+                    u32::from(pixel[3]),
+                );
+                let premultiply = |channel: u32| (channel * alpha + 127) / 255;
+                (alpha << 24)
+                    | (premultiply(red) << 16)
+                    | (premultiply(green) << 8)
+                    | premultiply(blue)
+            })
+            .collect();
+        Some(DragImage {
+            width,
+            height,
+            scale,
+            pixels,
+        })
+    }
+
+    /// Width in physical pixels.
+    pub fn width(&self) -> u32 {
+        self.width
+    }
+
+    /// Height in physical pixels.
+    pub fn height(&self) -> u32 {
+        self.height
+    }
+
+    /// The scale of the window the picture was drawn for.
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
+    /// The picture as non-premultiplied RGBA pixels, row by row from the top.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// let image = cpui::DragImage::from_rgba(1, 1, 1.0, vec![10, 20, 30, 255]).unwrap();
+    /// assert_eq!(image.rgba(), vec![10, 20, 30, 255]);
+    /// assert_eq!(image.rgba().len(), (image.width() * image.height() * 4) as usize);
+    /// ```
+    pub fn rgba(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(self.pixels.len() * 4);
+        for &pixel in &self.pixels {
+            let [alpha, red, green, blue] = pixel.to_be_bytes();
+            let unpremultiply = |channel: u8| {
+                if alpha == 0 {
+                    0
+                } else if alpha == 255 {
+                    channel
+                } else {
+                    ((u32::from(channel) * 255 + u32::from(alpha) / 2) / u32::from(alpha)).min(255)
+                        as u8
+                }
+            };
+            out.extend_from_slice(&[
+                unpremultiply(red),
+                unpremultiply(green),
+                unpremultiply(blue),
+                alpha,
+            ]);
+        }
+        out
+    }
+
+    /// The size in logical pixels of the window the picture was drawn for.
+    #[cfg(target_os = "macos")]
     pub(crate) fn logical_size(&self) -> (f64, f64) {
         let scale = f64::from(self.scale);
         (
@@ -117,13 +246,11 @@ impl DragImage {
 }
 
 /// What draws the picture: a panel, as a popover is, holding the label.
-#[cfg(any(windows, target_os = "macos"))]
 struct Chip {
     label: String,
     rect: crate::Rect,
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 impl crate::App for Chip {
     fn ui(&mut self, ui: &mut crate::Ui<'_>) {
         let theme = ui.theme();
@@ -143,7 +270,6 @@ impl crate::App for Chip {
 
 /// Draws `label` as a picture to show beside the pointer, with the app's theme and fonts, at the
 /// window's `scale` and the app's `zoom`. `None` if nothing could be drawn: the drag goes on without it.
-#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn drag_image(
     label: &str,
     theme: crate::Theme,
@@ -152,6 +278,11 @@ pub(crate) fn drag_image(
     zoom: f32,
 ) -> Option<DragImage> {
     use crate::{Context, Offscreen};
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
     let drawn_at = scale * zoom;
     let mut target = Offscreen::with_fonts(IMAGE_MAX_WIDTH + 8.0, 64.0, drawn_at, fonts)
         .ok()?
@@ -183,11 +314,31 @@ pub(crate) fn drag_image(
     })
 }
 
-#[cfg(all(test, any(windows, target_os = "macos")))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(any(windows, target_os = "macos"))]
     use crate::{FontSet, Theme};
 
+    #[test]
+    fn host_drag_out_keeps_the_supplied_picture() {
+        struct HostDrag;
+        impl crate::App for HostDrag {
+            fn ui(&mut self, ui: &mut crate::Ui<'_>) {
+                let image = DragImage::from_rgba(1, 1, 1.0, vec![1, 2, 3, 255]);
+                ui.host_drag_out(DragOut::text("drag"), image);
+            }
+        }
+        let mut ctx = crate::Context::new(Theme::light());
+        let mut target = crate::Offscreen::new(100.0, 80.0, 1.0).expect("target");
+        let output = ctx.frame(&mut target, &mut HostDrag);
+        assert!(output.drag_out.is_some());
+        let image = ctx.host_drag_image.as_ref().expect("picture kept");
+        assert_eq!((image.width(), image.height()), (1, 1));
+        assert_eq!(image.rgba(), vec![1, 2, 3, 255]);
+    }
+
+    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn the_picture_is_a_panel_that_fits_its_label_up_to_a_limit() {
         let draw = |label: &str| drag_image(label, Theme::light(), &FontSet::default(), 2.0, 1.0);

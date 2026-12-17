@@ -74,6 +74,8 @@ mod guides {
 
 mod global_shortcuts;
 mod mailbox;
+#[doc(hidden)]
+pub mod remote;
 mod single_instance;
 mod tray;
 

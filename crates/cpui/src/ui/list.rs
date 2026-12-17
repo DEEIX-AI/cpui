@@ -6,7 +6,7 @@ use std::hash::Hash;
 use std::ops::Range;
 
 use rows::{Aim, Places, RowScope};
-pub(crate) use rows::{ListRows, RowGoal, RowHeight, RowRequest};
+pub(crate) use rows::{ListRows, ListRowsSnapshot, RowGoal, RowHeight, RowRequest};
 
 use super::scroll::{ScrollSetup, Scrollbar};
 use super::{Kind, Response, Ui};

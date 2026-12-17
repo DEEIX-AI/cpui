@@ -8,6 +8,7 @@ mod labels;
 mod pointer;
 mod settings;
 mod snap;
+mod snapshot;
 mod text;
 pub(crate) mod touch;
 
@@ -339,6 +340,59 @@ pub struct FrameOutput {
     pub hide_window: bool,
 }
 
+impl FrameOutput {
+    /// Time until the timed redraw, or `None` when none is scheduled.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Context, Offscreen, Theme};
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # struct Hello;
+    /// # impl cpui::App for Hello {
+    /// #     fn ui(&mut self, _: &mut cpui::Ui<'_>) {}
+    /// # }
+    /// # let mut app = Hello;
+    /// # let mut target = Offscreen::new(100.0, 80.0, 1.0)?;
+    /// let mut ctx = Context::new(Theme::light());
+    /// let output = ctx.frame(&mut target, &mut app);
+    /// assert_eq!(output.wake_in(), None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn wake_in(&self) -> Option<std::time::Duration> {
+        self.wake.map(|wake| wake.saturating_duration_since(Instant::now()))
+    }
+}
+
+impl Context {
+    /// Returns the widget that currently takes input method text, if any.
+    ///
+    /// A host runtime compares it between frames to reset composing text when focus moves to
+    /// another input.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::{Context, Offscreen, Theme};
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// # struct Hello;
+    /// # impl cpui::App for Hello {
+    /// #     fn ui(&mut self, _: &mut cpui::Ui<'_>) {}
+    /// # }
+    /// # let mut app = Hello;
+    /// # let mut target = Offscreen::new(100.0, 80.0, 1.0)?;
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.frame(&mut target, &mut app);
+    /// assert_eq!(ctx.ime_target(), None);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn ime_target(&self) -> Option<Id> {
+        self.ime.map(|target| target.id)
+    }
+}
+
 /// Interface state kept between frames.
 ///
 /// It needs no window: tests drive it with an [`Offscreen`].
@@ -503,6 +557,8 @@ pub struct Context {
     pub(crate) badge: Shown,
     pub(crate) drag_window: bool,
     pub(crate) drag_out: Option<crate::DragOut>,
+    /// A drag picture supplied by a host runtime for the next drag out.
+    pub(crate) host_drag_image: Option<crate::DragImage>,
     /// The widget a drag out of the window started from, until it reports how it ended.
     pub(crate) drag_out_source: Option<Id>,
     /// A drag out ended before this frame, so the widget it started from has had its say.
@@ -799,6 +855,12 @@ pub struct Context {
     dt: f32,
     /// Seconds since the previous frame, in every pass.
     frame_dt: f32,
+    /// Input method state supplied by a host runtime for this frame.
+    pub(crate) host_ime: Option<(bool, Option<Rect>)>,
+    /// IME target supplied by a host runtime drawing another interface.
+    pub(crate) host_ime_target: Option<Option<Id>>,
+    /// Counts frames, shared by every pass of one frame.
+    pub(crate) frame_id: u64,
 }
 
 impl Context {
@@ -900,6 +962,7 @@ impl Context {
             badge: Shown::default(),
             drag_window: false,
             drag_out: None,
+            host_drag_image: None,
             drag_out_source: None,
             drag_out_over: false,
             moves_window: false,
@@ -1055,6 +1118,9 @@ impl Context {
             epoch: Instant::now(),
             dt: 0.0,
             frame_dt: 0.0,
+            host_ime: None,
+            host_ime_target: None,
+            frame_id: 0,
         }
     }
 
@@ -1114,6 +1180,7 @@ impl Context {
         app_frame: bool,
     ) -> FrameOutput {
         let start = self.timing.then(Instant::now);
+        self.frame_id = self.frame_id.wrapping_add(1);
         self.sync_zoom(renderer);
         // What moves focus this frame says how, unless the frame says otherwise.
         self.focus_via = FocusVia::Other;
@@ -1238,7 +1305,10 @@ impl Context {
 
     /// Collects the output of a drawn frame and clears the per-frame input.
     fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
-        let ime = self.ime.is_some();
+        let (ime, ime_area) = match self.host_ime.take() {
+            Some((ime, area)) => (ime, area),
+            None => (self.ime.is_some(), ime_area),
+        };
         let output = FrameOutput {
             drawn,
             repaint: self.repaint,

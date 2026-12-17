@@ -6,6 +6,7 @@ mod view;
 
 use std::sync::Arc;
 
+use accesskit::{ActionRequest, TreeUpdate};
 use cpui_render::{FontSet, FontSpec, Frame, Rect};
 use winit::event_loop::EventLoop;
 
@@ -63,6 +64,25 @@ pub trait App: 'static {
     /// leave changes of state to [`ui`](Self::ui).
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
         let _ = (tag, frame, rect);
+    }
+
+    /// Returns an accessibility tree supplied by a host runtime for `window`, instead of the tree
+    /// built from this window's widgets. A host that shows frames produced elsewhere overrides it
+    /// so assistive technology sees the hosted interface.
+    ///
+    /// The default returns `None`.
+    fn host_accessibility(&mut self, window: Window) -> Option<TreeUpdate> {
+        let _ = window;
+        None
+    }
+
+    /// Handles an accessibility action requested by assistive technology for `window`. Returns
+    /// `true` when the host handled it; `false` lets the window's own interface handle it.
+    ///
+    /// The default returns `false`.
+    fn host_accessibility_action(&mut self, window: Window, request: ActionRequest) -> bool {
+        let _ = (window, request);
+        false
     }
 
     /// Called when the user closes a window; false keeps it open. Once it closes,
@@ -173,6 +193,68 @@ pub(crate) struct Requests {
     /// Windows to hide or, with `true`, show.
     pub(crate) show: Vec<(Window, bool)>,
     pub(crate) quit: bool,
+}
+
+/// What [`update_app`] asked the host to do after [`App::update`] returned.
+#[derive(Debug, Default)]
+pub struct AppRequests {
+    /// Windows to open, with their options.
+    pub open: Vec<(Window, Options)>,
+    /// Windows to close without asking.
+    pub close: Vec<Window>,
+    /// Windows to close if the app agrees.
+    pub request_close: Vec<Window>,
+    /// Windows to focus, showing them if hidden, with the token that lets a compositor allow it.
+    pub focus: Vec<(Window, Option<String>)>,
+    /// Windows to minimize.
+    pub minimize: Vec<Window>,
+    /// Windows to show (`true`) or hide (`false`).
+    pub show: Vec<(Window, bool)>,
+    /// Whether the app asked to quit.
+    pub quit: bool,
+}
+
+/// Runs [`App::update`] with a host's window list and returns the requests it made.
+///
+/// A host runtime that owns the windows but runs the app elsewhere, such as a hot-reload module,
+/// uses this to keep [`AppControl`] semantics. The window list, hidden windows and minimized
+/// query come from the host.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{App, Ui, Waker, update_app};
+///
+/// struct Hello;
+/// impl App for Hello {
+///     fn ui(&mut self, _: &mut Ui<'_>) {}
+/// }
+///
+/// let mut app = Hello;
+/// let waker = Waker::new(|| {});
+/// let requests = update_app(&mut app, &[], &[], &|_| false, &waker, false);
+/// assert!(requests.quit);
+/// ```
+pub fn update_app<A: App>(
+    app: &mut A,
+    windows: &[Window],
+    hidden: &[Window],
+    minimized: &(dyn Fn(Window) -> bool + Sync),
+    waker: &Waker,
+    reopened: bool,
+) -> AppRequests {
+    let mut requests = Requests::default();
+    let mut control = AppControl::new(windows, hidden, minimized, waker, reopened, &mut requests);
+    app.update(&mut control);
+    AppRequests {
+        open: requests.open,
+        close: requests.close,
+        request_close: requests.request_close,
+        focus: requests.focus,
+        minimize: requests.minimize,
+        show: requests.show,
+        quit: requests.quit,
+    }
 }
 
 impl<'a> AppControl<'a> {
@@ -495,9 +577,26 @@ impl std::fmt::Debug for AppControl<'_> {
 /// assert!(woken.load(Ordering::Relaxed));
 /// ```
 #[derive(Clone)]
-pub struct Waker(Arc<dyn Fn() + Send + Sync>);
+pub struct Waker(WakerInner);
+
+#[derive(Clone)]
+enum WakerInner {
+    Local(Arc<dyn Fn() + Send + Sync>),
+    Host {
+        wake: extern "C" fn(usize),
+        ctx: usize,
+    },
+}
 
 impl Waker {
+    /// Creates a waker that calls a host callback without holding code in the calling module.
+    ///
+    /// Used by a hosted module whose library may be unloaded while a cloned waker still exists.
+    #[doc(hidden)]
+    pub fn from_host(wake: extern "C" fn(usize), ctx: usize) -> Waker {
+        Waker(WakerInner::Host { wake, ctx })
+    }
+
     /// Creates a waker that calls `wake`.
     ///
     /// # Examples
@@ -509,7 +608,10 @@ impl Waker {
     /// waker.wake();
     /// ```
     pub fn new(wake: impl Fn() + Send + Sync + 'static) -> Waker {
-        Waker(Arc::new(wake))
+        match crate::services::create_waker(Box::new(wake)) {
+            Ok(waker) => waker,
+            Err(wake) => Waker(WakerInner::Local(Arc::from(wake))),
+        }
     }
 
     /// Wakes the app.
@@ -528,7 +630,10 @@ impl Waker {
     /// # });
     /// ```
     pub fn wake(&self) {
-        (self.0)();
+        match &self.0 {
+            WakerInner::Local(wake) => wake(),
+            WakerInner::Host { wake, ctx } => wake(*ctx),
+        }
     }
 }
 
