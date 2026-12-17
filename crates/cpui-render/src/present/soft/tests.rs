@@ -39,3 +39,12 @@ fn a_whole_or_empty_paint_presents_everything() {
         assert_eq!(presented(painted), None);
     }
 }
+
+#[cfg(not(windows))]
+#[test]
+fn an_unchanged_frame_can_be_skipped_only_if_the_window_keeps_it() {
+    let frame = Some(Instant::now());
+    assert!(!retains_frame(false, frame));
+    assert!(!retains_frame(true, None));
+    assert!(retains_frame(true, frame));
+}

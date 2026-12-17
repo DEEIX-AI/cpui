@@ -2,6 +2,12 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Fixed
+
+- On X11, windows no longer stay black until the first input or resize. (#<pr>)
+
 ## [0.4.0] - 2026-12-17
 
 Subtree `scale` and `translate`, frame timing and focus inspectors, richer text layout for right-to-left and wrapped text, a batch of widget and input fixes, and X11 windows that draw completely over `ssh -X`.
@@ -578,6 +584,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.4.0...dev
 [0.4.0]: https://github.com/DEEIX-AI/cpui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DEEIX-AI/cpui/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/DEEIX-AI/cpui/compare/v0.2.0...v0.2.1

@@ -16,6 +16,7 @@ xvfb=$!
 # Set before anything else can fail, so that the server never outlives the script.
 trap 'kill $xvfb 2>/dev/null || true' EXIT
 export DISPLAY=:99
+unset WAYLAND_DISPLAY WAYLAND_SOCKET
 sleep 1
 openbox >/dev/null 2>&1 &
 sleep 0.5
@@ -30,11 +31,16 @@ luma() {
 }
 
 # The window is at (101, 77); coordinates below are screen coordinates.
-CPUI_TRACE=1 "$hello" 2>"$out/trace.log" &
+# A portal theme change would repaint the window and hide a missing first frame.
+DBUS_SESSION_BUS_ADDRESS=unix:path=/dev/null CPUI_TRACE=1 "$hello" 2>"$out/trace.log" &
 app=$!
 sleep 2
-xdotool search --name "Hello CPUI" >/dev/null || fail "the window did not appear"
+window=$(xdotool search --all --onlyvisible --pid "$app" --name "^Hello CPUI$") ||
+    fail "the window did not appear"
 grep -q "first frame drawn" "$out/trace.log" || fail "no frame was drawn"
+# Exclude the window manager's decorations and check before input can trigger a repaint.
+import -window "$window" "$out/initial.png"
+[ "$(convert "$out/initial.png" -format '%k' info:)" -gt 1 ] || fail "the first frame is blank"
 xdotool mousemove 158 162 click 1
 sleep 0.3
 xdotool mousemove 400 208 click 1
@@ -61,7 +67,9 @@ sleep 0.5
 copied=$(timeout 3 xclip -o -selection clipboard)
 [ "$copied" = "hello linux pasted 粘贴" ] || fail "text after pasting is '$copied'"
 import -window root "$out/input.png"
-xdotool windowsize "$(xdotool search --name "Hello CPUI" | head -1)" 520 320
+# Leave the text input so the blinking caret does not draw frames during the idle check.
+xdotool key Tab
+xdotool windowsize "$window" 520 320
 sleep 0.8
 import -window root "$out/resized.png"
 [ "$(luma 700 500)" -lt 40 ] || fail "the window did not shrink"

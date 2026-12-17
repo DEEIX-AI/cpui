@@ -238,9 +238,8 @@ impl Presenter {
             }
             app_frame && !invalidated(&self.window)
         }
-        // The window keeps what was presented: an unchanged frame need not be drawn again.
         #[cfg(not(windows))]
-        self.presented.is_some()
+        retains_frame(self.partial, self.presented)
     }
 
     /// Shows the alpha of the frames, which are premultiplied, or not; returns whether it does.
@@ -303,6 +302,12 @@ impl Presenter {
     pub(crate) fn set_occluded(&mut self, _occluded: bool) -> bool {
         false
     }
+}
+
+/// X11 can discard pixels drawn before the window was mapped or while it was covered.
+#[cfg(not(windows))]
+fn retains_frame(partial: bool, presented: Option<Instant>) -> bool {
+    partial && presented.is_some()
 }
 
 /// Flushes queued GDI calls so the presenting `BitBlt` finishes before the buffer is changed.
