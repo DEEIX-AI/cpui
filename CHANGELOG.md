@@ -2,10 +2,13 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.4.0] - 2026-12-17
+
+Subtree `scale` and `translate`, frame timing and focus inspectors, richer text layout for right-to-left and wrapped text, a batch of widget and input fixes, and X11 windows that draw completely over `ssh -X`.
 
 ### Added
 
+- `IconName` gains `Flask`, `FileTest`, `Checklist`, `Cherry`, `Hammer`, `Plug`, `PinOff`, `GitCommit`, `GitMerge`, `GitPullRequest`, `GitCompare`, `GitFork`, `FileDiff`, `FileSearch`, `PanelBottomCollapsed` and `PanelRightCollapsed`, drawn on the same 24×24 grid as the rest. (#499)
 - `Ui::profile_frames` times each frame as it routes input, builds and lays out the interface and paints it; `Ui::frame_times` hands back the last 120 frames, and `Ui::frame_trace` writes them as JSON for a profiler. Nothing is timed unless asked. (#481)
 - `Ui::inspect_focus` outlines the focused widget with its id, role and bounds, and `Ui::focus_history` lists the focus changes with whether Tab or Shift+Tab made them. It is off by default. (#480)
 - On Wayland, `AppControl::focus_window_with_token` raises a window through `xdg_activation_v1` on the token of the user's own action, and `Activation::activation_token` carries the token (`XDG_ACTIVATION_TOKEN`, or else `DESKTOP_STARTUP_ID`) of a launch that `SingleInstance` turned away, so a second launch brings the running window forward where it used to only flash in the task bar. The message a launch hands over changed, so a launch of this version does not reach an instance of an earlier one still running. (#468)
@@ -575,7 +578,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.3.0...dev
+[0.4.0]: https://github.com/DEEIX-AI/cpui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DEEIX-AI/cpui/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/DEEIX-AI/cpui/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...v0.2.0
