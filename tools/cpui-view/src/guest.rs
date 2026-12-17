@@ -38,6 +38,175 @@ struct DragCache {
 struct WindowRestore {
     style: WindowStyle,
     context: Option<Vec<u8>>,
+    settings: Option<WindowSettings>,
+}
+
+/// Shared interface settings that live in a [`Context`], saved beside its UI state.
+#[derive(Serialize, Deserialize)]
+struct WindowSettings {
+    light: Vec<f32>,
+    dark: Vec<f32>,
+    appearance: u8,
+    text_scale: Option<f32>,
+    locale: crate::protocol::LocaleState,
+    zoom: f32,
+}
+
+fn theme_to_floats(theme: &cpui::Theme) -> Vec<f32> {
+    let mut out = Vec::with_capacity(127);
+    macro_rules! color {
+        ($field:ident) => {{
+            let color = theme.$field;
+            out.extend_from_slice(&[color.r, color.g, color.b, color.a]);
+        }};
+    }
+    color!(background);
+    color!(foreground);
+    color!(surface);
+    color!(muted);
+    color!(muted_foreground);
+    color!(border);
+    color!(border_strong);
+    color!(accent);
+    color!(accent_hover);
+    color!(accent_active);
+    color!(accent_foreground);
+    color!(switch_thumb_off);
+    color!(secondary);
+    color!(secondary_foreground);
+    color!(danger);
+    color!(danger_hover);
+    color!(danger_active);
+    color!(danger_foreground);
+    color!(success);
+    color!(success_foreground);
+    color!(warning);
+    color!(warning_foreground);
+    color!(ring);
+    color!(shadow);
+    color!(scrim);
+    color!(tooltip);
+    color!(tooltip_foreground);
+    color!(selection);
+    out.extend_from_slice(&[
+        theme.font_size,
+        theme.font_size_sm,
+        theme.font_size_heading,
+        theme.font_size_title,
+        theme.text_scale,
+        theme.radius_sm,
+        theme.radius,
+        theme.radius_lg,
+        theme.control_height_sm,
+        theme.control_height,
+        theme.control_height_lg,
+        theme.row_height,
+        theme.spacing,
+        theme.motion,
+        theme.disabled_opacity,
+    ]);
+    out
+}
+
+fn theme_from_floats(values: &[f32]) -> Option<cpui::Theme> {
+    if values.len() != 127 || values.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    let mut theme = cpui::Theme::light();
+    let mut next = values.iter().copied();
+    macro_rules! color {
+        ($field:ident) => {{
+            let r = next.next()?;
+            let g = next.next()?;
+            let b = next.next()?;
+            let a = next.next()?;
+            theme.$field = cpui::Color { r, g, b, a };
+        }};
+    }
+    color!(background);
+    color!(foreground);
+    color!(surface);
+    color!(muted);
+    color!(muted_foreground);
+    color!(border);
+    color!(border_strong);
+    color!(accent);
+    color!(accent_hover);
+    color!(accent_active);
+    color!(accent_foreground);
+    color!(switch_thumb_off);
+    color!(secondary);
+    color!(secondary_foreground);
+    color!(danger);
+    color!(danger_hover);
+    color!(danger_active);
+    color!(danger_foreground);
+    color!(success);
+    color!(success_foreground);
+    color!(warning);
+    color!(warning_foreground);
+    color!(ring);
+    color!(shadow);
+    color!(scrim);
+    color!(tooltip);
+    color!(tooltip_foreground);
+    color!(selection);
+    theme.font_size = next.next()?;
+    theme.font_size_sm = next.next()?;
+    theme.font_size_heading = next.next()?;
+    theme.font_size_title = next.next()?;
+    theme.text_scale = next.next()?;
+    theme.radius_sm = next.next()?;
+    theme.radius = next.next()?;
+    theme.radius_lg = next.next()?;
+    theme.control_height_sm = next.next()?;
+    theme.control_height = next.next()?;
+    theme.control_height_lg = next.next()?;
+    theme.row_height = next.next()?;
+    theme.spacing = next.next()?;
+    theme.motion = next.next()?;
+    theme.disabled_opacity = next.next()?;
+    next.next().is_none().then_some(theme)
+}
+
+impl WindowSettings {
+    fn from_context(ctx: &Context) -> WindowSettings {
+        let (light, dark) = ctx.themes();
+        WindowSettings {
+            light: theme_to_floats(&light),
+            dark: theme_to_floats(&dark),
+            appearance: crate::protocol::appearance_to_u8(ctx.appearance()),
+            text_scale: match ctx.text_scale() {
+                cpui::TextScale::Fixed(scale) => Some(scale),
+                cpui::TextScale::System => None,
+            },
+            locale: crate::protocol::LocaleState::from_locale(&ctx.locale()),
+            zoom: ctx.zoom(),
+        }
+    }
+
+    fn apply(&self, ctx: &mut Context) -> bool {
+        let Some(light) = theme_from_floats(&self.light) else {
+            return false;
+        };
+        let Some(dark) = theme_from_floats(&self.dark) else {
+            return false;
+        };
+        let text_scale = match self.text_scale {
+            Some(scale) if scale.is_finite() => cpui::TextScale::Fixed(scale),
+            Some(_) => return false,
+            None => cpui::TextScale::System,
+        };
+        if !self.zoom.is_finite() {
+            return false;
+        }
+        ctx.set_themes(light, dark);
+        ctx.set_appearance(crate::protocol::appearance_from_u8(self.appearance));
+        ctx.set_locale(self.locale.to_locale());
+        ctx.set_text_scale(text_scale);
+        ctx.set_zoom(self.zoom);
+        true
+    }
 }
 
 fn options_from_style(base: &Options, style: &WindowStyle) -> Options {
@@ -295,6 +464,11 @@ impl<A: App> Backend for Guest<A> {
         {
             eprintln!("cpui-view: could not restore window state");
         }
+        if let Some(settings) = restored.as_ref().and_then(|restored| restored.settings.as_ref())
+            && !settings.apply(&mut ctx)
+        {
+            eprintln!("cpui-view: ignoring an invalid window settings snapshot");
+        }
         let state = &input.state;
         let width = if state.width.is_finite() {
             state.width.max(1.0)
@@ -529,6 +703,7 @@ impl<A: App> Backend for Guest<A> {
                 let restore = WindowRestore {
                     style: WindowStyle::from_options(&guest.options),
                     context: Some(guest.ctx.snapshot()),
+                    settings: Some(WindowSettings::from_context(&guest.ctx)),
                 };
                 (window, crate::protocol::encode(&restore))
             })
@@ -538,6 +713,7 @@ impl<A: App> Backend for Guest<A> {
                 let restore = WindowRestore {
                     style: WindowStyle::from_options(options),
                     context: None,
+                    settings: None,
                 };
                 windows.push((window, crate::protocol::encode(&restore)));
             }
@@ -1042,5 +1218,60 @@ mod tests {
             })
             .expect("main ticks");
         assert_eq!(guest.windows.get(&second).map(|g| g.ctx.zoom()), Some(1.5));
+    }
+
+    #[test]
+    fn window_settings_survive_snapshot() {
+        let main = Window::MAIN.to_bits();
+        let options = Options::new("Settings").size(220, 120);
+        let mut guest = Guest::new(
+            options.clone(),
+            Counter { count: 0 },
+            save_counter,
+            true,
+            bridge(),
+            Vec::new(),
+        );
+        let state = state();
+        guest
+            .window_opened(WindowOpened {
+                window: main,
+                state: state.clone(),
+            })
+            .expect("window opens");
+        let light = cpui::Theme::light().with_accent(cpui::Color::hex(0x16a34a));
+        let dark = cpui::Theme::dark().with_accent(cpui::Color::hex(0x22c55e));
+        {
+            let window = guest.windows.get_mut(&main).expect("window");
+            window.ctx.set_themes(light, dark);
+            window.ctx.set_appearance(cpui::Appearance::Dark);
+            window.ctx.set_locale(cpui::Locale::zh_cn());
+            window.ctx.set_text_scale(cpui::TextScale::Fixed(1.25));
+            window.ctx.set_zoom(1.5);
+        }
+        let saved = guest.save_state().expect("save");
+        let decoded = crate::snapshot::decode_envelope(&saved).expect("envelope");
+        let mut next = Guest::new(
+            options,
+            Counter { count: 0 },
+            save_counter,
+            true,
+            bridge(),
+            decoded.windows,
+        );
+        next.window_opened(WindowOpened {
+            window: main,
+            state,
+        })
+        .expect("window restores");
+        let ctx = &next.windows.get(&main).expect("window").ctx;
+        let (restored_light, restored_dark) = ctx.themes();
+        assert_eq!(restored_light.accent, light.accent);
+        assert_eq!(restored_dark.accent, dark.accent);
+        assert_eq!(ctx.appearance(), cpui::Appearance::Dark);
+        assert_eq!(ctx.locale(), cpui::Locale::zh_cn());
+        assert_eq!(ctx.text_scale(), cpui::TextScale::Fixed(1.25));
+        assert_eq!(ctx.zoom(), 1.5);
+        assert_eq!(ctx.theme().accent, dark.accent);
     }
 }

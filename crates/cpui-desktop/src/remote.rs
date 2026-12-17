@@ -608,6 +608,8 @@ pub struct DesktopHost {
     trays: HashMap<u64, Tray>,
     shortcuts: HashMap<u64, GlobalShortcuts>,
     singletons: HashMap<String, (u64, SingleInstance)>,
+    /// Staging host id -> (instance id, old host id) adopted from the active hub.
+    adopted: HashMap<u64, (String, u64)>,
     next_id: u64,
 }
 
@@ -618,7 +620,27 @@ impl DesktopHost {
             trays: HashMap::new(),
             shortcuts: HashMap::new(),
             singletons: HashMap::new(),
+            adopted: HashMap::new(),
             next_id: 1,
+        }
+    }
+
+    /// Clears adoption tracking when a staging hub becomes active.
+    pub fn clear_adopted(&mut self) {
+        self.adopted.clear();
+    }
+
+    /// Moves adopted single instances back to `target`, preserving their original host ids.
+    pub fn restore_adopted(&mut self, target: &mut DesktopHost) {
+        for (host_id, (id, old_host_id)) in self.adopted.drain() {
+            let Some((stored, instance)) = self.singletons.remove(&id) else {
+                continue;
+            };
+            if stored == host_id {
+                target.singletons.insert(id, (old_host_id, instance));
+            } else {
+                self.singletons.insert(id, (stored, instance));
+            }
         }
     }
 
@@ -727,10 +749,25 @@ impl DesktopHost {
         source: &mut DesktopHost,
     ) -> Result<Vec<u8>, String> {
         let mut r = Reader::new(payload);
-        if r.u8()? == 0 {
+        let op = r.u8()?;
+        if op == 1 {
+            let host_id = r.u64()?;
+            if let Some((id, old_host_id)) = self.adopted.remove(&host_id) {
+                if let Some((stored, instance)) = self.singletons.remove(&id) {
+                    if stored == host_id {
+                        source.singletons.insert(id, (old_host_id, instance));
+                    } else {
+                        self.singletons.insert(id, (stored, instance));
+                    }
+                }
+                return Ok(Vec::new());
+            }
+            return self.handle_single_instance(payload);
+        }
+        if op == 0 {
             let id = r.str()?;
             if !self.singletons.contains_key(&id)
-                && let Some((_, instance)) = source.singletons.remove(&id)
+                && let Some((old_host_id, instance)) = source.singletons.remove(&id)
             {
                 let count = r.u32()?;
                 let mut args = Vec::new();
@@ -742,6 +779,7 @@ impl DesktopHost {
                 instance.wake_with(self.waker.clone());
                 let host_id = self.next_id;
                 self.next_id += 1;
+                self.adopted.insert(host_id, (id.clone(), old_host_id));
                 self.singletons.insert(id, (host_id, instance));
                 let mut w = Writer::new();
                 w.u8(0);
@@ -757,6 +795,7 @@ impl DesktopHost {
         let op = r.u8()?;
         if op == 1 {
             let host_id = r.u64()?;
+            self.adopted.remove(&host_id);
             self.singletons.retain(|_, (id, _)| *id != host_id);
             return Ok(Vec::new());
         }
@@ -769,12 +808,15 @@ impl DesktopHost {
         for _ in 0..count {
             args.push(r.os_str()?);
         }
-        if let Some((_, instance)) = self.singletons.remove(&id) {
+        if let Some((old_host_id, instance)) = self.singletons.remove(&id) {
             let cwd = std::env::current_dir().unwrap_or_default();
             instance.receive_remote(args, cwd, None);
             let host_id = self.next_id;
             self.next_id += 1;
             self.singletons.insert(id, (host_id, instance));
+            if let Some(adopted) = self.adopted.remove(&old_host_id) {
+                self.adopted.insert(host_id, adopted);
+            }
             let mut w = Writer::new();
             w.u8(0);
             w.u64(host_id);
@@ -863,5 +905,72 @@ impl DesktopHost {
             _ => {}
         }
         events
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn acquire_payload(id: &str) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.u8(0);
+        w.str(id);
+        w.u32(0);
+        w.bytes
+    }
+
+    fn release_payload(host_id: u64) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.u8(1);
+        w.u64(host_id);
+        w.bytes
+    }
+
+    fn response_host_id(bytes: &[u8]) -> u64 {
+        assert_eq!(bytes.first(), Some(&0));
+        u64::from_le_bytes(bytes[1..9].try_into().expect("host id"))
+    }
+
+    #[test]
+    fn adopted_single_instance_returns_to_active_on_release_or_abort() {
+        let id = "com.example.adopted.test";
+        let waker = Waker::new(|| {});
+        let mut active = DesktopHost::new(waker.clone());
+        let mut staging = DesktopHost::new(waker);
+        let old_id = 7;
+        active.singletons.insert(id.into(), (old_id, SingleInstance::from_remote(0)));
+
+        let response = staging
+            .handle_single_instance_from(&acquire_payload(id), &mut active)
+            .expect("staging adopts");
+        let new_id = response_host_id(&response);
+        assert_ne!(new_id, old_id);
+        assert!(!active.singletons.contains_key(id));
+        assert_eq!(
+            staging.singletons.get(id).map(|(host, _)| *host),
+            Some(new_id)
+        );
+
+        staging
+            .handle_single_instance_from(&release_payload(new_id), &mut active)
+            .expect("staging releases");
+        assert!(!staging.singletons.contains_key(id));
+        assert_eq!(
+            active.singletons.get(id).map(|(host, _)| *host),
+            Some(old_id)
+        );
+
+        let response = staging
+            .handle_single_instance_from(&acquire_payload(id), &mut active)
+            .expect("staging adopts again");
+        let second_id = response_host_id(&response);
+        staging.restore_adopted(&mut active);
+        assert!(!staging.singletons.contains_key(id));
+        assert_eq!(
+            active.singletons.get(id).map(|(host, _)| *host),
+            Some(old_id)
+        );
+        assert_ne!(second_id, old_id);
     }
 }

@@ -17,7 +17,7 @@ use crate::protocol::{TickInput, UpdateInput, WindowOpened, decode, encode};
 use crate::snapshot::decode_envelope;
 
 /// The current module ABI version.
-pub const ABI_VERSION: u32 = 6;
+pub const ABI_VERSION: u32 = 7;
 
 /// A loaded module.
 pub struct Module {

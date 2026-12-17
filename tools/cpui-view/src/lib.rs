@@ -36,6 +36,8 @@ pub use bridge::{Bridge, HostBuf, HostVtable};
 pub use guest::Guest;
 pub use snapshot::{Snapshot, load_or_init};
 
+include!(concat!(env!("OUT_DIR"), "/abi_fingerprint.rs"));
+
 #[doc(hidden)]
 pub mod __private {
     //! Helpers used by [`cpui_hmr`](crate::cpui_hmr).
@@ -284,6 +286,11 @@ macro_rules! __cpui_hmr_exports_body {
         #[unsafe(no_mangle)]
         pub extern "C" fn cpui_view_abi_version() -> u32 {
             $crate::ABI_VERSION
+        }
+
+        #[unsafe(no_mangle)]
+        pub extern "C" fn cpui_view_abi_fingerprint() -> u64 {
+            $crate::ABI_FINGERPRINT
         }
 
         #[unsafe(no_mangle)]

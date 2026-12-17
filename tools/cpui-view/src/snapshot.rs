@@ -48,7 +48,11 @@ pub trait Snapshot: Sized {
     fn load(bytes: &[u8]) -> Result<Self, String>;
 }
 
-/// Encodes an app state with serde and bincode for `cpui_hmr!(snapshot = serde)`.
+/// Encodes an app state with serde and bincode for `#[cpui::hmr(snapshot = serde)]`.
+///
+/// Bincode is positional and not self-describing: changing fields in ways that keep the same
+/// byte layout can restore wrong values. Use a custom [`Snapshot`] when the state schema changes
+/// between reloads.
 #[doc(hidden)]
 pub fn save_serde<T: Serialize>(value: &T) -> Vec<u8> {
     match bincode::serde::encode_to_vec(value, bincode::config::standard()) {
@@ -172,11 +176,24 @@ mod tests {
                 name: "fallback".into()
             }
         );
+        let mut trailing = bytes.clone();
+        trailing.push(0);
+        let trailing_fallback = load_serde_or_init(Some(&trailing), || State {
+            count: 11,
+            name: "fresh".into(),
+        });
+        assert_eq!(
+            trailing_fallback,
+            State {
+                count: 11,
+                name: "fresh".into()
+            }
+        );
     }
 }
 
 const MAGIC: [u8; 8] = *b"CPUIVIEW";
-const VERSION: u32 = 2;
+const VERSION: u32 = 3;
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Envelope {

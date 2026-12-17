@@ -192,7 +192,21 @@ impl Context {
         }
     }
 
-    pub(crate) fn themes(&self) -> (Theme, Theme) {
+    /// Returns the light and dark themes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Color, Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// let light = Theme::light().with_accent(Color::hex(0x16a34a));
+    /// ctx.set_themes(light, Theme::dark());
+    /// let (light, dark) = ctx.themes();
+    /// assert_eq!(light.accent, Color::hex(0x16a34a));
+    /// assert!(dark.is_dark());
+    /// ```
+    pub fn themes(&self) -> (Theme, Theme) {
         (self.themes[0], self.themes[1])
     }
 

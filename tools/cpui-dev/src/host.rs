@@ -29,6 +29,8 @@ pub struct HostApp {
     pending_dialogs: std::collections::HashMap<u64, u64>,
     unavailable_dialogs: std::collections::HashMap<u64, std::collections::VecDeque<u64>>,
     last_themes: std::collections::HashMap<u64, (ThemeStyle, u8)>,
+    /// Last host state sent for each window, used to preflight a reloaded module.
+    host_states: std::collections::HashMap<u64, HostState>,
     titles: std::collections::HashMap<u64, String>,
     error_titles: std::collections::HashSet<u64>,
     /// A build or load error; cleared only when a new module is swapped in.
@@ -63,6 +65,7 @@ impl HostApp {
             pending_dialogs: std::collections::HashMap::new(),
             unavailable_dialogs: std::collections::HashMap::new(),
             last_themes: std::collections::HashMap::new(),
+            host_states: std::collections::HashMap::new(),
             titles,
             error_titles: std::collections::HashSet::new(),
             host_error: None,
@@ -90,7 +93,36 @@ impl HostApp {
             .or_else(|| self.shared.error())
     }
 
-    fn swap(&mut self, built: BuiltModule) {
+    fn preflight(
+        module: &LoadedModule,
+        input: &UpdateInput,
+        states: &std::collections::HashMap<u64, HostState>,
+    ) -> Result<UpdateOutput, String> {
+        let output = module.update(input)?;
+        let fallback = HostState {
+            width: 800.0,
+            height: 600.0,
+            scale: 1.0,
+            focused: true,
+            system_text_scale: 1.0,
+            ..HostState::default()
+        };
+        for window in &input.windows {
+            let state = states.get(&window.window).cloned().unwrap_or_else(|| fallback.clone());
+            module.window_opened(&WindowOpened {
+                window: window.window,
+                state: state.clone(),
+            })?;
+            module.tick(&TickInput {
+                window: window.window,
+                state,
+                input: InputState::default(),
+            })?;
+        }
+        Ok(output)
+    }
+
+    fn swap(&mut self, built: BuiltModule, input: &UpdateInput) -> Option<UpdateOutput> {
         let BuiltModule {
             path,
             changed,
@@ -107,30 +139,42 @@ impl HostApp {
         };
         self.bridge.begin_swap();
         match LoadedModule::load(&path, &self.bridge, &snapshot) {
-            Ok(module) => {
-                self.bridge.route_old();
-                self.active = None;
-                self.bridge.commit_swap();
-                self.active = Some(module);
-                self.module_windows.clear();
-                self.frame_ids.clear();
-                self.commands.clear();
-                self.accessibility_trees.clear();
-                self.accessibility_dirty.clear();
-                self.bitmaps.clear();
-                self.pending_dialogs.clear();
-                self.unavailable_dialogs.clear();
-                self.last_themes.clear();
-                self.failed_windows.clear();
-                self.error = None;
-                self.host_error = None;
-                self.shared.set_error(None);
-                crate::log::hmr(&changed, build + started.elapsed());
-            }
+            Ok(module) => match Self::preflight(&module, input, &self.host_states) {
+                Ok(output) => {
+                    self.bridge.route_old();
+                    self.active = None;
+                    self.bridge.commit_swap();
+                    self.active = Some(module);
+                    self.module_windows.clear();
+                    self.frame_ids.clear();
+                    self.commands.clear();
+                    self.accessibility_trees.clear();
+                    self.accessibility_dirty.clear();
+                    self.pending_dialogs.clear();
+                    self.unavailable_dialogs.clear();
+                    self.last_themes.clear();
+                    self.failed_windows.clear();
+                    self.error = None;
+                    self.host_error = None;
+                    self.shared.set_error(None);
+                    crate::log::hmr(&changed, build + started.elapsed());
+                    Some(output)
+                }
+                Err(error) => {
+                    // Release the rejected module's services while the staging hub is active, so
+                    // adopted single instances return to the old hub before it is dropped.
+                    drop(module);
+                    self.bridge.abort_swap();
+                    let _ = std::fs::remove_file(&path);
+                    self.set_host_error(format!("new module failed: {error}"));
+                    None
+                }
+            },
             Err(error) => {
                 self.bridge.abort_swap();
                 let _ = std::fs::remove_file(&path);
                 self.set_host_error(format!("module load failed: {error}"));
+                None
             }
         }
     }
@@ -312,6 +356,7 @@ impl HostApp {
                 windows.push(window);
             }
             let state = Self::host_state(ui, windows);
+            self.host_states.insert(window, state.clone());
             let mut window_ready = true;
             if !self.module_windows.contains(&window) {
                 let opened = WindowOpened {
@@ -469,9 +514,6 @@ impl App for HostApp {
     fn update(&mut self, app: &mut AppControl<'_>) {
         let artifact = self.shared.take_artifact();
         self.shared.set_waker(app.waker());
-        if let Some(module) = artifact {
-            self.swap(module);
-        }
         let current: Vec<u64> = app.windows().iter().map(|w| w.to_bits()).collect();
         let removed: Vec<u64> = self
             .module_windows
@@ -497,6 +539,7 @@ impl App for HostApp {
             self.titles.remove(&window);
             self.error_titles.remove(&window);
             self.last_themes.remove(&window);
+            self.host_states.remove(&window);
         }
         self.host_windows = current.clone();
         self.module_windows.retain(|bits| current.contains(bits));
@@ -511,6 +554,7 @@ impl App for HostApp {
         self.titles.retain(|bits, _| current.contains(bits));
         self.error_titles.retain(|bits| current.contains(bits));
         self.failed_windows.retain(|bits| current.contains(bits));
+        self.host_states.retain(|bits, _| current.contains(bits));
         let mut states = Vec::new();
         for &bits in &current {
             let window = Window::from_bits(bits);
@@ -524,11 +568,16 @@ impl App for HostApp {
             windows: states,
             reopened: app.reopened(),
         };
-        let result = self.active.as_ref().map(|active| active.update(&input));
-        match result {
-            Some(Ok(output)) => self.apply_requests(app, output),
-            Some(Err(error)) => self.set_error(format!("update failed: {error}")),
-            None => {}
+        let preflighted = artifact.and_then(|module| self.swap(module, &input));
+        if let Some(output) = preflighted {
+            self.apply_requests(app, output);
+        } else {
+            let result = self.active.as_ref().map(|active| active.update(&input));
+            match result {
+                Some(Ok(output)) => self.apply_requests(app, output),
+                Some(Err(error)) => self.set_error(format!("update failed: {error}")),
+                None => {}
+            }
         }
         if self.host_windows.is_empty() && self.active.is_none() {
             app.quit();
@@ -617,12 +666,34 @@ mod tests {
         }
     }
 
+    fn fixture_outputs() -> (String, String) {
+        let update = cpui_view::protocol::encode(&UpdateOutput::default());
+        let tick = cpui_view::protocol::TickOutput {
+            window: 0,
+            command: WindowCommand::default(),
+            has_frame: false,
+            width: 0,
+            height: 0,
+            scale: 1.0,
+            theme: ThemeStyle::from_theme(&cpui::Theme::light()),
+            appearance: 0,
+            zoom: 1.0,
+        };
+        let tick = cpui_view::protocol::encode(&tick);
+        assert!(!update.is_empty() && !tick.is_empty());
+        (format!("{update:?}"), format!("{tick:?}"))
+    }
+
     /// Builds a tiny cdylib exporting the module ABI, with stub entry points.
+    #[allow(clippy::too_many_arguments)]
     fn compile_fixture(
         label: &str,
         abi: u32,
+        fingerprint: u64,
         marker: &Path,
         fail_init: bool,
+        fail_update: bool,
+        fail_tick: bool,
     ) -> std::path::PathBuf {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let dir =
@@ -630,23 +701,33 @@ mod tests {
         std::fs::create_dir_all(&dir).expect("create fixture dir");
         let source = dir.join(format!("{label}.rs"));
         let output = dir.join(format!("{label}.{}", fixture_extension()));
+        let (update_bytes, tick_bytes) = fixture_outputs();
         let text = format!(
             r#"
 use std::ffi::c_void;
 #[repr(C)]
 pub struct HostBuf {{ ptr: *mut u8, len: usize, cap: usize }}
 const ABI: u32 = {abi};
+const FINGERPRINT: u64 = {fingerprint};
 const MARKER: &str = {marker:?};
 const FAIL_INIT: bool = {fail_init};
-fn set_error(out: *mut HostBuf, message: &str) {{
+const FAIL_UPDATE: bool = {fail_update};
+const FAIL_TICK: bool = {fail_tick};
+const UPDATE_BYTES: &[u8] = &{update_bytes};
+const TICK_BYTES: &[u8] = &{tick_bytes};
+fn set_bytes(out: *mut HostBuf, bytes: &[u8]) {{
     if !out.is_null() {{
-        let mut bytes = message.as_bytes().to_vec();
+        let mut bytes = bytes.to_vec();
         let buf = HostBuf {{ ptr: bytes.as_mut_ptr(), len: bytes.len(), cap: bytes.capacity() }};
         std::mem::forget(bytes);
         unsafe {{ *out = buf; }}
     }}
 }}
+fn set_error(out: *mut HostBuf, message: &str) {{
+    set_bytes(out, message.as_bytes());
+}}
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_abi_version() -> u32 {{ ABI }}
+#[unsafe(no_mangle)] pub extern "C" fn cpui_view_abi_fingerprint() -> u64 {{ FINGERPRINT }}
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_create(_: *const c_void, _: *const u8, _: usize, error: *mut HostBuf) -> *mut c_void {{
     if FAIL_INIT {{
         set_error(error, "fixture init failed");
@@ -659,8 +740,22 @@ fn set_error(out: *mut HostBuf, message: &str) {{
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_window_opened(_: *mut c_void, _: *const u8, _: usize, _: *mut HostBuf) -> i32 {{ 0 }}
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_window_closed(_: *mut c_void, _: u64) {{}}
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_close_requested(_: *mut c_void, _: u64) -> i32 {{ 1 }}
-#[unsafe(no_mangle)] pub extern "C" fn cpui_view_update(_: *mut c_void, _: *const u8, _: usize, _: *mut HostBuf) -> i32 {{ 0 }}
-#[unsafe(no_mangle)] pub extern "C" fn cpui_view_tick(_: *mut c_void, _: *const u8, _: usize, _: *mut HostBuf) -> i32 {{ 0 }}
+#[unsafe(no_mangle)] pub extern "C" fn cpui_view_update(_: *mut c_void, _: *const u8, _: usize, out: *mut HostBuf) -> i32 {{
+    if FAIL_UPDATE {{
+        set_error(out, "fixture update failed");
+        return 1;
+    }}
+    set_bytes(out, UPDATE_BYTES);
+    0
+}}
+#[unsafe(no_mangle)] pub extern "C" fn cpui_view_tick(_: *mut c_void, _: *const u8, _: usize, out: *mut HostBuf) -> i32 {{
+    if FAIL_TICK {{
+        set_error(out, "fixture tick failed");
+        return 1;
+    }}
+    set_bytes(out, TICK_BYTES);
+    0
+}}
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_frame(_: *mut c_void, _: u64, _: *mut u32, _: *mut u32, _: *mut f32) -> *const u8 {{ std::ptr::null() }}
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_accessibility(_: *mut c_void, _: u64, _: *mut HostBuf) -> i32 {{ 0 }}
 #[unsafe(no_mangle)] pub extern "C" fn cpui_view_accessibility_action(_: *mut c_void, _: u64, _: *const u8, _: usize) -> i32 {{ 0 }}
@@ -697,7 +792,10 @@ fn set_error(out: *mut HostBuf, message: &str) {{
         let dll = compile_fixture(
             "wrong_abi",
             cpui_view::ABI_VERSION + 1,
+            cpui_view::ABI_FINGERPRINT,
             &std::env::temp_dir().join("unused-marker"),
+            false,
+            false,
             false,
         );
         let error = LoadedModule::load(&dll, &bridge, &[]).err().expect("ABI mismatch fails");
@@ -707,14 +805,101 @@ fn set_error(out: *mut HostBuf, message: &str) {{
     }
 
     #[test]
+    fn loading_a_module_with_another_abi_fingerprint_is_rejected() {
+        let shared = HostShared::new();
+        let bridge = Arc::new(HostBridge::new(shared));
+        let dll = compile_fixture(
+            "wrong_fingerprint",
+            cpui_view::ABI_VERSION,
+            cpui_view::ABI_FINGERPRINT ^ 1,
+            &std::env::temp_dir().join("unused-marker"),
+            false,
+            false,
+            false,
+        );
+        let error = LoadedModule::load(&dll, &bridge, &[])
+            .err()
+            .expect("ABI fingerprint mismatch fails");
+        assert!(error.contains("fingerprint"), "{error}");
+        assert!(error.contains("does not match"), "{error}");
+        let _ = std::fs::remove_file(dll);
+    }
+
+    fn test_input() -> UpdateInput {
+        UpdateInput {
+            windows: vec![WindowState {
+                window: Window::MAIN.to_bits(),
+                visible: true,
+                minimized: false,
+            }],
+            reopened: false,
+        }
+    }
+
+    #[test]
     fn swap_failure_keeps_the_old_module_and_success_destroys_it() {
         let stamp = SystemTime::now().duration_since(UNIX_EPOCH).expect("clock").as_nanos();
         let old_marker = std::env::temp_dir().join(format!("cpui-dev-old-{stamp}.txt"));
         let new_marker = std::env::temp_dir().join(format!("cpui-dev-new-{stamp}.txt"));
-        let old_dll = compile_fixture("old", cpui_view::ABI_VERSION, &old_marker, false);
-        let bad_dll = compile_fixture("bad", cpui_view::ABI_VERSION + 1, &new_marker, false);
-        let init_dll = compile_fixture("init", cpui_view::ABI_VERSION, &new_marker, true);
-        let new_dll = compile_fixture("new", cpui_view::ABI_VERSION, &new_marker, false);
+        let bad_marker = std::env::temp_dir().join(format!("cpui-dev-bad-{stamp}.txt"));
+        let init_marker = std::env::temp_dir().join(format!("cpui-dev-init-{stamp}.txt"));
+        let fail_update_marker = std::env::temp_dir().join(format!("cpui-dev-upd-{stamp}.txt"));
+        let fail_tick_marker = std::env::temp_dir().join(format!("cpui-dev-tick-{stamp}.txt"));
+        let old_dll = compile_fixture(
+            "old",
+            cpui_view::ABI_VERSION,
+            cpui_view::ABI_FINGERPRINT,
+            &old_marker,
+            false,
+            false,
+            false,
+        );
+        let bad_dll = compile_fixture(
+            "bad",
+            cpui_view::ABI_VERSION + 1,
+            cpui_view::ABI_FINGERPRINT,
+            &bad_marker,
+            false,
+            false,
+            false,
+        );
+        let init_dll = compile_fixture(
+            "init",
+            cpui_view::ABI_VERSION,
+            cpui_view::ABI_FINGERPRINT,
+            &init_marker,
+            true,
+            false,
+            false,
+        );
+        let fail_update_dll = compile_fixture(
+            "fail_update",
+            cpui_view::ABI_VERSION,
+            cpui_view::ABI_FINGERPRINT,
+            &fail_update_marker,
+            false,
+            true,
+            false,
+        );
+        let fail_tick_dll = compile_fixture(
+            "fail_tick",
+            cpui_view::ABI_VERSION,
+            cpui_view::ABI_FINGERPRINT,
+            &fail_tick_marker,
+            false,
+            false,
+            true,
+        );
+        let new_dll = compile_fixture(
+            "new",
+            cpui_view::ABI_VERSION,
+            cpui_view::ABI_FINGERPRINT,
+            &new_marker,
+            false,
+            false,
+            false,
+        );
+        let input = test_input();
 
         let old_copy = crate::module::copy_library(&old_dll, 7_000_000 + (stamp % 100_000) as u64)
             .expect("copy old module");
@@ -724,7 +909,7 @@ fn set_error(out: *mut HostBuf, message: &str) {{
         let mut app = HostApp::new(shared.clone(), bridge.clone(), module, "Test".into());
         assert!(app.active.is_some());
 
-        app.swap(BuiltModule::new(bad_dll.clone()));
+        assert!(app.swap(BuiltModule::new(bad_dll.clone()), &input).is_none());
         assert!(
             app.active.is_some(),
             "old module stays after a load failure"
@@ -742,7 +927,7 @@ fn set_error(out: *mut HostBuf, message: &str) {{
             "old module was not destroyed on failure"
         );
 
-        app.swap(BuiltModule::new(init_dll.clone()));
+        assert!(app.swap(BuiltModule::new(init_dll.clone()), &input).is_none());
         assert!(
             app.active.is_some(),
             "old module stays after a failed module initialization"
@@ -757,7 +942,46 @@ fn set_error(out: *mut HostBuf, message: &str) {{
         assert!(shared.error().is_some());
         assert!(!old_marker.exists());
 
-        app.swap(BuiltModule::new(new_dll.clone()));
+        assert!(app.swap(BuiltModule::new(fail_update_dll.clone()), &input).is_none());
+        assert!(
+            app.active.is_some(),
+            "old module stays after a failed update"
+        );
+        assert!(
+            app.host_error
+                .as_deref()
+                .is_some_and(|error| error.contains("new module failed")),
+            "{:?}",
+            app.host_error
+        );
+        assert!(
+            !old_marker.exists(),
+            "old module was destroyed after a failed update"
+        );
+        assert!(
+            fail_update_marker.exists(),
+            "rejected module was not destroyed after update"
+        );
+
+        assert!(app.swap(BuiltModule::new(fail_tick_dll.clone()), &input).is_none());
+        assert!(app.active.is_some(), "old module stays after a failed tick");
+        assert!(
+            app.host_error
+                .as_deref()
+                .is_some_and(|error| error.contains("new module failed")),
+            "{:?}",
+            app.host_error
+        );
+        assert!(
+            !old_marker.exists(),
+            "old module was destroyed after a failed tick"
+        );
+        assert!(
+            fail_tick_marker.exists(),
+            "rejected module was not destroyed after tick"
+        );
+
+        assert!(app.swap(BuiltModule::new(new_dll.clone()), &input).is_some());
         assert!(app.active.is_some());
         assert!(app.host_error.is_none());
         assert!(shared.error().is_none());
@@ -768,8 +992,14 @@ fn set_error(out: *mut HostBuf, message: &str) {{
         let _ = std::fs::remove_file(old_dll);
         let _ = std::fs::remove_file(bad_dll);
         let _ = std::fs::remove_file(init_dll);
+        let _ = std::fs::remove_file(fail_update_dll);
+        let _ = std::fs::remove_file(fail_tick_dll);
         let _ = std::fs::remove_file(new_dll);
         let _ = std::fs::remove_file(old_marker);
         let _ = std::fs::remove_file(new_marker);
+        let _ = std::fs::remove_file(bad_marker);
+        let _ = std::fs::remove_file(init_marker);
+        let _ = std::fs::remove_file(fail_update_marker);
+        let _ = std::fs::remove_file(fail_tick_marker);
     }
 }

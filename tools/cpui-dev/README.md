@@ -93,7 +93,7 @@ Every ABI entry point catches panics at the module boundary (`catch_unwind`) so 
 
 The boundary is deliberately narrow:
 
-- A versioned C ABI (`cpui_view` exports, currently `ABI_VERSION = 6`) exposes create/destroy, initial style, window open/close, update, tick, frame pointer, accessibility and state save/load.
+- A versioned C ABI (`cpui_view` exports, currently `ABI_VERSION = 7`) exposes create/destroy, initial style, window open/close, update, tick, frame pointer, accessibility and state save/load. The host also checks a build-time fingerprint of `cpui-view`'s ABI, protocol and snapshot sources, so a module built from incompatible `cpui-view` sources is rejected even when the version constant was not bumped.
 - Messages are plain data encoded with `bincode` + `serde`; Rust structs, trait objects, closures and winit types never cross the boundary.
 - Buffers are allocated by the side that hands them out and freed via that side's free function.
 - The frame export returns a pointer plus width, height and scale; the host copies it before the next module call.
@@ -103,27 +103,29 @@ The boundary is deliberately narrow:
 
 1. **Prepare**: `cargo metadata` selects the package and target, validates the target source, generates `target/cpui-dev/<name>/` with a `[lib] crate-type = ["cdylib"]` wrapper, copies the target and its `#[path]`/`mod` files, and writes the shim manifest with the target's dependencies plus `cpui-view`/`cpui`.
 2. **Initial build**: `cargo build` builds the generated shim in dev profile. The resulting library is copied to a unique path in the temp directory.
-3. **Load**: the host checks the ABI version, calls the module factory with the host bridge and any saved snapshot, and reads the initial `Options` from the module to create the real host window.
+3. **Load**: the host checks the ABI version and fingerprint, calls the module factory with the host bridge and any saved snapshot, and reads the initial `Options` from the module to create the real host window.
 4. **Watch**: the watcher listens for OS file events on source files, `#[path]`/`mod`/inline-module/`include!` files and the package manifest (plus any `--watch` paths), then debounces and diffs mtime/size stamps before rebuilding. It ignores `target`, VCS and `node_modules` events. If OS watching is unavailable it falls back to polling.
 5. **Rebuild**: on changes it refreshes the shim's source copies from the live target tree (including new or deleted `#[path]`/`mod` files), then runs the same cargo build. A failed build is reported as `hmr error` with compiler diagnostics; the old module keeps rendering and the window stays open.
 6. **Swap transaction**: on a successful build the host:
    1. asks the active module for a state snapshot;
-   2. loads the new library copy and checks its ABI version;
+   2. loads the new library copy and checks its ABI version and fingerprint;
    3. creates the new module in a staging service hub with the saved app/UI snapshot and current host state;
-   4. if creation succeeds, drops (destroys and unloads) the old module so it releases its host services, commits the staging hub, installs the new module as active, and resets per-module window/frame, bitmap and pending-dialog bookkeeping;
-   5. if loading or creation fails, discards the new library and its staging services, and keeps the old module and its last frame, showing the error.
+   4. preflights the new module by running `update` and one `tick` for each open window against the last host state;
+   5. if loading, creation or preflight succeeds, destroys and unloads the old module so it releases its host services, commits the staging hub, installs the new module as active, and resets per-module window/frame, command and pending-dialog bookkeeping;
+   6. if loading, creation or preflight fails, discards the new library and its staging services, returns any adopted single-instance endpoint to the old hub, and keeps the old module and its last frame, showing the error.
 
-Window geometry, focus, IME state, clipboard contents and the host event loop stay across swaps. A module that opens a tray, shortcuts or notifications re-registers them on reload; a single-instance endpoint acquired again with the same id is handed over to the new module. Only the app module is replaced.
+Window geometry, focus, IME state, clipboard contents and the host event loop stay across swaps. A module that opens a tray, shortcuts or notifications re-registers them on reload; a single-instance endpoint acquired again with the same id is handed over to the new module, and restored to the old module if the new module is rejected. Only the app module is replaced.
 
 ## State across reloads
 
 Two independent layers survive a reload:
 
 - **App state** is controlled by the `#[cpui::hmr]` `snapshot` option:
-  - `snapshot = serde`: derive `serde::Serialize` and `serde::Deserialize` on the app and the harness saves/restores it with bincode. Transient fields can use `#[serde(skip)]`.
+  - `snapshot = serde`: derive `serde::Serialize` and `serde::Deserialize` on the app and the harness saves/restores it with bincode. Transient fields can use `#[serde(skip)]`. Bincode is positional, so changing fields while keeping the same byte layout can restore wrong values; use a custom snapshot when the schema needs migrations.
   - `snapshot = custom`: use a hand-written `cpui_view::Snapshot` implementation, which can migrate older bytes.
   - omitted / `snapshot = none`: construct a fresh app on every reload.
-- **Framework UI state** is `Context::snapshot()` / `Context::restore()` per window: focus, scroll offsets and measured list rows, toggles, open popups/menus/dialogs, text selection/caret/undo state. Unknown IDs are dropped when restored. `Ui::local`, hover/pressed/drag/animation state and other transient state are not serialized.
+- **Framework UI state** is `Context::snapshot()` / `Context::restore()` per window: focus, scroll offsets and measured list rows, toggles, open popups/menus/dialogs, text selection/caret/undo state, and the shared interface settings changed at runtime (light/dark themes, appearance, locale, zoom and text scale). Unknown IDs are dropped when restored. `Ui::local`, hover/pressed/drag/animation state and other transient state are not serialized.
+- **Module statics** (`static`, `OnceLock`, thread-locals, task pools and other globals) are not captured automatically: each rebuilt module starts with fresh statics. Keep persistable values in the app value and include them in the app snapshot.
 
 A snapshot failure (bad bytes, schema mismatch, `Snapshot::load` returning `Err`) is logged and falls back to `init()` for the app while the module still loads. The host treats snapshot bytes as opaque; app schema and migrations belong to the app.
 
@@ -194,7 +196,7 @@ The module never owns an OS callback or window. `cpui-view` installs an in-proce
 - Only app code (and its `cpui::hmr` shim) is hot-swapped. Changes to the host (`tools/cpui-dev`) itself or host-facing platform code require restarting `cpui-dev`.
 - The generated shim manifest and sources are regenerated before every rebuild, so dependency and feature changes in `Cargo.toml` are picked up without restarting `cpui-dev`.
 - The generated shim inherits the package edition, feature definitions, workspace profile tables and normal dependency declarations; the package's default features are enabled alongside `cpui-hmr-shim`.
-- `Ui::local` (`Box<dyn Any>`) is not serialized; hover/pressed/drag/animation state resets on reload. `Snapshot` covers app-owned values and `Context::snapshot/restore` covers stable UI state.
+- `Ui::local` (`Box<dyn Any>`) is not serialized; hover/pressed/drag/animation state resets on reload. `Snapshot` covers app-owned values and `Context::snapshot/restore` covers stable UI state. The module's own global/static state also resets on reload; keep persistable state in the app value and serialize it.
 - Raw native window handles (`Ui::window_handle`) are not available to a hosted guest; screen information comes from host state.
 - Because this is a single process, a native crash, `panic = "abort"`, invalid FFI or memory corruption in a module can still take down the host. Ordinary panics at ABI boundaries are caught and reported, but process isolation is intentionally not provided.
 - Process-isolated/TCP transport, subsecond patching and GPU view embedding are not part of this host; the protocol and ABI are kept transport-neutral for a future backend.

@@ -259,17 +259,30 @@ impl HostBridge {
     /// Makes the staging hub active after the new module was created.
     pub fn commit_swap(&self) {
         let mut state = self.services.lock().unwrap_or_else(|error| error.into_inner());
-        if let Some(staging) = state.staging.take() {
-            state.active = staging;
+        let ServiceState {
+            active,
+            staging,
+            staging_active,
+        } = &mut *state;
+        if let Some(mut hub) = staging.take() {
+            hub.desktop.clear_adopted();
+            *active = hub;
         }
-        state.staging_active = false;
+        *staging_active = false;
     }
 
-    /// Drops the staging hub when the new module could not be created.
+    /// Drops the staging hub when the new module could not be created or validated.
     pub fn abort_swap(&self) {
         let mut state = self.services.lock().unwrap_or_else(|error| error.into_inner());
-        state.staging = None;
-        state.staging_active = false;
+        let ServiceState {
+            active,
+            staging,
+            staging_active,
+        } = &mut *state;
+        if let Some(mut hub) = staging.take() {
+            hub.desktop.restore_adopted(&mut active.desktop);
+        }
+        *staging_active = false;
     }
 
     fn handle_service(&self, service: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
@@ -539,6 +552,15 @@ impl LoadedModule {
         if version != ABI_VERSION {
             return Err(format!(
                 "module ABI version {version} does not match host version {ABI_VERSION}"
+            ));
+        }
+        let abi_fingerprint: extern "C" fn() -> u64 =
+            symbol(&library, b"cpui_view_abi_fingerprint\0")?;
+        let fingerprint = abi_fingerprint();
+        if fingerprint != cpui_view::ABI_FINGERPRINT {
+            return Err(format!(
+                "module ABI fingerprint {fingerprint:#018x} does not match host {:#018x}",
+                cpui_view::ABI_FINGERPRINT
             ));
         }
         let symbols = Symbols {
