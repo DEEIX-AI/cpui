@@ -114,3 +114,57 @@ lto = "fat"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# Platform glue, segmentation tables and font parsing are off the frame path: optimize for size.
+[profile.release.package.winit]
+opt-level = "s"
+[profile.release.package.accesskit]
+opt-level = "s"
+[profile.release.package.accesskit_macos]
+opt-level = "s"
+[profile.release.package.accesskit_winit]
+opt-level = "s"
+[profile.release.package.accesskit_consumer]
+opt-level = "s"
+[profile.release.package.objc2]
+opt-level = "s"
+[profile.release.package.objc2-app-kit]
+opt-level = "s"
+[profile.release.package.objc2-foundation]
+opt-level = "s"
+[profile.release.package.objc2-core-foundation]
+opt-level = "s"
+[profile.release.package.objc2-core-graphics]
+opt-level = "s"
+[profile.release.package.objc2-core-text]
+opt-level = "s"
+[profile.release.package.objc2-io-surface]
+opt-level = "s"
+[profile.release.package.objc2-quartz-core]
+opt-level = "s"
+[profile.release.package.core-graphics]
+opt-level = "s"
+[profile.release.package.core-foundation]
+opt-level = "s"
+[profile.release.package.icu_segmenter]
+opt-level = "s"
+[profile.release.package.icu_segmenter_data]
+opt-level = "s"
+[profile.release.package.icu_locale_fallback_data]
+opt-level = "s"
+[profile.release.package.icu_provider]
+opt-level = "s"
+[profile.release.package.icu_collections]
+opt-level = "s"
+[profile.release.package.tracing]
+opt-level = "s"
+[profile.release.package.tracing-core]
+opt-level = "s"
+[profile.release.package.hashbrown]
+opt-level = "s"
+[profile.release.package.harfrust]
+opt-level = "s"
+[profile.release.package.read-fonts]
+opt-level = "s"
+[profile.release.package.font-types]
+opt-level = "s"
