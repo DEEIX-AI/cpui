@@ -16,6 +16,8 @@ mod time;
 pub(crate) mod web;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::set_sizing_frame;
 
 pub(crate) use time::Instant;
 #[cfg(not(target_arch = "wasm32"))]

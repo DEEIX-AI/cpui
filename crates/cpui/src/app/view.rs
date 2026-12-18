@@ -171,6 +171,8 @@ pub(super) struct View {
     pub(super) cursor: CursorIcon,
     /// Whether the window keeps alpha: asked for in the options and shown by the system.
     pub(super) transparent: bool,
+    /// The decoration setting, initially from the options and then as last requested.
+    decorations: bool,
     /// Whether the pointer goes through the window, as last sent to it.
     click_through: bool,
     /// The edge of a window without decorations under the pointer, which a press resizes by.
@@ -265,6 +267,16 @@ impl Asked {
     }
 }
 
+/// Filters repeated requests and windows whose decorations cannot change.
+fn decoration_change(current: bool, wanted: Option<bool>, transparent: bool) -> Option<bool> {
+    wanted.filter(|&value| {
+        value != current
+            && !MOBILE
+            && !cfg!(target_arch = "wasm32")
+            && !(cfg!(windows) && transparent)
+    })
+}
+
 impl View {
     /// The system window is created later.
     pub(super) fn new(key: Window, options: Options, style: Style, shared: &Shared) -> View {
@@ -286,6 +298,7 @@ impl View {
             desktop && options.centered && options.position.is_none() && !options.fills_screen();
         View {
             key,
+            decorations: options.decorations,
             options,
             ctx,
             surface: None,
@@ -376,19 +389,19 @@ impl View {
 
     /// Whether the content extends into the title bar, which a window has only with decorations.
     fn integrated(&self) -> bool {
-        self.options.integrated_title_bar && self.options.decorations
+        self.options.integrated_title_bar && self.decorations
     }
 
     /// Whether the window has the system's title bar and border. Windows shows a `transparent`
     /// window, which keeps alpha, from a bitmap that covers all of it.
     fn decorated(&self, transparent: bool) -> bool {
-        self.options.decorations && !(cfg!(windows) && transparent)
+        self.decorations && !(cfg!(windows) && transparent)
     }
 
     /// Whether the window keeps the system's sizing frame outside its content: on Windows, one
     /// without decorations that the user may resize, unless it keeps alpha.
     pub(super) fn has_sizing_frame(&self, transparent: bool) -> bool {
-        cfg!(windows) && !self.options.decorations && self.options.resizable && !transparent
+        cfg!(windows) && !self.decorations && self.options.resizable && !transparent
     }
 
     /// Created invisible; shown after the first frame. `transparent` tells whether the window
@@ -599,6 +612,22 @@ impl View {
         let window = Arc::clone(&surface.window);
         if startup {
             shared.mark("first frame drawn");
+        }
+        // Apply before a size request so it includes the right frame.
+        if let Some(decorations) =
+            decoration_change(self.decorations, output.decorations, self.transparent)
+        {
+            self.decorations = decorations;
+            self.track_edge(None);
+            #[cfg(windows)]
+            if self.options.resizable {
+                platform::set_sizing_frame(&window, !decorations);
+            }
+            window.set_decorations(decorations);
+            if self.options.integrated_title_bar {
+                self.sync_insets();
+            }
+            window.request_redraw();
         }
         // Placed before it shows, so as not to show where it was first.
         if let Some((x, y)) = output.window_position.filter(|_| !MOBILE) {
@@ -1012,8 +1041,12 @@ impl View {
         };
         let mut changed = false;
         let zoom = self.ctx.zoom();
-        if self.integrated() {
-            let bar = platform::title_bar_insets(&window);
+        if self.options.integrated_title_bar {
+            let bar = if self.integrated() {
+                platform::title_bar_insets(&window)
+            } else {
+                Default::default()
+            };
             let bar = if zoom != 1.0 {
                 crate::window::TitleBarInsets::new(
                     bar.left / zoom,
@@ -1622,6 +1655,23 @@ fn named_key(key: NamedKey) -> Option<Key> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decorations_change_only_when_the_setting_changes() {
+        assert_eq!(decoration_change(true, None, false), None);
+        for current in [true, false] {
+            assert_eq!(decoration_change(current, Some(current), false), None);
+            let supported = !MOBILE && !cfg!(target_arch = "wasm32");
+            assert_eq!(
+                decoration_change(current, Some(!current), false),
+                supported.then_some(!current)
+            );
+            assert_eq!(
+                decoration_change(current, Some(!current), true),
+                (supported && !cfg!(windows)).then_some(!current)
+            );
+        }
+    }
 
     #[test]
     fn an_old_dialog_cannot_consume_a_new_request_with_the_same_id() {
