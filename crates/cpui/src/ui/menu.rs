@@ -12,6 +12,7 @@ use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
 use crate::layout::{FLOAT_GAP, Place, Side};
 use crate::style::{Align, Style};
+use cpui_render::Rect;
 
 /// A menu item, declared with [`Ui::menu_item`] and set up through [`Element`].
 ///
@@ -34,12 +35,16 @@ pub struct MenuItem {
 }
 
 /// The submenus of a menu panel, kept between frames.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 struct MenuState {
-    /// The row whose submenu is open.
+    /// The row whose submenu is open, and its panel.
     open: Option<Id>,
+    panel: Option<Id>,
     /// The row under the pointer that has already opened or closed a submenu.
     acted: Option<Id>,
+    /// The last pointer point on the open row: the apex of the triangle whose near edge is the
+    /// open panel's edge facing the row, through which the pointer may travel to that panel.
+    anchor: Option<(f32, f32)>,
 }
 
 /// The menu panel being declared.
@@ -106,9 +111,11 @@ pub(super) const MENU_MIN_WIDTH: f32 = 192.0;
 const SHORTCUT_GAP: f32 = 16.0;
 /// Size of the check at the end of a chosen row.
 const CHECK: (f32, f32) = (10.0, 8.0);
-/// How long the pointer rests on another row before it takes over from an open submenu, so that
-/// moving across rows toward the submenu keeps it open.
+/// How long the pointer rests on another row before it takes over from an open submenu.
 const SWITCH_DELAY: Duration = Duration::from_millis(300);
+/// How long the pointer may travel through the triangle toward an open submenu's panel before
+/// another row takes over anyway.
+const TRAVEL_LIMIT: Duration = Duration::from_millis(600);
 
 /// The check at the end of a chosen or switched-on row, in the accent color, a part of the row.
 pub(super) fn check_mark(ui: &mut Ui<'_>) {
@@ -119,6 +126,31 @@ pub(super) fn check_mark(ui: &mut Ui<'_>) {
         p.line((4.0, 7.0), (9.0, 1.0), 1.5, c);
     });
     ui.part_of_parent();
+}
+
+/// Whether the pointer at `to`, having moved from `from`, is inside the triangle between the
+/// point `anchor` on the open row and the near edge of `panel`, and moving toward the panel.
+fn heading_to_panel(anchor: (f32, f32), panel: Rect, from: (f32, f32), to: (f32, f32)) -> bool {
+    if panel.w <= 0.0 || panel.h <= 0.0 {
+        return false;
+    }
+    // The side the panel was laid out on decides which edge faces the row.
+    let right = panel.x + panel.w / 2.0 > anchor.0;
+    let toward = if right { to.0 - from.0 } else { from.0 - to.0 };
+    if toward <= 0.0 {
+        return false;
+    }
+    let near = if right { panel.x } else { panel.right() };
+    let (top, bottom) = ((near, panel.y), (near, panel.bottom()));
+    let cross = |a: (f32, f32), b: (f32, f32), p: (f32, f32)| {
+        (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0)
+    };
+    let (d1, d2, d3) = (
+        cross(anchor, top, to),
+        cross(top, bottom, to),
+        cross(bottom, anchor, to),
+    );
+    (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0) || (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0)
 }
 
 impl<'a> Ui<'a> {
@@ -291,6 +323,14 @@ impl<'a> Ui<'a> {
         let mut scope = std::mem::replace(&mut self.menu, outer).unwrap_or(scope);
         // A row acts once each time the pointer comes onto it.
         scope.state.acted = scope.state.acted.filter(|&row| scope.hovered == Some(row));
+        // Leaving the panel, the pointer no longer travels from the open row toward its submenu.
+        let inside = match (self.ctx.input.pointer, self.ctx.full_rect_of(panel)) {
+            (Some((x, y)), Some(rect)) => rect.contains(x, y),
+            _ => false,
+        };
+        if !inside {
+            scope.state.anchor = None;
+        }
         if scope.state.open != before.open {
             self.ctx.settle = true;
         }
@@ -305,22 +345,64 @@ impl<'a> Ui<'a> {
     }
 
     /// Whether the pointer on the row `id` of a menu acts now, opening its submenu or closing the
-    /// open one: once each time it comes onto the row, at once while no submenu is open, and
-    /// otherwise after [`SWITCH_DELAY`].
+    /// open one: once each time it comes onto the row, and at once while no submenu is open.
+    /// While another is open, a move onto the row switches at once unless it is heading for the
+    /// open panel through the triangle from the open row, where it is deferred up to
+    /// [`TRAVEL_LIMIT`]; a pointer resting on the row takes over after [`SWITCH_DELAY`].
     fn menu_hover_acts(&mut self, id: Id) -> bool {
         let (ctx, Some(scope)) = (&mut *self.ctx, &mut self.menu) else {
             return false;
         };
         scope.hovered = Some(id);
+        let open = scope.state.open;
+        if open == Some(id)
+            && let Some(at) = ctx.input.pointer
+        {
+            // The last point on the open row, from which the pointer heads for its panel.
+            scope.state.anchor = Some(at);
+        }
         if scope.state.acted == Some(id) || ctx.input.down {
             return false;
         }
-        if scope.state.open.is_some_and(|open| open != id)
-            && let Some(at) = ctx.hot_since.map(|since| since + SWITCH_DELAY)
-            && ctx.now() < at
-        {
-            ctx.wake_at(at);
-            return false;
+        if open.is_some_and(|open| open != id) {
+            let (now, since) = (ctx.now(), ctx.hot_since);
+            let moved = ctx.pointer_step().filter(|&(dx, dy)| dx != 0.0 || dy != 0.0);
+            // The last move, when it was since the pointer came onto this row, and how long ago.
+            let last = ctx.pointer_move().filter(|&(at, _)| since.is_none_or(|since| at >= since));
+            let step = moved.or_else(|| last.map(|(_, step)| step));
+            let heading = step.is_some_and(|step| {
+                match (
+                    ctx.input.pointer,
+                    scope.state.anchor,
+                    scope.state.panel.and_then(|panel| ctx.full_rect_of(panel)),
+                ) {
+                    (Some(to), Some(anchor), Some(panel)) => {
+                        heading_to_panel(anchor, panel, (to.0 - step.0, to.1 - step.1), to)
+                    }
+                    _ => false,
+                }
+            });
+            let rest = last.map_or(Duration::ZERO, |(at, _)| now.saturating_duration_since(at));
+            if heading
+                && rest < SWITCH_DELAY
+                && let Some(since) = since
+                && now < since + TRAVEL_LIMIT
+            {
+                // Still on the way: keep it open, and check again if the pointer pauses or the
+                // limit passes.
+                ctx.wake_at(now + (SWITCH_DELAY - rest));
+                ctx.wake_at(since + TRAVEL_LIMIT);
+                return false;
+            }
+            // Not heading for the panel: a move switches at once, while a pointer resting on the
+            // row takes over after the delay.
+            if moved.is_none()
+                && let Some(at) = since.map(|since| since + SWITCH_DELAY)
+                && now < at
+            {
+                ctx.wake_at(at);
+                return false;
+            }
         }
         scope.state.acted = Some(id);
         true
@@ -353,6 +435,8 @@ impl<'a> Ui<'a> {
             && let Some(scope) = &mut ui.menu
         {
             scope.state.open = None;
+            scope.state.panel = None;
+            scope.state.anchor = None;
         }
         let lit = response.hovered || focused || row.submenu == Some(true);
         let hover = ui.ctx.animate(id, 0, if lit { 1.0 } else { 0.0 });
@@ -582,9 +666,16 @@ impl<'a> Submenu<'_, 'a> {
         }
         if let Some(scope) = &mut ui.menu {
             if open {
+                if scope.state.open != Some(id) {
+                    scope.state.panel = Some(panel);
+                    // Opened under the pointer, travel starts from the point on its row.
+                    scope.state.anchor = ui.ctx.input.pointer.filter(|_| row.hovered);
+                }
                 scope.state.open = Some(id);
             } else if scope.state.open == Some(id) {
                 scope.state.open = None;
+                scope.state.panel = None;
+                scope.state.anchor = None;
             }
         }
 

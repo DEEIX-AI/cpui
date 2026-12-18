@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A submenu stays open while the pointer travels diagonally across another row toward its panel, while a straight move to another row takes over at once and a click, pause or the end of the travel still switches. (#541)
 - A text area remembers the caret's preferred column while moving up and down through short rows, including with Shift, instead of drifting left until a horizontal move, edit or pointer placement sets it aside. (#536)
 - An X11 window presents its frame again on every redraw the system asks for, so the first frame shows at startup instead of staying black until something changes the UI. (#535)
 - A reorderable list drops the carried item at the slot of the release point in the list as it is then, even when the app removed or reordered items while it was carried, and no longer panics when the list shrinks. (#524)

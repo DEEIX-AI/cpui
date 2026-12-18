@@ -758,6 +758,10 @@ pub struct Context {
     /// Window size of the last pass; a change invalidates widget positions.
     built_size: Option<(f32, f32)>,
     last_pointer: Option<(f32, f32)>,
+    /// The pointer of the frame before, to tell which way it is moving.
+    pointer_before: Option<(f32, f32)>,
+    /// When the pointer last moved to another point, and how far it moved then.
+    pointer_move: Option<(Instant, (f32, f32))>,
 
     /// Rects drawn along with the background fill.
     pub(crate) base: Vec<(Rect, Color)>,
@@ -1037,6 +1041,8 @@ impl Context {
             touch_scrolling: false,
             built_size: None,
             last_pointer: None,
+            pointer_before: None,
+            pointer_move: None,
             base: Vec::new(),
             based: Vec::new(),
             chain: Vec::new(),
@@ -1406,6 +1412,12 @@ impl Context {
         self.repaint = false;
         self.relayout = false;
         self.fade_theme();
+        let pointer = self.input.pointer;
+        if let (Some(from), Some(to)) = (self.last_pointer, pointer)
+            && from != to
+        {
+            self.pointer_move = Some((now, (to.0 - from.0, to.1 - from.1)));
+        }
         let input = &self.input;
         let dragged = input.down && !self.touch_scrolling && input.pointer != self.last_pointer;
         self.settle = input.pressed
@@ -1426,6 +1438,7 @@ impl Context {
             || input.file_dialog.is_some()
             || input.file_dialog_unavailable.is_some()
             || input.pinch.is_some();
+        self.pointer_before = self.last_pointer;
         self.last_pointer = input.pointer;
         // Press and release in one frame: release first if still held, else it is a full click.
         let release_first = input.pressed && input.released && input.down;
@@ -2054,6 +2067,17 @@ impl Context {
 
     pub(crate) fn now(&self) -> Instant {
         self.last_time.unwrap_or_else(Instant::now)
+    }
+
+    /// How far the pointer moved from the frame before to this one, when it was there in both.
+    pub(crate) fn pointer_step(&self) -> Option<(f32, f32)> {
+        let (from, to) = (self.pointer_before?, self.input.pointer?);
+        Some((to.0 - from.0, to.1 - from.1))
+    }
+
+    /// When the pointer last moved to another point, and how far it moved then.
+    pub(crate) fn pointer_move(&self) -> Option<(Instant, (f32, f32))> {
+        self.pointer_move
     }
 
     /// Stops a fling or wheel glide of the scroll area `id`, which a scrollbar or code scrolls
