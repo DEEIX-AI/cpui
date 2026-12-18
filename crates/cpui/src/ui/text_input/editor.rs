@@ -81,6 +81,16 @@ impl Layout<'_> {
         lines.partition_point(|&(start, _)| start <= pos).saturating_sub(1)
     }
 
+    /// The row a caret at `pos` is drawn on, where a soft wrap shares `pos` between two rows: the
+    /// earlier one for an `affinity` of `RowEnd`, otherwise the later one as `line_of`.
+    pub(super) fn row_of(lines: &[(usize, usize)], pos: usize, affinity: Affinity) -> usize {
+        let row = Self::line_of(lines, pos);
+        match affinity == Affinity::RowEnd && row > 0 && lines[row - 1].1 == pos {
+            true => row - 1,
+            false => row,
+        }
+    }
+
     pub(super) fn face(&self) -> Font {
         match self.mono {
             true => Font::mono(self.size),
@@ -121,7 +131,7 @@ impl Layout<'_> {
         right: bool,
         word: bool,
     ) -> (usize, Affinity) {
-        let mut row = Self::line_of(lines, pos);
+        let mut row = Self::row_of(lines, pos, affinity);
         // A row drawn in logical order moves logically, as long as the caret stays on it or lands
         // on another such row; otherwise it must enter that row by its painted edge.
         let visual = |row: usize| bidi(text, lines[row]);
@@ -333,7 +343,7 @@ impl Layout<'_> {
             });
             return (x, 0.0);
         }
-        let i = Self::line_of(lines, pos);
+        let i = Self::row_of(lines, pos, affinity);
         let (start, end) = lines[i];
         let dir = crate::wrap::paragraph_dir(text, start);
         let at = pos.clamp(start, end) - start;
@@ -367,9 +377,13 @@ impl Layout<'_> {
         // A right-to-left line is drawn inset from the left edge; measure from where it starts.
         let x = x - self.align_left(line, dir);
         let at = self.renderer.font_system().index_at(self.face(), line, dir, x);
+        // Past the end of a row that a soft wrap continues, the caret stays on that row.
+        let wrapped = at == line.len() && lines.get(i + 1).is_some_and(|next| next.0 == end);
         // Where the direction changes, the position nearest `x` may be drawn against the
         // character after it.
-        let side = if bidi(text, (start, end)) {
+        let side = if wrapped {
+            Affinity::RowEnd
+        } else if bidi(text, (start, end)) {
             let before = self.caret_x(line, dir, at, Affinity::Before);
             let after = self.caret_x(line, dir, at, Affinity::After);
             if (x - after).abs() < (x - before).abs() {
@@ -753,7 +767,8 @@ impl<'v> Editor<'v, '_> {
     fn navigate(&mut self, ctx: &mut Context, key: Key, shift: bool, response: &mut Response) {
         let (value, password) = (&*self.value, self.layout.password);
         let caret = self.cursor.caret;
-        let line = self.lines[Layout::line_of(&self.lines, caret)];
+        let row = Layout::row_of(&self.lines, caret, self.cursor.affinity);
+        let line = self.lines[row];
         match key {
             Key::Left | Key::Right if self.cursor.has_selection() && !shift => {
                 // Each end is drawn against the selected text, at the edge of the selection.
@@ -782,7 +797,16 @@ impl<'v> Editor<'v, '_> {
                 self.cursor.move_to_side(next, side, shift);
             }
             Key::Home => self.cursor.move_to(line.0, shift),
-            Key::End => self.cursor.move_to(line.1, shift),
+            Key::End => {
+                // A soft wrap shares its index between two rows: stay at the end of this one.
+                let wrapped = self.lines.get(row + 1).is_some_and(|next| next.0 == line.1);
+                let side = if wrapped {
+                    Affinity::RowEnd
+                } else {
+                    Affinity::Before
+                };
+                self.cursor.move_to_side(line.1, side, shift);
+            }
             Key::Up | Key::Down if self.multiline => {
                 let (x, y) = self.caret_point();
                 let dy = if key == Key::Up { -1.0 } else { 1.0 };

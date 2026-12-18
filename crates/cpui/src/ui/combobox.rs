@@ -76,6 +76,9 @@ struct State {
     exact: bool,
     /// The text of the row that creates the typed text, while there is one.
     create: Option<Range<u32>>,
+    /// List keys that came with text the input has yet to take: the next pass handles them,
+    /// with the options the text leaves.
+    later: Vec<Key>,
 }
 
 impl State {
@@ -445,10 +448,26 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
 
         // Arrows and Enter are handled here: the input would move its caret on Up and Down.
         let mut chosen = None;
+        if !focused {
+            // Keys held for a pass that did not come are stale once focus is gone.
+            state.later.clear();
+        }
         if focused {
             let keys = [Key::Up, Key::Down, Key::Enter];
             let taken = if open { &keys[..] } else { &keys[..2] };
-            for &key in ui.ctx.input.widget_keys() {
+            // The list stays as it is while an input method composes. Keys that came with text
+            // wait for the input to take it, so they act on the options it leaves.
+            let composing = !ui.ctx.input.preedit.is_empty();
+            let pending = !ui.ctx.input.widget_text().is_empty() || ui.ctx.input.widget_pasted();
+            let replay = std::mem::take(&mut state.later);
+            let held = replay.iter().map(|&key| (true, key));
+            let fresh = ui.ctx.input.widget_keys().iter().map(|&key| (false, key));
+            for (replayed, key) in held.chain(fresh).filter(|_| !composing) {
+                if pending && !replayed && keys.contains(&key) {
+                    state.later.push(key);
+                    ui.ctx.relayout = true;
+                    continue;
+                }
                 match key {
                     Key::Up | Key::Down if !open => (open, opened) = (true, true),
                     Key::Down => {
@@ -473,7 +492,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                         }
                     }
                     // Backspace with nothing typed removes the last chosen option that can be.
-                    Key::Backspace if state.query.is_empty() => {
+                    Key::Backspace if state.query.is_empty() && !pending => {
                         if let Chosen::Many(values) = &mut value {
                             let removable = |v: &V| {
                                 let at = options.iter().position(|(o, _)| o == v);
@@ -490,8 +509,14 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                 }
                 state.reveal = true;
             }
-            ui.ctx.input.widget_keys_mut().retain(|key| !taken.contains(key));
-            ui.ctx.claim_keys(KeySet::of(taken));
+            // A key held for the next pass leaves the input as the list would have taken it,
+            // so the text field under it does not also act on it.
+            let take = match pending {
+                true => &keys[..],
+                false => taken,
+            };
+            ui.ctx.input.widget_keys_mut().retain(|key| !take.contains(key));
+            ui.ctx.claim_keys(KeySet::of(take));
         }
         if opened {
             let first = match &value {

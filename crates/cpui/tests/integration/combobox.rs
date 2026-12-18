@@ -415,6 +415,54 @@ fn several_options_are_chosen_and_removed() {
     assert_eq!(harness.app.changes, 6);
 }
 
+/// Text and a list key in one frame act in the order they arrived, whether the list was open.
+#[test]
+fn typed_text_and_a_list_key_in_one_frame_act_in_order() {
+    let mut harness = window(Many {
+        fruits: vec![1],
+        changes: 0,
+    });
+    harness.click_at(harness.only(Role::ComboBox).center());
+    harness.frame();
+    harness.ctx.input.text.push_str("Grape");
+    harness.ctx.input.push_key(Key::Enter);
+    harness.frame();
+    assert_eq!(harness.app.fruits, [1, 5]);
+
+    // The closed field opens on the text and Enter chooses from the filtered list.
+    let mut harness = window(Many {
+        fruits: vec![1],
+        changes: 0,
+    });
+    harness.click_at(harness.only(Role::ComboBox).center());
+    harness.frame();
+    harness.key(Key::Escape);
+    harness.frame();
+    assert_eq!(harness.only(Role::ComboBox).node.is_expanded(), Some(false));
+    harness.ctx.input.text.push_str("Grape");
+    harness.ctx.input.push_key(Key::Enter);
+    harness.frame();
+    assert_eq!(harness.app.fruits, [1, 5]);
+}
+
+/// An input method's composition keeps the chosen options until it ends.
+#[test]
+fn an_input_method_composition_leaves_the_chosen_options_alone() {
+    for key in [Key::Backspace, Key::Enter] {
+        let mut harness = window(Many {
+            fruits: vec![1],
+            changes: 0,
+        });
+        harness.click_at(harness.only(Role::ComboBox).center());
+        harness.frame();
+        assert_eq!(harness.only(Role::ComboBox).node.is_expanded(), Some(true));
+        harness.compose("ni");
+        harness.key(key);
+        assert_eq!(harness.ctx.input.preedit, "ni");
+        assert_eq!(harness.app.fruits, [1]);
+    }
+}
+
 /// Tags the user may create: the app adds each one to its options and chooses it.
 #[derive(Default)]
 struct Tags {

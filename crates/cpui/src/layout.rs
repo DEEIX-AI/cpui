@@ -206,6 +206,9 @@ pub(crate) struct Node {
     min_w: f32,
     /// Floating: takes no space in the parent.
     pub(crate) float: Option<Place>,
+    /// A float at a point such as the pointer: it opens up or left of the point when down or right
+    /// runs short, so the point stays on a corner.
+    pub(crate) at_pointer: bool,
     /// Pinned: takes no space and does not scroll.
     pub(crate) pin: Option<Pin>,
     /// Ends the line before it in a row that wraps. It is also absolute, so takes no space.
@@ -367,6 +370,7 @@ impl Tree {
             min_content: 0.0,
             min_w: 0.0,
             float: None,
+            at_pointer: false,
             pin: None,
             breaks: false,
             line: 0,
@@ -390,6 +394,13 @@ impl Tree {
     pub(crate) fn open_float(&mut self, style: Style, place: Place) -> u32 {
         let index = self.open(style);
         self.nodes[index as usize].float = Some(place);
+        index
+    }
+
+    /// A float whose `place` is a point such as the pointer rather than a position.
+    pub(crate) fn open_pointer_float(&mut self, style: Style, place: Place) -> u32 {
+        let index = self.open_float(style, place);
+        self.nodes[index as usize].at_pointer = true;
         index
     }
 
@@ -1108,7 +1119,7 @@ impl Tree {
                 let c = &self.nodes[child as usize];
                 let next = c.next;
                 if let Some(place) = c.float {
-                    let at = float_origin(place, c.rect, c.style.offset, window);
+                    let at = float_origin(place, c.at_pointer, c.rect, c.style.offset, window);
                     self.put(child, at, (0, 0), scale, Transform::IDENTITY);
                     child = next;
                     continue;
@@ -1177,7 +1188,7 @@ impl Tree {
                     let c = &self.nodes[child as usize];
                     let next = c.next;
                     if let Some(place) = c.float {
-                        let at = float_origin(place, c.rect, c.style.offset, window);
+                        let at = float_origin(place, c.at_pointer, c.rect, c.style.offset, window);
                         self.put(child, at, (0, 0), scale, Transform::IDENTITY);
                         child = next;
                         continue;
@@ -1263,7 +1274,7 @@ impl Tree {
                 let c = &self.nodes[child as usize];
                 let next = c.next;
                 if let Some(place) = c.float {
-                    let at = float_origin(place, c.rect, c.style.offset, window);
+                    let at = float_origin(place, c.at_pointer, c.rect, c.style.offset, window);
                     self.put(child, at, (0, 0), scale, Transform::IDENTITY);
                     child = next;
                     continue;
@@ -1307,7 +1318,13 @@ impl Tree {
 
 /// Float origin kept inside the window, then moved by `(dx, dy)`; only the size of `rect` is
 /// used.
-fn float_origin(place: Place, rect: Rect, (dx, dy): (f32, f32), window: Rect) -> (f32, f32) {
+fn float_origin(
+    place: Place,
+    at_pointer: bool,
+    rect: Rect,
+    (dx, dy): (f32, f32),
+    window: Rect,
+) -> (f32, f32) {
     let (w, h) = (rect.w, rect.h);
     let (x, y) = match place {
         Place::Fill => return (window.x + dx, window.y + dy),
@@ -1319,7 +1336,7 @@ fn float_origin(place: Place, rect: Rect, (dx, dy): (f32, f32), window: Rect) ->
             };
             return (x + dx, y + dy);
         }
-        Place::At(x, y) => {
+        Place::At(x, y) if at_pointer => {
             // A menu opens away from its point, up or left when down or right runs short, so the
             // pointer stays on the corner it was opened from.
             let flip = |v: f32, len: f32, start: f32, size: f32| {
@@ -1334,6 +1351,7 @@ fn float_origin(place: Place, rect: Rect, (dx, dy): (f32, f32), window: Rect) ->
                 flip(y, h, window.y, window.h),
             )
         }
+        Place::At(x, y) => (x, y),
         Place::Center => (
             window.x + (window.w - w) / 2.0,
             window.y + (window.h - h) / 2.0,

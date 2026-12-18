@@ -818,25 +818,10 @@ impl Widget for TextInput<'_> {
             }
         }
         if focused {
-            // Editing keys (Undo, Redo, Backspace, Delete, Cut, Enter) must not run while the OS
-            // IME has an active composition: the IME should consume them first. Navigation keys
-            // are still delivered so the caret can move between candidates.
+            // No key runs while the OS IME has an active composition: the IME consumes them, and
+            // the committed text, caret and selection stay where they are.
             if !ctx.input.preedit.is_empty() {
-                ctx.input.widget_keys_mut().retain(|k| {
-                    matches!(
-                        k,
-                        Key::Left
-                            | Key::Right
-                            | Key::Up
-                            | Key::Down
-                            | Key::WordLeft
-                            | Key::WordRight
-                            | Key::Home
-                            | Key::End
-                            | Key::PageUp
-                            | Key::PageDown
-                    )
-                });
+                ctx.input.widget_keys_mut().clear();
             }
             editor.keys(ctx, &mut response);
         }

@@ -698,6 +698,66 @@ fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
     }
 }
 
+/// A key pressed while an input method composes leaves the committed caret where it was.
+#[test]
+fn an_input_method_composition_keeps_the_committed_caret() {
+    struct Editor(String);
+
+    impl App for Editor {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.textarea(&mut self.0).mono().w(160).multiline(6).autofocus();
+        }
+    }
+
+    let mut harness = Harness::new(Editor("abcd".into()));
+    harness.frame();
+    harness.compose("ni");
+    harness.key(Key::Left);
+    assert_eq!(harness.ctx.input.preedit, "ni");
+    harness.type_text("你");
+    assert_eq!(harness.app.0, "abcd你");
+}
+
+/// End and Home stay on the visual row of a soft wrap, and Up and Down follow the rows.
+#[test]
+fn end_and_home_stay_on_the_wrapped_row() {
+    struct Editor {
+        text: String,
+        selection: Option<TextSelection>,
+    }
+
+    impl App for Editor {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let r = ui.textarea(&mut self.text).mono().w(160).multiline(6).autofocus().response();
+            self.selection = ui.text_selection(&r);
+        }
+    }
+
+    let mut harness = Harness::new(Editor {
+        text: "0123456789".repeat(5),
+        selection: None,
+    });
+    harness.frame();
+    for _ in 0..3 {
+        harness.key(Key::Up);
+    }
+    harness.key(Key::Home);
+    let start = harness.app.selection.unwrap();
+    assert_eq!(start.caret, 0);
+    harness.key(Key::End);
+    let end = harness.app.selection.unwrap();
+    harness.key(Key::Home);
+    let home = harness.app.selection.unwrap();
+    assert!(end.caret > 0 && end.caret < harness.app.text.len());
+    assert_eq!(
+        (end.caret_rect.y, home.caret, home.caret_rect.y),
+        (start.caret_rect.y, 0, start.caret_rect.y)
+    );
+    harness.key(Key::Down);
+    let down = harness.app.selection.unwrap();
+    assert!(down.caret_rect.y > start.caret_rect.y);
+}
+
 #[test]
 fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
     let mut harness = form("hello ", true);
