@@ -4,6 +4,7 @@ use std::fmt::Display;
 use std::ops::Range;
 
 use super::collapsible::REVEAL;
+use super::indicator;
 use super::menu::check_mark;
 use super::scroll::ScrollSetup;
 use super::select::{CHEVRON, chevron, widest};
@@ -13,6 +14,7 @@ use crate::id::Id;
 use crate::input::{Key, KeySet};
 use crate::layout::Place;
 use crate::style::{Sizing, Style};
+use cpui_render::Rect;
 
 /// Maximum list height in logical pixels at a text scale of 1; more scrolls.
 const LIST_MAX: f32 = 240.0;
@@ -849,15 +851,36 @@ fn panel<V, T: Display>(
                     ui.widget_text(locale.no_results).text_sm().muted();
                     ui.ctx.tree.close();
                 }
-                let mut rows = ui.begin_culled(list.with("rows"), height);
+                let rows_id = list.with("rows");
+                let mut rows = ui.begin_culled(rows_id, height);
+                // The highlight follows the active row by its key, sliding between rows.
+                let active = if state.active < count {
+                    let i = match matches {
+                        Some(matches) => matches[state.active].0,
+                        None => state.active,
+                    };
+                    (!ui.is_off(off, i)).then_some(Row::Option(i))
+                } else if state.active == count && create.is_some() {
+                    Some(Row::Create)
+                } else {
+                    None
+                };
+                let rect = active.and_then(|_| {
+                    let width = ui.ctx.full_rect_of(rows_id)?.w;
+                    Some(Rect::new(0.0, state.active as f32 * height, width, height))
+                });
+                if active.is_some() && rect.is_none() {
+                    // The column's width is known once it has been laid out.
+                    ui.ctx.settle = true;
+                }
+                indicator::show(ui, rows_id, active.zip(rect));
                 for n in 0..rows_len {
                     if !ui.culled_row(&mut rows, n == state.active) {
                         continue;
                     }
                     if let (true, Some(text)) = (n == count, &create) {
                         // The row after the options is under a key no option has.
-                        let lit = n == state.active;
-                        let row = ui.key(options.len(), |ui| option(ui, text.clone(), false, lit));
+                        let row = ui.key(options.len(), |ui| option(ui, text.clone(), false));
                         ui.set_position(n);
                         if row.clicked {
                             chosen = Some(Row::Create);
@@ -873,8 +896,7 @@ fn panel<V, T: Display>(
                     };
                     let (outer, locked) = (ui.disabled, ui.is_off(off, i));
                     ui.disabled |= locked;
-                    let lit = n == state.active && !locked;
-                    let row = ui.key(i, |ui| option(ui, text, is_chosen(i), lit));
+                    let row = ui.key(i, |ui| option(ui, text, is_chosen(i)));
                     ui.disabled = outer;
                     ui.set_position(n);
                     if row.clicked {
@@ -897,13 +919,12 @@ fn panel<V, T: Display>(
     chosen
 }
 
-fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool, active: bool) -> Response {
+fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool) -> Response {
     let id = ui.next_id(Kind::Button);
     let response = ui.respond(id);
     let t = ui.ctx.theme;
-    let lit = ui.ctx.animate(id, 0, if active { 1.0 } else { 0.0 });
     let disabled = ui.disabled;
-    let style = Style::item(&t, lit).dimmed(&t, disabled);
+    let style = Style::item(&t, 0.0).dimmed(&t, disabled);
     let node = ui.open(style, Content::Box);
     if !disabled {
         ui.ctx.widgets.push((id, node));

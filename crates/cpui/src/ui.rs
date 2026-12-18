@@ -22,6 +22,7 @@ mod floating_panel;
 mod form;
 mod icon;
 mod image;
+mod indicator;
 pub(crate) mod list;
 mod menu;
 mod menu_bar;

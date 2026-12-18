@@ -1115,7 +1115,7 @@ impl<'a> Popover<'_, 'a> {
         // Menu items in it can open submenus.
         let panel = ui.peek_id(Kind::Overlay);
         let ((result, panel, node), _) = ui.inert_unless(open, |ui| {
-            ui.menu_scope(panel, |ui| ui.panel_layer(place, style, FLOAT_GAP, f))
+            ui.menu_scope(panel, |ui| ui.menu_body(panel, place, style, f))
         });
         if ui.chosen && open {
             ui.ctx.popups.remove(&id);

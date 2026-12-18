@@ -5,6 +5,7 @@ use std::ops::Range;
 use std::time::Duration;
 
 use super::collapsible::ARROW;
+use super::indicator;
 use super::{Element, IconSource, Kind, OverlayPlace, Response, Ui, Widget};
 use crate::action::{Action, ActionKey};
 use crate::element::Content;
@@ -45,6 +46,10 @@ struct MenuState {
     /// The last pointer point on the open row: the apex of the triangle whose near edge is the
     /// open panel's edge facing the row, through which the pointer may travel to that panel.
     anchor: Option<(f32, f32)>,
+    /// The row the moving highlight is on.
+    active: Option<Id>,
+    /// The pointer position last pass, to tell its movement from keyboard focus.
+    pointer: Option<(f32, f32)>,
 }
 
 /// The menu panel being declared.
@@ -53,6 +58,8 @@ pub(super) struct MenuScope {
     state: MenuState,
     /// The row under the pointer this pass.
     hovered: Option<Id>,
+    /// The row with keyboard focus this pass.
+    focused: Option<Id>,
     /// Whether a submenu in this panel took Left or Right this pass.
     left_consumed: bool,
     right_consumed: bool,
@@ -151,6 +158,18 @@ fn heading_to_panel(anchor: (f32, f32), panel: Rect, from: (f32, f32), to: (f32,
         cross(bottom, anchor, to),
     );
     (d1 >= 0.0 && d2 >= 0.0 && d3 >= 0.0) || (d1 <= 0.0 && d2 <= 0.0 && d3 <= 0.0)
+}
+
+/// The rectangle of `item` relative to `container`, as laid out last pass.
+fn content_rect(ui: &Ui<'_>, container: Id, item: Id) -> Option<Rect> {
+    let outer = ui.ctx.full_rect_of(container)?;
+    let inner = ui.ctx.full_rect_of(item)?;
+    Some(Rect::new(
+        inner.x - outer.x,
+        inner.y - outer.y,
+        inner.w,
+        inner.h,
+    ))
 }
 
 impl<'a> Ui<'a> {
@@ -289,7 +308,7 @@ impl<'a> Ui<'a> {
         let reserve = self.local(key, || false);
         let icons = std::mem::replace(&mut self.menu_icons, (reserve, false));
         let (((), id, node), scope) =
-            self.menu_scope(panel_id, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
+            self.menu_scope(panel_id, |ui| ui.menu_body(panel_id, place, style, f));
         let (_, seen) = std::mem::replace(&mut self.menu_icons, icons);
         if seen != reserve {
             self.local_mut(key, || false, |kept| *kept = seen);
@@ -301,6 +320,28 @@ impl<'a> Ui<'a> {
             left_consumed: scope.left_consumed,
             right_consumed: scope.right_consumed,
         }
+    }
+
+    /// A menu panel's body: its rows in a column with the moving highlight behind them.
+    pub(super) fn menu_body<R>(
+        &mut self,
+        scope: Id,
+        place: impl Into<OverlayPlace>,
+        style: Style,
+        f: impl FnOnce(&mut Ui<'a>) -> R,
+    ) -> (R, Id, u32) {
+        let gap = style.gap;
+        let rows = scope.with("menu rows");
+        self.panel_layer(place, style, FLOAT_GAP, |ui| {
+            let node = ui.open(Style::column().w_fill().gap(gap), Content::Box);
+            ui.widget(rows, node, true);
+            let active = ui.menu.as_ref().and_then(|scope| scope.state.active);
+            let rect = active.and_then(|row| content_rect(ui, rows, row));
+            indicator::show(ui, scope, active.zip(rect));
+            let result = f(ui);
+            ui.ctx.tree.close();
+            result
+        })
     }
 
     /// Runs `f` with the submenus of the panel `panel`, kept between frames, and returns what
@@ -315,6 +356,7 @@ impl<'a> Ui<'a> {
         let scope = MenuScope {
             state: before,
             hovered: None,
+            focused: None,
             left_consumed: false,
             right_consumed: false,
         };
@@ -331,7 +373,17 @@ impl<'a> Ui<'a> {
         if !inside {
             scope.state.anchor = None;
         }
-        if scope.state.open != before.open {
+        let pointer = self.ctx.input.pointer;
+        let moved = pointer != before.pointer;
+        // The pointer takes over when it moves onto a row; otherwise keyboard focus does.
+        let active = match moved {
+            true => scope.hovered.or(scope.focused),
+            false => scope.focused.or(scope.hovered),
+        }
+        .or(scope.state.open);
+        scope.state.active = active;
+        scope.state.pointer = pointer;
+        if scope.state.open != before.open || scope.state.active != before.active {
             self.ctx.settle = true;
         }
         if scope.state != before {
@@ -417,6 +469,9 @@ impl<'a> Ui<'a> {
         // Arrows move focus between items; Space or Enter chooses, and Right opens a submenu.
         let focused = ui.ctx.focus == Some(id) && !disabled;
         if focused {
+            if let Some(scope) = &mut ui.menu {
+                scope.focused = Some(id);
+            }
             let keys = if row.submenu.is_some() {
                 KeySet::ACTIVATE.union(KeySet::of(&[Key::Right]))
             } else {
@@ -438,10 +493,8 @@ impl<'a> Ui<'a> {
             scope.state.panel = None;
             scope.state.anchor = None;
         }
-        let lit = response.hovered || focused || row.submenu == Some(true);
-        let hover = ui.ctx.animate(id, 0, if lit { 1.0 } else { 0.0 });
         let color = if row.danger { t.danger } else { t.foreground };
-        let mut style = Style::item(&t, hover).dimmed(&t, disabled);
+        let mut style = Style::item(&t, 0.0).dimmed(&t, disabled);
         if row.description.is_some() {
             // Two lines need room above and below that one line gets from the row height.
             style = style.py(6);
