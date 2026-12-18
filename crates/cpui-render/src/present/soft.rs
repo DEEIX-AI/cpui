@@ -238,9 +238,11 @@ impl Presenter {
             }
             app_frame && !invalidated(&self.window)
         }
-        // The window keeps what was presented: an unchanged frame need not be drawn again.
+        // Where the window keeps what was presented, an unchanged frame need not be drawn again.
+        // X11 may drop unmapped or covered pixels and ask for a redraw without saying where, so
+        // it presents every redraw, as it did before #490.
         #[cfg(not(windows))]
-        self.presented.is_some()
+        return self.partial && self.presented.is_some();
     }
 
     /// Shows the alpha of the frames, which are premultiplied, or not; returns whether it does.
