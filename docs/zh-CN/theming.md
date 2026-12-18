@@ -334,6 +334,8 @@ let options = Options::new("编辑器")
 
 `Options::mono_font` 以相同方式设置等宽字体，等宽文字用 `ui.text(…).mono()` 绘制。
 
+所配置的字体中若有彩色 emoji 字体，它会先于系统的 emoji 字体，为所有文字绘制它包含的 emoji。例如 Windows 自带的 emoji 字体没有国旗，列入一款带国旗的字体即可显示。
+
 文字有九档具名字重，从 `.font_thin()` 到 `.font_black()`。其他字重使用 `.font_weight(FontWeight(650))`：
 
 ```rust

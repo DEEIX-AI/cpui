@@ -616,7 +616,7 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
 fn emoji_are_rasterized_once_whatever_the_pen_position() {
     let mut renderer = Renderer::offscreen(200.0, 60.0, 1.0, Color::hex(0xffffff)).unwrap();
     // Skip without a color emoji font; fontconfig may substitute one lacking emoji.
-    let has_emoji = (renderer.fonts.0.borrow_mut().fonts.emoji_face())
+    let has_emoji = (renderer.fonts.0.borrow_mut().fonts.emoji_face("😀"))
         .is_some_and(|(_, face)| face.glyph('😀') != 0);
     if !has_emoji {
         return;

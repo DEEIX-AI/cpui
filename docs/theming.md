@@ -374,6 +374,10 @@ A font is specified in one of four ways:
 
 `Options::mono_font` does the same for monospaced text, which is drawn with `ui.text(…).mono()`.
 
+A color emoji font among the fonts you configure draws the emoji it has in all text, ahead of the
+system's emoji font. The emoji font of Windows has no flags, for example, and listing one that does
+shows them.
+
 Text has nine named weights, from `.font_thin()` to `.font_black()`. For any other weight, use
 `.font_weight(FontWeight(650))`:
 

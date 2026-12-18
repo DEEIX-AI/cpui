@@ -266,13 +266,13 @@ impl GlyphCache {
         self.last_grid_fit = None;
     }
 
-    /// Returns the sequence `unit` shaped by the emoji font, cached.
+    /// Returns the sequence `unit` shaped by its emoji font (see [`Fonts::emoji_face`]), cached.
     ///
     /// `None`, to draw per character, if it has text presentation (see
     /// [`sequence::presents_as_emoji`]), there is no emoji font or it lacks the first character.
     /// Without a composed glyph the result has several glyphs side by side.
     pub(crate) fn shaped(&mut self, size: f32, unit: &str) -> Option<Rc<Shaped>> {
-        let emoji = self.fonts.emoji_face().map(|(slot, _)| slot);
+        let emoji = self.fonts.emoji_face(unit).map(|(slot, _)| slot);
         let optical = emoji.map_or(0, |slot| self.optical(slot, size));
         if let Some((_, found)) = self.sequences[0].get(unit).filter(|(at, _)| *at == optical) {
             return found.clone();
@@ -293,7 +293,7 @@ impl GlyphCache {
     }
 
     fn shape(&mut self, unit: &str, optical: i16) -> Option<Shaped> {
-        let (slot, face) = self.fonts.emoji_face()?;
+        let (slot, face) = self.fonts.emoji_face(unit)?;
         if face.glyph(unit.chars().next()?) == 0 {
             return None;
         }

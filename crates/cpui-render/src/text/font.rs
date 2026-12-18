@@ -19,6 +19,7 @@ use candidates::Candidates;
 pub(crate) use candidates::{fallback_files, font_for_char, generic_fonts};
 use face::REGULAR;
 pub(crate) use face::actual_style;
+use face::is_color_emoji;
 pub(crate) use face::{Face, built_in, glyph, has_char, load, postscript_name, select};
 #[cfg(any(not(target_vendor = "apple"), test))]
 pub(crate) use face::{family, font_count, fonts, name, names};
@@ -189,6 +190,10 @@ impl FontStack {
 /// without an error. A configured interface or monospaced font stays where it was set: the other
 /// kind turns to it only for a character no other font has.
 ///
+/// A color emoji font is the exception. The first one configured, among the interface fonts, the
+/// monospaced fonts and then the stacks, draws the emoji it has in every kind of text, ahead of
+/// the system's emoji font, which still draws the rest.
+///
 /// # Examples
 ///
 /// ```
@@ -246,6 +251,9 @@ const WEIGHT_MAX: u16 = 900;
 enum Slot {
     /// Not mapped yet: the candidates and the weight shift.
     Pending(Choices, i16),
+    /// Not mapped yet: the configured fonts, of which the first color emoji font is taken, and
+    /// the weight shift.
+    Colored(Vec<FontFile>, i16),
     Ready(Loaded),
     Missing,
 }
@@ -353,6 +361,9 @@ pub(crate) struct Fonts {
     /// Slot of the color emoji font, tried first for characters with emoji presentation. It has
     /// no weight, so every set shares it.
     emoji: u8,
+    /// Slot of the configured color emoji font, tried ahead of `emoji` for the characters it
+    /// has; `None` without configured fonts.
+    configured_emoji: Option<u8>,
     /// System fallback fonts, the weight shift they were opened at and their slots.
     system: Vec<(FontFile, i16, u8)>,
     /// Files the system named that could not be opened, which it is not asked for again.
@@ -377,6 +388,16 @@ impl Fonts {
         let shift = shift_of(set.weights.ui);
         let mono_shift = shift_of(set.weights.mono);
         let mut listed = [&set.mono, &set.ui].map(|specs| resolve_list(specs));
+        let stacks = set.stacks.iter().take(FontSet::MAX_STACKS);
+        let stacks: Vec<_> = stacks.map(|stack| (stack, resolve_list(&stack.fonts))).collect();
+        // Every configured font: the interface's, the monospaced, then those of the stacks.
+        let mut configured: Vec<FontFile> = Vec::new();
+        let own = stacks.iter().flat_map(|(_, own)| own);
+        for file in listed[1].iter().chain(&listed[0]).chain(own) {
+            if !configured.contains(file) {
+                configured.push(file.clone());
+            }
+        }
         let language = set.cjk_language.as_deref();
         let mut candidates = Candidates::for_platform(&listed[0], &listed[1], language);
         let mono = first_opened(&candidates.mono, mono_shift);
@@ -419,6 +440,7 @@ impl Fonts {
             fallback_sets: Vec::new(),
             emoji_choice: candidates.emoji,
             emoji: 0,
+            configured_emoji: None,
             system: Vec::new(),
             unopenable: Vec::new(),
             block_misses: FastMap::default(),
@@ -428,6 +450,10 @@ impl Fonts {
         }
         // The interface weight first: its set holds the emoji slot the others share.
         fonts.fallback_slots(shift);
+        if !configured.is_empty() && fonts.slots.len() < usize::from(u8::MAX) {
+            fonts.configured_emoji = Some(fonts.slots.len() as u8);
+            fonts.slots.push(Slot::Colored(configured, shift));
+        }
 
         // What a family continues with after its own fonts: those of the kind it is based on,
         // then the other kind's. Configured, those stay in their own kind and come last, for
@@ -445,14 +471,13 @@ impl Fonts {
         fonts.add_family(&[], &after(true), mono_shift, true);
         fonts.add_family(&[], &after(false), shift, false);
         fonts.add_family(&candidates.math, &after(false), shift, false);
-        for stack in set.stacks.iter().take(FontSet::MAX_STACKS) {
+        for (stack, own) in &stacks {
             let based = match stack.monospaced {
                 true => mono_shift,
                 false => shift,
             };
             let shift = stack.weight.map_or(based, shift_of);
-            let own = resolve_list(&stack.fonts);
-            fonts.add_family(&own, &after(stack.monospaced), shift, stack.monospaced);
+            fonts.add_family(own, &after(stack.monospaced), shift, stack.monospaced);
         }
         Ok(fonts)
     }
@@ -677,12 +702,19 @@ impl Fonts {
     }
 
     pub(crate) fn is_emoji_slot(&self, slot: u8) -> bool {
-        slot == self.emoji
+        slot == self.emoji || Some(slot) == self.configured_emoji
     }
 
-    /// Returns the color emoji slot and face, mapping it if needed; `None` if there is none.
-    pub(crate) fn emoji_face(&mut self) -> Option<(u8, &Face)> {
-        let slot = self.emoji;
+    /// Returns the slot and face of the color emoji font that draws the sequence `unit`, mapping
+    /// fonts as needed: the configured one when it has every character of `unit` that is drawn,
+    /// else the platform's, which may lack them too; `None` if there is none.
+    pub(crate) fn emoji_face(&mut self, unit: &str) -> Option<(u8, &Face)> {
+        let configured = self.configured_emoji.filter(|&slot| {
+            self.ensure_loaded(slot);
+            let mut drawn = unit.chars().filter(|&c| !crate::text::emoji::ignorable(c));
+            self.face(slot).is_some_and(|face| drawn.all(|c| face.glyph(c) != 0))
+        });
+        let slot = configured.unwrap_or(self.emoji);
         self.ensure_loaded(slot);
         Some((slot, self.face(slot)?))
     }
@@ -694,8 +726,8 @@ impl Fonts {
     ///
     /// Order: the family's chain (see [`Family::chain`]), then system fonts. Every font is at
     /// the family's weight, so a missing character never shows at another weight. Characters
-    /// with default emoji presentation try the color font first. Returns (primary slot, 0), the
-    /// `.notdef` glyph, if none has it.
+    /// with default emoji presentation try the color fonts first, the configured one before the
+    /// platform's. Returns (primary slot, 0), the `.notdef` glyph, if none has it.
     pub(crate) fn resolve(&mut self, kind: FontKind, italic: bool, c: char) -> (u8, u16) {
         let family = self.family(kind);
         let italic = italic && self.load_italic(family);
@@ -715,9 +747,10 @@ impl Fonts {
         let mut result = (entry.primary, 0);
         let own = entry.italic.filter(|_| italic);
         // Earlier fonts often carry a monochrome glyph for the same emoji.
-        let emoji = crate::text::emoji::presentation(c).then_some(self.emoji);
+        let emoji = [self.configured_emoji, Some(self.emoji)];
+        let emoji = emoji.into_iter().flatten().filter(|_| crate::text::emoji::presentation(c));
         let chain = entry.chain.iter().copied();
-        let order: Vec<u8> = emoji.into_iter().chain(own).chain(chain).collect();
+        let order: Vec<u8> = emoji.chain(own).chain(chain).collect();
         if self.resolved.len() >= RESOLVED_ENTRIES {
             self.resolved = FastMap::default();
         }
@@ -806,12 +839,15 @@ impl Fonts {
             return;
         };
 
-        if let Slot::Pending(choices, shift) = entry {
-            *entry = match choices.open(*shift) {
-                Some((face, file)) => Slot::opened(face, file, *shift),
-                None => Slot::Missing,
-            };
-        }
+        let (opened, shift) = match entry {
+            Slot::Pending(choices, shift) => (choices.open(*shift), *shift),
+            Slot::Colored(files, shift) => (first_color_emoji(files, *shift), *shift),
+            Slot::Ready(_) | Slot::Missing => return,
+        };
+        *entry = match opened {
+            Some((face, file)) => Slot::opened(face, file, shift),
+            None => Slot::Missing,
+        };
     }
 }
 
@@ -830,6 +866,12 @@ fn first_opened(files: &[FontFile], shift: i16) -> Option<(Face, FontFile)> {
     files
         .iter()
         .find_map(|file| Face::open_at(file, shift).map(|face| (face, file.clone())))
+}
+
+/// Opens, at weight `shift`, the first of `files` that is a color emoji font.
+fn first_color_emoji(files: &[FontFile], shift: i16) -> Option<(Face, FontFile)> {
+    let mut colored = files.iter().filter(|file| is_color_emoji(file));
+    colored.find_map(|file| Face::open_at(file, shift).map(|face| (face, file.clone())))
 }
 
 /// Returns the italic candidates of `file`, opened as `face`, by priority.
