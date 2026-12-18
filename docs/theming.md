@@ -438,6 +438,12 @@ let article = move |ui: &mut Ui<'_>| {
 - `FontSet::add` registers a `FontStack`, a list of fonts for an additional kind of text, such as
   the body of a document. It returns a `FontKind` that selects those fonts. `FontKind::Math` is
   built in and draws formulas.
+- `features` turns OpenType features on or off for interface and monospaced text, such as
+  slashed zeros (`zero`) or stylistic sets (`ss01`), each with a tag and a value; a stack's own
+  `FontStack::features` replaces the set's list for its kind. Features that replace a character
+  with a single glyph also apply to cell glyphs, such as those of a terminal or code editor.
+  Ligatures still follow the text style, so turning `liga` or `calt` off leaves no ligatures
+  anywhere.
 
 A text widget selects its kind with `.font(kind)`. A canvas draws and measures text with a `Font`,
 which combines the kind, size and style: `p.text(Font::new(body, 16.0).bold(), at, text, color)`.

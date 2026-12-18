@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `FontSet::features` and `FontStack::features` turn OpenType features such as stylistic sets, character variants and slashed zeros on or off for interface, monospaced and custom text with `FontFeature`; features that replace a character with one glyph also apply to cell glyphs, and fonts without requested features draw as before. (#545)
 - A theme can turn built-in motion off by effect while the rest keeps moving: `MotionEffect` and `MotionEffects` with `Theme::with_motion_effect`, `Theme::with_motion_effects` and `Theme::motion_enabled` cover wheel and list scrolling, reorder movement, popups and control feedback, while `motion` at 0 still disables everything and turning it back on restores the choices. (#542)
 - `Ui::reveal` fades a subtree of your own out like a popup while keeping it inert, removing it from pointer input, keyboard traversal and assistive technology at once, clearing focus inside it, optionally restoring focus to a trigger, and stopping its build once hidden. (#542)
 - `TableRow::response` gives the response of a whole row, so a table row can be a `Ui::drag_out` source without its cells taking the press from the table. (#543)

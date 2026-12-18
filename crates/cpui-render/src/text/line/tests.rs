@@ -413,8 +413,9 @@ fn word_shaping_preserves_context_sensitive_pieces() {
             ligatures: true,
             tabular: false,
             kerning: true,
+            features: 0,
         };
-        let whole = shape_clusters(&mut reference, face, settings, 20.0, text);
+        let whole = shape_clusters(&mut reference, face, settings, &[], 20.0, text);
         cache.place_clusters(&mut expected, &whole, (0, *slot, rtl), (1.0, 0.0));
         assert_eq!(actual.width, expected.pen, "{text:?}");
         assert_eq!(actual.glyphs, expected.line.glyphs, "{text:?}");
