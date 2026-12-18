@@ -213,6 +213,9 @@ pub(super) struct View {
     pub(super) ime_area: Option<(Rect, f64)>,
     /// IME target of the previous frame.
     pub(super) ime_target: Option<Id>,
+    /// Whether the platform handled the IME on the previous frame (iOS, Android, and CPUI's XIM
+    /// client on X11); false means winit does.
+    ime_handled: bool,
     pub(super) touch: Touch,
     /// A finger just lifted: clear the pointer after this frame, as touch has no hover.
     pub(super) lifted: bool,
@@ -313,6 +316,7 @@ impl View {
             ime: None,
             ime_area: None,
             ime_target: None,
+            ime_handled: false,
             touch: Touch::default(),
             lifted: false,
             wheel_ended: None,
@@ -975,15 +979,22 @@ impl View {
         let ime_area = output
             .ime_area
             .map(|a| Rect::new(a.x * zoom, a.y * zoom, a.w * zoom, a.h * zoom));
-        if platform::sync_text_field(&window, output.ime, ime_area, switched) {
+        let handled = platform::sync_text_field(&window, output.ime, ime_area, switched);
+        // The platform stopped handling the IME (for example, CPUI's XIM connection failed):
+        // winit may still have it disabled, so sync it again.
+        let resumed = std::mem::replace(&mut self.ime_handled, handled) && !handled;
+        if handled {
             return;
         }
-        if changed || switched {
+        if changed || switched || resumed {
             if trace && switched {
                 eprintln!("cpui: ime reset");
             }
             if switched {
                 window.set_ime_allowed(false);
+                self.ime_area = None;
+            }
+            if resumed {
                 self.ime_area = None;
             }
             window.set_ime_allowed(output.ime);
@@ -1333,6 +1344,15 @@ impl View {
                 ..
             } => {
                 let event = platform::key_event(event);
+                // The input method CPUI owns (X11) sees the key first and may consume it.
+                if !is_synthetic
+                    && let Some(window) = self.window().cloned()
+                    && platform::ime_key(&window, event.state == ElementState::Pressed)
+                {
+                    self.touched = true;
+                    self.redraw();
+                    return;
+                }
                 // Alt + Space shows the window menu, which winit keeps from the system (Windows).
                 let space = winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Space);
                 let window_menu = cfg!(windows)
@@ -1382,6 +1402,9 @@ impl View {
                     // Losing it drops a press or drag the window may never see the end of.
                     self.ctx.set_window_focused(focused);
                     self.redraw();
+                }
+                if let Some(window) = self.window().cloned() {
+                    platform::ime_focus(&window, focused);
                 }
                 // Activated while a file dialog is open (taskbar, Alt+Tab): raise the dialog.
                 #[cfg(windows)]
