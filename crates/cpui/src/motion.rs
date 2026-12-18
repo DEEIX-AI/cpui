@@ -76,26 +76,6 @@ impl MotionEffects {
         }
     }
 
-    /// Every effect off, leaving only the master [`motion`](crate::Theme::motion) duration to
-    /// decide.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// use cpui::MotionEffects;
-    ///
-    /// assert!(!MotionEffects::none().feedback);
-    /// ```
-    #[must_use]
-    pub const fn none() -> MotionEffects {
-        MotionEffects {
-            scroll: false,
-            reorder: false,
-            popup: false,
-            feedback: false,
-        }
-    }
-
     /// Whether `effect` is on.
     ///
     /// # Examples
@@ -103,7 +83,7 @@ impl MotionEffects {
     /// ```
     /// use cpui::{MotionEffect, MotionEffects};
     ///
-    /// let effects = MotionEffects::none();
+    /// let effects = MotionEffects { popup: false, ..MotionEffects::all() };
     /// assert!(!effects.enabled(MotionEffect::Popup));
     /// ```
     #[must_use]

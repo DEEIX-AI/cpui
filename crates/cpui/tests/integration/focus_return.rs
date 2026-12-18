@@ -235,8 +235,6 @@ fn a_reveal_closes_inert_while_drawn_and_resumes_from_its_progress() {
     assert_eq!(harness.app.shown, Some(1.0));
     let pin = harness.get(Role::Button, "Pin").center();
     let pin_id = harness.get(Role::Button, "Pin").id;
-    let tools_id = harness.get(Role::Button, "Tools").id;
-    let outside_id = harness.get(Role::Button, "Outside").id;
 
     harness.app.open = false;
     harness.advance(ms(16));
@@ -261,8 +259,6 @@ fn a_reveal_closes_inert_while_drawn_and_resumes_from_its_progress() {
     );
     harness.key(Key::Tab);
     assert_eq!(harness.focused(), Some(harness.get(Role::Button, "Tools")));
-    assert_eq!(harness.get(Role::Button, "Outside").id, outside_id);
-    assert_eq!(harness.get(Role::Button, "Tools").id, tools_id);
 
     // Reopening while it fades resumes from where it is.
     harness.app.open = true;

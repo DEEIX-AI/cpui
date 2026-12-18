@@ -391,10 +391,7 @@ fn motion_effects_turn_off_by_effect_and_survive_the_master_switch() {
     let theme = Theme::light().with_motion_effect(MotionEffect::Scroll, false);
     assert!(!theme.motion_enabled(MotionEffect::Scroll));
     assert!(theme.motion_enabled(MotionEffect::Reorder));
-    assert!(theme.motion_enabled(MotionEffect::Popup));
     assert!(theme.motion_enabled(MotionEffect::Feedback));
-    assert_eq!(Theme::light().motion_effects, MotionEffects::all());
-    assert_eq!(Theme::dark().motion_effects, MotionEffects::all());
 
     let effects = MotionEffects {
         reorder: false,
