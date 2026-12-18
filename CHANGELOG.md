@@ -10,6 +10,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::reveal` fades a subtree of your own out like a popup while keeping it inert, removing it from pointer input, keyboard traversal and assistive technology at once, clearing focus inside it, optionally restoring focus to a trigger, and stopping its build once hidden. (#542)
 - `TableRow::response` gives the response of a whole row, so a table row can be a `Ui::drag_out` source without its cells taking the press from the table. (#543)
 - `DragOut::files_later` drags files whose paths are made only when the program they are dropped on asks for them, so files that first have to be extracted need no button held until they exist. (#543)
+- `Ui::set_decorations` shows or hides the system's title bar and border without reopening the window. (#549)
 
 ### Fixed
 
