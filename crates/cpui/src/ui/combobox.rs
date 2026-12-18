@@ -448,6 +448,10 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
 
         // Arrows and Enter are handled here: the input would move its caret on Up and Down.
         let mut chosen = None;
+        if !focused {
+            // Keys held for a pass that did not come are stale once focus is gone.
+            state.later.clear();
+        }
         if focused {
             let keys = [Key::Up, Key::Down, Key::Enter];
             let taken = if open { &keys[..] } else { &keys[..2] };
@@ -459,7 +463,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             let held = replay.iter().map(|&key| (true, key));
             let fresh = ui.ctx.input.widget_keys().iter().map(|&key| (false, key));
             for (replayed, key) in held.chain(fresh).filter(|_| !composing) {
-                if pending && !replayed && taken.contains(&key) {
+                if pending && !replayed && keys.contains(&key) {
                     state.later.push(key);
                     ui.ctx.relayout = true;
                     continue;
@@ -505,8 +509,14 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                 }
                 state.reveal = true;
             }
-            ui.ctx.input.widget_keys_mut().retain(|key| !taken.contains(key));
-            ui.ctx.claim_keys(KeySet::of(taken));
+            // A key held for the next pass leaves the input as the list would have taken it,
+            // so the text field under it does not also act on it.
+            let take = match pending {
+                true => &keys[..],
+                false => taken,
+            };
+            ui.ctx.input.widget_keys_mut().retain(|key| !take.contains(key));
+            ui.ctx.claim_keys(KeySet::of(take));
         }
         if opened {
             let first = match &value {
