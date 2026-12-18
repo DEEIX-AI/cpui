@@ -839,15 +839,18 @@ impl<'v> Editor<'v, '_> {
             }
             Key::Up | Key::Down if self.multiline => {
                 let (x, y) = self.caret_point();
-                // A short row clamps the caret, not the column the next row is entered at.
-                let x = *self.goal.get_or_insert(x);
                 let dy = if key == Key::Up { -1.0 } else { 1.0 };
                 let target = y + self.layout.advance * (dy + 0.5);
-                let (pos, side) = if target < 0.0 {
-                    (0, Affinity::Before)
-                } else if target >= self.lines.len() as f32 * self.layout.advance {
-                    (value.len(), Affinity::Before)
+                let end = self.lines.len() as f32 * self.layout.advance;
+                let (pos, side) = if target < 0.0 || target >= end {
+                    let edge = if key == Key::Up { 0 } else { value.len() };
+                    if caret != edge {
+                        self.goal = None;
+                    }
+                    (edge, Affinity::Before)
                 } else {
+                    // A short row clamps the caret, not the column the next row is entered at.
+                    let x = *self.goal.get_or_insert(x);
                     self.offset((x, target))
                 };
                 self.cursor.move_to_side(pos, side, shift);

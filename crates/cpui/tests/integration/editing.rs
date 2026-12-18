@@ -385,6 +385,65 @@ fn vertical_moves_keep_the_preferred_column() {
     assert_eq!(harness.app.selection.unwrap().caret, 9);
 }
 
+/// Moving to a document edge starts the next vertical move at the new column.
+#[test]
+fn moving_to_a_document_edge_resets_the_preferred_column() {
+    let mut harness = Harness::new(Area {
+        text: "12345678\nabcdefgh".into(),
+        ..Area::default()
+    });
+    harness.frame();
+    harness.key(Key::Home);
+    harness.key(Key::Right);
+    harness.key(Key::Right);
+    assert_eq!(harness.app.selection.unwrap().caret, 11);
+    harness.key(Key::Down);
+    assert_eq!(harness.app.selection.unwrap().caret, 17);
+    harness.key(Key::Up);
+    assert_eq!(harness.app.selection.unwrap().caret, 8);
+
+    // Shift keeps the anchor even when Up takes the caret to the start of the text.
+    harness.hold_shift(true);
+    harness.key(Key::Up);
+    assert_eq!(harness.app.selection.unwrap().caret, 0);
+    harness.key(Key::Down);
+    let selected = harness.app.selection.unwrap();
+    assert_eq!((selected.anchor, selected.caret), (8, 9));
+}
+
+#[test]
+fn down_at_the_end_of_a_short_last_row_keeps_the_preferred_column() {
+    let mut harness = Harness::new(Area {
+        text: "12345678\nab".into(),
+        ..Area::default()
+    });
+    harness.frame();
+    harness.key(Key::Up);
+    harness.key(Key::End);
+    assert_eq!(harness.app.selection.unwrap().caret, 8);
+    harness.key(Key::Down);
+    assert_eq!(harness.app.selection.unwrap().caret, 11);
+    harness.key(Key::Down);
+    assert_eq!(harness.app.selection.unwrap().caret, 11);
+    harness.key(Key::Up);
+    assert_eq!(harness.app.selection.unwrap().caret, 8);
+}
+
+#[test]
+fn up_on_an_empty_first_row_keeps_the_preferred_column() {
+    let mut harness = Harness::new(Area {
+        text: "\nabcdefgh".into(),
+        ..Area::default()
+    });
+    harness.frame();
+    harness.key(Key::Up);
+    assert_eq!(harness.app.selection.unwrap().caret, 0);
+    harness.key(Key::Up);
+    assert_eq!(harness.app.selection.unwrap().caret, 0);
+    harness.key(Key::Down);
+    assert_eq!(harness.app.selection.unwrap().caret, 9);
+}
+
 /// Lines kept from the last frame follow an edit that rewraps the paragraph above.
 #[test]
 fn moving_between_lines_follows_edits_that_rewrap() {
