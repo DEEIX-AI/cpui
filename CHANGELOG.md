@@ -4,8 +4,24 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Fixed
+
+- A reorderable list drops the carried item at the slot of the release point in the list as it is then, even when the app removed or reordered items while it was carried, and no longer panics when the list shrinks. (#524)
+- A floating panel keeps its place against the window's margin when the window narrows, instead of jumping a panel width across; a context menu still opens up or left of the pointer where it would run past the edge. (#524)
+- A combobox applies typed or pasted text before the list keys that came with it, so Enter and the arrows act on the options the text leaves. (#524)
+- A text input and a combobox ignore editing keys while an input method composes, so the committed caret and chosen options stay where they were. (#524)
+- A tab bar scrolls the selected tab into view again when a rename or a close changes the tabs around it, while leaving a scroll of the user's own where it is. (#524)
+- End in a soft-wrapped row of a text area puts the caret at the end of that row, and Home returns to its start, instead of moving to the next row's start. (#524)
+- A rounded clipping container draws its border at the effective scale under a subtree scale, as it does at the same display scale. (#524)
+- A rounded clipping container with children keeps its inset focus ring at the window edge. (#524)
+
+## [0.4.0] - 2026-12-17
+
+Subtree `scale` and `translate`, frame timing and focus inspectors, richer text layout for right-to-left and wrapped text, a batch of widget and input fixes, and X11 windows that draw completely over `ssh -X`.
+
 ### Added
 
+- `IconName` gains `Flask`, `FileTest`, `Checklist`, `Cherry`, `Hammer`, `Plug`, `PinOff`, `GitCommit`, `GitMerge`, `GitPullRequest`, `GitCompare`, `GitFork`, `FileDiff`, `FileSearch`, `PanelBottomCollapsed` and `PanelRightCollapsed`, drawn on the same 24×24 grid as the rest. (#499)
 - `Ui::profile_frames` times each frame as it routes input, builds and lays out the interface and paints it; `Ui::frame_times` hands back the last 120 frames, and `Ui::frame_trace` writes them as JSON for a profiler. Nothing is timed unless asked. (#481)
 - `Ui::inspect_focus` outlines the focused widget with its id, role and bounds, and `Ui::focus_history` lists the focus changes with whether Tab or Shift+Tab made them. It is off by default. (#480)
 - On Wayland, `AppControl::focus_window_with_token` raises a window through `xdg_activation_v1` on the token of the user's own action, and `Activation::activation_token` carries the token (`XDG_ACTIVATION_TOKEN`, or else `DESKTOP_STARTUP_ID`) of a launch that `SingleInstance` turned away, so a second launch brings the running window forward where it used to only flash in the task bar. The message a launch hands over changed, so a launch of this version does not reach an instance of an earlier one still running. (#468)
@@ -29,15 +45,6 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Tooltip::focus_trigger` lets a tooltip stay by its label when a separate control has keyboard focus. (#455)
 
 ### Fixed
-
-- A reorderable list drops the carried item at the slot of the release point in the list as it is then, even when the app removed or reordered items while it was carried, and no longer panics when the list shrinks. (#524)
-- A floating panel keeps its place against the window's margin when the window narrows, instead of jumping a panel width across; a context menu still opens up or left of the pointer where it would run past the edge. (#524)
-- A combobox applies typed or pasted text before the list keys that came with it, so Enter and the arrows act on the options the text leaves. (#524)
-- A text input and a combobox ignore editing keys while an input method composes, so the committed caret and chosen options stay where they were. (#524)
-- A tab bar scrolls the selected tab into view again when a rename or a close changes the tabs around it, while leaving a scroll of the user's own where it is. (#524)
-- End in a soft-wrapped row of a text area puts the caret at the end of that row, and Home returns to its start, instead of moving to the next row's start. (#524)
-- A rounded clipping container draws its border at the effective scale under a subtree scale, as it does at the same display scale. (#524)
-- A rounded clipping container with children keeps its inset focus ring at the window edge. (#524)
 
 - On Linux, an X11 window whose server shares no memory, as one forwarded over `ssh -X` has, draws a 4K frame completely: it goes over the connection in bands that stay under the server's request limit, instead of one request too large for the server to take. (#496)
 - On Windows, `SingleInstance` no longer hangs when the instance is dropped while another launch is handing over, no longer leaves a thread behind when the instance does not answer, and takes launches that start together at once instead of one at a time with a 1 ms poll. (#457)
@@ -584,7 +591,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
-[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.3.0...dev
+[0.4.0]: https://github.com/DEEIX-AI/cpui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DEEIX-AI/cpui/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/DEEIX-AI/cpui/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/DEEIX-AI/cpui/compare/v0.1.4...v0.2.0
