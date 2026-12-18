@@ -49,6 +49,18 @@ use crate::wrap::Wrapped;
 /// A multiline input's lines, what they were wrapped from, and the frame it was last seen.
 pub(crate) type KeptLines = (Wrapped, Vec<(usize, usize)>, u64);
 
+/// An input's caret, where it is drawn, the column a run of vertical moves keeps, and the frame
+/// last used.
+pub(crate) struct Caret {
+    pub(crate) cursor: Cursor,
+    /// The caret's rectangle in window logical pixels.
+    pub(crate) rect: Rect,
+    /// The caret a vertical move left, and the column it keeps in logical pixels; `None` after any
+    /// other move or edit.
+    pub(crate) goal: Option<(Cursor, f32)>,
+    pub(crate) seen: u64,
+}
+
 /// Nodes built under a scoped theme.
 pub(crate) struct ThemeScope {
     pub(crate) nodes: std::ops::Range<u32>,
@@ -623,8 +635,8 @@ pub struct Context {
     /// Widgets that asked for pinches, and the one this frame's pinch zooms.
     pub(crate) pinchers: Vec<Id>,
     pub(crate) pinched: Option<Id>,
-    /// Input selection, scroll offset and frame last used.
-    pub(crate) carets: IdMap<Id, (Cursor, Rect, u64)>,
+    /// Input selection, its rectangle, preferred column and frame last used.
+    pub(crate) carets: IdMap<Id, Caret>,
     /// Input undo histories, made by the first edit, and frame last used.
     pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
@@ -1665,7 +1677,7 @@ impl Context {
         }
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
-        self.carets.retain(|_, &mut (_, _, seen)| seen == frame);
+        self.carets.retain(|_, caret| caret.seen == frame);
         // Gone or without the focus, an input shows its caret again when it next has it.
         let held = |id: &Id| self.focus == Some(*id) && self.carets.contains_key(id);
         self.followed.input = self.followed.input.filter(held);

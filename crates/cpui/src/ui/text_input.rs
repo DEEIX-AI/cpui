@@ -7,7 +7,7 @@ use cpui_render::{Color, Font, Rect};
 
 use super::scroll::{Scrollbar, thumb_id};
 use super::{Element, IconName, IconSource, Kind, Response, Size, TextMenu, Ui, Widget};
-use crate::context::{ImeTarget, across, scroll_px};
+use crate::context::{Caret, ImeTarget, across, scroll_px};
 use crate::edit::{Cursor, Join};
 use crate::element::Content;
 use crate::id::Id;
@@ -104,11 +104,11 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn text_selection(&self, input: &Response) -> Option<TextSelection> {
-        let &(cursor, caret_rect, _) = self.ctx.carets.get(&input.id)?;
+        let caret = self.ctx.carets.get(&input.id)?;
         Some(TextSelection {
-            caret: cursor.caret,
-            anchor: cursor.anchor,
-            caret_rect,
+            caret: caret.cursor.caret,
+            anchor: caret.cursor.anchor,
+            caret_rect: caret.rect,
         })
     }
 
@@ -694,7 +694,10 @@ impl Widget for TextInput<'_> {
 
         // The text and its caret, as the pointer, touch and keys change them this frame.
         let ctx = &mut *ui.ctx;
-        let kept = ctx.carets.get(&id).map(|&(cursor, _, _)| cursor);
+        let (kept, stored_goal) = ctx
+            .carets
+            .get(&id)
+            .map_or((None, None), |caret| (Some(caret.cursor), caret.goal));
         let (wrapped, lines) = match multiline {
             true => ctx.wraps.remove(&id).map(|(w, l, _)| (w, l)).unwrap_or_default(),
             false => (Default::default(), std::mem::take(&mut ctx.scratch_lines)),
@@ -703,6 +706,8 @@ impl Widget for TextInput<'_> {
             Some(cursor) => cursor.clamp(value),
             None => Cursor::at(value.len()),
         };
+        // A vertical run keeps its column only while the caret stays where that run left it.
+        let goal = stored_goal.filter(|(at, _)| *at == cursor).map(|(_, x)| x);
         let before = cursor;
         // The text shown while an input method composes.
         let mut composed = std::mem::take(&mut ctx.composed);
@@ -710,6 +715,7 @@ impl Widget for TextInput<'_> {
             id,
             value,
             cursor,
+            goal,
             lines,
             wrapped,
             layout: Layout {
@@ -757,7 +763,10 @@ impl Widget for TextInput<'_> {
                     editor.replace(ctx, range, &text, Join::Never);
                     response.changed = true;
                 }
-                TextRequest::Select(range) => editor.cursor = within(range).clamp(editor.value),
+                TextRequest::Select(range) => {
+                    editor.cursor = within(range).clamp(editor.value);
+                    editor.goal = None;
+                }
             }
         }
         if focus_group && !disabled {
@@ -815,6 +824,7 @@ impl Widget for TextInput<'_> {
             // typing over all of them would lose them.
             if !multiline {
                 editor.cursor = Cursor::all(editor.value);
+                editor.goal = None;
             }
         }
         if focused {
@@ -911,7 +921,16 @@ impl Widget for TextInput<'_> {
             CARET,
             line,
         );
-        ctx.carets.insert(id, (cursor, transform.rect(local_caret_rect), ctx.frames));
+        let goal = editor.goal.filter(|_| focused && ctx.focus == Some(id)).map(|x| (cursor, x));
+        ctx.carets.insert(
+            id,
+            Caret {
+                cursor,
+                rect: transform.rect(local_caret_rect),
+                goal,
+                seen: ctx.frames,
+            },
+        );
         // Growing, it may take the caret out of view in the area around it, which follows.
         let keyed = !ctx.input.widget_keys().is_empty() && cursor != before;
         let composed_on = followed && composition.is_some();

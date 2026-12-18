@@ -419,6 +419,9 @@ pub(super) struct Editor<'v, 'r> {
     pub(super) id: Id,
     pub(super) value: &'v mut String,
     pub(super) cursor: Cursor,
+    /// The column a run of Up and Down keys keeps, in logical pixels; `None` until one is pressed
+    /// and after any other move or edit.
+    pub(super) goal: Option<f32>,
     /// Byte ranges of the lines; one without wrapping.
     pub(super) lines: Vec<(usize, usize)>,
     /// What a multiline input's `lines` were wrapped from, kept between frames.
@@ -464,6 +467,7 @@ impl<'v> Editor<'v, '_> {
         }
         self.value = shown;
         self.cursor = Cursor::at(start + to);
+        self.goal = None;
         self.relayout();
         Composition {
             range: start..start + preedit.len(),
@@ -523,6 +527,7 @@ impl<'v> Editor<'v, '_> {
         insert: &str,
         join: Join,
     ) {
+        self.goal = None;
         let (now, frame) = (ctx.now(), ctx.frames);
         let (history, _) =
             (ctx.histories.entry(self.id)).or_insert_with(|| (History::default(), frame));
@@ -568,6 +573,7 @@ impl<'v> Editor<'v, '_> {
             false => edit::word_at(self.value, pos),
         };
         self.cursor = Cursor::span(word.start, word.end);
+        self.goal = None;
     }
 
     /// Replaces the text with one set by assistive technology, within the limits of typing and
@@ -596,6 +602,7 @@ impl<'v> Editor<'v, '_> {
             ctx.focus = Some(id);
             ctx.focus_claimed = true;
             ctx.focus_visible = false;
+            self.goal = None;
             let (pos, side) = self.offset(at);
             match ctx.clicks {
                 2 => self.select_word(pos),
@@ -603,6 +610,7 @@ impl<'v> Editor<'v, '_> {
                 _ => self.cursor.move_to_side(pos, side, ctx.input.shift),
             }
         } else if ctx.active == Some(id) && ctx.dragged() {
+            self.goal = None;
             let (pos, side) = self.offset(at);
             self.cursor.move_to_side(pos, side, true);
         }
@@ -624,6 +632,7 @@ impl<'v> Editor<'v, '_> {
         if self.cursor.has_selection() && (selection.start..=selection.end).contains(&pos) {
             return;
         }
+        self.goal = None;
         match crate::platform::apple_keys() {
             true => self.select_word(pos),
             false => self.cursor.move_to_side(pos, side, false),
@@ -642,6 +651,7 @@ impl<'v> Editor<'v, '_> {
         (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
         let (pos, side) = self.offset(at);
         self.cursor.move_to_side(pos, side, false);
+        self.goal = None;
         let inserted = self.insert(ctx, &flatten(text, self.multiline), Join::Never);
         if inserted {
             self.relayout();
@@ -653,6 +663,7 @@ impl<'v> Editor<'v, '_> {
     pub(super) fn touch(&mut self, ctx: &Context, to_text: impl Fn((f32, f32)) -> (f32, f32)) {
         if let Some((end, at)) = ctx.touch.drag {
             self.cursor = move_end(self.cursor, end, self.offset(to_text(at)).0);
+            self.goal = None;
         }
     }
 
@@ -690,6 +701,7 @@ impl<'v> Editor<'v, '_> {
             }
             EditCommand::SelectAll => {
                 self.cursor = Cursor::all(self.value);
+                self.goal = None;
                 false
             }
             EditCommand::Copy => false,
@@ -755,6 +767,7 @@ impl<'v> Editor<'v, '_> {
             };
             if edited {
                 changed = true;
+                self.goal = None;
                 self.relayout();
                 continue;
             }
@@ -769,6 +782,23 @@ impl<'v> Editor<'v, '_> {
         let caret = self.cursor.caret;
         let row = Layout::row_of(&self.lines, caret, self.cursor.affinity);
         let line = self.lines[row];
+        // Only a vertical move keeps the preferred column; any other move sets it aside.
+        let vertical = self.multiline && matches!(key, Key::Up | Key::Down);
+        let moving = matches!(
+            key,
+            Key::Left
+                | Key::Right
+                | Key::WordLeft
+                | Key::WordRight
+                | Key::Home
+                | Key::End
+                | Key::Up
+                | Key::Down
+                | Key::SelectAll
+        );
+        if moving && !vertical {
+            self.goal = None;
+        }
         match key {
             Key::Left | Key::Right if self.cursor.has_selection() && !shift => {
                 // Each end is drawn against the selected text, at the edge of the selection.
@@ -809,6 +839,8 @@ impl<'v> Editor<'v, '_> {
             }
             Key::Up | Key::Down if self.multiline => {
                 let (x, y) = self.caret_point();
+                // A short row clamps the caret, not the column the next row is entered at.
+                let x = *self.goal.get_or_insert(x);
                 let dy = if key == Key::Up { -1.0 } else { 1.0 };
                 let target = y + self.layout.advance * (dy + 0.5);
                 let (pos, side) = if target < 0.0 {
