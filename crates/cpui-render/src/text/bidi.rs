@@ -19,10 +19,10 @@ const PARAGRAPHS: usize = 256;
 #[derive(Default)]
 pub(crate) struct Bidi {
     entries: Vec<Entry>,
-    /// The frame being drawn; a text at the same address may hold another paragraph by then.
+    /// The frame being drawn, for replacing the entry read longest ago.
     frame: u64,
-    /// The paragraph last read this frame: its address, length, direction and entry.
-    last: Option<(usize, usize, Direction, usize, u64)>,
+    /// The entry read last, checked first so rows of one paragraph avoid scanning `entries`.
+    last: Option<usize>,
 }
 
 struct Entry {
@@ -35,10 +35,9 @@ struct Entry {
 }
 
 impl Bidi {
-    /// Starts a frame: text of the last may have moved, and its address hold another paragraph.
+    /// Advances the frame counter used to choose which entry to evict when the cache is full.
     pub(crate) fn new_frame(&mut self) {
         self.frame += 1;
-        self.last = None;
     }
 
     /// Fills `out` with the embedding level of each byte of `range` of the paragraph `text`.
@@ -61,13 +60,12 @@ impl Bidi {
     /// The entry of the paragraph `text`, resolved if it was not kept.
     fn entry(&mut self, text: &str, dir: Direction) -> usize {
         let frame = self.frame;
-        if let Some((at, len, kept, entry, read)) = self.last
-            && read == frame
-            && at == text.as_ptr() as usize
-            && len == text.len()
-            && kept == dir
+        if let Some(entry) = self.last
+            && let Some(kept) = self.entries.get_mut(entry)
+            && kept.dir == dir
+            && kept.text.as_ref() == text
         {
-            self.entries[entry].read = frame;
+            kept.read = frame;
             return entry;
         }
         let found = self
@@ -82,7 +80,7 @@ impl Bidi {
             }
         };
         self.entries[entry].read = frame;
-        self.last = Some((text.as_ptr() as usize, text.len(), dir, entry, frame));
+        self.last = Some(entry);
         entry
     }
 
