@@ -61,7 +61,8 @@ fn main() -> Result<(), cpui::Error> {
 | `control_height_sm`、`control_height`、`control_height_lg` | 小号、普通、大号的按钮、输入框和下拉框的高度（默认 24、32、40）。标签栏使用 `control_height` |
 | `row_height` | 菜单、下拉框、列表、表格、树、侧边栏和手风琴中每一行的高度（默认 28）。字号增大时行高随之增加 |
 | `spacing` | 基准间距，其他间距是它的倍数 |
-| `motion` | 悬停、切换等过渡的时长，单位为秒（默认 0.12）。菜单、弹出框、提示等浮层在这段时长内淡入淡出，展开、折叠区块和打开、关闭对话框的时长为它的 5/3；鼠标滚轮每滚一格会在片刻内平滑滚过去，而不是直接跳过去。设为 0 关闭过渡，滚轮也改为直接跳 |
+| `motion` | 悬停、切换等过渡的时长，单位为秒（默认 0.12）。菜单、弹出框、提示等浮层在这段时长内淡入淡出，展开、折叠区块和打开、关闭对话框的时长为它的 5/3；鼠标滚轮每滚一格会在片刻内平滑滚过去，而不是直接跳过去。设为 0 关闭所有动效，滚轮也改为直接跳；见[动效](#7-动效) |
+| `motion_effects` | `motion` 不为 0 时启用的内置动效：`scroll`、`reorder`、`popup` 和 `feedback`，默认全部开启 |
 | `disabled_opacity` | 停用组件的不透明度，默认 0.5 |
 
 控件内部的水平留白由 `spacing` 计算得出，因此同一尺寸的控件高度相同，主题改变后比例保持不变。各种行的左右留白均为 8 像素。
@@ -435,7 +436,7 @@ let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
 
 ## 7. 动效
 
-悬停、开关、复选框和焦点的变化在 `motion` 设定的时长内平滑过渡。过渡期间只重绘相应的组件。将 `motion` 设为 0 可关闭所有过渡。
+悬停、开关、复选框和焦点的变化在 `motion` 设定的时长内平滑过渡。过渡期间只重绘相应的组件。将 `motion` 设为 0 可关闭所有过渡。它是总开关：重新打开后会恢复下面各类动效各自的设置。
 
 在自定义组件中，`ui.animate(键, 目标)` 返回一个以相同节奏趋近目标的值：
 
@@ -461,6 +462,30 @@ fn slide(ui: &mut Ui<'_>, open: &mut bool) {
     ui.checkbox(open, "显示面板");
     let motion = Motion::new(0.18).cubic_bezier(0.2, 0.0, 0.0, 1.0);
     let t = ui.animate_with("panel", if *open { 1.0 } else { 0.0 }, motion);
+    ui.canvas(200, 8).paint(|p| {
+        let accent = p.theme().accent;
+        p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);
+    });
+}
+```
+
+### 各类动效
+
+应用可以用 `theme.with_motion_effect(动效, 是否开启)` 或 `theme.with_motion_effects(设置)` 单独关闭某一类内置动效，其余照常运动。动效分为：`MotionEffect::Scroll`，包括滚轮平滑、列表平滑滚动和滚动吸附；`MotionEffect::Reorder`，可重新排序列表中条目滑入位置；`MotionEffect::Popup`，弹出层、菜单、对话框、提示消息以及 `ui.reveal` 的淡入淡出或滑动；`MotionEffect::Feedback`，悬停、焦点、按下、选中以及其他控件状态变化。关闭一类正在进行的动效时，它会立即停到终点并不再请求重绘；拖动滚动条、触摸滚动等直接操作仍然跟手。将 `motion` 设为 0 再打开，这些设置保持不变。
+
+`theme.motion_enabled(动效)` 返回某类动效是否启用，自定义控件可以据此保持一致：
+
+```rust
+use cpui::{MotionEffect, Rect, Ui};
+
+fn details(ui: &mut Ui<'_>, open: &mut bool) {
+    ui.checkbox(open, "显示详情");
+    let target = if *open { 1.0 } else { 0.0 };
+    let t = if ui.theme().motion_enabled(MotionEffect::Feedback) {
+        ui.animate("details", target)
+    } else {
+        target
+    };
     ui.canvas(200, 8).paint(|p| {
         let accent = p.theme().accent;
         p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);

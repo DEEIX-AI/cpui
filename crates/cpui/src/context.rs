@@ -34,7 +34,7 @@ use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::inspect::{FOCUS_LOG, FocusChange, FocusVia, FrameTiming, TIMINGS};
 use crate::layout::{NONE, Place, Transform, Tree};
 use crate::locale::Locale;
-use crate::motion::{Easing, Motion};
+use crate::motion::{Easing, Motion, MotionEffect};
 use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
@@ -1480,12 +1480,24 @@ impl Context {
         self.settle |= self.apply_access_request();
         self.route_pinch(top);
         self.route_scroll(top, now);
+        let scroll_motion = self.theme.motion_enabled(MotionEffect::Scroll);
         for inertia in &mut self.inertia {
             if self.input.released {
                 inertia.release(now);
             }
+            // Turning off scroll motion finishes a glide where it was going, and stops it.
+            if !scroll_motion && let Some((id, delta)) = inertia.finish_glide() {
+                match self.scroll.get_mut(&id) {
+                    Some(state) => {
+                        state.offset += delta;
+                        state.moved_at = Some(now);
+                    }
+                    None => inertia.stop(id),
+                }
+            }
             // At an edge, the layout stops it.
-            let steps = [inertia.step(self.dt), inertia.glide(self.dt)];
+            let glide = scroll_motion.then(|| inertia.glide(self.dt)).flatten();
+            let steps = [inertia.step(self.dt), glide];
             for (id, delta) in steps.into_iter().flatten() {
                 match self.scroll.get_mut(&id) {
                     Some(state) => {
@@ -1993,15 +2005,27 @@ impl Context {
         (visible.w > 0.0 && visible.h > 0.0).then_some(caret_rect)
     }
 
-    /// Eases a transition (0–1) toward `target`; a new widget starts there.
+    /// Eases a transition (0–1) toward `target` for control feedback; a new widget starts there.
     pub(crate) fn animate(&mut self, id: Id, slot: u8, target: f32) -> f32 {
         self.animate_slower(id, slot, target, 1.0)
     }
 
     /// Like [`Self::animate`], taking `factor` times the theme's motion.
     pub(crate) fn animate_slower(&mut self, id: Id, slot: u8, target: f32, factor: f32) -> f32 {
+        self.animate_slower_effect(id, slot, target, factor, MotionEffect::Feedback)
+    }
+
+    /// Like [`Self::animate_slower`], following the theme's preference for `effect`.
+    pub(crate) fn animate_slower_effect(
+        &mut self,
+        id: Id,
+        slot: u8,
+        target: f32,
+        factor: f32,
+        effect: MotionEffect,
+    ) -> f32 {
         let motion = Motion::new(self.theme.motion * factor);
-        self.animate_with(id, slot, target, motion)
+        self.animate_effect(id, slot, target, motion, effect)
     }
 
     /// Like [`Self::animate`], with its own duration and curve; off with the theme's motion.
@@ -2011,6 +2035,35 @@ impl Context {
         } else {
             0.0
         };
+        self.animate_seconds(id, slot, target, seconds, motion.easing)
+    }
+
+    /// Like [`Self::animate_with`], following the theme's preference for `effect`.
+    pub(crate) fn animate_effect(
+        &mut self,
+        id: Id,
+        slot: u8,
+        target: f32,
+        motion: Motion,
+        effect: MotionEffect,
+    ) -> f32 {
+        let seconds = if self.theme.motion_enabled(effect) {
+            motion.seconds
+        } else {
+            0.0
+        };
+        self.animate_seconds(id, slot, target, seconds, motion.easing)
+    }
+
+    /// Eases a transition (0–1) toward `target` over `seconds` across the whole range.
+    fn animate_seconds(
+        &mut self,
+        id: Id,
+        slot: u8,
+        target: f32,
+        seconds: f32,
+        easing: Easing,
+    ) -> f32 {
         let frame = self.frames;
         let entry = (self.anims.entry((id, slot))).or_insert((Transition::at(target), frame));
         entry.1 = frame;
@@ -2018,7 +2071,7 @@ impl Context {
         // in step with those that started there: one section closing as another opens.
         let starts = entry.0.to != target;
         let dt = if starts { self.frame_dt } else { self.dt };
-        let shown = entry.0.step_with(target, dt, seconds, motion.easing);
+        let shown = entry.0.step_with(target, dt, seconds, easing);
         if shown != target {
             self.repaint = true;
         }
@@ -2031,10 +2084,32 @@ impl Context {
         self.anims.insert((id, slot), (Transition::at(value), self.frames));
     }
 
-    /// Eases a length in logical pixels toward `target` over `factor` times the theme's motion,
-    /// however far that is; a new widget starts there.
+    /// Eases a length in logical pixels toward `target` for control feedback over `factor` times
+    /// the theme's motion, however far that is; a new widget starts there.
     pub(crate) fn animate_length(&mut self, id: Id, slot: u8, target: f32, factor: f32) -> f32 {
-        let (seconds, frame) = (self.theme.motion * factor, self.frames);
+        self.animate_length_effect(id, slot, target, factor, MotionEffect::Feedback)
+    }
+
+    /// Like [`Self::animate_length`], following the theme's preference for `effect`.
+    pub(crate) fn animate_length_effect(
+        &mut self,
+        id: Id,
+        slot: u8,
+        target: f32,
+        factor: f32,
+        effect: MotionEffect,
+    ) -> f32 {
+        let seconds = if self.theme.motion_enabled(effect) {
+            self.theme.motion * factor
+        } else {
+            0.0
+        };
+        self.animate_length_seconds(id, slot, target, seconds)
+    }
+
+    /// Eases a length in logical pixels toward `target` over `seconds` for the whole way.
+    fn animate_length_seconds(&mut self, id: Id, slot: u8, target: f32, seconds: f32) -> f32 {
+        let frame = self.frames;
         let entry = (self.anims.entry((id, slot))).or_insert((Transition::at(target), frame));
         entry.1 = frame;
         let starts = entry.0.to != target;
@@ -2048,9 +2123,31 @@ impl Context {
         shown
     }
 
-    /// Eases toward 1 while `on` and back to 0 over `factor` times the theme's motion, keeping
-    /// nothing for a value at rest at 0.
+    /// Eases toward 1 while `on` and back to 0 for control feedback over `factor` times the
+    /// theme's motion, keeping nothing for a value at rest at 0.
     pub(crate) fn fade(&mut self, id: Id, slot: u8, on: bool, factor: f32) -> f32 {
+        self.fade_effect(id, slot, on, factor, MotionEffect::Feedback)
+    }
+
+    /// Like [`Self::fade`], following the theme's preference for `effect`.
+    pub(crate) fn fade_effect(
+        &mut self,
+        id: Id,
+        slot: u8,
+        on: bool,
+        factor: f32,
+        effect: MotionEffect,
+    ) -> f32 {
+        let seconds = if self.theme.motion_enabled(effect) {
+            self.theme.motion * factor
+        } else {
+            0.0
+        };
+        self.fade_seconds(id, slot, on, seconds)
+    }
+
+    /// Eases toward 1 while `on` and back to 0 over `seconds` across the whole range.
+    fn fade_seconds(&mut self, id: Id, slot: u8, on: bool, seconds: f32) -> f32 {
         if !self.anims.contains_key(&(id, slot)) {
             if !on {
                 return 0.0;
@@ -2058,7 +2155,13 @@ impl Context {
             // From 0, where it was at rest.
             self.anims.insert((id, slot), (Transition::at(0.0), self.frames));
         }
-        let shown = self.animate_slower(id, slot, if on { 1.0 } else { 0.0 }, factor);
+        let shown = self.animate_seconds(
+            id,
+            slot,
+            if on { 1.0 } else { 0.0 },
+            seconds,
+            Easing::EaseOut,
+        );
         if shown <= 0.0 {
             self.anims.remove(&(id, slot));
         }

@@ -4,6 +4,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [Unreleased]
 
+### Added
+
+- A theme can turn built-in motion off by effect while the rest keeps moving: `MotionEffect` and `MotionEffects` with `Theme::with_motion_effect`, `Theme::with_motion_effects` and `Theme::motion_enabled` cover wheel and list scrolling, reorder movement, popups and control feedback, while `motion` at 0 still disables everything and turning it back on restores the choices. (#542)
+- `Ui::reveal` fades a subtree of your own out like a popup while keeping it inert, removing it from pointer input, keyboard traversal and assistive technology at once, clearing focus inside it, optionally restoring focus to a trigger, and stopping its build once hidden. (#542)
+
 ### Fixed
 
 - A submenu stays open while the pointer travels diagonally across another row toward its panel, while a straight move to another row takes over at once and a click, pause or the end of the travel still switches. (#541)

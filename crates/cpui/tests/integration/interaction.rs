@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use cpui::accesskit::Role;
-use cpui::{App, Edges, Key, Place, Rect, Style, TableColumn, Theme, Ui};
+use cpui::{App, Edges, Key, MotionEffect, Place, Rect, Style, TableColumn, Theme, Ui};
 use cpui_test::{Harness, Setup};
 
 use crate::common::{sized, window};
@@ -621,6 +621,33 @@ fn wheel_notches_glide_and_a_press_stops_them_where_they_are() {
     let before = f.first_row();
     notches(&mut f, 5.0);
     assert_eq!(f.first_row(), before + 10);
+}
+
+#[test]
+fn turning_scroll_motion_off_settles_a_glide_and_keeps_scrolling_directly() {
+    let mut f = flick();
+    let notches = |f: &mut Harness<Rows>, count: f32| {
+        (f.ctx.input.scroll, f.ctx.input.scroll_notches) = (count * 40.0, true);
+        f.step()
+    };
+    assert!(notches(&mut f, 5.0), "the notches glide");
+    f.step();
+    assert!(f.first_row() < 10, "part of the way");
+    f.ctx.set_theme(Theme::light().with_motion_effect(MotionEffect::Scroll, false));
+    f.step();
+    assert_eq!(f.first_row(), 10, "the glide lands where it was going");
+    // The scrollbar's own fade may run on, but the list itself stops asking for frames.
+    f.settle();
+    assert!(!f.step(), "no frames follow once it settles");
+    // A notch applies at once.
+    assert!(!notches(&mut f, 1.0));
+    assert_eq!(f.first_row(), 12);
+    // A touch drag still follows the pointer.
+    f.ctx.input.pointer = Some((100.0, 100.0));
+    f.ctx.input.down = true;
+    (f.ctx.input.scroll, f.ctx.input.touch_scroll) = (20.0, true);
+    assert!(!f.step());
+    assert_eq!(f.first_row(), 13);
 }
 
 #[test]

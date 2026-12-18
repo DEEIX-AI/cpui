@@ -1,4 +1,127 @@
-//! Durations and easing curves for [`Ui::animate_with`](crate::Ui::animate_with).
+//! Durations, easing curves and effect preferences for motion.
+
+/// A built-in motion effect that can be turned off on its own.
+///
+/// A theme's [`motion`](crate::Theme::motion) duration is the master switch: 0 turns every effect
+/// off. [`Theme::with_motion_effect`](crate::Theme::with_motion_effect) turns one off while the
+/// others keep moving, and [`Theme::motion_enabled`](crate::Theme::motion_enabled) tells whether
+/// an effect plays.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{MotionEffect, Theme};
+///
+/// let theme = Theme::light().with_motion_effect(MotionEffect::Scroll, false);
+/// assert!(!theme.motion_enabled(MotionEffect::Scroll));
+/// assert!(theme.motion_enabled(MotionEffect::Feedback));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MotionEffect {
+    /// Wheel smoothing, smooth list scrolling and scroll snapping.
+    Scroll,
+    /// Items sliding into place in a reorderable list.
+    Reorder,
+    /// Popups, menus, dialogs and toasts fading or sliding in and out.
+    Popup,
+    /// Hover, focus, press, selection and other control state changes.
+    Feedback,
+}
+
+/// Which built-in motion effects a theme plays.
+///
+/// Every effect plays by default. A theme's [`motion`](crate::Theme::motion) duration still turns
+/// all of them off when it is 0.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{MotionEffects, Theme};
+///
+/// let effects = MotionEffects { scroll: false, ..MotionEffects::all() };
+/// let theme = Theme::light().with_motion_effects(effects);
+/// assert!(!theme.motion_effects.scroll);
+/// assert!(theme.motion_effects.feedback);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MotionEffects {
+    /// Wheel smoothing, smooth list scrolling and scroll snapping.
+    pub scroll: bool,
+    /// Items sliding into place in a reorderable list.
+    pub reorder: bool,
+    /// Popups, menus, dialogs and toasts fading or sliding in and out.
+    pub popup: bool,
+    /// Hover, focus, press, selection and other control state changes.
+    pub feedback: bool,
+}
+
+impl MotionEffects {
+    /// Every effect on, as in [`Theme::light`](crate::Theme::light).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::MotionEffects;
+    ///
+    /// assert_eq!(MotionEffects::all(), MotionEffects::default());
+    /// ```
+    #[must_use]
+    pub const fn all() -> MotionEffects {
+        MotionEffects {
+            scroll: true,
+            reorder: true,
+            popup: true,
+            feedback: true,
+        }
+    }
+
+    /// Every effect off, leaving only the master [`motion`](crate::Theme::motion) duration to
+    /// decide.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::MotionEffects;
+    ///
+    /// assert!(!MotionEffects::none().feedback);
+    /// ```
+    #[must_use]
+    pub const fn none() -> MotionEffects {
+        MotionEffects {
+            scroll: false,
+            reorder: false,
+            popup: false,
+            feedback: false,
+        }
+    }
+
+    /// Whether `effect` is on.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{MotionEffect, MotionEffects};
+    ///
+    /// let effects = MotionEffects::none();
+    /// assert!(!effects.enabled(MotionEffect::Popup));
+    /// ```
+    #[must_use]
+    pub const fn enabled(&self, effect: MotionEffect) -> bool {
+        match effect {
+            MotionEffect::Scroll => self.scroll,
+            MotionEffect::Reorder => self.reorder,
+            MotionEffect::Popup => self.popup,
+            MotionEffect::Feedback => self.feedback,
+        }
+    }
+}
+
+impl Default for MotionEffects {
+    fn default() -> MotionEffects {
+        MotionEffects::all()
+    }
+}
 
 /// How a value moves toward its target: the seconds a change across the whole range takes, and
 /// the curve it follows.

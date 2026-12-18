@@ -3,7 +3,10 @@
 
 use std::time::Duration;
 
-use cpui::{App, Appearance, Color, Context, Motion, Rect, TextScale, Theme, Ui};
+use cpui::{
+    App, Appearance, Color, Context, Motion, MotionEffect, MotionEffects, Rect, TextScale, Theme,
+    Ui,
+};
 use cpui_test::{Harness, Setup};
 
 /// Runs `app` in a 300 × 200 window with the light theme.
@@ -381,6 +384,39 @@ fn a_transition_follows_its_curve() {
     assert!(first(Motion::new(0.2).ease_in()) < linear);
     assert!(first(Motion::new(0.2).ease_out()) > linear);
     assert!(first(Motion::new(0.2).cubic_bezier(0.9, 0.0, 1.0, 0.1)) < linear);
+}
+
+#[test]
+fn motion_effects_turn_off_by_effect_and_survive_the_master_switch() {
+    let theme = Theme::light().with_motion_effect(MotionEffect::Scroll, false);
+    assert!(!theme.motion_enabled(MotionEffect::Scroll));
+    assert!(theme.motion_enabled(MotionEffect::Reorder));
+    assert!(theme.motion_enabled(MotionEffect::Popup));
+    assert!(theme.motion_enabled(MotionEffect::Feedback));
+    assert_eq!(Theme::light().motion_effects, MotionEffects::all());
+    assert_eq!(Theme::dark().motion_effects, MotionEffects::all());
+
+    let effects = MotionEffects {
+        reorder: false,
+        ..MotionEffects::all()
+    };
+    let chosen = Theme::light().with_motion_effects(effects);
+    assert!(!chosen.motion_enabled(MotionEffect::Reorder));
+    assert!(chosen.motion_enabled(MotionEffect::Scroll));
+
+    // The master switch turns everything off; bringing it back restores the choices.
+    let off = Theme {
+        motion: 0.0,
+        ..chosen
+    };
+    assert!(!off.motion_enabled(MotionEffect::Scroll));
+    assert!(!off.motion_enabled(MotionEffect::Feedback));
+    let back = Theme {
+        motion: Theme::light().motion,
+        ..off
+    };
+    assert_eq!(back, chosen);
+    assert!(!back.motion_enabled(MotionEffect::Reorder));
 }
 
 #[test]

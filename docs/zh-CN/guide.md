@@ -405,6 +405,26 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
+应用自己的内容也可以用弹出层的方式关闭：`ui.reveal(key, open)` 让一段子树淡出，淡出期间保持不可交互——仍然绘制，但不接收指针输入，Tab 和辅助技术会跳过它，其中的焦点会被清除。完全隐藏后不再构建；淡出中途重新打开会从当前进度继续。它遵循 `Popup` 动效，动效关闭时立即关闭。`.restore_focus(&trigger)` 在焦点位于其中时把焦点还给触发组件：
+
+```rust
+use cpui::Ui;
+
+fn tools(ui: &mut Ui<'_>, open: &mut bool) {
+    let tools = ui.button("工具").response();
+    if tools.clicked() {
+        *open = !*open;
+    }
+    ui.reveal("tools", *open)
+        .restore_focus(&tools)
+        .children(|ui, shown| {
+            ui.row().opacity(shown).children(|ui| {
+                ui.button("固定");
+            });
+        });
+}
+```
+
 弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。它默认显示在组件下方，指针停留 100 毫秒后出现；`ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))` 可以改到其他方位，并让它等得更久。在后面接 `.children(|ui| …)` 可以用自己声明的内容代替文字，例如标题下面加一行说明；文字仍然是辅助技术读到的内容。
 
 用 `tooltip_with(&label, text).focus_trigger(&control)` 让提示文字在控件获得键盘焦点时仍显示在标签旁。悬停仍由标签触发；除非控件已有显式说明，辅助技术会把提示文字读作该控件的说明。

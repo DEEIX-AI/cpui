@@ -7,6 +7,7 @@ use cpui_render::Rect;
 use super::Context;
 use crate::id::Id;
 use crate::layout::NONE;
+use crate::motion::MotionEffect;
 use crate::platform::Instant;
 
 /// Longest gap within a double click.
@@ -337,8 +338,9 @@ impl Context {
         } else {
             deltas.map(|delta| delta != 0.0)
         };
-        // A wheel's notches glide, unless motion is off.
-        let glides = self.input.scroll_notches && !touch && self.theme.motion > 0.0;
+        // A wheel's notches glide, unless scroll motion is off.
+        let glides =
+            self.input.scroll_notches && !touch && self.theme.motion_enabled(MotionEffect::Scroll);
         for axis in 0..2 {
             let (Some(id), delta) = (targets[axis], deltas[axis]) else {
                 continue;

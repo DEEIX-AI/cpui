@@ -84,7 +84,8 @@ pub use number::{Num, NumberInput};
 pub use pagination::Pagination;
 pub use painter::Painter;
 pub use popup::{
-    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Sheet, Tooltip,
+    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Reveal, Sheet,
+    Tooltip,
 };
 pub use radio::{Radio, RadioGroup, RadioGroupUi, RadioItem};
 pub use reorderable::Reorderable;
@@ -748,7 +749,9 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn focus(&mut self, response: &Response) {
-        self.ctx.request_widget_focus(response.id);
+        if !self.inert {
+            self.ctx.request_widget_focus(response.id);
+        }
     }
 
     /// Nominates the initial keyboard focus of the regular dialog being built.
@@ -809,7 +812,9 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn clear_focus(&mut self) {
-        self.ctx.clear_focus();
+        if !self.inert {
+            self.ctx.clear_focus();
+        }
     }
 
     /// Scrolls the enclosing scroll areas just enough to show the widget of `response`, this or
@@ -1624,7 +1629,7 @@ impl<'a> Ui<'a> {
     /// focused, and the strength of its ring, which fades in. Also call [`Self::focus_order`] once
     /// the node exists.
     fn take_focus(&mut self, id: Id, keys: KeySet) -> (bool, f32) {
-        if self.disabled {
+        if self.disabled || self.inert {
             return (false, 0.0);
         }
         let ctx = &mut *self.ctx;
@@ -2067,7 +2072,7 @@ impl<'a> Ui<'a> {
     }
 
     fn respond_with_focus(&mut self, id: Id, focusable: bool) -> Response {
-        let live = !self.disabled;
+        let live = !self.disabled && !self.inert;
         let focused = focusable && self.ctx.focus == Some(id);
         if focused {
             self.ctx.focus_holders.push(id);

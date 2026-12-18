@@ -413,7 +413,7 @@ glides on at an even pace while it keeps turning.
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not built
 yet. Both scroll just enough and take effect in the same frame; a list made with `scroll_smooth()`
-glides to the row instead, and in a window without motion jumps. `ui.scroll_offset(&area)` tells how
+glides to the row instead, and jumps when motion or the scroll effect is off. `ui.scroll_offset(&area)` tells how
 far a scroll area, list, table or text input is scrolled, and `ui.set_scroll_offset(&area, offset)`
 scrolls it there, for example to open it where the user left off. `ui.scroll_metrics(&area)` adds
 how much of the content shows and how long it is: its `progress()` keeps a preview as far through
@@ -534,7 +534,7 @@ Containers also set their own appearance:
 
 A container can change its appearance while the pointer is over it, while it is pressed, or
 while a control inside it has keyboard focus. The closure can change the background, border,
-radius, shadow, ring and opacity. The change transitions over the theme's motion duration. Call
+radius, shadow, ring and opacity. The change transitions over the theme's motion duration unless control feedback motion is off. Call
 these methods after all other style methods. The pointer over a widget inside the container
 counts as over the container. A touch does not hover: a finger resting on the container, or a
 tap, shows its pressed look.

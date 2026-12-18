@@ -463,6 +463,31 @@ beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape c
 choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
 keeps it open; resting on one for a moment gives way to that row.
 
+For content of your own that should close the way a popup does, `ui.reveal(key, open)` fades a
+subtree out while keeping it inert: it stays drawn, but takes no pointer input, is skipped by Tab
+and assistive technology, and focus inside it is cleared. Once fully hidden it is not built;
+reopening mid-fade resumes from the progress shown. It follows the `Popup` motion effect and
+closes at once when motion is off. `.restore_focus(&trigger)` returns focus to the trigger when
+focus was inside:
+
+```rust
+use cpui::Ui;
+
+fn tools(ui: &mut Ui<'_>, open: &mut bool) {
+    let tools = ui.button("Tools").response();
+    if tools.clicked() {
+        *open = !*open;
+    }
+    ui.reveal("tools", *open)
+        .restore_focus(&tools)
+        .children(|ui, shown| {
+            ui.row().opacity(shown).children(|ui| {
+                ui.button("Pin");
+            });
+        });
+}
+```
+
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open, and `ui.dialog_dismissed(key)`
 whether the user closed it this frame, with Escape, a click on the scrim or a cancel, as opposed to
