@@ -96,7 +96,7 @@ impl Context {
     /// # }
     /// ```
     pub fn pointer_moved(&self) -> bool {
-        self.hover_changed() || self.input.down || self.pointer_tracked
+        self.hover_changed() || self.input.down || self.input.middle_down || self.pointer_tracked
     }
 
     /// The widget under the pointer, the decoration in it the pointer is on, the vertical and
@@ -372,7 +372,7 @@ impl Context {
     /// the edge, where the system keeps sending its moves: its last point stays, so that drag
     /// selection and edge autoscroll go on until the release, and nothing out there is hovered.
     pub(crate) fn pointer_left(&mut self) {
-        if self.input.down || self.drag.is_some() || self.moves_window {
+        if self.input.down || self.input.middle_down || self.drag.is_some() || self.moves_window {
             self.pointer_outside = true;
         } else {
             self.input.pointer = None;
@@ -683,6 +683,36 @@ mod tests {
 
         // Its button let go elsewhere, the pointer leaves with nothing to hold it.
         ctx.input.down = false;
+        ctx.pointer_left();
+        assert_eq!(ctx.input.pointer, None);
+    }
+
+    #[test]
+    fn a_middle_button_drag_keeps_the_pointer_and_asks_for_frames() {
+        let mut ctx = Context::new(Theme::light());
+        ctx.input.pointer = Some((120.0, 80.0));
+        ctx.begin();
+        // The press starts over a widget that does not track the pointer, so nothing but the
+        // held button can ask for the frames a pan needs.
+        ctx.input.middle_down = true;
+        ctx.input.pointer = Some((140.0, 90.0));
+        assert!(
+            ctx.pointer_moved(),
+            "a held middle button asks for a frame on a move"
+        );
+        ctx.begin();
+        assert!(ctx.settle, "moving with the middle button held settles");
+
+        ctx.pointer_left();
+        assert_eq!(
+            ctx.input.pointer,
+            Some((140.0, 90.0)),
+            "a middle-button drag goes on past the edge"
+        );
+        assert!(ctx.pointer_outside, "nothing past the edge is hovered");
+
+        // Its button let go elsewhere, the pointer leaves with nothing to hold it.
+        ctx.input.middle_down = false;
         ctx.pointer_left();
         assert_eq!(ctx.input.pointer, None);
     }

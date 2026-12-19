@@ -1419,7 +1419,9 @@ impl Context {
             self.pointer_move = Some((now, (to.0 - from.0, to.1 - from.1)));
         }
         let input = &self.input;
-        let dragged = input.down && !self.touch_scrolling && input.pointer != self.last_pointer;
+        let dragged = (input.down || input.middle_down)
+            && !self.touch_scrolling
+            && input.pointer != self.last_pointer;
         self.settle = input.pressed
             || input.secondary
             || input.released
