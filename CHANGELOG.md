@@ -14,6 +14,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A middle-button drag repaints as it moves and keeps the pointer past the window edge, so panning a canvas from over a button or a card follows the drag instead of jumping on release or stopping at the edge. (#556)
 - On X11, the candidate window of an input method such as IBus follows the caret, and the composition stays inline in the field on servers whose libX11 cannot place candidates through preedit callbacks; Wayland and X11 without an input method keep the previous path. (#545)
 - An opaque window on Windows presents through a DXGI flip-model swap chain in step with desktop composition, so frames repainted every refresh no longer tear at high refresh rates. (#545)
 - A submenu stays open while the pointer travels diagonally across another row toward its panel, while a straight move to another row takes over at once and a click, pause or the end of the travel still switches. (#541)
