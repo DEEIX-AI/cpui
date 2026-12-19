@@ -153,9 +153,21 @@ pub(crate) struct History {
     last: Option<Instant>,
     /// A hash of the text as the history last left it, to tell when it was replaced from outside.
     text: u64,
+    /// The value behind an initial label, when it differs from the text being edited.
+    initial_value: Option<String>,
 }
 
 impl History {
+    /// Remember what the label meant when the first edit created this history.
+    pub(crate) fn remember_value(&mut self, value: &str) {
+        self.initial_value = Some(value.to_owned());
+    }
+
+    /// Only undoing all the way to the initial label restores its value.
+    pub(crate) fn restored_value(&self) -> Option<&str> {
+        self.initial_value.as_deref().filter(|_| self.done == 0)
+    }
+
     /// Replaces `range` of `text` with `insert`, puts the caret after it and records the change.
     pub(crate) fn replace(
         &mut self,
@@ -188,6 +200,7 @@ impl History {
             None => {
                 if self.steps.len() == STEPS {
                     self.steps.pop_front();
+                    self.initial_value = None;
                 }
                 self.steps.push_back(Step {
                     at: range.start,

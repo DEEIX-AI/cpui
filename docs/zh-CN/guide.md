@@ -96,7 +96,7 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 | `middle_clicked()` | 本帧在组件上完成了一次中键点击：在组件上按下并松开 |
 | `hovered()`、`pressed()` | 鼠标指针位于组件上方，触摸不算悬停；主键在组件上保持按下，或手指停在组件上（`pressed` 只在 `Response` 上） |
 | `changed()` | 组件的值在本帧发生变化（输入框、复选框、滑块等） |
-| `submitted()` | 在单行输入框中按下了回车 |
+| `submitted()` | 在单行输入框中按下了回车，或在列表未展开的组合框中按下了回车（`free_text` 模式下没有可选项时也一样） |
 | `lost_focus()` | 键盘焦点在本帧离开了组件，适合在此时校验或保存输入 |
 | `released()` | 在组件上开始的按下在本帧结束，无论指针停在何处，例如拖动滑块后松手 |
 | `response()` | 放入组件并返回其 `Response`，用于读取多项结果或 `rect()`（组件在上一帧布局后的位置） |
@@ -171,7 +171,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、把一组单选框作为带名称整体的 `radio_group(&mut V)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`h_fill` 让它占满剩余高度（编辑器就这样用），`no_wrap` 让每行不折行，`mono` 使用等宽字体，适合代码和日志 |
 | 数字框、滑块 | `number_input(&mut N, 范围)`、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`，`N` 可以是任意整数类型、`f32` 或 `f64`。两种滑块都可用 `min_h(40)` 加高命中区域，不改变轨道和拇指的尺寸 |
-| 选择框、标签页 | `select(&mut V, &[(值, 文字)])`、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、两者都可用 `creatable(&mut Option<String>)` 让用户输入新选项、`tabs(&mut V, &[(值, 文字)])`，打开的文件可用 `closable`，放不下时横向滚动 |
+| 选择框、标签页 | `select(&mut V, &[(值, 文字)])`、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、两者都可用 `creatable(&mut Option<String>)` 让用户输入新选项、值为 `String` 的 `combobox` 可用 `free_text` 接受任意文本、`tabs(&mut V, &[(值, 文字)])`，打开的文件可用 `closable`，放不下时横向滚动 |
 | 日期和时间 | `calendar(&mut Option<Date>)`、`date_picker(&mut Option<Date>)`；选择日期范围用 `calendar_range(&mut Option<(Date, Date)>)`、`date_range_picker(&mut Option<(Date, Date)>)`；时间用 `time_input(&mut Option<Time>)`，支持 `min`、`max` 和以分钟计的 `step`，语言使用 12 小时制时按 12 小时输入 |
 | 导航 | `sidebar_item(&mut V, 值, …)`、`sidebar_label` |
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明 |
@@ -560,7 +560,7 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.key_pressed(Key::Escape)` 和 `ui.shortcut_pressed(Shortcut::command('s'))` 用于检测按键。已由有焦点的组件或打开的弹出层处理的键不会再报告。例如，在输入框中按退格键只删除一个字符，不会同时触发应用自身的退格处理。实现命令时优先使用动作（见下文）。`ui.take_key(Key::Enter)` 让这个键不再交给其后声明的组件（包括有焦点的组件）：补全菜单可以接管 Enter 和方向键，下面的输入框继续接收输入。
 - `ui.text_selection(&input)` 读取输入框的光标、选区以及光标在屏幕上的位置。`ui.replace_text(&input, 范围, 文字)` 和 `ui.select_text(&input, 范围)` 由应用修改输入框，用于工具栏、补全或插入上传结果，每次替换都是一个独立的撤销步骤。
 - `ui.back_pressed()` 和 `ui.forward_pressed()` 报告鼠标或键盘上的后退键和前进键，用于在浏览历史中后退和前进。
-- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`.tab_stop(false)` 让组件不参与 Tab 切换，例如自绘标题栏上的窗口按钮：点击或 `ui.focus` 仍能聚焦它，按 Tab 会从它继续向后。`ui.clear_focus()` 从有焦点的组件收回键盘，供应用自己用 `ui.input()` 读取；点击、Tab 或对话框关闭会重新聚焦组件，所以在应用占用键盘期间要每帧调用。此时输入法无法组字。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。`ui.clipboard_image()` 以 PNG 格式读取剪贴板中的图片（例如截图）及其尺寸，`ui.copy_image(图片)` 写入图片，图片可用 `ClipboardImage::from_png` 或 `ClipboardImage::from_bitmap` 创建；`response.pasted()` 报告用户在输入框中粘贴了内容，即使剪贴板中只有图片、没有文字。
+- `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`.tab_stop(false)` 让组件不参与 Tab 切换，例如自绘标题栏上的窗口按钮：点击或 `ui.focus` 仍能聚焦它，按 Tab 会从它继续向后。`ui.clear_focus()` 从有焦点的组件收回键盘，供应用自己用 `ui.input()` 读取；点击、Tab 或对话框关闭会重新聚焦组件，所以在应用占用键盘期间要每帧调用。此时输入法无法组字。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。`ui.clipboard_image()` 以 PNG 格式读取剪贴板中的图片（例如截图）及其尺寸，`ui.copy_image(图片)` 写入图片，图片可用 `ClipboardImage::from_png` 或 `ClipboardImage::from_bitmap` 创建；`response.pasted()` 报告用户在输入框或组合框中粘贴了内容，即使剪贴板中只有图片、没有文字。
 - 如需在用户关闭窗口时保持窗口打开（例如先询问是否保存），在 `App::close_requested(窗口)` 中返回 false。示例见 `App`。在 macOS 上，通过“退出”菜单项、⌘Q 或程序坞退出时，也会这样逐个询问每个窗口，全部同意才退出。
 
 ### 动作和键位

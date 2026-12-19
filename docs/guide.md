@@ -113,7 +113,7 @@ The following results are available on the widget and on its `Response`:
 | `middle_clicked()` | A middle-button click completed this frame: pressed and released on the widget |
 | `hovered()`, `pressed()` | The mouse pointer is over the widget, which a touch never makes true; the primary button is held on it, or a finger rests on it (`pressed` only on `Response`) |
 | `changed()` | The widget's value changed this frame (inputs, checkboxes, sliders and so on) |
-| `submitted()` | Enter was pressed in a single-line text input |
+| `submitted()` | Enter was pressed in a single-line text input, or in a combobox with its list closed or, in free text mode, with nothing to choose |
 | `lost_focus()` | The keyboard left the widget this frame: the moment to check or keep what was typed |
 | `released()` | A press on the widget ended this frame, wherever the pointer was, as at the end of dragging a slider |
 | `response()` | Places the widget and returns its `Response`, for reading several results or `rect()`, the widget's position after the previous frame's layout |
@@ -202,7 +202,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `radio_group(&mut V)` for a named set of them, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `h_fill` makes it take the remaining height, as in an editor, `no_wrap` keeps its lines whole and `mono` sets the monospace font, for code and logs |
 | Number input, slider | `number_input(&mut N, range)`, `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64`. Both sliders take `min_h(40)` to enlarge their pointer target without changing the track or thumbs |
-| Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `creatable(&mut Option<String>)` on both for options the user types, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
+| Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `creatable(&mut Option<String>)` on both for options the user types, `free_text` on a combobox of a `String` for a value that may be any text, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
 | Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`; `time_input(&mut Option<Time>)`, with `min`, `max` and `step` in minutes, on the 12-hour clock where the locale uses it |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
@@ -732,8 +732,8 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   Read it when the user asks, such as from a Paste button, not every frame. `ui.clipboard_image()`
   reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes
   one, made with `ClipboardImage::from_png` or `ClipboardImage::from_bitmap`;
-  `response.pasted()` tells when the user pastes into a text input, even when the clipboard holds
-  an image and no text.
+  `response.pasted()` tells when the user pastes into a text input or the field of a combobox,
+  even when the clipboard holds an image and no text.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only

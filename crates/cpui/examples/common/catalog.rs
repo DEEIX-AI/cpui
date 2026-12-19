@@ -118,6 +118,8 @@ pub struct Catalog {
     pub labels: Vec<(String, String)>,
     pub label_values: Vec<String>,
     pub new_label: Option<String>,
+    pub domain: String,
+    pub domains: Vec<(String, String)>,
     pub width: String,
     pub height: String,
     pub region: &'static str,
@@ -246,6 +248,10 @@ impl Catalog {
             labels: ["Bug", "Docs", "Performance"].map(|l| (l.to_lowercase(), l.to_owned())).into(),
             label_values: vec!["bug".to_owned()],
             new_label: None,
+            domain: String::new(),
+            domains: ["gmail", "outlook", "hotmail", "icloud"]
+                .map(|name| (format!("{name}.com"), name.to_owned()))
+                .into(),
             width: "320".to_owned(),
             height: "200".to_owned(),
             region: "gz",
@@ -1192,6 +1198,12 @@ impl Catalog {
                 ("hz", "Hangzhou"),
             ];
             ui.combobox(&mut self.city, &cities).placeholder("Select a city").w(200);
+        });
+        row(ui, "ui.combobox", "Typing a value", |ui| {
+            ui.combobox(&mut self.domain, &self.domains)
+                .placeholder("Type a domain, or pick one")
+                .free_text()
+                .w(240);
         });
         row(ui, "ui.multi_combobox", "Several options", |ui| {
             let cities = [

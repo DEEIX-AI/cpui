@@ -306,7 +306,9 @@ impl Response {
 
     /// Enter was pressed in a single-line text input.
     ///
-    /// A tree item also reports it on a double click or Enter.
+    /// A combobox reports it when Enter is pressed with its list closed, or in
+    /// [free text](Element::free_text) mode with nothing to choose. A tree item also reports it
+    /// on a double click or Enter.
     ///
     /// # Examples
     ///
@@ -322,9 +324,9 @@ impl Response {
         self.submitted
     }
 
-    /// The user pasted into the text input this frame, with the keyboard or the touch menu,
-    /// whether or not the clipboard held text. Read an image it held with
-    /// [`Ui::clipboard_image`](crate::Ui::clipboard_image).
+    /// The user pasted into the text input, or the field of a combobox, this frame, with the
+    /// keyboard or the touch menu, whether or not the clipboard held text. Read an image it held
+    /// with [`Ui::clipboard_image`](crate::Ui::clipboard_image).
     ///
     /// # Examples
     ///
