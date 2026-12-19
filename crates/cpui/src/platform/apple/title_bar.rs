@@ -70,8 +70,16 @@ pub(crate) fn title_bar_insets(window: &Window) -> TitleBarInsets {
             return TitleBarInsets::default();
         };
         let mask: usize = msg_send![ns_window, styleMask];
-        if mask & FULL_SIZE_CONTENT_VIEW == 0 || mask & FULL_SCREEN != 0 {
+        if mask & TITLED == 0 || mask & FULL_SCREEN != 0 {
             return TitleBarInsets::default();
+        }
+        // winit replaces the style mask when restoring decorations. Reapply the integrated
+        // bar once the window is titled again, including after leaving full screen.
+        if mask & FULL_SIZE_CONTENT_VIEW == 0 {
+            let _: () = msg_send![ns_window, setStyleMask: mask | FULL_SIZE_CONTENT_VIEW];
+            let _: () = msg_send![ns_window, setTitlebarAppearsTransparent: Bool::YES];
+            let _: () = msg_send![ns_window, setTitleVisibility: 1_isize]; // NSWindowTitleHidden
+            let _: Bool = msg_send![ns_window, makeFirstResponder: view];
         }
         let frame: CGRect = msg_send![ns_window, frame];
         let content: CGRect = msg_send![ns_window, contentLayoutRect];

@@ -303,6 +303,8 @@ pub struct FrameOutput {
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
+    /// Requested system title bar and border. Apply only when the value changes.
+    pub decorations: Option<bool>,
     /// Whether the pointer goes through the window. It repeats while the app keeps asking:
     /// apply it when it changes.
     pub click_through: Option<bool>,
@@ -492,6 +494,7 @@ pub struct Context {
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
+    pub(crate) window_decorations: Option<bool>,
     pub(crate) click_through: Option<bool>,
     /// Requested window position and content size.
     pub(crate) move_window: Option<(f32, f32)>,
@@ -900,6 +903,7 @@ impl Context {
             quit: false,
             fullscreen: None,
             always_on_top: None,
+            window_decorations: None,
             click_through: None,
             move_window: None,
             resize_window: None,
@@ -1274,6 +1278,7 @@ impl Context {
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
+            decorations: self.window_decorations.take(),
             click_through: self.click_through.take(),
             window_position: self.move_window.take(),
             window_size: self.resize_window.take(),
