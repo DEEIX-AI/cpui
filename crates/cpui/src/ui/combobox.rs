@@ -49,6 +49,8 @@ pub struct Combobox<'v, V, T> {
     size: Size,
     off: (u32, u32),
     created: Option<&'v mut Option<String>>,
+    /// Set by [`Element::free_text`], where the value is the text of the field.
+    free: Option<Text<V>>,
 }
 
 /// What the application keeps: one value, or several in the order they were chosen.
@@ -57,6 +59,25 @@ enum Chosen<'v, V> {
     One(&'v mut V),
     Many(&'v mut Vec<V>),
 }
+
+/// How free text mode reads and writes the value, which is a `String` there. The rest of the
+/// combobox is the same for every type of value, so it goes through these.
+#[derive(Debug)]
+struct Text<V> {
+    /// The value, for the field to show while no option is it.
+    show: fn(&V) -> &str,
+    /// Makes the value `text`; returns whether it was something else.
+    set: fn(&mut V, &str) -> bool,
+}
+
+// It holds no value of `V`, only functions, so it is copied whatever `V` is.
+impl<V> Clone for Text<V> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<V> Copy for Text<V> {}
 
 #[derive(Debug, Default)]
 struct State {
@@ -82,6 +103,9 @@ struct State {
     /// List keys that came with text the input has yet to take: the next pass handles them,
     /// with the options the text leaves.
     later: Vec<Key>,
+    /// In free text mode, the value as the field rested on it when the typing began, for Escape
+    /// to put back.
+    committed: String,
 }
 
 impl State {
@@ -164,7 +188,9 @@ impl<'a> Ui<'a> {
     /// the list and puts the chosen option back in the field.
     ///
     /// Each option is a value and the text shown for it. When no option equals `value`, the
-    /// [placeholder](Element::placeholder) is shown.
+    /// [placeholder](Element::placeholder) is shown, or the value itself with
+    /// [`free_text`](Element::free_text). Enter with the list closed reports
+    /// [`submitted`](Element::submitted), and a paste [`pasted`](Response::pasted).
     ///
     /// Prefer [`Ui::select`] for a handful of options.
     ///
@@ -227,6 +253,7 @@ impl<'a> Ui<'a> {
             size: Size::Medium,
             off: (0, 0),
             created: None,
+            free: None,
         };
         Element::new(self, combobox)
     }
@@ -243,7 +270,8 @@ impl<'v, V: PartialEq + Clone, T: Display> Element<'_, '_, Combobox<'v, V, T>> {
     /// The combobox changes neither its options nor its values: what a new option is, as an id
     /// from a database, is the app's to say. Add the option and choose it, if that is what the
     /// user expects: a value with no option shows nothing. The frame is built again, so the
-    /// field already shows it.
+    /// field already shows it. In [`free_text`](Element::free_text) mode there is no row, as the
+    /// text typed is the value already.
     ///
     /// # Examples
     ///
@@ -261,6 +289,46 @@ impl<'v, V: PartialEq + Clone, T: Display> Element<'_, '_, Combobox<'v, V, T>> {
     /// ```
     pub fn creatable(self, created: &'v mut Option<String>) -> Self {
         self.with(|c| c.created = Some(created))
+    }
+}
+
+impl<T: Display> Element<'_, '_, Combobox<'_, String, T>> {
+    /// Lets the user type a value that is no option: the value is the text of the field, and
+    /// follows it as it is typed, so read it when the response [`changed`](Element::changed),
+    /// [`pasted`](Response::pasted), [`submitted`](Element::submitted) or
+    /// [`lost focus`](Element::lost_focus), to normalize it. While the list is open the field
+    /// shows the text as typed: a change to the value from outside shows once the list closes
+    /// or the focus leaves.
+    ///
+    /// Enter chooses the option the arrow keys reach; with none to choose, or with the list
+    /// closed, it submits the text instead. Escape puts back the value the typing began with.
+    /// [`creatable`](Element::creatable) shows no row, and a multiple combobox ignores this.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut domain = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let known = [("gmail.com".to_owned(), "Gmail"), ("outlook.com".to_owned(), "Outlook")];
+    /// let field = ui.combobox(&mut domain, &known).placeholder("Domain").free_text().w(240);
+    /// let field = field.response();
+    /// if field.submitted() || field.lost_focus() {
+    ///     domain = domain.trim().to_lowercase();
+    /// }
+    /// # });
+    /// ```
+    pub fn free_text(self) -> Self {
+        self.with(|c| {
+            c.free = Some(Text {
+                show: String::as_str,
+                set: |value, text| {
+                    let changed = value.as_str() != text;
+                    value.clear();
+                    value.push_str(text);
+                    changed
+                },
+            });
+        })
     }
 }
 
@@ -374,7 +442,11 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             size,
             off,
             mut created,
+            free,
         } = self;
+        // Free text mode, for one value: it is the text of the field, whether or not an option is
+        // it.
+        let free_text = free.is_some() && matches!(value, Chosen::One(_));
         let id = ui.next_id(Kind::Select);
         let (t, disabled, frame) = (ui.ctx.theme, ui.disabled, ui.ctx.frames);
         let mut response = ui.respond(id);
@@ -417,8 +489,15 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         } else if !disabled && !open && ui.respond(input).clicked {
             (open, opened) = (true, true);
         }
-        if open && !opened && (ui.dismissed(overlay, anchor) || !focused) {
-            open = false;
+        // Typing opens the list even if Escape follows in the same frame.
+        let starting = free_text && focused && !ui.ctx.input.widget_text().is_empty();
+        let mut cancel = false;
+        if (open && !opened) || starting {
+            let escaped = ui.ctx.escape_closes(overlay);
+            cancel = free_text && escaped;
+            if escaped || ui.pressed_outside(overlay, anchor) || !focused {
+                open = false;
+            }
         }
 
         let mut matches = std::mem::take(&mut state.matches);
@@ -433,65 +512,84 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         } else {
             matches.len()
         };
-        // The row after the options that creates the typed text.
+        // The row after the options that creates the typed text; free text needs none.
         let creates = |state: &State, filtered: bool| {
-            created.is_some() && filtered && !state.exact && !state.query.trim().is_empty()
+            created.is_some()
+                && !free_text
+                && filtered
+                && !state.exact
+                && !state.query.trim().is_empty()
         };
         let mut create = creates(&state, filtered);
-        state.active = state.active.min((count + usize::from(create)).saturating_sub(1));
-        // Whether the row `n` can be chosen: every option but a disabled one, and the creating row.
-        let on = |ui: &Ui<'_>, matches: &[(usize, Range<u32>)], filtered: bool, n: usize| {
-            let len = if filtered {
-                matches.len()
+        let rows = count + usize::from(create);
+        // Navigation and Enter use the same enabled rows, including the optional create row.
+        let row = |n: usize| {
+            if create && n == count {
+                return Some(Row::Create);
+            }
+            let i = if filtered {
+                matches.get(n)?.0
             } else {
-                options.len()
+                (n < count).then_some(n)?
             };
-            n >= len || !ui.is_off(off, if filtered { matches[n].0 } else { n })
+            (!ui.is_off(off, i)).then_some(Row::Option(i))
         };
-
-        // Arrows and Enter are handled here: the input would move its caret on Up and Down.
-        let mut chosen = None;
-        if !focused {
-            // Keys held for a pass that did not come are stale once focus is gone.
-            state.later.clear();
+        let highlight = |start: usize| {
+            let start = start.min(rows.saturating_sub(1));
+            (start..rows).chain(0..start).find(|&n| row(n).is_some()).unwrap_or(start)
+        };
+        let initial = |value: &Chosen<'_, V>| {
+            let first = match value {
+                Chosen::One(v) => options.iter().position(|(o, _)| o == *v),
+                Chosen::Many(values) => options.iter().position(|(o, _)| values.contains(o)),
+            };
+            highlight(first.unwrap_or(0))
+        };
+        if opened {
+            state.active = initial(&value);
+        } else if open {
+            state.active = highlight(state.active);
         }
-        if focused {
+
+        // The combobox owns Enter even when closed: an earlier arrow may open it in this batch.
+        let mut chosen = None;
+        if !focused || cancel {
+            state.later.clear();
+            if cancel && starting {
+                ui.ctx.input.widget_keys_mut().retain(|&key| key != Key::Escape);
+            }
+        } else {
             let keys = [Key::Up, Key::Down, Key::Enter];
-            let taken = if open { &keys[..] } else { &keys[..2] };
-            // The list stays as it is while an input method composes. Keys that came with text
-            // wait for the input to take it, so they act on the options it leaves.
             let composing = !ui.ctx.input.preedit.is_empty();
-            let pending = !ui.ctx.input.widget_text().is_empty() || ui.ctx.input.widget_pasted();
+            let mut pending = !ui.ctx.input.widget_text().is_empty();
             let replay = std::mem::take(&mut state.later);
             let held = replay.iter().map(|&key| (true, key));
             let fresh = ui.ctx.input.widget_keys().iter().map(|&key| (false, key));
             for (replayed, key) in held.chain(fresh).filter(|_| !composing) {
+                // The field takes edits below. List keys after them need the resulting matches.
                 if pending && !replayed && keys.contains(&key) {
                     state.later.push(key);
-                    ui.ctx.relayout = true;
                     continue;
                 }
                 match key {
-                    Key::Up | Key::Down if !open => (open, opened) = (true, true),
+                    Key::Up | Key::Down if !open => {
+                        (open, opened) = (true, true);
+                        state.active = initial(&value);
+                    }
                     Key::Down => {
-                        let rows = count + usize::from(create);
-                        let next =
-                            (state.active + 1..rows).find(|&n| on(ui, &matches, filtered, n));
+                        let next = (state.active + 1..rows).find(|&n| row(n).is_some());
                         state.active = next.unwrap_or(state.active);
                     }
                     Key::Up => {
-                        let next = (0..state.active).rfind(|&n| on(ui, &matches, filtered, n));
+                        let next = (0..state.active).rfind(|&n| row(n).is_some());
                         state.active = next.unwrap_or(state.active);
                     }
-                    Key::Enter if open => {
-                        let i = if filtered {
-                            matches.get(state.active).map(|m| m.0)
-                        } else {
-                            (state.active < options.len()).then_some(state.active)
-                        };
-                        chosen = i.filter(|&i| !ui.is_off(off, i)).map(Row::Option);
-                        if create && state.active == count {
-                            chosen = Some(Row::Create);
+                    Key::Enter if !open => response.submitted = true,
+                    Key::Enter => {
+                        chosen = row(state.active);
+                        if chosen.is_none() && free_text {
+                            response.submitted = true;
+                            open = false;
                         }
                     }
                     // Backspace with nothing typed removes the last chosen option that can be.
@@ -508,25 +606,20 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                         }
                         continue;
                     }
+                    Key::Backspace | Key::Delete | Key::Cut | Key::Undo | Key::Redo => {
+                        pending = true;
+                        continue;
+                    }
                     _ => continue,
                 }
                 state.reveal = true;
             }
-            // A key held for the next pass leaves the input as the list would have taken it,
-            // so the text field under it does not also act on it.
-            let take = match pending {
-                true => &keys[..],
-                false => taken,
-            };
-            ui.ctx.input.widget_keys_mut().retain(|key| !take.contains(key));
-            ui.ctx.claim_keys(KeySet::of(take));
+            ui.ctx.relayout |= !state.later.is_empty() || response.submitted;
+            ui.ctx.input.widget_keys_mut().retain(|key| !keys.contains(key));
+            ui.ctx.claim_keys(KeySet::of(&keys));
         }
         if opened {
-            let first = match &value {
-                Chosen::One(v) => options.iter().position(|(o, _)| o == *v),
-                Chosen::Many(values) => options.iter().position(|(o, _)| values.contains(o)),
-            };
-            (state.active, state.reveal, state.typed) = (first.unwrap_or(0), true, false);
+            (state.reveal, state.typed) = (true, false);
             // Typing replaces the chosen option's text.
             (ui.ctx.focus, ui.ctx.tabbed) = (Some(input), Some(input));
         }
@@ -575,21 +668,40 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             ui.ctx.widgets.push((id, node));
         }
         // Until the user types, the field of one option shows the chosen one.
-        if !state.typed || !open {
-            state.typed = false;
+        let mut editing_label = false;
+        if !state.typed || (!open && !cancel) {
             let label = match &value {
                 Chosen::One(v) => options.iter().find(|(o, _)| o == *v).map(|(_, label)| label),
                 Chosen::Many(_) => None,
             };
-            let shown = label.map_or(0..0, |label| ui.push_text(label));
-            let shown = &ui.ctx.strings[shown.start as usize..shown.end as usize];
+            let shown = if let Some(label) = label {
+                let shown = ui.push_text(label);
+                &ui.ctx.strings[shown.start as usize..shown.end as usize]
+            } else {
+                // In free text mode a value that is no option is shown as the text it is.
+                match (&value, free) {
+                    (Chosen::One(v), Some(free)) => (free.show)(v),
+                    _ => "",
+                }
+            };
+            if let (Some(free), Chosen::One(v)) = (free, &value) {
+                let current = (free.show)(v);
+                // Choosing an option can change the value without changing the displayed text.
+                if state.query != shown || (!state.typed && state.committed != current) {
+                    ui.ctx.histories.remove(&input);
+                }
+                editing_label = label.is_some() && shown != current;
+                if state.committed != current {
+                    current.clone_into(&mut state.committed);
+                }
+            }
+            state.typed = false;
             if state.query != shown {
-                state.query.clear();
-                state.query.push_str(shown);
+                shown.clone_into(&mut state.query);
             }
         }
         let mut removed = None;
-        let typed = ui.nested(id, |ui| {
+        let (typed, submitted, pasted) = ui.nested(id, |ui| {
             let mut field = None;
             if let Chosen::Many(values) = &value {
                 // Chosen options and the text wrap together, a little inside the border.
@@ -629,23 +741,45 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             if none {
                 text = text.placeholder_range(placeholder.clone());
             }
-            let typed = text.changed();
+            // The input's submission and pastes are the combobox's.
+            let text = text.response();
             if field.is_some() {
                 ui.ctx.tree.close();
                 ui.ctx.tree.close();
             }
             chevron(ui);
-            typed
+            (text.changed, text.submitted, text.pasted)
         });
+        response.submitted |= submitted && !cancel;
+        response.pasted |= pasted;
         ui.ctx.tree.close();
         if let (Some(n), Chosen::Many(values)) = (removed, &mut value) {
             values.remove(n);
             response.changed = true;
         }
-        if typed {
+        // Cancel after the input has taken the last edits, so a Backspace or text sent with
+        // Escape cannot edit the value being restored.
+        if cancel && (state.typed || typed) {
+            if let (Some(free), Chosen::One(v)) = (free, &mut value) {
+                response.changed |= (free.set)(v, &state.committed);
+            }
+            // A cancelled edit can end on the very same label it started with.
+            ui.ctx.histories.remove(&input);
+            ui.ctx.relayout = true;
+        } else if typed {
             // The matches changed: show them, from the first.
             (state.typed, state.active, state.reveal) = (true, 0, true);
             open = true;
+            // In free text mode the value follows the text as it is typed.
+            if let (Some(free), Chosen::One(v)) = (free, &mut value) {
+                let restored = ui.ctx.histories.get_mut(&input).and_then(|(history, _)| {
+                    if editing_label {
+                        history.remember_value(&state.committed);
+                    }
+                    history.restored_value()
+                });
+                response.changed |= (free.set)(v, restored.unwrap_or(&state.query));
+            }
         }
 
         let shown = ui.float_shown(input, open);
@@ -659,18 +793,6 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             let (pointer, moved);
             (pointer, moved) = (ui.ctx.input.pointer, ui.ctx.input.pointer != state.pointer);
             state.pointer = pointer;
-            // The highlight rests on an option that can be chosen.
-            let count = if filtered {
-                matches.len()
-            } else {
-                options.len()
-            };
-            let rows = count + usize::from(create);
-            if state.active < rows && !on(ui, &matches, filtered, state.active) {
-                let mut after = (state.active..rows).chain(0..state.active);
-                let next = after.find(|&n| on(ui, &matches, filtered, n));
-                state.active = next.unwrap_or(state.active);
-            }
             let is_chosen = |i: usize| match &value {
                 Chosen::One(v) => options[i].0 == **v,
                 Chosen::Many(values) => values.contains(&options[i].0),

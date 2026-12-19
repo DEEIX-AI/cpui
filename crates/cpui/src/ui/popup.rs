@@ -753,9 +753,10 @@ impl<'a> Ui<'a> {
 
     /// Whether to close `panel`: topmost Escape, or a press outside it, its popups and `anchor`.
     pub(super) fn dismissed(&mut self, panel: Id, anchor: Rect) -> bool {
-        if self.ctx.escape_closes(panel) {
-            return true;
-        }
+        self.ctx.escape_closes(panel) || self.pressed_outside(panel, anchor)
+    }
+
+    pub(super) fn pressed_outside(&self, panel: Id, anchor: Rect) -> bool {
         let input = &self.ctx.input;
         // Also the release of a press that opened a menu, where the pointer was taken off it.
         let held = input.released && self.ctx.menu_held.is_some();
