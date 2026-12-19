@@ -13,6 +13,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Tab and Shift+Tab now reach a toast's corner close button even when the toast has no action and the button stays transparent until focused, so persistent toasts can be dismissed from the keyboard.
 - A submenu stays open while the pointer travels diagonally across another row toward its panel, while a straight move to another row takes over at once and a click, pause or the end of the travel still switches. (#541)
 - Menus, selects and comboboxes draw the active row with one background that slides to the row that takes over when the arrows, pointer or a scroll change it, instead of each row fading its own highlight in and out. (#541)
 - A text area remembers the caret's preferred column while moving up and down through short rows, including with Shift, instead of drifting left until a horizontal move, edit or pointer placement sets it aside. (#536)

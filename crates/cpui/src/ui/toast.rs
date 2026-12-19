@@ -718,6 +718,9 @@ impl Ui<'_> {
             .focus_ring(&t, ring);
         let button = self.open(style, crate::element::Content::Box);
         self.interactive(id, button);
+        if leads && !entry.closing {
+            self.ctx.reveal_on_focus.push((id, node));
+        }
         let color = t.muted_foreground.mix(t.foreground, hover);
         self.icon_leaf(IconName::Close, 10.0, color);
         self.ctx.tree.close();

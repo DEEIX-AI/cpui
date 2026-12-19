@@ -723,6 +723,9 @@ pub struct Context {
     pub(crate) focusables: Vec<(Id, u32)>,
     /// Those of them that Tab passes over, focused only by the pointer or the app.
     pub(crate) tab_skipped: IdSet<Id>,
+    /// Focusables that stay transparent until focused, paired with the enclosing node whose
+    /// opacity still gates whether Tab can reach them.
+    pub(crate) reveal_on_focus: Vec<(Id, u32)>,
     /// Programmatic requests, newest last. A valid request can wait behind a modal.
     focus_requests: Vec<FocusRequest>,
     /// The deferred focus target last given another pass to be built.
@@ -1027,6 +1030,7 @@ impl Context {
             parts_before: Vec::new(),
             first_control: None,
             tab_skipped: IdSet::default(),
+            reveal_on_focus: Vec::new(),
             modal: None,
             access: Vec::new(),
             scale: 1.0,
@@ -1549,6 +1553,7 @@ impl Context {
         self.disabled_days.clear();
         self.focusables.clear();
         self.tab_skipped.clear();
+        self.reveal_on_focus.clear();
         self.context_menu_targets.clear();
         self.modal_before = self.modal.is_some();
         self.modal = None;
