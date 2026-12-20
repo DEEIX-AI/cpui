@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `col_weights` and `row_weights` on grid containers distribute column widths and (when the grid has a definite height) row heights by relative stretch factors, working with `col_span` and allocating nothing per frame. (#562)
+- `no_steppers` on `time_input` and `number_input` omits the − and + buttons beside the field while keeping typing and arrow-key stepping. (#558)
 - `Frame::cell_ascii_run` draws a run of ASCII text in cells with the font, color, clip and baseline set up once, and `FontPreload` loads fonts on any thread for `FontSystem::from_preload`, `Renderer::with_preload` and `Renderer::offscreen_with_preload` so startup can overlap font discovery with other work. (#553)
 - `Ui::spring` and `Ui::spring_with` give custom widgets a keyed scalar spring in logical units that keeps its velocity when the target changes mid-flight, with `Spring::critically_damped`, `Spring` tuning and `Ui::snap_spring` to reset it at rest; redraws are requested only until it settles, and motion off snaps to the target. (#561)
 - `FontSet::features` and `FontStack::features` turn OpenType features such as stylistic sets, character variants and slashed zeros on or off for interface, monospaced and custom text with `FontFeature`; features that replace a character with one glyph also apply to cell glyphs, and fonts without requested features draw as before. (#545)
