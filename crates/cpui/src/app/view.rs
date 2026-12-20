@@ -17,7 +17,7 @@ use winit::window::{
 use super::runner::Event;
 use super::touch::Touch;
 use super::{App, Appearance, Options, TextScale, Waker};
-use crate::context::{Context, FrameOutput};
+use crate::context::{Context, FrameOutput, MOMENTUM_HANDOFF};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::drag_out::drag_image;
 use crate::drag_out::{DragEnd, DragOut};
@@ -28,9 +28,6 @@ use crate::platform::{self, Instant, MOBILE, Native, screens};
 use crate::theme::Theme;
 use crate::window::{Attention, Window};
 use crate::wrap;
-
-/// Momentum that starts this soon after a finger lifts from a trackpad goes on with its gesture.
-const MOMENTUM_HANDOFF: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Whether a window without decorations is resized by its edges here, in [`EDGE`]. macOS does
 /// it itself, and the web and mobile have no windows to resize.
@@ -213,6 +210,9 @@ pub(super) struct View {
     pub(super) ime_area: Option<(Rect, f64)>,
     /// IME target of the previous frame.
     pub(super) ime_target: Option<Id>,
+    /// Whether the platform handled the IME on the previous frame (iOS, Android, and CPUI's XIM
+    /// client on X11); false means winit does.
+    ime_handled: bool,
     pub(super) touch: Touch,
     /// A finger just lifted: clear the pointer after this frame, as touch has no hover.
     pub(super) lifted: bool,
@@ -313,6 +313,7 @@ impl View {
             ime: None,
             ime_area: None,
             ime_target: None,
+            ime_handled: false,
             touch: Touch::default(),
             lifted: false,
             wheel_ended: None,
@@ -975,15 +976,22 @@ impl View {
         let ime_area = output
             .ime_area
             .map(|a| Rect::new(a.x * zoom, a.y * zoom, a.w * zoom, a.h * zoom));
-        if platform::sync_text_field(&window, output.ime, ime_area, switched) {
+        let handled = platform::sync_text_field(&window, output.ime, ime_area, switched);
+        // The platform stopped handling the IME (for example, CPUI's XIM connection failed):
+        // winit may still have it disabled, so sync it again.
+        let resumed = std::mem::replace(&mut self.ime_handled, handled) && !handled;
+        if handled {
             return;
         }
-        if changed || switched {
+        if changed || switched || resumed {
             if trace && switched {
                 eprintln!("cpui: ime reset");
             }
             if switched {
                 window.set_ime_allowed(false);
+                self.ime_area = None;
+            }
+            if resumed {
                 self.ime_area = None;
             }
             window.set_ime_allowed(output.ime);
@@ -1107,10 +1115,11 @@ impl View {
         let scale = self.input_scale() as f32;
         let (x, y) = self.turned(-motion.pan.0 / scale, -motion.pan.1 / scale);
         let input = &mut self.ctx.input;
+        input.scroll_began |= motion.began;
+        input.scroll_ended |= motion.ended;
         if (x, y) != (0.0, 0.0) {
             input.scroll_x += x;
             input.scroll += y;
-            input.scroll_began |= motion.began;
             input.scroll_at.get_or_insert(Instant::now());
         }
         if motion.zoom != 1.0
@@ -1298,11 +1307,15 @@ impl View {
                 // A finger touching a trackpad starts a gesture, where the platform tells; the
                 // momentum that starts as it lifts goes on with it.
                 let now = Instant::now();
-                let handoff = (x, y) != (0.0, 0.0)
+                let handoff = phase == TouchPhase::Started
                     && (self.wheel_ended)
                         .is_some_and(|at| now.saturating_duration_since(at) < MOMENTUM_HANDOFF);
                 self.ctx.input.scroll_began |= phase == TouchPhase::Started && !handoff;
-                self.wheel_ended = (phase == TouchPhase::Ended).then_some(now);
+                self.ctx.input.scroll_ended |=
+                    matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled);
+                if phase == TouchPhase::Ended {
+                    self.wheel_ended = Some(now);
+                }
                 self.ctx.input.scroll_at.get_or_insert(now);
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
@@ -1333,6 +1346,15 @@ impl View {
                 ..
             } => {
                 let event = platform::key_event(event);
+                // The input method CPUI owns (X11) sees the key first and may consume it.
+                if !is_synthetic
+                    && let Some(window) = self.window().cloned()
+                    && platform::ime_key(&window, event.state == ElementState::Pressed)
+                {
+                    self.touched = true;
+                    self.redraw();
+                    return;
+                }
                 // Alt + Space shows the window menu, which winit keeps from the system (Windows).
                 let space = winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Space);
                 let window_menu = cfg!(windows)
@@ -1382,6 +1404,9 @@ impl View {
                     // Losing it drops a press or drag the window may never see the end of.
                     self.ctx.set_window_focused(focused);
                     self.redraw();
+                }
+                if let Some(window) = self.window().cloned() {
+                    platform::ime_focus(&window, focused);
                 }
                 // Activated while a file dialog is open (taskbar, Alt+Tab): raise the dialog.
                 #[cfg(windows)]

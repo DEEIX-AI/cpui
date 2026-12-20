@@ -385,6 +385,7 @@ let article = move |ui: &mut Ui<'_>| {
 - `weights` 设置常规文字的字重，取值 100 到 900，界面字体和等宽字体各有一个值。文字上设置的字重是相对该值的偏移：如上例设为 450 时，`.font_bold()` 按 750 绘制。
 - `cjk_language` 决定汉字使用的字形，部分汉字在中文、日文和韩文中写法不同。未设置时取用户语言列表中第一个使用汉字的语言，Linux 上按系统区域设置。
 - `FontSet::add` 注册一个 `FontStack`，即另一类文字（例如文档正文）使用的一组字体。它返回一个 `FontKind`，用于选用这组字体。`FontKind::Math` 为内置种类，用于绘制公式。
+- `features` 为界面文字和等宽文字打开或关闭 OpenType 特性，例如带斜杠的零（`zero`）或风格集（`ss01`），每项由标签和取值组成；`FontStack::features` 可替换该种类使用的列表。把单个字符替换为单个字形的特性也作用于终端、代码编辑器等使用的格子字形。连字仍由文字样式决定，关闭 `liga` 或 `calt` 后所有文字都不再使用连字。
 
 文字组件用 `.font(种类)` 选择字体种类。画布用 `Font` 绘制和测量文字，`Font` 包含种类、字号和样式：`p.text(Font::new(body, 16.0).bold(), 位置, 文字, 颜色)`。
 
@@ -465,6 +466,25 @@ fn slide(ui: &mut Ui<'_>, open: &mut bool) {
     ui.canvas(200, 8).paint(|p| {
         let accent = p.theme().accent;
         p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);
+    });
+}
+```
+
+目标在中途改变时也需要保留速度的运动，可以用 `ui.spring(键, 目标)`：它返回由临界阻尼弹簧驱动的值，从静止开始时不过冲，反向时先沿原方向滑行片刻再掉头。新的键从目标处开始。`ui.spring_with(键, 目标, 弹簧)` 使用指定的 `Spring`，其中 `frequency`（弧度/秒）决定速度，`damping` 为阻尼比，决定是否过冲；自定义组件接管直接拖动时，用 `ui.snap_spring(键, 值)` 把它停在指定值并清除速度。每帧传入目标即可，只在弹簧稳定之前请求重绘；主题的 `motion` 为 0 时直接跳到目标。
+
+```rust
+use cpui::{Rect, Spring, Ui};
+
+fn marker(ui: &mut Ui<'_>, dragging: bool, pointer_x: f32, target_x: f32) {
+    let spring = Spring::critically_damped().frequency(30.0);
+    let x = if dragging {
+        ui.snap_spring("marker", pointer_x)
+    } else {
+        ui.spring_with("marker", target_x, spring)
+    };
+    ui.canvas(200, 8).paint(|p| {
+        let accent = p.theme().accent;
+        p.rect(Rect::new(x, 0.0, 8.0, 8.0), accent);
     });
 }
 ```

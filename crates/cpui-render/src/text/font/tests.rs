@@ -494,7 +494,7 @@ fn a_family_uses_the_ui_font_when_none_of_its_own_opens() {
     // As monospaced and math text do on a system without such fonts.
     let mut fonts = defaults();
     let missing = FontFile::first("/nonexistent/font.ttf");
-    fonts.add_family(&[missing], &(Vec::new(), Vec::new()), 0, true);
+    fonts.add_family(&[missing], &(Vec::new(), Vec::new()), 0, true, &[]);
     let kind = FontKind::Custom((fonts.families.len() - 1 - FIRST_STACK) as u8);
     assert_eq!(fonts.resolve(kind, false, 'a').0, UI);
     // Italic takes the interface font's own italic where it has one.

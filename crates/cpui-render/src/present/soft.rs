@@ -24,6 +24,8 @@ use winit::window::Window;
 use crate::Instant;
 use crate::draw::canvas::{Canvas, IRect};
 #[cfg(windows)]
+use crate::present::dxgi::Dxgi;
+#[cfg(windows)]
 use crate::present::layered::Layered;
 #[cfg(target_os = "linux")]
 use crate::present::wayland::WaylandAlpha;
@@ -57,6 +59,13 @@ pub(crate) struct Presenter {
     /// Presents instead of the surface while the window keeps alpha on Windows.
     #[cfg(windows)]
     layered: Option<Layered>,
+    /// Presents opaque frames on Windows through a flip-model swap chain; `None` while it cannot
+    /// be created or after the device failed.
+    #[cfg(windows)]
+    dxgi: Option<Dxgi>,
+    /// The system refused a flip-model swap chain, so softbuffer presents instead.
+    #[cfg(windows)]
+    dxgi_failed: bool,
     /// Presents `Argb8888` `wl_shm` buffers while the window keeps alpha on Wayland.
     #[cfg(target_os = "linux")]
     wayland: Option<WaylandAlpha>,
@@ -90,6 +99,10 @@ impl Presenter {
             is_wayland: wayland,
             #[cfg(windows)]
             layered: None,
+            #[cfg(windows)]
+            dxgi: None,
+            #[cfg(windows)]
+            dxgi_failed: false,
             #[cfg(target_os = "linux")]
             wayland: None,
             #[cfg(target_os = "linux")]
@@ -117,6 +130,13 @@ impl Presenter {
         if let Some(layered) = &mut self.layered {
             layered.resize(self.width, self.height);
         }
+        #[cfg(windows)]
+        if let Some(dxgi) = &mut self.dxgi
+            && !dxgi.resize(self.width, self.height)
+        {
+            self.dxgi = None;
+            self.dxgi_failed = false;
+        }
         #[cfg(target_os = "linux")]
         if let Some(wayland) = &mut self.wayland {
             wayland.resize(self.width, self.height);
@@ -142,6 +162,26 @@ impl Presenter {
         #[cfg(windows)]
         if let Some(layered) = &mut self.layered {
             return layered.frame(paint);
+        }
+        #[cfg(windows)]
+        if self.layered.is_none() {
+            if self.dxgi.is_none() && !self.dxgi_failed {
+                self.dxgi = Dxgi::new(&self.window, self.width, self.height);
+                self.dxgi_failed = self.dxgi.is_none();
+            }
+            if self.dxgi.is_some() {
+                let dxgi = self.dxgi.as_mut().expect("just checked");
+                let presented = dxgi.frame(paint);
+                if presented {
+                    self.presented = Some(Instant::now());
+                } else {
+                    self.dxgi = None;
+                    self.dxgi_failed = true;
+                    // Present this frame again through the surface fallback.
+                    self.window.request_redraw();
+                }
+                return true;
+            }
         }
         #[cfg(target_os = "linux")]
         if let Some(wayland) = &mut self.wayland {
@@ -205,6 +245,9 @@ impl Presenter {
 
     /// When to release the idle buffer; `None` if released, never presented or not releasable.
     pub(crate) fn purgeable_at(&self) -> Option<Instant> {
+        #[cfg(windows)]
+        let held = self.releasable && (self.surface.is_some() || self.dxgi.is_some());
+        #[cfg(not(windows))]
         let held = self.releasable && self.surface.is_some();
         self.presented.filter(|_| held).map(|at| at + RELEASE_IDLE)
     }
@@ -213,6 +256,10 @@ impl Presenter {
     pub(crate) fn make_idle_purgeable(&mut self) {
         if self.purgeable_at().is_some_and(|at| Instant::now() >= at) {
             self.surface = None;
+            #[cfg(windows)]
+            {
+                self.dxgi = None;
+            }
             self.presented = None;
             #[cfg(target_os = "linux")]
             if let Some(wire) = &mut self.wire {
@@ -257,6 +304,8 @@ impl Presenter {
             }
             // The surface is created again when it presents next.
             (self.surface, self.presented) = (None, None);
+            self.dxgi = None;
+            self.dxgi_failed = false;
         }
         #[cfg(windows)]
         return self.layered.is_some();
