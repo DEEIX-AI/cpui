@@ -441,7 +441,8 @@ impl Ui<'_> {
     ///
     /// [`Options::decorations`] sets how the window opens. You can pass a setting every frame:
     /// CPUI asks the system only when the setting changes, even if the system has since changed
-    /// the decorations. Ignored on the web and mobile and for transparent windows on Windows,
+    /// the decorations. A change asked for while the window is full screen takes effect when it
+    /// leaves full screen. Ignored on the web and mobile and for transparent windows on Windows,
     /// which always have no decorations.
     ///
     /// # Examples

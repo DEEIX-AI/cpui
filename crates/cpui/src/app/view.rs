@@ -170,6 +170,9 @@ pub(super) struct View {
     pub(super) transparent: bool,
     /// The decoration setting, initially from the options and then as last requested.
     decorations: bool,
+    /// The decoration setting last sent to the window. It trails `decorations` while full
+    /// screen, where the change waits for the window to leave.
+    applied_decorations: bool,
     /// Whether the pointer goes through the window, as last sent to it.
     click_through: bool,
     /// The edge of a window without decorations under the pointer, which a press resizes by.
@@ -299,6 +302,7 @@ impl View {
         View {
             key,
             decorations: options.decorations,
+            applied_decorations: options.decorations,
             options,
             ctx,
             surface: None,
@@ -620,15 +624,7 @@ impl View {
         {
             self.decorations = decorations;
             self.track_edge(None);
-            #[cfg(windows)]
-            if self.options.resizable {
-                platform::set_sizing_frame(&window, !decorations);
-            }
-            window.set_decorations(decorations);
-            if self.options.integrated_title_bar {
-                self.sync_insets();
-            }
-            window.request_redraw();
+            self.apply_decorations(&window);
         }
         // Placed before it shows, so as not to show where it was first.
         if let Some((x, y)) = output.window_position.filter(|_| !MOBILE) {
@@ -880,6 +876,9 @@ impl View {
             }
             return;
         }
+        if let Some(window) = self.window().cloned() {
+            self.apply_decorations(&window);
+        }
         if let Some(surface) = &mut self.surface {
             surface.renderer.resize();
         }
@@ -923,6 +922,24 @@ impl View {
         let maximized =
             !MOBILE && self.window().is_some_and(|window| platform::is_maximized(window));
         self.ctx.set_window_maximized(maximized);
+    }
+
+    /// Sends a decoration change to the window. A window that is full screen takes it when it
+    /// leaves, as winit restores the style mask as it exits and would drop the change.
+    fn apply_decorations(&mut self, window: &WinitWindow) {
+        if self.decorations == self.applied_decorations || platform::is_fullscreen(window) {
+            return;
+        }
+        self.applied_decorations = self.decorations;
+        #[cfg(windows)]
+        if self.options.resizable {
+            platform::set_sizing_frame(window, !self.decorations);
+        }
+        window.set_decorations(self.decorations);
+        if self.options.integrated_title_bar {
+            self.sync_insets();
+        }
+        window.request_redraw();
     }
 
     /// Whether a press on an edge resizes the window: one without decorations that the user may

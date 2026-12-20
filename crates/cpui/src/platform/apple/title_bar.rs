@@ -146,6 +146,22 @@ unsafe impl Encode for CGSize {
     const ENCODING: Encoding = Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]);
 }
 
+/// Whether `window` is full screen, including while its transition is still running.
+pub(crate) fn is_fullscreen(window: &Window) -> bool {
+    let Some(view) = ns_view(window) else {
+        return false;
+    };
+    // SAFETY: public AppKit methods on a live view's window, on the main thread.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        let Some(ns_window) = ns_window.as_ref() else {
+            return false;
+        };
+        let mask: usize = msg_send![ns_window, styleMask];
+        mask & FULL_SCREEN != 0
+    }
+}
+
 /// Whether `window` is zoomed. The system tells only for a window with a title bar that may be
 /// resized; winit gives any other window those for a moment, which replaces its views and can end
 /// a text composition. Such a window is compared with the size zooming gives it instead: the

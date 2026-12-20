@@ -615,6 +615,14 @@ pub(crate) fn is_maximized(window: &Window) -> bool {
     window.is_maximized()
 }
 
+/// Whether `window` is full screen, including while it enters or leaves full screen.
+pub(crate) fn is_fullscreen(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return apple::is_fullscreen(window) || window.fullscreen().is_some();
+    #[cfg(not(target_os = "macos"))]
+    window.fullscreen().is_some()
+}
+
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
 pub(crate) fn apple_keys() -> bool {
     #[cfg(target_arch = "wasm32")]
