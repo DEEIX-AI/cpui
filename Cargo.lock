@@ -586,7 +586,7 @@ checksum = "7f8f80099a98041a3d1622845c271458a2d73e688351bf3cb999266764b81d48"
 
 [[package]]
 name = "cpui"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "accesskit",
  "accesskit_consumer",
@@ -624,14 +624,14 @@ dependencies = [
 
 [[package]]
 name = "cpui-bench"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "cpui",
 ]
 
 [[package]]
 name = "cpui-desktop"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "async-channel",
  "cpui",
@@ -645,18 +645,18 @@ dependencies = [
 
 [[package]]
 name = "cpui-icons"
-version = "0.4.1"
+version = "0.4.2"
 
 [[package]]
 name = "cpui-mobile-gallery"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "cpui",
 ]
 
 [[package]]
 name = "cpui-notify"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "async-channel",
  "block2 0.6.2",
@@ -669,7 +669,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-render"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "fontconfig",
  "harfrust",
@@ -704,7 +704,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-site-live"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "cpui",
  "js-sys",
@@ -713,7 +713,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-snapshots"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "cpui",
  "cpui-render",
@@ -721,7 +721,7 @@ dependencies = [
 
 [[package]]
 name = "cpui-test"
-version = "0.4.1"
+version = "0.4.2"
 dependencies = [
  "cpui",
  "cpui-render",

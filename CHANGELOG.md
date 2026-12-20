@@ -2,20 +2,28 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.4.2] - 2026-12-20
+
+Windows DXGI dirty-rect presentation and 1-frame latency bound, linear sRGB text and gradient blending, fractional-DPI vertical autohinting and ClearType contrast support, HiDPI glyph cache scaling and AVX2 coverage blending, bilinear RGBA upscaling and 2×2 sub-pixel rounded-corner antialiasing, plus `CellSpan` and `Frame::cell_char_in` for borrowing spare cells in monospaced grids.
 
 ### Added
 
-- `CellSpan` and `Frame::cell_char_in` allow oversized cell glyphs to borrow trailing empty cells at full size anchored to the first cell before narrowing or scaling down, while narrower glyphs ignore `spare` and stay centered in their own cells.
-- `FontSystem::set_text_contrast` applies an optional ClearType contrast override (`1000..=2200`) to text coverage curves, and Windows reads and watches `SPI_GETFONTSMOOTHINGCONTRAST` automatically.
+- `CellSpan` and `Frame::cell_char_in` allow oversized cell glyphs to borrow trailing empty cells at full size anchored to the first cell before narrowing or scaling down, while narrower glyphs ignore `spare` and stay centered in their own cells. (#574)
+- `FontSystem::set_text_contrast` applies an optional ClearType contrast override (`1000..=2200`) to text coverage curves, and Windows reads and watches `SPI_GETFONTSMOOTHINGCONTRAST` automatically. (#573)
+
+### Changed
+
+- Windows DXGI presentation uploads only painted dirty rectangles through `UpdateSubresource`, presents with `IDXGISwapChain1::Present1` on `DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL` after the initial full frame, and bounds swap-chain frame latency to 1 with a waitable frame-latency object. (#573)
+- Coverage mask blending dispatches through `wide` AVX2 loops on x86-64, the outline scaler cache increases from 8 to 24 entries, and the glyph cache budget scales with display DPI (up to 8 MiB per generation) to avoid 2×/4K CJK cache churn. (#573)
+- Text blends grayscale and subpixel glyphs in linear sRGB light via a shared 12-bit L1 LUT (including opaque pixels on transparent canvases) with calibrated contrast, eliminating dark halos on colored text and color fringing on LCD subpixel edges. (#573)
+- Gradients interpolate color stops in premultiplied linear sRGB space so complementary hues stay luminous without dark gray midpoints. (#573)
 
 ### Fixed
 
-- Windows DXGI presentation uploads only the painted dirty rectangles through `UpdateSubresource`, passes them to `IDXGISwapChain1::Present1` after the initial full frame, and bounds frame latency to 1 with a waitable swap chain.
-- Coverage mask blending uses the `wide` AVX2 dispatch on x86-64, the outline scaler cache grows to 24 entries, and the glyph cache budget scales up with display DPI (up to 8 MiB per generation) to prevent 2×/4K CJK churn.
-- Text at fractional physical pixel sizes (such as 125% and 150% DPI scaling) uses vertical-only autohinting instead of turning hinting off, keeping horizontal stems sharp without TrueType integer-ppem stem jumps; system subpixel text at `>= 2×` DPI outside fontconfig uses `LcdFilter::Light`.
-- Text blends grayscale and subpixel glyphs in linear sRGB light and selects its coverage curve from ink luminance rather than window background, avoiding dark halos on colored/subpixel text and keeping stem weight consistent across light and dark surfaces.
-- `scale_rgba` uses premultiplied bilinear interpolation when upscaling RGBA images and color emoji, rounded-corner boundary pixels use 2×2 sub-pixel SDF averaging for smoother small radii, and gradients interpolate stops in premultiplied linear sRGB space.
+- Text at fractional physical pixel sizes (such as 125% and 150% DPI scaling) uses vertical-only autohinting instead of disabling hinting, keeping horizontal stems sharp without TrueType integer-ppem stem jumps; system subpixel text at `>= 2×` DPI outside fontconfig uses `LcdFilter::Light`. (#573)
+- Text selects its light or dark coverage curve from the ink's own luminance rather than the window background, keeping stem weight consistent for white text on dark tooltips/buttons and dark text on light cards inside dark windows. (#573)
+- `scale_rgba` uses premultiplied bilinear interpolation when upscaling RGBA images and color emoji instead of nearest-neighbor sampling, eliminating blocky edges on HiDPI displays without darkening transparent borders. (#573)
+- Rounded-corner boundary pixels across fills, clips, gradients, and restored corners share a 2×2 sub-pixel SDF coverage calculation, smoothing small radii (`2–4 px`) without seams. (#573)
 
 ## [0.4.1] - 2026-12-20
 
@@ -635,6 +643,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[0.4.2]: https://github.com/DEEIX-AI/cpui/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/DEEIX-AI/cpui/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/DEEIX-AI/cpui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DEEIX-AI/cpui/compare/v0.2.1...v0.3.0
