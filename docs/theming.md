@@ -565,6 +565,32 @@ fn slide(ui: &mut Ui<'_>, open: &mut bool) {
 }
 ```
 
+For movement that should carry velocity when a target changes mid-flight, `ui.spring(key, target)`
+returns a value driven by a critically damped spring: from rest it settles without overshoot,
+while a reversal keeps moving briefly before turning back. A new key starts at its target.
+`ui.spring_with(key, target, spring)` takes its own `Spring`, whose `frequency` in radians per
+second sets how fast it moves and whose `damping` ratio sets overshoot; `ui.snap_spring(key,
+value)` places it at a value at rest, clearing its velocity, when a custom widget takes over
+direct manipulation. Supply the target every frame; redraws are requested only until it settles,
+and a theme with `motion` 0 snaps to the target.
+
+```rust
+use cpui::{Rect, Spring, Ui};
+
+fn marker(ui: &mut Ui<'_>, dragging: bool, pointer_x: f32, target_x: f32) {
+    let spring = Spring::critically_damped().frequency(30.0);
+    let x = if dragging {
+        ui.snap_spring("marker", pointer_x)
+    } else {
+        ui.spring_with("marker", target_x, spring)
+    };
+    ui.canvas(200, 8).paint(|p| {
+        let accent = p.theme().accent;
+        p.rect(Rect::new(x, 0.0, 8.0, 8.0), accent);
+    });
+}
+```
+
 ### Motion effects
 
 An app can turn off one kind of built-in motion while the rest keeps moving, with

@@ -804,6 +804,8 @@ pub(crate) struct TouchpadMotion {
     pub(crate) zoom: f32,
     /// A pan began.
     pub(crate) began: bool,
+    /// The gesture and its momentum ended.
+    pub(crate) ended: bool,
 }
 
 impl Default for TouchpadMotion {
@@ -812,6 +814,7 @@ impl Default for TouchpadMotion {
             pan: (0.0, 0.0),
             zoom: 1.0,
             began: false,
+            ended: false,
         }
     }
 }

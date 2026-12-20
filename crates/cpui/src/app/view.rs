@@ -17,7 +17,7 @@ use winit::window::{
 use super::runner::Event;
 use super::touch::Touch;
 use super::{App, Appearance, Options, TextScale, Waker};
-use crate::context::{Context, FrameOutput};
+use crate::context::{Context, FrameOutput, MOMENTUM_HANDOFF};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::drag_out::drag_image;
 use crate::drag_out::{DragEnd, DragOut};
@@ -28,9 +28,6 @@ use crate::platform::{self, Instant, MOBILE, Native, screens};
 use crate::theme::Theme;
 use crate::window::{Attention, Window};
 use crate::wrap;
-
-/// Momentum that starts this soon after a finger lifts from a trackpad goes on with its gesture.
-const MOMENTUM_HANDOFF: std::time::Duration = std::time::Duration::from_millis(50);
 
 /// Whether a window without decorations is resized by its edges here, in [`EDGE`]. macOS does
 /// it itself, and the web and mobile have no windows to resize.
@@ -1118,10 +1115,11 @@ impl View {
         let scale = self.input_scale() as f32;
         let (x, y) = self.turned(-motion.pan.0 / scale, -motion.pan.1 / scale);
         let input = &mut self.ctx.input;
+        input.scroll_began |= motion.began;
+        input.scroll_ended |= motion.ended;
         if (x, y) != (0.0, 0.0) {
             input.scroll_x += x;
             input.scroll += y;
-            input.scroll_began |= motion.began;
             input.scroll_at.get_or_insert(Instant::now());
         }
         if motion.zoom != 1.0
@@ -1309,11 +1307,15 @@ impl View {
                 // A finger touching a trackpad starts a gesture, where the platform tells; the
                 // momentum that starts as it lifts goes on with it.
                 let now = Instant::now();
-                let handoff = (x, y) != (0.0, 0.0)
+                let handoff = phase == TouchPhase::Started
                     && (self.wheel_ended)
                         .is_some_and(|at| now.saturating_duration_since(at) < MOMENTUM_HANDOFF);
                 self.ctx.input.scroll_began |= phase == TouchPhase::Started && !handoff;
-                self.wheel_ended = (phase == TouchPhase::Ended).then_some(now);
+                self.ctx.input.scroll_ended |=
+                    matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled);
+                if phase == TouchPhase::Ended {
+                    self.wheel_ended = Some(now);
+                }
                 self.ctx.input.scroll_at.get_or_insert(now);
                 self.ctx.input.scroll_x += x;
                 self.ctx.input.scroll += y;
