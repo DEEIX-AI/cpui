@@ -34,6 +34,13 @@ struct Entry {
     read: u64,
 }
 
+impl Entry {
+    /// Whether this entry holds the levels of `text` in `dir`.
+    fn matches(&self, text: &str, dir: Direction) -> bool {
+        self.dir == dir && self.text.as_ref() == text
+    }
+}
+
 impl Bidi {
     /// Advances the frame counter used to choose which entry to evict when the cache is full.
     pub(crate) fn new_frame(&mut self) {
@@ -57,22 +64,18 @@ impl Bidi {
         out[ink..].fill(Self::level(dir));
     }
 
-    /// The entry of the paragraph `text`, resolved if it was not kept.
+    /// The entry of the paragraph `text`, resolved if it was not kept. Paragraphs are matched by
+    /// content, as a buffer can hold another at the same address.
     fn entry(&mut self, text: &str, dir: Direction) -> usize {
         let frame = self.frame;
         if let Some(entry) = self.last
             && let Some(kept) = self.entries.get_mut(entry)
-            && kept.dir == dir
-            && kept.text.as_ref() == text
+            && kept.matches(text, dir)
         {
             kept.read = frame;
             return entry;
         }
-        let found = self
-            .entries
-            .iter()
-            .position(|entry| entry.dir == dir && entry.text.as_ref() == text);
-        let entry = match found {
+        let entry = match self.entries.iter().position(|entry| entry.matches(text, dir)) {
             Some(entry) => entry,
             None => {
                 let levels = BidiInfo::new(text, Some(Self::level(dir))).levels;
