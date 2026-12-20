@@ -3,29 +3,29 @@
 
 #![allow(unsafe_code)] // Direct3D and DXGI calls
 
-use windows::Win32::Foundation::{HMODULE, HWND};
+use windows::Win32::Foundation::{HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1,
     D3D_FEATURE_LEVEL_11_0,
 };
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
+    D3D11_BOX, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
+    D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_UNKNOWN, DXGI_SAMPLE_DESC,
 };
 use windows::Win32::Graphics::Dxgi::{
-    DXGI_MWA_NO_ALT_ENTER, DXGI_PRESENT, DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1,
-    DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_DISCARD, DXGI_USAGE_RENDER_TARGET_OUTPUT,
-    IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
+    DXGI_MWA_NO_ALT_ENTER, DXGI_PRESENT, DXGI_PRESENT_PARAMETERS, DXGI_SCALING_STRETCH,
+    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
+    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
 };
 use windows::core::{BOOL, Interface};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use crate::draw::canvas::Canvas;
-use crate::region::Region;
+use crate::draw::canvas::{Canvas, IRect};
+use crate::region::{self, Region};
 
 /// A swap chain showing the frames drawn on the CPU, presented in step with the display.
 pub(crate) struct Dxgi {
@@ -142,27 +142,99 @@ impl Dxgi {
     ) -> bool {
         let (width, height) = (self.width as usize, self.height as usize);
         let age = self.drawn.then_some(1);
-        let _ = paint(Canvas::new(&mut self.pixels[..], width, height, width), age);
-        self.drawn = true;
+        let painted = paint(Canvas::new(&mut self.pixels[..], width, height, width), age);
+        let mut dirty = [RECT::default(); region::MAX];
+        let rects = if self.drawn {
+            damage(painted, (self.width, self.height), &mut dirty)
+        } else {
+            None
+        };
+        let row_pitch = self.width * 4;
         // SAFETY: the texture and the back buffer have the same size and format, and `pixels`
         // holds `width * height` `0xAARRGGBB` pixels, which `B8G8R8A8_UNORM` reads in that
-        // order, with a row pitch of `width * 4` bytes. Present waits for the next refresh.
-        unsafe {
-            self.context.UpdateSubresource(
-                &self.texture,
-                0,
-                None,
-                self.pixels.as_ptr().cast(),
-                self.width * 4,
-                0,
-            );
+        // order, with a row pitch of `row_pitch` bytes. Every rectangle in `rects` is non-empty
+        // and clamped to `(width, height)`, so `pixels[offset..]` and `dst` stay in bounds.
+        // Present waits for the next refresh; the first frame after creation or resize presents
+        // whole before any subsequent frame passes dirty rectangles to `Present1`.
+        let presented = unsafe {
+            match rects {
+                Some(rects) => {
+                    for &rect in rects {
+                        let offset = rect.top as usize * width + rect.left as usize;
+                        let dst = D3D11_BOX {
+                            left: rect.left as u32,
+                            top: rect.top as u32,
+                            front: 0,
+                            right: rect.right as u32,
+                            bottom: rect.bottom as u32,
+                            back: 1,
+                        };
+                        self.context.UpdateSubresource(
+                            &self.texture,
+                            0,
+                            Some(&dst),
+                            self.pixels[offset..].as_ptr().cast(),
+                            row_pitch,
+                            0,
+                        );
+                    }
+                }
+                None => {
+                    self.context.UpdateSubresource(
+                        &self.texture,
+                        0,
+                        None,
+                        self.pixels.as_ptr().cast(),
+                        row_pitch,
+                        0,
+                    );
+                }
+            }
             let Ok(back) = self.swap_chain.GetBuffer::<ID3D11Texture2D>(0) else {
                 return false;
             };
             self.context.CopyResource(&back, &self.texture);
-            self.swap_chain.Present(1, DXGI_PRESENT(0)).ok().is_ok()
+            match rects {
+                Some(rects) if !rects.is_empty() => {
+                    let params = DXGI_PRESENT_PARAMETERS {
+                        DirtyRectsCount: rects.len() as u32,
+                        pDirtyRects: rects.as_ptr().cast_mut(),
+                        pScrollRect: std::ptr::null_mut(),
+                        pScrollOffset: std::ptr::null_mut(),
+                    };
+                    self.swap_chain.Present1(1, DXGI_PRESENT(0), &params).ok().is_ok()
+                }
+                _ => self.swap_chain.Present(1, DXGI_PRESENT(0)).ok().is_ok(),
+            }
+        };
+        if presented {
+            self.drawn = true;
+        }
+        presented
+    }
+}
+
+/// Non-empty dirty rectangles of `painted`, clamped to `(width, height)`; `None` when the whole
+/// texture must be uploaded.
+fn damage<'a>(
+    painted: Option<Region>,
+    (width, height): (u32, u32),
+    out: &'a mut [RECT; region::MAX],
+) -> Option<&'a [RECT]> {
+    let all = IRect::new(0, 0, width as i32, height as i32);
+    let mut count = 0;
+    for rect in painted?.iter().map(|rect| rect.intersect(all)) {
+        if !rect.is_empty() {
+            out[count] = RECT {
+                left: rect.x0,
+                top: rect.y0,
+                right: rect.x1,
+                bottom: rect.y1,
+            };
+            count += 1;
         }
     }
+    Some(&out[..count])
 }
 
 /// The swap chain of an opaque window: a two-buffer flip model in the pixel order of the frames.
@@ -179,7 +251,7 @@ fn swap_chain_desc(width: u32, height: u32) -> DXGI_SWAP_CHAIN_DESC1 {
         BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
         BufferCount: 2,
         Scaling: DXGI_SCALING_STRETCH,
-        SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
+        SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
         AlphaMode: DXGI_ALPHA_MODE_IGNORE,
         Flags: 0,
     }
@@ -218,9 +290,32 @@ mod tests {
     fn frames_are_presented_by_a_two_buffer_flip_model_in_bgra() {
         let desc = swap_chain_desc(800, 600);
         assert_eq!(desc.Format, DXGI_FORMAT_B8G8R8A8_UNORM);
-        assert_eq!(desc.SwapEffect, DXGI_SWAP_EFFECT_FLIP_DISCARD);
+        assert_eq!(desc.SwapEffect, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL);
         assert_eq!(desc.BufferCount, 2);
         assert_eq!(desc.AlphaMode, DXGI_ALPHA_MODE_IGNORE);
         assert_eq!((desc.Width, desc.Height), (800, 600));
+    }
+
+    #[test]
+    fn damage_clamps_dirty_rects_and_keeps_none_for_full_frames() {
+        let mut out = [RECT::default(); region::MAX];
+        assert!(damage(None, (800, 600), &mut out).is_none());
+        assert_eq!(
+            damage(Some(Region::EMPTY), (800, 600), &mut out).unwrap().len(),
+            0
+        );
+        let mut region = Region::EMPTY;
+        region.add(IRect::new(-10, 5, 40, 25));
+        region.add(IRect::new(780, 590, 900, 700));
+        let rects = damage(Some(region), (800, 600), &mut out).unwrap();
+        assert_eq!(rects.len(), 2);
+        assert_eq!(
+            (rects[0].left, rects[0].top, rects[0].right, rects[0].bottom),
+            (0, 5, 40, 25)
+        );
+        assert_eq!(
+            (rects[1].left, rects[1].top, rects[1].right, rects[1].bottom),
+            (780, 590, 800, 600)
+        );
     }
 }
