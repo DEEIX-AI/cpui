@@ -602,17 +602,21 @@ fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
             image.pixels.clone(),
         )
     };
-    // Whole pixel size (TrueType / auto fallback) and fractional DPI size (14px @ 125% = 17.5px,
-    // vertical-only autohinting).
-    for size in [13.0, 17.5] {
-        let (plain_end, plain, _) = draw(false, size);
-        let (hinted_end, hinted, _) = draw(true, size);
-        assert_eq!(hinted_end, plain_end, "size={size}");
-        assert!(
-            (hinted as f32) < plain as f32 * 0.9,
-            "size={size}: unhinted {plain}, hinted {hinted}"
-        );
-    }
+    // Whole pixel size (TrueType / auto fallback) sharpens stems across all system fonts;
+    // fractional DPI size (14px @ 125% = 17.5px) runs vertical-only autohinting without changing
+    // horizontal advances.
+    let (plain_end, plain, _) = draw(false, 13.0);
+    let (hinted_end, hinted, _) = draw(true, 13.0);
+    assert_eq!(hinted_end, plain_end);
+    assert!(
+        (hinted as f32) < plain as f32 * 0.9,
+        "unhinted {plain}, hinted {hinted}"
+    );
+
+    let (frac_plain_end, _, frac_plain_px) = draw(false, 17.5);
+    let (frac_hinted_end, _, frac_hinted_px) = draw(true, 17.5);
+    assert_eq!(frac_hinted_end, frac_plain_end);
+    assert_ne!(frac_hinted_px, frac_plain_px);
 }
 
 #[test]

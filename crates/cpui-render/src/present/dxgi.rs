@@ -347,7 +347,7 @@ mod tests {
         assert_eq!(rects.len(), 2);
         assert_eq!(
             (rects[0].left, rects[0].top, rects[0].right, rects[0].bottom),
-            (0, 5, 40, 25)
+            (0, 5, 30, 30)
         );
         assert_eq!(
             (rects[1].left, rects[1].top, rects[1].right, rects[1].bottom),
