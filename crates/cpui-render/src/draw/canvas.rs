@@ -1031,12 +1031,8 @@ impl Canvas<'_> {
         }
     }
 
-    /// Draws an 8-bit glyph coverage mask in `color`, blending in linear sRGB on opaque canvases.
+    /// Draws an 8-bit glyph coverage mask in `color`, blending in linear sRGB on opaque pixels.
     fn glyph_coverage(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
-        if self.alpha {
-            self.coverage_as::<true>(area, data, color, clip);
-            return;
-        }
         let opacity = (color >> 24) & 0xff;
         let Some(v) = self.visible(area, clip).filter(|_| opacity > 0) else {
             return;
@@ -1045,12 +1041,13 @@ impl Canvas<'_> {
         let lut = srgb::lut();
         let src_lin = lut.rgb(color);
         let solid = color | 0xff00_0000;
+        let alpha = self.alpha;
 
         for y in v.y0..v.y1 {
             let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
             let mask = &data[src..src + cols];
             let row = self.row(y, v);
-            if opacity == 255 {
+            if !alpha && opacity == 255 {
                 for (p, &m) in row.iter_mut().zip(mask) {
                     match m {
                         0 => {}
@@ -1060,11 +1057,23 @@ impl Canvas<'_> {
                 }
             } else {
                 for (p, &m) in row.iter_mut().zip(mask) {
-                    if m != 0 {
-                        let sa = div255(opacity * u32::from(m));
-                        if sa != 0 {
-                            *p = lut.mix(*p, src_lin, sa);
-                        }
+                    if m == 0 {
+                        continue;
+                    }
+                    let sa = if opacity == 255 {
+                        u32::from(m)
+                    } else {
+                        div255(opacity * u32::from(m))
+                    };
+                    if sa == 0 {
+                        continue;
+                    }
+                    if alpha && (*p >> 24) < 255 {
+                        *p = mix_alpha(*p, color, sa);
+                    } else if sa == 255 {
+                        *p = solid;
+                    } else {
+                        *p = lut.mix(*p, src_lin, sa);
                     }
                 }
             }

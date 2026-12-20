@@ -248,11 +248,11 @@ impl Drop for Dxgi {
 
 /// Non-empty dirty rectangles of `painted`, clamped to `(width, height)`; `None` when the whole
 /// texture must be uploaded.
-fn damage<'a>(
+fn damage(
     painted: Option<Region>,
     (width, height): (u32, u32),
-    out: &'a mut [RECT; region::MAX],
-) -> Option<&'a [RECT]> {
+    out: &mut [RECT; region::MAX],
+) -> Option<&[RECT]> {
     let all = IRect::new(0, 0, width as i32, height as i32);
     let mut count = 0;
     for rect in painted?.iter().map(|rect| rect.intersect(all)) {
