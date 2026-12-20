@@ -979,19 +979,21 @@ impl<'u, 'a> Container<'u, 'a> {
     /// Scales the container's children and their subtrees by `factor`.
     ///
     /// Scaling pivots around the container's content top-left corner, for zoomable views such as
-    /// node graphs, diagrams or previews. The container's own box (size, padding, background,
-    /// border, radius, shadow and clip) stays in its parent's coordinate space; its children are
-    /// laid out at unscaled sizes and drawn, hit-tested, focused and described to assistive
-    /// technology at the scaled coordinates. A content-sized container fits the scaled bounds of
-    /// its children; a fixed or filling one gives its children `1 / factor` as much local room.
-    /// Pair with [`translate`](Container::translate) to pan and
+    /// node graphs, diagrams or previews. To scale the entire interface including popups, menus
+    /// and text, use [`Options::zoom`](crate::Options::zoom) or [`Ui::set_zoom`] instead. The
+    /// container's own box (size, padding, background, border, radius, shadow and clip) stays in
+    /// its parent's coordinate space; its children are laid out at unscaled sizes and drawn,
+    /// hit-tested, focused and described to assistive technology at the scaled coordinates. A
+    /// content-sized container fits the scaled bounds of its children; a fixed or filling one
+    /// gives its children `1 / factor` as much local room. Pair with
+    /// [`translate`](Container::translate) to pan and
     /// [`overflow_hidden`](Container::overflow_hidden) to clip to a viewport.
     ///
     /// `factor` is clamped to `0.05..=16.0` (and composed nested scales stay within that range);
     /// non-positive or non-finite values fall back to `1.0`. Text keeps its unscaled layout
     /// advances and is rasterized crisply at the scaled size. Popups, menus, tooltips, selects,
-    /// comboboxes and overlays declared inside open in unscaled window coordinates, anchored to
-    /// the widget's transformed bounds. [`Ui::pointer`] and [`Response::rect`] report window
+    /// comboboxes and overlays declared inside open at unscaled sizes in window coordinates,
+    /// anchored to the widget's transformed bounds. [`Ui::pointer`] and [`Response::rect`] report window
     /// logical coordinates; divide their difference by [`Ui::subtree_scale`] to recover local
     /// coordinates. A scroll area or an overlay ignores this method; place a scaled container
     /// inside one, or a scroll area inside a scaled container, instead.

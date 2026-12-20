@@ -616,7 +616,7 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
 fn emoji_are_rasterized_once_whatever_the_pen_position() {
     let mut renderer = Renderer::offscreen(200.0, 60.0, 1.0, Color::hex(0xffffff)).unwrap();
     // Skip without a color emoji font; fontconfig may substitute one lacking emoji.
-    let has_emoji = (renderer.fonts.0.borrow_mut().fonts.emoji_face())
+    let has_emoji = (renderer.fonts.0.borrow_mut().fonts.emoji_face("😀"))
         .is_some_and(|(_, face)| face.glyph('😀') != 0);
     if !has_emoji {
         return;
@@ -1261,4 +1261,44 @@ fn tabular_figures_give_digits_one_width() {
     assert_eq!(fs.measure(tabular, "1111"), fs.measure(tabular, "8888"));
     let caret = fs.caret_x(tabular, "18", crate::Direction::Ltr, 1);
     assert_eq!(caret * 2.0, fs.measure(tabular, "18"), "carets follow");
+}
+
+#[test]
+fn preloaded_fonts_load_on_a_worker_thread() {
+    fn assert_send<T: Send>() {}
+    assert_send::<FontPreload>();
+
+    let preload = std::thread::spawn(|| FontPreload::new(&FontSet::default()))
+        .join()
+        .expect("preload thread panicked")
+        .expect("system fonts");
+    let mut renderer = Renderer::offscreen_with_preload(80.0, 30.0, 1.0, Color::hex(0), preload);
+    let mut direct = Renderer::offscreen(80.0, 30.0, 1.0, Color::hex(0)).unwrap();
+    let font = Font::mono(14.0);
+    assert_eq!(
+        renderer.font_system().metrics(font).cell,
+        direct.font_system().metrics(font).cell
+    );
+    assert_eq!(
+        renderer.font_system().measure(font, "hello"),
+        direct.font_system().measure(font, "hello")
+    );
+    let paint = |frame: &mut Frame<'_>| {
+        let clip = frame.bounds();
+        let cell = frame.metrics(font).cell;
+        frame.cell_ascii_run(
+            font,
+            (4.0, 22.0),
+            cell,
+            "hello 123",
+            Color::hex(0xffffff),
+            clip,
+        );
+    };
+    renderer.draw(paint);
+    direct.draw(paint);
+    assert_eq!(
+        renderer.snapshot().unwrap().pixels,
+        direct.snapshot().unwrap().pixels
+    );
 }

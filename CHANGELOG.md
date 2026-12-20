@@ -6,19 +6,33 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Frame::cell_ascii_run` draws a run of ASCII text in cells with the font, color, clip and baseline set up once, and `FontPreload` loads fonts on any thread for `FontSystem::from_preload`, `Renderer::with_preload` and `Renderer::offscreen_with_preload` so startup can overlap font discovery with other work. (#553)
+- `Ui::spring` and `Ui::spring_with` give custom widgets a keyed scalar spring in logical units that keeps its velocity when the target changes mid-flight, with `Spring::critically_damped`, `Spring` tuning and `Ui::snap_spring` to reset it at rest; redraws are requested only until it settles, and motion off snaps to the target. (#561)
+- `FontSet::features` and `FontStack::features` turn OpenType features such as stylistic sets, character variants and slashed zeros on or off for interface, monospaced and custom text with `FontFeature`; features that replace a character with one glyph also apply to cell glyphs, and fonts without requested features draw as before. (#545)
 - A theme can turn built-in motion off by effect while the rest keeps moving: `MotionEffect` and `MotionEffects` with `Theme::with_motion_effect`, `Theme::with_motion_effects` and `Theme::motion_enabled` cover wheel and list scrolling, reorder movement, popups and control feedback, while `motion` at 0 still disables everything and turning it back on restores the choices. (#542)
 - `Ui::reveal` fades a subtree of your own out like a popup while keeping it inert, removing it from pointer input, keyboard traversal and assistive technology at once, clearing focus inside it, optionally restoring focus to a trigger, and stopping its build once hidden. (#542)
 - `TableRow::response` gives the response of a whole row, so a table row can be a `Ui::drag_out` source without its cells taking the press from the table. (#543)
 - `DragOut::files_later` drags files whose paths are made only when the program they are dropped on asks for them, so files that first have to be extracted need no button held until they exist. (#543)
+- `Ui::set_decorations` shows or hides the system's title bar and border without reopening the window. (#549)
 - `Element::free_text` makes a combobox of a `String` take any text as its value, which follows the typing, shows in the field while no option is it, and is submitted by Enter when there is no option to choose, while Escape puts back the value the typing began with.
 - A combobox reports `submitted` when Enter is pressed with its list closed, and `pasted` when text is pasted into its field.
 
 ### Fixed
 
+- Selects and comboboxes inside a scaled container open their option list at the field's unscaled local width rather than the transformed width, so lists keep consistent 1× proportions at every subtree scale. (#552)
+- On Wayland, windows present through `wl_shm` buffers with rows padded to 256 bytes, so KWin with nouveau no longer shears or corrupts frames at widths such as 1366 pixels, and a resize no longer reuses the buffer age of an old-size buffer. (#563)
+- A continuous trackpad gesture keeps scrolling the area it began in when the pointer moves over a sibling scroll area and through the momentum after the fingers lift, instead of handing the rest to the sibling; a closed or covered area drops its remaining momentum, while each mouse-wheel notch still scrolls under the pointer. (#561)
+- A middle-button drag repaints as it moves and keeps the pointer past the window edge, so panning a canvas from over a button or a card follows the drag instead of jumping on release or stopping at the edge. (#556)
+- Tab and Shift+Tab now reach a toast's corner close button even when the toast has no action and the button stays transparent until focused, so persistent toasts can be dismissed from the keyboard. (#554)
+- Adjacent runs of non-ASCII text in different colors no longer overlap in rich text. (#551)
+- Measuring or drawing wrapped bidirectional rows through a reused string buffer no longer panics or reuses the previous paragraph's levels. (#547)
+- On X11, the candidate window of an input method such as IBus follows the caret, and the composition stays inline in the field on servers whose libX11 cannot place candidates through preedit callbacks; Wayland and X11 without an input method keep the previous path. (#545)
+- An opaque window on Windows presents through a DXGI flip-model swap chain in step with desktop composition, so frames repainted every refresh no longer tear at high refresh rates. (#545)
 - A submenu stays open while the pointer travels diagonally across another row toward its panel, while a straight move to another row takes over at once and a click, pause or the end of the travel still switches. (#541)
 - Menus, selects and comboboxes draw the active row with one background that slides to the row that takes over when the arrows, pointer or a scroll change it, instead of each row fading its own highlight in and out. (#541)
 - A text area remembers the caret's preferred column while moving up and down through short rows, including with Shift, instead of drifting left until a horizontal move, edit or pointer placement sets it aside. (#536)
 - An X11 window presents its frame again on every redraw the system asks for, so the first frame shows at startup instead of staying black until something changes the UI. (#535)
+- A configured color emoji font draws the emoji it has in every kind of text, ahead of the system's emoji font, so flags show on Windows, whose own emoji font has none, once a font that has them is listed. (#533)
 - A reorderable list drops the carried item at the slot of the release point in the list as it is then, even when the app removed or reordered items while it was carried, and no longer panics when the list shrinks. (#524)
 - A floating panel keeps its place against the window's margin when the window narrows, instead of jumping a panel width across; a context menu still opens up or left of the pointer where it would run past the edge. (#524)
 - A combobox applies typed or pasted text before the list keys that came with it, so Enter and the arrows act on the options the text leaves. (#524)

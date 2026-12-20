@@ -214,14 +214,15 @@ fn card(ui: &mut Ui<'_>, unread: u32) {
 ### Scaled and panned subtrees
 
 `.scale(factor)` and `.translate(x, y)` on a container zoom and pan its children around the
-container's content top-left corner, for widget-based canvases such as node editors or diagrams.
+container's content top-left corner, for widget-based canvases such as node editors or diagrams
+(to scale the whole interface including popups and menus, use `Options::zoom` or `Ui::set_zoom`).
 The container's own box, border and clip stay in its parent's coordinates while its children are
 laid out, drawn, hit-tested, focused and described to assistive technology at the transformed
 coordinates. Absolute and pinned children keep the distances from the container's box that they
 would have without a transform, and then move and scale with the rest. Pointer positions and response rectangles stay in window coordinates; divide their
 difference by `ui.subtree_scale()` to get local coordinates inside a custom widget or canvas. Text
-is rasterized at the scaled size, popups open in unscaled window coordinates anchored to the
-transformed trigger, and scroll areas and overlays ignore the methods on themselves (place a scaled
+is rasterized at the scaled size, popups open at unscaled sizes in window coordinates anchored to
+the transformed trigger, and scroll areas and overlays ignore the methods on themselves (place a scaled
 container inside one, or a scroll area inside a scaled container).
 
 ```rust
@@ -404,8 +405,12 @@ keep a place in one with `ui.top_row(&list)` and go back with `ui.set_top_row`. 
 header, use `ui.table`; its body also builds only the visible rows. Columns wider than the table
 scroll across, the header with the rows, and Left and Right scroll them while the table has the
 keyboard; a column that fills keeps at least 40 logical pixels. In a scroll area that itself
-scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list inside
-another scrolls first: a gesture that reaches its edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
+scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list
+inside another scrolls first: a gesture that reaches its edge stops there, and the next one moves
+the outer area. On a trackpad, a continuous gesture keeps scrolling the area it began in when the
+pointer crosses a sibling scroll area and through the momentum after the fingers lift, until the
+next direct gesture; an area that closes or is covered drops the rest, while each mouse-wheel
+notch scrolls under the pointer. Scrolling inside a popup or dialog never
 moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
 them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
 glides on at an even pace while it keeps turning.

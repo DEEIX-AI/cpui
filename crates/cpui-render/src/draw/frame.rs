@@ -40,6 +40,18 @@ pub(crate) struct GlyphOp {
     format: GlyphFormat,
 }
 
+/// Values shared by the glyphs of one run of cells, computed once for the run.
+struct GlyphRun {
+    color: Color,
+    clip: IRect,
+    scale: f32,
+    baseline_px: i32,
+    size: f32,
+    size_px: f32,
+    /// Physical pixel font size in quarter pixels.
+    size_quarters: u32,
+}
+
 /// Glyphs queued for parallel blending; blend them before drawing anything that overlaps.
 #[derive(Default)]
 pub(crate) struct Pending {
@@ -1795,6 +1807,64 @@ impl Frame<'_> {
         style.italic && !self.glyphs.fonts.is_italic_slot(slot)
     }
 
+    /// Returns the color, clip, size and baseline shared by glyphs of a run, with `color`
+    /// already faded.
+    fn glyph_run(&self, size: f32, baseline: f32, color: Color, clip: Rect) -> GlyphRun {
+        let scale = self.scale;
+        let (_, logical) = crate::text::quantize(size);
+        let (size_quarters, size_px) = crate::text::quantize(logical * scale);
+        GlyphRun {
+            color,
+            clip: self.clip(clip),
+            scale,
+            baseline_px: pixel_round(baseline * scale),
+            size,
+            size_px,
+            size_quarters,
+        }
+    }
+
+    /// Draws a glyph of a run whose shared values are already in `run`; `whole` snaps it to
+    /// whole pixels, as wide and emoji glyphs do.
+    fn draw_run_glyph(
+        &mut self,
+        run: &GlyphRun,
+        (oblique, widen): (bool, u8),
+        (x, whole): (f32, bool),
+        (slot, glyph): (u8, u16),
+        (raster, hinted): (Raster, bool),
+    ) {
+        let x_quarters = if whole {
+            round_half_up(x * run.scale) * 4.0
+        } else {
+            round_half_up(x * run.scale * 4.0)
+        };
+        let snapped = (x_quarters / 4.0).floor();
+        let subpixel = (x_quarters - snapped * 4.0) as u8;
+        let key = GlyphKey {
+            slot,
+            glyph,
+            size: run.size_quarters,
+            subpixel,
+            oblique,
+            widen,
+            squeeze: 0,
+            fit: 0,
+            dark: self.dark,
+            raster,
+            hinted,
+        };
+        self.paint_glyph(
+            key,
+            run.size_px,
+            run.size,
+            snapped,
+            run.baseline_px,
+            run.color,
+            run.clip,
+        );
+    }
+
     /// Draws `c`, resolved to `slot` and `glyph`, slanted and widened as `oblique` and `widen`
     /// say; skips whitespace, controls and clear colors.
     #[allow(clippy::too_many_arguments)]
@@ -1838,27 +1908,22 @@ impl Frame<'_> {
         if color.a <= 0.0 || c.is_whitespace() || c.is_control() {
             return;
         }
+        let run = self.glyph_run(size, baseline, color, clip);
 
-        let s = self.scale;
         // Quarter-pixel positions; full-width characters and emoji snap to whole pixels.
-        let quarters = if fit > 0 || full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
-            round_half_up(x * s) * 4.0
+        let x_quarters = if fit > 0 || full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
+            round_half_up(x * run.scale) * 4.0
         } else {
-            round_half_up(x * s * 4.0)
+            round_half_up(x * run.scale * 4.0)
         };
-        let snapped = (quarters / 4.0).floor();
-        let subpixel = (quarters - snapped * 4.0) as u8;
-        let baseline_px = pixel_round(baseline * s);
-        let clip = self.clip(clip);
-
-        // Quantize the size as measuring does, so glyphs match their advances.
-        let (_, logical) = crate::text::quantize(size);
-        let (quarters, size_px) = crate::text::quantize(logical * s);
-        let (raster, hinted) = (self.glyphs).raster(slot, quarters, self.antialias, self.opaque);
+        let snapped = (x_quarters / 4.0).floor();
+        let subpixel = (x_quarters - snapped * 4.0) as u8;
+        let (raster, hinted) =
+            self.glyphs.raster(slot, run.size_quarters, self.antialias, self.opaque);
         let key = GlyphKey {
             slot,
             glyph,
-            size: quarters,
+            size: run.size_quarters,
             subpixel,
             oblique,
             widen,
@@ -1868,6 +1933,30 @@ impl Frame<'_> {
             raster,
             hinted,
         };
+        self.paint_glyph(
+            key,
+            run.size_px,
+            optical_size,
+            snapped,
+            run.baseline_px,
+            run.color,
+            run.clip,
+        );
+    }
+
+    /// Rasterizes and blends the glyph `key` at the already snapped pixel `snapped` and
+    /// `baseline_px`, with `color` faded and `clip` in physical pixels.
+    #[allow(clippy::too_many_arguments)]
+    fn paint_glyph(
+        &mut self,
+        key: GlyphKey,
+        size_px: f32,
+        optical_size: f32,
+        snapped: f32,
+        baseline_px: i32,
+        color: Color,
+        clip: IRect,
+    ) {
         let Some(glyph) = self.glyphs.get(key, size_px, optical_size, self.gamma) else {
             return;
         };

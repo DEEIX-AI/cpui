@@ -646,7 +646,11 @@ are drawn.
   window, and a double click there does what it does on the title bar. Other platforms keep the
   system title bar.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
-  a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
+  a bar of your own or an overlay. To switch back and forth, call `ui.set_decorations(system_bar)`
+  each frame. CPUI asks the system only when the setting changes, and a change asked for while
+  full screen takes effect on leaving it. The call has no effect on the web or mobile, or on
+  transparent windows on Windows, which have no decorations.
+  Give a part of the interface `.drag_window()` to move the
   window; a resizable one is still resized by its edges, except where a widget in that part is,
   so that its close button is pressed even in its corner. On Windows, unless transparent, it is
   resized from just outside its sides and bottom, so that a scrollbar there takes presses, and

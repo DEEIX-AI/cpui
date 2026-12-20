@@ -792,42 +792,59 @@ fn collapsible_animates_along_scaled_trajectory() {
 }
 
 #[test]
-fn combobox_and_multi_combobox_work_inside_scaled_subtree() {
-    struct ComboApp {
+fn select_and_combobox_work_inside_scaled_subtree() {
+    struct PickersApp {
+        scale: f32,
+        picked: u8,
         single: u8,
         multi: Vec<u8>,
     }
-    impl App for ComboApp {
+    impl App for PickersApp {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.column().fill().scale(2.0).children(|ui| {
-                ui.column().w(180).p(8).gap(8).children(|ui| {
-                    ui.combobox(&mut self.single, &FRUITS).placeholder("Single");
-                    ui.multi_combobox(&mut self.multi, &FRUITS).placeholder("Multi");
+            ui.column().fill().scale(self.scale).children(|ui| {
+                ui.column().p(8).gap(8).children(|ui| {
+                    ui.select(&mut self.picked, &FRUITS).w(160);
+                    ui.combobox(&mut self.single, &FRUITS).w(160).placeholder("Single");
+                    ui.multi_combobox(&mut self.multi, &FRUITS).w(160).placeholder("Multi");
                 });
             });
         }
     }
 
-    let mut h = sized(
-        ComboApp {
-            single: 1,
-            multi: vec![1],
-        },
-        500.0,
-        400.0,
-    );
-    let combos = h.all(Role::ComboBox);
-    assert_eq!(combos.len(), 2);
-    let single_center = combos[0].center();
-    let multi_center = combos[1].center();
+    for scale in [2.0_f32, 0.4] {
+        let mut h = sized(
+            PickersApp {
+                scale,
+                picked: 1,
+                single: 1,
+                multi: vec![1],
+            },
+            500.0,
+            400.0,
+        );
+        let controls = h.all(Role::ComboBox);
+        assert_eq!(controls.len(), 3, "scale={scale}");
+        assert!(
+            (controls[0].rect().w - 160.0 * scale).abs() <= 1.0,
+            "scale={scale} select trigger width {}",
+            controls[0].rect().w
+        );
 
-    h.click_at(single_center);
-    h.click(Role::ListBoxOption, "Cherry");
-    assert_eq!(h.app.single, 3);
-
-    h.click_at(multi_center);
-    h.click(Role::ListBoxOption, "Banana");
-    assert_eq!(h.app.multi, vec![1, 2]);
+        let checks: &[(usize, &str)] = &[(0, "Banana"), (1, "Cherry"), (2, "Banana")];
+        for &(index, option) in checks {
+            h.click_at(controls[index].center());
+            let list = h.only(Role::ListBox).rect();
+            assert!(
+                (list.w - 160.0).abs() <= 1.0,
+                "scale={scale} control={index} list width {} != 160",
+                list.w
+            );
+            h.click(Role::ListBoxOption, option);
+        }
+        assert_eq!(h.app.picked, 2, "scale={scale}");
+        assert_eq!(h.app.single, 3, "scale={scale}");
+        assert_eq!(h.app.multi, vec![1, 2], "scale={scale}");
+    }
 }
 
 #[test]

@@ -34,7 +34,7 @@ use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::inspect::{FOCUS_LOG, FocusChange, FocusVia, FrameTiming, TIMINGS};
 use crate::layout::{NONE, Place, Transform, Tree};
 use crate::locale::Locale;
-use crate::motion::{Easing, Motion, MotionEffect};
+use crate::motion::{Easing, Motion, MotionEffect, Spring, SpringValue};
 use crate::offscreen::Offscreen;
 use crate::paint::{Ink, Pixels, clip_pixels, paint, round_half_up};
 use crate::style::{Align, Style};
@@ -90,6 +90,23 @@ struct Blink {
 
 /// How long a focused text input's caret shows, and then how long it hides.
 const BLINK: Duration = Duration::from_millis(530);
+
+/// Momentum that starts this soon after a finger lifts from a trackpad goes on with its gesture.
+pub(crate) const MOMENTUM_HANDOFF: Duration = Duration::from_millis(50);
+
+/// A trackpad gesture whose phases the platform reports: it keeps to the area it began in, down
+/// and across, through the momentum that follows the fingers lifting.
+#[derive(Clone, Copy, Default)]
+struct ScrollFlow {
+    /// The area the gesture owns on each axis (down, across).
+    owner: [Option<Id>; 2],
+    /// A direct gesture is in progress, or its momentum may still follow.
+    active: bool,
+    /// When the platform last reported the gesture ended; momentum may begin briefly after.
+    ended: Option<Instant>,
+    /// The vertical wheel of the gesture scrolls a horizontal area.
+    swapped: bool,
+}
 
 /// Text the app shows on its window or icon, such as the title: kept, so that setting the same
 /// text again, as every frame may, neither allocates nor reaches the system.
@@ -303,6 +320,8 @@ pub struct FrameOutput {
     pub fullscreen: Option<bool>,
     /// Requested always-on-top state.
     pub always_on_top: Option<bool>,
+    /// Requested system title bar and border. Apply only when the value changes.
+    pub decorations: Option<bool>,
     /// Whether the pointer goes through the window. It repeats while the app keeps asking:
     /// apply it when it changes.
     pub click_through: Option<bool>,
@@ -492,6 +511,7 @@ pub struct Context {
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
     pub(crate) always_on_top: Option<bool>,
+    pub(crate) window_decorations: Option<bool>,
     pub(crate) click_through: Option<bool>,
     /// Requested window position and content size.
     pub(crate) move_window: Option<(f32, f32)>,
@@ -632,6 +652,8 @@ pub struct Context {
     inertia: [Inertia; 2],
     /// The area each wheel or trackpad gesture scrolls, down and across, and when it last did.
     scroll_gesture: [Option<(Id, Instant)>; 2],
+    /// An ongoing trackpad gesture with reported phases, kept to its area across siblings.
+    scroll_flow: ScrollFlow,
     /// Widgets that asked for pinches, and the one this frame's pinch zooms.
     pub(crate) pinchers: Vec<Id>,
     pub(crate) pinched: Option<Id>,
@@ -723,6 +745,9 @@ pub struct Context {
     pub(crate) focusables: Vec<(Id, u32)>,
     /// Those of them that Tab passes over, focused only by the pointer or the app.
     pub(crate) tab_skipped: IdSet<Id>,
+    /// Focusables that stay transparent until focused, paired with the enclosing node whose
+    /// opacity still gates whether Tab can reach them.
+    pub(crate) reveal_on_focus: Vec<(Id, u32)>,
     /// Programmatic requests, newest last. A valid request can wait behind a modal.
     focus_requests: Vec<FocusRequest>,
     /// The deferred focus target last given another pass to be built.
@@ -794,6 +819,8 @@ pub struct Context {
     pub(crate) opacities: Vec<f32>,
     /// Transitions and the frame each was last used.
     anims: IdMap<(Id, u8), (Transition, u64)>,
+    /// Springs and the frame each was last used.
+    springs: IdMap<Id, (SpringValue, u64)>,
     /// Keys handled by the focused widget and open popups in the previous pass.
     handled: KeySet,
     handling: KeySet,
@@ -900,6 +927,7 @@ impl Context {
             quit: false,
             fullscreen: None,
             always_on_top: None,
+            window_decorations: None,
             click_through: None,
             move_window: None,
             resize_window: None,
@@ -980,6 +1008,7 @@ impl Context {
             lists: IdMap::default(),
             inertia: Default::default(),
             scroll_gesture: [None; 2],
+            scroll_flow: ScrollFlow::default(),
             pinchers: Vec::new(),
             pinched: None,
             carets: IdMap::default(),
@@ -1027,6 +1056,7 @@ impl Context {
             parts_before: Vec::new(),
             first_control: None,
             tab_skipped: IdSet::default(),
+            reveal_on_focus: Vec::new(),
             modal: None,
             access: Vec::new(),
             scale: 1.0,
@@ -1060,6 +1090,7 @@ impl Context {
             frames: 0,
             opacities: Vec::new(),
             anims: IdMap::default(),
+            springs: IdMap::default(),
             handled: KeySet::default(),
             handling: KeySet::default(),
             keymap: Arc::default(),
@@ -1274,6 +1305,7 @@ impl Context {
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
             always_on_top: self.always_on_top.take(),
+            decorations: self.window_decorations.take(),
             click_through: self.click_through.take(),
             window_position: self.move_window.take(),
             window_size: self.resize_window.take(),
@@ -1419,7 +1451,9 @@ impl Context {
             self.pointer_move = Some((now, (to.0 - from.0, to.1 - from.1)));
         }
         let input = &self.input;
-        let dragged = input.down && !self.touch_scrolling && input.pointer != self.last_pointer;
+        let dragged = (input.down || input.middle_down)
+            && !self.touch_scrolling
+            && input.pointer != self.last_pointer;
         self.settle = input.pressed
             || input.secondary
             || input.released
@@ -1549,6 +1583,7 @@ impl Context {
         self.disabled_days.clear();
         self.focusables.clear();
         self.tab_skipped.clear();
+        self.reveal_on_focus.clear();
         self.context_menu_targets.clear();
         self.modal_before = self.modal.is_some();
         self.modal = None;
@@ -1702,6 +1737,7 @@ impl Context {
         }
         let frame = self.frames;
         self.anims.retain(|_, &mut (_, seen)| seen == frame);
+        self.springs.retain(|_, &mut (_, seen)| seen == frame);
         self.carets.retain(|_, caret| caret.seen == frame);
         // Gone or without the focus, an input shows its caret again when it next has it.
         let held = |id: &Id| self.focus == Some(*id) && self.carets.contains_key(id);
@@ -2076,6 +2112,30 @@ impl Context {
             self.repaint = true;
         }
         shown
+    }
+
+    /// Moves a keyed value toward `target` under `spring`, keeping its velocity across target
+    /// changes. A new key starts at `target`. With motion off or a spring that does not settle,
+    /// it snaps to `target` and stops asking for frames.
+    pub(crate) fn spring_with(&mut self, id: Id, target: f32, spring: Spring) -> f32 {
+        let frame = self.frames;
+        let entry = self.springs.entry(id).or_insert((SpringValue::at(target), frame));
+        entry.1 = frame;
+        let settled = if self.theme.motion > 0.0 && spring.settles() {
+            entry.0.step(target, self.dt, spring)
+        } else {
+            entry.0.snap(target);
+            true
+        };
+        if !settled {
+            self.repaint = true;
+        }
+        entry.0.value
+    }
+
+    /// Places a keyed spring at `value`, at rest; its next move starts from there.
+    pub(crate) fn snap_spring(&mut self, id: Id, value: f32) {
+        self.springs.insert(id, (SpringValue::at(value), self.frames));
     }
 
     /// Puts the length of [`Self::animate_length`] at `value` at once, from where it next eases:
