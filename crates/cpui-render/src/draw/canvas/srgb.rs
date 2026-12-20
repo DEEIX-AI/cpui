@@ -7,6 +7,7 @@
 use std::sync::OnceLock;
 
 use super::div255;
+use crate::color::{linear_to_srgb, srgb_to_linear};
 
 /// 12-bit linear scale: `4095 * 255` fits in `u32` and round-trips every 8-bit sRGB value
 /// losslessly (`from_linear[to_linear[c]] == c` for all `c`).
@@ -29,22 +30,10 @@ pub(super) fn lut() -> &'static SrgbLut {
 impl SrgbLut {
     fn new() -> Self {
         let to_linear = std::array::from_fn(|i| {
-            let c = i as f64 / 255.0;
-            let linear = if c <= 0.04045 {
-                c / 12.92
-            } else {
-                ((c + 0.055) / 1.055).powf(2.4)
-            };
-            (linear * SCALE as f64).round() as u16
+            (srgb_to_linear(i as f32 / 255.0) * SCALE as f32).round() as u16
         });
         let from_linear = std::array::from_fn(|i| {
-            let x = i as f64 / SCALE as f64;
-            let srgb = if x <= 0.003_130_8 {
-                12.92 * x
-            } else {
-                1.055 * x.powf(1.0 / 2.4) - 0.055
-            };
-            (srgb * 255.0).round().clamp(0.0, 255.0) as u8
+            (linear_to_srgb(i as f32 / SCALE as f32) * 255.0).round() as u8
         });
         Self {
             to_linear,
@@ -64,15 +53,8 @@ impl SrgbLut {
 
     /// Blends linear `src` over sRGB `dst` with coverage `sa` (`0..=255`) in linear light.
     #[inline(always)]
-    pub(super) fn mix(&self, dst: u32, [sr, sg, sb]: [u32; 3], sa: u32) -> u32 {
-        let da = 255 - sa;
-        let dr = u32::from(self.to_linear[((dst >> 16) & 0xff) as usize]);
-        let dg = u32::from(self.to_linear[((dst >> 8) & 0xff) as usize]);
-        let db = u32::from(self.to_linear[(dst & 0xff) as usize]);
-        let r = u32::from(self.from_linear[div255(sr * sa + dr * da) as usize]);
-        let g = u32::from(self.from_linear[div255(sg * sa + dg * da) as usize]);
-        let b = u32::from(self.from_linear[div255(sb * sa + db * da) as usize]);
-        0xff00_0000 | (r << 16) | (g << 8) | b
+    pub(super) fn mix(&self, dst: u32, src: [u32; 3], sa: u32) -> u32 {
+        self.mix_channels(dst, src, [sa; 3])
     }
 
     /// Blends linear `src` over sRGB `dst` with per-channel coverage `[ar, ag, ab]` (`0..=255`) in

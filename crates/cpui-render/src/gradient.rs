@@ -1,5 +1,6 @@
 //! Linear and radial gradients.
 
+use crate::color::{linear_to_srgb, srgb_to_linear};
 use crate::{Color, Rect};
 
 /// How the colors of a gradient are laid out over its box.
@@ -111,24 +112,6 @@ pub(crate) fn ramp(stops: &[ColorStop], ink: impl Fn(Color) -> Color, ramp: &mut
         };
         fine(color)
     }));
-}
-
-fn srgb_to_linear(c: f32) -> f32 {
-    let c = c.clamp(0.0, 1.0);
-    if c <= 0.04045 {
-        c / 12.92
-    } else {
-        ((c + 0.055) / 1.055).powf(2.4)
-    }
-}
-
-fn linear_to_srgb(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    if x <= 0.003_130_8 {
-        12.92 * x
-    } else {
-        1.055 * x.powf(1.0 / 2.4) - 0.055
-    }
 }
 
 /// Where each pixel falls along a gradient laid out over a box, in physical pixels.

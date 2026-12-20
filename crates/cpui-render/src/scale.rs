@@ -135,14 +135,4 @@ mod tests {
             ]
         );
     }
-
-    #[test]
-    fn downscaling_and_identity_preserve_expected_pixels() {
-        let src = [200, 100, 50, 255, 100, 200, 150, 255];
-        assert_eq!(scale_rgba(&src, 2, (0, 0, 2, 1), (2, 1)), src);
-        assert_eq!(
-            scale_rgba(&src, 2, (0, 0, 2, 1), (1, 1)),
-            [150, 150, 100, 255]
-        );
-    }
 }

@@ -11,9 +11,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - Windows DXGI presentation uploads only the painted dirty rectangles through `UpdateSubresource`, passes them to `IDXGISwapChain1::Present1` after the initial full frame, and bounds frame latency to 1 with a waitable swap chain.
-- Grayscale glyph mask blending uses the `wide` AVX2 dispatch on x86-64, the outline scaler cache grows to 24 entries, and the glyph cache budget scales up with display DPI (up to 8 MiB per generation) to prevent 2×/4K CJK churn.
+- Coverage mask blending uses the `wide` AVX2 dispatch on x86-64, the outline scaler cache grows to 24 entries, and the glyph cache budget scales up with display DPI (up to 8 MiB per generation) to prevent 2×/4K CJK churn.
 - Text at fractional physical pixel sizes (such as 125% and 150% DPI scaling) uses vertical-only autohinting instead of turning hinting off, keeping horizontal stems sharp without TrueType integer-ppem stem jumps; system subpixel text at `>= 2×` DPI outside fontconfig uses `LcdFilter::Light`.
-- Text chooses its light or dark coverage gamma curve from the ink's own luminance rather than the window background, so white text on dark tooltips or buttons and dark text on light cards inside a dark window keep consistent stem weight.
+- Text blends grayscale and subpixel glyphs in linear sRGB light and selects its coverage curve from ink luminance rather than window background, avoiding dark halos on colored/subpixel text and keeping stem weight consistent across light and dark surfaces.
+- `scale_rgba` uses premultiplied bilinear interpolation when upscaling RGBA images and color emoji, rounded-corner boundary pixels use 2×2 sub-pixel SDF averaging for smoother small radii, and gradients interpolate stops in premultiplied linear sRGB space.
 
 ## [0.4.1] - 2026-12-20
 
