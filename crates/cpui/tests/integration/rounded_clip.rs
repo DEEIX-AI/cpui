@@ -142,10 +142,11 @@ fn rounded_overflow_hidden_clips_children_borders_nested_and_toggling() {
     assert_eq!(pixel(&target, 76, 38), 0xff11_1111, "left border intact");
     assert_eq!(pixel(&target, 135, 38), 0xff11_1111, "right border intact");
 
-    // 3. Odd 41×41 circle at (144, 8): corners show backdrop, center shows the red photo.
-    assert_eq!(pixel(&target, 145, 9), bg);
-    assert_eq!(pixel(&target, 183, 47), bg);
-    assert_eq!(pixel(&target, 164, 28), 0xffdc_2626);
+    // 3. Odd 41×41 circle at (144, 18) (centered in the 60px row): corners show backdrop, center
+    // shows the red photo.
+    assert_eq!(pixel(&target, 145, 19), bg);
+    assert_eq!(pixel(&target, 183, 57), bg);
+    assert_eq!(pixel(&target, 164, 38), 0xffdc_2626);
 
     // 4. Nested rounded clips at (8, 76): outer top-left corner shows backdrop, inner bottom-right
     // corner shows outer blue, inner center shows red.
