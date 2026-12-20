@@ -16,6 +16,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Selects and comboboxes inside a scaled container open their option list at the field's unscaled local width rather than the transformed width, so lists keep consistent 1× proportions at every subtree scale. (#552)
 - On Wayland, windows present through `wl_shm` buffers with rows padded to 256 bytes, so KWin with nouveau no longer shears or corrupts frames at widths such as 1366 pixels, and a resize no longer reuses the buffer age of an old-size buffer. (#563)
 - A continuous trackpad gesture keeps scrolling the area it began in when the pointer moves over a sibling scroll area and through the momentum after the fingers lift, instead of handing the rest to the sibling; a closed or covered area drops its remaining momentum, while each mouse-wheel notch still scrolls under the pointer. (#561)
 - A middle-button drag repaints as it moves and keeps the pointer past the window edge, so panning a canvas from over a button or a card follows the drag instead of jumping on release or stopping at the edge. (#556)

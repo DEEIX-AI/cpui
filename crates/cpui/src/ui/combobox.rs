@@ -820,13 +820,14 @@ fn panel<V, T: Display>(
     is_chosen: impl Fn(usize) -> bool,
 ) -> Option<Row> {
     let anchor = response.last_rect;
+    let width = ui.ctx.local_rect_of(response.id).map_or(anchor.w, |r| r.w);
     let t = ui.ctx.theme;
     let locale = ui.ctx.locale;
     let mut chosen = None;
     let count = matches.map_or(options.len(), <[_]>::len);
     let create = state.create.clone();
     let rows_len = count + usize::from(create.is_some());
-    let style = ui.panel_style(0.0).gap(0).w(anchor.w).rounded(t.radius).opacity(shown);
+    let style = ui.panel_style(0.0).gap(0).w(width).rounded(t.radius).opacity(shown);
     // An option is a row tall, or its text's line if taller.
     let height = t.row_height.max(ui.glyph_height(t.font_size));
     let layer = |ui: &mut Ui<'_>| {
