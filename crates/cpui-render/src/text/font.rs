@@ -7,6 +7,7 @@
 use skrifa::raw::types::NameId;
 
 use crate::cache::FastMap;
+use crate::text::feature::{FontFeature, FontFeatures};
 use crate::text::font_path::FontFile;
 use crate::text::fontconfig;
 use crate::{FontSpec, FontWeight};
@@ -127,6 +128,8 @@ pub struct FontStack {
     /// has no ligatures in running text, and uses the font's own italic when its cells match.
     /// Otherwise it continues with the interface fonts.
     pub monospaced: bool,
+    /// OpenType features applied to text of this stack, in place of the set's for its kind.
+    pub features: Vec<FontFeature>,
 }
 
 impl FontStack {
@@ -145,6 +148,7 @@ impl FontStack {
             fonts,
             weight: None,
             monospaced: false,
+            features: Vec::new(),
         }
     }
 
@@ -163,6 +167,7 @@ impl FontStack {
             fonts,
             weight: None,
             monospaced: true,
+            features: Vec::new(),
         }
     }
 
@@ -181,6 +186,23 @@ impl FontStack {
         self.weight = Some(weight);
         self
     }
+
+    /// Sets the OpenType features applied to text of this stack, such as stylistic sets
+    /// (`ss01`) and character variants (`cv01`).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{FontFeature, FontStack};
+    ///
+    /// let code = FontStack::monospaced(Vec::new()).features([FontFeature::on(*b"zero")]);
+    /// assert_eq!(code.features.len(), 1);
+    /// ```
+    #[must_use]
+    pub fn features(mut self, features: impl IntoIterator<Item = FontFeature>) -> FontStack {
+        self.features = features.into_iter().collect();
+        self
+    }
 }
 
 /// The fonts of every kind, each list tried in order when a font lacks a character.
@@ -192,11 +214,12 @@ impl FontStack {
 /// # Examples
 ///
 /// ```
-/// use cpui_render::{FontSet, FontSpec, FontWeight, FontWeights};
+/// use cpui_render::{FontFeature, FontSet, FontSpec, FontWeight, FontWeights};
 ///
 /// let mut fonts = FontSet::default();
 /// fonts.mono = vec![FontSpec::Name("JetBrains Mono".into()), FontSpec::Name("Menlo".into())];
 /// fonts.weights = FontWeights::uniform(FontWeight(450));
+/// fonts.features.mono = vec![FontFeature::on(*b"zero")];
 /// fonts.cjk_language = Some("ja".into());
 /// ```
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -208,6 +231,8 @@ pub struct FontSet {
     pub mono: Vec<FontSpec>,
     /// The weights of interface and monospaced text.
     pub weights: FontWeights,
+    /// OpenType features for interface and monospaced text.
+    pub features: FontFeatures,
     /// The stacks of [`FontKind::Custom`], by index; at most [`FontSet::MAX_STACKS`] are used.
     pub stacks: Vec<FontStack>,
     /// The language that picks the glyph forms of Han characters, such as `zh-CN`, `zh-TW`,
@@ -317,6 +342,8 @@ struct Family {
     /// Weight shift (see [`Face::open_at`]).
     shift: i16,
     monospaced: bool,
+    /// The OpenType features of the family, as an index into [`Fonts::feature_sets`].
+    features: u16,
     /// Slot of the primary's own italic, for monospaced families; `None` once it turns out to be
     /// absent or to have other advances.
     italic: Option<u8>,
@@ -334,6 +361,8 @@ pub(crate) struct Fonts {
     placed: Vec<(FontFile, i16, u8)>,
     /// One per kind: [`MONO_FAMILY`], [`UI_FAMILY`], [`MATH_FAMILY`], then the stacks.
     families: Vec<Family>,
+    /// The distinct OpenType feature lists; index 0 is always empty.
+    feature_sets: Vec<Vec<FontFeature>>,
     /// Slots holding a font's own italic, and the slot of the upright font each belongs to.
     italics: Vec<(u8, u8)>,
     /// (variant, char) to (slot, glyph ID); see [`Self::variant`].
@@ -410,6 +439,7 @@ impl Fonts {
             slots: vec![Slot::opened(ui, ui_file.clone(), shift)],
             placed: vec![(ui_file, shift, UI)],
             families: Vec::new(),
+            feature_sets: vec![Vec::new()],
             italics: Vec::new(),
             resolved: FastMap::default(),
             resolved_weighted: FastMap::default(),
@@ -442,9 +472,15 @@ impl Fonts {
                 false => (based.iter().chain(other).cloned().collect(), Vec::new()),
             }
         };
-        fonts.add_family(&[], &after(true), mono_shift, true);
-        fonts.add_family(&[], &after(false), shift, false);
-        fonts.add_family(&candidates.math, &after(false), shift, false);
+        fonts.add_family(&[], &after(true), mono_shift, true, &set.features.mono);
+        fonts.add_family(&[], &after(false), shift, false, &set.features.ui);
+        fonts.add_family(
+            &candidates.math,
+            &after(false),
+            shift,
+            false,
+            &set.features.ui,
+        );
         for stack in set.stacks.iter().take(FontSet::MAX_STACKS) {
             let based = match stack.monospaced {
                 true => mono_shift,
@@ -452,7 +488,13 @@ impl Fonts {
             };
             let shift = stack.weight.map_or(based, shift_of);
             let own = resolve_list(&stack.fonts);
-            fonts.add_family(&own, &after(stack.monospaced), shift, stack.monospaced);
+            fonts.add_family(
+                &own,
+                &after(stack.monospaced),
+                shift,
+                stack.monospaced,
+                &stack.features,
+            );
         }
         Ok(fonts)
     }
@@ -465,7 +507,21 @@ impl Fonts {
         (after, last): &(Vec<FontFile>, Vec<FontFile>),
         shift: i16,
         monospaced: bool,
+        features: &[FontFeature],
     ) {
+        let features = match features.is_empty() {
+            true => 0,
+            false => {
+                let known = self.feature_sets.iter().position(|list| list == features);
+                match known {
+                    Some(index) => index as u16,
+                    None => {
+                        self.feature_sets.push(features.to_vec());
+                        (self.feature_sets.len() - 1) as u16
+                    }
+                }
+            }
+        };
         let files = own.iter().chain(after);
         // Mapped now (only a mapping): metrics need the primary and cannot load fonts.
         let primary = files.clone().find_map(|file| {
@@ -497,6 +553,7 @@ impl Fonts {
             chain,
             shift,
             monospaced,
+            features,
             italic,
             italic_checked: false,
         });
@@ -598,6 +655,16 @@ impl Fonts {
     /// Returns whether text of `kind` is laid out in cells.
     pub(crate) fn monospaced(&self, kind: FontKind) -> bool {
         self.families[self.family(kind)].monospaced
+    }
+
+    /// Returns the OpenType feature list id of `kind`, for shaping settings and cache keys.
+    pub(crate) fn feature_id(&self, kind: FontKind) -> u16 {
+        self.families[self.family(kind)].features
+    }
+
+    /// Returns the OpenType features with `id`.
+    pub(crate) fn feature_list(&self, id: u16) -> &[FontFeature] {
+        self.feature_sets.get(usize::from(id)).map_or(&[], Vec::as_slice)
     }
 
     /// Fills the ASCII fast path of a variant from its font, if mapped: the italic, else the

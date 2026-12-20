@@ -37,6 +37,30 @@ pub(crate) fn font_with_glyphs(family: &str, glyphs: &[(char, u16, [i16; 4])]) -
     build(&names, 400, false, &entries, &[])
 }
 
+/// Returns a regular test font with the given glyphs and a `GSUB` single substitution for
+/// `feature` replacing `from` with `to`.
+pub(crate) fn font_with_substitution(
+    family: &str,
+    glyphs: &[(char, u16, [i16; 4])],
+    feature: &[u8; 4],
+    from: char,
+    to: char,
+) -> Vec<u8> {
+    let names = Names {
+        family,
+        subfamily: "Regular",
+        typographic_family: Some(family),
+        typographic_subfamily: Some("Regular"),
+    };
+    let entries: Vec<_> = glyphs.iter().map(|&(c, adv, r)| (c, adv, Some(r))).collect();
+    let mut chars: Vec<char> = entries.iter().map(|&(c, ..)| c).collect();
+    chars.sort_unstable();
+    let id = |c: char| chars.binary_search(&c).unwrap() as u16 + 1;
+    let mut tables = font_tables(&names, 400, false, &entries, &[]);
+    tables.push((b"GSUB", gsub(feature, id(from), id(to))));
+    pack(tables)
+}
+
 /// Returns a 500-unit font with signed kerning adjustments for the given pairs.
 pub(crate) fn font_with_kerning(family: &str, chars: &str, pairs: &[(char, char, i16)]) -> Vec<u8> {
     let names = Names {
@@ -396,6 +420,46 @@ fn pack(mut tables: Vec<(&[u8; 4], Vec<u8>)>) -> Vec<u8> {
         offset += padded as u32;
     }
     out.extend_from_slice(&body);
+    out
+}
+
+/// Builds a `GSUB` table with one single-substitution lookup for `feature`.
+fn gsub(feature: &[u8; 4], from: u16, to: u16) -> Vec<u8> {
+    let mut out = Vec::new();
+    be32(&mut out, 0x0001_0000);
+    be16(&mut out, 10); // ScriptList
+    be16(&mut out, 30); // FeatureList
+    be16(&mut out, 44); // LookupList
+    // ScriptList: DFLT script whose default language uses feature 0.
+    be16(&mut out, 1);
+    out.extend_from_slice(b"DFLT");
+    be16(&mut out, 8);
+    be16(&mut out, 4);
+    be16(&mut out, 0);
+    be16(&mut out, 0);
+    be16(&mut out, 0xffff);
+    be16(&mut out, 1);
+    be16(&mut out, 0);
+    // FeatureList
+    be16(&mut out, 1);
+    out.extend_from_slice(feature);
+    be16(&mut out, 8);
+    be16(&mut out, 0);
+    be16(&mut out, 1);
+    be16(&mut out, 0);
+    // LookupList: one single-substitution lookup, format 1.
+    be16(&mut out, 1);
+    be16(&mut out, 4);
+    be16(&mut out, 1);
+    be16(&mut out, 0);
+    be16(&mut out, 1);
+    be16(&mut out, 8);
+    be16(&mut out, 1);
+    be16(&mut out, 6);
+    be16(&mut out, (i32::from(to) - i32::from(from)) as i16 as u16);
+    be16(&mut out, 1);
+    be16(&mut out, 1);
+    be16(&mut out, from);
     out
 }
 
