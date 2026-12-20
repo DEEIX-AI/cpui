@@ -470,6 +470,25 @@ fn slide(ui: &mut Ui<'_>, open: &mut bool) {
 }
 ```
 
+目标在中途改变时也需要保留速度的运动，可以用 `ui.spring(键, 目标)`：它返回由临界阻尼弹簧驱动的值，从静止开始时不过冲，反向时先沿原方向滑行片刻再掉头。新的键从目标处开始。`ui.spring_with(键, 目标, 弹簧)` 使用指定的 `Spring`，其中 `frequency`（弧度/秒）决定速度，`damping` 为阻尼比，决定是否过冲；自定义组件接管直接拖动时，用 `ui.snap_spring(键, 值)` 把它停在指定值并清除速度。每帧传入目标即可，只在弹簧稳定之前请求重绘；主题的 `motion` 为 0 时直接跳到目标。
+
+```rust
+use cpui::{Rect, Spring, Ui};
+
+fn marker(ui: &mut Ui<'_>, dragging: bool, pointer_x: f32, target_x: f32) {
+    let spring = Spring::critically_damped().frequency(30.0);
+    let x = if dragging {
+        ui.snap_spring("marker", pointer_x)
+    } else {
+        ui.spring_with("marker", target_x, spring)
+    };
+    ui.canvas(200, 8).paint(|p| {
+        let accent = p.theme().accent;
+        p.rect(Rect::new(x, 0.0, 8.0, 8.0), accent);
+    });
+}
+```
+
 ### 各类动效
 
 应用可以用 `theme.with_motion_effect(动效, 是否开启)` 或 `theme.with_motion_effects(设置)` 单独关闭某一类内置动效，其余照常运动。动效分为：`MotionEffect::Scroll`，包括滚轮平滑、列表平滑滚动和滚动吸附；`MotionEffect::Reorder`，可重新排序列表中条目滑入位置；`MotionEffect::Popup`，弹出层、菜单、对话框、提示消息以及 `ui.reveal` 的淡入淡出或滑动；`MotionEffect::Feedback`，悬停、焦点、按下、选中以及其他控件状态变化。关闭一类正在进行的动效时，它会立即停到终点并不再请求重绘；拖动滚动条、触摸滚动等直接操作仍然跟手。将 `motion` 设为 0 再打开，这些设置保持不变。

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use cpui_render::Rect;
 
-use super::Context;
+use super::{Context, MOMENTUM_HANDOFF, ScrollFlow};
 use crate::id::Id;
 use crate::layout::NONE;
 use crate::motion::MotionEffect;
@@ -309,30 +309,95 @@ impl Context {
         }
     }
 
+    /// Ends a phased trackpad gesture; its momentum is over.
+    fn end_scroll_flow(&mut self) {
+        self.scroll_flow = ScrollFlow::default();
+    }
+
+    /// The area a phased trackpad gesture owns on `axis`, while it is still shown and not covered
+    /// by a higher layer than `top`.
+    fn scroll_owner(&self, axis: usize, top: Option<(Id, u16)>) -> Option<Id> {
+        let id = self.scroll_flow.owner[axis]?;
+        let hits = [&self.scroll_hits, &self.scroll_hits_x][axis];
+        let &(_, visible, layer) = hits.iter().find(|&&(area, _, _)| area == id)?;
+        let reachable = visible.w > 0.0
+            && visible.h > 0.0
+            && top.is_none_or(|(_, above)| layer >= above)
+            && self.scroll.contains_key(&id);
+        reachable.then_some(id)
+    }
+
     /// `top` is the topmost widget under the pointer and its layer.
     pub(super) fn route_scroll(&mut self, top: Option<(Id, u16)>, now: Instant) {
         if self.input.scroll_began {
             self.scroll_gesture = [None; 2];
+            // A finger touched the trackpad: the next scroll picks its area afresh, even while
+            // the last gesture still coasts.
+            self.scroll_flow = ScrollFlow {
+                active: !self.input.scroll_notches,
+                ..ScrollFlow::default()
+            };
+        } else if self
+            .scroll_flow
+            .ended
+            .is_some_and(|at| now.saturating_duration_since(at) >= MOMENTUM_HANDOFF)
+        {
+            self.end_scroll_flow();
+        }
+        if self.input.scroll_ended {
+            self.scroll_flow.ended = Some(now);
         }
         let (mut dx, mut dy) = (self.input.scroll_x, self.input.scroll);
         if dx == 0.0 && dy == 0.0 {
             return;
+        }
+        let touch = self.input.touch_scroll;
+        // Discrete wheel steps and backends without phases route each scroll on its own.
+        let continuous = !touch && self.scroll_flow.active && !self.input.scroll_notches;
+        if continuous {
+            // Momentum that starts as the fingers lift goes on in the same area.
+            self.scroll_flow.ended = None;
+        } else if !touch && self.input.scroll_notches {
+            // A wheel's notches are discrete scrolls, not the rest of a trackpad gesture.
+            self.end_scroll_flow();
         }
         // Areas covered by a higher layer do not scroll.
         let reachable = |hits| {
             (self.topmost(hits)).filter(|&(_, layer)| top.is_none_or(|(_, above)| layer >= above))
         };
         let hits = [&self.scroll_hits, &self.scroll_hits_x].map(|h| reachable(h).map(|(id, _)| id));
-        let touch = self.input.touch_scroll;
         let input = hits[1].is_some_and(|id| self.editables.contains(&id));
-        if !touch && hits[0].is_none() && dx == 0.0 && !input {
+        let swap = if continuous {
+            // Keep a horizontal area the vertical wheel scrolled for the whole gesture.
+            self.scroll_flow.swapped || (hits[0].is_none() && self.scroll_flow.owner[0].is_none())
+        } else {
+            hits[0].is_none()
+        };
+        if !touch && dx == 0.0 && !input && swap {
             // Only a horizontal area: the vertical wheel scrolls it, unless it is a text input,
             // whose text a wheel does not move.
             (dx, dy) = (dy, 0.0);
+            if continuous {
+                self.scroll_flow.swapped = true;
+            }
         }
         let deltas = [dy, dx];
-        let targets =
-            [0, 1].map(|axis| Some(self.gesture_target(axis, hits[axis]?, deltas[axis], now)));
+        let targets = if !touch && continuous {
+            [0, 1].map(|axis| {
+                if deltas[axis] == 0.0 {
+                    return None;
+                }
+                if self.scroll_flow.owner[axis].is_some() {
+                    // An area that closed or is covered takes the rest of the gesture with it.
+                    return self.scroll_owner(axis, top);
+                }
+                let id = self.gesture_target(axis, hits[axis]?, deltas[axis], now);
+                self.scroll_flow.owner[axis] = Some(id);
+                Some(id)
+            })
+        } else {
+            [0, 1].map(|axis| Some(self.gesture_target(axis, hits[axis]?, deltas[axis], now)))
+        };
         let moved = if touch {
             self.drag_axes(targets, (dy, dx))
         } else {

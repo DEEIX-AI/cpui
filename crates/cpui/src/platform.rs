@@ -16,6 +16,8 @@ mod time;
 pub(crate) mod web;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub(crate) use windows::set_sizing_frame;
 
 pub(crate) use time::Instant;
 #[cfg(not(target_arch = "wasm32"))]
@@ -613,6 +615,14 @@ pub(crate) fn is_maximized(window: &Window) -> bool {
     window.is_maximized()
 }
 
+/// Whether `window` is full screen, including while it enters or leaves full screen.
+pub(crate) fn is_fullscreen(window: &Window) -> bool {
+    #[cfg(target_os = "macos")]
+    return apple::is_fullscreen(window) || window.fullscreen().is_some();
+    #[cfg(not(target_os = "macos"))]
+    window.fullscreen().is_some()
+}
+
 /// Whether keys follow Apple's conventions. A page in a browser follows the machine it runs on.
 pub(crate) fn apple_keys() -> bool {
     #[cfg(target_arch = "wasm32")]
@@ -804,6 +814,8 @@ pub(crate) struct TouchpadMotion {
     pub(crate) zoom: f32,
     /// A pan began.
     pub(crate) began: bool,
+    /// The gesture and its momentum ended.
+    pub(crate) ended: bool,
 }
 
 impl Default for TouchpadMotion {
@@ -812,6 +824,7 @@ impl Default for TouchpadMotion {
             pan: (0.0, 0.0),
             zoom: 1.0,
             began: false,
+            ended: false,
         }
     }
 }

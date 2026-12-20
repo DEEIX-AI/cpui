@@ -86,6 +86,53 @@ fn a_row_keeps_the_order_its_paragraph_gives_it() {
         row.start
     );
 }
+
+#[test]
+fn reusing_a_buffer_for_another_paragraph_does_not_reuse_its_bidi_levels() {
+    let mut r = renderer();
+    let dir = Direction::Rtl;
+    let mut buf = String::from("a שלום bcd");
+    let expected = renderer().font_system().caret_x_row(FACE, "אבגדהוז", 0..12, dir, 2);
+    // Measure two equal-length paragraphs through the same buffer without advancing the frame.
+    let _ = r.font_system().measure_row(FACE, &buf, 0..12, dir);
+    let ptr = buf.as_ptr();
+    buf.clear();
+    buf.push_str("אבגדהוז");
+    assert_eq!(buf.as_ptr(), ptr);
+    let caret = r.font_system().caret_x_row(FACE, &buf, 0..12, dir, 2);
+    assert!((caret - expected).abs() < 0.01);
+
+    // Equal-length paragraphs with the same row bytes must still resolve their own levels.
+    buf.clear();
+    buf.push_str("abcdef (g)");
+    assert_eq!(buf.as_ptr(), ptr);
+    let open = buf.find('(').unwrap();
+    let close = buf.find(')').unwrap();
+    assert!(
+        r.font_system().caret_x_row(FACE, &buf, open..buf.len(), dir, open)
+            < r.font_system().caret_x_row(FACE, &buf, open..buf.len(), dir, close)
+    );
+    buf.clear();
+    buf.push_str("אבג (g)");
+    assert_eq!(buf.as_ptr(), ptr);
+    assert!(
+        r.font_system().caret_x_row(FACE, &buf, open..buf.len(), dir, open)
+            > r.font_system().caret_x_row(FACE, &buf, open..buf.len(), dir, close)
+    );
+
+    // Same inside a single frame, where `Bidi::new_frame` has not run between calls.
+    buf.clear();
+    buf.push_str("a שלום bcd");
+    r.draw(|frame| {
+        let clip = frame.bounds();
+        frame.text_row(FACE, (0.0, 20.0), (&buf, 0..12), dir, Color::hex(0), clip);
+        buf.clear();
+        buf.push_str("אבגדהוז");
+        assert_eq!(buf.as_ptr(), ptr);
+        frame.text_row(FACE, (0.0, 20.0), (&buf, 0..12), dir, Color::hex(0), clip);
+    });
+}
+
 #[test]
 fn the_caret_starts_at_the_right_of_a_right_to_left_paragraph() {
     let r = renderer();
