@@ -2,6 +2,19 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Added
+
+- `FontSystem::set_text_contrast` applies an optional ClearType contrast override (`1000..=2200`) to text coverage curves, and Windows reads and watches `SPI_GETFONTSMOOTHINGCONTRAST` automatically.
+
+### Fixed
+
+- Windows DXGI presentation uploads only the painted dirty rectangles through `UpdateSubresource`, passes them to `IDXGISwapChain1::Present1` after the initial full frame, and bounds frame latency to 1 with a waitable swap chain.
+- Grayscale glyph mask blending uses the `wide` AVX2 dispatch on x86-64, the outline scaler cache grows to 24 entries, and the glyph cache budget scales up with display DPI (up to 8 MiB per generation) to prevent 2×/4K CJK churn.
+- Text at fractional physical pixel sizes (such as 125% and 150% DPI scaling) uses vertical-only autohinting instead of turning hinting off, keeping horizontal stems sharp without TrueType integer-ppem stem jumps; system subpixel text at `>= 2×` DPI outside fontconfig uses `LcdFilter::Light`.
+- Text chooses its light or dark coverage gamma curve from the ink's own luminance rather than the window background, so white text on dark tooltips or buttons and dark text on light cards inside a dark window keep consistent stem weight.
+
 ## [0.4.1] - 2026-12-20
 
 Grid column and row stretch weights, stepper-free time and number inputs, springs, OpenType font features, per-effect motion controls and `Ui::reveal`, batched ASCII cell drawing and background font preloading, lazy file drags and runtime window decorations, plus Wayland, X11, Windows DXGI, rich text, menu and input fixes.

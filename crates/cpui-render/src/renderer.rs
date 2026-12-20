@@ -31,9 +31,8 @@ pub struct Renderer {
     scratch: Scratch,
     /// See [`Self::set_transparent`].
     transparent: bool,
-    /// See [`gamma_for`].
-    pub(crate) gamma: [u8; 256],
-    pub(crate) dark: bool,
+    /// Coverage tables: `[0]` for dark ink (light surfaces), `[1]` for light ink (dark surfaces).
+    pub(crate) gamma: [[u8; 256]; 2],
     /// Last contrast applied to `gamma`; synced from `fonts` each frame.
     contrast: Option<u16>,
     /// See [`Self::set_text_antialias`].
@@ -688,26 +687,22 @@ pub struct Snapshot {
     pub height: u32,
 }
 
-/// Whether the Rec. 709 luminance is below 0.5.
-fn is_dark(background: Color) -> bool {
-    0.2126 * background.r + 0.7152 * background.g + 0.0722 * background.b < 0.5
-}
-
-/// Coverage table: a higher exponent thickens text, more so on dark backgrounds.
+/// Coverage tables for dark ink (`[0]`, light surfaces) and light ink (`[1]`, dark surfaces).
 ///
 /// An optional `ClearType` `contrast` (`1000..=2200`, Windows default `1200`) scales the base
-/// exponent proportionally so system contrast tuning takes effect.
-fn gamma_for(dark: bool, contrast: Option<u16>) -> [u8; 256] {
-    let base = if dark { 1.25 } else { 1.1 };
-    let exponent = match contrast {
-        Some(value) => (base * (value.clamp(1000, 2200) as f32 / 1200.0)).clamp(0.85, 2.2),
-        None => base,
+/// exponents proportionally so system contrast tuning takes effect.
+fn gammas_for(contrast: Option<u16>) -> [[u8; 256]; 2] {
+    let table = |base: f32| {
+        let exponent = match contrast {
+            Some(value) => (base * (value.clamp(1000, 2200) as f32 / 1200.0)).clamp(0.85, 2.2),
+            None => base,
+        };
+        std::array::from_fn(|i| {
+            let coverage = i as f32 / 255.0;
+            ((1.0 - (1.0 - coverage).powf(exponent)) * 255.0 + 0.5) as u8
+        })
     };
-
-    std::array::from_fn(|i| {
-        let coverage = i as f32 / 255.0;
-        ((1.0 - (1.0 - coverage).powf(exponent)) * 255.0 + 0.5) as u8
-    })
+    [table(1.1), table(1.25)]
 }
 
 impl Renderer {
@@ -911,7 +906,6 @@ impl Renderer {
             Target::Window(..) => TextAntialias::System,
             Target::Image(_) => TextAntialias::Grayscale,
         };
-        let dark = is_dark(background);
         let contrast = fonts.0.borrow().contrast();
         Renderer {
             target,
@@ -919,8 +913,7 @@ impl Renderer {
             strokes: StrokeCache::new(),
             scratch: Scratch::default(),
             transparent: false,
-            gamma: gamma_for(dark, contrast),
-            dark,
+            gamma: gammas_for(contrast),
             contrast,
             text_antialias,
             scale,
@@ -1029,14 +1022,12 @@ impl Renderer {
         }
     }
 
-    /// Sets the background color and the matching coverage table.
+    /// Sets the background color.
     pub fn set_background(&mut self, background: Color) {
         // Cheap when unchanged, so it may be set every frame.
         if self.background != background.argb() {
             self.stale = true;
             self.background = background.argb();
-            self.dark = is_dark(background);
-            self.gamma = gamma_for(self.dark, self.contrast);
         }
     }
 
@@ -1374,7 +1365,7 @@ impl Renderer {
         let contrast = self.fonts.0.borrow().contrast();
         if contrast != self.contrast {
             self.contrast = contrast;
-            self.gamma = gamma_for(self.dark, contrast);
+            self.gamma = gammas_for(contrast);
             self.stale = true;
         }
         if !self.stale
@@ -1397,7 +1388,7 @@ impl Renderer {
         glyphs.note_scale(self.scale);
         glyphs.new_frame();
         let glyphs = &mut *glyphs;
-        let (strokes, gamma, dark) = (&mut self.strokes, &self.gamma, self.dark);
+        let (strokes, gamma) = (&mut self.strokes, &self.gamma);
         let antialias = self.text_antialias;
         let scratch = &mut self.scratch;
         scratch.corners.clear();
@@ -1453,7 +1444,6 @@ impl Renderer {
                     strokes: &mut *strokes,
                     scratch: &mut *scratch,
                     gamma,
-                    dark,
                     antialias,
                     opaque: !transparent,
                     scale,
@@ -1610,7 +1600,6 @@ impl Renderer {
                 strokes: &mut self.strokes,
                 scratch: &mut self.scratch,
                 gamma: &self.gamma,
-                dark: self.dark,
                 antialias: self.text_antialias,
                 opaque: false,
                 scale: self.scale,

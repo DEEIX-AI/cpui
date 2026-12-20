@@ -218,6 +218,8 @@ impl Frame<'_> {
         }
         let (orig_q, logical) = crate::text::quantize(size);
         let (quarters, size_px) = crate::text::quantize(logical * s);
+        let dark = super::is_light_ink(color);
+        let gamma = &self.gamma[usize::from(dark)];
         let mut key = GlyphKey {
             slot,
             glyph,
@@ -227,12 +229,12 @@ impl Frame<'_> {
             widen,
             squeeze: 0,
             fit: 0,
-            dark: self.dark,
+            dark,
             // Ink is measured the same however text is antialiased.
             raster: Raster::Grayscale,
             hinted: self.hinted(slot, quarters),
         };
-        let Some(measured) = self.glyphs.get(key, size_px, size, self.gamma) else {
+        let Some(measured) = self.glyphs.get(key, size_px, size, gamma) else {
             return;
         };
         let (mut left, mut width_px, mut draw_size) =
@@ -248,7 +250,7 @@ impl Frame<'_> {
                 // The width says how much to take off, but not what slant and soft edges add.
                 key.squeeze = squeeze_for(room, width_px);
                 loop {
-                    let Some(narrowed) = self.glyphs.get(key, size_px, size, self.gamma) else {
+                    let Some(narrowed) = self.glyphs.get(key, size_px, size, gamma) else {
                         return;
                     };
                     (left, width_px) = (i32::from(narrowed.left), i32::from(narrowed.width));
@@ -266,7 +268,7 @@ impl Frame<'_> {
                     draw_size = q as f32 / 4.0;
                     let (quarters, size_px) = crate::text::quantize(draw_size * s);
                     (key.size, key.hinted) = (quarters, self.hinted(slot, quarters));
-                    let Some(scaled) = self.glyphs.get(key, size_px, size, self.gamma) else {
+                    let Some(scaled) = self.glyphs.get(key, size_px, size, gamma) else {
                         return;
                     };
                     (left, width_px) = (i32::from(scaled.left), i32::from(scaled.width));

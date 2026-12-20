@@ -638,6 +638,27 @@ fn text_contrast_adjusts_ink_weight_and_updates_cached_glyphs() {
         light < default && default < bold,
         "expected light ({light}) < default ({default}) < bold ({bold})"
     );
+    // Light ink gets the stronger coverage curve even inside a light-background window (such as
+    // white text on a dark tooltip or primary button).
+    let mut on_light = Renderer::offscreen(120.0, 28.0, 1.0, Color::hex(0xffffff)).unwrap();
+    let mut on_dark = Renderer::offscreen(120.0, 28.0, 1.0, Color::hex(0x000000)).unwrap();
+    for renderer in [&mut on_light, &mut on_dark] {
+        renderer.draw(|frame| {
+            let all = frame.bounds();
+            frame.rect(all, Color::hex(0x000000));
+            frame.text(
+                Font::ui(14.0),
+                (4.0, 20.0),
+                "Handgloves",
+                Color::hex(0xffffff),
+                all,
+            );
+        });
+    }
+    assert_eq!(
+        on_light.snapshot().unwrap().pixels,
+        on_dark.snapshot().unwrap().pixels
+    );
 }
 
 #[test]
