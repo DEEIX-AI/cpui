@@ -943,12 +943,13 @@ impl View {
     }
 
     /// Whether a press on an edge resizes the window: one without decorations that the user may
-    /// resize, not while it fills the screen or a press that began elsewhere is held.
+    /// resize, not while it fills the screen or a mouse button is held.
     fn resizes_by_edges(&self) -> bool {
         RESIZES_BY_EDGES
             && !self.decorated(self.transparent)
             && self.options.resizable
             && !self.ctx.input.down
+            && !self.ctx.input.middle_down
             && (self.window()).is_some_and(|w| w.fullscreen().is_none() && !w.is_maximized())
     }
 
@@ -1286,6 +1287,9 @@ impl View {
                 button: MouseButton::Middle,
                 ..
             } => {
+                if state == ElementState::Pressed {
+                    self.track_edge(None);
+                }
                 let input = &mut self.ctx.input;
                 input.touch = false;
                 match state {
