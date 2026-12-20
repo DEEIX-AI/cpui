@@ -438,6 +438,12 @@ let article = move |ui: &mut Ui<'_>| {
 - `FontSet::add` registers a `FontStack`, a list of fonts for an additional kind of text, such as
   the body of a document. It returns a `FontKind` that selects those fonts. `FontKind::Math` is
   built in and draws formulas.
+- `features` turns OpenType features on or off for interface and monospaced text, such as
+  slashed zeros (`zero`) or stylistic sets (`ss01`), each with a tag and a value; a stack's own
+  `FontStack::features` replaces the set's list for its kind. Features that replace a character
+  with a single glyph also apply to cell glyphs, such as those of a terminal or code editor.
+  Ligatures still follow the text style, so turning `liga` or `calt` off leaves no ligatures
+  anywhere.
 
 A text widget selects its kind with `.font(kind)`. A canvas draws and measures text with a `Font`,
 which combines the kind, size and style: `p.text(Font::new(body, 16.0).bold(), at, text, color)`.
@@ -555,6 +561,32 @@ fn slide(ui: &mut Ui<'_>, open: &mut bool) {
     ui.canvas(200, 8).paint(|p| {
         let accent = p.theme().accent;
         p.rect(Rect::new(0.0, 0.0, 200.0 * t, 8.0), accent);
+    });
+}
+```
+
+For movement that should carry velocity when a target changes mid-flight, `ui.spring(key, target)`
+returns a value driven by a critically damped spring: from rest it settles without overshoot,
+while a reversal keeps moving briefly before turning back. A new key starts at its target.
+`ui.spring_with(key, target, spring)` takes its own `Spring`, whose `frequency` in radians per
+second sets how fast it moves and whose `damping` ratio sets overshoot; `ui.snap_spring(key,
+value)` places it at a value at rest, clearing its velocity, when a custom widget takes over
+direct manipulation. Supply the target every frame; redraws are requested only until it settles,
+and a theme with `motion` 0 snaps to the target.
+
+```rust
+use cpui::{Rect, Spring, Ui};
+
+fn marker(ui: &mut Ui<'_>, dragging: bool, pointer_x: f32, target_x: f32) {
+    let spring = Spring::critically_damped().frequency(30.0);
+    let x = if dragging {
+        ui.snap_spring("marker", pointer_x)
+    } else {
+        ui.spring_with("marker", target_x, spring)
+    };
+    ui.canvas(200, 8).paint(|p| {
+        let accent = p.theme().accent;
+        p.rect(Rect::new(x, 0.0, 8.0, 8.0), accent);
     });
 }
 ```

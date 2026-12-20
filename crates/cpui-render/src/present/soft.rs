@@ -1,4 +1,4 @@
-//! Presentation through a `softbuffer` window buffer, released after [`RELEASE_IDLE`].
+//! Presentation through a window buffer, released after [`RELEASE_IDLE`].
 //!
 //! The window system has its own copy after presenting (on Windows once GDI finishes, see
 //! `flush_copies`), except on Wayland, which may read the buffer until `wl_buffer.release`.
@@ -11,8 +11,9 @@
 //! server limiting request size accepts, see [`Wire`].
 //!
 //! A window that keeps alpha is presented as it is on X11, whose buffer has an alpha channel
-//! when the window's visual does. On Windows it goes through [`Layered`] instead, and on Linux
-//! Wayland it goes through [`WaylandAlpha`].
+//! when the window's visual does. On Windows it goes through [`Layered`] instead. On Linux
+//! Wayland, [`WaylandShm`] presents both opaque and alpha frames as `wl_shm` buffers with aligned
+//! rows, avoiding `softbuffer`'s tight stride and stale buffer age after a resize.
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -24,9 +25,11 @@ use winit::window::Window;
 use crate::Instant;
 use crate::draw::canvas::{Canvas, IRect};
 #[cfg(windows)]
+use crate::present::dxgi::Dxgi;
+#[cfg(windows)]
 use crate::present::layered::Layered;
 #[cfg(target_os = "linux")]
-use crate::present::wayland::WaylandAlpha;
+use crate::present::wayland::WaylandShm;
 #[cfg(target_os = "linux")]
 use crate::present::x11::Wire;
 use crate::region::{self, Region};
@@ -57,9 +60,16 @@ pub(crate) struct Presenter {
     /// Presents instead of the surface while the window keeps alpha on Windows.
     #[cfg(windows)]
     layered: Option<Layered>,
-    /// Presents `Argb8888` `wl_shm` buffers while the window keeps alpha on Wayland.
+    /// Presents opaque frames on Windows through a flip-model swap chain; `None` while it cannot
+    /// be created or after the device failed.
+    #[cfg(windows)]
+    dxgi: Option<Dxgi>,
+    /// The system refused a flip-model swap chain, so softbuffer presents instead.
+    #[cfg(windows)]
+    dxgi_failed: bool,
+    /// Presents Wayland frames through `wl_shm` buffers instead of `softbuffer`.
     #[cfg(target_os = "linux")]
-    wayland: Option<WaylandAlpha>,
+    wayland: Option<WaylandShm>,
     /// Draws the frame into an X11 window that shares no memory, in bands of rows.
     #[cfg(target_os = "linux")]
     wire: Option<Wire>,
@@ -68,18 +78,21 @@ pub(crate) struct Presenter {
 impl Presenter {
     /// # Errors
     ///
-    /// Fails if the `softbuffer` context or surface cannot be created.
+    /// Fails if the `softbuffer` context or the surface it presents through cannot be created.
     pub(crate) fn new(window: &Arc<Window>) -> Result<Self, String> {
-        let context = softbuffer::Context::new(window.clone()).map_err(|e| e.to_string())?;
-        let surface =
-            softbuffer::Surface::new(&context, window.clone()).map_err(|e| e.to_string())?;
         let raw = window.window_handle().map(|handle| handle.as_raw());
         let wayland = matches!(raw, Ok(RawWindowHandle::Wayland(_)));
         let x11 = matches!(raw, Ok(RawWindowHandle::Xlib(_) | RawWindowHandle::Xcb(_)));
+        let context = softbuffer::Context::new(window.clone()).map_err(|e| e.to_string())?;
+        let surface = if cfg!(target_os = "linux") && wayland {
+            None
+        } else {
+            Some(softbuffer::Surface::new(&context, window.clone()).map_err(|e| e.to_string())?)
+        };
         let mut presenter = Self {
             context,
             window: window.clone(),
-            surface: Some(surface),
+            surface,
             width: 0,
             height: 0,
             presented: None,
@@ -90,6 +103,10 @@ impl Presenter {
             is_wayland: wayland,
             #[cfg(windows)]
             layered: None,
+            #[cfg(windows)]
+            dxgi: None,
+            #[cfg(windows)]
+            dxgi_failed: false,
             #[cfg(target_os = "linux")]
             wayland: None,
             #[cfg(target_os = "linux")]
@@ -97,6 +114,11 @@ impl Presenter {
         };
         let size = super::surface_size(window);
         presenter.resize(size.width, size.height, window.scale_factor());
+        #[cfg(target_os = "linux")]
+        if presenter.is_wayland {
+            presenter.wayland =
+                WaylandShm::new(&presenter.window, presenter.width, presenter.height);
+        }
         Ok(presenter)
     }
 
@@ -117,6 +139,13 @@ impl Presenter {
         if let Some(layered) = &mut self.layered {
             layered.resize(self.width, self.height);
         }
+        #[cfg(windows)]
+        if let Some(dxgi) = &mut self.dxgi
+            && !dxgi.resize(self.width, self.height)
+        {
+            self.dxgi = None;
+            self.dxgi_failed = false;
+        }
         #[cfg(target_os = "linux")]
         if let Some(wayland) = &mut self.wayland {
             wayland.resize(self.width, self.height);
@@ -130,11 +159,11 @@ impl Presenter {
         (self.width, self.height)
     }
 
-    /// Draws into the window buffer (stride equals width) and presents it.
+    /// Draws into a window buffer and presents it.
     ///
     /// The second argument of `paint` is the buffer's age, `None` if unknown; it returns the
-    /// painted region, `None` for all of it. Always returns `true`, even when no buffer was
-    /// available, as retrying would not help.
+    /// painted region, `None` for all of it. Always returns `true`, except when Wayland has no
+    /// buffer free for this frame.
     pub(crate) fn frame(
         &mut self,
         paint: impl FnOnce(Canvas<'_>, Option<u32>) -> Option<Region>,
@@ -142,6 +171,26 @@ impl Presenter {
         #[cfg(windows)]
         if let Some(layered) = &mut self.layered {
             return layered.frame(paint);
+        }
+        #[cfg(windows)]
+        if self.layered.is_none() {
+            if self.dxgi.is_none() && !self.dxgi_failed {
+                self.dxgi = Dxgi::new(&self.window, self.width, self.height);
+                self.dxgi_failed = self.dxgi.is_none();
+            }
+            if self.dxgi.is_some() {
+                let dxgi = self.dxgi.as_mut().expect("just checked");
+                let presented = dxgi.frame(paint);
+                if presented {
+                    self.presented = Some(Instant::now());
+                } else {
+                    self.dxgi = None;
+                    self.dxgi_failed = true;
+                    // Present this frame again through the surface fallback.
+                    self.window.request_redraw();
+                }
+                return true;
+            }
         }
         #[cfg(target_os = "linux")]
         if let Some(wayland) = &mut self.wayland {
@@ -205,6 +254,9 @@ impl Presenter {
 
     /// When to release the idle buffer; `None` if released, never presented or not releasable.
     pub(crate) fn purgeable_at(&self) -> Option<Instant> {
+        #[cfg(windows)]
+        let held = self.releasable && (self.surface.is_some() || self.dxgi.is_some());
+        #[cfg(not(windows))]
         let held = self.releasable && self.surface.is_some();
         self.presented.filter(|_| held).map(|at| at + RELEASE_IDLE)
     }
@@ -213,6 +265,10 @@ impl Presenter {
     pub(crate) fn make_idle_purgeable(&mut self) {
         if self.purgeable_at().is_some_and(|at| Instant::now() >= at) {
             self.surface = None;
+            #[cfg(windows)]
+            {
+                self.dxgi = None;
+            }
             self.presented = None;
             #[cfg(target_os = "linux")]
             if let Some(wire) = &mut self.wire {
@@ -257,23 +313,18 @@ impl Presenter {
             }
             // The surface is created again when it presents next.
             (self.surface, self.presented) = (None, None);
+            self.dxgi = None;
+            self.dxgi_failed = false;
         }
         #[cfg(windows)]
         return self.layered.is_some();
         #[cfg(target_os = "linux")]
         if self.is_wayland {
-            if transparent != self.wayland.is_some() {
-                if transparent {
-                    self.wayland = WaylandAlpha::new(&self.window, self.width, self.height);
-                    if self.wayland.is_some() {
-                        (self.surface, self.presented) = (None, None);
-                    }
-                } else {
-                    self.wayland = None;
-                    (self.surface, self.presented) = (None, None);
-                }
+            if let Some(wayland) = &mut self.wayland {
+                wayland.set_transparent(transparent);
+                return transparent;
             }
-            return self.wayland.is_some();
+            return false;
         }
         #[cfg(not(windows))]
         transparent

@@ -48,16 +48,24 @@ ndk.workspace = true
 [target.'cfg(target_os = "linux")'.dependencies]
 fontconfig.workspace = true
 yeslogic-fontconfig-sys.workspace = true
-# Wayland `wl_shm` `Argb8888` presentation for windows that keep per-pixel alpha.
+# Wayland `wl_shm` presentation for opaque and alpha windows.
 wayland-backend.workspace = true
 wayland-client.workspace = true
 # Uploads a frame in bands sized to the server's request limit when it has no MIT-SHM; the
 # extension itself tells whether it does.
 x11rb = { workspace = true, features = ["shm"] }
 
-# `GdiFlush` after presenting.
+# `GdiFlush` after presenting, and the DXGI flip-model swap chain that presents in step with
+# desktop composition.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+] }
 
 # Draws into an IOSurface shown by a CALayer: less resident memory than a GPU path.
 [target.'cfg(target_vendor = "apple")'.dependencies]

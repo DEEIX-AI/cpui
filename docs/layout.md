@@ -404,8 +404,12 @@ keep a place in one with `ui.top_row(&list)` and go back with `ui.set_top_row`. 
 header, use `ui.table`; its body also builds only the visible rows. Columns wider than the table
 scroll across, the header with the rows, and Left and Right scroll them while the table has the
 keyboard; a column that fills keeps at least 40 logical pixels. In a scroll area that itself
-scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list inside
-another scrolls first: a gesture that reaches its edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
+scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list
+inside another scrolls first: a gesture that reaches its edge stops there, and the next one moves
+the outer area. On a trackpad, a continuous gesture keeps scrolling the area it began in when the
+pointer crosses a sibling scroll area and through the momentum after the fingers lift, until the
+next direct gesture; an area that closes or is covered drops the rest, while each mouse-wheel
+notch scrolls under the pointer. Scrolling inside a popup or dialog never
 moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
 them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
 glides on at an even pace while it keeps turning.
