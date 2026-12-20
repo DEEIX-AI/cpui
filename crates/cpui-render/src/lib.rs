@@ -35,7 +35,7 @@ pub use draw::frame::{Capture, Frame};
 pub use error::Error;
 pub use geometry::{Corners, Rect};
 pub use gradient::{ColorStop, GradientShape};
-pub use renderer::{FontSystem, Renderer, Snapshot};
+pub use renderer::{FontPreload, FontSystem, Renderer, Snapshot};
 #[doc(hidden)]
 pub use scale::scale_rgba;
 pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};

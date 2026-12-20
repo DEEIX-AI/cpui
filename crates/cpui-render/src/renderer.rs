@@ -98,6 +98,62 @@ pub struct Renderer {
 #[derive(Clone)]
 pub struct FontSystem(pub(crate) Rc<RefCell<GlyphCache>>);
 
+/// Fonts loaded on any thread ahead of a [`FontSystem`].
+///
+/// [`FontPreload::new`] discovers and opens the fonts, which can be slow; call it on a background
+/// thread during startup, then hand the result to [`FontSystem::from_preload`] on the thread that
+/// draws. It is [`Send`] and holds no glyph cache, so moving it to another thread is cheap.
+///
+/// # Examples
+///
+/// ```
+/// use cpui_render::{Font, FontPreload, FontSet, FontSystem};
+///
+/// # fn main() -> Result<(), cpui_render::Error> {
+/// let set = FontSet::default();
+/// let preload = std::thread::spawn(move || FontPreload::new(&set))
+///     .join()
+///     .expect("the preload thread panicked")?;
+/// let fonts = FontSystem::from_preload(preload);
+/// assert!(fonts.metrics(Font::ui(14.0)).cell > 0.0);
+/// # Ok(())
+/// # }
+/// ```
+pub struct FontPreload {
+    fonts: Fonts,
+}
+
+impl FontPreload {
+    /// Loads the fonts and weights in `fonts`; [`FontSet::default`] uses the platform's.
+    ///
+    /// This is what [`FontSystem::new`] does before creating its glyph cache. It may be called on
+    /// any thread.
+    ///
+    /// # Errors
+    ///
+    /// When no usable font is found. Configured fonts that are missing are skipped, not an
+    /// error.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{FontPreload, FontSet, FontSpec};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut set = FontSet::default();
+    /// set.mono = vec![FontSpec::Name("Menlo".into())];
+    /// let preload = FontPreload::new(&set)?;
+    /// # let _ = preload;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn new(fonts: &FontSet) -> Result<FontPreload, Error> {
+        Ok(FontPreload {
+            fonts: Fonts::load(fonts)?,
+        })
+    }
+}
+
 impl FontSystem {
     /// Loads the fonts and weights in `fonts`; [`FontSet::default`] uses the platform's.
     ///
@@ -120,8 +176,29 @@ impl FontSystem {
     /// # }
     /// ```
     pub fn new(fonts: &FontSet) -> Result<FontSystem, Error> {
-        let glyphs = GlyphCache::new(Fonts::load(fonts)?);
-        Ok(FontSystem(Rc::new(RefCell::new(glyphs))))
+        Ok(FontSystem::from_preload(FontPreload::new(fonts)?))
+    }
+
+    /// Creates a font system from fonts loaded ahead by [`FontPreload`].
+    ///
+    /// Unlike [`Self::new`], this does no font discovery or file loading, so it is cheap to call
+    /// on the drawing thread after loading the fonts in the background.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{FontPreload, FontSet, FontSystem};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let preload = FontPreload::new(&FontSet::default())?;
+    /// let fonts = FontSystem::from_preload(preload);
+    /// # let _ = fonts;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn from_preload(preload: FontPreload) -> FontSystem {
+        let glyphs = GlyphCache::new(preload.fonts);
+        FontSystem(Rc::new(RefCell::new(glyphs)))
     }
 
     /// Returns the metrics of `font`, in logical pixels.
@@ -630,6 +707,34 @@ impl Renderer {
         Self::with_font_system(window, background, FontSystem::new(fonts)?)
     }
 
+    /// Like [`Self::new`], with fonts loaded ahead by [`FontPreload`].
+    ///
+    /// # Errors
+    ///
+    /// When the platform's presentation buffer cannot be created.
+    ///
+    /// # Examples
+    ///
+    /// ```no_run
+    /// # fn create(
+    /// #     window: std::sync::Arc<winit::window::Window>,
+    /// #     preload: cpui_render::FontPreload,
+    /// # ) -> Result<(), cpui_render::Error> {
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// let renderer = Renderer::with_preload(window, Color::hex(0xffffff), preload)?;
+    /// # let _ = renderer;
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn with_preload(
+        window: Arc<Window>,
+        background: Color,
+        fonts: FontPreload,
+    ) -> Result<Renderer, Error> {
+        Self::with_font_system(window, background, FontSystem::from_preload(fonts))
+    }
+
     /// Replaces the fonts with `fonts`, dropping cached glyphs, advances, metrics and lines, and
     /// redraws the whole next frame.
     ///
@@ -738,8 +843,28 @@ impl Renderer {
         background: Color,
         fonts: &FontSet,
     ) -> Result<Renderer, Error> {
+        let target = Self::image_target(width, height, scale);
+        let fonts = FontSystem::new(fonts)?;
+        Ok(Self::with_target(target, fonts, scale, background))
+    }
+
+    /// Like [`Self::offscreen_with`], with fonts loaded ahead by [`FontPreload`].
+    ///
+    /// The fonts are already loaded, so this cannot fail.
+    pub fn offscreen_with_preload(
+        width: f32,
+        height: f32,
+        scale: f32,
+        background: Color,
+        fonts: FontPreload,
+    ) -> Renderer {
+        let target = Self::image_target(width, height, scale);
+        Self::with_target(target, FontSystem::from_preload(fonts), scale, background)
+    }
+
+    fn image_target(width: f32, height: f32, scale: f32) -> Target {
         let (w, h) = ((width * scale) as u32, (height * scale) as u32);
-        let target = Target::Image(Images {
+        Target::Image(Images {
             images: vec![Snapshot {
                 pixels: vec![0; (w * h) as usize],
                 width: w,
@@ -748,9 +873,7 @@ impl Renderer {
             last: 0,
             drawn: vec![0],
             serial: 0,
-        });
-        let fonts = FontSystem::new(fonts)?;
-        Ok(Self::with_target(target, fonts, scale, background))
+        })
     }
 
     fn with_target(target: Target, fonts: FontSystem, scale: f32, background: Color) -> Renderer {

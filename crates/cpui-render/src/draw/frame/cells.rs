@@ -102,6 +102,90 @@ impl Frame<'_> {
         }
     }
 
+    /// Draws `run` one character per cell of `cell` logical pixels from `x`.
+    ///
+    /// `(x, baseline)` is the left end of the first cell on the baseline. Each character,
+    /// including spaces and controls, takes one cell and is drawn as [`Self::cell_char`] draws
+    /// it in one cell. The font, color, clip, size and baseline are set up once for the run
+    /// instead of once per character. Characters outside ASCII are drawn with [`Self::cell_char`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let clip = frame.bounds();
+    /// let ink = Color::hex(0x18181b);
+    /// let font = Font::mono(14.0);
+    /// let cell = frame.metrics(font).cell;
+    /// frame.cell_ascii_run(font, (10.0, 30.0), cell, "let x = 1;", ink, clip);
+    /// # });
+    /// ```
+    pub fn cell_ascii_run(
+        &mut self,
+        font: Font,
+        (x, baseline): (f32, f32),
+        cell: f32,
+        run: &str,
+        color: Color,
+        clip: Rect,
+    ) {
+        if run.is_empty() {
+            return;
+        }
+        let faded = self.faded(color);
+        if faded.a <= 0.0 {
+            return;
+        }
+        let (kind, style, size) = font.parts();
+        let shared = self.glyph_run(size, baseline, faded, clip);
+        // The slot-dependent values are reused while the slot stays the same, as it does for
+        // almost every run.
+        let mut cached: Option<(u8, bool, Raster, bool)> = None;
+        for (column, c) in run.chars().enumerate() {
+            let at = (x + column as f32 * cell, baseline);
+            if !c.is_ascii() {
+                self.cell_char(font, at, cell, 1, c, color, clip);
+                continue;
+            }
+            if c.is_ascii_whitespace() || c.is_ascii_control() {
+                continue;
+            }
+            let resolved = self.glyphs.lookup_styled(kind, style, size, c);
+            let (slot, oblique, raster, hinted) = match cached {
+                Some((slot, oblique, raster, hinted)) if slot == resolved.slot => {
+                    (slot, oblique, raster, hinted)
+                }
+                _ => {
+                    let oblique = self.slanted(style, resolved.slot);
+                    let (raster, hinted) = self.glyphs.raster(
+                        resolved.slot,
+                        shared.size_quarters,
+                        self.antialias,
+                        self.opaque,
+                    );
+                    cached = Some((resolved.slot, oblique, raster, hinted));
+                    (resolved.slot, oblique, raster, hinted)
+                }
+            };
+            let synthesized = (oblique, resolved.widen);
+            let found = (slot, resolved.glyph);
+            if resolved.font_advance <= cell {
+                let offset = ((cell - resolved.advance) / 2.0).max(0.0);
+                let whole = self.glyphs.fonts.is_emoji_slot(slot);
+                self.draw_run_glyph(
+                    &shared,
+                    synthesized,
+                    (at.0 + offset, whole),
+                    found,
+                    (raster, hinted),
+                );
+            } else {
+                self.draw_wide_cell_char(synthesized, size, at, cell, c, found, color, clip);
+            }
+        }
+    }
+
     /// Fits a glyph whose advance exceeds its cells inside `x..x + width`, centering its ink when
     /// it fits, then narrowing a letter or digit, then scaling down. Shrunk letters and digits keep
     /// the baseline, while shrunk symbols keep the vertical center of their ink.

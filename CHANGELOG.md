@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Frame::cell_ascii_run` draws a run of ASCII text in cells with the font, color, clip and baseline set up once, and `FontPreload` loads fonts on any thread for `FontSystem::from_preload`, `Renderer::with_preload` and `Renderer::offscreen_with_preload` so startup can overlap font discovery with other work. (#553)
 - `Ui::spring` and `Ui::spring_with` give custom widgets a keyed scalar spring in logical units that keeps its velocity when the target changes mid-flight, with `Spring::critically_damped`, `Spring` tuning and `Ui::snap_spring` to reset it at rest; redraws are requested only until it settles, and motion off snaps to the target. (#561)
 - `FontSet::features` and `FontStack::features` turn OpenType features such as stylistic sets, character variants and slashed zeros on or off for interface, monospaced and custom text with `FontFeature`; features that replace a character with one glyph also apply to cell glyphs, and fonts without requested features draw as before. (#545)
 - A theme can turn built-in motion off by effect while the rest keeps moving: `MotionEffect` and `MotionEffects` with `Theme::with_motion_effect`, `Theme::with_motion_effects` and `Theme::motion_enabled` cover wheel and list scrolling, reorder movement, popups and control feedback, while `motion` at 0 still disables everything and turning it back on restores the choices. (#542)
