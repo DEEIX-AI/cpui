@@ -702,7 +702,7 @@ fn gammas_for(contrast: Option<u16>) -> [[u8; 256]; 2] {
             ((1.0 - (1.0 - coverage).powf(exponent)) * 255.0 + 0.5) as u8
         })
     };
-    [table(1.1), table(1.25)]
+    [table(1.15), table(1.05)]
 }
 
 impl Renderer {
