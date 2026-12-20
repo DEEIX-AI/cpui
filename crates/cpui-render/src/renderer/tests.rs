@@ -569,9 +569,9 @@ fn hinted_font() -> Option<FontSpec> {
     path.is_file().then_some(FontSpec::Path(path))
 }
 
-/// Hinting leaves fewer partial pixels at whole pixel sizes, none between, and keeps advances.
+/// Hinting leaves fewer partial pixels at whole and fractional sizes while keeping advances.
 #[test]
-fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
+fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
     let Some(font) = hinted_font() else {
         return;
     };
@@ -580,8 +580,8 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
     let draw = |hinting: bool, size: f32| {
         let black = Color::hex(0x000000);
         let mut renderer = Renderer::offscreen_with(
-            120.0,
-            24.0,
+            160.0,
+            32.0,
             1.0,
             black,
             &fonts(&[], std::slice::from_ref(&font)),
@@ -591,7 +591,7 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
         let mut end = 0.0;
         renderer.draw(|frame| {
             let (all, white) = (frame.bounds(), Color::hex(0xffffff));
-            end = frame.text(Font::mono(size), (4.0, 17.0), "EFHLTZ=_-+", white, all);
+            end = frame.text(Font::mono(size), (4.0, 22.0), "EFHLTZ=_-+", white, all);
         });
         let image = renderer.snapshot().unwrap();
         let ink = |p: &u32| (p & 0xff).min(255 - (p & 0xff));
@@ -601,15 +601,17 @@ fn hinting_sharpens_horizontal_stems_at_whole_pixel_sizes_and_keeps_advances() {
             image.pixels.clone(),
         )
     };
-    let (plain_end, plain, _) = draw(false, 13.0);
-    let (hinted_end, hinted, _) = draw(true, 13.0);
-    assert_eq!(hinted_end, plain_end);
-    assert!(
-        (hinted as f32) < plain as f32 * 0.9,
-        "unhinted {plain}, hinted {hinted}"
-    );
-    // Between whole pixels, the font's instructions would snap stems as for another size.
-    assert!(draw(true, 13.25).2 == draw(false, 13.25).2);
+    // Whole pixel size (TrueType / auto fallback) and fractional DPI size (14px @ 125% = 17.5px,
+    // vertical-only autohinting).
+    for size in [13.0, 17.5] {
+        let (plain_end, plain, _) = draw(false, size);
+        let (hinted_end, hinted, _) = draw(true, size);
+        assert_eq!(hinted_end, plain_end, "size={size}");
+        assert!(
+            (hinted as f32) < plain as f32 * 0.9,
+            "size={size}: unhinted {plain}, hinted {hinted}"
+        );
+    }
 }
 
 #[test]

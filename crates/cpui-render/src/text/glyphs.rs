@@ -795,11 +795,11 @@ impl GlyphCache {
             TextAntialias::System => self.rendering(slot, quarters),
             _ => Rendering::DEFAULT,
         };
-        // Fonts' instructions run at a whole number of pixels per em: between two, they snap stems
-        // as for one of them, and weights jump from size to size. Fonts also tell where their
-        // instructions help: snapping wider stems to whole pixels thickens some by half.
-        let whole = quarters.is_multiple_of(4);
-        let hinted = self.hinting && system.hinting && whole && self.grid_fits(slot, quarters / 4);
+        // Whole pixel sizes run font instructions when `gasp` enables grid fitting; fractional
+        // sizes (such as 125% or 150% DPI scaling) use vertical-only autohinting so stems stay
+        // sharp without TrueType bytecode snapping to an adjacent integer ppem.
+        let ppem = (quarters + 2) / 4;
+        let hinted = self.hinting && system.hinting && self.grid_fits(slot, ppem);
         (antialias.raster(system, opaque), hinted)
     }
 
@@ -986,10 +986,15 @@ impl Scalers {
                 self.0.push(entry);
             }
             None => {
-                // Hinting moves only vertical positions, keeping advances and layout.
-                let options = HintOptions::auto_fallback()
-                    .with_target(RasterTarget::Lcd)
-                    .with_preserve_linear_metrics(true);
+                // Hinting moves only vertical positions, keeping advances and layout. Fractional
+                // sizes use autohinting alone so TrueType bytecode does not snap to an adjacent
+                // integer ppem.
+                let options = match ppem.fract() == 0.0 {
+                    true => HintOptions::auto_fallback(),
+                    false => HintOptions::auto(),
+                }
+                .with_target(RasterTarget::Lcd)
+                .with_preserve_linear_metrics(true);
                 let scaler = match hinted {
                     true => ScalerFont::hinted(font.clone(), ppem, options),
                     false => ScalerFont::unhinted(font.clone(), Some(ppem)),
