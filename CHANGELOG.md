@@ -2,7 +2,9 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.4.1] - 2026-12-20
+
+Grid column and row stretch weights, stepper-free time and number inputs, springs, OpenType font features, per-effect motion controls and `Ui::reveal`, batched ASCII cell drawing and background font preloading, lazy file drags and runtime window decorations, plus Wayland, X11, Windows DXGI, rich text, menu and input fixes.
 
 ### Added
 
@@ -618,6 +620,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[0.4.1]: https://github.com/DEEIX-AI/cpui/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/DEEIX-AI/cpui/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/DEEIX-AI/cpui/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/DEEIX-AI/cpui/compare/v0.2.0...v0.2.1
