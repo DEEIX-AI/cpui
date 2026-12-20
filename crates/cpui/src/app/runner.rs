@@ -161,7 +161,10 @@ impl<A: App> Runner<A> {
             return;
         };
         let settings = platform::desktop_text(&surface.window);
-        if !surface.renderer.font_system().set_desktop_settings(settings) {
+        let contrast = platform::desktop_text_contrast();
+        let fonts = surface.renderer.font_system();
+        let changed = fonts.set_desktop_settings(settings) | fonts.set_text_contrast(contrast);
+        if !changed {
             return;
         }
         for view in &mut self.views {
@@ -385,7 +388,9 @@ impl<A: App> Runner<A> {
             let _ = proxy.send_event(Event::Settings);
         });
         // Windows share the fonts, which the first window gives the settings before drawing.
-        (renderer.font_system()).set_desktop_settings(platform::desktop_text(&window));
+        let fonts = renderer.font_system();
+        fonts.set_desktop_settings(platform::desktop_text(&window));
+        fonts.set_text_contrast(platform::desktop_text_contrast());
         platform::attach_badge(&window);
         let native = Native::attach(&window);
         // Must attach before the window is first shown.

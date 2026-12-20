@@ -140,6 +140,8 @@ pub(crate) struct GlyphCache {
     last_text: LastText,
     /// Defaults for the system's settings; see [`GlyphCache::set_desktop`].
     desktop: DesktopTextSettings,
+    /// Optional `ClearType` contrast (`1000..=2200`); see [`GlyphCache::set_contrast`].
+    contrast: Option<u16>,
     /// (slot, size × 4) to the system's settings for drawing it, the last one apart.
     renderings: FastMap<(u8, u32), Rendering>,
     last_rendering: Option<((u8, u32), Rendering)>,
@@ -248,6 +250,7 @@ impl GlyphCache {
             opticals: FastMap::default(),
             last_text: LastText::default(),
             desktop: DesktopTextSettings::default(),
+            contrast: None,
             renderings: FastMap::default(),
             last_rendering: None,
             grid_fits: FastMap::default(),
@@ -783,18 +786,24 @@ impl GlyphCache {
     }
 
     /// Returns how glyphs of `slot` at `quarters` (physical pixels × 4) are rasterized with
-    /// `antialias` onto an `opaque` background or not, and whether they are hinted.
+    /// `antialias` onto an `opaque` background or not, and whether they are hinted. At `high_dpi`
+    /// (`>= 2×`), system subpixel text outside fontconfig uses [`LcdFilter::Light`] to reduce
+    /// color fringes.
     pub(crate) fn raster(
         &mut self,
         slot: u8,
         quarters: u32,
         antialias: TextAntialias,
         opaque: bool,
+        high_dpi: bool,
     ) -> (Raster, bool) {
-        let system = match antialias {
+        let mut system = match antialias {
             TextAntialias::System => self.rendering(slot, quarters),
             _ => Rendering::DEFAULT,
         };
+        if high_dpi && !cfg!(target_os = "linux") && antialias == TextAntialias::System {
+            system.filter = LcdFilter::Light;
+        }
         // Whole pixel sizes run font instructions when `gasp` enables grid fitting; fractional
         // sizes (such as 125% or 150% DPI scaling) use vertical-only autohinting so stems stay
         // sharp without TrueType bytecode snapping to an adjacent integer ppem.
@@ -812,6 +821,22 @@ impl GlyphCache {
         self.renderings.clear();
         self.last_rendering = None;
         true
+    }
+
+    /// Sets the text contrast override (`1000..=2200`, or `None` for the default); returns
+    /// whether it changed.
+    pub(crate) fn set_contrast(&mut self, contrast: Option<u16>) -> bool {
+        let contrast = contrast.map(|c| c.clamp(1000, 2200));
+        if contrast == self.contrast {
+            return false;
+        }
+        self.contrast = contrast;
+        self.glyphs.clear();
+        true
+    }
+
+    pub(crate) fn contrast(&self) -> Option<u16> {
+        self.contrast
     }
 
     /// The system's settings for drawing `slot` at `quarters`, cached.

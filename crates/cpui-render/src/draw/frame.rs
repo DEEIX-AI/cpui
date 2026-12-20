@@ -1738,7 +1738,15 @@ impl Frame<'_> {
     /// Whether glyphs of `slot` at `quarters` (physical pixels × 4) are drawn hinted, for measuring
     /// them as they are drawn.
     fn hinted(&mut self, slot: u8, quarters: u32) -> bool {
-        (self.glyphs).raster(slot, quarters, self.antialias, self.opaque).1
+        (self.glyphs)
+            .raster(
+                slot,
+                quarters,
+                self.antialias,
+                self.opaque,
+                self.scale >= 2.0,
+            )
+            .1
     }
 
     /// Returns how far the ink of `c` drawn with `style` reaches above and below the baseline, in
@@ -1918,8 +1926,13 @@ impl Frame<'_> {
         };
         let snapped = (x_quarters / 4.0).floor();
         let subpixel = (x_quarters - snapped * 4.0) as u8;
-        let (raster, hinted) =
-            self.glyphs.raster(slot, run.size_quarters, self.antialias, self.opaque);
+        let (raster, hinted) = self.glyphs.raster(
+            slot,
+            run.size_quarters,
+            self.antialias,
+            self.opaque,
+            self.scale >= 2.0,
+        );
         let key = GlyphKey {
             slot,
             glyph,

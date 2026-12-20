@@ -615,6 +615,32 @@ fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
 }
 
 #[test]
+fn text_contrast_adjusts_ink_weight_and_updates_cached_glyphs() {
+    let mut renderer = Renderer::offscreen(120.0, 28.0, 1.0, Color::hex(0x000000)).unwrap();
+    let mut ink = |contrast| {
+        renderer.font_system().set_text_contrast(contrast);
+        renderer.draw(|frame| {
+            let (all, white) = (frame.bounds(), Color::hex(0xffffff));
+            frame.text(Font::ui(14.0), (4.0, 20.0), "Handgloves", white, all);
+        });
+        renderer
+            .snapshot()
+            .unwrap()
+            .pixels
+            .iter()
+            .map(|p| u64::from(p & 0xff))
+            .sum::<u64>()
+    };
+    let light = ink(Some(1000));
+    let default = ink(None);
+    let bold = ink(Some(2000));
+    assert!(
+        light < default && default < bold,
+        "expected light ({light}) < default ({default}) < bold ({bold})"
+    );
+}
+
+#[test]
 fn emoji_are_rasterized_once_whatever_the_pen_position() {
     let mut renderer = Renderer::offscreen(200.0, 60.0, 1.0, Color::hex(0xffffff)).unwrap();
     // Skip without a color emoji font; fontconfig may substitute one lacking emoji.
