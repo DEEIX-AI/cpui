@@ -31,7 +31,7 @@ pub(crate) use web_time::Instant;
 
 pub use color::Color;
 pub use draw::canvas::{Covered, Stroke};
-pub use draw::frame::{Capture, Frame};
+pub use draw::frame::{Capture, CellSpan, Frame};
 pub use error::Error;
 pub use geometry::{Corners, Rect};
 pub use gradient::{ColorStop, GradientShape};

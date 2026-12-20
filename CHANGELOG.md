@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `CellSpan` and `Frame::cell_char_in` allow oversized cell glyphs to borrow trailing empty cells at full size anchored to the first cell before narrowing or scaling down, while narrower glyphs ignore `spare` and stay centered in their own cells.
 - `FontSystem::set_text_contrast` applies an optional ClearType contrast override (`1000..=2200`) to text coverage curves, and Windows reads and watches `SPI_GETFONTSMOOTHINGCONTRAST` automatically.
 
 ### Fixed

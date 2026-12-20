@@ -25,6 +25,7 @@ use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntial
 mod cells;
 mod effects;
 
+pub use cells::CellSpan;
 pub use effects::Capture;
 
 /// Pending glyphs are blended on reaching this count.
