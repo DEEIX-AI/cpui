@@ -463,6 +463,31 @@ beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape c
 choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
 keeps it open; resting on one for a moment gives way to that row.
 
+For content of your own that should close the way a popup does, `ui.reveal(key, open)` fades a
+subtree out while keeping it inert: it stays drawn, but takes no pointer input, is skipped by Tab
+and assistive technology, and focus inside it is cleared. Once fully hidden it is not built;
+reopening mid-fade resumes from the progress shown. It follows the `Popup` motion effect and
+closes at once when motion is off. `.restore_focus(&trigger)` returns focus to the trigger when
+focus was inside:
+
+```rust
+use cpui::Ui;
+
+fn tools(ui: &mut Ui<'_>, open: &mut bool) {
+    let tools = ui.button("Tools").response();
+    if tools.clicked() {
+        *open = !*open;
+    }
+    ui.reveal("tools", *open)
+        .restore_focus(&tools)
+        .children(|ui, shown| {
+            ui.row().opacity(shown).children(|ui| {
+                ui.button("Pin");
+            });
+        });
+}
+```
+
 Popups are drawn in overlays above the rest of the interface, so their containers do not clip
 them. `ui.is_dialog_open(key)` reports whether a dialog is open, and `ui.dialog_dismissed(key)`
 whether the user closed it this frame, with Escape, a click on the scrim or a cancel, as opposed to
@@ -621,7 +646,11 @@ are drawn.
   window, and a double click there does what it does on the title bar. Other platforms keep the
   system title bar.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
-  a bar of your own or an overlay. Give a part of the interface `.drag_window()` to move the
+  a bar of your own or an overlay. To switch back and forth, call `ui.set_decorations(system_bar)`
+  each frame. CPUI asks the system only when the setting changes, and a change asked for while
+  full screen takes effect on leaving it. The call has no effect on the web or mobile, or on
+  transparent windows on Windows, which have no decorations.
+  Give a part of the interface `.drag_window()` to move the
   window; a resizable one is still resized by its edges, except where a widget in that part is,
   so that its close button is pressed even in its corner. On Windows, unless transparent, it is
   resized from just outside its sides and bottom, so that a scrollbar there takes presses, and
@@ -664,7 +693,7 @@ are drawn.
 - `ui.dropped_files()` returns the files dropped onto the window this frame, and `ui.files_hovering()` tells whether files are being dragged over it, for a drop hint. On Windows and macOS, text and links dragged in from other programs arrive in `ui.dropped_text()`, with `ui.text_hovering()` for the hint; the pointer is where they are, so `response.hovered()` of a widget tells which one they were dropped on, and a `text_input` takes the text at that place. Linux reports files only. A program running as administrator on Windows takes no drops from programs that do not, which is how Windows keeps them apart.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.
-- `ui.drag_out(&response, || DragOut::text(..))` makes a widget a source of text or files for other programs, on Windows and macOS. It starts as `drag_source` does, the system carries the drag with a small picture of its label, and the call returns `DragEnd::Dropped` or `DragEnd::Cancelled` on the frame after. Programs get a copy, and the drag can be dropped on this window too. `DragOut::files` drags files by their paths.
+- `ui.drag_out(&response, || DragOut::text(..))` makes a widget a source of text or files for other programs, on Windows and macOS. It starts as `drag_source` does, the system carries the drag with a small picture of its label, and the call returns `DragEnd::Dropped` or `DragEnd::Cancelled` on the frame after. Programs get a copy, and the drag can be dropped on this window too. `DragOut::files` drags files by their paths. For files that first have to be made, such as ones extracted from an archive, `DragOut::files_later(count, prepare)` starts the drag at once and runs `prepare` when the program they are dropped on asks for them, so the button need not be held until they exist. In a table, `row.response()` is the response of the whole row, so a row can be a source without its cells taking the press from the table.
 - File dialogs do not block the interface. `ui.show_file_dialog(key, dialog)` opens a dialog after
   this frame. After the user chooses, `ui.file_dialog_result(key)` returns the paths in a later
   frame. A cancelled dialog produces no result; `ui.file_dialog_outcome(key)` also tells a cancel

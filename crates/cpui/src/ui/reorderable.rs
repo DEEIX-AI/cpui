@@ -9,6 +9,7 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, KeySet};
 use crate::layout::Place;
+use crate::motion::MotionEffect;
 use crate::style::{Length, Style};
 use cpui_render::Corners;
 
@@ -354,7 +355,9 @@ impl<'a, T, H: Hash, K: Fn(&T) -> H> Reorderable<'_, 'a, T, K> {
                         ui.ctx.hold_length(item, 0, at);
                         at
                     }
-                    None => ui.ctx.animate_length(item, 0, slot, REVEAL),
+                    None => {
+                        ui.ctx.animate_length_effect(item, 0, slot, REVEAL, MotionEffect::Reorder)
+                    }
                 };
                 let landed = carried.is_none() && (at - slot).abs() <= 0.5;
                 sliding |= carried.is_none() && !landed;
@@ -362,7 +365,13 @@ impl<'a, T, H: Hash, K: Fn(&T) -> H> Reorderable<'_, 'a, T, K> {
                     order.landing = None;
                 }
                 // Raised while carried, settling as it lands.
-                let raised = ui.ctx.animate_slower(item, 1, f32::from(carried.is_some()), REVEAL);
+                let raised = ui.ctx.animate_slower_effect(
+                    item,
+                    1,
+                    f32::from(carried.is_some()),
+                    REVEAL,
+                    MotionEffect::Reorder,
+                );
                 let empty = if row {
                     Style::default().w(size)
                 } else {
@@ -374,7 +383,7 @@ impl<'a, T, H: Hash, K: Fn(&T) -> H> Reorderable<'_, 'a, T, K> {
                 continue;
             }
             let at = match order.settling {
-                true => ui.ctx.animate_length(item, 0, slot, REVEAL),
+                true => ui.ctx.animate_length_effect(item, 0, slot, REVEAL, MotionEffect::Reorder),
                 false => {
                     ui.ctx.hold_length(item, 0, slot);
                     slot

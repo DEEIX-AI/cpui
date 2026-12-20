@@ -39,6 +39,7 @@ pub use renderer::{FontSystem, Renderer, Snapshot};
 #[doc(hidden)]
 pub use scale::scale_rgba;
 pub use text::antialias::{DesktopAntialias, DesktopTextSettings, SubpixelOrder, TextAntialias};
+pub use text::feature::{FontFeature, FontFeatures};
 pub use text::font::{FontKind, FontSet, FontStack, FontWeights};
 pub use text::font_list::{FontFamily, installed_fonts, refresh_installed_fonts};
 pub use text::font_path::{FontError, FontSpec};

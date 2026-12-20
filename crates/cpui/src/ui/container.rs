@@ -7,6 +7,7 @@ use super::text::InheritedFont;
 use super::{Kind, OverlayPlace, Response, Ui};
 use crate::element::Content;
 use crate::layout::{MAX_SCALE, MIN_SCALE, Place, Transform, sanitize_scale, sanitize_translate};
+use crate::motion::MotionEffect;
 use crate::style::{Align, BoxShadow, Edges, Gradient, Length, Look, Sizing, Style};
 use crate::theme::Theme;
 
@@ -1481,7 +1482,7 @@ impl<'a> Ui<'a> {
     /// corners of a control; size and round it as any container.
     ///
     /// Declare it in place of the content, with about the same size, so that nothing moves when
-    /// the content arrives. It redraws continuously, unless the theme has no motion.
+    /// the content arrives. It redraws continuously, unless control feedback motion is off.
     ///
     /// # Examples
     ///
@@ -1499,7 +1500,7 @@ impl<'a> Ui<'a> {
     pub fn skeleton(&mut self) -> Container<'_, 'a> {
         let t = self.ctx.theme;
         // Between full and half strength and back, every two seconds.
-        let strength = if t.motion > 0.0 {
+        let strength = if t.motion_enabled(MotionEffect::Feedback) {
             let elapsed = self.elapsed().as_secs_f32();
             self.ctx.repaint = true;
             0.75 + 0.25 * (elapsed * std::f32::consts::PI).cos()

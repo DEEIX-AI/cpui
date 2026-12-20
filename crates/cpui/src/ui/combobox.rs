@@ -13,6 +13,7 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::{Key, KeySet};
 use crate::layout::Place;
+use crate::motion::MotionEffect;
 use crate::style::{Sizing, Style};
 use cpui_render::Rect;
 
@@ -549,7 +550,10 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
         // As the chosen options wrap onto another line the field grows smoothly, not at once.
         let natural = ui.ctx.local_rect_of(chosen_box).map(|r| r.h.max(height));
-        let eased = natural.map(|h| (h, ui.ctx.animate_length(id, 2, h, REVEAL)));
+        let eased = natural.map(|h| {
+            let shown = ui.ctx.animate_length_effect(id, 2, h, REVEAL, MotionEffect::Popup);
+            (h, shown)
+        });
         // Always the eased height once it is known: the frame an option is added draws the old
         // height, and the next ones ease to the new.
         let sized = match eased {

@@ -841,3 +841,41 @@ fn the_gasp_table_tells_where_to_grid_fit() {
     // Without a table, or with a short one, fonts are grid-fitted as before.
     assert!(grid_fits_at(None, 16) && grid_fits_at(Some(&[0, 1]), 16));
 }
+
+#[test]
+fn open_type_features_substitute_cell_glyphs() {
+    use crate::FontFeature;
+    use crate::FontFeatures;
+    use crate::FontSpec;
+    use crate::text::test_font::font_with_substitution;
+
+    let bytes: &'static [u8] = Box::leak(
+        font_with_substitution(
+            "TestFeatures",
+            &[('a', 500, [0, 0, 500, 700]), ('b', 700, [0, 0, 700, 700])],
+            b"ss01",
+            'a',
+            'b',
+        )
+        .into_boxed_slice(),
+    );
+    let features = FontFeatures {
+        mono: vec![FontFeature::on(*b"ss01")],
+        ..FontFeatures::default()
+    };
+    let set = FontSet {
+        ui: vec![FontSpec::Bytes(bytes)],
+        mono: vec![FontSpec::Bytes(bytes)],
+        features,
+        ..FontSet::default()
+    };
+    let mut cache = GlyphCache::new(Fonts::load(&set).expect("the test fonts load"));
+    let style = FontStyle::default();
+    let ui = cache.lookup_styled(FontKind::Ui, style, 20.0, 'a');
+    let mono = cache.lookup_styled(FontKind::Mono, style, 20.0, 'a');
+    assert_eq!((ui.slot, ui.glyph, ui.advance), (mono.slot, 1, 10.0));
+    assert_eq!((mono.glyph, mono.advance), (2, 14.0));
+    // Characters the feature does not replace keep their own glyph.
+    let other = cache.lookup_styled(FontKind::Mono, style, 20.0, 'b');
+    assert_eq!((other.glyph, other.advance), (2, 14.0));
+}

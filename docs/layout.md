@@ -404,8 +404,12 @@ keep a place in one with `ui.top_row(&list)` and go back with `ui.set_top_row`. 
 header, use `ui.table`; its body also builds only the visible rows. Columns wider than the table
 scroll across, the header with the rows, and Left and Right scroll them while the table has the
 keyboard; a column that fills keeps at least 40 logical pixels. In a scroll area that itself
-scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list inside
-another scrolls first: a gesture that reaches its edge stops there, and the next one moves the outer area. Scrolling inside a popup or dialog never
+scrolls across, the table is as wide as its columns and the area scrolls. A scroll area or list
+inside another scrolls first: a gesture that reaches its edge stops there, and the next one moves
+the outer area. On a trackpad, a continuous gesture keeps scrolling the area it began in when the
+pointer crosses a sibling scroll area and through the momentum after the fingers lift, until the
+next direct gesture; an area that closes or is covered drops the rest, while each mouse-wheel
+notch scrolls under the pointer. Scrolling inside a popup or dialog never
 moves the page under it. A mouse wheel scrolls by lines, as tall as macOS's own scroll views make
 them and elsewhere lines of the theme's body text, as many for a notch as the system sets, and
 glides on at an even pace while it keeps turning.
@@ -413,7 +417,7 @@ glides on at an even pace while it keeps turning.
 To scroll from code, `ui.scroll_into_view(&response)` shows a widget without focusing it, and
 `ui.scroll_to_row(&list, row)` shows a row of a list, even one far from the view that is not built
 yet. Both scroll just enough and take effect in the same frame; a list made with `scroll_smooth()`
-glides to the row instead, and in a window without motion jumps. `ui.scroll_offset(&area)` tells how
+glides to the row instead, and jumps when motion or the scroll effect is off. `ui.scroll_offset(&area)` tells how
 far a scroll area, list, table or text input is scrolled, and `ui.set_scroll_offset(&area, offset)`
 scrolls it there, for example to open it where the user left off. `ui.scroll_metrics(&area)` adds
 how much of the content shows and how long it is: its `progress()` keeps a preview as far through
@@ -534,7 +538,7 @@ Containers also set their own appearance:
 
 A container can change its appearance while the pointer is over it, while it is pressed, or
 while a control inside it has keyboard focus. The closure can change the background, border,
-radius, shadow, ring and opacity. The change transitions over the theme's motion duration. Call
+radius, shadow, ring and opacity. The change transitions over the theme's motion duration unless control feedback motion is off. Call
 these methods after all other style methods. The pointer over a widget inside the container
 counts as over the container. A touch does not hover: a finger resting on the container, or a
 tap, shows its pressed look.
