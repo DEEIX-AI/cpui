@@ -3,7 +3,7 @@
 
 #![allow(unsafe_code)] // Direct3D and DXGI calls
 
-use windows::Win32::Foundation::{HMODULE, HWND, RECT};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HMODULE, HWND, RECT};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_10_0, D3D_FEATURE_LEVEL_10_1,
     D3D_FEATURE_LEVEL_11_0,
@@ -17,9 +17,11 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::Graphics::Dxgi::{
     DXGI_MWA_NO_ALT_ENTER, DXGI_PRESENT, DXGI_PRESENT_PARAMETERS, DXGI_SCALING_STRETCH,
-    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice, IDXGIFactory2, IDXGISwapChain1,
+    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT,
+    DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT, IDXGIAdapter, IDXGIDevice,
+    IDXGIFactory2, IDXGISwapChain1, IDXGISwapChain2,
 };
+use windows::Win32::System::Threading::WaitForSingleObjectEx;
 use windows::core::{BOOL, Interface};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
@@ -34,6 +36,8 @@ pub(crate) struct Dxgi {
     swap_chain: IDXGISwapChain1,
     /// The texture each frame is uploaded into before it is copied to the back buffer.
     texture: ID3D11Texture2D,
+    /// Frame-latency waitable object bounding queued frames to 1, closed on drop.
+    waitable: Option<HANDLE>,
     /// `width * height` `0xAARRGGBB` pixels, top row first.
     pixels: Vec<u32>,
     width: u32,
@@ -88,12 +92,22 @@ impl Dxgi {
             let _ = factory.MakeWindowAssociation(hwnd, DXGI_MWA_NO_ALT_ENTER);
             chain
         };
+        // SAFETY: the swap chain is live; bounding frame latency to 1 keeps input-to-display
+        // latency low, and the returned handle is closed on drop.
+        let waitable = unsafe {
+            swap_chain.cast::<IDXGISwapChain2>().ok().and_then(|chain2| {
+                let _ = chain2.SetMaximumFrameLatency(1);
+                let handle = chain2.GetFrameLatencyWaitableObject();
+                (!handle.is_invalid()).then_some(handle)
+            })
+        };
         let texture = create_texture(&device, width, height)?;
         Some(Dxgi {
             device,
             context,
             swap_chain,
             texture,
+            waitable,
             pixels: vec![0; width as usize * height as usize],
             width,
             height,
@@ -116,7 +130,7 @@ impl Dxgi {
                     width,
                     height,
                     DXGI_FORMAT_UNKNOWN,
-                    DXGI_SWAP_CHAIN_FLAG(0),
+                    DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT,
                 )
                 .is_ok()
         };
@@ -140,6 +154,13 @@ impl Dxgi {
         &mut self,
         paint: impl FnOnce(Canvas<'_>, Option<u32>) -> Option<Region>,
     ) -> bool {
+        if let Some(handle) = self.waitable {
+            // SAFETY: `handle` is the live swap chain's frame-latency waitable object, closed on
+            // drop. Waiting before painting keeps at most one frame queued ahead of the display.
+            unsafe {
+                let _ = WaitForSingleObjectEx(handle, 1000, false);
+            }
+        }
         let (width, height) = (self.width as usize, self.height as usize);
         let age = self.drawn.then_some(1);
         let painted = paint(Canvas::new(&mut self.pixels[..], width, height, width), age);
@@ -214,6 +235,17 @@ impl Dxgi {
     }
 }
 
+impl Drop for Dxgi {
+    fn drop(&mut self) {
+        if let Some(handle) = self.waitable {
+            // SAFETY: `handle` was returned by `GetFrameLatencyWaitableObject` and is owned here.
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+}
+
 /// Non-empty dirty rectangles of `painted`, clamped to `(width, height)`; `None` when the whole
 /// texture must be uploaded.
 fn damage<'a>(
@@ -253,7 +285,7 @@ fn swap_chain_desc(width: u32, height: u32) -> DXGI_SWAP_CHAIN_DESC1 {
         Scaling: DXGI_SCALING_STRETCH,
         SwapEffect: DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
         AlphaMode: DXGI_ALPHA_MODE_IGNORE,
-        Flags: 0,
+        Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
     }
 }
 
@@ -293,6 +325,10 @@ mod tests {
         assert_eq!(desc.SwapEffect, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL);
         assert_eq!(desc.BufferCount, 2);
         assert_eq!(desc.AlphaMode, DXGI_ALPHA_MODE_IGNORE);
+        assert_eq!(
+            desc.Flags,
+            DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32
+        );
         assert_eq!((desc.Width, desc.Height), (800, 600));
     }
 
