@@ -107,6 +107,13 @@ impl<K: Hash + Eq + Copy, V> Generations<K, V> {
         }
     }
 
+    /// Raises or lowers the soft generation byte limit, keeping the same mid-frame slack factor.
+    pub(crate) fn set_cap(&mut self, cap: usize) {
+        let slack = (self.hard / self.cap.max(1)).max(1);
+        self.cap = cap;
+        self.hard = cap * slack;
+    }
+
     /// Rotates if the new generation exceeds `cap`.
     pub(crate) fn new_frame(&mut self) {
         if self.bytes > self.cap {

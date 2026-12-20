@@ -25,11 +25,15 @@ use crate::text::squeeze::{self, Blank, Mark};
 use crate::text::system_outline::GlyphPath;
 use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES, fontconfig};
 
-/// Soft limit of one glyph cache generation, in bytes.
+/// Soft limit of one glyph cache generation at 1× scale, in bytes.
 ///
 /// The two generations swap at frame start. A frame needing more (dense CJK) keeps all of it, up
-/// to four times this per generation.
+/// to four times this per generation. Higher display scales raise the limit up to
+/// [`MAX_GLYPH_CACHE_BYTES`].
 pub(crate) const GLYPH_CACHE_BYTES: usize = 2 << 20;
+
+/// Ceiling for one glyph cache generation at high DPI (e.g. 2× 4K with CJK).
+const MAX_GLYPH_CACHE_BYTES: usize = 8 << 20;
 
 /// Maximum advance cache entries; cleared when full.
 pub(crate) const ADVANCE_CACHE_ENTRIES: usize = 1 << 16;
@@ -107,8 +111,9 @@ pub(crate) struct GlyphCache {
     pub(crate) hinting: bool,
     /// Outline scalers, hinted ones kept for their programs.
     scalers: Scalers,
-    /// Each generation is limited to [`GLYPH_CACHE_BYTES`].
+    /// Each generation is limited to [`GLYPH_CACHE_BYTES`] (scaled up with display DPI).
     glyphs: Generations<(GlyphKey, i16), Glyph>,
+    glyph_cap: usize,
     /// (slot, glyph, size × 4) to advance in logical pixels.
     pub(crate) advances: FastMap<(u8, u16, u32), f32>,
     /// (slot, optical, features, character) to the glyph its kind's OpenType features draw it
@@ -229,6 +234,7 @@ impl GlyphCache {
             hinting: HINTING,
             scalers: Scalers::default(),
             glyphs: Generations::per_frame(GLYPH_CACHE_BYTES),
+            glyph_cap: GLYPH_CACHE_BYTES,
             advances: FastMap::default(),
             feature_glyphs: FastMap::default(),
             shaper: Shaper::default(),
@@ -601,6 +607,17 @@ impl GlyphCache {
         self.bidi.new_frame();
     }
 
+    /// Scales the per-generation glyph cache budget up with display `scale` (area grows as
+    /// `scale²`), capped at [`MAX_GLYPH_CACHE_BYTES`].
+    pub(crate) fn note_scale(&mut self, scale: f32) {
+        let factor = (scale * scale).clamp(1.0, 4.0);
+        let target = ((GLYPH_CACHE_BYTES as f32 * factor) as usize).min(MAX_GLYPH_CACHE_BYTES);
+        if target > self.glyph_cap {
+            self.glyph_cap = target;
+            self.glyphs.set_cap(target);
+        }
+    }
+
     /// Returns the metrics of `kind` at `size` logical pixels; see
     /// [`FontSystem::metrics`](crate::FontSystem::metrics). Italics share them, as an italic with
     /// other advances is never used.
@@ -950,8 +967,8 @@ struct Scalers(Vec<(ScalerKey, ScalerFont)>);
 /// Slot, optical-size coordinate, pixels per em and whether hinted.
 type ScalerKey = (u8, i16, u32, bool);
 
-/// Maximum scalers kept.
-const SCALERS: usize = 8;
+/// Maximum scalers kept: covers UI, monospace and CJK fallbacks across weights and sizes.
+const SCALERS: usize = 24;
 
 impl Scalers {
     /// The scaler of `font`, in `slot` at `optical`, at `ppem` pixels per em.

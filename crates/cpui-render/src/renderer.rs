@@ -1355,6 +1355,7 @@ impl Renderer {
         let (w, h) = self.logical_size();
         let bounds = Rect::new(0.0, 0.0, w, h);
         let mut glyphs = self.fonts.0.borrow_mut();
+        glyphs.note_scale(self.scale);
         glyphs.new_frame();
         let glyphs = &mut *glyphs;
         let (strokes, gamma, dark) = (&mut self.strokes, &self.gamma, self.dark);
@@ -1556,6 +1557,7 @@ impl Renderer {
         // Clear, and drawn once: the canvas keeps alpha.
         let mut pixels = vec![0; w * h];
         let mut glyphs = self.fonts.0.borrow_mut();
+        glyphs.note_scale(self.scale);
         glyphs.new_frame();
         let bounds = Rect::new(0.0, 0.0, width, height);
         {
