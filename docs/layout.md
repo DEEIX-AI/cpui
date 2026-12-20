@@ -336,9 +336,11 @@ fn profile(ui: &mut Ui<'_>) {
 }
 ```
 
-`ui.grid_cols(n)` always has n equal-width columns, regardless of width. A child with
-`.col_span(k)` spans k columns, and moves to the next row when the current row has fewer columns
-left.
+`ui.grid_cols(n)` always has n columns, equal in width by default, regardless of width. A child
+with `.col_span(k)` spans k columns, and moves to the next row when the current row has fewer
+columns left. Use `.col_weights(&[1.0, 2.0, 1.0])` to give columns relative stretch factors, and
+`.row_weights(&[1.0, 2.0])` on a grid with a definite height (such as `.h(...)` or `.h_fill()`) to
+distribute vertical space across rows; omitted tracks and non-positive values default to `1.0`.
 
 ```rust
 use cpui::Ui;

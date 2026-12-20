@@ -113,6 +113,15 @@ pub(crate) fn sanitize_translate(offset: f32) -> f32 {
     if offset.is_finite() { offset } else { 0.0 }
 }
 
+/// Replaces a non-positive or non-finite grid track stretch weight with 1.
+fn sanitize_weight(weight: f32) -> f32 {
+    if weight.is_finite() && weight > 0.0 {
+        weight
+    } else {
+        1.0
+    }
+}
+
 /// An axis-aligned 2D scale and translation mapping local logical coordinates to another space:
 /// `x' = x * scale + x_offset`, `y' = y * scale + y_offset`.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -218,6 +227,10 @@ pub(crate) struct Node {
     baseline: f32,
     /// Index in [`Tree::child_transforms`], or [`NONE`] when children share the parent's space.
     pub(crate) child_transform: u32,
+    /// Range `(start, len)` in [`Tree::grid_weights`] for column stretch factors, or `(0, 0)`.
+    col_weights: (u32, u32),
+    /// Range `(start, len)` in [`Tree::grid_weights`] for row stretch factors, or `(0, 0)`.
+    row_weights: (u32, u32),
 }
 
 impl Node {
@@ -270,6 +283,8 @@ pub(crate) struct Tree {
     /// Accumulated local-to-window transform per node; empty when no container transforms its
     /// children.
     pub(crate) transforms: Vec<Transform>,
+    /// Sanitized grid column and row stretch weights, referenced by node ranges.
+    grid_weights: Vec<f32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -293,6 +308,40 @@ impl Tree {
         self.open.clear();
         self.child_transforms.clear();
         self.transforms.clear();
+        self.grid_weights.clear();
+    }
+
+    /// Stores sanitized grid track weights and returns their `(start, len)` range.
+    pub(crate) fn push_grid_weights(&mut self, weights: &[f32]) -> (u32, u32) {
+        if weights.is_empty() {
+            return (0, 0);
+        }
+        let start = self.grid_weights.len() as u32;
+        self.grid_weights.extend(weights.iter().map(|&w| sanitize_weight(w)));
+        (start, weights.len() as u32)
+    }
+
+    /// Attaches column and row stretch weight ranges to `index`.
+    pub(crate) fn set_grid_weights(&mut self, index: u32, cols: (u32, u32), rows: (u32, u32)) {
+        let node = &mut self.nodes[index as usize];
+        node.col_weights = cols;
+        node.row_weights = rows;
+    }
+
+    fn grid_weight(&self, (start, len): (u32, u32), index: u32) -> f32 {
+        if index < len {
+            self.grid_weights[(start + index) as usize]
+        } else {
+            1.0
+        }
+    }
+
+    fn weight_sum(&self, range: (u32, u32), indices: std::ops::Range<u32>) -> f32 {
+        if range.1 == 0 {
+            (indices.end - indices.start) as f32
+        } else {
+            indices.map(|k| self.grid_weight(range, k)).sum()
+        }
     }
 
     /// Sets the 2D transform applied to the children of `index`.
@@ -376,6 +425,8 @@ impl Tree {
             line: 0,
             baseline: -1.0,
             child_transform: NONE,
+            col_weights: (0, 0),
+            row_weights: (0, 0),
         });
         if parent != NONE {
             let p = &mut self.nodes[parent as usize];
@@ -724,7 +775,7 @@ impl Tree {
             if wraps {
                 match axis {
                     Axis::X => self.break_lines(i, inner),
-                    Axis::Y => self.stretch_lines(i),
+                    Axis::Y => self.stretch_lines(i, inner),
                 }
                 continue;
             }
@@ -908,22 +959,25 @@ impl Tree {
                 0 => (((inner + gap) / (style.column_min + gap)).floor() as u32).max(1),
                 fixed => fixed,
             };
-            let width = ((inner - gap * (columns - 1) as f32) / columns as f32).max(0.0);
+            let avail = (inner - gap * (columns - 1) as f32).max(0.0);
+            let col_weights = self.nodes[i].col_weights;
+            let unit = avail / self.weight_sum(col_weights, 0..columns);
             // Wrap when the remaining columns are too few.
             let (mut child, mut column, mut line) = (self.nodes[i].first, 0, 0);
             while child != NONE {
-                let c = &mut self.nodes[child as usize];
-                if !c.detached() {
-                    let span = c.style.col_span.clamp(1, columns);
+                if !self.nodes[child as usize].detached() {
+                    let span = self.nodes[child as usize].style.col_span.clamp(1, columns);
                     if column + span > columns {
                         (column, line) = (0, line + 1);
                     }
-                    let spanned = width * span as f32 + gap * (span - 1) as f32;
+                    let spanned = unit * self.weight_sum(col_weights, column..column + span)
+                        + gap * (span - 1) as f32;
+                    let c = &mut self.nodes[child as usize];
                     let (left, right) = margins(&c.style, Axis::X);
                     (c.rect.w, c.line) = (clamp(&c.style, Axis::X, spanned - left - right), line);
                     column += span;
                 }
-                child = c.next;
+                child = self.nodes[child as usize].next;
             }
             return;
         }
@@ -985,17 +1039,64 @@ impl Tree {
         }
     }
 
-    fn stretch_lines(&mut self, i: usize) {
+    /// Returns `(weights_range, height_per_unit)` when grid `i` distributes `inner` height across
+    /// rows by [`Node::row_weights`], or `None` when rows stay content-sized.
+    fn row_unit(&self, i: usize, inner: f32) -> Option<((u32, u32), f32)> {
+        let node = &self.nodes[i];
+        let weights = node.row_weights;
+        if weights.1 == 0 || (node.style.column_min <= 0.0 && node.style.columns == 0) {
+            return None;
+        }
+        let gap_y = node.style.gaps().1;
+        let (mut line_count, mut natural) = (0u32, 0.0f32);
+        let mut start = node.first;
+        while start != NONE {
+            let (end, _, height, count) = self.line_from(start);
+            if count > 0 {
+                if line_count > 0 {
+                    natural += gap_y;
+                }
+                natural += height;
+                line_count += 1;
+            }
+            start = end;
+        }
+        if line_count == 0 || (node.style.height == Sizing::Fit && inner <= natural + 0.5) {
+            return None;
+        }
+        let avail = (inner - gap_y * (line_count - 1) as f32).max(0.0);
+        Some((weights, avail / self.weight_sum(weights, 0..line_count)))
+    }
+
+    fn row_height(&self, unit: Option<((u32, u32), f32)>, row: u32, natural: f32) -> f32 {
+        match unit {
+            Some((weights, per_unit)) => natural.max(per_unit * self.grid_weight(weights, row)),
+            None => natural,
+        }
+    }
+
+    fn stretch_lines(&mut self, i: usize, inner: f32) {
         let cross = self.nodes[i].style.cross;
+        let unit = self.row_unit(i, inner);
+        let default_cross = if unit.is_some() && cross == Align::Start {
+            Align::Stretch
+        } else {
+            cross
+        };
+        let mut row = 0u32;
         let mut start = self.nodes[i].first;
         while start != NONE {
-            let (end, _, height, _) = self.line_from(start);
+            let (end, _, mut height, count) = self.line_from(start);
+            if count > 0 {
+                height = self.row_height(unit, row, height);
+                row += 1;
+            }
             let mut child = start;
             while child != end {
                 let c = &mut self.nodes[child as usize];
                 let stretched = match c.style.height {
                     Sizing::Grow(_) => true,
-                    Sizing::Fit => c.style.align_self.unwrap_or(cross) == Align::Stretch,
+                    Sizing::Fit => c.style.align_self.unwrap_or(default_cross) == Align::Stretch,
                     _ => false,
                 };
                 if stretched && !c.detached() {
@@ -1108,9 +1209,15 @@ impl Tree {
         let top = content.y - by;
         let mut y = top;
         let mut widest = 0.0f32;
+        let unit = self.row_unit(i, content.h);
+        let mut row = 0u32;
         let mut start = self.nodes[i].first;
         while start != NONE {
-            let (end, width, height, count) = self.line_from(start);
+            let (end, width, mut height, count) = self.line_from(start);
+            if count > 0 {
+                height = self.row_height(unit, row, height);
+                row += 1;
+            }
             let free = (inner - width).max(0.0);
             let extra = spread(style.main, free, count);
             let mut x = x0 + offset(style.main, free, count);

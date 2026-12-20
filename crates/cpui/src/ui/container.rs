@@ -55,6 +55,9 @@ pub struct Container<'u, 'a> {
     /// 2D scale and translation applied to the container's children.
     child_scale: f32,
     child_translate: (f32, f32),
+    /// Grid column and row stretch weight ranges in `Tree::grid_weights`.
+    col_weights: (u32, u32),
+    row_weights: (u32, u32),
     placed: bool,
 }
 
@@ -118,6 +121,8 @@ impl<'u, 'a> Container<'u, 'a> {
             drag_window: false,
             child_scale: 1.0,
             child_translate: (0.0, 0.0),
+            col_weights: (0, 0),
+            row_weights: (0, 0),
             placed: false,
         }
     }
@@ -1046,6 +1051,66 @@ impl<'u, 'a> Container<'u, 'a> {
         self
     }
 
+    /// Relative width weights for the columns of a [`grid_cols`](Ui::grid_cols) or
+    /// [`grid`](Ui::grid) container.
+    ///
+    /// Columns share the available width in proportion to their weights; columns beyond `weights`
+    /// default to `1.0`, and non-positive or non-finite values fall back to `1.0`. A child with
+    /// [`col_span`](Container::col_span) receives the sum of the weights of the columns it spans.
+    /// Ignored on containers that are not grids.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.grid_cols(3).col_weights(&[1.0, 2.0, 1.0]).gap(8).children(|ui| {
+    ///     ui.card().children(|ui| {
+    ///         ui.text("Left");
+    ///     });
+    ///     ui.card().children(|ui| {
+    ///         ui.text("Wide center");
+    ///     });
+    ///     ui.card().children(|ui| {
+    ///         ui.text("Right");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn col_weights(mut self, weights: &[f32]) -> Self {
+        if self.style.columns > 0 || self.style.column_min > 0.0 {
+            self.col_weights = self.ui.ctx.tree.push_grid_weights(weights);
+        }
+        self
+    }
+
+    /// Relative height weights for the rows of a [`grid_cols`](Ui::grid_cols) or
+    /// [`grid`](Ui::grid) container with a definite height (fixed, filling or `min_h` taller than
+    /// the content).
+    ///
+    /// Rows share the available height in proportion to their weights while keeping at least their
+    /// content height; rows beyond `weights` default to `1.0`, and non-positive or non-finite
+    /// values fall back to `1.0`. Ignored on content-sized or non-grid containers.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.grid_cols(2).h(240).row_weights(&[1.0, 2.0]).gap(8).children(|ui| {
+    ///     for label in ["A", "B", "C", "D"] {
+    ///         ui.card().children(|ui| {
+    ///             ui.text(label);
+    ///         });
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn row_weights(mut self, weights: &[f32]) -> Self {
+        if self.style.columns > 0 || self.style.column_min > 0.0 {
+            self.row_weights = self.ui.ctx.tree.push_grid_weights(weights);
+        }
+        self
+    }
+
     /// Applies `f` when `condition` is true.
     ///
     /// # Examples
@@ -1226,6 +1291,9 @@ impl<'u, 'a> Container<'u, 'a> {
                 if !transform.is_identity() {
                     ui.ctx.tree.set_child_transform(node, transform);
                     ui.subtree_scale = total_scale;
+                }
+                if self.col_weights.1 > 0 || self.row_weights.1 > 0 {
+                    ui.ctx.tree.set_grid_weights(node, self.col_weights, self.row_weights);
                 }
                 let (widgets, focusables) = (ui.ctx.widgets.len(), ui.ctx.focusables.len());
                 let interactive = respond || states || self.drag_window;
