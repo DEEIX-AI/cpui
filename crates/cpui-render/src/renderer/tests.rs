@@ -127,8 +127,9 @@ fn gradients_follow_their_shape_blend_premultiplied_and_dither() {
     let (red, blue) = (|p: u32| (p >> 16) & 0xff, |p: u32| p & 0xff);
     assert!(red(px[10 * 100]) > 250 && red(px[10 * 100 + 99]) < 5);
     assert!((120..=135).contains(&red(px[10 * 100 + 50])) && blue(px[10 * 100 + 50]) == 0);
-    // Brightest at the center, darkest toward the corners.
-    assert!(blue(px[30 * 100 + 50]) > 240 && blue(px[20 * 100]) < 20);
+    // Brightest at the center, darkest toward the corners (linear sRGB keeps the low-end falloff
+    // lifted compared to raw sRGB interpolation).
+    assert!(blue(px[30 * 100 + 50]) > 240 && blue(px[20 * 100]) < 60);
     assert_eq!(blue(px[50 * 100 + 50]), 2);
     let block: Vec<u32> = (44..48)
         .flat_map(|y| (10..14).map(move |x| y * 100 + x))
