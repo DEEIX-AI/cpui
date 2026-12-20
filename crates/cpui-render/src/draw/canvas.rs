@@ -990,25 +990,14 @@ impl Canvas<'_> {
 
         for y in v.y0..v.y1 {
             let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
-            let pixels = self.row(y, v).iter_mut().zip(&data[src..src + cols]);
+            let mask = &data[src..src + cols];
+            let row = self.row(y, v);
 
-            if opacity == 255 {
-                for (p, &m) in pixels {
-                    *p = if alpha {
-                        mix_alpha(*p, color, u32::from(m))
-                    } else {
-                        mix(*p, color, u32::from(m))
-                    };
-                }
-            } else {
-                for (p, &m) in pixels {
-                    let sa = div255(opacity * u32::from(m));
-                    *p = if alpha {
-                        mix_alpha(*p, color, sa)
-                    } else {
-                        mix(*p, color, sa)
-                    };
-                }
+            match (alpha, opacity == 255) {
+                (false, true) => wide::mix_mask(row, mask, color),
+                (true, true) => wide::mix_mask_alpha(row, mask, color),
+                (false, false) => wide::mix_mask_opacity(row, mask, color, opacity),
+                (true, false) => wide::mix_mask_opacity_alpha(row, mask, color, opacity),
             }
         }
     }
