@@ -33,7 +33,7 @@ use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES, fontconfig};
 pub(crate) const GLYPH_CACHE_BYTES: usize = 2 << 20;
 
 /// Ceiling for one glyph cache generation at high DPI (e.g. 2× 4K with CJK).
-const MAX_GLYPH_CACHE_BYTES: usize = 8 << 20;
+const MAX_GLYPH_CACHE_BYTES: usize = 4 << 20;
 
 /// Maximum advance cache entries; cleared when full.
 pub(crate) const ADVANCE_CACHE_ENTRIES: usize = 1 << 16;

@@ -411,13 +411,16 @@ impl<A: App> Runner<A> {
             access,
         });
         if view.has_sizing_frame(view.transparent)
-            && let Some(window) = view.window()
+            && let Some(window) = view.window().cloned()
         {
-            platform::keep_sizing_frame(window);
+            platform::keep_sizing_frame(&window);
             if view.options.fullscreen {
                 window.set_fullscreen(Some(Fullscreen::Borderless(None)));
             } else if view.options.fills_screen() {
                 window.set_maximized(true);
+            }
+            if let Some(surface) = &mut view.surface {
+                surface.renderer.resize();
             }
         }
         view.set_click_through(Some(view.options.click_through));

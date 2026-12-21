@@ -1363,6 +1363,20 @@ impl Renderer {
     /// window. A system redraw must pass `false`, even if its update rect is already clear.
     #[doc(hidden)]
     pub fn draw_frame(&mut self, _app_frame: bool, mut user: impl FnMut(&mut Frame<'_>)) -> bool {
+        let needs_resize = match &self.target {
+            Target::Window(window, presenter) => {
+                let size = present::surface_size(window);
+                let scale = window.scale_factor();
+                size.width > 0
+                    && size.height > 0
+                    && ((size.width, size.height) != presenter.size()
+                        || (scale as f32 - self.display).abs() > f32::EPSILON)
+            }
+            Target::Image(_) => false,
+        };
+        if needs_resize {
+            self.resize();
+        }
         let contrast = self.fonts.0.borrow().contrast();
         if contrast != self.contrast {
             self.contrast = contrast;

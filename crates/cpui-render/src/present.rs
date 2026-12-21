@@ -5,8 +5,6 @@ mod android;
 #[cfg(target_vendor = "apple")]
 mod apple;
 #[cfg(windows)]
-mod dxgi;
-#[cfg(windows)]
 mod layered;
 #[cfg(not(any(target_vendor = "apple", target_os = "android", target_arch = "wasm32")))]
 mod soft;

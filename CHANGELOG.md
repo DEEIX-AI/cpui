@@ -2,6 +2,13 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Fixed
+
+- Restored 0.4.0 sRGB glyph blending, `[1.1, 1.25]` coverage exponents (calibrated to Windows' stock `1400` ClearType contrast baseline and watched for live contrast changes), whole-pixel hinting, and 5-tap subpixel filtering, fixing light-background text appearing too thin, dark-background text appearing too heavy, and fractional-DPI text softening. (#578)
+- Removed the Windows hardware D3D11/DXGI swap-chain presenter and returned opaque Windows presentation to GDI `softbuffer` (`present_with_damage` + `GdiFlush`), eliminating Windows 11 Multiplane Overlay (MPO) and 3D-driver FXAA hover jitter/blur transitions, borderless `set_undecorated_shadow` DWM stretching blur, and D3D11 user-mode driver memory overhead while still releasing idle presentation buffers after 2 s, synchronizing window surface sizes before painting, and capping the HiDPI per-generation glyph cache at 4 MiB.
+
 ## [0.4.2] - 2026-12-20
 
 Windows DXGI dirty-rect presentation and 1-frame latency bound, linear sRGB text and gradient blending, fractional-DPI vertical autohinting and ClearType contrast support, HiDPI glyph cache scaling and AVX2 coverage blending, bilinear RGBA upscaling and 2×2 sub-pixel rounded-corner antialiasing, plus `CellSpan` and `Frame::cell_char_in` for borrowing spare cells in monospaced grids.

@@ -55,18 +55,9 @@ wayland-client.workspace = true
 # extension itself tells whether it does.
 x11rb = { workspace = true, features = ["shm"] }
 
-# `GdiFlush` after presenting, and the DXGI flip-model swap chain that presents in step with
-# desktop composition.
+# `GdiFlush` after presenting, and `UpdateLayeredWindow` for windows keeping alpha.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
-windows = { workspace = true, features = [
-    "Win32_Foundation",
-    "Win32_Graphics_Direct3D",
-    "Win32_Graphics_Direct3D11",
-    "Win32_Graphics_Dxgi",
-    "Win32_Graphics_Dxgi_Common",
-    "Win32_System_Threading",
-] }
 
 # Draws into an IOSurface shown by a CALayer: less resident memory than a GPU path.
 [target.'cfg(target_vendor = "apple")'.dependencies]
