@@ -95,6 +95,8 @@ pub struct Locale {
     pub step_done: &'static str,
     /// Steps: a step that failed, with `{step}` for its name.
     pub step_failed: &'static str,
+    /// Timeline: the list's name.
+    pub timeline: &'static str,
     /// Empty date picker placeholder.
     pub pick_date: &'static str,
     /// Empty date range picker placeholder.
@@ -180,6 +182,7 @@ impl Locale {
             steps: "Steps",
             step_done: "{step}, done",
             step_failed: "{step}, failed",
+            timeline: "Timeline",
             pick_date: "Pick a date",
             pick_date_range: "Pick a date range",
             minimum: "Minimum",
@@ -244,6 +247,7 @@ impl Locale {
             steps: "步骤",
             step_done: "{step}，已完成",
             step_failed: "{step}，失败",
+            timeline: "时间线",
             pick_date: "选择日期",
             pick_date_range: "选择日期范围",
             minimum: "最小值",
@@ -310,6 +314,7 @@ impl Locale {
             steps: "步驟",
             step_done: "{step}，已完成",
             step_failed: "{step}，失敗",
+            timeline: "時間軸",
             pick_date: "選擇日期",
             pick_date_range: "選擇日期範圍",
             minimum: "最小值",
@@ -374,6 +379,7 @@ impl Locale {
             steps: "ステップ",
             step_done: "{step}（完了）",
             step_failed: "{step}（失敗）",
+            timeline: "タイムライン",
             pick_date: "日付を選択",
             pick_date_range: "期間を選択",
             minimum: "最小値",
@@ -438,6 +444,7 @@ impl Locale {
             steps: "단계",
             step_done: "{step}(완료)",
             step_failed: "{step}(실패)",
+            timeline: "타임라인",
             pick_date: "날짜 선택",
             pick_date_range: "기간 선택",
             minimum: "최솟값",

@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use cpui::{
     App, BoxShadow, Color, Context, FillRule, Frame, Keymap, Offscreen, Path, Rect, Shortcut,
-    Sizing, StrokeStyle, Style, Theme, Ui,
+    Sizing, StrokeStyle, Style, Theme, Tone, Ui,
 };
 
 cpui::actions! {
@@ -197,6 +197,12 @@ impl App for Everything {
                 ui.description_list().children(|list| {
                     list.item("状态").text("已发货");
                     list.item("次数").text(self.count);
+                });
+                ui.timeline().children(|timeline| {
+                    timeline.item("已下单").description("5月12日 09:14");
+                    timeline.item("已发货").tone(Tone::Success).children(|ui| {
+                        ui.button("查看物流").link();
+                    });
                 });
                 ui.spacer();
             });

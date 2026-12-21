@@ -66,6 +66,7 @@ mod stick_to_end;
 mod submenu;
 mod table_selection;
 mod theme;
+mod timeline;
 mod toggle;
 mod transform;
 mod tree;
