@@ -602,9 +602,8 @@ fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
             image.pixels.clone(),
         )
     };
-    // Whole pixel size (TrueType / auto fallback) sharpens stems across all system fonts;
-    // fractional DPI size (14px @ 125% = 17.5px) runs vertical-only autohinting without changing
-    // horizontal advances.
+    // Whole pixel sizes run font instructions to sharpen stems while keeping advances; fractional
+    // physical sizes stay unhinted so autohinter rounding does not soften stems or distort CJK.
     let (plain_end, plain, _) = draw(false, 13.0);
     let (hinted_end, hinted, _) = draw(true, 13.0);
     assert_eq!(hinted_end, plain_end);
@@ -616,7 +615,7 @@ fn hinting_sharpens_horizontal_stems_and_keeps_advances() {
     let (frac_plain_end, _, frac_plain_px) = draw(false, 17.5);
     let (frac_hinted_end, _, frac_hinted_px) = draw(true, 17.5);
     assert_eq!(frac_hinted_end, frac_plain_end);
-    assert_ne!(frac_hinted_px, frac_plain_px);
+    assert_eq!(frac_hinted_px, frac_plain_px);
 }
 
 #[test]
@@ -638,7 +637,12 @@ fn text_contrast_adjusts_ink_weight_and_updates_cached_glyphs() {
     };
     let light = ink(Some(1000));
     let default = ink(None);
+    let stock_windows = ink(Some(1400));
     let bold = ink(Some(2000));
+    assert_eq!(
+        stock_windows, default,
+        "stock Windows ClearType contrast (1400) must match default weight"
+    );
     assert!(
         light < default && default < bold,
         "expected light ({light}) < default ({default}) < bold ({bold})"
@@ -664,6 +668,57 @@ fn text_contrast_adjusts_ink_weight_and_updates_cached_glyphs() {
         on_light.snapshot().unwrap().pixels,
         on_dark.snapshot().unwrap().pixels
     );
+
+    // At 1× scale, dark ink on a light background and light ink on a dark background stay closely
+    // balanced in total ink and solid (>80% covered) pixels in both grayscale and subpixel (#578).
+    let weight_of = |bg: u32, fg: u32, antialias: TextAntialias| {
+        let mut r = Renderer::offscreen(220.0, 24.0, 1.0, Color::hex(bg)).unwrap();
+        r.set_text_antialias(antialias);
+        r.draw(|frame| {
+            frame.text(
+                Font::mono(13.0),
+                (4.0, 17.0),
+                "\"copyFormatting\": none,",
+                Color::hex(fg),
+                frame.bounds(),
+            );
+        });
+        let snap = r.snapshot().unwrap();
+        let channel = |p: u32, s: u32| ((p >> s) & 0xff) as f32;
+        let mut ink = 0.0f32;
+        let mut solid = 0u32;
+        for &p in &snap.pixels {
+            let cov = [16, 8, 0]
+                .into_iter()
+                .filter_map(|s| {
+                    let span = (channel(fg, s) - channel(bg, s)).abs();
+                    (span > 16.0).then(|| (channel(p, s) - channel(bg, s)).abs() / span)
+                })
+                .sum::<f32>()
+                / 3.0;
+            ink += cov;
+            if cov > 0.8 {
+                solid += 1;
+            }
+        }
+        (ink, solid)
+    };
+    for aa in [
+        TextAntialias::Grayscale,
+        TextAntialias::Subpixel(SubpixelOrder::Rgb),
+    ] {
+        let (dark_ink, dark_solid) = weight_of(0xfbfbfb, 0x7a1f6b, aa);
+        let (light_ink, light_solid) = weight_of(0x1e1f24, 0xd0d0d0, aa);
+        let ratio = light_ink / dark_ink;
+        assert!(
+            (0.90..=1.15).contains(&ratio),
+            "{aa:?}: dark_ink={dark_ink:.1}/{dark_solid}, light_ink={light_ink:.1}/{light_solid}"
+        );
+        assert!(
+            dark_solid * 10 >= light_solid * 7,
+            "{aa:?}: dark_solid={dark_solid} too thin vs light_solid={light_solid}"
+        );
+    }
 }
 
 #[test]

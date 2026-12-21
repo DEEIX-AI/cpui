@@ -251,7 +251,7 @@ impl FontSystem {
     }
 
     /// Sets the text contrast override (`1000..=2200`, matching Windows `ClearType`, default
-    /// `1200`; `None` restores the renderer default). Returns whether it changed.
+    /// `1400`; `None` restores the renderer default). Returns whether it changed.
     ///
     /// Renderers sharing these fonts pick up the updated coverage table on their next frame.
     ///
@@ -689,12 +689,13 @@ pub struct Snapshot {
 
 /// Coverage tables for dark ink (`[0]`, light surfaces) and light ink (`[1]`, dark surfaces).
 ///
-/// An optional `ClearType` `contrast` (`1000..=2200`, Windows default `1200`) scales the base
-/// exponents proportionally so system contrast tuning takes effect.
+/// An optional `ClearType` `contrast` (`1000..=2200`, Windows default `1400`) scales the base
+/// exponents proportionally so system contrast tuning takes effect while stock Windows matches
+/// `[1.1, 1.25]`.
 fn gammas_for(contrast: Option<u16>) -> [[u8; 256]; 2] {
     let table = |base: f32| {
         let exponent = match contrast {
-            Some(value) => (base * (value.clamp(1000, 2200) as f32 / 1200.0)).clamp(0.85, 2.2),
+            Some(value) => (base * (value.clamp(1000, 2200) as f32 / 1400.0)).clamp(0.85, 2.2),
             None => base,
         };
         std::array::from_fn(|i| {
@@ -702,7 +703,7 @@ fn gammas_for(contrast: Option<u16>) -> [[u8; 256]; 2] {
             ((1.0 - (1.0 - coverage).powf(exponent)) * 255.0 + 0.5) as u8
         })
     };
-    [table(1.35), table(1.05)]
+    [table(1.1), table(1.25)]
 }
 
 impl Renderer {

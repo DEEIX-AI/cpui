@@ -170,7 +170,7 @@ fn follow(changed: &dyn Fn()) {
     }
     let events: Vec<HANDLE> = watched.iter().map(|w| w.event).collect();
     // The keys hold other values too: notify only when the results change.
-    let read = || (dark(), text_scale(), text());
+    let read = || (dark(), text_scale(), text(), text_contrast());
     let mut last = read();
     loop {
         // SAFETY: `events` holds valid event handles, as many as its length says.

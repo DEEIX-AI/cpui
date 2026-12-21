@@ -11,7 +11,6 @@ use crate::vector::{VectorScratch, draw_strokes_direct};
 
 mod layer;
 mod shade;
-mod srgb;
 mod wall;
 mod wide;
 
@@ -297,6 +296,16 @@ fn mix_premul(dst: u32, src: u32, sa: u32) -> u32 {
     let ag = ((src >> 8) & 0x00ff_00ff) * sa + ((dst >> 8) & 0x00ff_00ff) * da + 0x0080_0080;
     let ag = ((ag + ((ag >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
     (ag << 8) | rb
+}
+
+/// Blends the color of `src` over `dst` with alphas (0–255) per channel, ignoring its own alpha.
+#[inline(always)]
+fn mix_channels(dst: u32, src: u32, [ar, ag, ab]: [u32; 3]) -> u32 {
+    let channel = |shift: u32, a: u32| {
+        let (s, d) = ((src >> shift) & 0xff, (dst >> shift) & 0xff);
+        div255(s * a + d * (255 - a)) << shift
+    };
+    0xff00_0000 | channel(16, ar) | channel(8, ag) | channel(0, ab)
 }
 
 /// Moves the opaque `d` toward `s` by weight `a` (1/256 units, 0–256).
@@ -1025,63 +1034,14 @@ impl Canvas<'_> {
         clip: IRect,
     ) {
         match format {
-            GlyphFormat::Coverage => self.glyph_coverage(area, data, color, clip),
+            GlyphFormat::Coverage => self.coverage(area, data, color, clip),
             GlyphFormat::Subpixel => self.subpixel(area, data, color, clip),
             GlyphFormat::Color => self.rgba(area, data, color, clip),
         }
     }
 
-    /// Draws an 8-bit glyph coverage mask in `color`, blending in linear sRGB on opaque pixels.
-    fn glyph_coverage(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
-        let opacity = (color >> 24) & 0xff;
-        let Some(v) = self.visible(area, clip).filter(|_| opacity > 0) else {
-            return;
-        };
-        let (w, cols) = (area.width(), v.width());
-        let lut = srgb::lut();
-        let src_lin = lut.rgb(color);
-        let solid = color | 0xff00_0000;
-        let alpha = self.alpha;
-
-        for y in v.y0..v.y1 {
-            let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
-            let mask = &data[src..src + cols];
-            let row = self.row(y, v);
-            if !alpha && opacity == 255 {
-                for (p, &m) in row.iter_mut().zip(mask) {
-                    match m {
-                        0 => {}
-                        255 => *p = solid,
-                        _ => *p = lut.mix(*p, src_lin, u32::from(m)),
-                    }
-                }
-            } else {
-                for (p, &m) in row.iter_mut().zip(mask) {
-                    if m == 0 {
-                        continue;
-                    }
-                    let sa = if opacity == 255 {
-                        u32::from(m)
-                    } else {
-                        div255(opacity * u32::from(m))
-                    };
-                    if sa == 0 {
-                        continue;
-                    }
-                    if alpha && (*p >> 24) < 255 {
-                        *p = mix_alpha(*p, color, sa);
-                    } else if sa == 255 {
-                        *p = solid;
-                    } else {
-                        *p = lut.mix(*p, src_lin, sa);
-                    }
-                }
-            }
-        }
-    }
-
     /// Draws red, green and blue coverage, three bytes per pixel of `area`, in `color`, without
-    /// remapping coverage. Each channel blends by its own coverage in linear sRGB.
+    /// remapping coverage. Each channel blends by its own coverage.
     ///
     /// # Panics
     ///
@@ -1093,28 +1053,19 @@ impl Canvas<'_> {
             return;
         };
         let (w, cols) = (area.width(), v.width());
-        let lut = srgb::lut();
-        let src_lin = lut.rgb(color);
-        let solid = color | 0xff00_0000;
 
         for y in v.y0..v.y1 {
             let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 3;
             let coverage = data[src..src + cols * 3].as_chunks::<3>().0;
             for (p, &rgb) in self.row(y, v).iter_mut().zip(coverage) {
-                if rgb == [0, 0, 0] {
-                    continue;
-                }
-                if alpha == 255 {
-                    if rgb == [255, 255, 255] {
-                        *p = solid;
-                    } else {
-                        *p = lut.mix_channels(*p, src_lin, rgb.map(u32::from));
-                    }
-                } else {
-                    let rgb = rgb.map(|m| div255(alpha * u32::from(m)));
-                    if rgb != [0, 0, 0] {
-                        *p = lut.mix_channels(*p, src_lin, rgb);
-                    }
+                let rgb = match alpha {
+                    255 => rgb.map(u32::from),
+                    _ => rgb.map(|m| div255(alpha * u32::from(m))),
+                };
+                match rgb {
+                    [0, 0, 0] => {}
+                    [r, g, b] if r == g && g == b => *p = mix(*p, color, r),
+                    rgb => *p = mix_channels(*p, color, rgb),
                 }
             }
         }

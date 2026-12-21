@@ -129,11 +129,11 @@ impl SubpixelOrder {
 
 /// How much of each stripe's coverage spreads to its neighbors, to soften color fringes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+// Only fontconfig chooses the others.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub(crate) enum LcdFilter {
     Default,
     Light,
-    // Only fontconfig chooses unfiltered subpixel stripes.
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     None,
 }
 

@@ -253,7 +253,6 @@ impl Frame<'_> {
                         shared.size_quarters,
                         self.antialias,
                         self.opaque,
-                        self.scale >= 2.0,
                     );
                     cached = Some((resolved.slot, oblique, raster, hinted));
                     (resolved.slot, oblique, raster, hinted)
