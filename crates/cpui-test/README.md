@@ -6,7 +6,7 @@ pointer and the keyboard, as a user does, and compares what was drawn with a ref
 
 ```toml
 [dev-dependencies]
-cpui-test = "0.4.2"
+cpui-test = "0.4.3"
 ```
 
 ```rust,test_harness
