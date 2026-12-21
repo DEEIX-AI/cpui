@@ -4,12 +4,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ## [0.4.3] - 2026-12-21
 
-Restores `0.4.0` sRGB glyph blending, `[1.1, 1.25]` text stem weights (calibrated to Windows' stock `1400` ClearType contrast baseline), whole-pixel hinting, and GDI `softbuffer` presentation on Windows, eliminating text weight and fractional-DPI regressions as well as Windows 11 MPO/FXAA hover jitter, borderless DWM stretching blur, and D3D11 driver memory overhead.
+Restores `0.4.0` sRGB glyph blending, `[1.1, 1.25]` text stem weights (calibrated to Windows' stock `1400` ClearType contrast baseline), whole-pixel hinting, and GDI `softbuffer` presentation on Windows, eliminating text weight and fractional-DPI regressions as well as Windows 11 MPO/FXAA hover jitter, borderless DWM stretching blur, and D3D11 driver memory overhead; also fixes X11 XIM `COMPOUND_TEXT` panics on CJK IME commits.
 
 ### Fixed
 
 - Restored 0.4.0 sRGB glyph blending, `[1.1, 1.25]` coverage exponents (calibrated to Windows' stock `1400` ClearType contrast baseline and watched for live contrast changes), whole-pixel hinting, and 5-tap subpixel filtering, fixing light-background text appearing too thin, dark-background text appearing too heavy, and fractional-DPI text softening. (#578, #579)
 - Removed the Windows hardware D3D11/DXGI swap-chain presenter and returned opaque Windows presentation to GDI `softbuffer` (`present_with_damage` + `GdiFlush`), eliminating Windows 11 Multiplane Overlay (MPO) and 3D-driver FXAA hover jitter/blur transitions, borderless `set_undecorated_shadow` DWM stretching blur, and D3D11 user-mode driver memory overhead while still releasing idle presentation buffers after 2 s, synchronizing window surface sizes before painting, and capping the HiDPI per-generation glyph cache at 4 MiB. (#579)
+- On X11, decode XIM `Commit`, `PreeditDraw`, and `ResetIcReply` `COMPOUND_TEXT` payloads safely (including mixed `ESC $ ( A` GB2312, `ESC $ ( B` JIS X 0208, `ESC $ ( C` KS X 1001, `ESC % G` UTF-8, and `ESC % /` extended segments) before `zed-xim` can panic on unsupported encodings.
 
 ## [0.4.2] - 2026-12-20
 

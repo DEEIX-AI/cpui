@@ -594,6 +594,7 @@ dependencies = [
  "cpui-icons",
  "cpui-render",
  "cpui-test",
+ "encoding_rs",
  "fluent-bundle",
  "fluent-langneg",
  "fluent-syntax",
