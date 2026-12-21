@@ -589,6 +589,7 @@ pub struct Context {
     /// Widgets in a title bar, such as its window buttons, which keep the pointer over the edges
     /// that resize a window without decorations.
     pub(crate) title_bar_widgets: IdSet<Id>,
+    pub(crate) title_bar_bar_height: f32,
     /// The widget marked as the window's maximize button, this frame.
     pub(crate) maximize_button: Option<Id>,
     /// Scroll areas: the id of each state, its node, and whether it scrolls across. An area that
@@ -809,6 +810,8 @@ pub struct Context {
     pub(crate) insets: crate::style::Edges,
     /// Integrated title-bar safe-area insets.
     pub(crate) title_bar_insets: crate::window::TitleBarInsets,
+    /// Platform caption button layout rendered by CPUI for an integrated title bar (Windows/Linux).
+    pub(crate) title_bar_layout: crate::window::TitleBarLayout,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
     /// How far the app's own bars reach in from each edge; see [`Ui::set_toast_insets`].
@@ -976,6 +979,7 @@ impl Context {
             last_tree_lines: Vec::new(),
             grabbers: Vec::new(),
             title_bar_widgets: IdSet::default(),
+            title_bar_bar_height: 0.0,
             maximize_button: None,
             scrollers: Vec::new(),
             followers: Vec::new(),
@@ -1084,6 +1088,7 @@ impl Context {
             painted_with: None,
             insets: crate::style::Edges::default(),
             title_bar_insets: crate::window::TitleBarInsets::default(),
+            title_bar_layout: crate::window::TitleBarLayout::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
             toast_insets: crate::style::Edges::default(),
@@ -1566,6 +1571,7 @@ impl Context {
         self.tree_lines.clear();
         self.grabbers.clear();
         self.title_bar_widgets.clear();
+        self.title_bar_bar_height = 0.0;
         self.maximize_button = None;
         self.pinchers.clear();
         self.scrollers.clear();
@@ -1599,6 +1605,7 @@ impl Context {
         self.tree.open(Style::column().w(w).h(h).padding(self.insets));
         self.elements.push(Content::Box);
         app.ui(&mut Ui::new(self, renderer));
+        Ui::new(self, renderer).integrated_title_bar_controls();
         Ui::new(self, renderer).toasts();
         Ui::new(self, renderer).touch_selection();
         Ui::new(self, renderer).text_menu();

@@ -63,6 +63,191 @@ impl TitleBarInsets {
     }
 }
 
+/// A system window control button shown inside an integrated title bar on Linux and Windows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TitleBarButton {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+/// OS-rendered bitmaps for a single window control button across its three visual states.
+#[derive(Clone)]
+pub(crate) struct NativeButtonSprites {
+    pub(crate) normal: crate::Bitmap,
+    pub(crate) hover: crate::Bitmap,
+    pub(crate) active: crate::Bitmap,
+}
+
+/// Complete set of OS-rendered window control sprites (from GTK3 on Linux or Segoe Fluent/MDL2
+/// on Windows) for a specific `(dark, scale, size)` configuration.
+#[derive(Clone)]
+pub(crate) struct NativeCaptionSprites {
+    pub(crate) minimize: NativeButtonSprites,
+    pub(crate) maximize: NativeButtonSprites,
+    pub(crate) restore: NativeButtonSprites,
+    pub(crate) close: NativeButtonSprites,
+}
+
+impl NativeCaptionSprites {
+    pub(crate) fn for_button(&self, kind: TitleBarButton, maximized: bool) -> &NativeButtonSprites {
+        match kind {
+            TitleBarButton::Minimize => &self.minimize,
+            TitleBarButton::Maximize if maximized => &self.restore,
+            TitleBarButton::Maximize => &self.maximize,
+            TitleBarButton::Close => &self.close,
+        }
+    }
+}
+
+/// The OS-defined layout of window control buttons for an integrated title bar when CPUI renders
+/// the platform caption controls itself (Linux and Windows). Empty on macOS (where `NSWindow`
+/// owns the native traffic lights) and in full screen.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct TitleBarLayout {
+    pub(crate) left: Vec<TitleBarButton>,
+    pub(crate) right: Vec<TitleBarButton>,
+    pub(crate) button_width: f32,
+    pub(crate) height: f32,
+    pub(crate) margin_x: f32,
+    pub(crate) windows_style: bool,
+}
+
+impl TitleBarLayout {
+    pub(crate) fn is_empty(&self) -> bool {
+        self.left.is_empty() && self.right.is_empty()
+    }
+
+    pub(crate) fn left_width(&self) -> f32 {
+        if self.left.is_empty() {
+            0.0
+        } else {
+            self.left.len() as f32 * self.button_width + self.margin_x * 2.0
+        }
+    }
+
+    pub(crate) fn right_width(&self) -> f32 {
+        if self.right.is_empty() {
+            0.0
+        } else {
+            self.right.len() as f32 * self.button_width + self.margin_x * 2.0
+        }
+    }
+
+    pub(crate) fn insets(&self) -> TitleBarInsets {
+        if self.is_empty() {
+            return TitleBarInsets::default();
+        }
+        TitleBarInsets::new(self.left_width(), self.right_width(), self.height)
+    }
+
+    pub(crate) fn scaled(&self, zoom: f32) -> TitleBarLayout {
+        if self.is_empty() || zoom == 1.0 || zoom <= 0.0 {
+            return self.clone();
+        }
+        TitleBarLayout {
+            left: self.left.clone(),
+            right: self.right.clone(),
+            button_width: self.button_width / zoom,
+            height: self.height / zoom,
+            margin_x: self.margin_x / zoom,
+            windows_style: self.windows_style,
+        }
+    }
+}
+
+/// Parses a GTK decoration layout string such as `":minimize,maximize,close"` or
+/// `"close,minimize,maximize:"` into left and right button sequences, omitting `Maximize` when
+/// `resizable` is false.
+#[cfg_attr(
+    not(any(
+        test,
+        all(unix, not(any(target_vendor = "apple", target_os = "android")))
+    )),
+    allow(dead_code)
+)]
+pub(crate) fn parse_gtk_decoration_layout(
+    raw: &str,
+    resizable: bool,
+) -> (Vec<TitleBarButton>, Vec<TitleBarButton>) {
+    let parse_side = |part: &str| -> Vec<TitleBarButton> {
+        let mut out = Vec::new();
+        for token in part.split(',') {
+            let btn = match token.trim().to_ascii_lowercase().as_str() {
+                "minimize" => Some(TitleBarButton::Minimize),
+                "maximize" if resizable => Some(TitleBarButton::Maximize),
+                "close" => Some(TitleBarButton::Close),
+                _ => None,
+            };
+            if let Some(btn) = btn
+                && !out.contains(&btn)
+            {
+                out.push(btn);
+            }
+        }
+        out
+    };
+    match raw.split_once(':') {
+        Some((left, right)) => (parse_side(left), parse_side(right)),
+        None => (Vec::new(), parse_side(raw)),
+    }
+}
+
+#[cfg(test)]
+mod title_bar_layout_tests {
+    use super::*;
+
+    #[test]
+    fn parses_standard_gtk_decoration_layouts() {
+        let (l, r) = parse_gtk_decoration_layout(":minimize,maximize,close", true);
+        assert!(l.is_empty());
+        assert_eq!(
+            r,
+            vec![
+                TitleBarButton::Minimize,
+                TitleBarButton::Maximize,
+                TitleBarButton::Close
+            ]
+        );
+
+        let (l, r) = parse_gtk_decoration_layout("close,minimize,maximize:menu", true);
+        assert_eq!(
+            l,
+            vec![
+                TitleBarButton::Close,
+                TitleBarButton::Minimize,
+                TitleBarButton::Maximize
+            ]
+        );
+        assert!(r.is_empty());
+
+        let (l, r) = parse_gtk_decoration_layout("icon:minimize,maximize,close", false);
+        assert!(l.is_empty());
+        assert_eq!(r, vec![TitleBarButton::Minimize, TitleBarButton::Close]);
+    }
+
+    #[test]
+    fn layout_insets_match_windows_and_linux_geometry() {
+        let win = TitleBarLayout {
+            left: vec![],
+            right: vec![
+                TitleBarButton::Minimize,
+                TitleBarButton::Maximize,
+                TitleBarButton::Close,
+            ],
+            button_width: 46.0,
+            height: 32.0,
+            margin_x: 0.0,
+            windows_style: true,
+        };
+        assert_eq!(win.insets(), TitleBarInsets::new(0.0, 138.0, 32.0));
+        assert_eq!(
+            win.scaled(2.0).insets(),
+            TitleBarInsets::new(0.0, 69.0, 16.0)
+        );
+    }
+}
+
 /// A screen, in logical pixels as [`Ui::window_position`] counts them; returned by
 /// [`Ui::monitors`] and [`Ui::window_monitor`].
 ///

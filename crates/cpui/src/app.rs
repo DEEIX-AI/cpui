@@ -1065,11 +1065,12 @@ impl Options {
         self
     }
 
-    /// Extends the content into the title bar (macOS): the title bar turns transparent and shows
-    /// only the window buttons, over the top of the content. Keep controls clear of the buttons
+    /// Extends the content into the title bar on macOS, Windows, and Linux: the system's solid
+    /// title bar is hidden while the platform's window buttons stay over the top of the content
+    /// (native traffic lights on macOS, Windows 11 caption controls with Snap Layouts on Windows,
+    /// and desktop-configured GTK/UKUI button layout on Linux). Keep controls clear of the buttons
     /// with [`Ui::title_bar_insets`](crate::Ui::title_bar_insets), and let a bar of your own move
-    /// the window with [`Container::drag_window`](crate::Container::drag_window). Other platforms
-    /// keep the system title bar, with zero insets.
+    /// the window with [`Container::drag_window`](crate::Container::drag_window).
     ///
     /// # Examples
     ///

@@ -423,6 +423,11 @@ impl<A: App> Runner<A> {
                 surface.renderer.resize();
             }
         }
+        if view.integrated()
+            && let Some(window) = view.window().cloned()
+        {
+            platform::prepare_integrated_window(&window);
+        }
         view.set_click_through(Some(view.options.click_through));
         view.sync_insets();
         view.sync_position();

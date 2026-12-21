@@ -393,20 +393,25 @@ impl View {
     }
 
     /// Whether the content extends into the title bar, which a window has only with decorations.
-    fn integrated(&self) -> bool {
+    pub(super) fn integrated(&self) -> bool {
         self.options.integrated_title_bar && self.decorations
     }
 
     /// Whether the window has the system's title bar and border. Windows shows a `transparent`
-    /// window, which keeps alpha, from a bitmap that covers all of it.
+    /// window, which keeps alpha, from a bitmap that covers all of it. On Windows and Linux, an
+    /// integrated title bar hides the system's top caption bar while CPUI renders the platform's
+    /// window buttons over the app's header.
     fn decorated(&self, transparent: bool) -> bool {
-        self.decorations && !(cfg!(windows) && transparent)
+        self.decorations
+            && !(self.integrated() && !cfg!(target_os = "macos"))
+            && !(cfg!(windows) && transparent)
     }
 
     /// Whether the window keeps the system's sizing frame outside its content: on Windows, one
-    /// without decorations that the user may resize, unless it keeps alpha.
+    /// without system decorations (including integrated title bars) that the user may resize,
+    /// unless it keeps alpha.
     pub(super) fn has_sizing_frame(&self, transparent: bool) -> bool {
-        cfg!(windows) && !self.decorations && self.options.resizable && !transparent
+        cfg!(windows) && !self.decorated(transparent) && self.options.resizable && !transparent
     }
 
     /// Created invisible; shown after the first frame. `transparent` tells whether the window
@@ -933,9 +938,9 @@ impl View {
         self.applied_decorations = self.decorations;
         #[cfg(windows)]
         if self.options.resizable {
-            platform::set_sizing_frame(window, !self.decorations);
+            platform::set_sizing_frame(window, self.has_sizing_frame(self.transparent));
         }
-        window.set_decorations(self.decorations);
+        window.set_decorations(self.decorated(self.transparent));
         if let Some(surface) = &mut self.surface {
             surface.renderer.resize();
         }
@@ -1071,10 +1076,13 @@ impl View {
         let mut changed = false;
         let zoom = self.ctx.zoom();
         if self.options.integrated_title_bar {
-            let bar = if self.integrated() {
-                platform::title_bar_insets(&window)
+            let (bar, layout) = if self.integrated() {
+                (
+                    platform::title_bar_insets(&window, self.options.resizable),
+                    platform::title_bar_layout(&window, self.options.resizable).scaled(zoom),
+                )
             } else {
-                Default::default()
+                (Default::default(), Default::default())
             };
             let bar = if zoom != 1.0 {
                 crate::window::TitleBarInsets::new(
@@ -1087,6 +1095,10 @@ impl View {
             };
             if self.ctx.title_bar_insets != bar {
                 self.ctx.set_title_bar_insets(bar);
+                changed = true;
+            }
+            if self.ctx.title_bar_layout != layout {
+                self.ctx.title_bar_layout = layout;
                 changed = true;
             }
         }

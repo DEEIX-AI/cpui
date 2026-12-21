@@ -48,6 +48,7 @@ mod text;
 pub(crate) mod text_input;
 mod text_menu;
 mod time_input;
+mod title_bar;
 pub(crate) mod toast;
 mod toggle;
 mod toggle_group;
