@@ -1307,6 +1307,19 @@ impl<'u, 'a> Container<'u, 'a> {
                     let ctx = &mut *ui.ctx;
                     let inside = ctx.widgets[widgets + 1..].iter().map(|&(w, _)| w);
                     ctx.title_bar_widgets.extend(inside);
+                    let rect = response.rect();
+                    let bar_h = if rect.y <= 1.0 && rect.h > 0.0 {
+                        rect.h
+                    } else if let crate::style::Sizing::Fixed(h) = self.style.height
+                        && h > 0.0
+                    {
+                        h
+                    } else {
+                        0.0
+                    };
+                    if bar_h > ctx.title_bar_bar_height {
+                        ctx.title_bar_bar_height = bar_h;
+                    }
                     if ui.ctx.active == Some(id) && ui.ctx.dragged() {
                         (ui.ctx.drag_window, ui.ctx.active) = (true, None);
                     } else if response.double_clicked() {

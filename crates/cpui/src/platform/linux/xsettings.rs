@@ -4,7 +4,7 @@
 //! A background thread reads them, then reads again whenever either changes or another settings
 //! daemon takes over.
 
-use std::sync::Once;
+use std::sync::{Mutex, Once};
 use std::time::Duration;
 
 use cpui_render::{DesktopAntialias, DesktopTextSettings, SubpixelOrder};
@@ -22,6 +22,16 @@ use super::portal::Answer;
 const FIRST_READ: Duration = Duration::from_millis(100);
 
 static FONTS: Answer<DesktopTextSettings> = Answer::new();
+static DECORATION_LAYOUT: Mutex<Option<String>> = Mutex::new(None);
+
+fn publish_decoration_layout(next: Option<String>) -> bool {
+    let mut guard = DECORATION_LAYOUT.lock().unwrap_or_else(|e| e.into_inner());
+    if *guard == next {
+        return false;
+    }
+    *guard = next;
+    true
+}
 
 /// Follows the settings in the background, calling `changed`. Starts once.
 pub(crate) fn watch(changed: impl Fn() + Send + 'static) {
@@ -40,6 +50,12 @@ pub(crate) fn watch(changed: impl Fn() + Send + 'static) {
 /// `None` if unavailable; waits up to [`FIRST_READ`] at first.
 pub(crate) fn fonts() -> Option<DesktopTextSettings> {
     FONTS.read(FIRST_READ)
+}
+
+/// `Gtk/DecorationLayout` from XSETTINGS, if published; waits for the first read alongside fonts.
+pub(crate) fn decoration_layout() -> Option<String> {
+    let _ = FONTS.read(FIRST_READ);
+    DECORATION_LAYOUT.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
 struct Atoms {
@@ -73,7 +89,10 @@ fn follow(changed: &dyn Fn()) -> Option<()> {
             // itself.
             conn.change_window_attributes(owner, &watching).ok()?;
         }
-        if FONTS.publish(Some(read(&conn, root, owner, &atoms)), true) {
+        let (font_settings, deco_layout) = read(&conn, root, owner, &atoms);
+        let fonts_changed = FONTS.publish(Some(font_settings), true);
+        let deco_changed = publish_decoration_layout(deco_layout);
+        if fonts_changed || deco_changed {
             changed();
         }
         loop {
@@ -98,17 +117,28 @@ fn follow(changed: &dyn Fn()) -> Option<()> {
 }
 
 /// The settings of the `owner` of XSETTINGS (or [`NONE`]), each falling back to the X resources.
-fn read(conn: &RustConnection, root: Window, owner: Window, atoms: &Atoms) -> DesktopTextSettings {
+fn read(
+    conn: &RustConnection,
+    root: Window,
+    owner: Window,
+    atoms: &Atoms,
+) -> (DesktopTextSettings, Option<String>) {
     let property = |window: Window, name: Atom| {
         let cookie = conn.get_property(false, window, name, AtomEnum::ANY, 0, u32::MAX / 4);
         Some(cookie.ok()?.reply().ok()?.value)
     };
     let daemon = (owner != NONE).then(|| property(owner, atoms.settings)).flatten();
     let resources = property(root, AtomEnum::RESOURCE_MANAGER.into());
-    settings_of(daemon.as_deref(), resources.as_deref())
+    let daemon_parsed = daemon.as_deref().map_or_else(Xft::default, Xft::from_xsettings);
+    let deco = daemon_parsed.decoration_layout.clone();
+    let res_parsed = resources.as_deref().map_or_else(Xft::default, |bytes| {
+        Xft::from_resources(&String::from_utf8_lossy(bytes))
+    });
+    (daemon_parsed.or(res_parsed).settings(), deco)
 }
 
 /// The settings in an `_XSETTINGS_SETTINGS` property, each falling back to the X resources.
+#[cfg(test)]
 fn settings_of(xsettings: Option<&[u8]>, resources: Option<&[u8]>) -> DesktopTextSettings {
     let daemon = xsettings.map_or_else(Xft::default, Xft::from_xsettings);
     let resources = resources.map_or_else(Xft::default, |bytes| {
@@ -117,13 +147,14 @@ fn settings_of(xsettings: Option<&[u8]>, resources: Option<&[u8]>) -> DesktopTex
     daemon.or(resources).settings()
 }
 
-/// Xft's settings, each `None` when unset.
+/// Xft's settings and GTK decoration layout, each `None` when unset.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Xft {
     antialias: Option<bool>,
     hinting: Option<bool>,
     hint_style: Option<String>,
     rgba: Option<String>,
+    decoration_layout: Option<String>,
 }
 
 impl Xft {
@@ -180,6 +211,7 @@ impl Xft {
                     match name {
                         b"Xft/HintStyle" => self.hint_style = Some(value),
                         b"Xft/RGBA" => self.rgba = Some(value),
+                        b"Gtk/DecorationLayout" => self.decoration_layout = Some(value),
                         _ => {}
                     }
                 }
@@ -222,6 +254,7 @@ impl Xft {
             hinting: self.hinting.or(other.hinting),
             hint_style: self.hint_style.or(other.hint_style),
             rgba: self.rgba.or(other.rgba),
+            decoration_layout: self.decoration_layout.or(other.decoration_layout),
         }
     }
 
