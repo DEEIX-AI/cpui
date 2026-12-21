@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::timeline` lists events in the order they happened, each with a dot or an icon in its tone, a line to the next, a description such as its time, and content under it. Screen readers read it as a list of events.
+- `Ui::timeline` lists events in the order they happened, each with a dot or an icon in its tone, a line to the next, a description such as its time, and content under it. Screen readers read it as a list of events. (#586)
 
 ## [0.4.3] - 2026-12-21
 
