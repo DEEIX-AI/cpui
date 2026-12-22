@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- Dialogs, alert dialogs and toasts take a width with `.w(...)`; a dialog or toast keeps a margin inside a narrower window.
+- Dialogs, alert dialogs and toasts take a width with `.w(...)`; a dialog or toast keeps a margin inside a narrower window. (#592)
 
 ## [0.4.3] - 2026-12-21
 
