@@ -21,10 +21,9 @@ cpui.workspace = true
 [target.'cfg(all(unix, not(any(target_os = "android", target_os = "ios"))))'.dependencies]
 libc.workspace = true
 
-# The status item is an object of the Objective-C runtime, as the notifications of `cpui-notify`
-# are.
+# The status item is an object of AppKit.
 [target.'cfg(target_os = "macos")'.dependencies]
-objc2.workspace = true
+cidre = { workspace = true, features = ["app", "blocks", "ca"] }
 
 # Shortcuts on Linux: the X server's key grabs, and the desktop portal on Wayland. Both are in
 # every CPUI program on Linux already.

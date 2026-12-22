@@ -4,6 +4,8 @@
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Objective-C messaging and runtime
 
+#[cfg(target_os = "macos")]
+mod appkit;
 mod clipboard;
 #[cfg(target_os = "macos")]
 mod delegate;
@@ -46,126 +48,119 @@ pub(crate) use title_bar::{
     keep_window_drags, title_bar_insets,
 };
 
-use std::ffi::{CStr, c_char};
+use std::ffi::CStr;
 
-use objc2::encode::{Encode, Encoding};
-use objc2::msg_send;
-use objc2::runtime::AnyObject;
+#[cfg(target_os = "macos")]
+use cidre::objc::Obj;
+use cidre::{arc, ns, objc};
 #[cfg(target_os = "macos")]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(target_os = "macos")]
 use winit::window::Window;
 
-/// In logical pixels; `CGFloat` is 64-bit. `NSRect` is the same type on 64-bit macOS.
-#[repr(C)]
+/// The implementation of a method, as the runtime takes it.
+type Imp = extern "C" fn();
+
+/// The type encoding of `BOOL`: a `signed char` on Intel Macs, a `bool` elsewhere.
+#[cfg(target_os = "macos")]
+const BOOL: &str = if cfg!(target_arch = "x86_64") {
+    "c"
+} else {
+    "B"
+};
+
+/// A class registered here, to keep in a static.
 #[derive(Clone, Copy)]
-struct CGRect {
-    x: f64,
-    y: f64,
-    w: f64,
-    h: f64,
+struct Registered(&'static objc::Class<ns::Id>);
+
+// SAFETY: a registered class lives as long as the process, and the runtime shares it between
+// threads.
+unsafe impl Send for Registered {}
+// SAFETY: as above.
+unsafe impl Sync for Registered {}
+
+/// The selector `name`.
+fn sel(name: &CStr) -> &'static objc::Sel {
+    // SAFETY: `name` is NUL-terminated, and the runtime keeps a selector for the whole process.
+    unsafe { objc::sel_reg_name(name.as_ptr()) }
 }
 
-// SAFETY: matches CoreGraphics' 64-bit `CGRect`: `CGPoint` and `CGSize` of two `double`s each,
-// `#[repr(C)]`, same order.
-unsafe impl Encode for CGRect {
-    const ENCODING: Encoding = Encoding::Struct(
-        "CGRect",
-        &[
-            Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]),
-            Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]),
-        ],
-    );
-}
-
-/// In logical pixels.
+/// The class `object` is an instance of, as the runtime has it.
 #[cfg(target_os = "macos")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CGPoint {
-    x: f64,
-    y: f64,
+fn class_of(object: &ns::Id) -> Option<&objc::Class<ns::Id>> {
+    // SAFETY: `object` is a live object.
+    unsafe { objc::object_getClass(Some(object)) }
 }
 
-// SAFETY: matches CoreGraphics' 64-bit `CGPoint`: two `double`s, `#[repr(C)]`, same order.
-#[cfg(target_os = "macos")]
-unsafe impl Encode for CGPoint {
-    const ENCODING: Encoding = Encoding::Struct("CGPoint", &[Encoding::Double, Encoding::Double]);
-}
-
-/// In logical pixels.
-#[cfg(target_os = "macos")]
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CGSize {
-    w: f64,
-    h: f64,
-}
-
-// SAFETY: matches CoreGraphics' 64-bit `CGSize`: two `double`s, `#[repr(C)]`, same order.
-#[cfg(target_os = "macos")]
-unsafe impl Encode for CGSize {
-    const ENCODING: Encoding = Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]);
+/// Registers the class `name` under `superclass`, which adopts `protocol` and has `methods`: of
+/// each its selector, implementation and type encoding. `None` if the name is taken.
+///
+/// # Safety
+///
+/// Each implementation matches its selector and type encoding.
+unsafe fn new_class(
+    name: &CStr,
+    superclass: &objc::Class<ns::Id>,
+    protocol: Option<&CStr>,
+    methods: &[(&CStr, Imp, &CStr)],
+) -> Option<&'static objc::Class<ns::Id>> {
+    // SAFETY: the names and type encodings are NUL-terminated, the class is changed only before
+    // it is registered, and the implementations are as the caller ensures.
+    unsafe {
+        let class = objc::objc_allocateClassPair(superclass, name.as_ptr().cast(), 0)?;
+        if let Some(protocol) = protocol.and_then(|name| objc::objc_getProtocol(name.as_ptr())) {
+            class.add_protocol(protocol);
+        }
+        for &(name, imp, types) in methods {
+            objc::class_addMethod(class, sel(name), imp, types.as_ptr().cast());
+        }
+        objc::objc_registerClassPair(class);
+        Some(class)
+    }
 }
 
 /// The points a wheel line scrolls, as the system's scroll views do: what the system gives a line
 /// of a wheel event, 10 by default. Read once.
 #[cfg(target_os = "macos")]
 pub(crate) fn wheel_line() -> f32 {
-    use std::ffi::c_void;
     use std::sync::OnceLock;
-    /// `kCGEventSourceStateHIDSystemState`.
-    const HID_SYSTEM_STATE: i32 = 1;
-    #[link(name = "CoreGraphics", kind = "framework")]
-    unsafe extern "C" {
-        fn CGEventSourceCreate(state: i32) -> *mut c_void;
-        fn CGEventSourceGetPixelsPerLine(source: *mut c_void) -> f64;
-        fn CFRelease(object: *const c_void);
-    }
+
+    use cidre::cg;
     static LINE: OnceLock<f32> = OnceLock::new();
     *LINE.get_or_init(|| {
-        // SAFETY: the source is null-checked, read and released once.
-        unsafe {
-            let source = CGEventSourceCreate(HID_SYSTEM_STATE);
-            if source.is_null() {
-                return 10.0;
-            }
-            let line = CGEventSourceGetPixelsPerLine(source);
-            CFRelease(source);
-            if line > 0.0 { line as f32 } else { 10.0 }
-        }
+        let line = cg::EventSrc::with_state(cg::EventSrcState::HidSys)
+            .map_or(0.0, |source| source.pixels_per_line());
+        if line > 0.0 { line as f32 } else { 10.0 }
     })
 }
 
 /// The part of `monitor` windows go in, without the menu bar and the Dock, in physical pixels.
 #[cfg(target_os = "macos")]
 pub(crate) fn work_area(monitor: &winit::monitor::MonitorHandle) -> Option<cpui_render::Rect> {
-    use objc2::class;
     use winit::platform::macos::MonitorHandleExtMacOS;
-    let key = clipboard::ns_string("NSScreenNumber")?;
-    // SAFETY: AppKit's screens on the main thread, where the event loop calls; the array is held
-    // for the call, every object is null-checked, and `frame` and `visibleFrame` return NSRects.
-    let (frame, visible) = unsafe {
-        let screens: *mut AnyObject = msg_send![class!(NSScreen), screens];
-        let screens = screens.as_ref()?;
-        let count: usize = msg_send![screens, count];
-        let screen = (0..count).find_map(|i| {
-            let screen: *mut AnyObject = msg_send![screens, objectAtIndex: i];
-            let screen = screen.as_ref()?;
-            let device: *mut AnyObject = msg_send![screen, deviceDescription];
-            let number: *mut AnyObject = msg_send![device.as_ref()?, objectForKey: &*key];
-            let number: u32 = msg_send![number.as_ref()?, unsignedIntValue];
-            (number == monitor.native_id()).then_some(screen)
-        })?;
-        let frame: CGRect = msg_send![screen, frame];
-        let visible: CGRect = msg_send![screen, visibleFrame];
-        (frame, visible)
-    };
+
+    /// What `NSScreen` tells of its display.
+    trait DeviceDescription: Obj {
+        #[objc::msg_send(deviceDescription)]
+        fn device_description(&self) -> Option<arc::R<ns::Dictionary<ns::String, ns::Id>>>;
+    }
+
+    impl DeviceDescription for ns::Screen {}
+
+    let key = ns::String::with_str("NSScreenNumber");
+    // AppKit's screens, on the main thread, where the event loop calls.
+    let screens = ns::Screen::screens();
+    let screen = screens.iter().find(|screen| {
+        let number = screen.device_description().and_then(|device| device.get(&key));
+        let number = number.as_deref().and_then(|number| number.try_cast(ns::Number::cls()));
+        number.is_some_and(|number| number.as_u32() == monitor.native_id())
+    })?;
+    let (frame, visible) = (screen.frame(), screen.visible_frame());
     // The bars' sizes in points; y runs up in AppKit.
-    let left = visible.x - frame.x;
-    let right = frame.x + frame.w - (visible.x + visible.w);
-    let bottom = visible.y - frame.y;
-    let top = frame.y + frame.h - (visible.y + visible.h);
+    let left = visible.origin.x - frame.origin.x;
+    let right = frame.origin.x + frame.size.width - (visible.origin.x + visible.size.width);
+    let bottom = visible.origin.y - frame.origin.y;
+    let top = frame.origin.y + frame.size.height - (visible.origin.y + visible.size.height);
     let (position, size, scale) = (monitor.position(), monitor.size(), monitor.scale_factor());
     Some(cpui_render::Rect::new(
         (f64::from(position.x) + left * scale) as f32,
@@ -176,7 +171,7 @@ pub(crate) fn work_area(monitor: &winit::monitor::MonitorHandle) -> Option<cpui_
 }
 
 #[cfg(target_os = "macos")]
-fn ns_view(window: &Window) -> Option<&AnyObject> {
+fn ns_view(window: &Window) -> Option<&ns::View> {
     let handle = window.window_handle().ok()?;
     let RawWindowHandle::AppKit(handle) = handle.as_raw() else {
         return None;
@@ -186,20 +181,18 @@ fn ns_view(window: &Window) -> Option<&AnyObject> {
     Some(unsafe { handle.ns_view.cast().as_ref() })
 }
 
+/// The `NSWindow` of `window`, on the main thread.
+#[cfg(target_os = "macos")]
+fn ns_window(window: &Window) -> Option<arc::R<ns::Window>> {
+    ns_view(window)?.window()
+}
+
 /// Shows `window` in front of the others without making it the key window, for one opened without
 /// taking the keyboard: winit shows a window by making it key.
 #[cfg(target_os = "macos")]
 pub(crate) fn order_front(window: &Window) {
-    let Some(view) = ns_view(window) else {
-        return;
-    };
-    // SAFETY: a public AppKit method on a live view's window, on the main thread; the window is
-    // null-checked before it is messaged.
-    unsafe {
-        let ns_window: *mut AnyObject = msg_send![view, window];
-        if let Some(ns_window) = ns_window.as_ref() {
-            let _: () = msg_send![ns_window, orderFront: std::ptr::null::<AnyObject>()];
-        }
+    if let Some(mut window) = ns_window(window) {
+        window.order_front(None);
     }
 }
 
@@ -207,19 +200,8 @@ pub(crate) fn order_front(window: &Window) {
 /// it. A child window leaves its parent when it closes.
 #[cfg(target_os = "macos")]
 pub(crate) fn add_child(parent: &Window, child: &Window) {
-    /// `NSWindowAbove`.
-    const ABOVE: isize = 1;
-    let (Some(parent), Some(child)) = (ns_view(parent), ns_view(child)) else {
-        return;
-    };
-    // SAFETY: public AppKit methods on live views' windows, on the main thread; both windows are
-    // null-checked before they are messaged.
-    unsafe {
-        let parent: *mut AnyObject = msg_send![parent, window];
-        let child: *mut AnyObject = msg_send![child, window];
-        if let (Some(parent), Some(child)) = (parent.as_ref(), child.as_ref()) {
-            let _: () = msg_send![parent, addChildWindow: child, ordered: ABOVE];
-        }
+    if let (Some(mut parent), Some(child)) = (ns_window(parent), ns_window(child)) {
+        parent.add_child_window(&child, ns::WindowOrderingMode::Above);
     }
 }
 
@@ -227,41 +209,11 @@ pub(crate) fn add_child(parent: &Window, child: &Window) {
 /// the parent is ordered in.
 #[cfg(target_os = "macos")]
 pub(crate) fn remove_from_parent(window: &Window) {
-    let Some(view) = ns_view(window) else {
+    let Some(child) = ns_window(window) else {
         return;
     };
-    // SAFETY: public AppKit methods on a live view's window and its parent, on the main thread;
-    // both are null-checked before they are messaged.
-    unsafe {
-        let child: *mut AnyObject = msg_send![view, window];
-        let Some(child) = child.as_ref() else {
-            return;
-        };
-        let parent: *mut AnyObject = msg_send![child, parentWindow];
-        if let Some(parent) = parent.as_ref() {
-            let _: () = msg_send![parent, removeChildWindow: child];
-        }
-    }
-}
-
-/// Copies an `NSString`; null is empty.
-///
-/// # Safety
-///
-/// `string` is null or points to a valid `NSString`.
-pub(crate) unsafe fn rust_string(string: *mut AnyObject) -> String {
-    // SAFETY: guaranteed by the caller; `UTF8String` lives until the string is freed and is copied
-    // at once after the null check.
-    unsafe {
-        let Some(string) = string.as_ref() else {
-            return String::new();
-        };
-        let utf8: *const c_char = msg_send![string, UTF8String];
-        if utf8.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(utf8).to_string_lossy().into_owned()
-        }
+    if let Some(mut parent) = child.parent_window() {
+        parent.remove_child_window(&child);
     }
 }
 
@@ -269,17 +221,34 @@ pub(crate) unsafe fn rust_string(string: *mut AnyObject) -> String {
 /// over that of the default, Large.
 #[cfg(target_os = "ios")]
 pub(crate) fn text_scale() -> f32 {
-    use objc2::class;
-    // SAFETY: called on the main thread, as UIKit requires; `preferredContentSizeCategory` is an
-    // `NSString`, copied at once.
-    let category = unsafe {
-        let app: *mut AnyObject = msg_send![class!(UIApplication), sharedApplication];
-        if app.is_null() {
-            return 1.0;
+    use cidre::objc::Obj;
+    use cidre::ui;
+
+    /// The shared application, which there may be none of yet.
+    struct Shared;
+
+    impl Shared {
+        fn cls_ptr() -> *const std::ffi::c_void {
+            ui::App::cls_ptr()
         }
-        let category: *mut AnyObject = msg_send![app, preferredContentSizeCategory];
-        rust_string(category)
+
+        #[objc::msg_send(sharedApplication)]
+        fn app() -> Option<arc::R<ui::App>>;
+    }
+
+    trait ContentSize: Obj {
+        #[objc::msg_send(preferredContentSizeCategory)]
+        fn preferred_content_size_category(&self) -> Option<arc::R<ns::String>>;
+    }
+
+    impl ContentSize for ui::App {}
+
+    // Called on the main thread, as UIKit requires.
+    let Some(app) = Shared::app() else {
+        return 1.0;
     };
+    let category = app.preferred_content_size_category();
+    let category = category.map(|category| category.to_string()).unwrap_or_default();
     // Body text in points, as UIKit sets it for each category.
     let body = match category.strip_prefix("UICTContentSizeCategory") {
         Some("XS") => 14.0,

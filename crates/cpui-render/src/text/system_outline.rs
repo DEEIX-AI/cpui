@@ -107,16 +107,8 @@ impl SystemOutlines {
 mod apple {
     use std::ffi::c_void;
     use std::path::Path;
-    use std::ptr::NonNull;
 
-    use objc2_core_foundation::{
-        CFDictionary, CFRetained, CFString, CFType, CFURL, CGAffineTransform,
-    };
-    use objc2_core_graphics::{
-        CGBitmapContextCreate, CGContext, CGImageAlphaInfo, CGLineJoin, CGPath, CGPathDrawingMode,
-        CGPathElement, CGPathElementType,
-    };
-    use objc2_core_text::{CTFont, CTFontDescriptor, kCTFontNameAttribute, kCTFontURLAttribute};
+    use cidre::{arc, cf, cg, ct};
     use skrifa::Font;
     use zeno::{Point, Verb};
 
@@ -129,10 +121,32 @@ mod apple {
     /// Characters from different ranges for checking glyph IDs.
     const PROBES: [char; 4] = ['a', '0', '中', '。'];
 
+    /// `kCGPathFillStroke`.
+    const FILL_STROKE: i32 = 3;
+
+    // SAFETY: matches CoreGraphics' declarations, and CoreText's constant string, valid for the
+    // whole process.
+    unsafe extern "C" {
+        static kCTFontURLAttribute: &'static cf::String;
+        fn CGBitmapContextCreate(
+            data: *mut c_void,
+            width: usize,
+            height: usize,
+            bits_per_component: usize,
+            bytes_per_row: usize,
+            space: Option<&cg::ColorSpace>,
+            bitmap_info: u32,
+        ) -> Option<arc::R<cg::Context>>;
+        fn CGContextAddPath(context: &mut cg::Context, path: &cg::Path);
+        fn CGContextFillPath(context: &mut cg::Context);
+        fn CGContextDrawPath(context: &mut cg::Context, mode: i32);
+        fn CGContextFlush(context: &mut cg::Context);
+    }
+
     /// A font whose outlines CoreText provides.
     pub(crate) struct SystemOutlines {
         /// At size [`SIZE`].
-        font: CFRetained<CTFont>,
+        font: arc::R<ct::Font>,
     }
 
     // SAFETY: CoreText fonts are immutable and documented as usable from multiple threads; this
@@ -149,25 +163,15 @@ mod apple {
         /// from the file avoids another installed copy of the same name.
         pub(crate) fn new(path: &Path, postscript: &str, font: &Font) -> Option<SystemOutlines> {
             let descriptor = descriptor_in(path, postscript)?;
-            // SAFETY: `descriptor` is valid during the call; a null matrix, which is accepted,
-            // means identity.
-            let system =
-                unsafe { CTFont::with_font_descriptor(&descriptor, SIZE, std::ptr::null()) };
+            // No matrix means identity.
+            let system = ct::Font::with_font_desc(&descriptor, SIZE, None);
 
             let same = PROBES.iter().all(|&c| {
                 let mut units = [0u16; 2];
                 let units = c.encode_utf16(&mut units);
-                let mut glyphs = [0u16; 2];
-                // SAFETY: both pointers are to local arrays of length 2, at least `units.len()`,
-                // valid during the call.
-                let mapped = unsafe {
-                    system.glyphs_for_characters(
-                        NonNull::from(&mut units[0]),
-                        NonNull::from(&mut glyphs[0]),
-                        units.len() as isize,
-                    )
-                };
-                let theirs = if mapped { glyphs[0] } else { 0 };
+                let mut glyphs = [cg::Glyph::new(0); 2];
+                let mapped = system.glyphs_for_characters(units, &mut glyphs).is_ok();
+                let theirs = if mapped { glyphs[0].0.0 } else { 0 };
                 theirs == crate::text::font::glyph(font, c)
             });
             same.then_some(SystemOutlines { font: system })
@@ -176,24 +180,21 @@ mod apple {
         /// Appends the outline of `glyph` to `path`, scaled to 1 em = `em`, y up as in the font.
         /// Glyphs without an outline, such as a space, append nothing.
         pub(crate) fn outline(&self, glyph: u16, em: f32, path: &mut GlyphPath) {
-            // SAFETY: `self.font` lives as long as `self`; a null matrix, which is accepted, means
-            // no transform. A glyph without an outline yields `None`.
-            let Some(outline) = (unsafe { self.font.path_for_glyph(glyph, std::ptr::null()) })
-            else {
+            // No matrix means no transform. A glyph without an outline yields `None`.
+            let Some(outline) = self.font.path_for_glyph(cg::Glyph::new(glyph), None) else {
                 return;
             };
             let mut sink = Sink {
                 path,
                 scale: em / SIZE as f32,
             };
-            // SAFETY: `outline` is a valid path; `info` points to `sink` on this stack frame, and
-            // `CGPathApply` calls `element` synchronously without keeping the pointer.
-            unsafe { CGPath::apply(Some(&outline), (&raw mut sink).cast(), Some(element)) };
+            // `CGPathApply` calls `element` synchronously without keeping the pointer to `sink`.
+            outline.apply(&mut sink, element);
         }
 
         /// Returns the outline's horizontal extent in em from the pen; `None` without an outline.
         pub(crate) fn ink_x(&self, glyph: u16) -> Option<(f32, f32)> {
-            let identity = CGAffineTransform {
+            let identity = cg::AffineTransform {
                 a: 1.0,
                 b: 0.0,
                 c: 0.0,
@@ -201,12 +202,11 @@ mod apple {
                 tx: 0.0,
                 ty: 0.0,
             };
-            // SAFETY: `self.font` lives as long as `self` and `identity` outlives the call.
-            let outline = unsafe { self.font.path_for_glyph(glyph, &identity) }?;
-            if CGPath::is_empty(Some(&outline)) {
+            let outline = self.font.path_for_glyph(cg::Glyph::new(glyph), Some(&identity))?;
+            if outline.is_empty() {
                 return None;
             }
-            let bounds = CGPath::path_bounding_box(Some(&outline));
+            let bounds = outline.path_bounding_box();
             let left = bounds.origin.x / SIZE;
             let right = (bounds.origin.x + bounds.size.width) / SIZE;
             Some((left as f32, right as f32))
@@ -226,7 +226,7 @@ mod apple {
         ) -> Option<Coverage> {
             let scale = f64::from(size) / SIZE;
             // CoreGraphics y points up, so positive slant leans right.
-            let transform = CGAffineTransform {
+            let transform = cg::AffineTransform {
                 a: scale * f64::from(squeeze),
                 b: 0.0,
                 c: scale * f64::from(slant),
@@ -234,12 +234,11 @@ mod apple {
                 tx: f64::from(dx),
                 ty: 0.0,
             };
-            // SAFETY: `self.font` lives as long as `self` and `transform` outlives the call.
-            let outline = unsafe { self.font.path_for_glyph(glyph, &transform) }?;
-            if CGPath::is_empty(Some(&outline)) {
+            let outline = self.font.path_for_glyph(cg::Glyph::new(glyph), Some(&transform))?;
+            if outline.is_empty() {
                 return None;
             }
-            let bounds = CGPath::path_bounding_box(Some(&outline));
+            let bounds = outline.path_bounding_box();
             // A stroke extends half its width on each side.
             let grow = f64::from(bold) / 2.0;
             let (left, bottom) = (
@@ -256,7 +255,7 @@ mod apple {
             let mut data = vec![0u8; width * height];
             // SAFETY: `data` holds `width × height` bytes, `width` per row, matching the sizes;
             // alpha-only bitmaps take no color space. `data` outlives `context` and does not move.
-            let context = unsafe {
+            let mut context = unsafe {
                 CGBitmapContextCreate(
                     data.as_mut_ptr().cast(),
                     width,
@@ -264,20 +263,24 @@ mod apple {
                     8,
                     width,
                     None,
-                    CGImageAlphaInfo::Only.0,
+                    cg::ImageAlphaInfo::Only as u32,
                 )
             }?;
             // The origin is bottom left but memory starts at the top row, as in `Coverage`.
-            CGContext::translate_ctm(Some(&context), -left, -bottom);
-            CGContext::add_path(Some(&context), Some(&outline));
+            context.translate(-left, -bottom);
+            // SAFETY: `context` and `outline` are valid for the call.
+            unsafe { CGContextAddPath(&mut context, &outline) };
             if bold > 0.0 {
-                CGContext::set_line_width(Some(&context), f64::from(bold));
-                CGContext::set_line_join(Some(&context), CGLineJoin::Round);
-                CGContext::draw_path(Some(&context), CGPathDrawingMode::FillStroke);
+                context.set_line_width(f64::from(bold));
+                context.set_line_join(cg::LineJoin::Round);
+                // SAFETY: `context` is valid and holds the path added above.
+                unsafe { CGContextDrawPath(&mut context, FILL_STROKE) };
             } else {
-                CGContext::fill_path(Some(&context));
+                // SAFETY: `context` is valid and holds the path added above.
+                unsafe { CGContextFillPath(&mut context) };
             }
-            CGContext::flush(Some(&context));
+            // SAFETY: `context` is valid, and `data`, which it draws into, is still alive.
+            unsafe { CGContextFlush(&mut context) };
             drop(context);
 
             Some(Coverage {
@@ -293,16 +296,16 @@ mod apple {
     /// Returns a descriptor for `postscript` in the file `path`, giving both URL and name.
     ///
     /// A missing name yields another font, which the caller's glyph ID check rejects.
-    fn descriptor_in(path: &Path, postscript: &str) -> Option<CFRetained<CTFontDescriptor>> {
-        let url = CFURL::from_file_path(path)?;
-        let name = CFString::from_str(postscript);
-        // SAFETY: both keys are CoreText constant strings valid for the process lifetime.
-        let keys = unsafe { [kCTFontURLAttribute, kCTFontNameAttribute] };
-        let values: [&CFType; 2] = [url.as_ref(), name.as_ref()];
-        let attributes = CFDictionary::<CFString, CFType>::from_slices(&keys, &values);
-        // SAFETY: the keys are descriptor attribute names, the values have the required types
-        // (file URL, string) and live during the call.
-        Some(unsafe { CTFontDescriptor::with_attributes(attributes.as_opaque()) })
+    fn descriptor_in(path: &Path, postscript: &str) -> Option<arc::R<ct::FontDesc>> {
+        let url = cf::Url::with_file_path(path)?;
+        let name = cf::String::from_str(postscript);
+        // SAFETY: a CoreText constant string valid for the process lifetime.
+        let keys: [&cf::String; 2] = [unsafe { kCTFontURLAttribute }, ct::FontDescAttr::name()];
+        let values: [&cf::Type; 2] = [&url, &name];
+        // The keys are descriptor attribute names, the values have the required types (file URL,
+        // string).
+        let attributes = cf::DictionaryOf::with_keys_values(&keys, &values);
+        Some(ct::FontDesc::with_attributes(&attributes))
     }
 
     /// Receives path elements as zeno points and verbs.
@@ -313,32 +316,25 @@ mod apple {
     }
 
     /// Appends one path element to the [`Sink`] at `info`; the `CGPathApply` callback.
-    ///
-    /// # Safety
-    ///
-    /// `info` points to a live `Sink` borrowed nowhere else; `element` and its points are valid
-    /// during the call, as many as its type needs.
-    unsafe extern "C-unwind" fn element(info: *mut c_void, element: NonNull<CGPathElement>) {
+    extern "C" fn element(info: *mut Sink<'_>, element: *mut cg::PathElement) {
         // SAFETY: `info` is the pointer passed to `CGPathApply`, to a `Sink` alive until it
-        // returns; `CGPathApply` guarantees `element` is valid during the callback.
-        let (sink, element) = unsafe { (&mut *info.cast::<Sink>(), element.as_ref()) };
+        // returns and borrowed nowhere else; `CGPathApply` guarantees `element` is valid during
+        // the callback.
+        let (sink, element) = unsafe { (&mut *info, &*element) };
         let scale = sink.scale;
-        let point = |i: usize| {
-            // SAFETY: `i` is below the point count of the element's type: one for moves and
-            // lines, two for quadratic and three for cubic curves.
-            let p = unsafe { *element.points.as_ptr().add(i) };
-            Point::new(p.x as f32 * scale, p.y as f32 * scale)
-        };
-        let (verb, count) = match element.r#type {
-            CGPathElementType::MoveToPoint => (Verb::MoveTo, 1),
-            CGPathElementType::AddLineToPoint => (Verb::LineTo, 1),
-            CGPathElementType::AddQuadCurveToPoint => (Verb::QuadTo, 2),
-            CGPathElementType::AddCurveToPoint => (Verb::CurveTo, 3),
-            CGPathElementType::CloseSubpath => (Verb::Close, 0),
-            _ => return,
+        let verb = match element.type_ {
+            cg::PathElementType::MoveToPoint => Verb::MoveTo,
+            cg::PathElementType::AddLineToPoint => Verb::LineTo,
+            cg::PathElementType::AddQuadCurveToPoint => Verb::QuadTo,
+            cg::PathElementType::AddCurveToPoint => Verb::CurveTo,
+            cg::PathElementType::CloseSubpath => Verb::Close,
         };
         sink.path.verbs.push(verb);
-        sink.path.points.extend((0..count).map(point));
+        // As many points as the element's type has.
+        let points = element.points().iter();
+        sink.path
+            .points
+            .extend(points.map(|p| Point::new(p.x as f32 * scale, p.y as f32 * scale)));
     }
 
     // Only used by macOS tests.

@@ -17,10 +17,9 @@ categories = ["gui", "os"]
 # `Waker`, to request a frame when the user clicks a notification.
 cpui.workspace = true
 
-# UserNotifications through the Objective-C runtime; its completion handlers are blocks.
+# UserNotifications, whose completion handlers are blocks.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-objc2.workspace = true
-block2.workspace = true
+cidre = { workspace = true, features = ["un"] }
 
 # Toasts are WinRT. The `windows` crate is in every CPUI program on Windows already, through the
 # accessibility layer, so only these features are added.

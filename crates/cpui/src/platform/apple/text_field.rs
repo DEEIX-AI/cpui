@@ -8,22 +8,48 @@
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
-use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-use objc2::{class, msg_send, sel};
+use cidre::objc::Obj;
+use cidre::{arc, cg, ns, objc, ui};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
-use super::{CGRect, rust_string};
+use super::{Imp, Registered, new_class, sel};
 use crate::input::Key;
 use crate::platform::TextEvent;
 
-const EDITING_CHANGED: usize = 1 << 17;
+/// What a text field has of `UITextInput` and its traits.
+trait TextInput: Obj {
+    #[objc::msg_send(markedTextRange)]
+    fn marked_text_range(&self) -> Option<arc::R<ns::Id>>;
+
+    #[objc::msg_send(textInRange:)]
+    fn text_in_range(&self, range: &ns::Id) -> Option<arc::R<ns::String>>;
+
+    #[objc::msg_send(setSpellCheckingType:)]
+    fn set_spell_checking_type(&mut self, kind: ns::Integer);
+
+    /// The delegate as any object: the target's class is made at run time.
+    #[objc::msg_send(setDelegate:)]
+    fn set_any_delegate(&mut self, delegate: Option<&ns::Id>);
+}
+
+impl TextInput for ui::TextField {}
+
+/// What a view has of `UIResponder`.
+trait FirstResponder: Obj {
+    #[objc::msg_send(becomeFirstResponder)]
+    fn become_first_responder(&mut self) -> bool;
+
+    #[objc::msg_send(resignFirstResponder)]
+    fn resign_first_responder(&mut self) -> bool;
+}
+
+impl FirstResponder for ui::View {}
 
 /// The field and its event target.
 struct Bridge {
-    field: Retained<AnyObject>,
-    _target: Retained<AnyObject>,
+    field: arc::R<ui::TextField>,
+    _target: arc::R<ns::Id>,
     window: Arc<Window>,
     focused: bool,
 }
@@ -49,21 +75,26 @@ pub(crate) fn take_events() -> Vec<TextEvent> {
     EVENTS.with_borrow_mut(std::mem::take)
 }
 
+/// The text of `field`, empty where it has none.
+fn text(field: &ui::TextField) -> String {
+    field.text().map(|text| text.to_string()).unwrap_or_default()
+}
+
 /// Implements `- (void)cpuiChanged:(UITextField *)field`, separating preedit from commits.
-extern "C-unwind" fn changed(_this: *mut AnyObject, _cmd: Sel, field: *mut AnyObject) {
-    // SAFETY: UIKit calls on the main thread with a valid UITextField; these are its public
-    // methods, and `setText:` accepts nil.
-    unsafe {
-        let text = rust_string(msg_send![field, text]);
-        let marked: *mut AnyObject = msg_send![field, markedTextRange];
-        if marked.is_null() {
+extern "C-unwind" fn changed(_this: &ns::Id, _cmd: &objc::Sel, field: &mut ui::TextField) {
+    // UIKit calls on the main thread with a valid UITextField.
+    match field.marked_text_range() {
+        None => {
+            let text = text(field);
             if !text.is_empty() {
                 push(TextEvent::Commit(text));
             }
             push(TextEvent::Preedit(String::new(), None));
-            let _: () = msg_send![field, setText: std::ptr::null::<AnyObject>()];
-        } else {
-            let preedit = rust_string(msg_send![field, textInRange: marked]);
+            field.set_text(None);
+        }
+        Some(marked) => {
+            let preedit = field.text_in_range(&marked);
+            let preedit = preedit.map(|text| text.to_string()).unwrap_or_default();
             push(TextEvent::Preedit(preedit, None));
         }
     }
@@ -71,46 +102,72 @@ extern "C-unwind" fn changed(_this: *mut AnyObject, _cmd: Sel, field: *mut AnyOb
 
 /// Implements `- (BOOL)textFieldShouldReturn:`, sending Enter instead.
 extern "C-unwind" fn should_return(
-    _this: *mut AnyObject,
-    _cmd: Sel,
-    _field: *mut AnyObject,
-) -> Bool {
+    _this: &ns::Id,
+    _cmd: &objc::Sel,
+    _field: &ui::TextField,
+) -> bool {
     push(TextEvent::Key(Key::Enter));
-    Bool::NO
+    false
 }
 
 /// Implements the subclass's `- (void)deleteBackward`, forwarding Backspace when empty.
-extern "C-unwind" fn delete_backward(this: *mut AnyObject, _cmd: Sel) {
-    // SAFETY: UIKit calls on the main thread with an instance of our `UITextField` subclass; the
-    // text is read before the superclass handles the delete.
-    unsafe {
-        let text = rust_string(msg_send![this, text]);
-        if text.is_empty() {
-            push(TextEvent::Key(Key::Backspace));
-        }
-        let this = &*this;
-        let _: () = msg_send![super(this, class!(UITextField)), deleteBackward];
+extern "C-unwind" fn delete_backward(this: &mut ui::TextField, cmd: &objc::Sel) {
+    // The text is read before the superclass handles the delete.
+    if text(this).is_empty() {
+        push(TextEvent::Key(Key::Backspace));
     }
+    let superclass: *const objc::Class<ui::TextField> = ui::TextField::cls();
+    let this = objc::Super {
+        receiver: std::ptr::from_mut(this).cast(),
+        super_class: superclass.cast(),
+    };
+    // SAFETY: UIKit calls on the main thread with an instance of our `UITextField` subclass,
+    // whose superclass has the method, of no arguments and no result.
+    unsafe { objc::msg_send_super_void(&this, cmd) };
 }
 
 /// The event target class and the field subclass.
-fn classes() -> Option<(&'static AnyClass, &'static AnyClass)> {
-    static CLASSES: OnceLock<Option<(&'static AnyClass, &'static AnyClass)>> = OnceLock::new();
-    *CLASSES.get_or_init(|| {
-        let mut target = ClassBuilder::new(c"CpuiTextTarget", class!(NSObject))?;
-        type Changed = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject);
-        type Return = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool;
-        // SAFETY: the signatures match `Changed` and `Return`.
+fn classes() -> Option<(&'static objc::Class<ns::Id>, &'static objc::Class<ns::Id>)> {
+    static CLASSES: OnceLock<Option<(Registered, Registered)>> = OnceLock::new();
+    let classes = CLASSES.get_or_init(|| {
+        type Changed = extern "C-unwind" fn(&ns::Id, &objc::Sel, &mut ui::TextField);
+        type Return = extern "C-unwind" fn(&ns::Id, &objc::Sel, &ui::TextField) -> bool;
+        type Delete = extern "C-unwind" fn(&mut ui::TextField, &objc::Sel);
+        let superclass: *const objc::Class<ui::TextField> = ui::TextField::cls();
+        // SAFETY: the type encodings match `Changed`, `Return` and `Delete`, and a class is laid
+        // out the same whatever its instances are typed as.
         unsafe {
-            target.add_method(sel!(cpuiChanged:), changed as Changed);
-            target.add_method(sel!(textFieldShouldReturn:), should_return as Return);
+            let target = new_class(
+                c"CpuiTextTarget",
+                ns::Id::cls(),
+                None,
+                &[
+                    (
+                        c"cpuiChanged:",
+                        std::mem::transmute::<Changed, Imp>(changed),
+                        c"v@:@",
+                    ),
+                    (
+                        c"textFieldShouldReturn:",
+                        std::mem::transmute::<Return, Imp>(should_return),
+                        c"B@:@",
+                    ),
+                ],
+            )?;
+            let field = new_class(
+                c"CpuiTextField",
+                &*superclass.cast::<objc::Class<ns::Id>>(),
+                None,
+                &[(
+                    c"deleteBackward",
+                    std::mem::transmute::<Delete, Imp>(delete_backward),
+                    c"v@:",
+                )],
+            )?;
+            Some((Registered(target), Registered(field)))
         }
-        let mut field = ClassBuilder::new(c"CpuiTextField", class!(UITextField))?;
-        type Delete = extern "C-unwind" fn(*mut AnyObject, Sel);
-        // SAFETY: the signature matches `Delete` (no arguments, void).
-        unsafe { field.add_method(sel!(deleteBackward), delete_backward as Delete) };
-        Some((target.register(), field.register()))
-    })
+    });
+    classes.map(|(target, field)| (target.0, field.0))
 }
 
 /// Creates the field in the window's view once. `None` if not a `UIKit` window.
@@ -123,35 +180,42 @@ fn ensure(window: &Arc<Window>) -> Option<()> {
         return None;
     };
     let (target_class, field_class) = classes()?;
-    // SAFETY: public API on the main thread; `ui_view` is a live UIView. Values are UIKit enums
-    // turning off autocorrection, capitalization and spell checking (`No` = 1, `None` = 0). The
-    // field is nearly transparent: a hidden view cannot become first responder.
-    unsafe {
-        let view: &AnyObject = handle.ui_view.cast().as_ref();
-        let target: Retained<AnyObject> = msg_send![target_class, new];
-        let field: Retained<AnyObject> = msg_send![field_class, new];
-        let _: () = msg_send![&*field, setAutocorrectionType: 1isize];
-        let _: () = msg_send![&*field, setAutocapitalizationType: 0isize];
-        let _: () = msg_send![&*field, setSpellCheckingType: 1isize];
-        let _: () = msg_send![&*field, setAlpha: 0.02f64];
-        let _: () = msg_send![&*field, setFrame: CGRect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }];
-        let _: () = msg_send![&*field, setDelegate: &*target];
-        let _: () = msg_send![
-            &*field,
-            addTarget: &*target,
-            action: sel!(cpuiChanged:),
-            forControlEvents: EDITING_CHANGED
-        ];
-        let _: () = msg_send![view, addSubview: &*field];
-        BRIDGE.with_borrow_mut(|bridge| {
-            *bridge = Some(Bridge {
-                field,
-                _target: target,
-                window: Arc::clone(window),
-                focused: false,
-            });
+    // SAFETY: on the main thread; `ui_view` is a live UIView, the target a plain object and the
+    // field an instance of a `UITextField` subclass.
+    let (view, target, mut field) = unsafe {
+        let view: &ui::View = handle.ui_view.cast().as_ref();
+        let field = std::mem::transmute::<arc::R<ns::Id>, arc::R<ui::TextField>>(field_class.new());
+        (view, target_class.new(), field)
+    };
+    // Values are UIKit enums turning off autocorrection, capitalization and spell checking
+    // (`No` = 1, `None` = 0). The field is nearly transparent: a hidden view cannot become first
+    // responder.
+    field.set_autocorrection_type(1);
+    field.set_autocapitalization_type(0);
+    field.set_spell_checking_type(1);
+    field.set_alpha(0.02);
+    field.set_frame(cg::Rect {
+        origin: cg::Point { x: 0.0, y: 0.0 },
+        size: cg::Size {
+            width: 1.0,
+            height: 1.0,
+        },
+    });
+    field.set_any_delegate(Some(&target));
+    field.add_target_action_for_events(
+        Some(&target),
+        sel(c"cpuiChanged:"),
+        ui::ControlEvents::EDITING_CHANGED,
+    );
+    view.add_subview(&field);
+    BRIDGE.with_borrow_mut(|bridge| {
+        *bridge = Some(Bridge {
+            field,
+            _target: target,
+            window: Arc::clone(window),
+            focused: false,
         });
-    }
+    });
     Some(())
 }
 
@@ -176,35 +240,33 @@ pub(crate) fn focus(
         bridge.focused = focused;
         Some((bridge.field.clone(), toggled))
     });
-    let Some((field, toggled)) = state else {
+    let Some((mut field, toggled)) = state else {
         return;
     };
-    let field = &*field;
-    // SAFETY: public UIKit methods on the main thread; `setText:` accepts nil; the superview is the
-    // live `ui_view`.
-    unsafe {
-        if let Some(a) = area {
-            let rect = CGRect {
+    // On the main thread; the superview is the live `ui_view`.
+    if let Some(a) = area {
+        field.set_frame(cg::Rect {
+            origin: cg::Point {
                 x: a.x.into(),
                 y: a.y.into(),
-                w: a.w.max(1.0).into(),
-                h: a.h.into(),
-            };
-            let _: () = msg_send![field, setFrame: rect];
+            },
+            size: cg::Size {
+                width: a.w.max(1.0).into(),
+                height: a.h.into(),
+            },
+        });
+    }
+    if toggled && focused {
+        field.become_first_responder();
+    } else if switched && focused {
+        field.set_text(None);
+    } else if toggled {
+        field.set_text(None);
+        field.resign_first_responder();
+        // winit's view regains first responder and shows the keyboard: resign it too.
+        if let Some(mut view) = field.superview() {
+            view.resign_first_responder();
         }
-        if toggled && focused {
-            let _: Bool = msg_send![field, becomeFirstResponder];
-        } else if switched && focused {
-            let _: () = msg_send![field, setText: std::ptr::null::<AnyObject>()];
-        } else if toggled {
-            let _: () = msg_send![field, setText: std::ptr::null::<AnyObject>()];
-            let _: Bool = msg_send![field, resignFirstResponder];
-            // winit's view regains first responder and shows the keyboard: resign it too.
-            let view: *mut AnyObject = msg_send![field, superview];
-            if !view.is_null() {
-                let _: Bool = msg_send![view, resignFirstResponder];
-            }
-            let _: () = msg_send![field, setText: std::ptr::null::<AnyObject>()];
-        }
+        field.set_text(None);
     }
 }

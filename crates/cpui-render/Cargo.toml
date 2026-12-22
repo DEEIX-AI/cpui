@@ -59,16 +59,11 @@ x11rb = { workspace = true, features = ["shm"] }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging"] }
 
-# Draws into an IOSurface shown by a CALayer: less resident memory than a GPU path.
+# Draws into an IOSurface shown by a CALayer: less resident memory than a GPU path. CoreText finds
+# fonts by name (directory scans miss .ttc weights and user fonts) and outlines `hvgl`-only fonts
+# (PingFang), which CoreGraphics fills.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-objc2.workspace = true
-objc2-core-foundation = { workspace = true, features = ["std", "CFArray", "CFDictionary", "CFNumber", "CFString", "CFCGTypes", "CFURL"] }
-# CoreText finds fonts by name (directory scans miss .ttc weights and user fonts) and outlines
-# `hvgl`-only fonts (PingFang), which CoreGraphics fills.
-objc2-core-text = { workspace = true, features = ["std", "CTFont", "CTFontDescriptor", "CTFontManager", "CTFontTraits", "objc2-core-graphics"] }
-objc2-core-graphics = { workspace = true, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage", "CGPath"] }
-objc2-quartz-core = { workspace = true, features = ["std", "CALayer", "CATransaction", "objc2-core-foundation"] }
-objc2-io-surface = { workspace = true, features = ["std", "IOSurface", "IOSurfaceRef", "IOSurfaceTypes", "libc", "objc2", "objc2-core-foundation"] }
+cidre = { workspace = true, features = ["ca", "cf", "cg", "ct", "io_surface"] }
 
 # `std::time::Instant` panics in a browser. Frames go to a canvas with `putImageData`.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

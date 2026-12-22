@@ -392,63 +392,85 @@ pub(crate) fn apple_font_for_char(c: char) -> Option<FontFile> {
 // `unsafe` is confined to this module's CoreText calls.
 #[allow(unsafe_code)]
 mod apple {
-    use objc2_core_foundation::{CFArray, CFRange, CFRetained, CFString, CFURL};
-    use objc2_core_text::{
-        CTFont, CTFontDescriptor, CTFontManagerCopyAvailableFontFamilyNames, CTFontSymbolicTraits,
-        kCTFontNameAttribute, kCTFontURLAttribute,
-    };
+    use std::ffi::OsString;
+    use std::os::unix::ffi::OsStringExt;
+    use std::path::PathBuf;
+
+    use cidre::{arc, cf, ct};
 
     use super::{FaceMatch, FontFile};
+
+    /// The longest file system path.
+    const PATH_MAX: usize = libc::PATH_MAX as usize;
+
+    // SAFETY: matches CoreFoundation's and CoreText's declarations, and CoreText's constant
+    // string, valid for the whole process.
+    unsafe extern "C" {
+        static kCTFontURLAttribute: &'static cf::String;
+        fn CTFontCopyFontDescriptor(font: &ct::Font) -> arc::R<ct::FontDesc>;
+        fn CTFontCreateForString(
+            current_font: &ct::Font,
+            string: &cf::String,
+            range: cf::Range,
+        ) -> arc::R<ct::Font>;
+        fn CTFontDescriptorCreateMatchingFontDescriptor(
+            descriptor: &ct::FontDesc,
+            mandatory_attributes: Option<&cf::Set>,
+        ) -> Option<arc::R<ct::FontDesc>>;
+        fn CTFontDescriptorCopyAttribute(
+            descriptor: &ct::FontDesc,
+            attribute: &cf::String,
+        ) -> Option<arc::R<cf::Type>>;
+        fn CFURLGetFileSystemRepresentation(
+            url: &cf::Url,
+            resolve_against_base: bool,
+            buffer: *mut u8,
+            max_buf_len: cf::Index,
+        ) -> bool;
+    }
 
     /// Asks for the style within an existing family; without both bold and italic, tries bold
     /// alone, then italic alone.
     pub(super) fn resolve_face(family: &str, bold: bool, italic: bool) -> Option<FaceMatch> {
         let matched = lookup(family)?;
-        // SAFETY: `matched` is a valid descriptor alive during the call; a null matrix, which is
-        // accepted, means identity.
-        let base = unsafe { CTFont::with_font_descriptor(&matched, 13.0, std::ptr::null()) };
+        // No matrix means identity.
+        let base = ct::Font::with_font_desc(&matched, 13.0, None);
         let want = |b: bool, i: bool| {
-            let mut traits = CTFontSymbolicTraits::empty();
+            let mut traits = ct::FontSymbolicTraits::default();
             if b {
-                traits |= CTFontSymbolicTraits::TraitBold;
+                traits |= ct::FontSymbolicTraits::BOLD;
             }
             if i {
-                traits |= CTFontSymbolicTraits::TraitItalic;
+                traits |= ct::FontSymbolicTraits::ITALIC;
             }
             traits
         };
-        let mut font = base.clone();
+        let mut font = base.retained();
         for (b, i) in [(bold, italic), (bold, false), (false, italic)] {
             let traits = want(b, i);
             if traits.is_empty() {
                 continue;
             }
-            // SAFETY: `base` is a valid font alive during the call and a null matrix means
-            // identity. A missing style yields `None`, checked before use.
-            let styled =
-                unsafe { base.copy_with_symbolic_traits(0.0, std::ptr::null(), traits, traits) };
-            if let Some(styled) = styled {
+            // Size 0 keeps the font's, and no matrix means identity. A missing style yields
+            // `None`.
+            if let Some(styled) = base.copy_with_symbolic_traits(0.0, None, traits, traits) {
                 font = styled;
                 break;
             }
         }
-        // SAFETY: read-only query on `font`, alive for this function.
-        let traits = unsafe { font.symbolic_traits() };
+        let traits = font.symbolic_traits();
         // SAFETY: read-only query on `font`; the caller owns the returned descriptor.
-        let descriptor = unsafe { font.font_descriptor() };
+        let descriptor = unsafe { CTFontCopyFontDescriptor(&font) };
         Some(FaceMatch {
             file: font_file(&descriptor)?,
-            bold: traits.contains(CTFontSymbolicTraits::TraitBold),
-            italic: traits.contains(CTFontSymbolicTraits::TraitItalic),
+            bold: traits.contains(ct::FontSymbolicTraits::BOLD),
+            italic: traits.contains(ct::FontSymbolicTraits::ITALIC),
         })
     }
 
     /// Returns installed family names from CoreText, possibly localized.
     pub(in crate::text) fn families() -> Vec<String> {
-        // SAFETY: no preconditions; the caller owns the returned array, documented to hold only
-        // `CFString`s, so it may be used as `CFArray<CFString>`.
-        let names: CFRetained<CFArray<CFString>> =
-            unsafe { CFRetained::cast_unchecked(CTFontManagerCopyAvailableFontFamilyNames()) };
+        let names = ct::FontManager::available_font_family_names();
         names.iter().map(|name| name.to_string()).collect()
     }
 
@@ -461,20 +483,19 @@ mod apple {
     /// A character nothing covers yields the last resort font, which has no file.
     pub(super) fn for_char(c: char) -> Option<FontFile> {
         let base = lookup("Helvetica")?;
-        // SAFETY: `base` is a valid descriptor alive during the call; a null matrix, which is
-        // accepted, means identity.
-        let base = unsafe { CTFont::with_font_descriptor(&base, 13.0, std::ptr::null()) };
+        // No matrix means identity.
+        let base = ct::Font::with_font_desc(&base, 13.0, None);
         let mut units = [0u16; 2];
-        let text = CFString::from_str(c.encode_utf8(&mut [0; 4]));
-        let range = CFRange {
-            location: 0,
-            length: c.encode_utf16(&mut units).len() as isize,
+        let text = cf::String::from_str(c.encode_utf8(&mut [0; 4]));
+        let range = cf::Range {
+            loc: 0,
+            len: c.encode_utf16(&mut units).len() as isize,
         };
         // SAFETY: `base` and `text` are valid and alive during the call, and `range` lies
         // within `text`, which holds exactly the UTF-16 units of `c`.
-        let font = unsafe { base.for_string(&text, range) };
+        let font = unsafe { CTFontCreateForString(&base, &text, range) };
         // SAFETY: read-only query on `font`; the caller owns the returned descriptor.
-        let descriptor = unsafe { font.font_descriptor() };
+        let descriptor = unsafe { CTFontCopyFontDescriptor(&font) };
         font_file(&descriptor)
     }
 
@@ -483,29 +504,41 @@ mod apple {
     ///
     /// Matches descriptors because `CTFontCreateWithName` silently substitutes Helvetica.
     /// Reserved names starting with `.` count as missing.
-    fn lookup(name: &str) -> Option<CFRetained<CTFontDescriptor>> {
+    fn lookup(name: &str) -> Option<arc::R<ct::FontDesc>> {
         if name.is_empty() || name.starts_with('.') {
             return None;
         }
-        let requested = CFString::from_str(name);
-        // SAFETY: `requested` is a valid `CFString` alive during the call; size 0, which is
-        // accepted, leaves the size attribute unset.
-        let descriptor = unsafe { CTFontDescriptor::with_name_and_size(&requested, 0.0) };
+        let requested = cf::String::from_str(name);
+        // Size 0 leaves the size attribute unset.
+        let descriptor = ct::FontDesc::with_name_size(&requested, 0.0);
         // SAFETY: `descriptor` is valid, and null is accepted for no mandatory attributes.
-        unsafe { descriptor.matching_font_descriptor(None) }
+        unsafe { CTFontDescriptorCreateMatchingFontDescriptor(&descriptor, None) }
     }
 
     /// Returns `None` if the file or either attribute is missing.
-    fn font_file(descriptor: &CTFontDescriptor) -> Option<FontFile> {
+    fn font_file(descriptor: &ct::FontDesc) -> Option<FontFile> {
         // SAFETY: read-only query on a live `descriptor`; a missing attribute yields `None`.
-        let url = unsafe { descriptor.attribute(kCTFontURLAttribute) }?;
+        let url = unsafe { CTFontDescriptorCopyAttribute(descriptor, kCTFontURLAttribute) }?;
+        if url.get_type_id() != cf::Url::type_id() {
+            return None;
+        }
+        // SAFETY: the type was checked above, and the reference lives no longer than `url`.
+        let url: &cf::Url = unsafe { &*(&raw const *url).cast() };
         // The URL's path is percent-encoded, so take the file system path.
-        let path = url.downcast::<CFURL>().ok()?.to_file_path()?;
-        // SAFETY: read-only query on a live `descriptor`; a missing attribute yields `None`, and
-        // the owned `CFType` is converted to `CFString` immediately.
-        let postscript = unsafe { descriptor.attribute(kCTFontNameAttribute) }
-            .and_then(|name| name.downcast::<CFString>().ok())
-            .map(|name| name.to_string());
+        let mut path = vec![0u8; PATH_MAX];
+        // SAFETY: `url` is valid, and the buffer holds `PATH_MAX` writable bytes.
+        let known = unsafe {
+            CFURLGetFileSystemRepresentation(url, true, path.as_mut_ptr(), PATH_MAX as cf::Index)
+        };
+        if !known {
+            return None;
+        }
+        path.truncate(path.iter().position(|&byte| byte == 0)?);
+        let path = PathBuf::from(OsString::from_vec(path));
+        // SAFETY: read-only query on a live `descriptor`; a missing attribute yields `None`.
+        let postscript =
+            unsafe { CTFontDescriptorCopyAttribute(descriptor, ct::FontDescAttr::name()) }
+                .and_then(|name| name.try_as_string().map(cf::String::to_string));
         path.is_file().then_some(FontFile {
             path,
             postscript,

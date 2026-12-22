@@ -55,8 +55,17 @@ all-features = true
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+# Objective-C messaging, Foundation and the display link of QuartzCore.
 [target.'cfg(target_vendor = "apple")'.dependencies]
-objc2.workspace = true
+cidre = { workspace = true, features = ["ns", "ca", "blocks"] }
+
+# AppKit: the clipboard, file dialogs, drags, the Dock and the title bar.
+[target.'cfg(target_os = "macos")'.dependencies]
+cidre = { workspace = true, features = ["app", "ut"] }
+
+# UIKit: the clipboard and the system text field.
+[target.'cfg(target_os = "ios")'.dependencies]
+cidre = { workspace = true, features = ["ui"] }
 
 # Clipboard, file dialogs and the taskbar badge: Win32 on Windows. Other Unix desktops use X11 for
 # the clipboard (x11rb, already a softbuffer dependency), and the desktop portal, zenity or kdialog

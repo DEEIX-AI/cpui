@@ -2,24 +2,27 @@
 
 use std::sync::{Arc, Mutex, OnceLock};
 
-use objc2::encode::{Encode, Encoding};
-use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
-use objc2::{class, msg_send, sel};
+#[cfg(target_os = "macos")]
+use cidre::objc::Obj;
+use cidre::{arc, ca, ns, objc};
 use winit::window::Window;
 
 #[cfg(target_os = "macos")]
 use super::ns_view;
+use super::{Imp, Registered, new_class, sel};
 
 type Tick = Arc<dyn Fn() + Send + Sync>;
 
 /// Callbacks by target object address.
 static TICKS: Mutex<Vec<(usize, Tick)>> = Mutex::new(Vec::new());
 
+type Frame = extern "C-unwind" fn(&ns::Id, &objc::Sel, &ca::DisplayLink);
+
 /// Implements `- (void)cpuiFrame:(CADisplayLink *)link`.
-extern "C-unwind" fn frame(this: *mut AnyObject, _cmd: Sel, _link: *mut AnyObject) {
+extern "C-unwind" fn frame(this: &ns::Id, _cmd: &objc::Sel, _link: &ca::DisplayLink) {
+    let this = std::ptr::from_ref(this) as usize;
     let tick = TICKS.lock().ok().and_then(|ticks| {
-        let found = ticks.iter().find(|(target, _)| *target == this as usize);
+        let found = ticks.iter().find(|(target, _)| *target == this);
         found.map(|(_, tick)| Arc::clone(tick))
     });
     if let Some(tick) = tick {
@@ -27,26 +30,23 @@ extern "C-unwind" fn frame(this: *mut AnyObject, _cmd: Sel, _link: *mut AnyObjec
     }
 }
 
-/// `CAFrameRateRange`, in Hz.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct FrameRateRange {
-    minimum: f32,
-    maximum: f32,
-    preferred: f32,
+/// The link a view makes, which follows the view's screen.
+#[cfg(target_os = "macos")]
+trait ViewLink: Obj {
+    #[objc::msg_send(displayLinkWithTarget:selector:)]
+    fn display_link(
+        &self,
+        target: &ns::Id,
+        selector: &objc::Sel,
+    ) -> Option<arc::R<ca::DisplayLink>>;
 }
 
-// SAFETY: matches QuartzCore's `CAFrameRateRange`: three `float`s, `#[repr(C)]`.
-unsafe impl Encode for FrameRateRange {
-    const ENCODING: Encoding = Encoding::Struct(
-        "CAFrameRateRange",
-        &[Encoding::Float, Encoding::Float, Encoding::Float],
-    );
-}
+#[cfg(target_os = "macos")]
+impl ViewLink for ns::View {}
 
 /// Wakes the interface on each refresh; paused unless animating.
 pub(crate) struct DisplayLink {
-    link: Retained<AnyObject>,
+    link: arc::R<ca::DisplayLink>,
     target: usize,
     running: bool,
 }
@@ -59,84 +59,71 @@ impl DisplayLink {
     ) -> Option<DisplayLink> {
         // On macOS the view creates it, so it follows the view's screen.
         #[cfg(target_os = "macos")]
-        let source: &AnyObject = {
+        let view = {
             let view = ns_view(window)?;
-            let selector = sel!(displayLinkWithTarget:selector:);
-            // SAFETY: `view` is a valid NSView; `respondsToSelector:` is public NSObject API.
-            let available: bool = unsafe { msg_send![view, respondsToSelector: selector] };
-            if !available {
+            if !view.responds_to_sel(sel(c"displayLinkWithTarget:selector:")) {
                 return None;
             }
             view
         };
         #[cfg(not(target_os = "macos"))]
-        let source: &AnyClass = {
-            let _ = window;
-            class!(CADisplayLink)
-        };
-        // SAFETY: public API on the main thread. The target has one method matching its type
-        // encoding. `Retained` takes the `new` reference; the link is autoreleased, so it is
-        // retained once.
-        unsafe {
-            let target: Retained<AnyObject> = msg_send![target_class()?, new];
-            let link: *mut AnyObject =
-                msg_send![source, displayLinkWithTarget: &*target, selector: sel!(cpuiFrame:)];
-            let link = Retained::retain(link)?;
-            let key = Retained::as_ptr(&target) as usize;
-            TICKS.lock().ok()?.push((key, Arc::new(tick)));
-            let range = FrameRateRange {
-                minimum: 60.0,
-                maximum: 120.0,
-                preferred: 120.0,
-            };
-            let _: () = msg_send![&*link, setPreferredFrameRateRange: range];
-            let _: () = msg_send![&*link, setPaused: Bool::YES];
-            let run_loop: *mut AnyObject = msg_send![class!(NSRunLoop), mainRunLoop];
-            let _: () = msg_send![&*link, addToRunLoop: run_loop, forMode: NSRunLoopCommonModes];
-            Some(DisplayLink {
-                link,
-                target: key,
-                running: false,
-            })
-        }
+        let _ = window;
+        // SAFETY: the class is `NSObject` with one more method, so `new` gives a plain object.
+        let target = unsafe { target_class()?.new() };
+        // On the main thread. The target has the method the selector names.
+        #[cfg(target_os = "macos")]
+        let mut link = view.display_link(&target, sel(c"cpuiFrame:"))?;
+        #[cfg(not(target_os = "macos"))]
+        let mut link = ca::DisplayLink::with_target_selector(&target, sel(c"cpuiFrame:"));
+        let key = target.as_ptr() as usize;
+        TICKS.lock().ok()?.push((key, Arc::new(tick)));
+        link.set_preferred_frame_rate_range(ca::FrameRateRange {
+            min: 60.0,
+            max: 120.0,
+            preferred: 120.0,
+        });
+        link.set_paused(true);
+        link.add_to_run_loop_for_mode(&ns::RunLoop::main(), ns::RunLoopMode::common());
+        Some(DisplayLink {
+            link,
+            target: key,
+            running: false,
+        })
     }
 
     pub(crate) fn set_running(&mut self, running: bool) {
         if running != self.running {
             self.running = running;
-            // SAFETY: `self.link` is a valid `CADisplayLink`; public method on the main thread.
-            unsafe {
-                let _: () = msg_send![&*self.link, setPaused: Bool::new(!running)];
-            }
+            // On the main thread.
+            self.link.set_paused(!running);
         }
     }
 }
 
 impl Drop for DisplayLink {
     fn drop(&mut self) {
-        // SAFETY: `self.link` is valid; `invalidate` removes it from the run loop.
-        unsafe {
-            let _: () = msg_send![&*self.link, invalidate];
-        }
+        // Removes the link from the run loop.
+        self.link.invalidate();
         if let Ok(mut ticks) = TICKS.lock() {
             ticks.retain(|(target, _)| *target != self.target);
         }
     }
 }
 
-fn target_class() -> Option<&'static AnyClass> {
-    static CLASS: OnceLock<Option<&'static AnyClass>> = OnceLock::new();
-    *CLASS.get_or_init(|| {
-        let mut builder = ClassBuilder::new(c"CpuiFrameTarget", class!(NSObject))?;
-        type Frame = extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject);
-        // SAFETY: the signature matches `Frame` (void; self, _cmd, link).
-        unsafe { builder.add_method(sel!(cpuiFrame:), frame as Frame) };
-        Some(builder.register())
-    })
-}
-
-#[link(name = "Foundation", kind = "framework")]
-// SAFETY: matches Foundation's symbol, a global NSString pointer valid for the whole process.
-unsafe extern "C" {
-    static NSRunLoopCommonModes: &'static AnyObject;
+fn target_class() -> Option<&'static objc::Class<ns::Id>> {
+    static CLASS: OnceLock<Option<Registered>> = OnceLock::new();
+    let class = CLASS.get_or_init(|| {
+        // SAFETY: the type encoding matches `Frame` (void; self, _cmd, link).
+        unsafe {
+            let frame = std::mem::transmute::<Frame, Imp>(frame);
+            new_class(
+                c"CpuiFrameTarget",
+                ns::Id::cls(),
+                None,
+                &[(c"cpuiFrame:", frame, c"v@:@")],
+            )
+        }
+        .map(Registered)
+    });
+    class.map(|class| class.0)
 }

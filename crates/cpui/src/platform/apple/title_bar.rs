@@ -3,107 +3,111 @@
 
 use std::ffi::CString;
 
-use objc2::encode::{Encode, Encoding};
-use objc2::ffi;
-use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-use objc2::{class, msg_send, sel};
+use cidre::objc::Obj;
+use cidre::{cg, ns, objc};
 use winit::window::Window;
 
-use super::clipboard::ns_string;
-use super::{CGRect, ns_view, rust_string};
+use super::{BOOL, Imp, class_of, ns_view, ns_window, sel};
 use crate::window::TitleBarInsets;
 
-/// `NSWindowStyleMaskTitled`.
-const TITLED: usize = 1 << 0;
-/// `NSWindowStyleMaskResizable`.
-const RESIZABLE: usize = 1 << 3;
-/// `NSWindowStyleMaskFullScreen`.
-const FULL_SCREEN: usize = 1 << 14;
-/// `NSWindowStyleMaskFullSizeContentView`.
-const FULL_SIZE_CONTENT_VIEW: usize = 1 << 15;
-
 /// `NSWindowButton`: close, minimize and zoom.
-const BUTTONS: [usize; 3] = [0, 1, 2];
+const BUTTONS: [ns::WindowButton; 3] = [
+    ns::WindowButton::Close,
+    ns::WindowButton::Miniaturize,
+    ns::WindowButton::Zoom,
+];
+
+/// What `NSWindow` tells of zooming.
+trait Zoom: Obj {
+    #[objc::msg_send(isZoomed)]
+    fn is_zoomed(&self) -> bool;
+
+    #[objc::msg_send(maxSize)]
+    fn max_size(&self) -> cg::Size;
+}
+
+impl Zoom for ns::Window {}
 
 /// Leaves moving the window to CPUI. macOS moves a window by a press anywhere under its title
 /// bar whose view allows it, as winit's view does, so a button in an integrated title bar would
 /// move the window too. The method is added to winit's view class, not to `NSView`.
 pub(crate) fn keep_window_drags(window: &Window) {
-    let Some(view) = ns_view(window) else {
+    let Some(class) = ns_view(window).and_then(|view| class_of(view)) else {
         return;
     };
-    let class: *const AnyClass = view.class();
-    let Ok(types) = CString::new(format!("{}@:", Bool::ENCODING)) else {
+    let Ok(types) = CString::new(format!("{BOOL}@:")) else {
         return;
     };
     // SAFETY: `class` is winit's view class, valid for the process. `class_addMethod` adds only
     // where the class itself has no such method, so it is added once and `NSView` is unchanged.
-    // `cannot_move_window` matches the types given and, like `Imp`, is `extern "C-unwind"`.
+    // `cannot_move_window` matches the types given.
     unsafe {
-        let imp = std::mem::transmute::<extern "C-unwind" fn(*mut AnyObject, Sel) -> Bool, Imp>(
+        let imp = std::mem::transmute::<extern "C-unwind" fn(&ns::View, &objc::Sel) -> bool, Imp>(
             cannot_move_window,
         );
-        let _ = ffi::class_addMethod(
-            class.cast_mut(),
-            sel!(mouseDownCanMoveWindow),
+        let _ = objc::class_addMethod(
+            class,
+            sel(c"mouseDownCanMoveWindow"),
             imp,
-            types.as_ptr(),
+            types.as_ptr().cast(),
         );
     }
 }
 
-extern "C-unwind" fn cannot_move_window(_: *mut AnyObject, _: Sel) -> Bool {
-    Bool::NO
+extern "C-unwind" fn cannot_move_window(_: &ns::View, _: &objc::Sel) -> bool {
+    false
 }
 
 /// The insets of `window`'s title bar; zero unless the content extends under it, or in full
 /// screen.
 pub(crate) fn title_bar_insets(window: &Window) -> TitleBarInsets {
+    // AppKit's window of a live view, on the main thread.
     let Some(view) = ns_view(window) else {
         return TitleBarInsets::default();
     };
-    // SAFETY: public AppKit methods on a live view's window, on the main thread; each object
-    // returned is null-checked before it is messaged.
-    unsafe {
-        let ns_window: *mut AnyObject = msg_send![view, window];
-        let Some(ns_window) = ns_window.as_ref() else {
-            return TitleBarInsets::default();
-        };
-        let mask: usize = msg_send![ns_window, styleMask];
-        if mask & TITLED == 0 || mask & FULL_SCREEN != 0 {
-            return TitleBarInsets::default();
-        }
-        // winit replaces the style mask when restoring decorations. Reapply the integrated
-        // bar once the window is titled again, including after leaving full screen.
-        if mask & FULL_SIZE_CONTENT_VIEW == 0 {
-            let _: () = msg_send![ns_window, setStyleMask: mask | FULL_SIZE_CONTENT_VIEW];
-            let _: () = msg_send![ns_window, setTitlebarAppearsTransparent: Bool::YES];
-            let _: () = msg_send![ns_window, setTitleVisibility: 1_isize]; // NSWindowTitleHidden
-            let _: Bool = msg_send![ns_window, makeFirstResponder: view];
-        }
-        let frame: CGRect = msg_send![ns_window, frame];
-        let content: CGRect = msg_send![ns_window, contentLayoutRect];
-        let height = (frame.h - content.h).max(0.0) as f32;
-        // From the window's edge to past the last button, by as much again as before the first.
-        let (mut first, mut last) = (f64::INFINITY, 0.0_f64);
-        for kind in BUTTONS {
-            let button: *mut AnyObject = msg_send![ns_window, standardWindowButton: kind];
-            let Some(button) = button.as_ref() else {
-                continue;
-            };
-            let hidden: bool = msg_send![button, isHidden];
-            if !hidden {
-                let rect: CGRect = msg_send![button, frame];
-                (first, last) = (first.min(rect.x), last.max(rect.x + rect.w));
-            }
-        }
-        let left = if first.is_finite() {
-            (last + first.max(0.0)) as f32
-        } else {
-            0.0
-        };
-        TitleBarInsets::new(left, 0.0, height)
+    let Some(mut ns_window) = view.window() else {
+        return TitleBarInsets::default();
+    };
+    let mask = ns_window.style_mask();
+    if !mask.contains(ns::WindowStyleMask::TITLED)
+        || mask.contains(ns::WindowStyleMask::FULL_SCREEN)
+    {
+        return TitleBarInsets::default();
     }
+    // winit replaces the style mask when restoring decorations. Reapply the integrated
+    // bar once the window is titled again, including after leaving full screen.
+    if !mask.contains(ns::WindowStyleMask::FULL_SIZE_CONTENT_VIEW) {
+        // SAFETY: the mask of a titled window with one more bit, which AppKit accepts without
+        // raising an exception.
+        unsafe {
+            ns_window.set_style_mask_throws(mask | ns::WindowStyleMask::FULL_SIZE_CONTENT_VIEW);
+        }
+        ns_window.set_titlebar_appears_transparent(true);
+        ns_window.set_title_visibility(ns::WindowTitleVisibility::Hidden);
+        ns_window.make_first_responder(Some(view));
+    }
+    let (frame, content) = (ns_window.frame(), ns_window.content_layout_rect());
+    let height = (frame.size.height - content.size.height).max(0.0) as f32;
+    // From the window's edge to past the last button, by as much again as before the first.
+    let (mut first, mut last) = (f64::INFINITY, 0.0_f64);
+    for kind in BUTTONS {
+        let Some(button) = ns_window.standard_window_button(kind) else {
+            continue;
+        };
+        if !button.is_hidden() {
+            let rect = button.frame();
+            (first, last) = (
+                first.min(rect.origin.x),
+                last.max(rect.origin.x + rect.size.width),
+            );
+        }
+    }
+    let left = if first.is_finite() {
+        (last + first.max(0.0)) as f32
+    } else {
+        0.0
+    };
+    TitleBarInsets::new(left, 0.0, height)
 }
 
 /// What a double click on the title bar does, as set in System Settings.
@@ -114,52 +118,21 @@ pub(crate) enum DoubleClick {
 }
 
 pub(crate) fn double_click() -> DoubleClick {
-    let Some(key) = ns_string("AppleActionOnDoubleClick") else {
-        return DoubleClick::Zoom;
-    };
-    // SAFETY: public Foundation methods; the result is nil or a valid NSString, copied at once.
-    let action = unsafe {
-        let defaults: *mut AnyObject = msg_send![class!(NSUserDefaults), standardUserDefaults];
-        match defaults.as_ref() {
-            Some(defaults) => rust_string(msg_send![defaults, stringForKey: &*key]),
-            None => String::new(),
-        }
-    };
-    match action.as_str() {
-        "Minimize" => DoubleClick::Minimize,
-        "None" => DoubleClick::Nothing,
+    let key = ns::String::with_str("AppleActionOnDoubleClick");
+    let action = ns::UserDefaults::standard().get_string(&key);
+    match action.map(|action| action.to_string()).as_deref() {
+        Some("Minimize") => DoubleClick::Minimize,
+        Some("None") => DoubleClick::Nothing,
         // Zoom, the default, also stands in for settings that cannot be performed here.
         _ => DoubleClick::Zoom,
     }
 }
 
-/// In logical pixels; `CGFloat` is 64-bit. `NSSize` is the same type on 64-bit macOS.
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct CGSize {
-    w: f64,
-    h: f64,
-}
-
-// SAFETY: matches CoreGraphics' 64-bit `CGSize`: two `double`s, `#[repr(C)]`, same order.
-unsafe impl Encode for CGSize {
-    const ENCODING: Encoding = Encoding::Struct("CGSize", &[Encoding::Double, Encoding::Double]);
-}
-
 /// Whether `window` is full screen, including while its transition is still running.
 pub(crate) fn is_fullscreen(window: &Window) -> bool {
-    let Some(view) = ns_view(window) else {
-        return false;
-    };
-    // SAFETY: public AppKit methods on a live view's window, on the main thread.
-    unsafe {
-        let ns_window: *mut AnyObject = msg_send![view, window];
-        let Some(ns_window) = ns_window.as_ref() else {
-            return false;
-        };
-        let mask: usize = msg_send![ns_window, styleMask];
-        mask & FULL_SCREEN != 0
-    }
+    // AppKit's window of a live view, on the main thread.
+    ns_window(window)
+        .is_some_and(|window| window.style_mask().contains(ns::WindowStyleMask::FULL_SCREEN))
 }
 
 /// Whether `window` is zoomed. The system tells only for a window with a title bar that may be
@@ -167,28 +140,23 @@ pub(crate) fn is_fullscreen(window: &Window) -> bool {
 /// a text composition. Such a window is compared with the size zooming gives it instead: the
 /// screen's visible frame, within the window's largest size.
 pub(crate) fn is_zoomed(window: &Window) -> bool {
-    let Some(view) = ns_view(window) else {
+    // AppKit's window of a live view, on the main thread.
+    let Some(ns_window) = ns_window(window) else {
         return false;
     };
-    // SAFETY: public AppKit methods on a live view's window, on the main thread; each object
-    // returned is null-checked before it is messaged.
-    unsafe {
-        let ns_window: *mut AnyObject = msg_send![view, window];
-        let Some(ns_window) = ns_window.as_ref() else {
-            return false;
-        };
-        let mask: usize = msg_send![ns_window, styleMask];
-        if mask & (TITLED | RESIZABLE) == TITLED | RESIZABLE {
-            return msg_send![ns_window, isZoomed];
-        }
-        let screen: *mut AnyObject = msg_send![ns_window, screen];
-        let Some(screen) = screen.as_ref() else {
-            return false;
-        };
-        let frame: CGRect = msg_send![ns_window, frame];
-        let visible: CGRect = msg_send![screen, visibleFrame];
-        let max: CGSize = msg_send![ns_window, maxSize];
-        let same = |a: f64, b: f64| (a - b).abs() < 0.5;
-        same(frame.w, visible.w.min(max.w)) && same(frame.h, visible.h.min(max.h))
+    let resizable = ns::WindowStyleMask::TITLED | ns::WindowStyleMask::RESIZABLE;
+    if ns_window.style_mask().contains(resizable) {
+        return ns_window.is_zoomed();
     }
+    let Some(screen) = ns_window.screen() else {
+        return false;
+    };
+    let (frame, visible, max) = (
+        ns_window.frame().size,
+        screen.visible_frame().size,
+        ns_window.max_size(),
+    );
+    let same = |a: f64, b: f64| (a - b).abs() < 0.5;
+    same(frame.width, visible.width.min(max.width))
+        && same(frame.height, visible.height.min(max.height))
 }

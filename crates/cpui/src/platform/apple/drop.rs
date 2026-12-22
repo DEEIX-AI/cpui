@@ -11,30 +11,31 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use objc2::encode::{Encode, Encoding};
-use objc2::ffi;
-use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
-use objc2::{class, msg_send, sel};
+use cidre::ns::DraggingInfo;
+use cidre::objc::Obj;
+use cidre::{arc, ns, objc};
 use winit::window::Window;
 
-use super::clipboard::ns_string;
-use super::{CGPoint, ns_view, rust_string};
+use super::{BOOL, Imp, class_of, ns_view, sel};
 use crate::platform::drops::{DropState, Drops, Hover, Kinds};
 
-#[link(name = "AppKit", kind = "framework")]
-// SAFETY: matches AppKit's symbols, global NSString pointers valid for the whole process.
-unsafe extern "C" {
-    static NSPasteboardTypeString: &'static AnyObject;
-    static NSPasteboardTypeURL: &'static AnyObject;
-    static NSPasteboardTypeFileURL: &'static AnyObject;
-    static NSPasteboardURLReadingFileURLsOnlyKey: &'static AnyObject;
+/// What the window answers, as it takes a copy of what is dragged and never moves it away from
+/// its source.
+const NONE: ns::DragOp = ns::DragOp::NONE;
+const COPY: ns::DragOp = ns::DragOp::COPY;
+const GENERIC: ns::DragOp = ns::DragOp::GENERIC;
+
+/// What a pasteboard tells before it is read.
+trait CanRead: Obj {
+    #[objc::msg_send(canReadObjectForClasses:options:)]
+    fn can_read_obj_for_classes(
+        &self,
+        classes: &ns::Array<ns::Id>,
+        options: Option<&ns::Dictionary<ns::PasteboardReadingOptionKey, ns::Id>>,
+    ) -> bool;
 }
 
-/// `NSDragOperationNone`, `Copy` and `Generic`: what the window answers, as it takes a copy of
-/// what is dragged and never moves it away from its source.
-const NONE: usize = 0;
-const COPY: usize = 1;
-const GENERIC: usize = 4;
+impl CanRead for ns::Pasteboard {}
 
 struct Shared {
     state: DropState,
@@ -62,7 +63,9 @@ impl DropTarget {
             state: DropState::default(),
             redraw: Box::new(move || drawn.request_redraw()),
         });
-        add_methods(view.class());
+        if let Some(class) = class_of(view) {
+            add_methods(class);
+        }
         register(view, &shared);
         Some(DropTarget {
             view: std::ptr::from_ref(view) as usize,
@@ -80,194 +83,156 @@ impl Drop for DropTarget {
     fn drop(&mut self) {
         TARGETS.with_borrow_mut(|targets| targets.remove(&self.view));
         // SAFETY: the target is dropped with the window's platform features, so the view is
-        // alive; unregistering a view that is not registered does nothing.
-        unsafe {
-            let view = self.view as *mut AnyObject;
-            let _: () = msg_send![view, unregisterDraggedTypes];
-        }
+        // alive, and nothing else refers to it during the call; unregistering a view that is not
+        // registered does nothing.
+        unsafe { &mut *(self.view as *mut ns::View) }.unregister_dragged_types();
     }
 }
 
 /// Makes `view` take what it is sent: files, text and links.
-fn register(view: &AnyObject, shared: &Rc<Shared>) {
+fn register(view: &ns::View, shared: &Rc<Shared>) {
     TARGETS.with_borrow_mut(|targets| {
         targets.insert(std::ptr::from_ref(view) as usize, Rc::clone(shared));
     });
     // The older name of files too, which some programs still write.
-    let Some(files) = ns_string("NSFilenamesPboardType") else {
-        return;
-    };
-    // SAFETY: public AppKit methods on the main thread, with valid NSStrings and an NSArray made
-    // of them.
-    unsafe {
-        let types: *mut AnyObject = msg_send![class!(NSMutableArray), array];
-        let _: () = msg_send![types, addObject: NSPasteboardTypeFileURL];
-        let _: () = msg_send![types, addObject: &*files];
-        let _: () = msg_send![types, addObject: NSPasteboardTypeString];
-        let _: () = msg_send![types, addObject: NSPasteboardTypeURL];
-        let _: () = msg_send![view, registerForDraggedTypes: types];
-    }
+    let files = ns::String::with_str("NSFilenamesPboardType");
+    let types = ns::Array::from_slice(&[
+        ns::pasteboard_types::file_url(),
+        &*files,
+        ns::pasteboard_types::string(),
+        ns::pasteboard_types::url(),
+    ]);
+    // On the main thread.
+    view.retained().register_for_dragged_types(&types);
 }
 
 /// Adds the drag destination methods to `class`, the view's: winit's, or one made from it for
 /// the accessibility tree. `class_addMethod` adds only where the class has no such method itself,
 /// so a class gets them once, nothing winit does is replaced and `NSView` is unchanged.
-fn add_methods(class: &AnyClass) {
-    let class: *mut AnyClass = std::ptr::from_ref(class).cast_mut();
-    let signature = |returns: &Encoding| CString::new(format!("{returns}@:@")).ok();
-    let (Some(operation), Some(none), Some(performed)) = (
-        signature(&usize::ENCODING),
-        signature(&Encoding::Void),
-        signature(&Bool::ENCODING),
-    ) else {
+fn add_methods(class: &objc::Class<ns::Id>) {
+    type Dragging = extern "C-unwind" fn(&ns::View, &objc::Sel, &ns::AnyDraggingInfo) -> ns::DragOp;
+    type Exited = extern "C-unwind" fn(&ns::View, &objc::Sel, Option<&ns::AnyDraggingInfo>);
+    type Perform = extern "C-unwind" fn(&ns::View, &objc::Sel, &ns::AnyDraggingInfo) -> bool;
+    let signature = |returns: &str| CString::new(format!("{returns}@:@")).ok();
+    let (Some(operation), Some(none), Some(performed)) =
+        (signature("Q"), signature("v"), signature(BOOL))
+    else {
         return;
     };
     // SAFETY: `class` is a view class, valid for the process. Each function matches the types
-    // given with its selector and, like `Imp`, is `extern "C-unwind"`.
+    // given with its selector.
     unsafe {
-        let entered = std::mem::transmute::<
-            extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> usize,
-            Imp,
-        >(dragging);
-        let exited = std::mem::transmute::<
-            extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject),
-            Imp,
-        >(dragging_exited);
-        let perform = std::mem::transmute::<
-            extern "C-unwind" fn(*mut AnyObject, Sel, *mut AnyObject) -> Bool,
-            Imp,
-        >(perform_drag);
-        let add =
-            |name, imp, types: &CString| ffi::class_addMethod(class, name, imp, types.as_ptr());
-        add(sel!(draggingEntered:), entered, &operation);
-        add(sel!(draggingUpdated:), entered, &operation);
-        add(sel!(draggingExited:), exited, &none);
-        add(sel!(performDragOperation:), perform, &performed);
+        let entered = std::mem::transmute::<Dragging, Imp>(dragging);
+        let exited = std::mem::transmute::<Exited, Imp>(dragging_exited);
+        let perform = std::mem::transmute::<Perform, Imp>(perform_drag);
+        let add = |name, imp, types: &CString| {
+            objc::class_addMethod(class, sel(name), imp, types.as_ptr().cast())
+        };
+        add(c"draggingEntered:", entered, &operation);
+        add(c"draggingUpdated:", entered, &operation);
+        add(c"draggingExited:", exited, &none);
+        add(c"performDragOperation:", perform, &performed);
     }
 }
 
 /// The drop target of `view`.
-fn target(view: *mut AnyObject) -> Option<Rc<Shared>> {
-    TARGETS.with_borrow(|targets| targets.get(&(view as usize)).cloned())
+fn target(view: &ns::View) -> Option<Rc<Shared>> {
+    let view = std::ptr::from_ref(view) as usize;
+    TARGETS.with_borrow(|targets| targets.get(&view).cloned())
 }
 
-/// The classes `board` is read as to get files: `NSURL`, of file URLs only. It reads what is
-/// written as file URLs and as the older list of paths alike.
-///
-/// # Safety
-///
-/// Calls public Foundation methods; the result is a valid, autoreleased pair of objects.
-unsafe fn file_query() -> (*mut AnyObject, *mut AnyObject) {
-    // SAFETY: guaranteed by the caller.
-    unsafe {
-        let classes: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: class!(NSURL)];
-        let yes: *mut AnyObject = msg_send![class!(NSNumber), numberWithBool: Bool::YES];
-        let options: *mut AnyObject = msg_send![
-            class!(NSDictionary),
-            dictionaryWithObject: yes,
-            forKey: NSPasteboardURLReadingFileURLsOnlyKey
-        ];
-        (classes, options)
-    }
+/// The classes a pasteboard is read as to get files, and how.
+type FileQuery = (
+    arc::R<ns::Array<ns::Id>>,
+    arc::R<ns::Dictionary<ns::PasteboardReadingOptionKey, ns::Id>>,
+);
+
+/// The classes a pasteboard is read as to get files: `NSURL`, of file URLs only. It reads what
+/// is written as file URLs and as the older list of paths alike.
+fn file_query() -> FileQuery {
+    let classes = ns::Array::from_slice(&[ns::Url::cls().as_id_ref()]);
+    let yes = ns::Number::with_bool(true);
+    let options = ns::Dictionary::with_keys_values(
+        &[ns::pasteboard_reading_option_key::url_reading_file_urls_only()],
+        &[yes.as_id_ref()],
+    );
+    (classes, options)
 }
 
 /// What a drag carries that the window takes. A drag of files may carry their names as text too,
 /// which is not text to insert: files are not also text.
-fn kinds(board: *mut AnyObject) -> Kinds {
-    // SAFETY: a valid pasteboard; the queries are valid objects, the results a `BOOL` and an
-    // NSString or nil.
-    unsafe {
-        let (classes, options) = file_query();
-        let files: Bool = msg_send![board, canReadObjectForClasses: classes, options: options];
-        let has = |name: &AnyObject| {
-            let types: *mut AnyObject = msg_send![class!(NSArray), arrayWithObject: name];
-            let found: *mut AnyObject = msg_send![board, availableTypeFromArray: types];
-            !found.is_null()
-        };
-        let text = has(NSPasteboardTypeString) || has(NSPasteboardTypeURL);
-        Kinds {
-            files: files.as_bool(),
-            text: text && !files.as_bool(),
-        }
+fn kinds(board: &ns::Pasteboard) -> Kinds {
+    let (classes, options) = file_query();
+    let files = board.can_read_obj_for_classes(&classes, Some(&options));
+    let has = |name: &ns::PasteboardType| {
+        board.available_type_from_array(&ns::Array::from_slice(&[name])).is_some()
+    };
+    let text = has(ns::pasteboard_types::string()) || has(ns::pasteboard_types::url());
+    Kinds {
+        files,
+        text: text && !files,
     }
 }
 
 /// The files of a drag, by their paths.
-fn files(board: *mut AnyObject) -> Vec<PathBuf> {
-    // SAFETY: a valid pasteboard; the list is nil or an NSArray of NSURLs, each with a path.
-    unsafe {
-        let (classes, options) = file_query();
-        let list: *mut AnyObject =
-            msg_send![board, readObjectsForClasses: classes, options: options];
-        let Some(list) = list.as_ref() else {
-            return Vec::new();
-        };
-        let count: usize = msg_send![list, count];
-        (0..count)
-            .map(|i| {
-                let url: *mut AnyObject = msg_send![list, objectAtIndex: i];
-                let path: *mut AnyObject = msg_send![url, path];
-                PathBuf::from(rust_string(path))
-            })
-            .collect()
-    }
+fn files(board: &ns::Pasteboard) -> Vec<PathBuf> {
+    let (classes, options) = file_query();
+    let Some(list) = board.read_objs_for_classes_opts(&classes, Some(&options)) else {
+        return Vec::new();
+    };
+    list.iter()
+        .map(|url| {
+            let path = url.try_cast(ns::Url::cls()).and_then(ns::Url::path);
+            PathBuf::from(path.map(|path| path.to_string()).unwrap_or_default())
+        })
+        .collect()
 }
 
 /// The text of a drag, or the address of a link, with `\n` for line breaks.
-fn text(board: *mut AnyObject) -> Option<String> {
-    // SAFETY: a valid pasteboard; each result is an NSString or nil.
-    let string = unsafe {
-        let text: *mut AnyObject = msg_send![board, stringForType: NSPasteboardTypeString];
-        if text.is_null() {
-            msg_send![board, stringForType: NSPasteboardTypeURL]
-        } else {
-            text
-        }
-    };
-    // SAFETY: as above.
-    let text = unsafe { rust_string(string) }.replace("\r\n", "\n");
+fn text(board: &ns::Pasteboard) -> Option<String> {
+    let string = board
+        .string_for_type(ns::pasteboard_types::string())
+        .or_else(|| board.string_for_type(ns::pasteboard_types::url()))?;
+    let text = string.to_string().replace("\r\n", "\n");
     (!text.is_empty()).then_some(text)
 }
 
 /// Where the drag is in `view`, in logical pixels from its top left.
-fn place(view: *mut AnyObject, info: *mut AnyObject) -> (f32, f32) {
-    // SAFETY: public AppKit methods on live objects; the view is flipped or not, and its height
-    // is read for the one that is not.
-    unsafe {
-        let in_window: CGPoint = msg_send![info, draggingLocation];
-        let at: CGPoint =
-            msg_send![view, convertPoint: in_window, fromView: std::ptr::null_mut::<AnyObject>()];
-        let flipped: Bool = msg_send![view, isFlipped];
-        let y = if flipped.as_bool() {
-            at.y
-        } else {
-            let bounds: super::CGRect = msg_send![view, bounds];
-            bounds.h - at.y
-        };
-        (at.x as f32, y as f32)
-    }
+fn place(view: &ns::View, info: &ns::AnyDraggingInfo) -> (f32, f32) {
+    // The view is flipped or not, and its height is read for the one that is not.
+    let at = view.convert_point_from_view(info.dragging_location(), None);
+    let y = if view.is_flipped() {
+        at.y
+    } else {
+        view.bounds().size.height - at.y
+    };
+    (at.x as f32, y as f32)
 }
 
 /// What the window answers a drag whose source allows `mask`: a copy, or what the source leaves
 /// to the destination. Moving or linking is left to the source's other destinations.
-fn operation(info: *mut AnyObject) -> usize {
-    // SAFETY: the system passes a live dragging info.
-    let mask: usize = unsafe { msg_send![info, draggingSourceOperationMask] };
-    match mask {
-        m if m & COPY != 0 => COPY,
-        m if m & GENERIC != 0 => GENERIC,
-        _ => NONE,
+fn operation(info: &ns::AnyDraggingInfo) -> ns::DragOp {
+    let mask = info.dragging_src_op_mask();
+    if mask.contains(COPY) {
+        COPY
+    } else if mask.contains(GENERIC) {
+        GENERIC
+    } else {
+        NONE
     }
 }
 
 /// The drag in `info` has entered the view or moved in it.
-extern "C-unwind" fn dragging(view: *mut AnyObject, _: Sel, info: *mut AnyObject) -> usize {
+extern "C-unwind" fn dragging(
+    view: &ns::View,
+    _: &objc::Sel,
+    info: &ns::AnyDraggingInfo,
+) -> ns::DragOp {
     let Some(shared) = target(view) else {
         return NONE;
     };
-    // SAFETY: the system passes a live dragging info.
-    let board: *mut AnyObject = unsafe { msg_send![info, draggingPasteboard] };
-    let (kinds, operation) = (kinds(board), operation(info));
+    let board = info.dragging_pasteboard();
+    let (kinds, operation) = (kinds(&board), operation(info));
     if !kinds.any() || operation == NONE {
         shared.state.left();
         (shared.redraw)();
@@ -281,26 +246,33 @@ extern "C-unwind" fn dragging(view: *mut AnyObject, _: Sel, info: *mut AnyObject
     operation
 }
 
-extern "C-unwind" fn dragging_exited(view: *mut AnyObject, _: Sel, _: *mut AnyObject) {
+extern "C-unwind" fn dragging_exited(
+    view: &ns::View,
+    _: &objc::Sel,
+    _: Option<&ns::AnyDraggingInfo>,
+) {
     if let Some(shared) = target(view) {
         shared.state.left();
         (shared.redraw)();
     }
 }
 
-extern "C-unwind" fn perform_drag(view: *mut AnyObject, _: Sel, info: *mut AnyObject) -> Bool {
+extern "C-unwind" fn perform_drag(
+    view: &ns::View,
+    _: &objc::Sel,
+    info: &ns::AnyDraggingInfo,
+) -> bool {
     let Some(shared) = target(view) else {
-        return Bool::NO;
+        return false;
     };
-    // SAFETY: the system passes a live dragging info.
-    let board: *mut AnyObject = unsafe { msg_send![info, draggingPasteboard] };
-    let kinds = kinds(board);
+    let board = info.dragging_pasteboard();
+    let kinds = kinds(&board);
     let files = if kinds.files {
-        files(board)
+        files(&board)
     } else {
         Vec::new()
     };
-    let text = if kinds.text { text(board) } else { None };
+    let text = if kinds.text { text(&board) } else { None };
     let taken = !files.is_empty() || text.is_some();
     if taken {
         shared.state.dropped(files, text, place(view, info));
@@ -308,7 +280,7 @@ extern "C-unwind" fn perform_drag(view: *mut AnyObject, _: Sel, info: *mut AnyOb
         shared.state.left();
     }
     (shared.redraw)();
-    Bool::new(taken)
+    taken
 }
 
 #[cfg(test)]
