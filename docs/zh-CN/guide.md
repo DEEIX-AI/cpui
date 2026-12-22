@@ -403,6 +403,8 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
 
+`ui.dialog(key).w(320)` 和 `ui.alert_dialog(key, 标题).w(280)` 可设置对话框宽度。对话框默认宽 512 像素，确认对话框默认宽 420 像素，二者都随文字缩放，并在较窄的窗口中保留边距。
+
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
 应用自己的内容也可以用弹出层的方式关闭：`ui.reveal(key, open)` 让一段子树淡出，淡出期间保持不可交互——仍然绘制，但不接收指针输入，Tab 和辅助技术会跳过它，其中的焦点会被清除。完全隐藏后不再构建；淡出中途重新打开会从当前进度继续。它遵循 `Popup` 动效，动效关闭时立即关闭。`.restore_focus(&trigger)` 在焦点位于其中时把焦点还给触发组件：
@@ -455,7 +457,7 @@ fn delete(ui: &mut Ui<'_>, items: &mut Vec<String>, trash: &mut Vec<String>) {
 
 如需提示消息持续显示到某项工作结束，添加 `.persistent()` 并指定 `.key(…)`，工作结束时调用 `ui.close_toast(key)` 关闭。
 
-提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。
+提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。提示消息默认宽 360 像素，随文字缩放，窗口较窄时会占满可用宽度；`.w(240)` 可设置宽度，并限制在窗口边距以内。
 
 ## 8. 后台任务
 

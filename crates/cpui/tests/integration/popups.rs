@@ -662,6 +662,31 @@ fn the_second_click_of_a_double_click_that_opened_a_dialog_leaves_it_open() {
 }
 
 #[test]
+fn dialogs_and_alert_dialogs_take_a_width() {
+    struct Sized {
+        alert: bool,
+    }
+    impl App for Sized {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.open_dialog(if self.alert { "alert" } else { "dialog" });
+            ui.dialog("dialog").title("Dialog").w(300).children(|ui| {
+                ui.text("Short.");
+            });
+            ui.alert_dialog("alert", "Alert?").w(280).confirm("Yes").confirmed();
+        }
+    }
+    let width = |alert: bool, window: f32| {
+        let mut harness = sized(Sized { alert }, window, 400.0);
+        harness.frame();
+        harness.only(Role::Dialog).node.bounds().unwrap().width()
+    };
+    assert_eq!(width(false, 600.0), 300.0);
+    assert_eq!(width(true, 600.0), 280.0);
+    // A window narrower than the dialog keeps a margin on each side.
+    assert_eq!(width(false, 200.0), 200.0 - 2.0 * 16.0);
+}
+
+#[test]
 fn dialogs_fade_in_and_out_without_taking_input_while_closing() {
     let dialog = |harness: &Harness<Modal>| harness.all(Role::Dialog).first().map(Element::rect);
     // The window's corner, under the scrim: lighter while the scrim fades in.

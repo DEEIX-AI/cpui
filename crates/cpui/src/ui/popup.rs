@@ -624,6 +624,7 @@ impl<'a> Ui<'a> {
             ui: self,
             id: dialog_id(key),
             title: None,
+            width: None,
         }
     }
 
@@ -737,6 +738,7 @@ impl<'a> Ui<'a> {
             confirm,
             danger: false,
             shown: false,
+            width: None,
         }
     }
 
@@ -1710,6 +1712,7 @@ pub struct Dialog<'u, 'a> {
     ui: &'u mut Ui<'a>,
     id: Id,
     title: Option<Range<u32>>,
+    width: Option<f32>,
 }
 
 impl<'a> Dialog<'_, 'a> {
@@ -1726,6 +1729,23 @@ impl<'a> Dialog<'_, 'a> {
     /// ```
     pub fn title(mut self, title: impl Display) -> Self {
         self.title = Some(self.ui.push_text(title));
+        self
+    }
+
+    /// The width of the dialog, 512 logical pixels by default, grown with the text scale. A
+    /// window narrower than this leaves a margin on each side.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("compact").title("Rename").w(320).children(|ui| {
+    ///     ui.text("Choose a name.");
+    /// });
+    /// # });
+    /// ```
+    pub fn w(mut self, width: impl crate::style::Length) -> Self {
+        self.width = Some(width.px());
         self
     }
 
@@ -1783,7 +1803,8 @@ impl<'a> Dialog<'_, 'a> {
         if shown <= 0.0 {
             return None;
         }
-        let panel = ui.dialog_panel(ui.ctx.theme.wider(DIALOG_WIDTH), shown);
+        let width = self.width.unwrap_or_else(|| ui.ctx.theme.wider(DIALOG_WIDTH));
+        let panel = ui.dialog_panel(width, shown);
         let opening = if open && !ui.inert {
             ui.ctx.dialogs.get_mut(&self.id).and_then(|state| state.opening.take())
         } else {
@@ -2156,6 +2177,7 @@ pub struct AlertDialog<'u, 'a> {
     confirm: Range<u32>,
     danger: bool,
     shown: bool,
+    width: Option<f32>,
 }
 
 impl AlertDialog<'_, '_> {
@@ -2217,6 +2239,21 @@ impl AlertDialog<'_, '_> {
         self
     }
 
+    /// The width of the dialog, 420 logical pixels by default, grown with the text scale. A
+    /// window narrower than this leaves a margin on each side.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.alert_dialog("clear", "Clear the list?").w(300);
+    /// # });
+    /// ```
+    pub fn w(mut self, width: impl crate::style::Length) -> Self {
+        self.width = Some(width.px());
+        self
+    }
+
     /// Shows the dialog while open and returns whether it was confirmed this frame.
     ///
     /// Confirming also closes it.
@@ -2250,7 +2287,8 @@ impl AlertDialog<'_, '_> {
         );
         let danger = self.danger;
         let header = (Some(self.title.clone()), description);
-        let frame = ui.dialog_panel(ui.ctx.theme.wider(ALERT_WIDTH), shown);
+        let width = self.width.unwrap_or_else(|| ui.ctx.theme.wider(ALERT_WIDTH));
+        let frame = ui.dialog_panel(width, shown);
         let gap = ui.ctx.theme.spacing;
         let (answer, panel, _) = ui.modal(frame, header, (open, shown), |ui| {
             ui.row().w_fill().gap(gap).justify_end().children(|ui| {

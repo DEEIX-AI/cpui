@@ -89,9 +89,13 @@ pub(crate) struct Entry {
     buttons: [Option<Id>; 2],
     /// Height of the content, once laid out.
     natural: f32,
-    /// Where it was last asked to be: distance from the edge, height and inset on each side. A
-    /// closing toast fades there.
-    place: (f32, f32, f32),
+    /// Width of the card in the pass that measured `natural`.
+    measured_width: f32,
+    /// Width set on the toast, in logical pixels.
+    width: Option<f32>,
+    /// Where it was last asked to be: distance from the edge, height, inset on each side and
+    /// width. A closing toast fades there.
+    place: (f32, f32, f32, f32),
     /// Among the newest three.
     shows: bool,
     /// Its content shows: it is the newest, or the stack is open.
@@ -131,6 +135,7 @@ pub struct Toast<'u, 'a> {
     action: Option<(Range<u32>, ActionKey)>,
     key: Option<Id>,
     duration: Option<Option<Duration>>,
+    width: Option<f32>,
 }
 
 impl<'a> Ui<'a> {
@@ -164,6 +169,7 @@ impl<'a> Ui<'a> {
             action: None,
             key: None,
             duration: None,
+            width: None,
         }
     }
 
@@ -237,6 +243,22 @@ impl Toast<'_, '_> {
     /// ```
     pub fn description(mut self, text: impl Display) -> Self {
         self.description = Some(self.ui.push_text(text));
+        self
+    }
+
+    /// Sets the width of the toast. It is 360 logical pixels by default, grown with the text
+    /// scale, and a window narrower than that fills with the toast. A width set here is limited
+    /// to the room between the window's margins.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.toast("Saved").w(240);
+    /// # });
+    /// ```
+    pub fn w(mut self, width: impl crate::style::Length) -> Self {
+        self.width = Some(width.px());
         self
     }
 
@@ -423,7 +445,9 @@ impl Drop for Toast<'_, '_> {
                     opacity: 0.0,
                     buttons: [None; 2],
                     natural: 0.0,
-                    place: (0.0, 0.0, 0.0),
+                    measured_width: 0.0,
+                    width: None,
+                    place: (0.0, 0.0, 0.0, 0.0),
                     shows: true,
                     leads: true,
                 });
@@ -434,12 +458,29 @@ impl Drop for Toast<'_, '_> {
         let (title, description) = (self.title.clone(), self.description.clone());
         let action = self.action.as_ref().map(|(label, key)| (label.clone(), *key));
         let strings = std::mem::take(&mut ctx.strings);
+        let new_title = &strings[title.start as usize..title.end as usize];
+        let new_description =
+            description.as_ref().map(|d| &strings[d.start as usize..d.end as usize]);
+        let new_action = action
+            .as_ref()
+            .map(|(label, _)| &strings[label.start as usize..label.end as usize]);
         let t = &mut ctx.toasts[index];
+        let title_changed = t.title.as_str() != new_title;
+        let description_changed = t.description.as_str() != new_description.unwrap_or_default();
+        let action_changed = match (&t.action, new_action) {
+            (Some((old, _)), Some(new)) => old.as_str() != new,
+            (Some(_), None) | (None, Some(_)) => true,
+            (None, None) => false,
+        };
+        // Only whether there is an icon can change the layout; a bitmap need not be compared.
+        let icon_changed = t.icon.is_some() != self.icon.is_some();
+        let tone_changed = t.tone != self.tone;
+        let width_changed = t.width != self.width;
         t.title.clear();
-        t.title.push_str(&strings[title.start as usize..title.end as usize]);
+        t.title.push_str(new_title);
         t.description.clear();
-        if let Some(d) = description {
-            t.description.push_str(&strings[d.start as usize..d.end as usize]);
+        if let Some(text) = new_description {
+            t.description.push_str(text);
         }
         t.action = action.map(|(label, key)| {
             let mut text = t.action.take().map(|(s, _)| s).unwrap_or_default();
@@ -448,9 +489,19 @@ impl Drop for Toast<'_, '_> {
             (text, key)
         });
         ctx.strings = strings;
-        (t.tone, t.icon, t.duration, t.closing) = (self.tone, self.icon.take(), duration, false);
+        (t.tone, t.icon, t.duration, t.closing, t.width) =
+            (self.tone, self.icon.take(), duration, false, self.width);
         t.left = duration.unwrap_or_default();
         t.deadline = duration.map(|d| now + d);
+        if title_changed
+            || description_changed
+            || action_changed
+            || icon_changed
+            || tone_changed
+            || width_changed
+        {
+            ctx.repaint = true;
+        }
     }
 }
 
@@ -544,13 +595,13 @@ impl Ui<'_> {
             (window - padding.left - padding.right).max(0.0),
             (height - padding.top - padding.bottom).max(0.0),
         );
-        let width = if narrow {
-            inner.0
-        } else {
-            t.wider(WIDTH).min(inner.0)
+        let width_of = |entry: &Entry| match entry.width {
+            Some(width) => width.min(inner.0).max(0.0),
+            None if narrow => inner.0,
+            None => t.wider(WIDTH).min(inner.0),
         };
         use ToastPosition::*;
-        let left = match position {
+        let left = |width: f32| match position {
             TopLeft | BottomLeft => 0.0,
             TopCenter | BottomCenter => (inner.0 - width) / 2.0,
             TopRight | BottomRight => inner.0 - width,
@@ -560,15 +611,23 @@ impl Ui<'_> {
         // Closed, all are as tall as the newest one that has been measured.
         let front = entries.iter().rev().find(|e| !e.closing && e.natural > 0.0);
         let front = front.map_or(0.0, |e| e.natural);
+        // Closed, older toasts show as narrower cards behind the newest.
+        let front_width = entries.iter().rev().find(|e| !e.closing).map_or(0.0, width_of);
         let (mut depth, mut before) = (0, 0.0);
         for entry in entries.iter_mut().rev() {
             if entry.closing {
                 continue;
             }
             let behind = depth.min(VISIBLE - 1) as f32;
+            let width = width_of(entry);
             entry.place = match open {
-                true => (before, entry.natural, 0.0),
-                false => (behind * PEEK, front, behind * INSET),
+                true => (before, entry.natural, 0.0, width),
+                false => (
+                    behind * PEEK,
+                    front,
+                    behind * INSET,
+                    if depth == 0 { width } else { front_width },
+                ),
             };
             entry.shows = depth < VISIBLE;
             entry.leads = open || depth == 0;
@@ -590,14 +649,22 @@ impl Ui<'_> {
                 }
                 let measured = entry.natural > 0.0;
                 // Before it is measured it is not seen, and waits outside the edge to come in.
-                let (offset, height, inset) = match measured {
+                let (offset, height, inset, width) = match measured {
                     true => entry.place,
-                    false => (-ENTER, 0.0, entry.place.2),
+                    false => (-ENTER, 0.0, entry.place.2, entry.place.3),
                 };
                 let offset =
                     ui.ctx.animate_length_effect(entry.id, 1, offset, REVEAL, MotionEffect::Popup);
                 let inset =
                     ui.ctx.animate_length_effect(entry.id, 3, inset, REVEAL, MotionEffect::Popup);
+                let width =
+                    ui.ctx.animate_length_effect(entry.id, 6, width, REVEAL, MotionEffect::Popup);
+                let width = if width > inner.0 {
+                    ui.ctx.hold_length(entry.id, 6, inner.0);
+                    inner.0
+                } else {
+                    width.max(0.0)
+                };
                 let height = match measured {
                     true => ui.ctx.animate_length_effect(
                         entry.id,
@@ -620,7 +687,12 @@ impl Ui<'_> {
                     false => inner.1 - offset - height,
                 };
                 let card = Card {
-                    rect: Rect::new(left + inset, y, width - 2.0 * inset, height),
+                    rect: Rect::new(
+                        left(width) + inset,
+                        y,
+                        (width - 2.0 * inset).max(0.0),
+                        height,
+                    ),
                     opacity: if measured { shown } else { 0.0 },
                     content,
                 };
@@ -648,8 +720,19 @@ impl Ui<'_> {
         let node = self.open(style, crate::element::Content::Box);
         self.ctx.widgets.push((entry.id, node));
         let inside = entry.id.with("content");
-        if let Some(rect) = self.ctx.full_rect_of(inside) {
-            entry.natural = rect.h;
+        let width_changed = w != entry.measured_width;
+        entry.measured_width = w;
+        let natural_changed = match self.ctx.full_rect_of(inside) {
+            Some(rect) => {
+                let changed = rect.h != entry.natural;
+                entry.natural = rect.h;
+                changed
+            }
+            None => false,
+        };
+        // A new width is measured in the next layout; ask for the pass that applies its height.
+        if width_changed || natural_changed {
+            self.ctx.repaint = true;
         }
         let pointer = self.ctx.input.pointer;
         let over = self.ctx.full_rect_of(entry.id).zip(pointer);

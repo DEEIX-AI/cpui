@@ -46,8 +46,12 @@ struct Driver {
 
 impl Driver {
     fn new() -> Driver {
+        Driver::sized(800.0, 600.0)
+    }
+
+    fn sized(width: f32, height: f32) -> Driver {
         let mut d = Driver {
-            target: Offscreen::new(800.0, 600.0, 1.0).unwrap(),
+            target: Offscreen::new(width, height, 1.0).unwrap(),
             ctx: Context::new(Theme::light()),
             app: Page::default(),
             time: Instant::now(),
@@ -56,9 +60,29 @@ impl Driver {
         d
     }
 
-    fn frame(&mut self) -> Option<Instant> {
+    fn step(&mut self) -> crate::FrameOutput {
         self.ctx.input.time = Some(self.time);
-        self.ctx.frame(&mut self.target, &mut self.app).wake
+        self.ctx.frame(&mut self.target, &mut self.app)
+    }
+
+    fn frame(&mut self) -> Option<Instant> {
+        self.step().wake
+    }
+
+    /// Steps once and keeps stepping while a repaint is asked for, bounded so a stuck repaint
+    /// fails instead of hanging. Returns whether the first frame asked for a repaint.
+    fn settle_repaint(&mut self) -> bool {
+        let first = self.step().repaint;
+        if !first {
+            return false;
+        }
+        for _ in 0..120 {
+            self.time += Duration::from_millis(16);
+            if !self.step().repaint {
+                return true;
+            }
+        }
+        panic!("repaint did not settle");
     }
 
     fn run(&mut self, f: impl FnOnce(&mut Ui<'_>) + 'static) -> Option<Instant> {
@@ -194,6 +218,171 @@ fn a_toast_with_an_action_shows_for_eight_seconds() {
         ui.toast("Note deleted").action("Undo", Command::Undo);
     });
     assert_eq!(wake, Some(start + Duration::from_secs(8)));
+}
+
+#[test]
+fn a_toast_takes_a_width_and_keeps_it_inside_the_window() {
+    let mut d = Driver::new();
+    d.run(|ui| {
+        ui.toast("narrow").w(240).persistent();
+    });
+    d.after(0.0);
+    let r = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    assert_eq!(r.w, 240.0);
+    assert_eq!(r.right(), 800.0 - 16.0, "right-aligned in the window");
+
+    let mut d = Driver::new();
+    d.run(|ui| {
+        ui.set_toast_position(super::ToastPosition::TopCenter);
+        ui.toast("wide").w(2000).persistent();
+    });
+    d.after(0.0);
+    let r = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    assert_eq!(r.w, 800.0 - 2.0 * 16.0);
+    assert!((r.x + r.w / 2.0 - 400.0).abs() < 1.0, "centered");
+}
+
+#[test]
+fn a_toast_updates_its_width() {
+    let mut d = Driver::new();
+    d.run(|ui| {
+        ui.toast("Uploading").key("upload").w(200).persistent();
+    });
+    d.after(0.0);
+    assert_eq!(d.ctx.full_rect_of(d.toasts()[0].id).unwrap().w, 200.0);
+    d.run(|ui| {
+        ui.toast("Uploading").key("upload").w(320).persistent();
+    });
+    d.after(0.0);
+    assert_eq!(d.ctx.full_rect_of(d.toasts()[0].id).unwrap().w, 320.0);
+}
+
+#[test]
+fn a_toast_remeasures_its_height_when_its_width_changes() {
+    let mut d = Driver::new();
+    d.ctx.theme.motion = 0.0;
+    let long = "A message long enough to wrap onto more lines in a narrow toast card than in a \
+        wide one, so its height changes with the width.";
+    d.run(move |ui| {
+        ui.toast(long).key("k").w(200).persistent();
+    });
+    d.after(0.0);
+    let before = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    d.app.pending.push(Box::new(move |ui| {
+        ui.toast(long).key("k").w(500).persistent();
+    }));
+    assert!(
+        d.settle_repaint(),
+        "the width change asks for the pass that measures it"
+    );
+    let after = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    assert_eq!(after.w, 500.0);
+    assert!(after.h < before.h, "{} vs {}", after.h, before.h);
+}
+
+#[test]
+fn opening_a_mixed_width_stack_remeasures_its_height() {
+    let mut d = Driver::new();
+    d.ctx.theme.motion = 0.0;
+    let long = "A message long enough to wrap onto more lines in a narrow toast card than in a \
+        wide one, so its height changes with the width.";
+    d.run(move |ui| {
+        ui.toast(long).key("old").w(420).persistent();
+        ui.toast(long).key("new").w(180).persistent();
+    });
+    d.after(0.0);
+    let old = d.toasts()[0].id;
+    let closed = d.ctx.full_rect_of(old).unwrap();
+    let newest = d.ctx.full_rect_of(d.toasts()[1].id).unwrap();
+    d.ctx.input.pointer = Some((newest.x + 20.0, newest.y + 10.0));
+    assert!(
+        d.settle_repaint(),
+        "opening the stack measures the older toast at its width"
+    );
+    let open = d.ctx.full_rect_of(old).unwrap();
+    assert_eq!(open.w, 420.0);
+    assert!(open.h < closed.h, "{} vs {}", open.h, closed.h);
+}
+
+#[test]
+fn a_toast_remeasures_its_height_when_its_text_changes() {
+    let mut d = Driver::new();
+    d.ctx.theme.motion = 0.0;
+    d.run(|ui| {
+        ui.toast("Short").key("k").w(180).persistent();
+    });
+    d.after(0.0);
+    let before = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    let long = "A message long enough to wrap onto several lines in a narrow toast card.";
+    d.app.pending.push(Box::new(move |ui| {
+        ui.toast(long).key("k").w(180).persistent();
+    }));
+    assert!(
+        d.settle_repaint(),
+        "the text change asks for the pass that measures it"
+    );
+    let after = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    assert_eq!(after.w, 180.0);
+    assert!(after.h > before.h, "{} vs {}", after.h, before.h);
+}
+
+#[test]
+fn a_toast_keeps_inside_a_narrowed_window_while_its_width_animates() {
+    let mut d = Driver::sized(800.0, 600.0);
+    d.run(|ui| {
+        ui.toast("Saved").w(700).persistent();
+    });
+    d.after(0.0);
+    assert_eq!(d.ctx.full_rect_of(d.toasts()[0].id).unwrap().w, 700.0);
+    d.target = Offscreen::new(400.0, 600.0, 1.0).unwrap();
+    d.time += Duration::from_millis(16);
+    d.frame();
+    let r = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    assert_eq!(r.w, 400.0 - 2.0 * 16.0);
+    assert!(
+        r.x >= 16.0 - 0.01 && r.right() <= 400.0 - 16.0 + 0.01,
+        "{r:?}"
+    );
+}
+
+#[test]
+fn widening_the_window_resumes_the_width_from_the_clamped_edge() {
+    let mut d = Driver::sized(800.0, 600.0);
+    d.run(|ui| {
+        ui.toast("Saved").w(700).persistent();
+    });
+    d.after(0.0);
+    d.target = Offscreen::new(400.0, 600.0, 1.0).unwrap();
+    d.time += Duration::from_millis(16);
+    d.frame();
+    assert_eq!(d.ctx.full_rect_of(d.toasts()[0].id).unwrap().w, 368.0);
+    d.target = Offscreen::new(800.0, 600.0, 1.0).unwrap();
+    d.time += Duration::from_millis(16);
+    d.frame();
+    let resumed = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    assert!(
+        resumed.w > 368.0 && resumed.w < 480.0,
+        "eases from the clamped width, not {}",
+        resumed.w
+    );
+}
+
+#[test]
+fn a_closing_toast_keeps_inside_a_narrowed_window() {
+    let mut d = Driver::sized(800.0, 600.0);
+    d.run(|ui| {
+        ui.toast("Saved").key("k").w(700).persistent();
+    });
+    d.after(0.0);
+    d.app.pending.push(Box::new(|ui| ui.close_toast("k")));
+    d.time += Duration::from_millis(16);
+    d.frame();
+    assert!(!d.toasts().is_empty(), "still fading");
+    d.target = Offscreen::new(400.0, 600.0, 1.0).unwrap();
+    d.time += Duration::from_millis(16);
+    d.frame();
+    let r = d.ctx.full_rect_of(d.toasts()[0].id).unwrap();
+    assert!(r.x >= 15.0 && r.right() <= 385.0, "{r:?}");
 }
 
 #[test]

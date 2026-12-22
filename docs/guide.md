@@ -458,6 +458,10 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
 
+`ui.dialog(key).w(320)` and `ui.alert_dialog(key, title).w(280)` set a dialog's width. By default
+a dialog is 512 pixels wide and an alert dialog 420, both grown with the text scale and kept
+within the window's margins.
+
 In a menu or a popover, `ui.submenu("Export").children(|ui| …)` declares a row that opens a menu
 beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape closes it, and
 choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
@@ -542,7 +546,9 @@ behind it. When the pointer is over the stack, the stack expands to show each to
 `ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
 Toasts keep clear of the safe area and of an integrated title bar. For a bar the app draws itself,
 such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
-of it too, `edges` saying how far it reaches in from its edge.
+of it too, `edges` saying how far it reaches in from its edge. A toast is 360 pixels wide by
+default, grown with the text scale and filling a narrower window; `.w(240)` sets its width, which
+stays within the window's margins.
 
 ## 8. Background work
 
