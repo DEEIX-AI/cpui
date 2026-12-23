@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Number inputs and sliders with a decimal step land on exact values such as `0.3`, so they reach the end of their range instead of stopping a rounding error short of it. (#PR)
+- Number inputs and sliders with a decimal step land on exact values such as `0.3`, so they reach the end of their range instead of stopping a rounding error short of it. (#596)
 
 ## [0.4.3] - 2026-12-21
 
