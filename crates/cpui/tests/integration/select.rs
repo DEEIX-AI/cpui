@@ -190,3 +190,51 @@ fn disabled_choices_are_passed_over_and_kept() {
     harness.key(Key::Enter);
     assert_eq!(harness.app.roles, [1, 2]);
 }
+
+/// A select of an optional choice.
+struct Country(Option<&'static str>);
+
+impl App for Country {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(20)).children(|ui| {
+            let options = [(Some("fr"), "France"), (Some("jp"), "Japan")];
+            ui.select(&mut self.0, &options).placeholder("Choose a country");
+        });
+    }
+}
+
+#[test]
+fn a_select_shows_its_placeholder_until_an_option_is_chosen() {
+    let mut harness = window(Country(None));
+    let field = harness.only(Role::ComboBox);
+    assert_eq!(field.node.placeholder(), Some("Choose a country"));
+    assert_eq!(field.node.value(), None, "it is not read as the choice");
+    // The width is that of the widest text, the placeholder included.
+    let width = field.rect().w;
+    assert!(width > window(Country(Some("fr"))).only(Role::ComboBox).rect().w - 0.5);
+    let blank = window(Bare(None)).only(Role::ComboBox).rect().w;
+    assert!(
+        width > blank,
+        "{width} is wider than {blank}, for the options alone"
+    );
+
+    harness.click_at(field.center());
+    harness.click(Role::ListBoxOption, "Japan");
+    harness.frame();
+    assert_eq!(harness.app.0, Some("jp"));
+    assert_eq!(harness.only(Role::ComboBox).node.value(), Some("Japan"));
+}
+
+/// The same without a placeholder.
+struct Bare(Option<&'static str>);
+
+impl App for Bare {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(20)).children(|ui| {
+            ui.select(
+                &mut self.0,
+                &[(Some("fr"), "France"), (Some("jp"), "Japan")],
+            );
+        });
+    }
+}

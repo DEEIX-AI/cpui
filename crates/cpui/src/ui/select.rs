@@ -2,6 +2,7 @@
 
 use std::fmt::{self, Display, Write as _};
 use std::hash::Hasher;
+use std::ops::Range;
 
 use super::menu::MenuRow;
 use super::{Element, Response, Size, Ui, Widget};
@@ -31,6 +32,7 @@ pub struct Select<'v, V, T> {
     width: Option<Sizing>,
     size: Size,
     off: (u32, u32),
+    placeholder: Option<Range<u32>>,
 }
 
 impl<'a> Ui<'a> {
@@ -68,6 +70,7 @@ impl<'a> Ui<'a> {
             width: None,
             size: Size::Medium,
             off: (0, 0),
+            placeholder: None,
         };
         Element::new(self, select)
     }
@@ -91,6 +94,23 @@ impl<V: PartialEq + Clone, T: Display> Element<'_, '_, Select<'_, V, T>> {
         self = self.with(|s| options = s.options);
         let off = self.ui.note_off(options, values);
         self.with(|s| s.off = off)
+    }
+
+    /// Muted text shown while `value` matches none of the options, as an optional choice does
+    /// before it is made.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut country = None;
+    /// # cpui::doctest::show(move |ui| {
+    /// let countries = [(Some("fr"), "France"), (Some("jp"), "Japan")];
+    /// ui.select(&mut country, &countries).placeholder("Choose a country");
+    /// # });
+    /// ```
+    pub fn placeholder(self, text: impl Display) -> Self {
+        let text = self.ui.push_text(text);
+        self.with(|s| s.placeholder = Some(text))
     }
 
     /// The width; a plain length is a fixed width.
@@ -162,6 +182,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
             width,
             size,
             off,
+            placeholder,
         } = self;
         let arrows = KeySet::of(&[Key::Up, Key::Down]);
         let mut button = ui.popup_button(KeySet::ACTIVATE.union(arrows), true);
@@ -183,6 +204,8 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
         let (px, gap, font) = (size.padding(&t) * 12.0 / 14.0, 8.0, size.font(&t));
         let width = width.unwrap_or_else(|| {
             let widest = widest(ui, button.response.id, options.iter().map(|(_, l)| l), font);
+            let hint = placeholder.clone().map_or(0.0, |text| ui.measure(text, font));
+            let widest = widest.max(hint);
             // Two gaps around the flexible space, plus 1 px of border per side.
             Sizing::Fixed(widest + 2.0 * px + 2.0 * gap + CHEVRON.0 + 2.0)
         });
@@ -190,15 +213,19 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
             let shown = match current {
                 Some(i) => {
                     let text = ui.widget_text(&options[i].1).text_px(font).text_color(t.foreground);
-                    text.truncate().node()
+                    Some(text.truncate().node())
                 }
-                None => ui.widget_text("").text_px(font).truncate().node(),
+                None => {
+                    let text = ui.text_from(placeholder.clone().unwrap_or(0..0)).text_px(font);
+                    text.text_color(t.muted_foreground).truncate();
+                    None
+                }
             };
             ui.spacer();
             chevron(ui);
             shown
         });
-        let shown = ui.text_of(shown);
+        let shown = shown.map_or(0..0, |node| ui.text_of(node));
 
         if button.open {
             ui.ctx.claim_keys(arrows);
@@ -269,7 +296,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Select<'_, V, T> {
                 ui.popup_close(&button);
             }
         }
-        ui.popup_describe(&button, node, shown, None);
+        ui.popup_describe(&button, node, shown, placeholder);
         button.response
     }
 }

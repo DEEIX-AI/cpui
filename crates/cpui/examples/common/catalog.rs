@@ -35,6 +35,7 @@ pub struct Catalog {
     pub plan: u8,
     pub volume: f64,
     pub seats: i32,
+    pub country: Option<&'static str>,
     pub fruit: usize,
     pub tab: usize,
     pub row: Option<usize>,
@@ -162,6 +163,7 @@ impl Catalog {
             plan: 1,
             volume: 40.0,
             seats: 3,
+            country: None,
             fruit: 0,
             tab: 0,
             row: Some(1),
@@ -1173,6 +1175,10 @@ impl Catalog {
                 ui.select(&mut self.unit, &units);
                 ui.select(&mut self.unit, &units).large();
             });
+        });
+        row(ui, "ui.select", "Nothing chosen yet", |ui| {
+            let countries = [(Some("fr"), "France"), (Some("jp"), "Japan")];
+            ui.select(&mut self.country, &countries).placeholder("Choose a country");
         });
         row(ui, "ui.select", "Full width", |ui| {
             // Without a width, a select is as wide as its longest option.
