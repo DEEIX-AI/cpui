@@ -15,7 +15,7 @@ use crate::theme::Theme;
 const SPOKES: usize = 8;
 const TURNS_PER_SECOND: f32 = 1.0;
 
-/// The color of a [`Badge`] or [`Alert`].
+/// The color of a [`Badge`], an [`Alert`] or a [`Progress`](super::Progress) bar.
 ///
 /// # Examples
 ///
@@ -56,6 +56,17 @@ impl Tone {
         let tint = t.background.mix(color.alpha(1.0), strength).alpha(1.0);
         let text = crate::theme::readable(color, tint, t.foreground);
         (color.alpha(strength), text)
+    }
+
+    /// The color itself, for what is filled with it.
+    pub(super) fn solid(self, t: &Theme) -> Color {
+        match self {
+            Tone::Neutral => t.muted_foreground,
+            Tone::Accent => t.accent,
+            Tone::Success => t.success,
+            Tone::Warning => t.warning,
+            Tone::Danger => t.danger,
+        }
     }
 
     pub(super) fn icon(self) -> IconName {

@@ -5,7 +5,7 @@ mod picture;
 
 use cpui::{
     Align, App, Bitmap, BoxShadow, Color, Date, Font, Frame, Gradient, IconName, Place, Rect,
-    Shortcut, Side, Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Ui,
+    Shortcut, Side, Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Tone, Ui,
 };
 
 cpui::actions! {
@@ -768,6 +768,13 @@ impl Catalog {
         });
         row(ui, "ui.progress", "Of unknown length", |ui| {
             ui.progress(None);
+        });
+        row(ui, "ui.progress", "Tones", |ui| {
+            ui.column().w_fill().gap(10).children(|ui| {
+                ui.progress(1.0).tone(Tone::Success);
+                ui.progress(0.8).tone(Tone::Warning);
+                ui.progress(0.95).tone(Tone::Danger);
+            });
         });
         row(ui, "ui.progress", "With a label", |ui| {
             ui.row().w_fill().gap(12).children(|ui| {

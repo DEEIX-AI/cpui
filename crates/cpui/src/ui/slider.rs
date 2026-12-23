@@ -2,7 +2,7 @@ use std::ops::RangeInclusive;
 
 use cpui_render::{Color, Rect};
 
-use super::{Canvas, Element, Kind, Num, Painter, Response, Ui, Widget};
+use super::{Canvas, Element, Kind, Num, Painter, Response, Tone, Ui, Widget};
 use crate::element::Content;
 use crate::input::{Key, KeySet};
 use crate::style::{Length, Sizing, Style};
@@ -107,6 +107,7 @@ impl<'a> Ui<'a> {
         let progress = Progress {
             fraction,
             width: Sizing::FILL,
+            tone: Tone::Accent,
         };
         Element::new(self, progress)
     }
@@ -189,9 +190,26 @@ pub struct Progress {
     /// `None` while the length of the work is unknown.
     fraction: Option<f64>,
     width: Sizing,
+    tone: Tone,
 }
 
 impl Element<'_, '_, Progress> {
+    /// The color of the filled part, the accent color by default: a warning as a quota runs out,
+    /// or danger where the work failed. Say so in words beside the bar too.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Tone;
+    /// # let used = 0.94;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.progress(used).tone(if used > 0.9 { Tone::Danger } else { Tone::Accent });
+    /// # });
+    /// ```
+    pub fn tone(self, tone: Tone) -> Self {
+        self.with(|p| p.tone = tone)
+    }
+
     /// The width; a plain length is a fixed width.
     ///
     /// # Examples
@@ -246,7 +264,7 @@ impl Widget for Progress {
                 // No narrower than its round ends, and within the bar.
                 let fill = (w * (end - start)).max(h);
                 let bar = Rect::new((w * start).min(w - fill).max(0.0), 0.0, fill, h);
-                p.rounded(bar, h / 2.0, theme.accent);
+                p.rounded(bar, h / 2.0, self.tone.solid(&theme));
             }
         });
         if let Some(&(id, node)) = ui.ctx.widgets.last() {

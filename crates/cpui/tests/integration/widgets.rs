@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use cpui::accesskit::Role;
-use cpui::{App, Bitmap, Key, Rect, Style, Theme, Ui};
+use cpui::{App, Bitmap, Color, Key, Rect, Style, Theme, Tone, Ui};
 use cpui_test::{Harness, Setup};
 
 use crate::common::{sized, window};
@@ -361,4 +361,35 @@ fn tabs_keep_the_selection_in_view_when_tabs_change() {
     harness.app.selected = 5;
     harness.settle();
     assert!(visible(&harness, name));
+}
+
+struct Quota(Option<Tone>);
+
+impl App for Quota {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(20).w(300)).children(|ui| {
+            let bar = ui.progress(0.5);
+            bar.when_some(self.0, |bar, tone| bar.tone(tone));
+        });
+    }
+}
+
+#[test]
+fn a_progress_bar_is_filled_in_the_color_of_its_tone() {
+    let t = Theme::light();
+    for (tone, color) in [
+        (None, t.accent),
+        (Some(Tone::Neutral), t.muted_foreground),
+        (Some(Tone::Accent), t.accent),
+        (Some(Tone::Success), t.success),
+        (Some(Tone::Warning), t.warning),
+        (Some(Tone::Danger), t.danger),
+    ] {
+        let harness = window(Quota(tone));
+        let bar = harness.only(Role::ProgressIndicator).rect();
+        let image = harness.snapshot();
+        let (x, y) = (bar.x + bar.w * 0.25, bar.y + bar.h / 2.0);
+        let pixel = image.pixels[y as usize * image.width as usize + x as usize];
+        assert_eq!(Color::hex(pixel & 0xff_ffff), color, "{tone:?}");
+    }
 }
