@@ -1,11 +1,13 @@
 //! Calendar dates and times of day.
 
 use std::fmt;
+use std::str::FromStr;
 
 /// A proleptic Gregorian date without a time or time zone.
 ///
 /// The value of [`Ui::calendar`](crate::Ui::calendar) and
-/// [`Ui::date_picker`](crate::Ui::date_picker). Ordered by time; displays as `2026-03-09`.
+/// [`Ui::date_picker`](crate::Ui::date_picker). Ordered by time; displays as `2026-03-09`, and
+/// is read back from that text with [`str::parse`].
 ///
 /// # Examples
 ///
@@ -15,6 +17,7 @@ use std::fmt;
 /// let date = Date::new(2024, 2, 29).unwrap();
 /// assert_eq!((date.year(), date.month(), date.day()), (2024, 2, 29));
 /// assert_eq!(date.to_string(), "2024-02-29");
+/// assert_eq!("2024-02-29".parse(), Ok(date));
 /// assert_eq!(date.add_days(1), Date::new(2024, 3, 1).unwrap());
 /// assert!(Date::new(2023, 2, 29).is_none());
 /// ```
@@ -243,9 +246,49 @@ impl fmt::Display for Date {
     }
 }
 
+/// Reads ISO 8601 `year-month-day`, exactly as [`Display`](fmt::Display) writes it.
+impl FromStr for Date {
+    type Err = ParseDateError;
+
+    fn from_str(text: &str) -> Result<Date, ParseDateError> {
+        let read = |text: &str| {
+            let (year, rest) = text.split_once('-')?;
+            let (month, day) = rest.split_once('-')?;
+            Date::new(
+                digits(year, 4)?.into(),
+                digits(month, 2)? as u8,
+                digits(day, 2)? as u8,
+            )
+        };
+        read(text).ok_or(ParseDateError(()))
+    }
+}
+
+/// The error for text that is not a [`Date`] written as `2026-03-09`.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{Date, ParseDateError};
+///
+/// let error: ParseDateError = "2026-02-30".parse::<Date>().unwrap_err();
+/// assert_eq!(error.to_string(), "not a date written as year-month-day");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseDateError(());
+
+impl fmt::Display for ParseDateError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("not a date written as year-month-day")
+    }
+}
+
+impl std::error::Error for ParseDateError {}
+
 /// A time of day, to the minute, without a date or time zone.
 ///
-/// The value of [`Ui::time_input`](crate::Ui::time_input). Ordered by time; displays as `09:05`.
+/// The value of [`Ui::time_input`](crate::Ui::time_input). Ordered by time; displays as `09:05`,
+/// and is read back from that text with [`str::parse`].
 ///
 /// # Examples
 ///
@@ -255,6 +298,7 @@ impl fmt::Display for Date {
 /// let time = Time::new(9, 5).unwrap();
 /// assert_eq!((time.hour(), time.minute()), (9, 5));
 /// assert_eq!(time.to_string(), "09:05");
+/// assert_eq!("09:05".parse(), Ok(time));
 /// assert!(time < Time::new(13, 0).unwrap());
 /// assert!(Time::new(24, 0).is_none());
 /// ```
@@ -309,6 +353,46 @@ impl fmt::Display for Time {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{:02}:{:02}", self.hour, self.minute)
     }
+}
+
+/// Reads `hour:minute` on the 24-hour clock, exactly as [`Display`](fmt::Display) writes it.
+impl FromStr for Time {
+    type Err = ParseTimeError;
+
+    fn from_str(text: &str) -> Result<Time, ParseTimeError> {
+        let read = |text: &str| {
+            let (hour, minute) = text.split_once(':')?;
+            Time::new(digits(hour, 2)? as u8, digits(minute, 2)? as u8)
+        };
+        read(text).ok_or(ParseTimeError(()))
+    }
+}
+
+/// The error for text that is not a [`Time`] written as `09:05`.
+///
+/// # Examples
+///
+/// ```
+/// use cpui::{ParseTimeError, Time};
+///
+/// let error: ParseTimeError = "24:00".parse::<Time>().unwrap_err();
+/// assert_eq!(error.to_string(), "not a time written as hour:minute");
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseTimeError(());
+
+impl fmt::Display for ParseTimeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("not a time written as hour:minute")
+    }
+}
+
+impl std::error::Error for ParseTimeError {}
+
+/// The number written with exactly `count` ASCII digits, four at most.
+fn digits(text: &str, count: usize) -> Option<u16> {
+    let plain = text.len() == count && text.bytes().all(|b| b.is_ascii_digit());
+    plain.then(|| text.parse().ok()).flatten()
 }
 
 const fn days_in_month(year: i32, month: u8) -> u8 {
@@ -367,5 +451,45 @@ mod tests {
         assert_eq!(utc_date(0), (1970, 1, 1));
         assert_eq!(utc_date(-1), (1969, 12, 31));
         assert_eq!(utc_date(1_700_000_000), (2023, 11, 14));
+    }
+
+    #[test]
+    fn dates_and_times_are_read_back_as_they_are_written() {
+        for (year, month, day) in [(1, 1, 1), (2024, 2, 29), (9999, 12, 31)] {
+            let date = Date::new(year, month, day).unwrap();
+            assert_eq!(date.to_string().parse(), Ok(date));
+        }
+        for (hour, minute) in [(0, 0), (9, 5), (23, 59)] {
+            let time = Time::new(hour, minute).unwrap();
+            assert_eq!(time.to_string().parse(), Ok(time));
+        }
+    }
+
+    #[test]
+    fn other_text_is_not_a_date_or_a_time() {
+        for text in [
+            "",
+            "2026",
+            "2026-3-9",
+            "2026-03-9",
+            "26-03-09",
+            "02026-03-09",
+            "2026/03/09",
+            "2026-03-09 ",
+            "+026-03-09",
+            "2026-+3-09",
+            "2026-03-09-01",
+            "2026-02-30",
+            "2026-13-01",
+            "0000-01-01",
+            "二〇二六-03-09",
+        ] {
+            assert!(text.parse::<Date>().is_err(), "{text:?}");
+        }
+        for text in [
+            "", "9:05", "09:5", "0905", "24:00", "12:60", "09:05:00", "+9:05", "09-05",
+        ] {
+            assert!(text.parse::<Time>().is_err(), "{text:?}");
+        }
     }
 }
