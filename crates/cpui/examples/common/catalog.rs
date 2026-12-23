@@ -34,6 +34,7 @@ pub struct Catalog {
     pub notify: bool,
     pub plan: u8,
     pub volume: f64,
+    pub text_size: u32,
     pub seats: i32,
     pub fruit: usize,
     pub tab: usize,
@@ -161,6 +162,7 @@ impl Catalog {
             notify: false,
             plan: 1,
             volume: 40.0,
+            text_size: 18,
             seats: 3,
             fruit: 0,
             tab: 0,
@@ -1005,6 +1007,10 @@ impl Catalog {
         row(ui, "ui.slider", "Integer values", |ui| {
             // An integer slider stops at whole numbers.
             ui.slider(&mut self.rating, 0..=10);
+        });
+        row(ui, "ui.slider", "Marks", |ui| {
+            // They show common values; the thumb does not stop at them.
+            ui.slider(&mut self.text_size, 10..=30).marks(&[12, 16, 24]);
         });
         row(ui, "ui.slider", "Fixed width", |ui| {
             ui.slider(&mut self.opacity, 0.0..=100.0).w(160);

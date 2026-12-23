@@ -59,6 +59,7 @@ mod select;
 mod selection;
 mod sheet;
 mod skeleton;
+mod slider_marks;
 mod sorting;
 mod states;
 mod steps;
