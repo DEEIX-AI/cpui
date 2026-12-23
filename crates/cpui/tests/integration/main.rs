@@ -49,6 +49,7 @@ mod paths;
 mod pointer_dnd;
 mod popups;
 mod radio_group;
+mod rating;
 mod requests;
 mod resizable;
 mod rich_text;

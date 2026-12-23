@@ -34,6 +34,7 @@ pub struct Catalog {
     pub notify: bool,
     pub plan: u8,
     pub volume: f64,
+    pub stars: u8,
     pub seats: i32,
     pub fruit: usize,
     pub tab: usize,
@@ -161,6 +162,7 @@ impl Catalog {
             notify: false,
             plan: 1,
             volume: 40.0,
+            stars: 4,
             seats: 3,
             fruit: 0,
             tab: 0,
@@ -1042,6 +1044,15 @@ impl Catalog {
                 ui.color_picker(&mut self.color);
             },
         );
+        row(ui, "ui.rating", "Rating", |ui| {
+            ui.rating(&mut self.stars).clearable().aria_label("Your rating");
+        });
+        row(ui, "ui.rating", "Read only, small", |ui| {
+            ui.row().gap(8).children(|ui| {
+                ui.rating(&mut 4).read_only().small();
+                ui.text("128 reviews").text_sm().muted();
+            });
+        });
         row(ui, "ui.color_picker", "With opacity", |ui| {
             ui.color_picker(&mut self.shade).alpha();
         });
