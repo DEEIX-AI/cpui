@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `week_numbers` on calendars and date pickers shows the ISO 8601 number of each week, which `Date::iso_week` returns. (#PR)
+- `week_numbers` on calendars and date pickers shows the ISO 8601 number of each week, which `Date::iso_week` returns. (#630)
 
 ## [0.4.3] - 2026-12-21
 
