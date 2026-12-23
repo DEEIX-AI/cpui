@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Empty::tone` colors the icon of an empty state, for pages that tell how something went, such as a payment received or an import that failed. (#PR)
+- `Empty::tone` colors the icon of an empty state, for pages that tell how something went, such as a payment received or an import that failed. (#608)
 
 ## [0.4.3] - 2026-12-21
 
