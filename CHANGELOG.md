@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `today_button` on `calendar` and `date_picker` adds a button that chooses today. (#PR)
+- `today_button` on `calendar` and `date_picker` adds a button that chooses today. (#624)
 
 ## [0.4.3] - 2026-12-21
 
