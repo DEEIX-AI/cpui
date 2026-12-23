@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Table::empty` sets a text to show in the middle of a table while it has no rows. (#PR)
+- `Table::empty` sets a text to show in the middle of a table while it has no rows. (#628)
 
 ## [0.4.3] - 2026-12-21
 
