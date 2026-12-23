@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::labeled_separator` draws a horizontal divider with text in its middle, such as "or" between two ways to sign in. (#PR)
+- `Ui::labeled_separator` draws a horizontal divider with text in its middle, such as "or" between two ways to sign in. (#606)
 
 ## [0.4.3] - 2026-12-21
 
