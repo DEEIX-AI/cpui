@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Date` and `Time` implement `FromStr`, reading back the text they are displayed as, such as `2026-03-09` and `09:05`. (#PR)
+- `Date` and `Time` implement `FromStr`, reading back the text they are displayed as, such as `2026-03-09` and `09:05`. (#602)
 
 ## [0.4.3] - 2026-12-21
 
