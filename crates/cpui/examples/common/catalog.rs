@@ -5,7 +5,7 @@ mod picture;
 
 use cpui::{
     Align, App, Bitmap, BoxShadow, Color, Date, Font, Frame, Gradient, IconName, Place, Rect,
-    Shortcut, Side, Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Ui,
+    Shortcut, Side, Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Tone, Ui,
 };
 
 cpui::actions! {
@@ -773,6 +773,13 @@ impl Catalog {
             ui.row().w_fill().gap(12).children(|ui| {
                 ui.progress(0.62);
                 ui.text("62%").text_sm().muted();
+            });
+        });
+        row(ui, "ui.statistic", "Figures of a dashboard", |ui| {
+            ui.row().gap(32).children(|ui| {
+                ui.statistic("Active users", "112,893");
+                ui.statistic("Response time", 84).unit("ms").change("-12%", Tone::Success);
+                ui.statistic("Error rate", "0.9%").change("+0.4%", Tone::Danger);
             });
         });
         row(ui, "ui.empty", "Empty state", |ui| {

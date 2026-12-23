@@ -170,6 +170,7 @@ impl App for Everything {
                     group.item(1, "原生");
                 });
                 ui.icon(cpui::IconName::Folder);
+                ui.statistic("次数", self.count).unit("次");
                 // Dashes that move each frame: the paths are copied and drawn again.
                 let (path, offset) = (&mut self.path, self.frames as f32);
                 ui.canvas(40, 16).paint(|p| {
