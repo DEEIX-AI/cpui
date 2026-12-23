@@ -1792,6 +1792,19 @@ impl Catalog {
                 ui.toast("Settings reset");
             }
         });
+        row(
+            ui,
+            "ui.popconfirm",
+            "A question before a small action",
+            |ui| {
+                let remove = ui.button("Remove").outline().icon(IconName::Trash).response();
+                let ask = ui.popconfirm(&remove, "Remove this member?").confirm("Remove");
+                let ask = ask.description("They can be invited again later.");
+                if ask.danger().confirmed() {
+                    ui.toast("Member removed");
+                }
+            },
+        );
         row(ui, "ui.dropdown_menu", "Dropdown menu", |ui| {
             let more = ui.button("Options").outline().icon_end(IconName::ChevronDown);
             let more = more.response();

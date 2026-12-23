@@ -47,6 +47,7 @@ mod partial;
 mod password;
 mod paths;
 mod pointer_dnd;
+mod popconfirm;
 mod popups;
 mod radio_group;
 mod requests;

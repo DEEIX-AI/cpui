@@ -1143,6 +1143,15 @@ impl<'a> Popover<'_, 'a> {
     /// # });
     /// ```
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
+        self.declare((accesskit::Role::Group, 0..0), f)
+    }
+
+    /// Declares the panel, which assistive technology hears of by a role and a name.
+    pub(super) fn declare<R>(
+        self,
+        (role, name): (accesskit::Role, Range<u32>),
+        f: impl FnOnce(&mut Ui<'a>) -> R,
+    ) -> Option<R> {
         let ui = self.ui;
         let (id, clicked) = (self.trigger.id, self.trigger.clicked);
         let (open, _) = ui.popup_toggle(id, clicked);
@@ -1176,7 +1185,7 @@ impl<'a> Popover<'_, 'a> {
         if !open {
             return None;
         }
-        ui.describe(panel, node, accesskit::Role::Group);
+        ui.describe(panel, node, role).label = name;
         Some(result)
     }
 }

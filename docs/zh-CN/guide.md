@@ -182,7 +182,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
 | 状态 | `progress`（工作量未知时传 `None`）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
-| 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
+| 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog`、`popconfirm` |
 | 浮动面板 | `floating_panel(&mut (x, y))`，用户拖动标题栏移动的面板；`resizable` 加上拖动边缘调整大小，`closable` 加上关闭按钮 |
 | 菜单栏 | `menu_bar`、`menu`，其中使用 `menu_item`、`submenu`、`menu_separator`、`menu_label` |
 | 分组 | `card`、`collapsible`、`accordion`、`separator`、`vertical_separator` |
@@ -402,6 +402,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
+| `popconfirm(&trigger, 标题)`，位置设置同弹出框 | 点击触发组件 | 按下任一按钮、在外部按下、Esc |
 
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 

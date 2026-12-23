@@ -29,6 +29,7 @@ mod menu_bar;
 mod number;
 mod pagination;
 mod painter;
+mod popconfirm;
 mod popup;
 mod popup_button;
 mod radio;
@@ -83,6 +84,7 @@ pub use menu_bar::{Menu, MenuBar};
 pub use number::{Num, NumberInput};
 pub use pagination::Pagination;
 pub use painter::Painter;
+pub use popconfirm::Popconfirm;
 pub use popup::{
     AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Reveal, Sheet,
     Tooltip,
