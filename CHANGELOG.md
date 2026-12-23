@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Tabs::icons` shows an icon before the name of each tab. (#PR)
+- `Tabs::icons` shows an icon before the name of each tab. (#626)
 
 ## [0.4.3] - 2026-12-21
 
