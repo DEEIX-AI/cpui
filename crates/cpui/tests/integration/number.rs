@@ -171,3 +171,78 @@ fn a_number_input_without_steppers_keeps_typing_and_arrow_stepping() {
     harness.key(Key::Down);
     assert_eq!(harness.app.0, 4);
 }
+
+/// A rate from 0 to 1 in tenths, as a number input and as a slider.
+struct Rate(f64, f32);
+
+impl App for Rate {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.number_input(&mut self.0, 0.0..=1.0).step(0.1).decimals(1).w(64);
+        ui.slider(&mut self.1, 0.0..=1.0).step(0.1);
+    }
+}
+
+#[test]
+fn steps_of_a_tenth_add_up_to_the_end_of_the_range() {
+    let mut harness = window(Rate(0.0, 0.0));
+    for tenth in 1..=10 {
+        harness.click(Role::Button, "Increase");
+        assert_eq!(harness.app.0, f64::from(tenth) / 10.0);
+    }
+    harness.frame();
+    assert!(harness.get(Role::Button, "Increase").node.is_disabled());
+    for tenth in (0..10).rev() {
+        harness.click(Role::Button, "Decrease");
+        assert_eq!(harness.app.0, f64::from(tenth) / 10.0);
+    }
+}
+
+#[test]
+fn a_slider_steps_by_exact_tenths() {
+    let mut harness = window(Rate(0.0, 0.0));
+    let start = harness.only(Role::Slider).rect();
+    harness.click_at((start.x + 1.0, start.y + start.h / 2.0));
+    for tenth in 1..=10_u8 {
+        harness.key(Key::Right);
+        assert_eq!(harness.app.1, f32::from(tenth) / 10.0);
+    }
+}
+
+/// Steps that no short decimal stands for.
+struct Thirds(f64);
+
+impl App for Thirds {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.number_input(&mut self.0, 0.0..=1.0).step(1.0 / 3.0).w(64);
+    }
+}
+
+#[test]
+fn steps_of_a_third_keep_their_precision() {
+    let mut harness = window(Thirds(0.0));
+    harness.click(Role::Button, "Increase");
+    assert_eq!(harness.app.0, 1.0 / 3.0);
+    harness.click(Role::Button, "Increase");
+    harness.click(Role::Button, "Increase");
+    assert_eq!(harness.app.0, 1.0);
+}
+
+/// A 64-bit slider in tenths.
+struct Tenths(f64);
+
+impl App for Tenths {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.slider(&mut self.0, 0.0..=1.0).step(0.1).w(200);
+    }
+}
+
+#[test]
+fn a_slider_is_dragged_to_exact_tenths() {
+    let mut harness = window(Tenths(0.0));
+    let rect = harness.only(Role::Slider).rect();
+    for tenth in 1..10_u8 {
+        let x = rect.x + rect.w * f32::from(tenth) / 10.0;
+        harness.click_at((x, rect.y + rect.h / 2.0));
+        assert_eq!(harness.app.0, f64::from(tenth) / 10.0);
+    }
+}

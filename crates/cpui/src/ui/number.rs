@@ -123,6 +123,21 @@ macro_rules! integers {
 
 integers!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
+/// `sum`, a result of adding numbers no larger than `size` of a type with `digits` reliable
+/// decimal digits, without the rounding error of the addition: 0.1 + 0.2 is 0.3. Numbers no
+/// short decimal stands for, such as thirds, stay as they are.
+fn without_error(sum: f64, size: f64, digits: u32, epsilon: f64) -> f64 {
+    // Powers of ten up to 10²² are exact, so dividing by one gives the number as it is written.
+    let places = (f64::from(digits) - size.log10().ceil()).clamp(0.0, 22.0);
+    let scale = 10_f64.powi(places as i32);
+    let near = (sum * scale).round() / scale;
+    if (near - sum).abs() <= size * epsilon * 2.0 {
+        near
+    } else {
+        sum
+    }
+}
+
 macro_rules! floats {
     ($($t:ty),*) => {$(
         impl sealed::Sealed for $t {
@@ -137,7 +152,9 @@ macro_rules! floats {
                     return hi;
                 }
                 let offset = (offset / step).round() * step;
-                Num::clamp_to(Self::from_f64(start + offset), lo, hi)
+                let (size, epsilon) = (start.abs().max(end.abs()), f64::from(<$t>::EPSILON));
+                let value = without_error(start + offset, size, <$t>::DIGITS, epsilon);
+                Num::clamp_to(Self::from_f64(value), lo, hi)
             }
             fn fraction(self, lo: Self, hi: Self) -> f64 {
                 (self.to_f64() - lo.to_f64()) / (hi.to_f64() - lo.to_f64())
@@ -165,7 +182,10 @@ macro_rules! floats {
                 if self.is_nan() { lo } else { self.max(lo).min(hi) }
             }
             fn offset(self, step: Self, up: bool) -> Self {
-                if up { self + step } else { self - step }
+                let (value, step) = (self.to_f64(), step.to_f64());
+                let sum = if up { value + step } else { value - step };
+                let (size, epsilon) = (value.abs().max(step.abs()), f64::from(<$t>::EPSILON));
+                Self::from_f64(without_error(sum, size, <$t>::DIGITS, epsilon))
             }
             fn parse(text: &str) -> Option<Self> {
                 text.parse::<$t>().ok().filter(|value| value.is_finite())
