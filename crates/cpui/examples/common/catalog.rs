@@ -775,6 +775,29 @@ impl Catalog {
                 ui.text("62%").text_sm().muted();
             });
         });
+        row(ui, "ui.progress_ring", "Progress ring", |ui| {
+            ui.row().gap(8).children(|ui| {
+                ui.progress_ring(0.62);
+                ui.text("62% uploaded").muted();
+            });
+        });
+        row(ui, "ui.progress_ring", "Sizes", |ui| {
+            ui.row().gap(16).children(|ui| {
+                ui.progress_ring(0.25);
+                ui.progress_ring(0.5).size(32);
+                ui.progress_ring(0.75).size(48);
+                ui.progress_ring(1.0).size(64);
+            });
+        });
+        row(ui, "ui.progress_ring", "Around a number", |ui| {
+            ui.container(Style::stack().center()).children(|ui| {
+                ui.progress_ring(0.62).size(64);
+                ui.text("62%").text_sm();
+            });
+        });
+        row(ui, "ui.progress_ring", "Of unknown length", |ui| {
+            ui.progress_ring(None);
+        });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")
                 .icon(IconName::Folder)

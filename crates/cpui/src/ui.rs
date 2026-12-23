@@ -31,6 +31,7 @@ mod pagination;
 mod painter;
 mod popup;
 mod popup_button;
+mod progress_ring;
 mod radio;
 mod reorderable;
 mod resizable;
@@ -87,6 +88,7 @@ pub use popup::{
     AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Reveal, Sheet,
     Tooltip,
 };
+pub use progress_ring::ProgressRing;
 pub use radio::{Radio, RadioGroup, RadioGroupUi, RadioItem};
 pub use reorderable::Reorderable;
 pub use resizable::{Resizable, ResizableSecond};

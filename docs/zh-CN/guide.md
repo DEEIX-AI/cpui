@@ -180,7 +180,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 面包屑 | `breadcrumb().children(…)` 里用 `item("主页")` 声明返回上级的链接（用 `.clicked()` 读取点击），用 `current("收件箱")` 声明当前页面，放在最后 |
 | 描述列表 | `description_list().children(…)` 里用 `item("状态")` 声明项，用 `.text("已发货")` 给出文字值，或用 `.children(…)` 放置控件。文字按宽度折行；两列放不下时标签自动位于值上方，`vertical()` 始终采用上下布局。条目会增删或重排时，用 `list.key(id, \|list\| …)` 让焦点和状态留在对应条目 |
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
-| 状态 | `progress`（工作量未知时传 `None`）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`、`toast` |
+| 状态 | `progress`，放不下进度条时用环形的 `progress_ring`（二者在工作量未知时都传 `None`）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`、`toast` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
 | 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
 | 浮动面板 | `floating_panel(&mut (x, y))`，用户拖动标题栏移动的面板；`resizable` 加上拖动边缘调整大小，`closable` 加上关闭按钮 |

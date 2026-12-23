@@ -48,6 +48,7 @@ mod password;
 mod paths;
 mod pointer_dnd;
 mod popups;
+mod progress_ring;
 mod radio_group;
 mod requests;
 mod resizable;
