@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::statistic` shows a figure of a dashboard in large text under its label, with an optional unit and change. (#PR)
+- `Ui::statistic` shows a figure of a dashboard in large text under its label, with an optional unit and change. (#612)
 
 ## [0.4.3] - 2026-12-21
 
