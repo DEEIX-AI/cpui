@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Progress::tone` fills a progress bar in the success, warning, danger or neutral color instead of the accent color. (#PR)
+- `Progress::tone` fills a progress bar in the success, warning, danger or neutral color instead of the accent color. (#604)
 
 ## [0.4.3] - 2026-12-21
 
