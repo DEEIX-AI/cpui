@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::rating` lets users rate with a row of stars, by the pointer, the keyboard or assistive technology, or shows the rating of others. (#PR)
+- `Ui::rating` lets users rate with a row of stars, by the pointer, the keyboard or assistive technology, or shows the rating of others. (#614)
 
 ## [0.4.3] - 2026-12-21
 
