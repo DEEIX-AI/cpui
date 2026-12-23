@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `marks` on `slider` and `range_slider` marks values on the track, such as the default or common ones. (#PR)
+- `marks` on `slider` and `range_slider` marks values on the track, such as the default or common ones. (#622)
 
 ## [0.4.3] - 2026-12-21
 
