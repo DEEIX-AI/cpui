@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::progress_ring` shows progress as a ring, for list rows and other places without room for a bar. (#PR)
+- `Ui::progress_ring` shows progress as a ring, for list rows and other places without room for a bar. (#610)
 
 ## [0.4.3] - 2026-12-21
 
