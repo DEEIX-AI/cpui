@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `prefix` and `suffix` on `text_input` and `number_input` show text before and after the value, such as a currency sign or a unit. (#PR)
+- `prefix` and `suffix` on `text_input` and `number_input` show text before and after the value, such as a currency sign or a unit. (#634)
 
 ## [0.4.3] - 2026-12-21
 
