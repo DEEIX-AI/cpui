@@ -130,6 +130,7 @@ pub struct Catalog {
     pub visit: Option<Date>,
     pub stay: Option<(Date, Date)>,
     pub period: Option<(Date, Date)>,
+    pub tools: usize,
     pub pane: usize,
     pub step: usize,
     pub section: u8,
@@ -258,6 +259,7 @@ impl Catalog {
             visit: Date::new(2026, 3, 9),
             stay: Date::new(2026, 3, 9).zip(Date::new(2026, 3, 13)),
             period: None,
+            tools: 0,
             pane: 0,
             step: 1,
             section: 0,
@@ -1277,6 +1279,11 @@ impl Catalog {
         row(ui, "ui.tabs", "Line style", |ui| {
             let tabs = [(0, "Overview"), (1, "Settings"), (2, "About")];
             ui.tabs(&mut self.view, &tabs).line();
+        });
+        row(ui, "ui.tabs", "With icons", |ui| {
+            let tabs = [(0, "Files"), (1, "Search"), (2, "Settings")];
+            let icons = [IconName::Folder, IconName::Search, IconName::Settings];
+            ui.tabs(&mut self.tools, &tabs).icons(&icons);
         });
         row(ui, "ui.tabs", "With the page below", |ui| {
             let tabs = [(0, "Overview"), (1, "Settings")];

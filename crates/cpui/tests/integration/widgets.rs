@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use cpui::accesskit::Role;
-use cpui::{App, Bitmap, Key, Rect, Style, Theme, Ui};
+use cpui::{App, Bitmap, IconName, Key, Rect, Style, Theme, Ui};
 use cpui_test::{Harness, Setup};
 
 use crate::common::{sized, window};
@@ -361,4 +361,31 @@ fn tabs_keep_the_selection_in_view_when_tabs_change() {
     harness.app.selected = 5;
     harness.settle();
     assert!(visible(&harness, name));
+}
+
+#[test]
+fn tabs_show_their_icons_before_their_names() {
+    struct Page(Vec<IconName>, usize);
+
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.container(Style::column().p(20).items_start()).children(|ui| {
+                let tabs = [(0, "Files"), (1, "Search"), (2, "About")];
+                ui.tabs(&mut self.1, &tabs).icons(&self.0);
+            });
+        }
+    }
+
+    let width = |harness: &Harness<Page>, name| harness.get(Role::Tab, name).rect().w;
+    let plain = window(Page(vec![], 0));
+    // One icon fewer than there are tabs: the last keeps its name alone.
+    let mut harness = window(Page(vec![IconName::Folder, IconName::Search], 0));
+    for name in ["Files", "Search"] {
+        let room = width(&harness, name) - width(&plain, name);
+        assert!(room >= 14.0, "{name} has {room} more for its icon");
+    }
+    assert_eq!(width(&harness, "About"), width(&plain, "About"));
+
+    harness.click(Role::Tab, "Search");
+    assert_eq!(harness.app.1, 1);
 }

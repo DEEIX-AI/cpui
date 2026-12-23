@@ -27,6 +27,7 @@ pub struct Tabs<'v, V, T> {
     line: bool,
     off: (u32, u32),
     closed: Option<&'v mut Option<V>>,
+    icons: &'v [IconName],
 }
 
 impl<'a> Ui<'a> {
@@ -64,6 +65,7 @@ impl<'a> Ui<'a> {
             line: false,
             off: (0, 0),
             closed: None,
+            icons: &[],
         };
         Element::new(self, tabs)
     }
@@ -92,6 +94,23 @@ impl<'v, V: PartialEq + Clone, T: Display> Element<'_, '_, Tabs<'v, V, T>> {
     /// ```
     pub fn closable(self, closed: &'v mut Option<V>) -> Self {
         self.with(|t| t.closed = Some(closed))
+    }
+
+    /// Puts an icon before the name of each tab, in the order of the tabs. Where there are fewer
+    /// icons than tabs, the rest show their names alone.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::IconName;
+    /// # let mut view = 0;
+    /// # cpui::doctest::show(move |ui| {
+    /// let tabs = [(0, "Files"), (1, "Search")];
+    /// ui.tabs(&mut view, &tabs).icons(&[IconName::Folder, IconName::Search]);
+    /// # });
+    /// ```
+    pub fn icons(self, icons: &'v [IconName]) -> Self {
+        self.with(|t| t.icons = icons)
     }
 
     /// Disables the tabs of these values: they are dimmed, cannot be pressed, and the arrow
@@ -141,6 +160,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
             line,
             off,
             closed,
+            icons,
         } = self;
         let id = ui.next_id(Kind::Tabs);
         let disabled = ui.disabled;
@@ -226,14 +246,14 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
             }
             ui.open(Style::row().h_fill().gap(4).items_stretch(), Content::Box);
             for (i, (_, label)) in tabs.iter().enumerate() {
-                let text = ui.push_text(label);
+                let label = (ui.push_text(label), icons.get(i).copied());
                 let look = (Some(i) == current, line, slides);
                 let (outer, locked) = (ui.disabled, ui.is_off(off, i));
                 ui.disabled |= locked;
                 // Dimmed on its own only where the whole list is not.
                 let closable = closes && !locked;
                 let (tab, close) =
-                    ui.key(i, |ui| tab(ui, text, look, (locked && !outer, closable)));
+                    ui.key(i, |ui| tab(ui, label, look, (locked && !outer, closable)));
                 if tab.clicked {
                     chosen = Some(i);
                 }
@@ -273,6 +293,8 @@ const LINE: f32 = 2.0;
 /// The button closing a tab, and the space between the tab's name and it.
 const CLOSE: f32 = 18.0;
 const CLOSE_GAP: f32 = 3.0;
+/// The space between a tab's icon and its name.
+const ICON_GAP: f32 = 6.0;
 /// The keys closing the selected tab: the key that deletes is Backspace on Apple keyboards.
 const CLOSE_KEYS: &[Key] = if cfg!(any(target_os = "macos", target_os = "ios")) {
     &[Key::Delete, Key::Backspace]
@@ -352,7 +374,7 @@ pub(super) fn card(t: &Theme) -> Style {
 /// response and whether the button was clicked.
 fn tab(
     ui: &mut Ui<'_>,
-    text: Range<u32>,
+    (text, icon): (Range<u32>, Option<IconName>),
     (active, line, slides): (bool, bool, bool),
     (dim, closable): (bool, bool),
 ) -> (Response, bool) {
@@ -379,7 +401,17 @@ fn tab(
     let mut pressed = false;
     let color = t.muted_foreground.mix(t.foreground, hover).mix(t.foreground, on);
     let mut label = |ui: &mut Ui<'_>| {
+        if let Some(icon) = icon {
+            ui.open(
+                Style::row().h_fill().gap(ICON_GAP).items_center(),
+                Content::Box,
+            );
+            ui.icon_leaf(icon, t.font_size + 2.0, color);
+        }
         ui.text_leaf_range(text.clone(), t.font_size, color, false);
+        if icon.is_some() {
+            ui.ctx.tree.close();
+        }
         if closable {
             pressed = close_button(ui, id.with("close"));
         }
