@@ -140,12 +140,70 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) {
+        self.cell_char_in_fitted(font, (x, baseline), cell, span, c, color, clip, 0);
+    }
+
+    /// Draws `c` in `span` of a row `row` logical pixels tall.
+    ///
+    /// Like [`Self::cell_char_in`], and characters that join their neighbors — box drawing,
+    /// block elements and powerline separators — are also stretched vertically so that the
+    /// font's line box fills the row, centered on the same line box, so that rows meet with no
+    /// seam. Other characters ignore `row`, and a non-positive or non-finite `row` draws like
+    /// [`Self::cell_char_in`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{CellSpan, Color, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let clip = frame.bounds();
+    /// let ink = Color::hex(0x18181b);
+    /// let font = Font::mono(14.0);
+    /// let cell = frame.metrics(font).cell;
+    /// let row = cell * 1.5;
+    /// // A vertical line fills a row taller than the font's own line box.
+    /// frame.cell_char_in_row(font, (10.0, 30.0), cell, row, CellSpan::new(1), '│', ink, clip);
+    /// # });
+    /// ```
+    #[allow(clippy::too_many_arguments)]
+    pub fn cell_char_in_row(
+        &mut self,
+        font: Font,
+        (x, baseline): (f32, f32),
+        cell: f32,
+        row: f32,
+        span: CellSpan,
+        c: char,
+        color: Color,
+        clip: Rect,
+    ) {
+        let fit_y = if joins_neighbors(c) && row.is_finite() && row > 0.0 {
+            (row * self.scale).round().clamp(1.0, f32::from(u16::MAX)) as u16
+        } else {
+            0
+        };
+        self.cell_char_in_fitted(font, (x, baseline), cell, span, c, color, clip, fit_y);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn cell_char_in_fitted(
+        &mut self,
+        font: Font,
+        (x, baseline): (f32, f32),
+        cell: f32,
+        span: CellSpan,
+        c: char,
+        color: Color,
+        clip: Rect,
+        fit_y: u16,
+    ) {
         let (kind, style, size) = font.parts();
         let width = cell * span.cells as f32;
         let max_width = cell * span.cells.saturating_add(span.spare) as f32;
         let resolved = self.glyphs.lookup_styled(kind, style, size, c);
         let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
         let found = (resolved.slot, resolved.glyph);
+        let fit_y = if joins_neighbors(c) { fit_y } else { 0 };
         // A line or block as wide as its cell is stretched to the pixels of the cell, so that
         // neighbors meet with no seam; one wider, such as a two-cell block in one cell, keeps its
         // size and reaches into the next cell.
@@ -153,7 +211,7 @@ impl Frame<'_> {
             let fit = (width * self.scale).round().clamp(1.0, f32::from(u16::MAX)) as u16;
             let (oblique, widen) = synthesized;
             self.draw_glyph_at_size(
-                (oblique, widen, 0, fit),
+                (oblique, widen, 0, fit, fit_y),
                 (size, size),
                 (x, baseline),
                 c,
@@ -166,9 +224,9 @@ impl Frame<'_> {
         // Synthesized bold widens the advance, so a glyph filling its cell is judged without it.
         if resolved.font_advance <= width {
             let offset = ((width - resolved.advance) / 2.0).max(0.0);
-            self.draw_glyph(
-                synthesized,
-                size,
+            self.draw_glyph_at_size(
+                (synthesized.0, synthesized.1, 0, 0, fit_y),
+                (size, size),
                 (x + offset, baseline),
                 c,
                 found,
@@ -176,7 +234,15 @@ impl Frame<'_> {
                 clip,
             );
         } else if joins_neighbors(c) {
-            self.draw_glyph(synthesized, size, (x, baseline), c, found, color, clip);
+            self.draw_glyph_at_size(
+                (synthesized.0, synthesized.1, 0, 0, fit_y),
+                (size, size),
+                (x, baseline),
+                c,
+                found,
+                color,
+                clip,
+            );
         } else {
             self.draw_wide_cell_char(
                 synthesized,
@@ -319,6 +385,7 @@ impl Frame<'_> {
             widen,
             squeeze: 0,
             fit: 0,
+            fit_y: 0,
             dark,
             // Ink is measured the same however text is antialiased.
             raster: Raster::Grayscale,
@@ -387,7 +454,7 @@ impl Frame<'_> {
             ((target - left) as f32 / s, draw_baseline)
         };
         self.draw_glyph_at_size(
-            (oblique, widen, key.squeeze, 0),
+            (oblique, widen, key.squeeze, 0, 0),
             (draw_size, size),
             at,
             c,

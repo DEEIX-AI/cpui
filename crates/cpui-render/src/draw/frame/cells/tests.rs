@@ -83,6 +83,27 @@ fn wide_mono_font() -> FontSpec {
     FontSpec::Bytes(bytes.as_slice())
 }
 
+/// Monospaced test font whose joining glyphs span the 1000-unit line box (ascent 800, descent
+/// -200), so that fitting them to a row height is exact.
+fn box_font() -> FontSpec {
+    static BYTES: OnceLock<Vec<u8>> = OnceLock::new();
+    let bytes = BYTES.get_or_init(|| {
+        font_with_glyphs(
+            "TestBoxMono",
+            &[
+                ('0', 500, [100, 0, 400, 700]),
+                ('a', 500, [50, 0, 450, 500]),
+                ('│', 500, [200, -200, 300, 800]),
+                ('─', 500, [0, 250, 500, 350]),
+                // Two-cell advance with ink reaching the right edge, to test row fit without
+                // changing the horizontal rules for wide joining glyphs.
+                ('┌', 1000, [450, -200, 1000, 800]),
+            ],
+        )
+    });
+    FontSpec::Bytes(bytes.as_slice())
+}
+
 /// Renders `c` in `wide_mono_font()` with `cell_char` at `(x, 30.0)`.
 fn render_wide_cell(scale: f32, font: Font, x: f32, cells: usize, c: char) -> Snapshot {
     render(scale, &[wide_mono_font()], |frame| {
@@ -468,4 +489,156 @@ fn spare_cells_expand_wide_glyphs_without_shifting_narrow_ones() {
     let overwide = columns_of(&draw(borrow, '❖'));
     assert!(*overwide.first().unwrap() >= 10 && *overwide.last().unwrap() < 30);
     assert!(overwide.len() > columns_of(&draw(one, '❖')).len());
+}
+
+#[test]
+fn row_fit_stretches_joining_glyphs_to_the_row_height() {
+    let font = Font::mono(20.0);
+    let white = Color::hex(0xffffff);
+    let draw = |row: f32| {
+        render(1.0, &[box_font()], |frame| {
+            let all = frame.bounds();
+            let cell = frame.metrics(font).cell;
+            frame.cell_char_in_row(
+                font,
+                (10.0, 25.0),
+                cell,
+                row,
+                CellSpan::new(1),
+                '│',
+                white,
+                all,
+            );
+        })
+    };
+    // The test font's line box is 20 px tall at 20 px em, centered 6 px above the baseline.
+    // A 32 px row spans 22 px above to 10 px below it, so rows 3..35 on a 25 px baseline.
+    assert_eq!(rows_of(&draw(32.0)), (3..35).collect::<Vec<_>>());
+    // A 16 px row, shorter than the font's line box, still fills exactly the row.
+    assert_eq!(rows_of(&draw(16.0)), (11..27).collect::<Vec<_>>());
+}
+
+#[test]
+fn row_fit_keeps_rows_and_cache_entries_apart() {
+    let font = Font::mono(20.0);
+    let white = Color::hex(0xffffff);
+    let image = render(1.0, &[box_font()], |frame| {
+        let all = frame.bounds();
+        let cell = frame.metrics(font).cell;
+        // Two adjacent 16 px rows sharing a baseline each row height apart.
+        for baseline in [14.0, 30.0] {
+            frame.cell_char_in_row(
+                font,
+                (10.0, baseline),
+                cell,
+                16.0,
+                CellSpan::new(1),
+                '│',
+                white,
+                all,
+            );
+        }
+        // A taller glyph in the same frame must not reuse the 16 px cache entry.
+        frame.cell_char_in_row(
+            font,
+            (30.0, 18.0),
+            cell,
+            24.0,
+            CellSpan::new(1),
+            '│',
+            white,
+            all,
+        );
+    });
+    assert_eq!(rows_of(&image), (0..32).collect::<Vec<_>>());
+    let width = image.width as usize;
+    let right: Vec<_> = (0..image.height as usize)
+        .filter(|&y| (30..45).any(|x| image.pixels[y * width + x] & 0xff > 0))
+        .collect();
+    assert_eq!(right, (0..24).collect::<Vec<_>>());
+}
+
+#[test]
+fn row_fit_leaves_other_glyphs_unchanged() {
+    let font = Font::mono(20.0);
+    let white = Color::hex(0xffffff);
+    let draw = |row: Option<f32>, c: char| {
+        render(1.0, &[box_font()], |frame| {
+            let all = frame.bounds();
+            let cell = frame.metrics(font).cell;
+            match row {
+                Some(row) => {
+                    frame.cell_char_in_row(
+                        font,
+                        (10.0, 25.0),
+                        cell,
+                        row,
+                        CellSpan::new(1),
+                        c,
+                        white,
+                        all,
+                    );
+                }
+                None => {
+                    frame.cell_char(font, (10.0, 25.0), cell, 1, c, white, all);
+                }
+            }
+        })
+    };
+    assert_eq!(draw(Some(32.0), 'a').pixels, draw(None, 'a').pixels);
+    assert_eq!(draw(Some(0.0), '│').pixels, draw(None, '│').pixels);
+}
+
+#[test]
+fn row_fit_keeps_wide_joining_glyphs_full_size() {
+    let font = Font::mono(20.0);
+    let image = render(1.0, &[box_font()], |frame| {
+        let all = frame.bounds();
+        let cell = frame.metrics(font).cell;
+        frame.cell_char_in_row(
+            font,
+            (10.0, 25.0),
+            cell,
+            32.0,
+            CellSpan::new(1),
+            '┌',
+            Color::hex(0xffffff),
+            all,
+        );
+    });
+    let columns = columns_of(&image);
+    assert_eq!(*columns.first().unwrap(), 19);
+    assert_eq!(*columns.last().unwrap(), 29);
+    assert_eq!(rows_of(&image), (3..35).collect::<Vec<_>>());
+}
+
+#[test]
+fn row_fit_joins_rows_at_fractional_scale() {
+    let font = Font::mono(20.0);
+    let white = Color::hex(0xffffff);
+    let row = 12.0;
+    let image = render(1.5, &[box_font()], |frame| {
+        let all = frame.bounds();
+        let metrics = frame.metrics(font);
+        let cell = metrics.cell;
+        for k in 0..3 {
+            let baseline = 2.0
+                + k as f32 * row
+                + (row - (metrics.ascent + metrics.descent)) / 2.0
+                + metrics.ascent;
+            frame.cell_char_in_row(
+                font,
+                (10.0, baseline),
+                cell,
+                row,
+                CellSpan::new(1),
+                '│',
+                white,
+                all,
+            );
+        }
+    });
+    let rows = rows_of(&image);
+    assert_eq!(rows.len(), 54, "rows {rows:?}");
+    assert!(rows.windows(2).all(|pair| pair[1] == pair[0] + 1));
 }

@@ -1618,7 +1618,7 @@ impl Frame<'_> {
             let at = (pen + dx * size, baseline - dy * size);
             let found = (shaped.slot, glyph);
             self.draw_glyph_at_size(
-                (false, 0, 0, 0),
+                (false, 0, 0, 0, 0),
                 (size, optical_size),
                 at,
                 base,
@@ -1773,6 +1773,7 @@ impl Frame<'_> {
             widen: resolved.widen,
             squeeze: 0,
             fit: 0,
+            fit_y: 0,
             dark: false,
             raster: Raster::Grayscale,
             hinted: self.hinted(resolved.slot, quarters),
@@ -1850,6 +1851,7 @@ impl Frame<'_> {
             widen,
             squeeze: 0,
             fit: 0,
+            fit_y: 0,
             dark: is_light_ink(run.color),
             raster,
             hinted,
@@ -1879,7 +1881,7 @@ impl Frame<'_> {
         clip: Rect,
     ) {
         self.draw_glyph_at_size(
-            (oblique, widen, 0, 0),
+            (oblique, widen, 0, 0, 0),
             (size, size),
             (x, baseline),
             c,
@@ -1890,13 +1892,13 @@ impl Frame<'_> {
     }
 
     /// Allows fitting ink into a cell while retaining the glyph design selected during layout:
-    /// narrowed by `squeeze` sixteenths, or stretched until its advance is `fit` pixels, scaled to
-    /// `size` and designed for `optical_size`. A fitted glyph sits on a whole pixel, so that
-    /// neighbors meet exactly.
+    /// narrowed by `squeeze` sixteenths, stretched until its advance is `fit` pixels or its line
+    /// box is `fit_y` pixels tall, scaled to `size` and designed for `optical_size`. A fitted
+    /// glyph sits on a whole pixel, so that neighbors meet exactly.
     #[allow(clippy::too_many_arguments)]
     fn draw_glyph_at_size(
         &mut self,
-        (oblique, widen, squeeze, fit): (bool, u8, u8, u16),
+        (oblique, widen, squeeze, fit, fit_y): (bool, u8, u8, u16, u16),
         (size, optical_size): (f32, f32),
         (x, baseline): (f32, f32),
         c: char,
@@ -1929,6 +1931,7 @@ impl Frame<'_> {
             widen,
             squeeze,
             fit,
+            fit_y,
             dark: is_light_ink(run.color),
             raster,
             hinted,

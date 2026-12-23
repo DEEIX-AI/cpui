@@ -59,6 +59,9 @@ pub(crate) struct GlyphKey {
     /// Stretched or narrowed horizontally until its advance is this many pixels; 0 leaves it.
     /// Joined lines and blocks use it to fill their cell exactly.
     pub(crate) fit: u16,
+    /// Stretched vertically until its line box is this many pixels tall; 0 leaves it.
+    /// Joined lines and blocks use it to fill their row exactly.
+    pub(crate) fit_y: u16,
     /// Coverage mapped for a dark background (see [`GlyphCache::get`]).
     pub(crate) dark: bool,
     pub(crate) raster: Raster,
@@ -1071,8 +1074,33 @@ fn rasterize_mask(
             _ => 1.0,
         },
     };
+    let font = face.at(optical);
+    let (stretch_y, pivot_y) = match key.fit_y {
+        0 => (1.0, 0.0),
+        fit_y => {
+            let line = font.metrics().h_line().unwrap_or_default();
+            let scale = size_px / face.units_per_em();
+            let (ascent, descent) = (
+                line.ascender.to_f32() * scale,
+                -line.descender.to_f32() * scale,
+            );
+            let height = ascent + descent;
+            if height > 0.0 {
+                (f32::from(fit_y) / height, (ascent - descent) / 2.0)
+            } else {
+                (1.0, 0.0)
+            }
+        }
+    };
     if let Some(system) = &face.system {
-        let mask = system.fill(key.glyph, size_px, dx, (slant, squeeze), widen)?;
+        let mask = system.fill(
+            key.glyph,
+            size_px,
+            dx,
+            (slant, squeeze),
+            widen,
+            (stretch_y, pivot_y),
+        )?;
         return Some(Glyph {
             width: mask.width as u16,
             height: mask.height as u16,
@@ -1082,16 +1110,17 @@ fn rasterize_mask(
             data: mask.data.into(),
         });
     }
-    let font = face.at(optical);
     if let Some(glyph) = crate::text::color::glyph(&font, key.glyph, size_px, dx, slant) {
         return Some(glyph);
     }
     let scaler = scalers.get(&font, (key.slot, optical), size_px, key.hinted);
     let mut path = outline(scaler, key.glyph)?;
-    // Narrowed, then slanted, so the lean stays; both before widening, so strokes keep their width.
-    if slant != 0.0 || squeeze != 1.0 {
+    // Narrowed, slanted and stretched before widening, so strokes keep their width.
+    if slant != 0.0 || squeeze != 1.0 || stretch_y != 1.0 {
         for point in &mut path.points {
-            point.x = point.x * squeeze + point.y * slant;
+            let y = point.y;
+            point.x = point.x * squeeze + y * slant;
+            point.y = pivot_y + (y - pivot_y) * stretch_y;
         }
     }
     if let Raster::Subpixel(order, filter) = key.raster {
