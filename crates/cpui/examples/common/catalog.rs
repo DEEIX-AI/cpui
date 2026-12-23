@@ -63,6 +63,10 @@ pub struct Catalog {
     pub filter: String,
     pub fixed: String,
     pub code: String,
+    pub site: String,
+    pub mailbox: String,
+    pub fee: f64,
+    pub weight: u32,
     pub sized: String,
     pub locked: String,
     pub short: String,
@@ -189,6 +193,10 @@ impl Catalog {
             filter: "report".into(),
             fixed: "Read-only value".into(),
             code: String::new(),
+            site: "docs.example.com".into(),
+            mailbox: String::new(),
+            fee: 9.5,
+            weight: 70,
             sized: String::new(),
             locked: "Disabled".into(),
             short: String::new(),
@@ -1076,6 +1084,12 @@ impl Catalog {
         row(ui, "ui.number_input", "Decimals", |ui| {
             ui.number_input(&mut self.rate, 0.0..=10.0).step(0.25).decimals(2).w(120);
         });
+        row(ui, "ui.number_input", "With a unit", |ui| {
+            ui.row().gap(16).children(|ui| {
+                ui.number_input(&mut self.fee, 0.0..=999.0).decimals(2).prefix("$").w(96);
+                ui.number_input(&mut self.weight, 0..=500).suffix("kg").w(80);
+            });
+        });
         row(ui, "ui.number_input", "Where the buttons sit", |ui| {
             ui.column().gap(8).children(|ui| {
                 ui.number_input(&mut self.count, 1..=9).w(64);
@@ -1110,6 +1124,12 @@ impl Catalog {
                 ui.text_input(&mut self.link)
                     .placeholder("example.com")
                     .icon_end(IconName::ExternalLink);
+            });
+        });
+        row(ui, "ui.text_input", "Text around the value", |ui| {
+            ui.column().w_fill().gap(8).children(|ui| {
+                ui.text_input(&mut self.site).prefix("https://");
+                ui.text_input(&mut self.mailbox).placeholder("name").suffix("@example.com");
             });
         });
         row(ui, "ui.text_input", "Clearable", |ui| {

@@ -50,6 +50,8 @@ pub struct TextInput<'v> {
     max_length: Option<usize>,
     icon: Option<IconSource>,
     icon_end: Option<IconSource>,
+    prefix: Option<Range<u32>>,
+    suffix: Option<Range<u32>>,
     clearable: bool,
     size: Size,
     /// The narrowest the text may be, in logical pixels; see [`Element::min_text_width`].
@@ -222,6 +224,8 @@ impl<'a> Ui<'a> {
             max_length: None,
             icon: None,
             icon_end: None,
+            prefix: None,
+            suffix: None,
             clearable: false,
             highlights: {
                 let at = self.ctx.input_highlights.len() as u32;
@@ -525,6 +529,44 @@ impl Element<'_, '_, TextInput<'_>> {
         self.with(|i| i.max_length = Some(length))
     }
 
+    /// Muted text before the value, inside the frame, such as the start of an address. It is not
+    /// part of the value. A multiline input ignores it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut site = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut site).prefix("https://");
+    /// # });
+    /// ```
+    pub fn prefix(self, text: impl Display) -> Self {
+        let text = self.ui.push_text(text);
+        self.with(|i| i.prefix = Some(text))
+    }
+
+    /// Muted text after the value, inside the frame, such as a unit. It is not part of the value.
+    /// A multiline input ignores it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut name = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text_input(&mut name).suffix("@example.com");
+    /// # });
+    /// ```
+    pub fn suffix(self, text: impl Display) -> Self {
+        let text = self.ui.push_text(text);
+        self.with(|i| i.suffix = Some(text))
+    }
+
+    /// The [`prefix`](Self::prefix) and [`suffix`](Self::suffix) of the widget this input belongs
+    /// to.
+    pub(crate) fn affixes(self, prefix: Option<Range<u32>>, suffix: Option<Range<u32>>) -> Self {
+        self.with(|i| (i.prefix, i.suffix) = (prefix, suffix))
+    }
+
     /// An icon before the text. A multiline input ignores it.
     ///
     /// # Examples
@@ -617,6 +659,8 @@ impl Widget for TextInput<'_> {
             max_length,
             icon,
             icon_end,
+            prefix,
+            suffix,
             clearable,
             size: control,
             min_text,
@@ -649,8 +693,9 @@ impl Widget for TextInput<'_> {
         let max_rows = max_rows.filter(|_| tall.is_none());
         // Icons or a clear button move the border to the outer row and drop the side padding.
         let revealable = password && revealable;
-        let grouped =
-            !multiline && (icon.is_some() || icon_end.is_some() || clearable || revealable);
+        let affixed = prefix.is_some() || suffix.is_some();
+        let grouped = !multiline
+            && (icon.is_some() || icon_end.is_some() || clearable || revealable || affixed);
         let inset = if grouped { 0.0 } else { pad.0 };
         let (group, clear) = (id.with("group"), id.with("clear"));
         let clear_response = ui.respond(clear);
@@ -979,7 +1024,12 @@ impl Widget for TextInput<'_> {
         let height = line + advance * (rows - 1) as f32;
         // With the caret after the text.
         let min_width = match min_text > 0.0 {
-            true => min_text + 2.0 * pad.0 + 2.0,
+            true => {
+                let affixes = [&prefix, &suffix].into_iter().flatten();
+                let gap = theme.spacing * 0.75;
+                let beside: f32 = affixes.map(|text| ui.measure(text.clone(), size) + gap).sum();
+                min_text + 2.0 * pad.0 + 2.0 + beside
+            }
             false => 0.0,
         };
         let framed = |base: Style| {
@@ -1029,6 +1079,9 @@ impl Widget for TextInput<'_> {
             if let Some(icon) = icon {
                 ui.icon_slot(&icon, glyph, muted);
             }
+            if let Some(prefix) = prefix {
+                ui.text_from(prefix).text_px(size).text_color(muted);
+            }
         }
         let node = ui.open(style, element);
         let n = &mut ui.ctx.tree.nodes[node as usize];
@@ -1055,6 +1108,9 @@ impl Widget for TextInput<'_> {
         // Sets the first baseline so the text aligns with labels in a row.
         ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
         if grouped {
+            if let Some(suffix) = suffix {
+                ui.text_from(suffix).text_px(size).text_color(muted);
+            }
             if clearable && !read_only && filled {
                 let color = if clear_hover { theme.foreground } else { muted };
                 let button = ui.icon_leaf(IconName::Close, glyph, color);

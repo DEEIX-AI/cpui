@@ -1,7 +1,7 @@
 //! Number input and number types.
 
-use std::fmt;
-use std::ops::RangeInclusive;
+use std::fmt::{self, Display};
+use std::ops::{Range, RangeInclusive};
 use std::time::Duration;
 
 use super::{Element, Kind, Response, Size, Ui, Widget};
@@ -202,6 +202,8 @@ pub struct NumberInput<'v, N> {
     width: Sizing,
     size: Size,
     steppers: Steppers,
+    prefix: Option<Range<u32>>,
+    suffix: Option<Range<u32>>,
 }
 
 /// Where the − and + buttons sit.
@@ -248,6 +250,8 @@ impl<'a> Ui<'a> {
             width: Sizing::FILL,
             size: Size::Medium,
             steppers: Steppers::End,
+            prefix: None,
+            suffix: None,
         };
         Element::new(self, input)
     }
@@ -326,6 +330,36 @@ impl<N: Num> Element<'_, '_, NumberInput<'_, N>> {
     /// ```
     pub fn steppers_around(self) -> Self {
         self.with(|n| n.steppers = Steppers::Around)
+    }
+
+    /// Muted text before the number, inside the field, such as a currency sign.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut price = 9.5;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.number_input(&mut price, 0.0..=999.0).decimals(2).prefix("$");
+    /// # });
+    /// ```
+    pub fn prefix(self, text: impl Display) -> Self {
+        let text = self.ui.push_text(text);
+        self.with(|i| i.prefix = Some(text))
+    }
+
+    /// Muted text after the number, inside the field: its unit.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut weight = 70;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.number_input(&mut weight, 0..=500).suffix("kg");
+    /// # });
+    /// ```
+    pub fn suffix(self, text: impl Display) -> Self {
+        let text = self.ui.push_text(text);
+        self.with(|i| i.suffix = Some(text))
     }
 
     /// Omits the − and + buttons; Up and Down still step the value.
@@ -416,6 +450,8 @@ impl<N: Num> Widget for NumberInput<'_, N> {
             width,
             size,
             steppers,
+            prefix,
+            suffix,
         } = self;
         let (lo, hi) = N::bounds(&range);
         let decimals = match decimals {
@@ -484,6 +520,7 @@ impl<N: Num> Widget for NumberInput<'_, N> {
             for &part in parts {
                 let Some(up) = part else {
                     let field = ui.text_input(&mut text).w(inner).control_size(size);
+                    let field = field.affixes(prefix.clone(), suffix.clone());
                     let field = field.min_text_width(widest).response();
                     if field.changed
                         && let Some(typed) = N::parse(text.trim())

@@ -7,6 +7,7 @@ mod common;
 mod access;
 mod accordion;
 mod actions;
+mod affixes;
 mod api;
 mod avatar;
 mod bidi;
