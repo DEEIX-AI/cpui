@@ -6,7 +6,7 @@ use std::ops::Range;
 use cpui_render::{Color, Font, Rect};
 
 use super::scroll::{Scrollbar, thumb_id};
-use super::{Element, IconName, IconSource, Kind, Response, Size, TextMenu, Ui, Widget};
+use super::{Element, IconName, IconSource, Kind, Response, Size, TextMenu, Tone, Ui, Widget};
 use crate::context::{Caret, ImeTarget, across, scroll_px};
 use crate::edit::{Cursor, Join};
 use crate::element::Content;
@@ -48,6 +48,7 @@ pub struct TextInput<'v> {
     revealable: bool,
     read_only: bool,
     max_length: Option<usize>,
+    counter: bool,
     icon: Option<IconSource>,
     icon_end: Option<IconSource>,
     clearable: bool,
@@ -220,6 +221,7 @@ impl<'a> Ui<'a> {
             revealable: false,
             read_only: false,
             max_length: None,
+            counter: false,
             icon: None,
             icon_end: None,
             clearable: false,
@@ -525,6 +527,21 @@ impl Element<'_, '_, TextInput<'_>> {
         self.with(|i| i.max_length = Some(length))
     }
 
+    /// Shows how many characters the text has, out of its [`max_length`](Self::max_length) if it
+    /// has one: at the end of a single line, and under a multiline input.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut bio = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.textarea(&mut bio).placeholder("About you").max_length(160).counter();
+    /// # });
+    /// ```
+    pub fn counter(self) -> Self {
+        self.with(|i| i.counter = true)
+    }
+
     /// An icon before the text. A multiline input ignores it.
     ///
     /// # Examples
@@ -615,6 +632,7 @@ impl Widget for TextInput<'_> {
             revealable,
             read_only,
             max_length,
+            counter,
             icon,
             icon_end,
             clearable,
@@ -649,8 +667,8 @@ impl Widget for TextInput<'_> {
         let max_rows = max_rows.filter(|_| tall.is_none());
         // Icons or a clear button move the border to the outer row and drop the side padding.
         let revealable = password && revealable;
-        let grouped =
-            !multiline && (icon.is_some() || icon_end.is_some() || clearable || revealable);
+        let grouped = !multiline
+            && (icon.is_some() || icon_end.is_some() || clearable || revealable || counter);
         let inset = if grouped { 0.0 } else { pad.0 };
         let (group, clear) = (id.with("group"), id.with("clear"));
         let clear_response = ui.respond(clear);
@@ -1007,6 +1025,7 @@ impl Widget for TextInput<'_> {
         let scale = ui.effective_scale();
         let px = (scroll_px(scroll.0, scale), scroll_px(scroll.1, scale));
         let scroll = (px.0 as f32 / scale, px.1 as f32 / scale);
+        let count = counter.then(|| Count(editor.value.chars().count(), max_length));
         // Before the lines go back to the context with the element.
         let extent = editor.extent();
         // Candidates open where the composition starts, not along with its caret.
@@ -1029,6 +1048,16 @@ impl Widget for TextInput<'_> {
             if let Some(icon) = icon {
                 ui.icon_slot(&icon, glyph, muted);
             }
+        }
+        if count.is_some() && multiline {
+            // A column around both, which takes the room the input is given.
+            let around = |size: Sizing| match size {
+                Sizing::Fixed(_) => Sizing::Fit,
+                _ => size,
+            };
+            let column = Style::column().gap(theme.spacing * 0.5).items_end();
+            let column = column.w(around(width)).h(tall.map_or(Sizing::Fit, around));
+            ui.open(column, Content::Box);
         }
         let node = ui.open(style, element);
         let n = &mut ui.ctx.tree.nodes[node as usize];
@@ -1100,6 +1129,11 @@ impl Widget for TextInput<'_> {
             if let Some(icon) = icon_end {
                 ui.icon_slot(&icon, glyph, muted);
             }
+        }
+        if let Some(count) = count {
+            count.show(ui);
+        }
+        if grouped || count.is_some() {
             ui.ctx.tree.close();
         }
         let role = if bare {
@@ -1119,6 +1153,31 @@ impl Widget for TextInput<'_> {
         }
         (access.disabled, access.read_only) = (disabled, read_only);
         response
+    }
+}
+
+/// How many characters a text has, and how many it may have.
+#[derive(Clone, Copy)]
+struct Count(usize, Option<usize>);
+
+impl Display for Count {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.1 {
+            Some(limit) => write!(f, "{}/{limit}", self.0),
+            None => write!(f, "{}", self.0),
+        }
+    }
+}
+
+impl Count {
+    /// Small text, in red where the app set a text longer than the limit.
+    fn show(self, ui: &mut Ui<'_>) {
+        let theme = ui.ctx.theme;
+        let color = match self.1.is_some_and(|limit| self.0 > limit) {
+            true => Tone::Danger.colors(&theme).1,
+            false => theme.muted_foreground,
+        };
+        ui.widget_text(self).text_sm().text_color(color);
     }
 }
 

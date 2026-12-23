@@ -16,6 +16,7 @@ mod caret;
 mod color_picker;
 mod combobox;
 mod controls;
+mod counter;
 mod custom_widgets;
 mod description_list;
 mod design;

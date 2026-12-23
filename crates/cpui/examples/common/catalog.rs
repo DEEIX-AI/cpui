@@ -63,6 +63,8 @@ pub struct Catalog {
     pub filter: String,
     pub fixed: String,
     pub code: String,
+    pub subject: String,
+    pub bio: String,
     pub sized: String,
     pub locked: String,
     pub short: String,
@@ -189,6 +191,8 @@ impl Catalog {
             filter: "report".into(),
             fixed: "Read-only value".into(),
             code: String::new(),
+            subject: "Notes from the review".into(),
+            bio: String::new(),
             sized: String::new(),
             locked: "Disabled".into(),
             short: String::new(),
@@ -1132,6 +1136,12 @@ impl Catalog {
         });
         row(ui, "ui.text_input", "Maximum length", |ui| {
             ui.text_input(&mut self.code).placeholder("Up to 6 characters").max_length(6);
+        });
+        row(ui, "ui.text_input", "Character counter", |ui| {
+            ui.column().w_fill().gap(12).children(|ui| {
+                ui.text_input(&mut self.subject).max_length(60).counter();
+                ui.textarea(&mut self.bio).placeholder("About you").max_length(160).counter();
+            });
         });
         row(ui, "ui.text_input", "Sizes", |ui| {
             ui.column().w_fill().gap(8).children(|ui| {
