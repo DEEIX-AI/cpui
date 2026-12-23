@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `TextInput::counter` shows how many characters a text input holds, out of its `max_length` if it has one. (#PR)
+- `TextInput::counter` shows how many characters a text input holds, out of its `max_length` if it has one. (#632)
 
 ## [0.4.3] - 2026-12-21
 
