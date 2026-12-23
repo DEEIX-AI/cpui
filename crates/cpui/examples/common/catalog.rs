@@ -2405,6 +2405,13 @@ impl Catalog {
                 ui.text("Below").text_sm();
             });
         });
+        row(ui, "ui.labeled_separator", "Between two choices", |ui| {
+            ui.column().w_fill().gap(12).children(|ui| {
+                ui.button("Continue with a passkey").w_fill();
+                ui.labeled_separator("or");
+                ui.button("Continue with email").w_fill();
+            });
+        });
         row(
             ui,
             "ui.vertical_separator",

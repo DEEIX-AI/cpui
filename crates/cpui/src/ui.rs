@@ -1459,6 +1459,27 @@ impl<'a> Ui<'a> {
         self.rule(Style::default().w_fill().h(1));
     }
 
+    /// A full-width horizontal divider with small muted text in its middle, as between two ways
+    /// to sign in. Text too long for the width is cut off with an ellipsis.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.button("Continue with a passkey");
+    /// ui.labeled_separator("or");
+    /// ui.button("Continue with email");
+    /// # });
+    /// ```
+    pub fn labeled_separator(&mut self, text: impl Display) {
+        let gap = self.ctx.theme.spacing * 1.5;
+        self.open(Style::row().w_fill().gap(gap).items_center(), Content::Box);
+        self.separator();
+        self.widget_text(text).text_sm().muted().truncate();
+        self.separator();
+        self.ctx.tree.close();
+    }
+
     /// A line down a row, as tall as the row, between groups of buttons in a toolbar.
     ///
     /// # Examples

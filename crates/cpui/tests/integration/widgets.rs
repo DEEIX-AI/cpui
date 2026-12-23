@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use cpui::accesskit::Role;
-use cpui::{App, Bitmap, Key, Rect, Style, Theme, Ui};
+use cpui::{App, Bitmap, Color, Key, Rect, Style, Theme, Ui};
 use cpui_test::{Harness, Setup};
 
 use crate::common::{sized, window};
@@ -361,4 +361,49 @@ fn tabs_keep_the_selection_in_view_when_tabs_change() {
     harness.app.selected = 5;
     harness.settle();
     assert!(visible(&harness, name));
+}
+
+struct SignIn;
+
+impl App for SignIn {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.container(Style::column().p(20).gap(16).w(300)).children(|ui| {
+            ui.button("Continue with a passkey").w_fill();
+            ui.labeled_separator("or");
+            ui.button("Continue with email").w_fill();
+        });
+    }
+}
+
+#[test]
+fn a_labeled_separator_has_a_line_on_each_side_of_its_text() {
+    let harness = window(SignIn);
+    let text = harness.get(Role::Label, "or").rect();
+    assert!(
+        (text.x + text.w / 2.0 - 150.0).abs() <= 1.0,
+        "in the middle: {text:?}"
+    );
+    let image = harness.snapshot();
+    let row = (text.y + text.h / 2.0) as usize * image.width as usize;
+    let border = Theme::light().border;
+    let line = |x: f32| {
+        // The line is one pixel tall, at or beside the middle.
+        (0..3).any(|dy| {
+            let pixel =
+                image.pixels[row + x as usize + (dy * image.width as usize) - image.width as usize];
+            Color::hex(pixel & 0xff_ffff) == border
+        })
+    };
+    assert!(
+        line(21.0) && line(text.x - 14.0),
+        "from the start to the text"
+    );
+    assert!(
+        line(text.right() + 14.0) && line(278.0),
+        "from the text to the end"
+    );
+    assert!(
+        !line(text.x - 4.0) && !line(text.right() + 4.0),
+        "apart from the text"
+    );
 }
