@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::copy_button` copies a text to the clipboard and shows a check mark for a moment once it did. (#PR)
+- `Ui::copy_button` copies a text to the clipboard and shows a check mark for a moment once it did. (#618)
 
 ## [0.4.3] - 2026-12-21
 
