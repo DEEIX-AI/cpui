@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Ui::popconfirm` asks for confirmation in a popover beside the button that was clicked, for small actions such as removing a row. (#PR)
+- `Ui::popconfirm` asks for confirmation in a popover beside the button that was clicked, for small actions such as removing a row. (#616)
 
 ## [0.4.3] - 2026-12-21
 
