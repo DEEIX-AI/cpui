@@ -122,6 +122,31 @@ impl Date {
         (self.to_days() + 3).rem_euclid(7) as u8
     }
 
+    /// The number of its week by ISO 8601, from 1 to 53, after the year that week belongs to.
+    /// Weeks start on Monday, and the first of a year is the one with its first Thursday, so the
+    /// days around New Year may belong to a week of the other year.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Date;
+    ///
+    /// let date = Date::new(2026, 3, 9).unwrap();
+    /// assert_eq!(date.iso_week(), (2026, 11));
+    /// let date = Date::new(2027, 1, 3).unwrap();
+    /// assert_eq!(date.iso_week(), (2026, 53));
+    /// ```
+    pub const fn iso_week(self) -> (i32, u8) {
+        let thursday = self.add_days(3 - self.weekday() as i64);
+        let first = Date {
+            month: 1,
+            day: 1,
+            ..thursday
+        };
+        let week = (thursday.to_days() - first.to_days()) / 7 + 1;
+        (thursday.year, week as u8)
+    }
+
     /// Returns how many days later `other` is; negative if it is earlier.
     ///
     /// # Examples
@@ -367,5 +392,20 @@ mod tests {
         assert_eq!(utc_date(0), (1970, 1, 1));
         assert_eq!(utc_date(-1), (1969, 12, 31));
         assert_eq!(utc_date(1_700_000_000), (2023, 11, 14));
+    }
+
+    #[test]
+    fn weeks_are_numbered_by_iso_8601() {
+        let week = |year, month, day| Date::new(year, month, day).unwrap().iso_week();
+        assert_eq!(week(2026, 3, 9), (2026, 11));
+        // The week belongs to the year that has its Thursday.
+        assert_eq!(week(2025, 12, 29), (2026, 1));
+        assert_eq!(week(2026, 1, 1), (2026, 1));
+        assert_eq!(week(2027, 1, 3), (2026, 53));
+        assert_eq!(week(2027, 1, 4), (2027, 1));
+        assert_eq!(week(2024, 12, 30), (2025, 1));
+        // The ends of the calendar, where the Thursday may lie beyond it.
+        assert_eq!(week(1, 1, 1), (1, 1));
+        assert_eq!(week(9999, 12, 31), (9999, 52));
     }
 }

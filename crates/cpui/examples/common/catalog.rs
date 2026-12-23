@@ -49,6 +49,7 @@ pub struct Catalog {
     pub price: (u32, u32),
     pub city: &'static str,
     pub day: Option<Date>,
+    pub sprint: Option<Date>,
     pub due: Option<Date>,
     pub page: u8,
     pub pager: usize,
@@ -175,6 +176,7 @@ impl Catalog {
             layers: [true, false, true],
             price: (200, 650),
             city: "",
+            sprint: Date::new(2026, 3, 9),
             day: Date::new(2026, 3, 9),
             due: None,
             page: 0,
@@ -1245,6 +1247,9 @@ impl Catalog {
         });
         row(ui, "ui.calendar", "Calendar", |ui| {
             ui.calendar(&mut self.day);
+        });
+        row(ui, "ui.calendar", "Week numbers", |ui| {
+            ui.calendar(&mut self.sprint).week_numbers();
         });
         row(ui, "ui.calendar", "Earliest and latest day", |ui| {
             let today = Date::new(2026, 3, 9).expect("a real date");

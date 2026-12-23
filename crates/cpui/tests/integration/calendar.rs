@@ -593,3 +593,41 @@ fn a_time_input_without_steppers_keeps_typing_and_arrow_stepping() {
     harness.key(Key::Up);
     assert_eq!(harness.app.0, Time::new(9, 45));
 }
+
+/// A calendar with the numbers of its weeks.
+struct Weeks(Option<Date>);
+
+impl App for Weeks {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.calendar(&mut self.0).week_numbers();
+    }
+}
+
+#[test]
+fn week_numbers_stand_before_their_weeks() {
+    // Where weeks start on Sunday, a row has the number of its days from Monday on.
+    let monday = [
+        ("9", "2026-02-28"),
+        ("10", "2026-03-07"),
+        ("14", "2026-04-04"),
+    ];
+    let sunday = [
+        ("10", "2026-03-07"),
+        ("11", "2026-03-14"),
+        ("15", "2026-04-11"),
+    ];
+    for (locale, rows) in [(Locale::zh_cn(), monday), (Locale::en(), sunday)] {
+        let mut harness = sized(Weeks(date(2026, 3, 9)), 400.0, 400.0);
+        harness.ctx.set_locale(locale);
+        harness.frame();
+        for (number, saturday) in rows {
+            let number = harness.get(Role::Label, number).rect();
+            let day = harness.get(Role::Button, saturday).rect();
+            assert!(number.right() < day.x, "before the days");
+            assert!(
+                day.y < number.y && number.bottom() < day.bottom(),
+                "in their row"
+            );
+        }
+    }
+}
