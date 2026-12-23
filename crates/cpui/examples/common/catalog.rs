@@ -1487,6 +1487,10 @@ impl Catalog {
                 });
             },
         );
+        row(ui, "ui.table", "Without rows", |ui| {
+            let columns = [TableColumn::new("Name"), TableColumn::new("Role")];
+            ui.table(&columns, 0).empty("No one by that name").show(|_, _| {});
+        });
         row(ui, "ui.table", "Single selection", |ui| {
             let columns = [TableColumn::new("File"), TableColumn::new("Size").w(84)];
             // A click or the arrow keys choose a row.

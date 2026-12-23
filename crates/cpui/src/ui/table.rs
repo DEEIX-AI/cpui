@@ -3,7 +3,7 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 use std::fmt::Display;
-use std::ops::RangeInclusive;
+use std::ops::{Range, RangeInclusive};
 
 use cpui_render::Rect;
 
@@ -454,11 +454,14 @@ pub struct Table<'u, 'a> {
     selection: Option<&'u mut BTreeSet<usize>>,
     sort: Option<&'u mut Option<Sort>>,
     column_widths: Option<&'u mut Vec<f32>>,
+    empty: Option<Range<u32>>,
     setup: ScrollSetup,
 }
 
 /// Tallest table that fits its rows, in logical pixels at a text scale of 1; a longer one scrolls.
 const MAX_HEIGHT: f32 = 240.0;
+/// How many rows high the body is around the text of a table without any.
+const EMPTY_ROWS: usize = 3;
 
 impl<'a> Ui<'a> {
     /// A table with the columns `columns` and `rows` rows.
@@ -493,6 +496,7 @@ impl<'a> Ui<'a> {
             selection: None,
             sort: None,
             column_widths: None,
+            empty: None,
             setup: ScrollSetup::default(),
         }
     }
@@ -653,6 +657,27 @@ impl<'u, 'a> Table<'u, 'a> {
         self
     }
 
+    /// Text in the middle of the body while there are no rows, so that a search without results
+    /// does not look like a table that failed to load. Unless the height is set, the body then has
+    /// the height of three rows.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # let found: Vec<&str> = Vec::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name")];
+    /// ui.table(&columns, found.len()).empty("No one by that name").show(|row, i| {
+    ///     row.text(found[i]);
+    /// });
+    /// # });
+    /// ```
+    pub fn empty(mut self, text: impl Display) -> Self {
+        self.empty = Some(self.ui.push_text(text));
+        self
+    }
+
     /// Binds the selected row, which is highlighted. Without it the table keeps the row itself.
     ///
     /// A click or secondary click on a row, or the arrow keys while focused, change it. It is an
@@ -795,8 +820,10 @@ impl<'u, 'a> Table<'u, 'a> {
             mut selection,
             sort,
             mut column_widths,
+            empty,
             setup,
         } = self;
+        let empty = empty.filter(|_| rows == 0);
         let theme = ui.ctx.theme;
         let table = ui.next_id(Kind::Table);
         let mut selected = match bound.as_deref() {
@@ -885,7 +912,9 @@ impl<'u, 'a> Table<'u, 'a> {
             ..setup
         };
         let bar = across_bar.make_room(Style::default(), false, wide).padding.bottom;
-        let fitted = (rows + 1) as f32 * row_height + 3.0 + bar;
+        // Without rows, the text standing in for them has the room of a few.
+        let body = if empty.is_some() { EMPTY_ROWS } else { rows };
+        let fitted = (body + 1) as f32 * row_height + 3.0 + bar;
         let tallest = ui.ctx.theme.taller_rows(MAX_HEIGHT);
         let height = height.unwrap_or(Sizing::Fixed(fitted.min(tallest)));
         let disabled = ui.disabled;
@@ -944,6 +973,11 @@ impl<'u, 'a> Table<'u, 'a> {
             }
             ui.separator();
             let list = Style::column().fill();
+            // The rows still scroll across under it, to reach every column header.
+            if let Some(text) = &empty {
+                ui.open(Style::stack().fill().center(), Content::Box);
+                ui.text_from(text.clone()).text_color(theme.muted_foreground);
+            }
             let shown = Rows {
                 count: rows,
                 height: RowHeight::Fixed(row_height),
@@ -1003,6 +1037,9 @@ impl<'u, 'a> Table<'u, 'a> {
                 let access = ui.describe(id, node, accesskit::Role::Row);
                 access.selected = Some(on);
             });
+            if empty.is_some() {
+                ui.ctx.tree.close();
+            }
         });
         ui.ctx.tree.close();
         match column_widths {
