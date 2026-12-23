@@ -775,6 +775,13 @@ impl Catalog {
                 ui.text("62%").text_sm().muted();
             });
         });
+        row(ui, "ui.copy_button", "Copy button", |ui| {
+            // Shows a check mark for a moment once it copied.
+            ui.row().gap(8).children(|ui| {
+                ui.text("cargo add cpui").mono();
+                ui.copy_button("cargo add cpui").small();
+            });
+        });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")
                 .icon(IconName::Folder)

@@ -29,6 +29,8 @@ pub struct Locale {
     pub cut: &'static str,
     /// Edit menu: copy.
     pub copy: &'static str,
+    /// Copy button, for a moment after it copied.
+    pub copied: &'static str,
     /// Edit menu: paste.
     pub paste: &'static str,
     /// Edit menu: select all.
@@ -134,6 +136,7 @@ impl Locale {
             cancel: "Cancel",
             cut: "Cut",
             copy: "Copy",
+            copied: "Copied",
             paste: "Paste",
             select_all: "Select All",
             decrease: "Decrease",
@@ -208,6 +211,7 @@ impl Locale {
             cancel: "取消",
             cut: "剪切",
             copy: "拷贝",
+            copied: "已复制",
             paste: "粘贴",
             select_all: "全选",
             decrease: "减少",
@@ -274,6 +278,7 @@ impl Locale {
             cancel: "取消",
             cut: "剪下",
             copy: "拷貝",
+            copied: "已複製",
             paste: "貼上",
             select_all: "全選",
             decrease: "減少",
@@ -338,6 +343,7 @@ impl Locale {
             cancel: "キャンセル",
             cut: "カット",
             copy: "コピー",
+            copied: "コピーしました",
             paste: "ペースト",
             select_all: "すべてを選択",
             decrease: "減らす",
@@ -402,6 +408,7 @@ impl Locale {
             cancel: "취소",
             cut: "오려두기",
             copy: "복사하기",
+            copied: "복사됨",
             paste: "붙여넣기",
             select_all: "모두 선택",
             decrease: "줄이기",
