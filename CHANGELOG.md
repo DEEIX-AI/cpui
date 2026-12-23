@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Select::placeholder` shows a hint while no option is chosen, where the field was blank. (#PR)
+- `Select::placeholder` shows a hint while no option is chosen, where the field was blank. (#620)
 
 ## [0.4.3] - 2026-12-21
 
