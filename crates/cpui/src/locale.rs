@@ -63,6 +63,8 @@ pub struct Locale {
     pub previous_month: &'static str,
     /// Calendar next-month button.
     pub next_month: &'static str,
+    /// Calendar button that chooses today.
+    pub today: &'static str,
     /// Whether a time input counts to 12 with a morning and afternoon, not to 24.
     pub twelve_hour_clock: bool,
     /// Whether the morning or afternoon comes before the time, not after it.
@@ -164,6 +166,7 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "Previous month",
             next_month: "Next month",
+            today: "Today",
             twelve_hour_clock: true,
             day_period_first: false,
             am: "AM",
@@ -228,6 +231,7 @@ impl Locale {
             week_starts_on_sunday: false,
             previous_month: "上个月",
             next_month: "下个月",
+            today: "今天",
             twelve_hour_clock: false,
             day_period_first: true,
             am: "上午",
@@ -294,6 +298,7 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "上個月",
             next_month: "下個月",
+            today: "今天",
             twelve_hour_clock: true,
             day_period_first: true,
             am: "上午",
@@ -358,6 +363,7 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "前の月",
             next_month: "次の月",
+            today: "今日",
             twelve_hour_clock: false,
             day_period_first: true,
             am: "午前",
@@ -422,6 +428,7 @@ impl Locale {
             week_starts_on_sunday: true,
             previous_month: "이전 달",
             next_month: "다음 달",
+            today: "오늘",
             twelve_hour_clock: true,
             day_period_first: true,
             am: "오전",

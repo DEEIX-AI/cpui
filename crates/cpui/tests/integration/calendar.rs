@@ -593,3 +593,84 @@ fn a_time_input_without_steppers_keeps_typing_and_arrow_stepping() {
     harness.key(Key::Up);
     assert_eq!(harness.app.0, Time::new(9, 45));
 }
+
+/// A calendar or a date picker with a button for today.
+struct Due {
+    day: Option<Date>,
+    max: Option<Date>,
+    picker: bool,
+}
+
+impl App for Due {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let max = self.max;
+        match self.picker {
+            true => {
+                let picker = ui.date_picker(&mut self.day).today_button();
+                picker.when_some(max, |p, max| p.max(max));
+            }
+            false => {
+                let calendar = ui.calendar(&mut self.day).today_button();
+                calendar.when_some(max, |c, max| c.max(max));
+            }
+        }
+    }
+}
+
+#[test]
+fn the_today_button_chooses_today_from_any_month() {
+    let (day, max) = (date(2001, 5, 20), None);
+    let mut harness = sized(
+        Due {
+            day,
+            max,
+            picker: false,
+        },
+        400.0,
+        400.0,
+    );
+    assert_eq!(heading(&harness), "May 2001");
+    harness.click(Role::Button, "Today");
+    harness.frame();
+    let today = Date::today();
+    assert_eq!(harness.app.day, Some(today));
+    let names = days(&harness);
+    assert!(
+        names.contains(&today.to_string()),
+        "its month is shown: {names:?}"
+    );
+
+    // A picker closes on it, as on any day chosen.
+    let mut harness = sized(
+        Due {
+            day,
+            max,
+            picker: true,
+        },
+        400.0,
+        400.0,
+    );
+    harness.click_at(harness.only(Role::ComboBox).center());
+    harness.frame();
+    harness.click(Role::Button, "Today");
+    harness.frame();
+    assert_eq!(harness.app.day, Some(Date::today()));
+    assert!(harness.find(Role::Button, "Today").is_none());
+}
+
+#[test]
+fn the_today_button_is_off_where_today_cannot_be_chosen() {
+    let (day, max) = (date(2001, 5, 20), date(2001, 6, 1));
+    let mut harness = sized(
+        Due {
+            day,
+            max,
+            picker: false,
+        },
+        400.0,
+        400.0,
+    );
+    assert!(harness.get(Role::Button, "Today").node.is_disabled());
+    harness.click(Role::Button, "Today");
+    assert_eq!(harness.app.day, day);
+}

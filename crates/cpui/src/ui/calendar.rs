@@ -56,6 +56,7 @@ const KEYS: KeySet = KeySet::of(&[
 pub struct Calendar<'v> {
     value: &'v mut Option<Date>,
     limits: Limits,
+    today: bool,
 }
 
 /// A date picker made by [`Ui::date_picker`], set up through [`Element`].
@@ -74,6 +75,7 @@ pub struct DatePicker<'v> {
     limits: Limits,
     placeholder: Range<u32>,
     width: Option<Sizing>,
+    today: bool,
 }
 
 /// A calendar for a range of days made by [`Ui::calendar_range`], set up through [`Element`].
@@ -263,6 +265,7 @@ impl<'a> Ui<'a> {
         let calendar = Calendar {
             value,
             limits: Limits::default(),
+            today: false,
         };
         Element::new(self, calendar)
     }
@@ -290,6 +293,7 @@ impl<'a> Ui<'a> {
         let picker = DatePicker {
             value,
             limits: Limits::default(),
+            today: false,
             placeholder: 0..0,
             width: None,
         };
@@ -543,6 +547,21 @@ impl Element<'_, '_, DateRangePicker<'_>> {
 }
 
 impl Element<'_, '_, Calendar<'_>> {
+    /// Adds a button under the days that chooses today. It is disabled where today is one
+    /// of the days that cannot be chosen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut day = None;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.calendar(&mut day).today_button();
+    /// # });
+    /// ```
+    pub fn today_button(self) -> Self {
+        self.with(|c| c.today = true)
+    }
+
     /// Disables these dates: they are dimmed and cannot be chosen.
     ///
     /// # Examples
@@ -608,6 +627,21 @@ impl Element<'_, '_, Calendar<'_>> {
 }
 
 impl Element<'_, '_, DatePicker<'_>> {
+    /// Adds a button under the days that chooses today and closes the calendar. It is disabled where today is one
+    /// of the days that cannot be chosen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut day = None;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.date_picker(&mut day).today_button();
+    /// # });
+    /// ```
+    pub fn today_button(self) -> Self {
+        self.with(|c| c.today = true)
+    }
+
     /// Disables these dates: they are dimmed and cannot be chosen.
     ///
     /// # Examples
@@ -722,14 +756,14 @@ impl Element<'_, '_, DatePicker<'_>> {
 impl Widget for Calendar<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         ui.ctx.composite = true;
-        month(ui, Pick::Day(self.value), self.limits, false).0
+        month(ui, Pick::Day(self.value), self.limits, (false, self.today)).0
     }
 }
 
 impl Widget for CalendarRange<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         ui.ctx.composite = true;
-        month(ui, Pick::Range(self.value), self.limits, false).0
+        month(ui, Pick::Range(self.value), self.limits, (false, false)).0
     }
 }
 
@@ -742,8 +776,13 @@ fn grid_day(days: i64) -> Option<Date> {
 
 /// `autofocus` takes focus on first appearance. Returns the response (`changed` when the
 /// value changed) and whether the choice was made this frame: a day clicked, or a range
-/// completed.
-fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -> (Response, bool) {
+/// completed. `offers_today` adds a button that chooses today.
+fn month(
+    ui: &mut Ui<'_>,
+    mut pick: Pick<'_>,
+    limits: Limits,
+    (autofocus, offers_today): (bool, bool),
+) -> (Response, bool) {
     let id = ui.next_id(Kind::Container);
     let disabled = ui.disabled;
     let mut response = ui.respond(id);
@@ -1019,6 +1058,16 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, limits: Limits, autofocus: bool) -
         }
         ui.ctx.tree.close();
     }
+    if offers_today {
+        ui.nested(id.with("today"), |ui| {
+            ui.open(Style::row().w_fill().center(), Content::Box);
+            let off = !limits.allows(today, &ui.ctx.disabled_days);
+            if ui.button(locale.today).ghost().small().disabled(off).clicked() {
+                (picked, clicked) = (Some(today), true);
+            }
+            ui.ctx.tree.close();
+        });
+    }
     ui.ctx.tree.close();
     ui.describe(id, node, accesskit::Role::Group).label = heading;
 
@@ -1063,7 +1112,13 @@ impl Widget for DatePicker<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         ui.ctx.composite = true;
         let pick = Pick::Day(self.value);
-        picker(ui, pick, self.limits, self.placeholder, self.width)
+        picker(
+            ui,
+            pick,
+            (self.limits, self.today),
+            self.placeholder,
+            self.width,
+        )
     }
 }
 
@@ -1071,7 +1126,7 @@ impl Widget for DateRangePicker<'_> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         ui.ctx.composite = true;
         let pick = Pick::Range(self.value);
-        picker(ui, pick, self.limits, self.placeholder, self.width)
+        picker(ui, pick, (self.limits, false), self.placeholder, self.width)
     }
 }
 
@@ -1079,7 +1134,7 @@ impl Widget for DateRangePicker<'_> {
 fn picker(
     ui: &mut Ui<'_>,
     pick: Pick<'_>,
-    limits: Limits,
+    (limits, offers_today): (Limits, bool),
     placeholder: Range<u32>,
     width: Option<Sizing>,
 ) -> Response {
@@ -1130,7 +1185,9 @@ fn picker(
         let style = ui.panel_style(t.spacing * 1.5).opacity(fade);
         ui.inert_unless(open, |ui| {
             let place = Place::Below(anchor).following(button.response.id);
-            ui.float_layer(place, style, true, |ui| month(ui, pick, limits, true))
+            ui.float_layer(place, style, true, |ui| {
+                month(ui, pick, limits, (true, offers_today))
+            })
         })
     });
     if let Some(((grid, done), overlay, panel)) = calendar.filter(|_| open) {
