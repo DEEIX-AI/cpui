@@ -5,7 +5,7 @@ mod picture;
 
 use cpui::{
     Align, App, Bitmap, BoxShadow, Color, Date, Font, Frame, Gradient, IconName, Place, Rect,
-    Shortcut, Side, Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Ui,
+    Shortcut, Side, Sort, SortDirection, Style, TableColumn, Time, ToastPosition, Tone, Ui,
 };
 
 cpui::actions! {
@@ -779,6 +779,14 @@ impl Catalog {
             ui.empty("No files yet")
                 .icon(IconName::Folder)
                 .description("Drop files on the window.");
+        });
+        row(ui, "ui.empty", "The result of an action", |ui| {
+            ui.empty("Payment received")
+                .tone(Tone::Success)
+                .description("A receipt is on its way to your inbox.")
+                .children(|ui| {
+                    ui.button("Back to orders").primary();
+                });
         });
         row(ui, "ui.empty", "Title only", |ui| {
             ui.empty("No results");

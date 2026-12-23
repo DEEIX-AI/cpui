@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use cpui::accesskit::Role;
-use cpui::{App, Bitmap, Key, Rect, Style, Theme, Ui};
+use cpui::{App, Bitmap, Color, IconName, Key, Rect, Style, Theme, Tone, Ui};
 use cpui_test::{Harness, Setup};
 
 use crate::common::{sized, window};
@@ -361,4 +361,40 @@ fn tabs_keep_the_selection_in_view_when_tabs_change() {
     harness.app.selected = 5;
     harness.settle();
     assert!(visible(&harness, name));
+}
+
+struct Outcome(Option<Tone>);
+
+impl App for Outcome {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let empty = ui.empty("Payment received").description("A receipt is on its way.");
+        match self.0 {
+            Some(tone) => empty.tone(tone),
+            None => empty.icon(IconName::Check),
+        }
+        .children(|ui| {
+            ui.button("Done").primary();
+        });
+    }
+}
+
+#[test]
+fn an_empty_state_with_a_tone_tints_the_tile_of_its_icon() {
+    // The tile is 40 px wide, centered, and starts above the title.
+    let tile = |tone| {
+        let harness = window(Outcome(tone));
+        let title = harness.get(Role::Label, "Payment received").rect();
+        let image = harness.snapshot();
+        let (x, y) = (200 - 16, (title.y - 16.0 - 20.0) as usize);
+        Color::hex(image.pixels[y * image.width as usize + x] & 0xff_ffff)
+    };
+    let t = Theme::light();
+    assert_eq!(tile(None), t.muted);
+    assert_eq!(tile(Some(Tone::Neutral)), t.muted);
+    let tinted =
+        [Tone::Accent, Tone::Success, Tone::Warning, Tone::Danger].map(|tone| tile(Some(tone)));
+    for (i, tint) in tinted.iter().enumerate() {
+        assert!(*tint != t.muted && *tint != t.background, "{tint:?}");
+        assert!(!tinted[..i].contains(tint), "each tone has its own tint");
+    }
 }

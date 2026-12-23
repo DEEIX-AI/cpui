@@ -15,7 +15,7 @@ use crate::theme::Theme;
 const SPOKES: usize = 8;
 const TURNS_PER_SECOND: f32 = 1.0;
 
-/// The color of a [`Badge`] or [`Alert`].
+/// The color of a [`Badge`], an [`Alert`] or the icon of an [`Empty`] state.
 ///
 /// # Examples
 ///
@@ -590,6 +590,7 @@ pub struct Empty<'u, 'a> {
     title: Range<u32>,
     description: Option<Range<u32>>,
     icon: Option<IconSource>,
+    tone: Tone,
     shown: bool,
 }
 
@@ -617,6 +618,7 @@ impl<'a> Ui<'a> {
             title,
             description: None,
             icon: None,
+            tone: Tone::Neutral,
             shown: false,
         }
     }
@@ -635,6 +637,28 @@ impl<'a> Empty<'_, 'a> {
     /// ```
     pub fn icon(mut self, icon: impl Into<IconSource>) -> Self {
         self.icon = Some(icon.into());
+        self
+    }
+
+    /// Colors the icon, for the page that tells how something went: a payment that arrived, an
+    /// import that failed. Without an [`icon`](Self::icon), the one of the tone is shown.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Tone;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.empty("Payment received")
+    ///     .tone(Tone::Success)
+    ///     .description("A receipt is on its way to your inbox.")
+    ///     .children(|ui| {
+    ///         ui.button("Back to orders").primary();
+    ///     });
+    /// # });
+    /// ```
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self.icon.get_or_insert_with(|| tone.icon().into());
         self
     }
 
@@ -676,15 +700,16 @@ impl<'a> Empty<'_, 'a> {
             self.description.clone(),
             self.icon.clone(),
         );
+        let (tint, color) = self.tone.colors(&t);
         let outer = Style::column().fill().center().p(t.spacing * 3.0);
         self.ui.container(outer).children(|ui| {
             let inner = Style::column().max_w(t.wider(400.0)).items_center();
             ui.container(inner).children(|ui| {
                 // The icon sits in a tile, as a picture of what is missing.
                 if let Some(icon) = icon {
-                    let tile = Style::row().w(40).h(40).center().rounded(t.radius_lg).bg(t.muted);
+                    let tile = Style::row().w(40).h(40).center().rounded(t.radius_lg).bg(tint);
                     ui.container(tile).children(|ui| {
-                        ui.icon_slot(&icon, 22.0, t.foreground);
+                        ui.icon_slot(&icon, 22.0, color);
                     });
                     ui.container(Style::default().h(t.spacing * 2.0));
                 }
