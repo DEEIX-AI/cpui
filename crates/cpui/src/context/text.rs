@@ -3,7 +3,7 @@
 use cpui_render::{Direction, Font, FontSystem, Rect, Renderer};
 
 use super::Context;
-use super::labels::Source;
+use super::labels::{Fit, Source};
 use super::touch::{End, move_end};
 use crate::edit::Cursor;
 use crate::element::Content;
@@ -65,11 +65,13 @@ impl Context {
                 if node.content.0 <= width + 0.5 {
                     continue;
                 }
-                let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut width_of);
+                let end = self.labels.cut(source, width, || {
+                    crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut width_of)
+                });
                 push(0..end);
                 true
             } else {
-                let (lines, cut) = self.labels.lines(source, (width, clamp), |lines| {
+                let (lines, cut) = self.labels.lines(source, (width, Fit::Wrap(clamp)), |lines| {
                     let line = |r| lines.push(r);
                     match clamp {
                         Some(max) => {
@@ -150,11 +152,13 @@ impl Context {
             push(0..s.len());
             None
         } else if !wrap {
-            let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut widths());
+            let end = self.labels.cut(source, width, || {
+                crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut widths())
+            });
             push(0..end);
             Some(room())
         } else {
-            let (lines, cut) = self.labels.lines(source, (width, clamp), |lines| {
+            let (lines, cut) = self.labels.lines(source, (width, Fit::Wrap(clamp)), |lines| {
                 let (width, line) = (width + 0.5, |r| lines.push(r));
                 match clamp {
                     Some(max) => {

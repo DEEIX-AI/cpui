@@ -1,6 +1,6 @@
-//! Labels and paragraphs of runs kept from the last pass: measuring their text and breaking it
-//! into lines costs more than the rest of their layout, and few of them change from one pass to
-//! the next.
+//! Labels and paragraphs of runs kept from the last pass: measuring their text and breaking or
+//! cutting it into lines costs more than the rest of their layout, and few of them change from
+//! one pass to the next.
 
 use std::hash::{Hash, Hasher};
 use std::ops::Range;
@@ -24,7 +24,7 @@ pub(crate) struct Labels {
 pub(crate) struct Source<'a> {
     pub(crate) font: Font,
     pub(crate) text: &'a str,
-    /// The runs of a paragraph, in order and end to end; none for text in one font.
+    /// The runs of a paragraph, in order and end to end, or none for text in one font.
     pub(crate) runs: &'a [Run],
 }
 
@@ -42,22 +42,36 @@ struct Label {
     font: Font,
     text: String,
     runs: Vec<RunShape>,
-    /// The widest line and the widest unit that cannot break, as `wrap::measure` returns them.
+    /// The widest line and the widest unit that cannot break, as `wrap::measure` returns them,
+    /// or `None` for text on one line.
     widths: Option<(f32, f32)>,
-    /// The lines for each width and line clamp it was laid out at.
+    /// The lines for each width and fit it was laid out at.
     lines: Vec<Lines>,
     /// The last pass that declared it.
     seen: u64,
 }
 
+/// How text is fitted to a width.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Fit {
+    /// Broken into lines, at most so many.
+    Wrap(Option<u32>),
+    /// Cut to one line.
+    Cut,
+}
+
 struct Lines {
-    /// The width's bits, and the line clamp.
-    at: (u32, Option<u32>),
+    /// The width's bits, and the fit.
+    at: (u32, Fit),
     ranges: Vec<Range<usize>>,
     /// The last line is cut, to end with an ellipsis.
     cut: bool,
     seen: u64,
 }
+
+/// The longest text whose cut is kept, in bytes. Cutting reads only what fits, while finding a
+/// kept cut reads all of the text.
+const CUT_LIMIT: usize = 1024;
 
 impl Labels {
     /// Starts pass `pass` with the fonts at `revision`: labels and lines the last pass did not lay
@@ -83,15 +97,15 @@ impl Labels {
         *self.label(source).widths.get_or_insert_with(measure)
     }
 
-    /// The lines of `source` at `width` with at most `clamp` of them, and whether the last is
-    /// cut. `wrap` breaks them when not kept, and returns whether it cut the last.
+    /// The lines of `source` fitted to `width` by `fit`, and whether the last is cut. `wrap` finds
+    /// them when not kept, and returns whether it cut the last.
     pub(crate) fn lines(
         &mut self,
         source: Source<'_>,
-        (width, clamp): (f32, Option<u32>),
+        (width, fit): (f32, Fit),
         wrap: impl FnOnce(&mut Vec<Range<usize>>) -> bool,
     ) -> (&[Range<usize>], bool) {
-        let (at, pass) = ((width.to_bits(), clamp), self.pass);
+        let (at, pass) = ((width.to_bits(), fit), self.pass);
         let label = self.label(source);
         let index = match label.lines.iter().position(|lines| lines.at == at) {
             Some(index) => index,
@@ -113,6 +127,23 @@ impl Labels {
         let lines = &mut label.lines[index];
         lines.seen = pass;
         (&lines.ranges, lines.cut)
+    }
+
+    /// The end of `source` cut to one line of `width`, from `truncate` when not kept.
+    pub(crate) fn cut(
+        &mut self,
+        source: Source<'_>,
+        width: f32,
+        truncate: impl FnOnce() -> usize,
+    ) -> usize {
+        if source.text.len() > CUT_LIMIT {
+            return truncate();
+        }
+        let (lines, _) = self.lines(source, (width, Fit::Cut), |lines| {
+            lines.push(0..truncate());
+            true
+        });
+        lines[0].end
     }
 
     /// The label kept for `source`, a new one when there is none.
