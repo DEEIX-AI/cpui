@@ -81,7 +81,8 @@ fn complex_char(c: char) -> bool {
         0..0x80 => false,
         // Combining marks and variation selectors, which shaping joins to the character before:
         // accents, the tone and voicing marks among CJK, and those picking a form of a Han one.
-        0x0300..0x0370 | 0x302A..0x3030 | 0x3099..0x309B | 0xE0100..0xE01F0 => true,
+        0x0300..0x0370 | 0x302A..0x3030 | 0x3099..0x309B => true,
+        0xFE00..0xFE0E | 0xE0100..0xE01F0 => true,
         // The soft hyphen and the byte order mark.
         0xAD | 0xFEFF => hidden(c),
         // Accented Latin, Greek, Cyrillic and other alphabets.
