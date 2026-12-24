@@ -8,6 +8,8 @@ use crate::input::{Key, KeySet};
 use crate::style::{Length, Sizing, Style};
 
 const THUMB: f32 = 16.0;
+/// Width of a mark, and how far it reaches past each side of the track.
+const MARK: f32 = 2.0;
 /// Thickness of slider tracks and progress bars.
 const TRACK: f32 = 6.0;
 /// The share of a progress bar that moves along it while the length of the work is unknown.
@@ -42,6 +44,7 @@ pub struct Slider<'v, N> {
     step: Option<N>,
     width: Sizing,
     height: f32,
+    marks: (u32, u32),
 }
 
 impl<'a> Ui<'a> {
@@ -73,6 +76,7 @@ impl<'a> Ui<'a> {
             step: None,
             width: Sizing::FILL,
             height: THUMB,
+            marks: (0, 0),
         };
         Element::new(self, slider)
     }
@@ -114,6 +118,23 @@ impl<'a> Ui<'a> {
 }
 
 impl<N: Num> Element<'_, '_, Slider<'_, N>> {
+    /// Marks these values on the track. The thumb does not stop at them; `step` decides where
+    /// it stops. Values outside the range are left out.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let mut size = 14;
+    /// ui.slider(&mut size, 10..=30).marks(&[12, 16, 24]);
+    /// # });
+    /// ```
+    pub fn marks(mut self, marks: &[N]) -> Self {
+        let bounds = N::bounds(&self.spec().range);
+        let marks = note_marks(self.ui, marks, bounds);
+        self.with(|s| s.marks = marks)
+    }
+
     /// Snaps to multiples of `step` from the range's start. Both endpoints are reachable.
     ///
     /// # Examples
@@ -289,6 +310,7 @@ impl<N: Num> Widget for Slider<'_, N> {
             step,
             width,
             height,
+            marks,
         } = self;
         let disabled = ui.disabled;
         let (lo, hi) = N::bounds(&range);
@@ -314,12 +336,17 @@ impl<N: Num> Widget for Slider<'_, N> {
         }
         let t = fraction_of(value, lo, hi);
         let hover = ui.ctx.fade(id, 0, before.hovered || before.pressed, 1.0);
+        // Taken out to be read while drawing, and put back for the sliders after this one.
+        let list = std::mem::take(&mut ui.ctx.slider_marks);
         let mut response = slider_canvas(ui, width, height).paint(|p| {
             let (track, accent) = slider_track(p, disabled);
             let x = thumb_x(t, track.w);
             p.rounded(Rect { w: x, ..track }, TRACK / 2.0, accent);
+            let marks = &list[marks.0 as usize..marks.1 as usize];
+            draw_marks(p, track, marks, (0.0, t), accent);
             thumb(p, x, accent, ring, hover);
         });
+        ui.ctx.slider_marks = list;
         if let Some(&(_, node)) = ui.ctx.widgets.last() {
             ui.focus_order(id, node);
             let access = ui.describe(id, node, accesskit::Role::Slider);
@@ -355,6 +382,7 @@ pub struct RangeSlider<'v, N> {
     step: Option<N>,
     width: Sizing,
     height: f32,
+    marks: (u32, u32),
 }
 
 impl<'a> Ui<'a> {
@@ -388,12 +416,30 @@ impl<'a> Ui<'a> {
             step: None,
             width: Sizing::FILL,
             height: THUMB,
+            marks: (0, 0),
         };
         Element::new(self, slider)
     }
 }
 
 impl<N: Num> Element<'_, '_, RangeSlider<'_, N>> {
+    /// Marks these values on the track. The thumb does not stop at them; `step` decides where
+    /// it stops. Values outside the range are left out.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let (mut from, mut to) = (9, 17);
+    /// ui.range_slider(&mut from, &mut to, 0..=24).marks(&[6, 12, 18]);
+    /// # });
+    /// ```
+    pub fn marks(mut self, marks: &[N]) -> Self {
+        let bounds = N::bounds(&self.spec().range);
+        let marks = note_marks(self.ui, marks, bounds);
+        self.with(|s| s.marks = marks)
+    }
+
     /// Snaps both values to multiples of `step` from the range's start, with reachable endpoints.
     ///
     /// # Examples
@@ -467,6 +513,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
             step,
             width,
             height,
+            marks,
         } = self;
         let disabled = ui.disabled;
         let (lo, hi) = N::bounds(&range);
@@ -526,10 +573,13 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
         let hover_low = ui.ctx.fade(id, 0, held && !grab_high, 1.0);
         let hover_high = ui.ctx.fade(upper, 0, held && grab_high, 1.0);
         let around = ui.open(Style::column().w(width).h(height), Content::Box);
+        let list = std::mem::take(&mut ui.ctx.slider_marks);
         let mut response = slider_canvas(ui, width, height).paint(|p| {
             let (track, accent) = slider_track(p, disabled);
             let (x_low, x_high) = (thumb_x(t_low, track.w), thumb_x(t_high, track.w));
             p.rect(Rect::new(x_low, track.y, x_high - x_low, TRACK), accent);
+            let marks = &list[marks.0 as usize..marks.1 as usize];
+            draw_marks(p, track, marks, (t_low, t_high), accent);
             let mut thumbs = [
                 (x_low, ring_low, hover_low),
                 (x_high, ring_high, hover_high),
@@ -541,6 +591,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
                 thumb(p, x, accent, ring, hover);
             }
         });
+        ui.ctx.slider_marks = list;
         if let Some(&(_, node)) = ui.ctx.widgets.last() {
             ui.focus_order(id, node);
             ui.focus_order(upper, node);
@@ -650,6 +701,26 @@ fn fraction_of<N: Num>(value: N, lo: N, hi: N) -> f32 {
         fraction.clamp(0.0, 1.0) as f32
     } else {
         0.0
+    }
+}
+
+/// Keeps where `marks` lie between the ends for this pass, and returns their place in the list.
+fn note_marks<N: Num>(ui: &mut Ui<'_>, marks: &[N], (lo, hi): (N, N)) -> (u32, u32) {
+    let list = &mut ui.ctx.slider_marks;
+    let start = list.len() as u32;
+    let shares = marks.iter().map(|mark| mark.fraction(lo, hi) as f32);
+    list.extend(shares.filter(|share| (0.0..=1.0).contains(share)));
+    (start, list.len() as u32)
+}
+
+/// Draws a mark across the track at each of `marks`, in `accent` within the `filled` part.
+fn draw_marks(p: &mut Painter<'_>, track: Rect, marks: &[f32], filled: (f32, f32), accent: Color) {
+    let idle = p.theme().border_strong;
+    for &share in marks {
+        let x = thumb_x(share, track.w) - MARK / 2.0;
+        let mark = Rect::new(x, track.y - MARK, MARK, TRACK + 2.0 * MARK);
+        let within = (filled.0..=filled.1).contains(&share);
+        p.rounded(mark, MARK / 2.0, if within { accent } else { idle });
     }
 }
 

@@ -59,6 +59,8 @@ pub struct Locale {
     pub month_heading: &'static str,
     /// Whether calendar weeks start on Sunday, not Monday.
     pub week_starts_on_sunday: bool,
+    /// The calendar's button that chooses today.
+    pub today: &'static str,
     /// Calendar previous-month button.
     pub previous_month: &'static str,
     /// Calendar next-month button.
@@ -162,6 +164,7 @@ impl Locale {
             weekdays: ["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"],
             month_heading: "{month} {year}",
             week_starts_on_sunday: true,
+            today: "Today",
             previous_month: "Previous month",
             next_month: "Next month",
             twelve_hour_clock: true,
@@ -226,6 +229,7 @@ impl Locale {
             weekdays: ["一", "二", "三", "四", "五", "六", "日"],
             month_heading: "{year}年{month}",
             week_starts_on_sunday: false,
+            today: "今天",
             previous_month: "上个月",
             next_month: "下个月",
             twelve_hour_clock: false,
@@ -292,6 +296,7 @@ impl Locale {
             weekdays: ["一", "二", "三", "四", "五", "六", "日"],
             month_heading: "{year}年{month}",
             week_starts_on_sunday: true,
+            today: "今天",
             previous_month: "上個月",
             next_month: "下個月",
             twelve_hour_clock: true,
@@ -356,6 +361,7 @@ impl Locale {
             weekdays: ["月", "火", "水", "木", "金", "土", "日"],
             month_heading: "{year}年{month}",
             week_starts_on_sunday: true,
+            today: "今日",
             previous_month: "前の月",
             next_month: "次の月",
             twelve_hour_clock: false,
@@ -420,6 +426,7 @@ impl Locale {
             weekdays: ["월", "화", "수", "목", "금", "토", "일"],
             month_heading: "{year}년 {month}",
             week_starts_on_sunday: true,
+            today: "오늘",
             previous_month: "이전 달",
             next_month: "다음 달",
             twelve_hour_clock: true,

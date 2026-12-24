@@ -139,6 +139,31 @@ impl Date {
         other.to_days() - self.to_days()
     }
 
+    /// The week by ISO 8601, as the year it belongs to and its number from 1 to 53.
+    ///
+    /// Weeks start on Monday, and the first of a year is the one with its first Thursday, so the
+    /// year can differ from that of the date.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Date;
+    ///
+    /// let date = Date::new(2025, 12, 29).unwrap();
+    /// assert_eq!(date.iso_week(), (2026, 1));
+    /// ```
+    pub const fn iso_week(self) -> (i32, u8) {
+        // A week belongs to the year of its Thursday.
+        let thursday = Date::from_days(self.to_days() + 3 - self.weekday() as i64);
+        let first = Date {
+            year: thursday.year,
+            month: 1,
+            day: 1,
+        };
+        let week = (thursday.to_days() - first.to_days()) / 7 + 1;
+        (thursday.year, week as u8)
+    }
+
     /// Returns the date `days` days later (earlier if negative), clamped to the years 1–9999.
     ///
     /// # Examples
@@ -414,6 +439,17 @@ pub(crate) fn utc_date(seconds: i64) -> (i32, u8, u8) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn weeks_around_new_year_belong_to_the_year_of_their_thursday() {
+        for (date, week) in [
+            ("2025-12-29", (2026, 1)),
+            ("2027-01-03", (2026, 53)),
+            ("2027-01-04", (2027, 1)),
+        ] {
+            assert_eq!(date.parse::<Date>().unwrap().iso_week(), week, "{date}");
+        }
+    }
 
     #[test]
     fn only_what_display_writes_parses_back() {

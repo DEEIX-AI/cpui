@@ -11,6 +11,16 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `w` on dialogs and alert dialogs and `Ui::set_toast_width` set how wide they are. (#654)
 - `Date` and `Time` can be parsed from the text they display, with `str::parse`. (#654)
 - `tone` on progress bars colors them, such as for a quota almost used up or a job that failed. (#654)
+- `prefix` and `suffix` on text and number inputs show text such as a currency or a unit inside the frame. (#655)
+- `counter` on text inputs shows how many characters they have, followed by the `max_length`. (#655)
+- `week_numbers` on calendars and date pickers, and `Date::iso_week`. (#655)
+- `Table::empty` shows a text under the header while a table has no rows. (#655)
+- `Tabs::icons` shows an icon before the name of each tab. (#655)
+- `today_button` on calendars and date pickers chooses today. (#655)
+- `marks` on sliders and range sliders marks values on the track. (#655)
+- `Select::placeholder` shows a text while nothing is chosen. (#655)
+- `Empty::tone` colors the icon of an empty state, for result pages. (#655)
+- `Ui::labeled_separator` draws a line with a text in the middle of it. (#655)
 
 ### Fixed
 

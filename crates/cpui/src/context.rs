@@ -675,6 +675,8 @@ pub struct Context {
     /// widgets that name them are set up.
     pub(crate) disabled_items: Vec<u32>,
     pub(crate) disabled_days: Vec<crate::date::Date>,
+    /// Where sliders declared this pass have marks, as shares of their tracks.
+    pub(crate) slider_marks: Vec<f32>,
     /// Scratch: byte ranges of lines in an input's text.
     pub(crate) scratch_lines: Vec<(usize, usize)>,
     /// The text of an input while an input method composes in it, kept to reuse its memory.
@@ -1022,6 +1024,7 @@ impl Context {
             input_highlights: Vec::new(),
             disabled_items: Vec::new(),
             disabled_days: Vec::new(),
+            slider_marks: Vec::new(),
             scratch_lines: Vec::new(),
             composed: String::new(),
             followed: Default::default(),
@@ -1584,6 +1587,7 @@ impl Context {
         self.input_highlights.clear();
         self.disabled_items.clear();
         self.disabled_days.clear();
+        self.slider_marks.clear();
         self.focusables.clear();
         self.tab_skipped.clear();
         self.reveal_on_focus.clear();

@@ -35,6 +35,7 @@ pub struct Catalog {
     pub plan: u8,
     pub volume: f64,
     pub seats: i32,
+    pub country: Option<u8>,
     pub fruit: usize,
     pub tab: usize,
     pub row: Option<usize>,
@@ -162,6 +163,7 @@ impl Catalog {
             plan: 1,
             volume: 40.0,
             seats: 3,
+            country: None,
             fruit: 0,
             tab: 0,
             row: Some(1),
@@ -784,6 +786,11 @@ impl Catalog {
                 .icon(IconName::Folder)
                 .description("Drop files on the window.");
         });
+        row(ui, "ui.empty", "Result", |ui| {
+            ui.empty("Payment failed")
+                .tone(cpui::Tone::Danger)
+                .description("Your card was declined.");
+        });
         row(ui, "ui.empty", "Title only", |ui| {
             ui.empty("No results");
         });
@@ -1006,6 +1013,9 @@ impl Catalog {
         row(ui, "ui.slider", "Slider", |ui| {
             ui.slider(&mut self.volume, 0.0..=100.0).step(1.0);
         });
+        row(ui, "ui.slider", "Marks", |ui| {
+            ui.slider(&mut self.volume, 0.0..=100.0).marks(&[25.0, 50.0, 75.0]);
+        });
         row(ui, "ui.slider", "Integer values", |ui| {
             // An integer slider stops at whole numbers.
             ui.slider(&mut self.rating, 0..=10);
@@ -1080,6 +1090,10 @@ impl Catalog {
         row(ui, "ui.number_input", "Decimals", |ui| {
             ui.number_input(&mut self.rate, 0.0..=10.0).step(0.25).decimals(2).w(120);
         });
+        row(ui, "ui.number_input", "Prefix and suffix", |ui| {
+            ui.number_input(&mut self.percent, 10..=400).suffix("%").w(140);
+            ui.number_input(&mut self.rate, 0.0..=10.0).prefix("$").decimals(2).w(140);
+        });
         row(ui, "ui.number_input", "Where the buttons sit", |ui| {
             ui.column().gap(8).children(|ui| {
                 ui.number_input(&mut self.count, 1..=9).w(64);
@@ -1107,6 +1121,15 @@ impl Catalog {
         );
         row(ui, "ui.text_input", "Placeholder", |ui| {
             ui.text_input(&mut self.project).placeholder("Project name");
+        });
+        row(ui, "ui.text_input", "Prefix", |ui| {
+            ui.text_input(&mut self.link).prefix("https://");
+        });
+        row(ui, "ui.text_input", "Character count", |ui| {
+            ui.column().w_fill().gap(8).children(|ui| {
+                ui.text_input(&mut self.project).max_length(40).counter();
+                ui.textarea(&mut self.link).max_length(160).counter();
+            });
         });
         row(ui, "ui.text_input", "With an icon", |ui| {
             ui.column().w_fill().gap(8).children(|ui| {
@@ -1169,6 +1192,10 @@ impl Catalog {
         row(ui, "ui.select", "Select", |ui| {
             let fruits = [(0, "Apple"), (1, "Banana"), (2, "Orange")];
             ui.select(&mut self.fruit, &fruits).w(160);
+        });
+        row(ui, "ui.select", "Placeholder", |ui| {
+            let countries = [(Some(0), "France"), (Some(1), "Japan")];
+            ui.select(&mut self.country, &countries).placeholder("Choose a country");
         });
         row(ui, "ui.select", "Sizes", |ui| {
             let units = [(0, "Pixels"), (1, "Points"), (2, "Percent")];
@@ -1250,6 +1277,12 @@ impl Catalog {
         row(ui, "ui.calendar", "Calendar", |ui| {
             ui.calendar(&mut self.day);
         });
+        row(ui, "ui.calendar", "Today button", |ui| {
+            ui.calendar(&mut self.day).today_button();
+        });
+        row(ui, "ui.calendar", "Week numbers", |ui| {
+            ui.calendar(&mut self.day).week_numbers();
+        });
         row(ui, "ui.calendar", "Earliest and latest day", |ui| {
             let today = Date::new(2026, 3, 9).expect("a real date");
             // Days outside the next two weeks are dimmed and cannot be chosen.
@@ -1277,6 +1310,11 @@ impl Catalog {
         row(ui, "ui.tabs", "Tabs, two styles", |ui| {
             let tabs = [(0, "Overview"), (1, "Settings"), (2, "About")];
             ui.tabs(&mut self.tab, &tabs);
+        });
+        row(ui, "ui.tabs", "With icons", |ui| {
+            let tabs = [(0, "Files"), (1, "Search"), (2, "Settings")];
+            let icons = [IconName::Folder, IconName::Search, IconName::Settings];
+            ui.tabs(&mut self.tab, &tabs).icons(&icons);
         });
         row(ui, "ui.tabs", "Line style", |ui| {
             let tabs = [(0, "Overview"), (1, "Settings"), (2, "About")];
@@ -1491,6 +1529,10 @@ impl Catalog {
                 });
             },
         );
+        row(ui, "ui.table", "No rows", |ui| {
+            let columns = [TableColumn::new("File"), TableColumn::new("Size").w(84)];
+            ui.table(&columns, 0).empty("No files match").show(|_, _| {});
+        });
         row(ui, "ui.table", "Single selection", |ui| {
             let columns = [TableColumn::new("File"), TableColumn::new("Size").w(84)];
             // A click or the arrow keys choose a row.
@@ -2402,6 +2444,12 @@ impl Catalog {
                 }
             },
         );
+        row(ui, "ui.labeled_separator", "Separator with a label", |ui| {
+            ui.column().w_fill().gap(8).children(|ui| {
+                ui.labeled_separator("or");
+                ui.labeled_separator("Yesterday");
+            });
+        });
         row(ui, "ui.separator", "Separator", |ui| {
             ui.column().w_fill().gap(6).children(|ui| {
                 ui.text("Above").text_sm();

@@ -593,3 +593,19 @@ fn a_time_input_without_steppers_keeps_typing_and_arrow_stepping() {
     harness.key(Key::Up);
     assert_eq!(harness.app.0, Time::new(9, 45));
 }
+
+#[test]
+fn the_today_button_never_chooses_a_day_that_cannot_be() {
+    struct Later(Option<Date>);
+    impl App for Later {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let tomorrow = Date::today().add_days(1);
+            ui.calendar(&mut self.0).min(tomorrow).today_button();
+        }
+    }
+    let mut harness = sized(Later(None), 400.0, 400.0);
+    harness.click(Role::Button, "Today");
+    harness.click(Role::Button, "Previous month");
+    harness.settle();
+    assert_eq!(harness.app.0, None);
+}
