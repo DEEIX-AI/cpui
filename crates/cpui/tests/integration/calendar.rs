@@ -371,6 +371,22 @@ fn two_clicks_choose_a_range_in_either_order() {
     assert_eq!((harness.app.range, harness.app.changes), (range(5, 5), 2));
 }
 
+/// The first day is of the next month, which must not turn into view under the held button.
+#[test]
+fn a_range_begins_on_a_day_of_the_next_month() {
+    let mut harness = window(Span::on(range(9, 11)));
+    harness.click(Role::Button, "2026-04-02");
+    harness.frame();
+    assert_eq!((harness.app.range, harness.app.changes), (range(9, 11), 0));
+    harness.click(Role::Button, "2026-04-10");
+    harness.frame();
+    assert_eq!(
+        harness.app.range,
+        date(2026, 4, 2).zip(date(2026, 4, 10)),
+        "April is shown once the button is up"
+    );
+}
+
 #[test]
 fn a_range_begun_follows_the_pointer_and_escape_gives_it_up() {
     let mut harness = window(Span::on(range(2, 2)));
