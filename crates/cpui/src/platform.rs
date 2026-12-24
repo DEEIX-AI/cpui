@@ -548,6 +548,14 @@ pub(crate) fn keep_sizing_frame(window: &Window) {
     windows::keep_sizing_frame(window);
 }
 
+/// Keeps the content of `window`, which keeps alpha, as large as the window when it is maximized
+/// (Windows). Ignored elsewhere.
+#[cfg_attr(not(windows), allow(unused_variables))]
+pub(crate) fn cover_window(window: &Window) {
+    #[cfg(windows)]
+    windows::cover_window(window);
+}
+
 /// Asks for `window`'s content to be `size`. Returns `true` where that applies at once with no
 /// resize event to follow.
 pub(crate) fn request_inner_size(window: &Window, size: LogicalSize<f32>) -> bool {

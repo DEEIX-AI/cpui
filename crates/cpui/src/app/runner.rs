@@ -356,6 +356,9 @@ impl<A: App> Runner<A> {
         if let Some((_, parent)) = &parent {
             platform::set_parent(&window, parent);
         }
+        if transparent {
+            platform::cover_window(&window);
+        }
         // A window opened over a hidden one shows with it.
         let parent_visible = parent
             .as_ref()

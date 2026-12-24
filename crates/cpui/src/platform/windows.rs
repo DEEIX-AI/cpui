@@ -7,6 +7,7 @@
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Win32 clipboard, dialog, registry, taskbar and DWM APIs
 
+mod alpha;
 pub(crate) mod appearance;
 pub(crate) mod badge;
 mod caption;
@@ -20,6 +21,7 @@ mod rescale;
 mod screens;
 mod touchpad;
 
+pub(crate) use alpha::cover_window;
 pub(crate) use caption::set_maximize_button;
 pub(crate) use drag::drag_out;
 pub(crate) use drop::DropTarget;
