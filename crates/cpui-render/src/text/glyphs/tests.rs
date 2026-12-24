@@ -749,13 +749,14 @@ fn a_ligature_asked_for_again_is_the_one_shaped() {
         ..FontSet::default()
     };
     let mut cache = GlyphCache::new(Fonts::load(&set).unwrap());
-    let arrow = cache.ligatures(FontKind::Ui, false, 14.0, "->").expect("Inter draws an arrow");
-    let again = cache.ligatures(FontKind::Ui, false, 14.0, "->").unwrap();
+    let style = FontStyle::default();
+    let arrow = cache.ligatures(FontKind::Ui, style, 14.0, "->").expect("Inter draws an arrow");
+    let again = cache.ligatures(FontKind::Ui, style, 14.0, "->").unwrap();
     assert!(std::rc::Rc::ptr_eq(&arrow, &again));
     // Nothing to substitute is remembered too, and other runs are not taken for it.
-    assert!(cache.ligatures(FontKind::Ui, false, 14.0, "ab").is_none());
-    assert!(cache.ligatures(FontKind::Ui, false, 14.0, "ab").is_none());
-    assert!(cache.ligatures(FontKind::Ui, false, 14.0, "->").is_some());
+    assert!(cache.ligatures(FontKind::Ui, style, 14.0, "ab").is_none());
+    assert!(cache.ligatures(FontKind::Ui, style, 14.0, "ab").is_none());
+    assert!(cache.ligatures(FontKind::Ui, style, 14.0, "->").is_some());
 }
 
 /// A sequence is shaped by the configured color emoji font when that has every character of it

@@ -559,14 +559,19 @@ impl Frame<'_> {
         clip: Rect,
     ) -> bool {
         let (kind, style, size) = font.parts();
-        let Some(ligated) = self.glyphs.ligatures(kind, style.italic, size, run) else {
+        let Some(ligated) = self.glyphs.ligatures(kind, style, size, run) else {
             return false;
         };
+        // The cached run serves every weight its font draws, so the widening is not part of it.
+        let widen = match self.glyphs.fonts.is_derived_slot(ligated.slot) {
+            true => 0,
+            false => style.step.max(0) as u8,
+        };
+        let synthesized = (self.slanted(style, ligated.slot), widen);
         for &(at, glyph, dx, dy) in &ligated.glyphs {
             let pen = (x + at as f32 * cell + dx * size, baseline - dy * size);
             // A run is a few symbols long.
             let base = run.chars().nth(at).unwrap_or(' ');
-            let synthesized = (self.slanted(style, ligated.slot), 0);
             self.draw_glyph(
                 synthesized,
                 size,
