@@ -1055,10 +1055,10 @@ enum Charset {
 /// Decodes an X11 `COMPOUND_TEXT` byte sequence into UTF-8 without panicking.
 ///
 /// Supports unescaped UTF-8/ASCII/Latin-1, `ESC % G` UTF-8 segments, `ESC % /` extended segments,
-/// ISO-8859 GR designations, and multi-byte 94×94 sets (`ESC $ ( A` GB2312, `ESC $ ( B` JIS X 0208,
-/// `ESC $ ( C` KS X 1001), including mixed-charset strings produced by Xlib's
-/// `Xutf8TextListToTextProperty`. Returns `None` on malformed or unsupported sequences so callers
-/// can keep the editing session alive.
+/// ISO-8859 and katakana GR designations, and multi-byte 94×94 sets (`ESC $ ( A` GB2312,
+/// `ESC $ ( B` JIS X 0208, `ESC $ ( C` KS X 1001), including mixed-charset strings produced by
+/// Xlib's `Xutf8TextListToTextProperty`. Returns `None` on malformed or unsupported sequences so
+/// callers can keep the editing session alive.
 fn decode_compound_text(bytes: &[u8]) -> Option<String> {
     if bytes.is_empty() {
         return Some(String::new());
@@ -1101,7 +1101,14 @@ fn decode_compound_text(bytes: &[u8]) -> Option<String> {
                 if label.eq_ignore_ascii_case(b"utf8") || label.eq_ignore_ascii_case(b"utf-8") {
                     out.push_str(&String::from_utf8_lossy(payload));
                 } else {
-                    let enc = encoding_rs::Encoding::for_label(label)?;
+                    // X has names of its own for these.
+                    let enc = if label.eq_ignore_ascii_case(b"big5-0")
+                        || label.eq_ignore_ascii_case(b"big5hkscs-0")
+                    {
+                        encoding_rs::BIG5
+                    } else {
+                        encoding_rs::Encoding::for_label(label)?
+                    };
                     out.push_str(&enc.decode_without_bom_handling(payload).0);
                 }
                 i = end;
@@ -1146,6 +1153,8 @@ fn decode_compound_text(bytes: &[u8]) -> Option<String> {
                         b'F' => Charset::Iso8859(encoding_rs::ISO_8859_7),
                         b'G' => Charset::Iso8859(encoding_rs::ISO_8859_6),
                         b'H' => Charset::Iso8859(encoding_rs::ISO_8859_8),
+                        // Halfwidth katakana, single bytes in Shift_JIS too.
+                        b'I' => Charset::Iso8859(encoding_rs::SHIFT_JIS),
                         b'L' => Charset::Iso8859(encoding_rs::ISO_8859_5),
                         b'M' => Charset::Iso8859(encoding_rs::WINDOWS_1254),
                         b'V' => Charset::Iso8859(encoding_rs::ISO_8859_10),
