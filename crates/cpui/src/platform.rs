@@ -1106,6 +1106,15 @@ pub(crate) fn ime_poll() -> bool {
     false
 }
 
+/// Ends the composition the input method has open in `window`, whose text the interface dropped
+/// (macOS). Ignored elsewhere.
+pub(crate) fn discard_composition(window: &Window) {
+    #[cfg(target_os = "macos")]
+    apple::discard_composition(window);
+    #[cfg(not(target_os = "macos"))]
+    let _ = window;
+}
+
 /// Places the composition window of the IME at the caret `area`, in logical pixels, after winit
 /// has placed the candidates. Only Windows needs it.
 pub(crate) fn place_ime_composition(window: &Window, area: Rect) {

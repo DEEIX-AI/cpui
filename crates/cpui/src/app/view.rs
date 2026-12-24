@@ -627,6 +627,7 @@ impl View {
         self.last_frame = Instant::now();
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
+        let composing = !ctx.input.preedit.is_empty();
         ctx.native = Some(Arc::clone(&surface.window));
         let mut output = ctx.draw(&mut surface.renderer, app, app_frame);
         ctx.native = None;
@@ -779,7 +780,7 @@ impl View {
                 window.request_redraw();
             }
         }
-        self.sync_ime(&output, tapped, trace);
+        self.sync_ime(&output, tapped, composing, trace);
         let gesturing = (self.surface.as_ref()).is_some_and(|s| s.native.touchpad_running());
         self.animating = output.repaint || !output.drawn || lifted || gesturing;
         if let Some(text) = &output.clipboard {
@@ -1067,8 +1068,9 @@ impl View {
         edge.is_some()
     }
 
-    /// Enables the IME for a focused target and places the candidate window.
-    pub(super) fn sync_ime(&mut self, output: &FrameOutput, tapped: bool, trace: bool) {
+    /// Enables the IME for a focused target and places the candidate window. `composing` tells
+    /// whether there was a composition before the frame.
+    fn sync_ime(&mut self, output: &FrameOutput, tapped: bool, composing: bool, trace: bool) {
         let Some(window) = self.window().map(Arc::clone) else {
             return;
         };
@@ -1101,6 +1103,10 @@ impl View {
         }
         if !output.ime {
             self.ctx.input.preedit.clear();
+        }
+        // Dropped by a click, or as the focus moved: the input method would go on with it.
+        if composing && self.ctx.input.preedit.is_empty() {
+            platform::discard_composition(&window);
         }
         let zoom = self.ctx.zoom();
         let ime_area = output

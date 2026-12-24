@@ -39,6 +39,8 @@ thread_local! {
     static INSERTED: RefCell<Option<String>> = const { RefCell::new(None) };
     /// Whether the view is handling a key press.
     static IN_KEY: Cell<bool> = const { Cell::new(false) };
+    /// Whether the composition is being discarded.
+    static DISCARDING: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Swizzles the content view's `insertText:replacementRange:` and `keyDown:` to capture text
@@ -87,6 +89,10 @@ extern "C-unwind" fn insert_text(
     let Some(Some((original, _))) = ORIGINALS.get() else {
         return;
     };
+    // An input method may answer the end of its composition with the text composed so far.
+    if DISCARDING.get() {
+        return;
+    }
     // SAFETY: AppKit calls on the main thread. `this` is a valid content view and `text` an
     // NSString or NSAttributedString. The string is copied at once.
     let (marked, inserted) = unsafe {
@@ -132,7 +138,34 @@ extern "C-unwind" fn insert_text(
         }
         original(this, cmd, text, range);
         // winit ends a commit with the key press it came from, and would take the next one for it.
-        let _: () = msg_send![this, unmarkText];
+        discard(this);
+    }
+}
+
+/// Ends the composition of `view` without taking its text.
+///
+/// # Safety
+///
+/// `view` is a live view that implements `NSTextInputClient`, on the main thread.
+unsafe fn discard(view: *mut AnyObject) {
+    let outer = DISCARDING.replace(true);
+    // SAFETY: guaranteed by the caller.
+    let _: () = unsafe { msg_send![view, unmarkText] };
+    DISCARDING.set(outer);
+}
+
+/// Ends the composition in `window`, if there is one, so that the input method does not go on with
+/// it. Call before winit forgets the marked text.
+pub(crate) fn discard_composition(window: &Window) {
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    // SAFETY: methods of `NSTextInputClient` on a live view that implements it, on the main thread.
+    unsafe {
+        let marked: Bool = msg_send![view, hasMarkedText];
+        if marked.as_bool() {
+            discard((view as *const AnyObject).cast_mut());
+        }
     }
 }
 
