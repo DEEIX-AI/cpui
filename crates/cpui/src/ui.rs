@@ -1459,6 +1459,31 @@ impl<'a> Ui<'a> {
         self.rule(Style::default().w_fill().h(1));
     }
 
+    /// A line across with `text` in the middle of it, such as "or" between two ways to go on.
+    ///
+    /// A text too long for the width ends with an ellipsis. Screen readers read the text, and
+    /// not the lines.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.button("Continue with a passkey");
+    /// ui.labeled_separator("or");
+    /// ui.button("Continue with email");
+    /// # });
+    /// ```
+    pub fn labeled_separator(&mut self, text: impl Display) {
+        let gap = self.ctx.theme.spacing * 1.5;
+        self.row().w_fill().gap(gap).children(|ui| {
+            // The lines share what the text leaves, and keep a stub each beside a long one.
+            let line = Style::default().w_fill().h(1).min_w(gap);
+            ui.rule(line);
+            ui.text(text).text_sm().muted().truncate();
+            ui.rule(line);
+        });
+    }
+
     /// A line down a row, as tall as the row, between groups of buttons in a toolbar.
     ///
     /// # Examples

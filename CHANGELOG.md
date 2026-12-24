@@ -20,6 +20,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `marks` on sliders and range sliders marks values on the track. (#655)
 - `Select::placeholder` shows a text while nothing is chosen. (#655)
 - `Empty::tone` colors the icon of an empty state, for result pages. (#655)
+- `Ui::labeled_separator` draws a line with a text in the middle of it. (#655)
 
 ### Fixed
 

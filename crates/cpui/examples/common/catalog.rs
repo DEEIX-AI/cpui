@@ -2444,6 +2444,12 @@ impl Catalog {
                 }
             },
         );
+        row(ui, "ui.labeled_separator", "Separator with a label", |ui| {
+            ui.column().w_fill().gap(8).children(|ui| {
+                ui.labeled_separator("or");
+                ui.labeled_separator("Yesterday");
+            });
+        });
         row(ui, "ui.separator", "Separator", |ui| {
             ui.column().w_fill().gap(6).children(|ui| {
                 ui.text("Above").text_sm();
