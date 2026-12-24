@@ -33,8 +33,11 @@ use winit::window::Window;
 use crate::file_dialog::{FileDialog, FileDialogKind};
 use crate::platform::Done;
 
-/// UTF-16 units for the selected paths; a multiple selection holds all names.
+/// UTF-16 units for the selected path.
 const BUFFER: usize = 32 * 1024;
+/// UTF-16 units for a multiple selection, which holds all names. The system refuses a selection
+/// that does not fit.
+const MANY_BUFFER: usize = 1024 * 1024;
 /// In UTF-16 units.
 const MAX_PATH: usize = 260;
 
@@ -176,7 +179,7 @@ fn filter(dialog: &FileDialog) -> Vec<u16> {
 fn file(owner: HWND, dialog: &FileDialog) -> Option<Vec<PathBuf>> {
     let save = dialog.kind == FileDialogKind::SaveFile;
     let many = dialog.kind == FileDialogKind::OpenFiles;
-    let mut buffer = vec![0u16; BUFFER];
+    let mut buffer = vec![0u16; if many { MANY_BUFFER } else { BUFFER }];
     if let Some(name) = &dialog.file_name {
         let name: Vec<u16> = name.encode_utf16().take(BUFFER - 1).collect();
         buffer[..name.len()].copy_from_slice(&name);
@@ -204,7 +207,7 @@ fn file(owner: HWND, dialog: &FileDialog) -> Option<Vec<PathBuf>> {
             options.nFilterIndex = 1;
         }
         options.lpstrFile = buffer.as_mut_ptr();
-        options.nMaxFile = BUFFER as u32;
+        options.nMaxFile = buffer.len() as u32;
         options.lpstrTitle = title.as_ref().map_or(std::ptr::null(), |t| t.as_ptr());
         options.lpstrInitialDir = directory.as_ref().map_or(std::ptr::null(), |d| d.as_ptr());
         options.Flags = flags;
