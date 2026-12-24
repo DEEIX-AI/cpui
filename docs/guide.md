@@ -555,6 +555,14 @@ Toasts keep clear of the safe area and of an integrated title bar. For a bar the
 such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
 of it too, `edges` saying how far it reaches in from its edge.
 
+A popup stays inside its window, flipping and shifting to fit. In a window too small for that,
+such as a pinned screenshot or a floating toolbar, `Options::popups_outside(true)` lets menus,
+context menus, popovers, selects, comboboxes, pickers, tooltips and overlays beside an anchor
+reach past the window: they are kept on the screen instead, and one that does not fit in the
+window is shown in a popup window of its own, which never takes the keyboard. The code that
+declares them stays the same. Dialogs, sheets and toasts stay in the window, a popup past the
+window closes when the window loses the keyboard, and on Wayland popups stay inside.
+
 ## 8. Background work
 
 Run slow work on another thread and send the result back through a channel. When the work

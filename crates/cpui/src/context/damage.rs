@@ -456,7 +456,7 @@ impl Context {
     }
 
     /// The shadow's ink before clipping, in window coordinates at the scrolled position of its box.
-    fn shadow_ink(&self, i: usize) -> Option<Rect> {
+    pub(super) fn shadow_ink(&self, i: usize) -> Option<Rect> {
         let node = &self.tree.nodes[i];
         let shadow = node.style.visible_shadow()?;
         let t = self.tree.transform_of(i);

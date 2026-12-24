@@ -33,7 +33,7 @@ pub(crate) use touchpad::Touchpad;
 #[cfg(test)]
 pub(crate) use touchpad::Tracker;
 
-use windows_sys::Win32::Foundation::{GlobalFree, HWND};
+use windows_sys::Win32::Foundation::{GlobalFree, HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
     SetClipboardData,
@@ -41,11 +41,13 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
-use windows_sys::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+use windows_sys::Win32::UI::Shell::{
+    DefSubclassProc, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass,
+};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    LWA_ALPHA, MSG, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
+    LWA_ALPHA, MA_NOACTIVATE, MSG, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
     SYSTEM_PARAMETERS_INFO_ACTION, SetLayeredWindowAttributes, SystemParametersInfoW,
-    WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+    WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -99,6 +101,31 @@ pub(crate) fn show_layered(window: &winit::window::Window) {
     };
     // SAFETY: the handle is the live window's; full opacity for the whole window has no key.
     unsafe { SetLayeredWindowAttributes(handle.hwnd.get() as _, 0, 255, LWA_ALPHA) };
+}
+
+/// Keeps a press on `window` from activating it, so that the window it is a popup of keeps the
+/// keyboard.
+pub(crate) fn never_activate(window: &winit::window::Window) {
+    const SUBCLASS: usize = 0x6370_7569_706f_7075;
+    unsafe extern "system" fn subclass(
+        hwnd: HWND,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        if message == WM_MOUSEACTIVATE {
+            return MA_NOACTIVATE as LRESULT;
+        }
+        // SAFETY: passes the message on as it came.
+        unsafe { DefSubclassProc(hwnd, message, wparam, lparam) }
+    }
+    if let Some(hwnd) = hwnd(window) {
+        // SAFETY: a live window of this thread; the procedure holds no data, and the window's
+        // destruction removes it with the window.
+        unsafe { SetWindowSubclass(hwnd, Some(subclass), SUBCLASS, 0) };
+    }
 }
 
 /// Makes `parent` the owner of a window about to be created: the window stays above it, hides

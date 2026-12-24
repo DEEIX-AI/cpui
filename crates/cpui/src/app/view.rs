@@ -15,6 +15,7 @@ use winit::window::{
     WindowLevel,
 };
 
+use super::popup::Popups;
 use super::runner::Event;
 use super::touch::Touch;
 use super::{App, Appearance, Options, TextScale, Waker};
@@ -50,7 +51,7 @@ const INSETS_POLL: Duration = Duration::from_millis(250);
 #[cfg(target_os = "android")]
 const INSETS_SETTLE: Duration = Duration::from_secs(1);
 
-fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
+pub(super) fn winit_cursor(cursor: CursorIcon) -> winit::window::CursorIcon {
     use winit::window::CursorIcon as W;
     match cursor {
         CursorIcon::Default => W::Default,
@@ -119,7 +120,7 @@ fn edge_at(at: (f32, f32), size: (f32, f32)) -> Option<ResizeDirection> {
     })
 }
 
-fn window_level(always_on_top: bool) -> WindowLevel {
+pub(super) fn window_level(always_on_top: bool) -> WindowLevel {
     if always_on_top {
         WindowLevel::AlwaysOnTop
     } else {
@@ -164,6 +165,8 @@ pub(super) struct View {
     /// Keeps the window the parent of its open file dialog; dropped before the window, declared
     /// before it.
     dialog_parent: platform::DialogParent,
+    /// Declared before the surface, so that popup windows go before the window they are of.
+    pub(super) popups: Popups,
     pub(super) surface: Option<Surface>,
     /// Cursor the interface last asked for, sent to the window unless an [`Self::edge`] shows
     /// its own.
@@ -303,6 +306,7 @@ impl View {
             applied_decorations: options.decorations,
             options,
             ctx,
+            popups: Popups::default(),
             surface: None,
             cursor: CursorIcon::Default,
             transparent: false,
@@ -350,7 +354,7 @@ impl View {
     }
 
     /// Physical pixels per logical interface pixel, including the zoom.
-    fn input_scale(&self) -> f64 {
+    pub(super) fn input_scale(&self) -> f64 {
         self.window().map_or(1.0, |w| w.scale_factor()) * f64::from(self.ctx.zoom())
     }
 
@@ -592,6 +596,9 @@ impl View {
     ) -> Option<FrameOutput> {
         let trace = shared.trace;
         let startup = trace && !self.shown && self.key == Window::MAIN;
+        if !self.minimized && self.visible {
+            self.place_popups();
+        }
         let View { ctx, surface, .. } = self;
         let surface = surface.as_mut()?;
         #[cfg(windows)]
@@ -844,6 +851,7 @@ impl View {
         self.ctx.input.pointer = None;
         self.edge = None;
         self.ctx.set_window_focused(false);
+        self.popups.close();
         let Some(surface) = &mut self.surface else {
             return;
         };
@@ -884,6 +892,7 @@ impl View {
                 || (cfg!(windows) && window.is_minimized() == Some(true))
         });
         if self.minimized {
+            self.popups.close();
             #[cfg(windows)]
             if let Some(surface) = &mut self.surface {
                 // A posted app wake reaches the loop even when Windows does not paint the window.
@@ -1248,8 +1257,35 @@ impl View {
         }
     }
 
+    /// The pointer moved to `(x, y)` of the window's content, in logical pixels.
+    pub(super) fn pointer_at(&mut self, x: f32, y: f32) {
+        self.ctx.input.pointer = Some((x, y));
+        self.ctx.pointer_outside = false;
+        // A mouse moved after a touch hovers again.
+        let was_touch = std::mem::take(&mut self.ctx.input.touch);
+        if was_touch || self.ctx.pointer_moved() {
+            self.redraw();
+        }
+    }
+
+    pub(super) fn pointer_gone(&mut self) {
+        self.ctx.pointer_left();
+        if self.ctx.hover_changed() || self.ctx.is_dragging() {
+            self.redraw();
+        }
+    }
+
     pub(super) fn input(&mut self, event: WindowEvent, trace: bool) {
         let scale = self.input_scale();
+        if matches!(
+            event,
+            WindowEvent::Resized(_)
+                | WindowEvent::Moved(_)
+                | WindowEvent::ScaleFactorChanged { .. }
+                | WindowEvent::Focused(_)
+        ) {
+            self.popups.forget_screen();
+        }
         match event {
             WindowEvent::Resized(_) => self.resized(),
             WindowEvent::ScaleFactorChanged { .. } => {
@@ -1265,28 +1301,24 @@ impl View {
                 let screen = screen.map(|monitor| screens::bounds(&monitor));
                 let crossed = std::mem::replace(&mut self.screen, screen) != screen;
                 let read = crossed && self.ctx.monitors.get().is_some();
-                if self.sync_position() || read {
+                // Popups stay where they are on the window.
+                if self.sync_position() || read || self.popups.open() {
                     self.redraw();
                 }
             }
             WindowEvent::CursorMoved { position, .. } => {
                 let p = position.to_logical::<f32>(scale);
+                self.popups.pointer_returned();
                 if self.track_edge(Some((p.x, p.y))) {
                     return;
                 }
-                self.ctx.input.pointer = Some((p.x, p.y));
-                self.ctx.pointer_outside = false;
-                // A mouse moved after a touch hovers again.
-                let was_touch = std::mem::take(&mut self.ctx.input.touch);
-                if was_touch || self.ctx.pointer_moved() {
-                    self.redraw();
-                }
+                self.pointer_at(p.x, p.y);
             }
             WindowEvent::CursorLeft { .. } => {
                 self.track_edge(None);
-                self.ctx.pointer_left();
-                if self.ctx.hover_changed() || self.ctx.is_dragging() {
-                    self.redraw();
+                // Over a popup window it has not left the window.
+                if !self.popups.has_pointer() {
+                    self.pointer_gone();
                 }
             }
             WindowEvent::MouseInput {
@@ -1496,6 +1528,11 @@ impl View {
                 self.attention.focus(focused);
                 // Screens may have changed unannounced, as on Wayland, while it was in the back.
                 self.ctx.monitors.take();
+                // A popup past the window closes as the keyboard goes elsewhere, as a press on the
+                // desktop beside a small window is meant to do; not as its own file dialog opens.
+                if !focused && self.popups.open() && self.dialog_open.is_none() {
+                    self.ctx.input.blurred = true;
+                }
                 if focused != self.ctx.window_focused {
                     // Losing it drops a press or drag the window may never see the end of.
                     self.ctx.set_window_focused(focused);

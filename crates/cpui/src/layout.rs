@@ -278,6 +278,8 @@ pub(crate) struct Tree {
     /// the whole physical pixels its scroll areas move it by. `rect` is both put together, so
     /// scrolled content covers the same pixels, moved, at any scale, and they can be copied.
     pub(crate) drawn: Vec<((f32, f32), (i32, i32))>,
+    /// The screen around the window, in its coordinates, where popups may reach past the window.
+    pub(crate) screen: Option<Rect>,
     /// Per-container child transforms, indexed by [`Node::child_transform`].
     pub(crate) child_transforms: Vec<Transform>,
     /// Accumulated local-to-window transform per node; empty when no container transforms its
@@ -708,7 +710,7 @@ impl Tree {
 
             // Size the unweighted children and total their lengths and weights.
             let (mut fixed, mut weight, mut count) = (0.0f32, 0.0f32, 0u32);
-            let window = get(self.nodes[0].rect, axis);
+            let (screen, window) = (self.screen, self.nodes[0].rect);
             let length = if transformed {
                 inner
             } else {
@@ -729,6 +731,7 @@ impl Tree {
                 }
                 if let Some(place) = c.float {
                     // Floats fit content up to the window width; filling ones take the window.
+                    let window = get(float_bounds(place, c.at_pointer, window, screen), axis);
                     let size = match place {
                         Place::Fill => window,
                         _ if axis == Axis::X && c.shrink => {
@@ -1266,6 +1269,11 @@ impl Tree {
         ((bx, by), (shift.0 - (x - bx), shift.1 - (y - by)))
     }
 
+    fn float_origin(&self, node: &Node, place: Place) -> (f32, f32) {
+        let bounds = float_bounds(place, node.at_pointer, self.nodes[0].rect, self.screen);
+        float_origin(place, node.at_pointer, node.rect, node.style.offset, bounds)
+    }
+
     fn place(&mut self, scale: f32) {
         self.drawn.clear();
         self.drawn.resize(self.nodes.len(), ((0.0, 0.0), (0, 0)));
@@ -1289,13 +1297,12 @@ impl Tree {
             let (content, rect, shift, child_t, child_scale) = self.child_space(i, scale);
             let (inner_x, inner_y, inner_w, inner_h) = (content.x, content.y, content.w, content.h);
             let Some(main) = main_axis(style.direction) else {
-                let window = self.nodes[0].rect;
                 let mut child = node.first;
                 while child != NONE {
                     let c = &self.nodes[child as usize];
                     let next = c.next;
                     if let Some(place) = c.float {
-                        let at = float_origin(place, c.at_pointer, c.rect, c.style.offset, window);
+                        let at = self.float_origin(c, place);
                         self.put(child, at, (0, 0), scale, Transform::IDENTITY);
                         child = next;
                         continue;
@@ -1375,13 +1382,12 @@ impl Tree {
                 }
             }
 
-            let window = self.nodes[0].rect;
             let mut child = self.nodes[i].first;
             while child != NONE {
                 let c = &self.nodes[child as usize];
                 let next = c.next;
                 if let Some(place) = c.float {
-                    let at = float_origin(place, c.at_pointer, c.rect, c.style.offset, window);
+                    let at = self.float_origin(c, place);
                     self.put(child, at, (0, 0), scale, Transform::IDENTITY);
                     child = next;
                     continue;
@@ -1421,6 +1427,28 @@ impl Tree {
             }
         }
     }
+}
+
+/// Whether a float on `place` is a popup, which may reach past the window: one beside an anchor,
+/// or at a point such as the pointer's. Dialogs, sheets, toasts and floats put at a place in the
+/// window stay in it.
+pub(crate) fn leaves_window(place: Place, at_pointer: bool) -> bool {
+    match place {
+        Place::Below(_) | Place::Anchored { .. } => true,
+        Place::At(..) => at_pointer,
+        _ => false,
+    }
+}
+
+/// What a float on `place` is kept inside: the `screen` for a popup where popups may leave the
+/// window, else the window.
+pub(crate) fn float_bounds(
+    place: Place,
+    at_pointer: bool,
+    window: Rect,
+    screen: Option<Rect>,
+) -> Rect {
+    screen.filter(|_| leaves_window(place, at_pointer)).unwrap_or(window)
 }
 
 /// Float origin kept inside the window, then moved by `(dx, dy)`; only the size of `rect` is

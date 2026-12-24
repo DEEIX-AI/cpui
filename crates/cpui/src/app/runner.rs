@@ -484,6 +484,7 @@ impl<A: App> Runner<A> {
             return;
         };
         let shown = !was_shown && view.shown;
+        view.draw_popups(event_loop, &mut self.app);
         // The screens are watched once the app reads them.
         if !self.screens_watched && view.ctx.monitors.get().is_some() {
             self.screens_watched = true;
@@ -702,6 +703,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             }
             Event::Screens => {
                 for view in &mut self.views {
+                    view.popups.forget_screen();
                     if view.ctx.monitors.take().is_some() {
                         view.redraw();
                     }
@@ -774,10 +776,17 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let trace = self.shared.trace;
         let Some(index) = self.find(id) else {
+            let popup = self.views.iter_mut().find_map(|view| {
+                let index = view.popups.index_of(id)?;
+                Some((view, index))
+            });
+            if let Some((view, popup)) = popup {
+                view.popup_event(popup, event, trace);
+            }
             return;
         };
-        let trace = self.shared.trace;
         let view = &mut self.views[index];
         if let Some(surface) = &mut view.surface {
             surface.access.process_event(&surface.window, &event);

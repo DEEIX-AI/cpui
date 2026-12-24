@@ -71,10 +71,24 @@ pub(crate) fn paint<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A) {
     if !ctx.base.is_empty() {
         frame.base(&ctx.base);
     }
-    // Floating layers stack in declaration order.
+    // Floating layers stack in declaration order. One in a popup window is drawn there.
     for layer in 0..=ctx.top_layer {
-        paint_layer(ctx, frame, app, layer);
+        if !ctx.is_detached(layer) {
+            paint_layer(ctx, frame, app, layer);
+        }
     }
+}
+
+/// Paints the subtree of the float `node`, on `layer`, into its popup window.
+pub(crate) fn paint_detached<A: App>(
+    ctx: &Context,
+    frame: &mut Frame<'_>,
+    app: &mut A,
+    node: usize,
+    layer: u16,
+) {
+    let end = ctx.tree.nodes[node].end as usize;
+    paint_range(ctx, frame, app, layer, node, end);
 }
 
 fn paint_layer<A: App>(ctx: &Context, frame: &mut Frame<'_>, app: &mut A, layer: u16) {
@@ -582,9 +596,11 @@ fn ring_inside(ctx: &Context, i: usize) -> bool {
         return false;
     };
     let window = ctx.tree.nodes[0].rect;
-    // What clips its parent's children; a floating node escapes that.
+    // What clips its parent's children; a floating node escapes that, to the window or, for a
+    // popup that may leave it, to the screen.
     let shown = match node.parent {
-        parent if parent == NONE || node.float.is_some() => window,
+        _ if node.float.is_some() => ctx.clips[i],
+        parent if parent == NONE => window,
         parent => window.intersect(ctx.clips[parent as usize]),
     };
     // Where it is laid out, which drawing may shift while scrolling.

@@ -826,6 +826,10 @@ impl<'a> Ui<'a> {
             return true;
         }
         let input = &self.ctx.input;
+        // The window lost the keyboard while the popup reached past it.
+        if input.blurred {
+            return true;
+        }
         // Also the release of a press that opened a menu, where the pointer was taken off it.
         let held = input.released && self.ctx.menu_held.is_some();
         let Some((x, y)) = input.pointer.filter(|_| input.pressed || held) else {

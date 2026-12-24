@@ -1,6 +1,7 @@
 //! Interface state and the frame pipeline. Reused buffers keep a settled interface allocation-free.
 
 mod damage;
+mod detached;
 mod focus;
 mod glide;
 mod images;
@@ -32,7 +33,7 @@ use crate::id::{Id, IdMap, IdSet};
 use crate::inertia::Inertia;
 use crate::input::{CursorIcon, Input, Key, KeySet};
 use crate::inspect::{FOCUS_LOG, FocusChange, FocusVia, FrameTiming, TIMINGS};
-use crate::layout::{NONE, Place, Transform, Tree};
+use crate::layout::{NONE, Place, Transform, Tree, float_bounds};
 use crate::locale::Locale;
 use crate::motion::{Easing, Motion, MotionEffect, Spring, SpringValue};
 use crate::offscreen::Offscreen;
@@ -440,6 +441,10 @@ pub struct Context {
     /// `clips` in physical pixels, where scrolled content draws; see [`Tree::drawn`].
     pub(crate) clips_px: Vec<Pixels>,
     pub(crate) top_layer: u16,
+    /// The floats of the last frame shown in popup windows.
+    detached: Vec<detached::Detached>,
+    /// Whether popup windows have room for the shadows around their popups.
+    popup_shadows: bool,
     /// The layer each layer was declared in (the base maps to itself).
     layer_parents: Vec<u16>,
     /// Open popups closable with Escape (panel or dialog backdrop), this pass, with the node of
@@ -896,6 +901,8 @@ impl Context {
             clips_px: Vec::new(),
             layers: Vec::new(),
             top_layer: 0,
+            detached: Vec::new(),
+            popup_shadows: false,
             layer_parents: Vec::new(),
             closers: Vec::new(),
             escape_target: None,
@@ -1184,6 +1191,10 @@ impl Context {
         self.declare_hints(renderer);
         let damaged = self.declare_damage(renderer);
         self.shrink_images();
+        if self.detach_floats() {
+            // What left the window, or came back to it, is not drawn where it was.
+            renderer.invalidate();
+        }
         let layout = passes.map(|passes| passes.elapsed().saturating_sub(input));
         if self.inspect && self.focus != self.focused_seen {
             self.focused_seen = self.focus;
@@ -1689,8 +1700,11 @@ impl Context {
             } else if node.float.is_some() {
                 self.top_layer += 1;
                 self.layer_parents.push(self.layers[node.parent as usize]);
-                let window = self.tree.nodes[0].rect;
-                (window, clip_pixels(window, scale), self.top_layer)
+                let (window, screen) = (self.tree.nodes[0].rect, self.tree.screen);
+                let bounds = node.float.map_or(window, |place| {
+                    float_bounds(place, node.at_pointer, window, screen)
+                });
+                (bounds, clip_pixels(bounds, scale), self.top_layer)
             } else {
                 let p = node.parent as usize;
                 (self.clips[p], self.clips_px[p], self.layers[p])
