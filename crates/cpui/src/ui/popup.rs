@@ -1042,17 +1042,27 @@ impl<'a> Ui<'a> {
         let style = style.shadow(40, 8, self.modal_shadow()).opacity(shown.min(1.0));
         // A card floating a little off the edges, which slides in from beyond its own.
         let gap = SHEET_GAP;
+        // Below the window's buttons of an integrated title bar, rather than under them.
+        let bar = self.ctx.title_bar_insets;
+        let covered = match side {
+            Side::Left => bar.left,
+            Side::Right => bar.right,
+            Side::Top => bar.left + bar.right,
+            Side::Bottom => 0.0,
+        };
+        let clear = if covered > 0.0 { bar.height } else { 0.0 };
+        let height = height - clear;
         let style = match side {
             Side::Left | Side::Right => {
                 let size = size.min(width - SHEET_MARGIN).max(0.0);
                 let x = gap - away * (size + gap);
                 let x = if side == Side::Left { x } else { -x };
-                style.w(size).h((height - 2.0 * gap).max(0.0)).offset(x, gap)
+                style.w(size).h((height - 2.0 * gap).max(0.0)).offset(x, clear + gap)
             }
             Side::Top | Side::Bottom => {
                 let size = size.min(height - SHEET_MARGIN).max(0.0);
                 let y = gap - away * (size + gap);
-                let y = if side == Side::Top { y } else { -y };
+                let y = if side == Side::Top { clear + y } else { -y };
                 style.w((width - 2.0 * gap).max(0.0)).h(size).offset(gap, y)
             }
         };

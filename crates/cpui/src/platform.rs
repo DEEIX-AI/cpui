@@ -67,6 +67,7 @@ pub(crate) fn wheel_control() -> bool {
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::ui::window_buttons::Controls;
 use cpui_render::{Color, DesktopTextSettings, Rect};
 use winit::dpi::LogicalSize;
 #[cfg(not(target_os = "macos"))]
@@ -604,6 +605,21 @@ pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets
     return apple::title_bar_insets(window);
     #[cfg(not(target_os = "macos"))]
     crate::window::TitleBarInsets::default()
+}
+
+/// The buttons cpui draws in an integrated title bar, as the desktop arranges them.
+pub(crate) fn window_controls(window: &Window) -> Controls {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let asked = match linux::is_wayland(window) {
+        true => linux::portal::buttons(),
+        false => linux::xsettings::buttons(),
+    };
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    let asked: Option<Controls> = {
+        let _ = window;
+        None
+    };
+    asked.unwrap_or(Controls::DEFAULT)
 }
 
 /// Does what a double click on the title bar does: on macOS what System Settings choose (zoom,

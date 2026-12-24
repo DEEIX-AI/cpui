@@ -29,6 +29,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::copy_button` copies a text and shows that it has. (#656)
 - `tab_min_w` on tabs gives every tab a least width. (#661)
 - `free_text` lets a combobox over a `String` take any text beside its options. (#661)
+- `Options::integrated_title_bar` works on Windows and Linux too: CPUI draws the window buttons, in the order a Linux desktop asks for, and `Ui::title_bar_insets` reports the room they take. `Locale` has their names. A sheet that would be under the buttons, on macOS too, opens below them. (#662)
 
 ### Changed
 

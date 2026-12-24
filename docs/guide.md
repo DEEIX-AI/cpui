@@ -651,11 +651,12 @@ are drawn.
   [Notifications](notifications.md). Keeping an application to one running instance,
   shortcuts that work in any application, and a tray icon come from the optional `cpui-desktop`
   crate; see [Desktop integration](desktop.md).
-- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
-  then shows only the window buttons. Keep a bar of your own clear of them with
-  `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
-  window, and a double click there does what it does on the title bar. Other platforms keep the
-  system title bar.
+- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, Windows
+  and Linux, which then shows only the window buttons: the system's on macOS, and on Windows and
+  Linux buttons CPUI draws in the app's theme, in the order a Linux desktop asks for. Keep a bar
+  of your own clear of them with `ui.title_bar_insets()`, and give it `.drag_window()`: dragging
+  its empty space moves the window, and a double click there does what it does on the title bar.
+  A side or top sheet opens below the buttons where it would be under them.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
   a bar of your own or an overlay. To switch back and forth, call `ui.set_decorations(system_bar)`
   each frame. CPUI asks the system only when the setting changes, and a change asked for while

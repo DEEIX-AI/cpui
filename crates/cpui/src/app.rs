@@ -1065,11 +1065,13 @@ impl Options {
         self
     }
 
-    /// Extends the content into the title bar (macOS): the title bar turns transparent and shows
-    /// only the window buttons, over the top of the content. Keep controls clear of the buttons
+    /// Extends the content into the title bar, on macOS, Windows and Linux: only the window's
+    /// buttons stay, over the top of the content. They are the system's on macOS; on Windows and
+    /// Linux, where the system has none to show alone, CPUI draws them, in the order a Linux
+    /// desktop asks for, and resizes the window by its edges. Keep controls clear of the buttons
     /// with [`Ui::title_bar_insets`](crate::Ui::title_bar_insets), and let a bar of your own move
-    /// the window with [`Container::drag_window`](crate::Container::drag_window). Other platforms
-    /// keep the system title bar, with zero insets.
+    /// the window with [`Container::drag_window`](crate::Container::drag_window). The web and
+    /// mobile ignore it, with zero insets.
     ///
     /// # Examples
     ///
