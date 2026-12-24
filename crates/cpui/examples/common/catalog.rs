@@ -817,6 +817,12 @@ impl Catalog {
             ui.rating(&mut self.stars).clearable();
             ui.rating(&mut self.stars).read_only().small();
         });
+        row(ui, "ui.copy_button", "Copy button", |ui| {
+            ui.row().gap(8).items_center().children(|ui| {
+                ui.text("cargo add cpui").mono();
+                ui.copy_button("cargo add cpui").small();
+            });
+        });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")
                 .icon(IconName::Folder)

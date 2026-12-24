@@ -167,7 +167,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 组件 | 方法 |
 |---|---|
 | 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
-| 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
+| 按钮 | `copy_button(文字)` 复制文字；`button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
 | 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、把一组单选框作为带名称整体的 `radio_group(&mut V)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`h_fill` 让它占满剩余高度（编辑器就这样用），`prefix`、`suffix` 在框内放单位等文字，`counter` 显示字数和 `max_length` 上限，`no_wrap` 让每行不折行，`mono` 使用等宽字体，适合代码和日志 |
 | 数字框、滑块 | `number_input(&mut N, 范围)`（可用 `no_steppers` 隐藏 − / + 按钮，用 `prefix`、`suffix` 加前后缀）、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`（两者都可用 `marks(&[…])` 在轨道上标出数值），`N` 可以是任意整数类型、`f32` 或 `f64`。两种滑块都可用 `min_h(40)` 加高命中区域，不改变轨道和拇指的尺寸 |
