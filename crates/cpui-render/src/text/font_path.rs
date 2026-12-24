@@ -228,20 +228,25 @@ pub(crate) fn resolve_name(name: &str) -> Option<FontFile> {
 }
 
 /// Returns (normalized file name, path) for all files in the font directories.
-///
-/// Scanned once: fonts installed while running appear after a restart.
 #[cfg(not(target_vendor = "apple"))]
-pub(super) fn font_index() -> &'static [(String, PathBuf)] {
+pub(super) fn font_files() -> Vec<(String, PathBuf)> {
+    let mut files = Vec::new();
+    for dir in font_dirs() {
+        walk(&dir, &mut files, 0);
+    }
+    // Sort so that the pick among several matches is stable.
+    files.sort_by(|a, b| a.1.cmp(&b.1));
+    files
+}
+
+/// The [`font_files`] that lookups by file name search.
+///
+/// Read once: fonts installed while running are found by family name after a refresh, and by
+/// file name after a restart.
+#[cfg(not(target_vendor = "apple"))]
+fn font_index() -> &'static [(String, PathBuf)] {
     static INDEX: std::sync::OnceLock<Vec<(String, PathBuf)>> = std::sync::OnceLock::new();
-    INDEX.get_or_init(|| {
-        let mut files = Vec::new();
-        for dir in font_dirs() {
-            walk(&dir, &mut files, 0);
-        }
-        // Sort so that the pick among several matches is stable.
-        files.sort_by(|a, b| a.1.cmp(&b.1));
-        files
-    })
+    INDEX.get_or_init(font_files)
 }
 
 /// Finds a font in a file whose name starts with `name`, remembering the answer: the index is

@@ -164,7 +164,7 @@ fn file_is_monospace(file: &FontFile) -> bool {
 pub(super) fn list() -> Vec<FontFamily> {
     match super::fontconfig::files() {
         Some(paths) => scan(paths.iter()),
-        None => scan(super::font_path::font_index().iter().map(|(_, path)| path)),
+        None => scan(super::font_path::font_files().iter().map(|(_, path)| path)),
     }
 }
 
