@@ -198,13 +198,60 @@ impl Measure for LabelMeasure<'_> {
         if self.whole_line() {
             self.fonts.measure_line(self.font, slice, self.paragraphs.dir(range.start))
         } else {
-            self.fonts.measure(self.font, slice)
+            measure_among(self.fonts, self.font, text, range)
         }
     }
 
     fn whole_line(&self) -> bool {
         self.font.letter_spacing != 0.0
     }
+}
+
+/// Whether `c` is a dash, ellipsis, quote or other mark that takes its font from the characters
+/// around it.
+fn contextual(c: char) -> bool {
+    matches!(c, '\u{A1}'..='\u{BF}' | '\u{2010}'..='\u{203E}')
+}
+
+/// Characters to look over for the one that decides the font of a mark, which bounds the cost in
+/// long runs of marks.
+const REACH: usize = 16;
+
+/// Returns the width of `text[range]` with the fonts its marks have within `text`: one at an end
+/// of the range is measured beside the nearest character that is no mark. The squeeze against the
+/// next range is left to [`joint`].
+pub(crate) fn measure_among(
+    fonts: &cpui_render::FontSystem,
+    font: cpui_render::Font,
+    text: &str,
+    range: Range<usize>,
+) -> f32 {
+    /// The length of `chars` up to the first that is neither blank nor a mark, on the same line.
+    fn reach(chars: impl Iterator<Item = char>) -> usize {
+        let mut len = 0;
+        for c in chars.take(REACH).take_while(|&c| c != '\n') {
+            len += c.len_utf8();
+            if !c.is_whitespace() && !contextual(c) {
+                break;
+            }
+        }
+        len
+    }
+    let slice = &text[range.clone()];
+    let (mut before, mut after) = (0, 0);
+    // Text before a tab would move its stop.
+    if slice.starts_with(contextual) && !slice.contains('\t') {
+        before = reach(text[..range.start].chars().rev());
+    }
+    if slice.ends_with(|c| contextual(c) && !cpui_render::squeezable(c)) {
+        after = reach(text[range.end..].chars());
+    }
+    let near = &text[range.start - before..range.end + after];
+    // Among ASCII a mark keeps the font it has on its own.
+    if before + after == 0 || near.chars().all(|c| c.is_ascii() || contextual(c)) {
+        return fonts.measure(font, slice);
+    }
+    fonts.measure_in(font, near, before..before + slice.len())
 }
 
 /// Returns the end of the bytes of `text[range]` kept when truncating them to `width`, without
@@ -460,10 +507,10 @@ pub(crate) fn clamp_lines(
 fn break_editable_lines(
     text: &str,
     width: f32,
-    mut width_of: impl Measure,
+    width_of: &mut impl Measure,
     line: impl FnMut(Range<usize>),
 ) -> usize {
-    wrap_lines(text, width, &mut width_of, false, usize::MAX, line)
+    wrap_lines(text, width, width_of, false, usize::MAX, line)
 }
 
 /// Wraps one tracked paragraph by measuring candidates as they will be drawn.
@@ -638,7 +685,7 @@ impl Wrapped {
         text: &str,
         width: f32,
         measure: (u32, u64),
-        mut width_of: impl FnMut(&str) -> f32,
+        mut width_of: impl Measure,
         lines: &mut Vec<(usize, usize)>,
     ) {
         let key = Some((width.to_bits(), measure.0, measure.1));
@@ -647,7 +694,7 @@ impl Wrapped {
             break_editable_lines(text, width, &mut width_of, |r| lines.push((r.start, r.end)));
             self.widths.clear();
             if self.measured {
-                let widths = lines.iter().map(|&(a, b)| width_of(&text[a..b]));
+                let widths = lines.iter().map(|&(a, b)| width_of.width(text, a..b));
                 self.widths.extend(widths);
             }
         } else if self.text != text {
@@ -678,7 +725,7 @@ impl Wrapped {
                 line.1 = line.1 + text.len() - old.len();
             }
             if self.measured {
-                let widths = redone.iter().map(|&(a, b)| width_of(&text[a..b]));
+                let widths = redone.iter().map(|&(a, b)| width_of.width(text, a..b));
                 self.widths.splice(from..to, widths);
             }
             lines.splice(from..to, redone.drain(..));
