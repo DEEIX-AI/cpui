@@ -889,6 +889,10 @@ impl Canvas<'_> {
         clip: IRect,
         covered: Option<Covered>,
     ) {
+        // Without a fade, the edge is antialiased as a fill's.
+        if blur < 0.5 {
+            return self.rounded_rect(area, radii, color, clip, covered, None);
+        }
         match self.alpha {
             true => self.shadow_as::<true>(area, radii, blur, color, clip, covered),
             false => self.shadow_as::<false>(area, radii, blur, color, clip, covered),
@@ -938,7 +942,7 @@ impl Canvas<'_> {
             for (start, end) in uncovered(v, covered, y) {
                 // Along a row, the opacity rises toward the middle of the shadow and falls after
                 // it: two binary searches find the part at its peak, which blends as one span.
-                let (first, last) = match end - start >= SHADOW_SPAN && blur > 0.0 {
+                let (first, last) = match end - start >= SHADOW_SPAN {
                     true => {
                         let center = middle.clamp(start, end - 1);
                         let peak = opacity(center);
