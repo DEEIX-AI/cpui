@@ -1057,17 +1057,7 @@ impl Canvas<'_> {
         for y in v.y0..v.y1 {
             let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 3;
             let coverage = data[src..src + cols * 3].as_chunks::<3>().0;
-            for (p, &rgb) in self.row(y, v).iter_mut().zip(coverage) {
-                let rgb = match alpha {
-                    255 => rgb.map(u32::from),
-                    _ => rgb.map(|m| div255(alpha * u32::from(m))),
-                };
-                match rgb {
-                    [0, 0, 0] => {}
-                    [r, g, b] if r == g && g == b => *p = mix(*p, color, r),
-                    rgb => *p = mix_channels(*p, color, rgb),
-                }
-            }
+            wide::mix_subpixel(self.row(y, v), coverage, color, alpha);
         }
     }
 

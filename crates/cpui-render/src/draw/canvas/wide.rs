@@ -3,7 +3,7 @@
 
 #![allow(unsafe_code)]
 
-use super::{Falloff, div255, lerp, lerp_alpha, mix, mix_alpha};
+use super::{Falloff, div255, lerp, lerp_alpha, mix, mix_alpha, mix_channels};
 
 /// Defines a span function in both builds.
 macro_rules! wide {
@@ -170,6 +170,16 @@ wide! {
     fn mix_mask_opacity_alpha(row: &mut [u32], mask: &[u8], color: u32, opacity: u32) {
         for (p, &m) in row.iter_mut().zip(mask) {
             *p = mix_alpha(*p, color, div255(opacity * u32::from(m)));
+        }
+    }
+}
+
+wide! {
+    /// [`mix_channels`] of `color` into `row` by each pixel's 8-bit red, green and blue `mask`
+    /// coverage scaled by `opacity`.
+    fn mix_subpixel(row: &mut [u32], mask: &[[u8; 3]], color: u32, opacity: u32) {
+        for (p, rgb) in row.iter_mut().zip(mask) {
+            *p = mix_channels(*p, color, rgb.map(|m| div255(opacity * u32::from(m))));
         }
     }
 }
