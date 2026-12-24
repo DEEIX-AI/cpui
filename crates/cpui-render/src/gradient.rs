@@ -172,6 +172,21 @@ impl Layout {
         };
         (t * (RAMP - 1) as f32 + 0.5).clamp(0.0, (RAMP - 1) as f32) as usize
     }
+
+    /// Sets `out` to [`Self::index`] at the centers of the pixels of row `y` from column `x` on.
+    pub(crate) fn indices(self, x: i32, y: i32, out: &mut [u8]) {
+        let y = y as f32 + 0.5;
+        let fill = |out: &mut [u8], layout: Layout| {
+            for (i, out) in out.iter_mut().enumerate() {
+                *out = layout.index((x + i as i32) as f32 + 0.5, y) as u8;
+            }
+        };
+        // One loop for each kind, so that neither branches on it.
+        match self {
+            Layout::Linear { dx, dy, t0 } => fill(out, Layout::Linear { dx, dy, t0 }),
+            Layout::Radial { cx, cy, kx, ky } => fill(out, Layout::Radial { cx, cy, kx, ky }),
+        }
+    }
 }
 
 /// Thresholds of a 4×4 ordered dither, in 1/256 of a level.
