@@ -1080,23 +1080,28 @@ impl Canvas<'_> {
             return;
         };
         let (w, cols) = (area.width(), v.width());
-        let alpha = ALPHA;
+        let (stride, threads) = (self.stride, self.threads);
+        let work = v.pixels() * BLEND_COST;
 
-        for y in v.y0..v.y1 {
-            let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 4;
+        parallel::bands(
+            self.lines(v.y0, v.y1),
+            stride,
+            threads,
+            work,
+            |first, band| {
+                for (i, line) in band.chunks_mut(stride).enumerate() {
+                    let y = v.y0 + (first + i) as i32;
+                    let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 4;
+                    let pixels = data[src..src + cols * 4].as_chunks::<4>().0;
+                    let row = &mut line[v.x0 as usize..v.x1 as usize];
 
-            for (p, rgba) in
-                self.row(y, v).iter_mut().zip(data[src..src + cols * 4].as_chunks::<4>().0)
-            {
-                let [r, g, b, a] = rgba.map(u32::from);
-                let color = (a << 24) | (r << 16) | (g << 8) | b;
-                *p = if alpha {
-                    blend_alpha(*p, color, opacity)
-                } else {
-                    blend(*p, color, opacity)
-                };
-            }
-        }
+                    match ALPHA {
+                        true => wide::mix_rgba_alpha(row, pixels, opacity),
+                        false => wide::mix_rgba(row, pixels, opacity),
+                    }
+                }
+            },
+        );
     }
 
     /// Scales a non-premultiplied RGBA bitmap of `size` into `area` by nearest neighbor.
@@ -1134,27 +1139,31 @@ impl Canvas<'_> {
             return;
         }
         let (w, h) = (area.width(), area.height());
+        if (w, h) == (width, height) {
+            return self.rgba_as::<ALPHA>(area, data, opacity, clip);
+        }
         // 32-bit fraction fixed point. The step must round up, or pixels on a source boundary
         // take the previous pixel, unlike the vertical integer division.
         let step = ((width as u64) << 32).div_ceil(w as u64);
         let first = (v.x0 - area.x0) as u64 * step;
-        let alpha = ALPHA;
-        for y in v.y0..v.y1 {
-            let row = ((y - area.y0) as usize * height / h).min(height - 1);
-            let line = &data[row * width * 4..(row + 1) * width * 4];
-            let mut at = first;
-            for p in self.row(y, v) {
-                let x = ((at >> 32) as usize).min(width - 1) * 4;
-                let [r, g, b, a] = [line[x], line[x + 1], line[x + 2], line[x + 3]].map(u32::from);
-                let color = (a << 24) | (r << 16) | (g << 8) | b;
-                *p = if alpha {
-                    blend_alpha(*p, color, opacity)
-                } else {
-                    blend(*p, color, opacity)
-                };
-                at += step;
-            }
-        }
+        let (stride, threads) = (self.stride, self.threads);
+        let work = v.pixels() * BLEND_COST;
+        parallel::bands(
+            self.lines(v.y0, v.y1),
+            stride,
+            threads,
+            work,
+            |start, band| {
+                for (i, out) in band.chunks_mut(stride).enumerate() {
+                    let y = v.y0 + (start + i) as i32;
+                    let row = ((y - area.y0) as usize * height / h).min(height - 1);
+                    let pixels = &data[row * width * 4..(row + 1) * width * 4];
+                    let pixels = pixels.as_chunks::<4>().0;
+                    let out = &mut out[v.x0 as usize..v.x1 as usize];
+                    scale_row::<ALPHA>(out, pixels, (first, step), opacity);
+                }
+            },
+        );
     }
 
     /// Fills an antialiased convex polygon (physical pixels, either winding), moved by `shift`
@@ -1253,6 +1262,29 @@ impl Canvas<'_> {
     fn span(&mut self, y: i32, x0: i32, x1: i32) -> &mut [u32] {
         let start = (y as usize - self.top) * self.stride;
         &mut self.px[start + x0 as usize..start + x1 as usize]
+    }
+}
+
+/// Blends into `row` the non-premultiplied RGBA `pixels` at `at` and every `step` after it, both
+/// with a 32-bit fraction.
+fn scale_row<const ALPHA: bool>(
+    row: &mut [u32],
+    pixels: &[[u8; 4]],
+    (mut at, step): (u64, u64),
+    opacity: u32,
+) {
+    let Some(last) = pixels.len().checked_sub(1) else {
+        return;
+    };
+    for p in row {
+        let [r, g, b, a] = pixels[((at >> 32) as usize).min(last)];
+        let color = u32::from_le_bytes([b, g, r, a]);
+        *p = if ALPHA {
+            blend_alpha(*p, color, opacity)
+        } else {
+            blend(*p, color, opacity)
+        };
+        at += step;
     }
 }
 

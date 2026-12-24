@@ -185,6 +185,26 @@ wide! {
 }
 
 wide! {
+    /// [`mix`]es the non-premultiplied RGBA `pixels` into `row` at `opacity`.
+    fn mix_rgba(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32) {
+        for (p, &[r, g, b, a]) in row.iter_mut().zip(pixels) {
+            let color = u32::from_le_bytes([b, g, r, a]);
+            *p = mix(*p, color, div255(u32::from(a) * opacity));
+        }
+    }
+}
+
+wide! {
+    /// [`mix_alpha`]s the non-premultiplied RGBA `pixels` into `row` at `opacity`.
+    fn mix_rgba_alpha(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32) {
+        for (p, &[r, g, b, a]) in row.iter_mut().zip(pixels) {
+            let color = u32::from_le_bytes([b, g, r, a]);
+            *p = mix_alpha(*p, color, div255(u32::from(a) * opacity));
+        }
+    }
+}
+
+wide! {
     /// As [`lerp_pairs_onto`], with the alpha channel.
     fn lerp_pairs_onto_alpha(
         row: &mut [u32],
