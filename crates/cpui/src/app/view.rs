@@ -1245,12 +1245,13 @@ impl View {
         let Some(drops) = drops else {
             return;
         };
+        let zoom = self.ctx.zoom();
         let input = &mut self.ctx.input;
         let (hover, was_over) = (drops.hover, input.file_hover || input.text_hover);
         input.file_hover = hover.is_some_and(|h| h.kinds.files);
         input.text_hover = hover.is_some_and(|h| h.kinds.text);
         match hover.map(|h| h.at).or(drops.at) {
-            Some(at) => input.pointer = Some(at),
+            Some((x, y)) => input.pointer = Some((x / zoom, y / zoom)),
             // What was over the window has left, and the pointer with it.
             None if was_over => input.pointer = None,
             None => {}
