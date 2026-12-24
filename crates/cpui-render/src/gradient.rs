@@ -84,6 +84,8 @@ pub(crate) fn ramp(stops: &[ColorStop], ink: impl Fn(Color) -> Color, ramp: &mut
     // Each stop at least as far as the one before.
     let at = |i: usize| stops[..=i].iter().fold(f32::NEG_INFINITY, |a, s| a.max(s.at));
     let mut next = 0;
+    // The later stop around the position, then the colors of both, premultiplied.
+    let mut ends = (0, [0.0; 4], [0.0; 4]);
     ramp.extend((0..RAMP).map(|i| {
         let t = i as f32 / (RAMP - 1) as f32;
         while next < stops.len() && at(next) <= t {
@@ -96,7 +98,10 @@ pub(crate) fn ramp(stops: &[ColorStop], ink: impl Fn(Color) -> Color, ramp: &mut
             n => {
                 let (a, b) = (stops[n - 1].color, stops[n].color);
                 let k = (t - at(n - 1)) / (at(n) - at(n - 1));
-                let (p, q) = (premultiplied(a), premultiplied(b));
+                if ends.0 != n {
+                    ends = (n, premultiplied(a), premultiplied(b));
+                }
+                let (_, p, q) = ends;
                 let [r, g, b, alpha] = std::array::from_fn(|i| p[i] + (q[i] - p[i]) * k);
                 if alpha <= 0.0 {
                     a.alpha(0.0)
@@ -185,8 +190,8 @@ const BAYER: [u16; 16] = {
 /// counted from the gradient's box so that the pattern moves with it.
 #[inline(always)]
 pub(crate) fn dither(color: Fine, x: i32, y: i32) -> u32 {
-    let d = BAYER[((y & 3) * 4 + (x & 3)) as usize];
-    let level = |v: u16| u32::from(v.saturating_add(d) >> 8);
+    let d = u32::from(BAYER[((y & 3) * 4 + (x & 3)) as usize]);
+    let level = |v: u16| (u32::from(v) + d) >> 8;
     let [a, r, g, b] = color.map(level);
     a << 24 | r << 16 | g << 8 | b
 }
