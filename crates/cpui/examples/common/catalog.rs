@@ -1115,6 +1115,12 @@ impl Catalog {
         row(ui, "ui.text_input", "Prefix", |ui| {
             ui.text_input(&mut self.link).prefix("https://");
         });
+        row(ui, "ui.text_input", "Character count", |ui| {
+            ui.column().w_fill().gap(8).children(|ui| {
+                ui.text_input(&mut self.project).max_length(40).counter();
+                ui.textarea(&mut self.link).max_length(160).counter();
+            });
+        });
         row(ui, "ui.text_input", "With an icon", |ui| {
             ui.column().w_fill().gap(8).children(|ui| {
                 ui.text_input(&mut self.search).placeholder("Search").icon(IconName::Search);

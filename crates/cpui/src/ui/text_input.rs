@@ -48,6 +48,7 @@ pub struct TextInput<'v> {
     revealable: bool,
     read_only: bool,
     max_length: Option<usize>,
+    counter: bool,
     icon: Option<IconSource>,
     icon_end: Option<IconSource>,
     clearable: bool,
@@ -222,6 +223,7 @@ impl<'a> Ui<'a> {
             revealable: false,
             read_only: false,
             max_length: None,
+            counter: false,
             icon: None,
             icon_end: None,
             clearable: false,
@@ -574,6 +576,24 @@ impl Element<'_, '_, TextInput<'_>> {
         self
     }
 
+    /// Shows how many characters the input has, followed by the
+    /// [`max_length`](Self::max_length) if there is one, such as `42/160`.
+    ///
+    /// It is at the end of a single line, inside the frame, and under a multiline input. It
+    /// turns the danger color when the app sets a text over the limit.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let mut bio = String::new();
+    /// ui.textarea(&mut bio).max_length(160).counter();
+    /// # });
+    /// ```
+    pub fn counter(self) -> Self {
+        self.with(|i| i.counter = true)
+    }
+
     /// An icon before the text. A multiline input ignores it.
     ///
     /// # Examples
@@ -664,6 +684,7 @@ impl Widget for TextInput<'_> {
             revealable,
             read_only,
             max_length,
+            counter,
             icon,
             icon_end,
             clearable,
@@ -702,7 +723,12 @@ impl Widget for TextInput<'_> {
         let revealable = password && revealable;
         let affixed = !prefix.is_empty() || !suffix.is_empty();
         let grouped = !multiline
-            && (icon.is_some() || icon_end.is_some() || affixed || clearable || revealable);
+            && (icon.is_some()
+                || icon_end.is_some()
+                || affixed
+                || counter
+                || clearable
+                || revealable);
         let inset = if grouped { 0.0 } else { pad.0 };
         let (group, clear) = (id.with("group"), id.with("clear"));
         let clear_response = ui.respond(clear);
@@ -894,6 +920,7 @@ impl Widget for TextInput<'_> {
 
         let cursor = editor.cursor;
         let filled = !editor.value.is_empty();
+        let count = counter.then(|| editor.value.chars().count());
         // Assistive technology reads what is committed, not the composition.
         let mut committed = None;
         let composition = (focused && !read_only && !ctx.input.preedit.is_empty()).then(|| {
@@ -1095,6 +1122,17 @@ impl Widget for TextInput<'_> {
                 ui.text_leaf_range(prefix, size, muted, false);
             }
         }
+        // Under a multiline input the count has a line of its own, so it covers no text.
+        let below = multiline && counter;
+        let style = if below {
+            let wrap = Style::column().w(width).gap(gap / 2.0);
+            let wrap = tall.map_or(wrap, |tall| wrap.h(tall));
+            ui.open(wrap, Content::Box);
+            let style = style.w(Sizing::FILL);
+            tall.map_or(style, |_| style.h(Sizing::FILL))
+        } else {
+            style
+        };
         let node = ui.open(style, element);
         let n = &mut ui.ctx.tree.nodes[node as usize];
         n.extent = extent;
@@ -1112,6 +1150,22 @@ impl Widget for TextInput<'_> {
             ui.scrollbar(x, x_state, corner, Scrollbar::Hover);
         }
         ui.ctx.tree.close();
+        let count = count.map(|count| {
+            let over = max_length.is_some_and(|limit| count > limit);
+            let color = if over { theme.danger } else { muted };
+            let text = match max_length {
+                Some(limit) => ui.push_text(format_args!("{count}/{limit}")),
+                None => ui.push_text(count),
+            };
+            (text, color)
+        });
+        if below && let Some((text, color)) = count.clone() {
+            let row = Style::row().w_fill().justify_end().dimmed(&theme, disabled);
+            ui.open(row, Content::Box);
+            ui.text_leaf_range(text, theme.font_size_sm, color, false);
+            ui.ctx.tree.close();
+            ui.ctx.tree.close();
+        }
         // Only an editable input asks for the IME and soft keyboard; read-only text is still
         // selected and copied through keys and touch.
         if focused && !read_only {
@@ -1122,6 +1176,9 @@ impl Widget for TextInput<'_> {
         if grouped {
             if !suffix.is_empty() {
                 ui.text_leaf_range(suffix, size, muted, false);
+            }
+            if let Some((text, color)) = count {
+                ui.text_leaf_range(text, theme.font_size_sm, color, false);
             }
             if clearable && !read_only && filled {
                 let color = if clear_hover { theme.foreground } else { muted };
