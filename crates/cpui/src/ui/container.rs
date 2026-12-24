@@ -1320,11 +1320,8 @@ impl<'u, 'a> Container<'u, 'a> {
                     response.hovered = live && ui.within(id, widgets, ui.ctx.hovered());
                     let pressed = ui.ctx.active.or(ui.ctx.touched);
                     response.pressed = live && ui.within(id, widgets, pressed);
-                    // Not from a popup declared inside, which lies outside the box.
-                    let at = ui.ctx.input.pointer;
-                    response.secondary_clicked = live
-                        && ui.within(id, widgets, ui.ctx.secondary)
-                        && at.is_some_and(|(x, y)| response.last_rect.contains(x, y));
+                    response.secondary_clicked =
+                        live && ui.clicked_within(id, widgets, ui.ctx.secondary);
                 }
                 if states {
                     let ctx = &mut *ui.ctx;

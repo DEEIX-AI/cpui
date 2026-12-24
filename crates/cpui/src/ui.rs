@@ -1846,6 +1846,13 @@ impl<'a> Ui<'a> {
         target.is_some_and(|t| t == id || self.ctx.widgets[widgets..].iter().any(|&(w, _)| w == t))
     }
 
+    /// As [`within`](Self::within), for the widget a click was on, but not one in a popup or dialog
+    /// declared inside, which is on a layer above.
+    fn clicked_within(&self, id: Id, widgets: usize, target: Option<Id>) -> bool {
+        let shown = |(x, y)| self.ctx.pointer_in_widget(id, x, y).is_some();
+        self.within(id, widgets, target) && self.ctx.input.pointer.is_some_and(shown)
+    }
+
     /// Adds a Tab stop. A disabled widget is none, though a [field](Ui::field) still names it.
     fn focus_order(&mut self, id: Id, node: u32) {
         self.ctx.first_control.get_or_insert(id);
