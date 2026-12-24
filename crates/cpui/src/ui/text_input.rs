@@ -90,6 +90,12 @@ pub(crate) enum TextRequest {
     Select(Range<usize>),
 }
 
+/// A text drawn beside the input, which assistive technology reads as any other.
+fn read_text(ui: &mut Ui<'_>, id: Id, text: Range<u32>, size: f32, color: Color) {
+    let node = ui.text_leaf_range(text.clone(), size, color, false);
+    ui.describe(id, node, accesskit::Role::Label).value = text;
+}
+
 impl<'a> Ui<'a> {
     /// Returns the caret and selection of the text input of `input`, as it left them this pass
     /// or the last; `None` for another widget or one not built yet.
@@ -1119,7 +1125,7 @@ impl Widget for TextInput<'_> {
                 ui.icon_slot(&icon, glyph, muted);
             }
             if !prefix.is_empty() {
-                ui.text_leaf_range(prefix, size, muted, false);
+                read_text(ui, id.with("prefix"), prefix, size, muted);
             }
         }
         // Under a multiline input the count has a line of its own, so it covers no text.
@@ -1162,7 +1168,7 @@ impl Widget for TextInput<'_> {
         if below && let Some((text, color)) = count.clone() {
             let row = Style::row().w_fill().justify_end().dimmed(&theme, disabled);
             ui.open(row, Content::Box);
-            ui.text_leaf_range(text, theme.font_size_sm, color, false);
+            read_text(ui, id.with("count"), text, theme.font_size_sm, color);
             ui.ctx.tree.close();
             ui.ctx.tree.close();
         }
@@ -1175,10 +1181,10 @@ impl Widget for TextInput<'_> {
         ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
         if grouped {
             if !suffix.is_empty() {
-                ui.text_leaf_range(suffix, size, muted, false);
+                read_text(ui, id.with("suffix"), suffix, size, muted);
             }
             if let Some((text, color)) = count {
-                ui.text_leaf_range(text, theme.font_size_sm, color, false);
+                read_text(ui, id.with("count"), text, theme.font_size_sm, color);
             }
             if clearable && !read_only && filled {
                 let color = if clear_hover { theme.foreground } else { muted };

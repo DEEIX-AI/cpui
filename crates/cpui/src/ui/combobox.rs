@@ -8,7 +8,7 @@ use super::indicator;
 use super::menu::check_mark;
 use super::scroll::ScrollSetup;
 use super::select::{CHEVRON, chevron, widest};
-use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
+use super::{Element, IconName, Kind, Pattern, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{Key, KeySet};
@@ -678,9 +678,10 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             // The text of the creating row: only a list that is shown needs it.
             state.create = create.then(|| {
                 let locale = ui.ctx.locale;
-                ui.push_text(Create {
+                ui.push_text(Pattern {
                     pattern: locale.create,
-                    text: state.query.trim(),
+                    hole: "{text}",
+                    value: state.query.trim(),
                 })
             });
             let clicked = panel(
@@ -761,8 +762,10 @@ fn chip_of(
     let (t, disabled) = (ui.ctx.theme, ui.disabled);
     let style = Style::row().h(height).pl(6).pr(4).gap(2).bg(t.muted).rounded(t.radius_sm);
     ui.open(if locked { style.pr(6) } else { style }, Content::Box);
-    ui.text_leaf_range(label.clone(), font - 1.0, t.foreground, false);
+    let node = ui.text_leaf_range(label.clone(), font - 1.0, t.foreground, false);
     if locked {
+        // A locked chip has no button to name it, so its text is read by itself.
+        ui.describe(id, node, accesskit::Role::Label).value = label;
         ui.ctx.tree.close();
         return false;
     }
@@ -790,21 +793,6 @@ fn chip_of(
 enum Row {
     Option(usize),
     Create,
-}
-
-/// The text of the row creating the typed text, from a pattern with `{text}`.
-struct Create<'t> {
-    pattern: &'static str,
-    text: &'t str,
-}
-
-impl Display for Create<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self.pattern.split_once("{text}") {
-            Some((before, after)) => write!(f, "{before}{}{after}", self.text),
-            None => write!(f, "{} {}", self.pattern, self.text),
-        }
-    }
 }
 
 /// The options under the field: `matches` when the typed text filters them, else all of

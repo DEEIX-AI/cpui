@@ -4,7 +4,7 @@ use std::fmt::{self, Display};
 use std::ops::Range;
 use std::time::Duration;
 
-use super::{Element, IconName, Kind, Response, Ui, Widget};
+use super::{Element, IconName, Kind, Pattern, Response, Ui, Widget};
 use crate::date::Date;
 use crate::element::Content;
 use crate::input::{Key, KeySet};
@@ -1012,7 +1012,15 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, setup: Setup, autofocus: bool) -> 
             let monday = start + week * 7 + i64::from(locale.week_starts_on_sunday);
             if let Some(monday) = grid_day(monday) {
                 let (_, week) = monday.iso_week();
-                ui.text_leaf(week, t.font_size_sm, t.muted_foreground, false);
+                let node = ui.text_leaf(week, t.font_size_sm, t.muted_foreground, false);
+                // A bare number among the dates would say nothing.
+                let name = ui.push_text(Pattern {
+                    pattern: locale.week,
+                    hole: "{week}",
+                    value: week,
+                });
+                let row = id.with(("week", week));
+                ui.describe(row, node, accesskit::Role::Label).value = name;
             }
             ui.ctx.tree.close();
         }

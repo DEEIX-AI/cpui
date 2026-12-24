@@ -67,6 +67,8 @@ pub struct Locale {
     pub rating: &'static str,
     /// What a copy button says once it has copied.
     pub copied: &'static str,
+    /// A week number for assistive technology, with `{week}`.
+    pub week: &'static str,
     /// Calendar previous-month button.
     pub previous_month: &'static str,
     /// Calendar next-month button.
@@ -174,6 +176,7 @@ impl Locale {
             timeline: "Timeline",
             rating: "Rating",
             copied: "Copied",
+            week: "Week {week}",
             previous_month: "Previous month",
             next_month: "Next month",
             twelve_hour_clock: true,
@@ -242,6 +245,7 @@ impl Locale {
             timeline: "时间线",
             rating: "评分",
             copied: "已拷贝",
+            week: "第 {week} 周",
             previous_month: "上个月",
             next_month: "下个月",
             twelve_hour_clock: false,
@@ -312,6 +316,7 @@ impl Locale {
             timeline: "時間軸",
             rating: "評分",
             copied: "已拷貝",
+            week: "第 {week} 週",
             previous_month: "上個月",
             next_month: "下個月",
             twelve_hour_clock: true,
@@ -380,6 +385,7 @@ impl Locale {
             timeline: "タイムライン",
             rating: "評価",
             copied: "コピーしました",
+            week: "第{week}週",
             previous_month: "前の月",
             next_month: "次の月",
             twelve_hour_clock: false,
@@ -448,6 +454,7 @@ impl Locale {
             timeline: "타임라인",
             rating: "평점",
             copied: "복사됨",
+            week: "{week}주차",
             previous_month: "이전 달",
             next_month: "다음 달",
             twelve_hour_clock: true,
