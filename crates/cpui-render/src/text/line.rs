@@ -82,6 +82,8 @@ fn complex_char(c: char) -> bool {
         // Combining marks and variation selectors, which shaping joins to the character before:
         // accents, the tone and voicing marks among CJK, and those picking a form of a Han one.
         0x0300..0x0370 | 0x302A..0x3030 | 0x3099..0x309B | 0xE0100..0xE01F0 => true,
+        // The soft hyphen and the byte order mark, which shaping hides.
+        0xAD | 0xFEFF => true,
         // Accented Latin, Greek, Cyrillic and other alphabets.
         0x80..0x590 => c.is_alphabetic(),
         // CJK, kana, Hangul syllables, full-width forms and emoji.
@@ -89,7 +91,8 @@ fn complex_char(c: char) -> bool {
         0x1F000..0x1FB00 | 0x20000..0x40000 => false,
         // Thai and Lao: vowel and tone marks sit on their base letter.
         0x0E00..0x0F00 => true,
-        0x2000..0x2070 => matches!(c as u32, 0x200E | 0x200F | 0x202A..0x202F | 0x2066..0x206A),
+        // Direction marks and the other invisible format characters, which shaping hides.
+        0x2000..0x2070 => matches!(c as u32, 0x200B..0x2010 | 0x202A..0x202F | 0x2060..0x2070),
         _ => {
             matches!(
                 unicode_bidi::bidi_class(c),
