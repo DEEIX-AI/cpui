@@ -813,6 +813,8 @@ pub struct Context {
     pub(crate) insets: crate::style::Edges,
     /// Integrated title-bar safe-area insets.
     pub(crate) title_bar_insets: crate::window::TitleBarInsets,
+    /// The window buttons cpui draws in an integrated title bar.
+    pub(crate) window_controls: crate::ui::window_buttons::Controls,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
     /// See [`Ui::set_toast_width`].
@@ -1092,6 +1094,7 @@ impl Context {
             painted_with: None,
             insets: crate::style::Edges::default(),
             title_bar_insets: crate::window::TitleBarInsets::default(),
+            window_controls: Default::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
             toast_width: None,
@@ -1610,6 +1613,7 @@ impl Context {
         self.tree.open(Style::column().w(w).h(h).padding(self.insets));
         self.elements.push(Content::Box);
         app.ui(&mut Ui::new(self, renderer));
+        Ui::new(self, renderer).window_buttons();
         Ui::new(self, renderer).toasts();
         Ui::new(self, renderer).touch_selection();
         Ui::new(self, renderer).text_menu();

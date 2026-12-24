@@ -67,6 +67,7 @@ pub(crate) fn wheel_control() -> bool {
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use crate::ui::window_buttons::Controls;
 use cpui_render::{Color, DesktopTextSettings, Rect};
 use winit::dpi::LogicalSize;
 #[cfg(not(target_os = "macos"))]
@@ -145,25 +146,24 @@ pub(crate) type DialogParent = Option<linux::Exported>;
 pub(crate) type DialogParent = ();
 
 /// Starts dragging `out` from `window`, from `at` in logical pixels of the window, to other
-/// programs, and calls `done` when the drag ends: before this returns where the system runs it to
-/// its end (Windows), later where it hands it back (macOS). Returns `false`, without calling
-/// `done`, where it cannot start one.
+/// programs, and calls `done` after this returns, when the drag ends. Windows starts it from the
+/// message loop, outside the handling of the window's event, so that the window goes on painting
+/// while it runs. Returns `false`, without calling `done`, where it cannot start one.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn drag_out(
     window: &Arc<Window>,
     out: &crate::drag_out::DragOut,
-    image: Option<&crate::drag_out::DragImage>,
+    image: Option<crate::drag_out::DragImage>,
     at: (f32, f32),
     done: Box<dyn FnOnce(crate::drag_out::DragEnd)>,
 ) -> bool {
     #[cfg(windows)]
     {
-        let _ = (window, at);
-        done(windows::drag_out(out, image));
-        true
+        let _ = at;
+        windows::drag_out(window, out, image, done)
     }
     #[cfg(target_os = "macos")]
-    apple::drag_out(window, out, image, at, done)
+    apple::drag_out(window, out, image.as_ref(), at, done)
 }
 
 /// Shows a file dialog without blocking. Unsupported platforms report `None` at once.
@@ -605,6 +605,21 @@ pub(crate) fn title_bar_insets(window: &Window) -> crate::window::TitleBarInsets
     return apple::title_bar_insets(window);
     #[cfg(not(target_os = "macos"))]
     crate::window::TitleBarInsets::default()
+}
+
+/// The buttons cpui draws in an integrated title bar, as the desktop arranges them.
+pub(crate) fn window_controls(window: &Window) -> Controls {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let asked = match linux::is_wayland(window) {
+        true => linux::portal::buttons(),
+        false => linux::xsettings::buttons(),
+    };
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    let asked: Option<Controls> = {
+        let _ = window;
+        None
+    };
+    asked.unwrap_or(Controls::DEFAULT)
 }
 
 /// Does what a double click on the title bar does: on macOS what System Settings choose (zoom,

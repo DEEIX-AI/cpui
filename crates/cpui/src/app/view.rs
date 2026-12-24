@@ -11,7 +11,8 @@ use winit::event::{ElementState, Ime, MouseButton, MouseScrollDelta, TouchPhase,
 use winit::event_loop::{ActiveEventLoop, EventLoopProxy};
 use winit::keyboard::{Key as WinitKey, ModifiersState, NamedKey};
 use winit::window::{
-    Fullscreen, ResizeDirection, Theme as WinitTheme, Window as WinitWindow, WindowLevel,
+    Fullscreen, ResizeDirection, Theme as WinitTheme, Window as WinitWindow, WindowButtons,
+    WindowLevel,
 };
 
 use super::runner::Event;
@@ -26,6 +27,7 @@ use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native, screens};
 use crate::theme::Theme;
+use crate::ui::window_buttons::{Control, Controls};
 use crate::window::{Attention, Window};
 use crate::wrap;
 
@@ -381,6 +383,8 @@ impl View {
         self.ctx.set_system_dark(platform::system_dark(&window));
         self.ctx.set_system_text_scale(platform::text_scale(&window));
         window.set_theme(window_theme(self.appearance));
+        // A Linux desktop may have moved the window's buttons.
+        self.sync_insets();
         window.request_redraw();
     }
 
@@ -393,16 +397,30 @@ impl View {
         self.options.integrated_title_bar && self.decorations
     }
 
+    /// Whether cpui draws the window's buttons in the integrated title bar, as it does where
+    /// the system has none to show over the content: on Windows and Linux.
+    fn draws_buttons(&self) -> bool {
+        const DRAWS: bool = cfg!(any(
+            windows,
+            all(
+                unix,
+                not(any(target_vendor = "apple", target_os = "android"))
+            )
+        ));
+        DRAWS && self.options.integrated_title_bar
+    }
+
     /// Whether the window has the system's title bar and border. Windows shows a `transparent`
-    /// window, which keeps alpha, from a bitmap that covers all of it.
+    /// window, which keeps alpha, from a bitmap that covers all of it, and an integrated title
+    /// bar of cpui's own buttons takes the place of the system's.
     fn decorated(&self, transparent: bool) -> bool {
-        self.decorations && !(cfg!(windows) && transparent)
+        self.decorations && !(cfg!(windows) && transparent) && !self.draws_buttons()
     }
 
     /// Whether the window keeps the system's sizing frame outside its content: on Windows, one
     /// without decorations that the user may resize, unless it keeps alpha.
     pub(super) fn has_sizing_frame(&self, transparent: bool) -> bool {
-        cfg!(windows) && !self.decorations && self.options.resizable && !transparent
+        cfg!(windows) && !self.decorated(transparent) && self.options.resizable && !transparent
     }
 
     /// Created invisible; shown after the first frame. `transparent` tells whether the window
@@ -538,11 +556,11 @@ impl View {
             let _ = proxy.send_event(Event::DragOut(key, end));
         };
         #[cfg(any(windows, target_os = "macos"))]
-        let started = {
+        let started = !crate::drag_out::preparing() && {
             let theme = *self.ctx.theme();
             let scale = window.scale_factor() as f32;
             let image = drag_image(&out.label(), theme, &self.options.fonts, scale, zoom);
-            platform::drag_out(window, out, image.as_ref(), at, Box::new(done))
+            platform::drag_out(window, out, image, at, Box::new(done))
         };
         #[cfg(not(any(windows, target_os = "macos")))]
         let started = {
@@ -830,10 +848,11 @@ impl View {
             return;
         };
         surface.native.set_animating(false);
-        surface.renderer.set_occluded(true);
         if std::mem::take(&mut self.shown) {
             self.hidden_at = platform::hide_window(&surface.window);
         }
+        // Once off screen, which lets the renderer give up the frame shown.
+        surface.renderer.set_occluded(true);
     }
 
     /// Makes a hidden window draw again, from scratch, to show with its next frame.
@@ -927,11 +946,14 @@ impl View {
             return;
         }
         self.applied_decorations = self.decorations;
-        #[cfg(windows)]
-        if self.options.resizable {
-            platform::set_sizing_frame(window, !self.decorations);
+        // Where cpui draws the title bar, the system's frame stays as it is.
+        if !self.draws_buttons() {
+            #[cfg(windows)]
+            if self.options.resizable {
+                platform::set_sizing_frame(window, !self.decorations);
+            }
+            window.set_decorations(self.decorations);
         }
-        window.set_decorations(self.decorations);
         if let Some(surface) = &mut self.surface {
             surface.renderer.resize();
         }
@@ -1058,6 +1080,21 @@ impl View {
         }
     }
 
+    /// The buttons cpui draws in the title bar now: those the desktop shows that the window can
+    /// use, and none in full screen.
+    fn window_controls(&self, window: &WinitWindow) -> Controls {
+        if !self.draws_buttons() || !self.integrated() || platform::is_fullscreen(window) {
+            return Controls::default();
+        }
+        let minimizes =
+            self.parent.is_none() && window.enabled_buttons().contains(WindowButtons::MINIMIZE);
+        platform::window_controls(window).retain(|control| match control {
+            Control::Minimize => minimizes,
+            Control::Maximize => self.options.resizable,
+            Control::Close => true,
+        })
+    }
+
     /// Applies the mobile safe area and integrated title-bar insets, returning whether they
     /// changed.
     pub(super) fn sync_insets(&mut self) -> bool {
@@ -1067,7 +1104,13 @@ impl View {
         let mut changed = false;
         let zoom = self.ctx.zoom();
         if self.options.integrated_title_bar {
-            let bar = if self.integrated() {
+            let controls = self.window_controls(&window);
+            changed = self.ctx.window_controls != controls;
+            self.ctx.window_controls = controls;
+            // The system's buttons, or those cpui draws, of which there may be none.
+            let bar = if self.draws_buttons() {
+                controls.insets()
+            } else if self.integrated() {
                 platform::title_bar_insets(&window)
             } else {
                 Default::default()

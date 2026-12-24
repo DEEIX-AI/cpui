@@ -1224,15 +1224,16 @@ impl Renderer {
 
     /// Sets whether the window is fully invisible (covered, minimized, or on another desktop).
     ///
-    /// The drawing buffers are released, and Apple platforms make the displayed buffer purgeable
-    /// too. Do not draw while invisible, and redraw as soon as it is visible, as the content may
-    /// be gone. Does nothing offscreen.
+    /// The drawing buffers are released. Apple platforms make the displayed buffer purgeable too,
+    /// except on macOS while the window is still on screen, only covered or on another desktop:
+    /// Mission Control shows what it holds. Do not draw while invisible, and redraw as soon as it
+    /// is visible, as the content may be gone. Does nothing offscreen.
     pub fn set_occluded(&mut self, occluded: bool) {
         if occluded {
             self.release_scratch();
         }
-        if let Target::Window(_, presenter) = &mut self.target {
-            self.stale |= presenter.set_occluded(occluded);
+        if let Target::Window(window, presenter) = &mut self.target {
+            self.stale |= presenter.set_occluded(occluded, window);
         }
     }
 

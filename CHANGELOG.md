@@ -29,6 +29,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::copy_button` copies a text and shows that it has. (#656)
 - `tab_min_w` on tabs gives every tab a least width. (#661)
 - `free_text` lets a combobox over a `String` take any text beside its options. (#661)
+- `Options::integrated_title_bar` works on Windows and Linux too: CPUI draws the window buttons, in the order a Linux desktop asks for, and `Ui::title_bar_insets` reports the room they take. `Locale` has their names. A sheet that would be under the buttons, on macOS too, opens below them. (#662)
+
+### Changed
+
+- `DragOut::files_later` runs `prepare` on a thread of its own, and the window goes on painting and taking input while the files are made, so an app can show progress and offer to cancel. (#662)
 
 ### Fixed
 
@@ -37,7 +42,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Rich text keeps the font of each of two neighbouring words styled in several runs, such as bold text followed by regular text in Chinese. (#653)
 - A container’s context menu opens on a secondary click on the widgets inside it. (#661)
 - Screen readers read the name of a locked choice in a multiple combobox. (#661)
-
+- macOS: windows covered by others keep their preview in Mission Control instead of turning blank after a while. (#662)
 
 ## [0.4.3] - 2026-12-21
 

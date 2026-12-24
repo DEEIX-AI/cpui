@@ -58,6 +58,7 @@ mod toggle_group;
 mod touch_select;
 pub(crate) mod tree;
 mod widget;
+pub(crate) mod window_buttons;
 
 pub use accordion::{Accordion, AccordionItem, AccordionUi};
 pub use avatar::{Avatar, AvatarGroup};

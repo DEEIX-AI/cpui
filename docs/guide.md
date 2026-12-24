@@ -651,11 +651,12 @@ are drawn.
   [Notifications](notifications.md). Keeping an application to one running instance,
   shortcuts that work in any application, and a tray icon come from the optional `cpui-desktop`
   crate; see [Desktop integration](desktop.md).
-- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, which
-  then shows only the window buttons. Keep a bar of your own clear of them with
-  `ui.title_bar_insets()`, and give it `.drag_window()`: dragging its empty space moves the
-  window, and a double click there does what it does on the title bar. Other platforms keep the
-  system title bar.
+- `Options::integrated_title_bar(true)` extends the content into the title bar on macOS, Windows
+  and Linux, which then shows only the window buttons: the system's on macOS, and on Windows and
+  Linux buttons CPUI draws in the app's theme, in the order a Linux desktop asks for. Keep a bar
+  of your own clear of them with `ui.title_bar_insets()`, and give it `.drag_window()`: dragging
+  its empty space moves the window, and a double click there does what it does on the title bar.
+  A side or top sheet opens below the buttons where it would be under them.
 - `Options::decorations(false)` opens a window without the system's title bar and border, for
   a bar of your own or an overlay. To switch back and forth, call `ui.set_decorations(system_bar)`
   each frame. CPUI asks the system only when the setting changes, and a change asked for while
@@ -704,7 +705,7 @@ are drawn.
 - `ui.dropped_files()` returns the files dropped onto the window this frame, and `ui.files_hovering()` tells whether files are being dragged over it, for a drop hint. On Windows and macOS, text and links dragged in from other programs arrive in `ui.dropped_text()`, with `ui.text_hovering()` for the hint; the pointer is where they are, so `response.hovered()` of a widget tells which one they were dropped on, and a `text_input` takes the text at that place. Linux reports files only. A program running as administrator on Windows takes no drops from programs that do not, which is how Windows keeps them apart.
   `ui.files_hovering()` reports whether files are being dragged over the window, for showing a
   drop hint.
-- `ui.drag_out(&response, || DragOut::text(..))` makes a widget a source of text or files for other programs, on Windows and macOS. It starts as `drag_source` does, the system carries the drag with a small picture of its label, and the call returns `DragEnd::Dropped` or `DragEnd::Cancelled` on the frame after. Programs get a copy, and the drag can be dropped on this window too. `DragOut::files` drags files by their paths. For files that first have to be made, such as ones extracted from an archive, `DragOut::files_later(count, prepare)` starts the drag at once and runs `prepare` when the program they are dropped on asks for them, so the button need not be held until they exist. In a table, `row.response()` is the response of the whole row, so a row can be a source without its cells taking the press from the table.
+- `ui.drag_out(&response, || DragOut::text(..))` makes a widget a source of text or files for other programs, on Windows and macOS. It starts as `drag_source` does, the system carries the drag with a small picture of its label, and the call returns `DragEnd::Dropped` or `DragEnd::Cancelled` on the frame after. Programs get a copy, and the drag can be dropped on this window too. `DragOut::files` drags files by their paths. For files that first have to be made, such as ones extracted from an archive, `DragOut::files_later(count, prepare)` starts the drag at once and runs `prepare` when the program they are dropped on asks for them, so the button need not be held until they exist. `prepare` runs on a thread of its own while the window goes on painting and taking input: report its progress through the window's `Waker`, and to cancel, have it watch a flag your button sets and return no paths. In a table, `row.response()` is the response of the whole row, so a row can be a source without its cells taking the press from the table.
 - File dialogs do not block the interface. `ui.show_file_dialog(key, dialog)` opens a dialog after
   this frame. After the user chooses, `ui.file_dialog_result(key)` returns the paths in a later
   frame. A cancelled dialog produces no result; `ui.file_dialog_outcome(key)` also tells a cancel

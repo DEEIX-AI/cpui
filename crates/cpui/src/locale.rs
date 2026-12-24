@@ -39,8 +39,14 @@ pub struct Locale {
     pub increase: &'static str,
     /// Text input clear button.
     pub clear: &'static str,
-    /// Toast close button.
+    /// The close button of a toast and of an integrated title bar.
     pub close: &'static str,
+    /// The minimize button of an integrated title bar.
+    pub minimize: &'static str,
+    /// The maximize button of an integrated title bar.
+    pub maximize: &'static str,
+    /// The maximize button of an integrated title bar, once the window is maximized.
+    pub restore: &'static str,
     /// Password input: the button that shows the password.
     pub show_password: &'static str,
     /// Password input: the button that hides it again.
@@ -150,6 +156,9 @@ impl Locale {
             increase: "Increase",
             clear: "Clear",
             close: "Close",
+            minimize: "Minimize",
+            maximize: "Maximize",
+            restore: "Restore",
             show_password: "Show password",
             hide_password: "Hide password",
             search: "Search…",
@@ -229,6 +238,9 @@ impl Locale {
             increase: "增加",
             clear: "清除",
             close: "关闭",
+            minimize: "最小化",
+            maximize: "最大化",
+            restore: "还原",
             show_password: "显示密码",
             hide_password: "隐藏密码",
             search: "搜索…",
@@ -300,6 +312,9 @@ impl Locale {
             increase: "增加",
             clear: "清除",
             close: "關閉",
+            minimize: "最小化",
+            maximize: "最大化",
+            restore: "還原",
             show_password: "顯示密碼",
             hide_password: "隱藏密碼",
             search: "搜尋…",
@@ -369,6 +384,9 @@ impl Locale {
             increase: "増やす",
             clear: "消去",
             close: "閉じる",
+            minimize: "最小化",
+            maximize: "最大化",
+            restore: "元に戻す",
             show_password: "パスワードを表示",
             hide_password: "パスワードを隠す",
             search: "検索…",
@@ -438,6 +456,9 @@ impl Locale {
             increase: "늘리기",
             clear: "지우기",
             close: "닫기",
+            minimize: "최소화",
+            maximize: "최대화",
+            restore: "이전 크기로 복원",
             show_password: "암호 보기",
             hide_password: "암호 숨기기",
             search: "검색…",
