@@ -566,7 +566,21 @@ pub(crate) fn request_inner_size(window: &Window, size: LogicalSize<f32>) -> boo
     #[cfg(windows)]
     return windows::request_inner_size(window, size);
     #[cfg(not(windows))]
-    window.request_inner_size(size).is_some()
+    {
+        // AppKit keeps the bottom edge of a window without a title bar: keep the top one.
+        let corner = || {
+            let place = cfg!(target_os = "macos").then(|| window.outer_position().ok());
+            Some(place??.to_logical::<f64>(window.scale_factor()))
+        };
+        let before = corner();
+        let applied = window.request_inner_size(size).is_some();
+        if let Some(place) = before
+            && corner() != before
+        {
+            window.set_outer_position(place);
+        }
+        applied
+    }
 }
 
 /// Whether `window` can hide once shown: not on Wayland, where a window shows until it closes,

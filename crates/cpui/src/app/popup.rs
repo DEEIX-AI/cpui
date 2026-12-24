@@ -168,6 +168,10 @@ impl View {
             if popup.placed.replace(placed) != Some(placed) {
                 popup.window.set_outer_position(position);
                 let _ = popup.window.request_inner_size(size);
+                // AppKit keeps the bottom edge of a window without a title bar.
+                if cfg!(target_os = "macos") {
+                    popup.window.set_outer_position(position);
+                }
             }
             if popup.cursor.replace(self.cursor) != Some(self.cursor) {
                 popup.window.set_cursor(winit_cursor(self.cursor));
