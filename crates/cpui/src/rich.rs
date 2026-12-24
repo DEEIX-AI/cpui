@@ -379,50 +379,42 @@ impl Line<'_> {
                     }
                     let span = &self.strings[g_lo as usize..g_hi as usize];
                     let mut pos = at;
-                    let mut band = (f32::INFINITY, f32::NEG_INFINITY);
+                    // Of the run at `pos`: the room its clusters take, and their bytes. A cluster
+                    // goes whole to the run holding its first byte, so a piece may end past its
+                    // run.
+                    let none = ((f32::INFINITY, f32::NEG_INFINITY), (u32::MAX, 0));
+                    let (mut band, mut bytes) = none;
+                    let piece = |i: usize, band: (f32, f32), bytes: (u32, u32)| Piece {
+                        text: bytes,
+                        run: self.first_run + i as u32,
+                        row,
+                        x: x + band.0,
+                        w: band.1 - band.0,
+                        rtl,
+                        pads: (0.0, 0.0),
+                        grouped: true,
+                    };
                     self.fonts.clusters(font, span, dir, |c| {
-                        // Clusters come left to right, so a run of a right-to-left group is done
-                        // once the cluster reaches back past its first byte; a left-to-right one
-                        // once the cluster moves past its last.
+                        let first = g_lo + c.range.start as u32;
+                        // Clusters come left to right: towards the start of a right-to-left
+                        // group, and towards the end of a left-to-right one.
                         while pos + 1 < end
                             && match rtl {
-                                true => (self.runs[nth(pos)].text.0 - g_lo) as usize >= c.range.end,
-                                false => {
-                                    (self.runs[nth(pos)].text.1 - g_lo) as usize <= c.range.start
-                                }
+                                true => self.runs[nth(pos)].text.0 > first,
+                                false => self.runs[nth(pos)].text.1 <= first,
                             }
                         {
-                            let run = &self.runs[nth(pos)];
                             if band.1 > band.0 {
-                                pieces.push(Piece {
-                                    text: run.text,
-                                    run: self.first_run + nth(pos) as u32,
-                                    row,
-                                    x: x + band.0,
-                                    w: band.1 - band.0,
-                                    rtl,
-                                    pads: (0.0, 0.0),
-                                    grouped: true,
-                                });
+                                pieces.push(piece(nth(pos), band, bytes));
                             }
-                            band = (f32::INFINITY, f32::NEG_INFINITY);
+                            (band, bytes) = none;
                             pos += 1;
                         }
-                        band.0 = band.0.min(c.x);
-                        band.1 = band.1.max(c.x + c.width);
+                        band = (band.0.min(c.x), band.1.max(c.x + c.width));
+                        bytes = (bytes.0.min(first), bytes.1.max(g_lo + c.range.end as u32));
                     });
-                    let run = &self.runs[nth(pos)];
                     if band.1 > band.0 {
-                        pieces.push(Piece {
-                            text: run.text,
-                            run: self.first_run + nth(pos) as u32,
-                            row,
-                            x: x + band.0,
-                            w: band.1 - band.0,
-                            rtl,
-                            pads: (0.0, 0.0),
-                            grouped: true,
-                        });
+                        pieces.push(piece(nth(pos), band, bytes));
                     }
                     // The group takes the room the line it is drawn as takes, so what follows it
                     // starts where it does.

@@ -194,3 +194,35 @@ fn a_word_split_across_runs_of_one_font_is_shaped_as_one() {
         );
     }
 }
+
+#[test]
+fn a_cluster_split_across_runs_stays_whole_in_the_run_it_starts_in() {
+    let fonts = fonts();
+    let check = |dir, parts: &[&str], expected: &[(&str, u32)]| {
+        let text = parts.concat();
+        let mut to = 0;
+        let cuts: Vec<_> = (parts.iter())
+            .map(|part| {
+                to += part.len();
+                (to, RunKind::Text, 0.0)
+            })
+            .collect();
+        let pieces = lay_out(&fonts, &text, &runs(&text, &cuts), dir);
+        let pieces: Vec<_> = (pieces.iter())
+            .map(|p| (&text[p.text.0 as usize..p.text.1 as usize], p.run))
+            .collect();
+        assert_eq!(pieces, expected);
+    };
+    // A letter with its combining mark in the next run.
+    check(
+        Direction::Ltr,
+        &["ä", "é", "\u{308}ö"],
+        &[("ä", 0), ("é\u{308}", 1), ("ö", 2)],
+    );
+    // Right to left, where the run holding a cluster's first byte is on the right.
+    check(
+        Direction::Rtl,
+        &["ب", "\u{64e}ب"],
+        &[("ب", 1), ("ب\u{64e}", 0)],
+    );
+}
