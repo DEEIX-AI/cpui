@@ -27,12 +27,17 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::timeline` lists events in time order, for histories and activity logs. (#656)
 - `Ui::rating` chooses a number of stars. (#656)
 - `Ui::copy_button` copies a text and shows that it has. (#656)
+- `tab_min_w` on tabs gives every tab a least width. (#661)
+- `free_text` lets a combobox over a `String` take any text beside its options. (#661)
 
 ### Fixed
 
 - Number inputs and sliders with a decimal step land on the decimals shown, such as `0.3` rather than `0.30000000000000004`, and a maximum reached by stepping disables the + button. (#653)
 - Rich text draws an emoji sequence or a letter with its marks whole when a style change falls inside it, rather than dropping or splitting it. (#653)
 - Rich text keeps the font of each of two neighbouring words styled in several runs, such as bold text followed by regular text in Chinese. (#653)
+- A container’s context menu opens on a secondary click on the widgets inside it. (#661)
+- Screen readers read the name of a locked choice in a multiple combobox. (#661)
+
 
 ## [0.4.3] - 2026-12-21
 

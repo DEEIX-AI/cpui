@@ -142,6 +142,23 @@ use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
 use crate::wrap::LineBox;
 
+/// A locale's pattern with `value` in its `hole`, or after it where the pattern has none.
+struct Pattern<T> {
+    pattern: &'static str,
+    hole: &'static str,
+    value: T,
+}
+
+impl<T: Display> Display for Pattern<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (pattern, value) = (self.pattern, &self.value);
+        match pattern.split_once(self.hole) {
+            Some((before, after)) => write!(f, "{before}{value}{after}"),
+            None => write!(f, "{pattern} {value}"),
+        }
+    }
+}
+
 /// Widget kinds, part of derived ids.
 #[derive(Debug, Clone, Copy)]
 enum Kind {
