@@ -226,43 +226,67 @@ pub(crate) fn resolve_name(name: &str) -> Option<FontFile> {
     resolve_file_name(name).or_else(|| find_family(name))
 }
 
-/// Returns (normalized file name, path) for all files in the font directories.
+/// The files in the font directories, and the fonts that lookups by file name found in them.
 #[cfg(not(target_vendor = "apple"))]
-pub(super) fn font_files() -> Vec<(String, PathBuf)> {
-    let mut files = Vec::new();
-    for dir in font_dirs() {
-        walk(&dir, &mut files, 0);
+struct FontFiles {
+    /// (normalized file name, path), sorted by path.
+    index: std::sync::Arc<Vec<(String, PathBuf)>>,
+    /// Kept by normalized name, as ranking opens every matching file.
+    found: std::collections::HashMap<String, Option<FontFile>>,
+}
+
+#[cfg(not(target_vendor = "apple"))]
+impl FontFiles {
+    fn read() -> FontFiles {
+        let mut files = Vec::new();
+        for dir in font_dirs() {
+            walk(&dir, &mut files, 0);
+        }
+        // Sort so that the pick among several matches is stable.
+        files.sort_by(|a, b| a.1.cmp(&b.1));
+        FontFiles {
+            index: files.into(),
+            found: Default::default(),
+        }
     }
-    // Sort so that the pick among several matches is stable.
-    files.sort_by(|a, b| a.1.cmp(&b.1));
-    files
+
+    /// The files last read, once they have been.
+    fn last() -> std::sync::MutexGuard<'static, Option<FontFiles>> {
+        static LAST: std::sync::Mutex<Option<FontFiles>> = std::sync::Mutex::new(None);
+        LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
 }
 
-/// The [`font_files`] that lookups by file name search.
-///
-/// Read once: fonts installed while running are found by family name after a refresh, and by
-/// file name after a restart.
+/// Reads the font directories again, for lookups by file name too, and returns (normalized file
+/// name, path) for all files in them.
 #[cfg(not(target_vendor = "apple"))]
-fn font_index() -> &'static [(String, PathBuf)] {
-    static INDEX: std::sync::OnceLock<Vec<(String, PathBuf)>> = std::sync::OnceLock::new();
-    INDEX.get_or_init(font_files)
+pub(super) fn read_font_files() -> std::sync::Arc<Vec<(String, PathBuf)>> {
+    let files = FontFiles::read();
+    let index = files.index.clone();
+    *FontFiles::last() = Some(files);
+    index
 }
 
-/// Finds a font in a file whose name starts with `name`, remembering the answer: the index is
-/// read once, and ranking opens every matching file.
+/// Finds a font in a file whose name starts with `name`, remembering the answer until the font
+/// directories are read again.
 #[cfg(not(target_vendor = "apple"))]
 fn resolve_file_name(name: &str) -> Option<FontFile> {
-    use std::collections::HashMap;
-    use std::sync::{Mutex, PoisonError};
-
-    static FOUND: Mutex<Option<HashMap<String, Option<FontFile>>>> = Mutex::new(None);
-    let lock = || FOUND.lock().unwrap_or_else(PoisonError::into_inner);
     let key = normalize(name);
-    if let Some(found) = lock().as_ref().and_then(|found| found.get(&key)) {
-        return found.clone();
+    let index = {
+        let mut last = FontFiles::last();
+        let files = last.get_or_insert_with(FontFiles::read);
+        if let Some(found) = files.found.get(&key) {
+            return found.clone();
+        }
+        files.index.clone()
+    };
+    let found = by_file_name(&index, name);
+    // Another thread may have read the directories meanwhile.
+    if let Some(files) = FontFiles::last().as_mut()
+        && std::sync::Arc::ptr_eq(&files.index, &index)
+    {
+        files.found.insert(key, found.clone());
     }
-    let found = by_file_name(font_index(), name);
-    lock().get_or_insert_with(HashMap::new).insert(key, found.clone());
     found
 }
 
