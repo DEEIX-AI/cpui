@@ -1121,11 +1121,13 @@ pub(crate) fn ime_poll() -> bool {
 }
 
 /// Ends the composition the input method has open in `window`, whose text the interface dropped
-/// (macOS). Ignored elsewhere.
+/// (macOS and Windows). Ignored elsewhere.
 pub(crate) fn discard_composition(window: &Window) {
     #[cfg(target_os = "macos")]
     apple::discard_composition(window);
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    windows::cancel_composition(window);
+    #[cfg(not(any(target_os = "macos", windows)))]
     let _ = window;
 }
 

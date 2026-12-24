@@ -28,7 +28,7 @@ pub(crate) use drop::DropTarget;
 pub(crate) use file_dialog::{raise as raise_file_dialog, show as show_file_dialog};
 pub(crate) use frame::{keep_sizing_frame, request_inner_size, set_sizing_frame};
 pub(crate) use frame_clock::FrameClock;
-pub(crate) use ime::place_composition;
+pub(crate) use ime::{cancel_composition, place_composition};
 pub(crate) use rescale::follow as follow_suggested_place;
 pub(crate) use screens::{watch as watch_screens, work_area};
 pub(crate) use touchpad::Touchpad;
