@@ -82,6 +82,17 @@ fn clicks_select_one_row_toggle_with_command_and_extend_with_shift() {
 }
 
 #[test]
+fn shift_extends_from_a_row_the_app_chose() {
+    let mut harness = window(Page::default());
+    click(&mut harness, 1, false, false);
+    (harness.app.last, harness.app.picked) = (Some(5), [5].into());
+    harness.frame();
+    harness.hold_shift(true);
+    harness.key(Key::Down);
+    assert_eq!(picked(&harness), [5, 6]);
+}
+
+#[test]
 fn a_row_is_a_drag_out_source_and_the_table_keeps_its_clicks() {
     let mut harness = window(Page {
         drag_out: true,

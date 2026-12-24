@@ -881,6 +881,11 @@ impl<'u, 'a> Table<'u, 'a> {
         // Shift selects from the anchor, the row last selected without Shift, to the target.
         let (shift, command) = (ui.ctx.input.shift, ui.ctx.input.command);
         let mut anchor = ui.local((table, "anchor"), || None::<usize>).filter(|&row| row < rows);
+        let seen = ui.local((table, "seen"), || None::<usize>);
+        if before != seen {
+            // The app chose the row.
+            anchor = before;
+        }
         let mut selection_changed = false;
         if let Some(set) = selection.as_deref_mut() {
             // Rows that are gone are at the end: found without a walk of every selected row.
@@ -900,7 +905,6 @@ impl<'u, 'a> Table<'u, 'a> {
             }
         }
         let highlighted = moved.or(before);
-        let seen = ui.local((table, "seen"), || None::<usize>);
         let reveal = moved.or(highlighted.filter(|_| highlighted != seen));
         // Header, separator, rows, the frame's own edges, and room for a bar across that keeps
         // its own, or that has no rows to lie over.
