@@ -10,6 +10,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `keep_open` on menu items sets whether choosing one leaves the menu open, so a checked item can close it like any other. (#654)
 - `w` on dialogs and alert dialogs and `Ui::set_toast_width` set how wide they are. (#654)
 - `Date` and `Time` can be parsed from the text they display, with `str::parse`. (#654)
+- `tone` on progress bars colors them, such as for a quota almost used up or a job that failed. (#654)
 
 ### Fixed
 

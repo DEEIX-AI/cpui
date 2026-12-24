@@ -769,6 +769,10 @@ impl Catalog {
         row(ui, "ui.progress", "Of unknown length", |ui| {
             ui.progress(None);
         });
+        row(ui, "ui.progress", "Tones", |ui| {
+            ui.progress(0.82).tone(cpui::Tone::Warning);
+            ui.progress(0.97).tone(cpui::Tone::Danger);
+        });
         row(ui, "ui.progress", "With a label", |ui| {
             ui.row().w_fill().gap(12).children(|ui| {
                 ui.progress(0.62);
