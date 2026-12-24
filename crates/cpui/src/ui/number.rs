@@ -15,7 +15,7 @@ const REPEAT_AFTER: Duration = Duration::from_millis(400);
 const REPEAT_EVERY: Duration = Duration::from_millis(80);
 
 mod sealed {
-    pub trait Sealed: Sized {
+    pub trait Sealed: Sized + 'static {
         fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self;
         fn fraction(self, lo: Self, hi: Self) -> f64;
     }
@@ -535,7 +535,16 @@ impl<N: Num> Widget for NumberInput<'_, N> {
                     false
                 });
             }
-            if !focused || stepped {
+            // The app may set another value while the field has the keyboard. What it makes of a
+            // typed number right away, as by rounding, leaves the typed text alone.
+            let (seen, typed) = match focused {
+                true => ui.local("seen", || (before, false)),
+                false => (before, false),
+            };
+            let shows = |typed: N| typed.clamp_to(lo, hi).same(before);
+            let replaced =
+                !typed && !seen.same(before) && !N::parse(text.trim()).is_some_and(shows);
+            if !focused || stepped || replaced {
                 text.clear();
                 value.write_to(decimals, &mut text);
             }
@@ -578,6 +587,11 @@ impl<N: Num> Widget for NumberInput<'_, N> {
                 }
             }
             let input = input.expect("the field is one of the parts");
+            if ui.ctx.focus == Some(field) {
+                // Enter ends the typing: a value set for it is shown.
+                let typed = input.changed && !input.submitted;
+                ui.local_mut("seen", || (value, typed), |seen| *seen = (value, typed));
+            }
             // Assistive technology sees the whole widget as one spin button.
             if let Some(access) = ui.ctx.access.iter_mut().rev().find(|a| a.id == field) {
                 access.role = accesskit::Role::SpinButton;
