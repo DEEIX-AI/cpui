@@ -102,6 +102,8 @@ pub(super) struct MenuRow {
     pub(super) checked: Option<bool>,
     /// Whether an item that is switched on and off is on; `None` for the others.
     pub(super) toggled: Option<bool>,
+    /// Whether choosing the item keeps the menu open; `None` for the default.
+    pub(super) keep_open: Option<bool>,
     /// A second, quieter line under the text.
     pub(super) description: Option<Range<u32>>,
     pub(super) icon: Option<IconSource>,
@@ -565,8 +567,9 @@ impl<'a> Ui<'a> {
         access.disabled = disabled;
         access.shortcut = row.shortcut;
         if response.clicked {
-            // Toggled items and submenu triggers leave the menu open.
-            ui.chosen |= row.toggled.is_none() && row.submenu.is_none();
+            // Toggled items and submenu triggers leave the menu open unless overridden.
+            let keep_open = row.keep_open.unwrap_or(row.toggled.is_some());
+            ui.chosen |= !keep_open && row.submenu.is_none();
             if let Some(action) = row.action {
                 ui.ctx.trigger(action);
             }
@@ -885,6 +888,32 @@ impl Element<'_, '_, MenuItem> {
     /// ```
     pub fn checked(self, checked: bool) -> Self {
         self.with(|m| m.row.toggled = Some(checked))
+    }
+
+    /// Keeps the menu open after choosing the item when `keep_open` is true. Toggled items stay
+    /// open by default; `.checked(value).keep_open(false)` makes a checked item an ordinary
+    /// command that closes the menu, such as a view option showing its current state.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut hidden = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// let view = ui.button("View").response();
+    /// ui.dropdown_menu(&view).children(|ui| {
+    ///     if ui
+    ///         .menu_item("Hide system processes")
+    ///         .checked(hidden)
+    ///         .keep_open(false)
+    ///         .clicked()
+    ///     {
+    ///         hidden = !hidden;
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn keep_open(self, keep_open: bool) -> Self {
+        self.with(|m| m.row.keep_open = Some(keep_open))
     }
 
     /// A destructive command: the text and icon take the danger color.

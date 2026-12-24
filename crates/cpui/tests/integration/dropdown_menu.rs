@@ -13,6 +13,7 @@ struct Page {
     renamed: u32,
     deleted: u32,
     bold: bool,
+    compact: bool,
 }
 
 impl App for Page {
@@ -25,6 +26,10 @@ impl App for Page {
                 let bold = ui.menu_item("Bold").description("Heavier text").checked(self.bold);
                 if bold.clicked() {
                     self.bold = !self.bold;
+                }
+                let compact = ui.menu_item("Compact").checked(self.compact).keep_open(false);
+                if compact.clicked() {
+                    self.compact = !self.compact;
                 }
                 ui.menu_item("Paste").disabled(true);
             });
@@ -111,6 +116,23 @@ fn a_checked_item_switches_and_leaves_the_menu_open() {
     harness.frame();
     harness.frame();
     assert!(!harness.app.bold && is_open(&harness));
+}
+
+#[test]
+fn a_checked_item_can_close_the_menu_when_chosen() {
+    let mut harness = window(Page::default());
+    harness.click(Role::Button, "More");
+    harness.frame();
+    let compact = harness.get(Role::MenuItemCheckBox, "Compact").node;
+    assert_eq!(compact.toggled(), Some(cpui::accesskit::Toggled::False));
+    harness.click(Role::MenuItemCheckBox, "Compact");
+    harness.frame();
+    assert!(harness.app.compact);
+    assert!(!is_open(&harness));
+    harness.click(Role::Button, "More");
+    harness.frame();
+    let compact = harness.get(Role::MenuItemCheckBox, "Compact").node;
+    assert_eq!(compact.toggled(), Some(cpui::accesskit::Toggled::True));
 }
 
 #[test]
