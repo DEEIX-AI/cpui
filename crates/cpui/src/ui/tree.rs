@@ -902,7 +902,14 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                     ui.ctx.tree.close();
                 }
                 if branch {
-                    toggle |= ui.tree_arrow(turn).clicked;
+                    let arrow = ui.tree_arrow(turn);
+                    let live = !ui.disabled && !ui.inert;
+                    if live && ui.ctx.input.pressed && ui.ctx.hot == Some(arrow.id) {
+                        // The keyboard stays in the tree, as with a press on the rest of the row.
+                        let ctx = &mut *ui.ctx;
+                        (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
+                    }
+                    toggle |= arrow.clicked;
                 } else {
                     ui.leaf(Style::default().w(ARROW), (0.0, 0.0), Content::Box);
                 }
