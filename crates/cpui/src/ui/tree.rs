@@ -318,6 +318,9 @@ impl Ui<'_> {
             range_move: false,
             select_all: false,
         };
+        if self.disabled || self.inert {
+            return empty;
+        }
         let ctx = &mut *self.ctx;
         let Some(start) =
             (ctx.last_tree_lines.iter()).position(|l| l.tree == tree && Some(l.item) == ctx.focus)
