@@ -400,15 +400,20 @@ pub(crate) fn shows_alpha(event_loop: &winit::event_loop::ActiveEventLoop) -> bo
 }
 
 /// Lets the pointer through `window` to what is behind it, or stops doing so. `transparent`
-/// tells whether the window keeps alpha.
+/// tells whether the window keeps alpha. Returns `true` where that waits for the next frame shown,
+/// on Wayland.
 #[cfg_attr(not(windows), allow(unused_variables))]
-pub(crate) fn set_click_through(window: &Window, click_through: bool, transparent: bool) {
+pub(crate) fn set_click_through(window: &Window, click_through: bool, transparent: bool) -> bool {
     // Unsupported on the web and mobile, where the error is the answer.
     let _ = window.set_cursor_hittest(!click_through);
     #[cfg(windows)]
     if click_through && !transparent {
         windows::show_layered(window);
     }
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    return linux::is_wayland(window);
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    false
 }
 
 /// Asks for attention for `window`, or stops asking (except on Wayland, where only focus ends a

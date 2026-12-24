@@ -899,9 +899,13 @@ impl View {
     /// Lets the pointer through the window or not, if asked and not already so.
     pub(super) fn set_click_through(&mut self, click_through: Option<bool>) {
         if let Some(click_through) = click_through.filter(|&wanted| wanted != self.click_through)
-            && let Some(window) = self.window()
+            && let Some(surface) = &mut self.surface
         {
-            platform::set_click_through(window, click_through, self.transparent);
+            if platform::set_click_through(&surface.window, click_through, self.transparent) {
+                // A frame that changes nothing is not shown.
+                surface.renderer.invalidate();
+                surface.window.request_redraw();
+            }
             self.click_through = click_through;
         }
     }
