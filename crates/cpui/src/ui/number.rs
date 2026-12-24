@@ -373,7 +373,8 @@ impl<N: Num> Element<'_, '_, NumberInput<'_, N>> {
 
     /// Muted text inside the field before the number, such as a currency.
     ///
-    /// It is not part of the value, and a click on it focuses the field.
+    /// It is not part of the value, and a click on it focuses the field. Screen readers read it
+    /// as a text beside the field.
     ///
     /// # Examples
     ///
@@ -391,7 +392,8 @@ impl<N: Num> Element<'_, '_, NumberInput<'_, N>> {
 
     /// Muted text inside the field after the number, such as a unit.
     ///
-    /// It is not part of the value, and a click on it focuses the field.
+    /// It is not part of the value, and a click on it focuses the field. Screen readers read it
+    /// as a text beside the field.
     ///
     /// # Examples
     ///

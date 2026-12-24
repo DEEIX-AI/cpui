@@ -540,8 +540,8 @@ impl Element<'_, '_, TextInput<'_>> {
 
     /// Muted text inside the frame before the value, such as a currency or `https://`.
     ///
-    /// It is not part of the value, and a click on it focuses the input. A multiline input
-    /// ignores it.
+    /// It is not part of the value, and a click on it focuses the input. Screen readers read it
+    /// as a text beside the input. A multiline input ignores it.
     ///
     /// # Examples
     ///
@@ -559,8 +559,8 @@ impl Element<'_, '_, TextInput<'_>> {
 
     /// Muted text inside the frame after the value, such as a unit.
     ///
-    /// It is not part of the value, and a click on it focuses the input. A multiline input
-    /// ignores it.
+    /// It is not part of the value, and a click on it focuses the input. Screen readers read it
+    /// as a text beside the input. A multiline input ignores it.
     ///
     /// # Examples
     ///
@@ -580,7 +580,8 @@ impl Element<'_, '_, TextInput<'_>> {
     /// [`max_length`](Self::max_length) if there is one, such as `42/160`.
     ///
     /// It is at the end of a single line, inside the frame, and under a multiline input. It
-    /// turns the danger color when the app sets a text over the limit.
+    /// turns the danger color when the app sets a text over the limit. Screen readers read it as a
+    /// text after the input.
     ///
     /// # Examples
     ///
@@ -1110,6 +1111,11 @@ impl Widget for TextInput<'_> {
         ui.ctx.composed = composed;
         let muted = theme.muted_foreground;
         let glyph = size + 2.0;
+        // A text beside the input, which screen readers read as any other.
+        let beside = |ui: &mut Ui<'_>, part: &str, text: Range<u32>, size: f32, color: Color| {
+            let node = ui.text_leaf_range(text.clone(), size, color, false);
+            ui.describe(id.with(part), node, accesskit::Role::Label).value = text;
+        };
         if grouped {
             let outer = ui.open(framed(Style::row().gap(gap)), Content::Box);
             if !disabled {
@@ -1119,7 +1125,7 @@ impl Widget for TextInput<'_> {
                 ui.icon_slot(&icon, glyph, muted);
             }
             if !prefix.is_empty() {
-                ui.text_leaf_range(prefix, size, muted, false);
+                beside(ui, "prefix", prefix, size, muted);
             }
         }
         // Under a multiline input the count has a line of its own, so it covers no text.
@@ -1150,6 +1156,23 @@ impl Widget for TextInput<'_> {
             ui.scrollbar(x, x_state, corner, Scrollbar::Hover);
         }
         ui.ctx.tree.close();
+        // Before what follows it in the frame, which is read in this order.
+        let role = if bare {
+            accesskit::Role::ComboBox
+        } else if password {
+            accesskit::Role::PasswordInput
+        } else if multiline {
+            accesskit::Role::MultilineTextInput
+        } else {
+            accesskit::Role::TextInput
+        };
+        let access = ui.describe(id, node, role);
+        if placeholder_shown {
+            access.placeholder = text;
+        } else {
+            access.value = committed.unwrap_or(text);
+        }
+        (access.disabled, access.read_only) = (disabled, read_only);
         let count = count.map(|count| {
             let over = max_length.is_some_and(|limit| count > limit);
             let color = if over { theme.danger } else { muted };
@@ -1162,7 +1185,7 @@ impl Widget for TextInput<'_> {
         if below && let Some((text, color)) = count.clone() {
             let row = Style::row().w_fill().justify_end().dimmed(&theme, disabled);
             ui.open(row, Content::Box);
-            ui.text_leaf_range(text, theme.font_size_sm, color, false);
+            beside(ui, "count", text, theme.font_size_sm, color);
             ui.ctx.tree.close();
             ui.ctx.tree.close();
         }
@@ -1175,10 +1198,10 @@ impl Widget for TextInput<'_> {
         ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
         if grouped {
             if !suffix.is_empty() {
-                ui.text_leaf_range(suffix, size, muted, false);
+                beside(ui, "suffix", suffix, size, muted);
             }
             if let Some((text, color)) = count {
-                ui.text_leaf_range(text, theme.font_size_sm, color, false);
+                beside(ui, "count", text, theme.font_size_sm, color);
             }
             if clearable && !read_only && filled {
                 let color = if clear_hover { theme.foreground } else { muted };
@@ -1227,22 +1250,6 @@ impl Widget for TextInput<'_> {
             }
             ui.ctx.tree.close();
         }
-        let role = if bare {
-            accesskit::Role::ComboBox
-        } else if password {
-            accesskit::Role::PasswordInput
-        } else if multiline {
-            accesskit::Role::MultilineTextInput
-        } else {
-            accesskit::Role::TextInput
-        };
-        let access = ui.describe(id, node, role);
-        if placeholder_shown {
-            access.placeholder = text;
-        } else {
-            access.value = committed.unwrap_or(text);
-        }
-        (access.disabled, access.read_only) = (disabled, read_only);
         response
     }
 }
