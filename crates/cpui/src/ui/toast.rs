@@ -423,6 +423,8 @@ impl Drop for Toast<'_, '_> {
         } else {
             DURATION
         }));
+        // One too long for the clock never ends.
+        let duration = duration.filter(|&d| now.checked_add(d).is_some());
         let index = match ctx.toasts.iter().position(|t| t.id == id) {
             Some(i) => i,
             None => {
