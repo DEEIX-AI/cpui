@@ -1,5 +1,7 @@
 //! PNG images: decoding, for emoji bitmaps and images, and encoding, for the clipboard.
 
+use miniz_oxide::inflate::{self, DecompressError, TINFLStatus};
+
 /// Decodes a PNG of any color type and bit depth, interlaced or not, to its size and straight
 /// 8-bit RGBA, of at most `max_pixels` pixels.
 ///
@@ -29,7 +31,17 @@ pub fn decode(png: &[u8], max_pixels: usize) -> Result<(u32, u32, Vec<u8>), &'st
     if width.checked_mul(height).is_none_or(|pixels| pixels > max_pixels) {
         return Err("the image is too large");
     }
-    let raw = miniz_oxide::inflate::decompress_to_vec_zlib(&compressed).map_err(|_| DAMAGED)?;
+    let stride = |columns: usize| (columns * header.bits_per_pixel()).div_ceil(8);
+    // The bytes the passes read: more are not inflated, however many the data holds.
+    let needed = (header.passes().iter())
+        .map(|pass| pass.size(width, height))
+        .filter(|&(columns, _)| columns > 0)
+        .map(|(columns, rows)| (stride(columns) + 1) * rows)
+        .sum();
+    let raw = match inflate::decompress_to_vec_zlib_with_limit(&compressed, needed) {
+        Err(error) if error.status != TINFLStatus::HasMoreOutput => return Err(DAMAGED),
+        Ok(raw) | Err(DecompressError { output: raw, .. }) => raw,
+    };
     let mut rgba = vec![0; width * height * 4];
     let mut rest = &raw[..];
     for pass in header.passes() {
@@ -37,7 +49,7 @@ pub fn decode(png: &[u8], max_pixels: usize) -> Result<(u32, u32, Vec<u8>), &'st
         if columns == 0 || rows == 0 {
             continue;
         }
-        let stride = (columns * header.bits_per_pixel()).div_ceil(8);
+        let stride = stride(columns);
         let image = rest.get(..(stride + 1) * rows).ok_or(DAMAGED)?;
         rest = &rest[image.len()..];
         let mut previous = vec![0; stride];
