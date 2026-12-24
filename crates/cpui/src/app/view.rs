@@ -1397,6 +1397,9 @@ impl View {
                 self.touched = true;
                 self.redraw();
             }
+            // A pen near the screen moves without touching it.
+            WindowEvent::Touch(touch)
+                if touch.phase == TouchPhase::Moved && !self.touch.is_active() => {}
             WindowEvent::Touch(touch) => {
                 let p = touch.location.to_logical::<f32>(scale);
                 let (id, at) = (touch.id, (p.x, p.y));
