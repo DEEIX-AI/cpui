@@ -368,7 +368,11 @@ fn walk(dir: &std::path::Path, out: &mut Vec<(String, PathBuf)>, depth: usize) {
 
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        // The listing knows the kind, except where a link leads.
+        let dir = entry
+            .file_type()
+            .is_ok_and(|kind| kind.is_dir() || (kind.is_symlink() && path.is_dir()));
+        if dir {
             walk(&path, out, depth + 1);
             continue;
         }
