@@ -1636,6 +1636,7 @@ impl View {
         }
         if code.is_none_or(|code| matches!(code, KeyCode::Char(_)))
             && !(modifiers.control_key() || modifiers.super_key())
+            && (platform::apple_keys() || !modifiers.alt_key())
             && let Some(text) = &event.text
             && !text.chars().any(char::is_control)
         {
