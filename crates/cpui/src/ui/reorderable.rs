@@ -365,7 +365,9 @@ impl<'a, T, H: Hash, K: Fn(&T) -> H> Reorderable<'_, 'a, T, K> {
                 let landed = carried.is_none() && (at - slot).abs() <= 0.5;
                 sliding |= carried.is_none() && !landed;
                 if landed {
+                    // The next frame builds it in its place again.
                     order.landing = None;
+                    ui.ctx.repaint = true;
                 }
                 // Raised while carried, settling as it lands.
                 let raised = ui.ctx.animate_slower_effect(
