@@ -867,6 +867,11 @@ impl View {
     pub(super) fn unhide(&mut self) {
         self.visible = true;
         if let Some(surface) = &mut self.surface {
+            // Only a restored window has a size to draw at.
+            #[cfg(windows)]
+            if std::mem::take(&mut self.minimized) {
+                surface.window.set_minimized(false);
+            }
             surface.renderer.set_occluded(false);
             surface.renderer.invalidate();
         }

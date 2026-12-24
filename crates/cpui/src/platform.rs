@@ -589,6 +589,12 @@ pub(crate) fn hide_window(window: &Window) -> Option<winit::dpi::Position> {
     let place = window.outer_position().ok().map(Into::into);
     #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
     let place = None;
+    // winit knows only of a window it minimized itself, and hiding one the shell minimized would
+    // otherwise clear that state without restoring its place.
+    #[cfg(windows)]
+    if window.is_minimized() == Some(true) {
+        window.set_minimized(true);
+    }
     window.set_visible(false);
     place
 }
