@@ -230,6 +230,8 @@ pub(super) struct View {
     wheel_ended: Option<Instant>,
     /// Whether the window is minimized. Keep the layout and scroll positions until it returns.
     minimized: bool,
+    /// Maximize the window once it leaves full screen, where it cannot be both.
+    remaximize: bool,
     /// The scale changed and no frame was drawn since.
     rescaled: bool,
     /// Android: last IME state change and last inset read.
@@ -337,6 +339,7 @@ impl View {
             lifted: false,
             wheel_ended: None,
             minimized: false,
+            remaximize: false,
             rescaled: false,
             touched: false,
             attention: Asked::default(),
@@ -687,7 +690,7 @@ impl View {
             window.set_title(title);
         }
         if let Some(fullscreen) = output.fullscreen {
-            window.set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+            self.set_fullscreen(&window, fullscreen);
         }
         if let Some(always_on_top) = output.always_on_top {
             window.set_window_level(window_level(always_on_top));
@@ -697,7 +700,13 @@ impl View {
             platform::minimize(&window);
         }
         if let Some(maximized) = output.window_maximized.filter(|_| !MOBILE) {
-            window.set_maximized(maximized);
+            if self.maximizes_later(&window) {
+                self.remaximize = maximized;
+                self.sync_maximized();
+                window.request_redraw();
+            } else {
+                window.set_maximized(maximized);
+            }
         }
         if output.focus_window {
             platform::focus_window(&window, None);
@@ -715,7 +724,7 @@ impl View {
         if let Some(out) = output.drag_out.take() {
             self.start_drag_out(&window, &out, shared);
         }
-        if output.title_bar_double_click {
+        if output.title_bar_double_click && !self.maximizes_later(&window) {
             platform::title_bar_double_click(&window);
         }
         // Physical pixels of the content, as hit testing counts them; only for a title bar of the
@@ -948,9 +957,34 @@ impl View {
 
     /// Tells the interface whether the window is maximized, which comes with a resize.
     pub(super) fn sync_maximized(&mut self) {
-        let maximized =
-            !MOBILE && self.window().is_some_and(|window| platform::is_maximized(window));
+        let maximized = !MOBILE
+            && (self.remaximize
+                || self.window().is_some_and(|window| platform::is_maximized(window)));
         self.ctx.set_window_maximized(maximized);
+    }
+
+    /// Whether a maximized state has to wait until the window leaves full screen: on Windows, the
+    /// content of a maximized window without the system's decorations never covers the taskbar.
+    fn maximizes_later(&self, window: &WinitWindow) -> bool {
+        cfg!(windows) && !self.decorated(self.transparent) && window.fullscreen().is_some()
+    }
+
+    /// Enters or leaves full screen, for which a window that [`Self::maximizes_later`] is
+    /// restored first and maximized again after.
+    fn set_fullscreen(&mut self, window: &WinitWindow, fullscreen: bool) {
+        if fullscreen
+            && cfg!(windows)
+            && !self.decorated(self.transparent)
+            && window.fullscreen().is_none()
+            && window.is_maximized()
+        {
+            self.remaximize = true;
+            window.set_maximized(false);
+        }
+        window.set_fullscreen(fullscreen.then_some(Fullscreen::Borderless(None)));
+        if !fullscreen && std::mem::take(&mut self.remaximize) {
+            window.set_maximized(true);
+        }
     }
 
     /// Sends a decoration change to the window. A window that is full screen takes it when it
