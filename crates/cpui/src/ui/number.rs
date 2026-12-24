@@ -123,6 +123,29 @@ macro_rules! integers {
 
 integers!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
+/// The fewest decimal places that write `value` exactly at its own precision, or `None` when it
+/// has more than an `f64` keeps, as `1.0 / 3.0` does.
+fn places<N: Num>(value: N) -> Option<u32> {
+    let wide = value.to_f64();
+    (0..=f64::DIGITS).find(|&places| {
+        let scale = 10_f64.powi(places as i32);
+        N::from_f64((wide * scale).round() / scale) == value
+    })
+}
+
+/// `sum`, of `value` and `step`, rounded to the more decimal places of the two, so that the
+/// rounding errors of binary fractions do not add up.
+fn snap<N: Num>(sum: f64, value: N, step: N) -> N {
+    if let Some((a, b)) = places(value).zip(places(step)) {
+        let scale = 10_f64.powi(a.max(b) as i32);
+        let scaled = sum * scale;
+        if scaled.is_finite() {
+            return N::from_f64(scaled.round() / scale);
+        }
+    }
+    N::from_f64(sum)
+}
+
 macro_rules! floats {
     ($($t:ty),*) => {$(
         impl sealed::Sealed for $t {
@@ -130,14 +153,15 @@ macro_rules! floats {
                 let (start, end) = (lo.to_f64(), hi.to_f64());
                 let span = end - start;
                 let offset = at * span;
-                let Some(step) = step.map(Num::to_f64) else {
+                let Some(step) = step else {
                     return Num::clamp_to(Self::from_f64(start + offset), lo, hi);
                 };
-                if offset >= span - (span % step) * 0.5 {
+                let by = step.to_f64();
+                if offset >= span - (span % by) * 0.5 {
                     return hi;
                 }
-                let offset = (offset / step).round() * step;
-                Num::clamp_to(Self::from_f64(start + offset), lo, hi)
+                let sum = start + (offset / by).round() * by;
+                Num::clamp_to(snap(sum, lo, step), lo, hi)
             }
             fn fraction(self, lo: Self, hi: Self) -> f64 {
                 (self.to_f64() - lo.to_f64()) / (hi.to_f64() - lo.to_f64())
@@ -165,7 +189,8 @@ macro_rules! floats {
                 if self.is_nan() { lo } else { self.max(lo).min(hi) }
             }
             fn offset(self, step: Self, up: bool) -> Self {
-                if up { self + step } else { self - step }
+                let by = if up { step.to_f64() } else { -step.to_f64() };
+                snap(self.to_f64() + by, self, step)
             }
             fn parse(text: &str) -> Option<Self> {
                 text.parse::<$t>().ok().filter(|value| value.is_finite())
