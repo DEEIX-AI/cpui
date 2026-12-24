@@ -1,4 +1,4 @@
-//! Apple features winit lacks: frame pacing, clipboard, text inserted by the IME on key press, file
+//! Apple features winit lacks: frame pacing, clipboard, text the IME inserts uncomposed, file
 //! dialogs, asking before quitting and the Dock (macOS), and system text field input (iOS).
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
