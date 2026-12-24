@@ -786,6 +786,11 @@ impl Catalog {
                 .icon(IconName::Folder)
                 .description("Drop files on the window.");
         });
+        row(ui, "ui.empty", "Result", |ui| {
+            ui.empty("Payment failed")
+                .tone(cpui::Tone::Danger)
+                .description("Your card was declined.");
+        });
         row(ui, "ui.empty", "Title only", |ui| {
             ui.empty("No results");
         });

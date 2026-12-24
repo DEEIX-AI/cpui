@@ -19,6 +19,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `today_button` on calendars and date pickers chooses today. (#655)
 - `marks` on sliders and range sliders marks values on the track. (#655)
 - `Select::placeholder` shows a text while nothing is chosen. (#655)
+- `Empty::tone` colors the icon of an empty state, for result pages. (#655)
 
 ### Fixed
 

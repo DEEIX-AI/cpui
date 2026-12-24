@@ -600,6 +600,7 @@ pub struct Empty<'u, 'a> {
     title: Range<u32>,
     description: Option<Range<u32>>,
     icon: Option<IconSource>,
+    tone: Tone,
     shown: bool,
 }
 
@@ -627,12 +628,31 @@ impl<'a> Ui<'a> {
             title,
             description: None,
             icon: None,
+            tone: Tone::Neutral,
             shown: false,
         }
     }
 }
 
 impl<'a> Empty<'_, 'a> {
+    /// Colors the icon and its tile, for the page after something succeeded or failed. Without
+    /// an [`icon`](Self::icon), a tone other than neutral shows its own.
+    ///
+    /// Screen readers are not told the color, so say what happened in the title.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # use cpui::Tone;
+    /// ui.empty("Payment received").tone(Tone::Success);
+    /// # });
+    /// ```
+    pub fn tone(mut self, tone: Tone) -> Self {
+        self.tone = tone;
+        self
+    }
+
     /// A large muted icon above the title.
     ///
     /// # Examples
@@ -686,15 +706,18 @@ impl<'a> Empty<'_, 'a> {
             self.description.clone(),
             self.icon.clone(),
         );
+        let tone = self.tone;
+        let icon = icon.or((tone != Tone::Neutral).then(|| tone.icon().into()));
+        let (tint, color) = tone.colors(&t);
         let outer = Style::column().fill().center().p(t.spacing * 3.0);
         self.ui.container(outer).children(|ui| {
             let inner = Style::column().max_w(t.wider(400.0)).items_center();
             ui.container(inner).children(|ui| {
                 // The icon sits in a tile, as a picture of what is missing.
                 if let Some(icon) = icon {
-                    let tile = Style::row().w(40).h(40).center().rounded(t.radius_lg).bg(t.muted);
+                    let tile = Style::row().w(40).h(40).center().rounded(t.radius_lg).bg(tint);
                     ui.container(tile).children(|ui| {
-                        ui.icon_slot(&icon, 22.0, t.foreground);
+                        ui.icon_slot(&icon, 22.0, color);
                     });
                     ui.container(Style::default().h(t.spacing * 2.0));
                 }
