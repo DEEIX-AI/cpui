@@ -76,10 +76,10 @@ impl View {
             return;
         };
         let (screen, shadows) = *self.popups.screen.get_or_insert_with(|| {
-            (
-                platform::popup::screen_around(&window),
-                platform::popup::shows_alpha(),
-            )
+            let screen = platform::popup::screen_around(&window);
+            // Asked only where popups leave the window: it takes a connection to X.
+            let shadows = screen.is_some() && platform::popup::shows_alpha();
+            (screen, shadows)
         });
         // An X11 popup window stays above other applications, so only the focused window has any.
         let x11 = cfg!(all(
