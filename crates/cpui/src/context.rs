@@ -581,6 +581,8 @@ pub struct Context {
     pub(crate) edit_command: Option<(Id, text::EditCommand)>,
     /// The edit menu a right click opened on a text input or selectable text.
     pub(crate) text_menu: Option<crate::ui::TextMenu>,
+    /// The first nodes of the touch selection and of the edit menu, which end the tree.
+    text_floats: (usize, usize),
     /// Widgets the app gives a context menu of its own, this pass.
     pub(crate) context_menu_targets: IdSet<Id>,
     /// The context menu this click opened and the area of its target, this pass.
@@ -984,6 +986,7 @@ impl Context {
             editables: Vec::new(),
             edit_command: None,
             text_menu: None,
+            text_floats: (0, 0),
             context_menu_targets: IdSet::default(),
             menu_claim: None,
             touch: touch::TouchSelection::default(),
@@ -1627,7 +1630,9 @@ impl Context {
         app.ui(&mut Ui::new(self, renderer));
         Ui::new(self, renderer).window_buttons();
         Ui::new(self, renderer).toasts();
+        self.text_floats.0 = self.tree.nodes.len();
         Ui::new(self, renderer).touch_selection();
+        self.text_floats.1 = self.tree.nodes.len();
         Ui::new(self, renderer).text_menu();
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
@@ -1683,6 +1688,20 @@ impl Context {
         false
     }
 
+    /// The node float `i` was opened from: its parent, or for the handles and the edit menu of a
+    /// text, which are declared at the end of the frame, that text.
+    fn float_opener(&self, i: usize) -> usize {
+        let parent = self.tree.nodes[i].parent;
+        let (touch, menu) = self.text_floats;
+        let text = match parent {
+            0 if i >= menu => self.text_menu.map(|m| m.target),
+            0 if i >= touch => self.touch.owner,
+            _ => None,
+        };
+        let node = text.and_then(|id| self.widgets.iter().find(|w| w.0 == id)).map(|w| w.1);
+        node.unwrap_or(parent) as usize
+    }
+
     fn after_layout(&mut self) -> Option<Rect> {
         let n = self.tree.nodes.len();
         let scale = self.scale;
@@ -1700,7 +1719,7 @@ impl Context {
                 (all, (0, 0, i32::MAX, i32::MAX), 0)
             } else if node.float.is_some() {
                 self.top_layer += 1;
-                self.layer_parents.push(self.layers[node.parent as usize]);
+                self.layer_parents.push(self.layers[self.float_opener(i)]);
                 let (window, screen) = (self.tree.nodes[0].rect, self.tree.screen);
                 let bounds = node.float.map_or(window, |place| {
                     float_bounds(place, node.at_pointer, window, screen)
