@@ -194,3 +194,151 @@ fn a_word_split_across_runs_of_one_font_is_shaped_as_one() {
         );
     }
 }
+
+#[test]
+fn a_cluster_spanning_runs_keeps_its_full_byte_range_and_caret_end() {
+    // Minimal COLR font mapping U+1F469 and U+1F4BB so emoji sequences form one cluster
+    // deterministically even on machines without a system color emoji font.
+    fn emoji_stub() -> &'static [u8] {
+        static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        BYTES
+            .get_or_init(|| {
+                let mut head = [0u8; 54];
+                head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+                head[12..16].copy_from_slice(&0x5F0F_3CF5u32.to_be_bytes());
+                head[18..20].copy_from_slice(&1000u16.to_be_bytes());
+                head[44..46].copy_from_slice(&8u16.to_be_bytes());
+                head[48..50].copy_from_slice(&2i16.to_be_bytes());
+
+                let mut hhea = [0u8; 36];
+                hhea[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+                hhea[4..6].copy_from_slice(&800i16.to_be_bytes());
+                hhea[6..8].copy_from_slice(&(-200i16).to_be_bytes());
+                hhea[10..12].copy_from_slice(&500u16.to_be_bytes());
+                hhea[34..36].copy_from_slice(&2u16.to_be_bytes());
+
+                let mut maxp = [0u8; 32];
+                maxp[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
+                maxp[4..6].copy_from_slice(&2u16.to_be_bytes());
+
+                let hmtx: Vec<u8> =
+                    [500u16, 0, 500, 0].into_iter().flat_map(u16::to_be_bytes).collect();
+                let mut cmap = Vec::with_capacity(52);
+                for v in [0u16, 1, 3, 10] {
+                    cmap.extend_from_slice(&v.to_be_bytes());
+                }
+                cmap.extend_from_slice(&12u32.to_be_bytes());
+                for v in [12u16, 0] {
+                    cmap.extend_from_slice(&v.to_be_bytes());
+                }
+                for v in [40u32, 0, 2, 0x1F469, 0x1F469, 1, 0x1F4BB, 0x1F4BB, 1] {
+                    cmap.extend_from_slice(&v.to_be_bytes());
+                }
+                let mut colr = Vec::with_capacity(14);
+                colr.extend_from_slice(&[0, 0, 0, 0]);
+                colr.extend_from_slice(&14u32.to_be_bytes());
+                colr.extend_from_slice(&14u32.to_be_bytes());
+                colr.extend_from_slice(&0u16.to_be_bytes());
+
+                let tables: [(&[u8; 4], &[u8]); 8] = [
+                    (b"COLR", &colr),
+                    (b"cmap", &cmap),
+                    (b"glyf", &[0, 0]),
+                    (b"head", &head),
+                    (b"hhea", &hhea),
+                    (b"hmtx", &hmtx),
+                    (b"loca", &[0; 6]),
+                    (b"maxp", &maxp),
+                ];
+                let mut out = Vec::new();
+                out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+                for v in [tables.len() as u16, 128, 3, 0] {
+                    out.extend_from_slice(&v.to_be_bytes());
+                }
+                let mut offset = 12 + tables.len() * 16;
+                for (tag, data) in tables {
+                    out.extend_from_slice(tag);
+                    out.extend_from_slice(&0u32.to_be_bytes());
+                    out.extend_from_slice(&(offset as u32).to_be_bytes());
+                    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+                    offset += (data.len() + 3) & !3;
+                }
+                for (_, data) in tables {
+                    out.extend_from_slice(data);
+                    out.resize((out.len() + 3) & !3, 0);
+                }
+                out
+            })
+            .as_slice()
+    }
+
+    let mut set = FontSet::default();
+    set.ui = vec![
+        cpui_render::FontSpec::Bytes(include_bytes!("../../../../assets/fonts/Inter-Regular.ttf")),
+        cpui_render::FontSpec::Bytes(include_bytes!(
+            "../../../../assets/fonts/NotoSansArabic-Subset.ttf"
+        )),
+        cpui_render::FontSpec::Bytes(emoji_stub()),
+    ];
+    let fonts = FontSystem::new(&set).unwrap();
+
+    // Combining mark split from its non-ASCII base across two runs leaves one cluster.
+    let single = "é\u{0308}";
+    let single_runs = runs(single, &[(2, RunKind::Text, 0.0), (4, RunKind::Text, 0.0)]);
+    let pieces = lay_out(&fonts, single, &single_runs, Direction::Ltr);
+    assert_eq!(pieces.len(), 1);
+    assert_eq!(pieces[0].text, (0, single.len() as u32));
+    let laid = super::Laid {
+        strings: single,
+        runs: &single_runs,
+        first_run: 0,
+        pieces: &pieces,
+        lines: &[(0, single.len() as u32)],
+        start: 0,
+        left: 0.0,
+        top: 0.0,
+        line: 20.0,
+        advance: 20.0,
+    };
+    let end_x = laid.point(&fonts, single.len(), true).0;
+    assert!(
+        (end_x - pieces[0].w).abs() < 0.01,
+        "end caret {end_x} should match piece width {}",
+        pieces[0].w
+    );
+
+    // When another character follows in the second run, the split cluster stays in the first piece
+    // and the trailing character begins at the next cluster boundary.
+    let multi = "äé\u{0308}ö";
+    let multi_runs = runs(
+        multi,
+        &[
+            (2, RunKind::Text, 0.0),
+            (4, RunKind::Text, 0.0),
+            (8, RunKind::Text, 0.0),
+        ],
+    );
+    let pieces = lay_out(&fonts, multi, &multi_runs, Direction::Ltr);
+    let ranges: Vec<_> = pieces.iter().map(|p| p.text).collect();
+    assert_eq!(ranges, [(0, 2), (2, 6), (6, 8)]);
+
+    // In a right-to-left group, a ZWJ sequence split across runs belongs to the run holding its
+    // first byte and carries the full sequence byte range.
+    let rtl = "العربية👩‍💻";
+    let ar_len = "العربية".len();
+    let woman_end = ar_len + "👩‍".len();
+    let rtl_runs = runs(
+        rtl,
+        &[
+            (ar_len, RunKind::Text, 0.0),
+            (woman_end, RunKind::Text, 0.0),
+            (rtl.len(), RunKind::Text, 0.0),
+        ],
+    );
+    let pieces = lay_out(&fonts, rtl, &rtl_runs, Direction::Rtl);
+    assert_eq!(pieces.len(), 2);
+    assert_eq!(pieces[0].run, 1);
+    assert_eq!(pieces[0].text, (ar_len as u32, rtl.len() as u32));
+    assert_eq!(pieces[1].run, 0);
+    assert_eq!(pieces[1].text, (0, ar_len as u32));
+}

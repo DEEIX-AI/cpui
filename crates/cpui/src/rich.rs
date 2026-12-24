@@ -380,22 +380,25 @@ impl Line<'_> {
                     let span = &self.strings[g_lo as usize..g_hi as usize];
                     let mut pos = at;
                     let mut band = (f32::INFINITY, f32::NEG_INFINITY);
+                    let mut bytes = (u32::MAX, 0u32);
                     self.fonts.clusters(font, span, dir, |c| {
-                        // Clusters come left to right, so a run of a right-to-left group is done
-                        // once the cluster reaches back past its first byte; a left-to-right one
-                        // once the cluster moves past its last.
+                        // Clusters come left to right, and each cluster belongs to the run holding
+                        // its first byte: a run of a right-to-left group is done once the cluster
+                        // starts before its first byte; a left-to-right one once it starts at or
+                        // past its last.
                         while pos + 1 < end
                             && match rtl {
-                                true => (self.runs[nth(pos)].text.0 - g_lo) as usize >= c.range.end,
+                                true => {
+                                    (self.runs[nth(pos)].text.0 - g_lo) as usize > c.range.start
+                                }
                                 false => {
                                     (self.runs[nth(pos)].text.1 - g_lo) as usize <= c.range.start
                                 }
                             }
                         {
-                            let run = &self.runs[nth(pos)];
                             if band.1 > band.0 {
                                 pieces.push(Piece {
-                                    text: run.text,
+                                    text: bytes,
                                     run: self.first_run + nth(pos) as u32,
                                     row,
                                     x: x + band.0,
@@ -406,15 +409,17 @@ impl Line<'_> {
                                 });
                             }
                             band = (f32::INFINITY, f32::NEG_INFINITY);
+                            bytes = (u32::MAX, 0u32);
                             pos += 1;
                         }
                         band.0 = band.0.min(c.x);
                         band.1 = band.1.max(c.x + c.width);
+                        bytes.0 = bytes.0.min(g_lo + c.range.start as u32);
+                        bytes.1 = bytes.1.max(g_lo + c.range.end as u32);
                     });
-                    let run = &self.runs[nth(pos)];
                     if band.1 > band.0 {
                         pieces.push(Piece {
-                            text: run.text,
+                            text: bytes,
                             run: self.first_run + nth(pos) as u32,
                             row,
                             x: x + band.0,

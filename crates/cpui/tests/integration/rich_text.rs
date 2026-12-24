@@ -591,3 +591,69 @@ fn changing_color_between_letters_keeps_their_positions() {
         }
     }
 }
+
+#[test]
+fn clusters_split_across_colored_runs_render_intact() {
+    struct Split {
+        parts: &'static [&'static str],
+    }
+
+    impl App for Split {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.rich_text::<()>(|rt| {
+                for (i, part) in self.parts.iter().enumerate() {
+                    let color = if i % 2 == 0 { 0xff0000 } else { 0x0000ff };
+                    rt.text(part).text_color(Color::hex(color));
+                }
+            })
+            .text_size(16.0);
+        }
+    }
+
+    let mut fonts = cpui_test::fonts();
+    fonts.ui.extend([
+        cpui::FontSpec::Bytes(include_bytes!(
+            "../../../../assets/fonts/NotoSansSC-Subset.ttf"
+        )),
+        cpui::FontSpec::Bytes(include_bytes!(
+            "../../../../assets/fonts/NotoSansArabic-Subset.ttf"
+        )),
+    ]);
+    let render = |parts: &'static [&'static str]| {
+        let setup = cpui_test::Setup::new().size(180.0, 40.0).fonts(fonts.clone());
+        Harness::with(setup, Split { parts }).snapshot().pixels.clone()
+    };
+
+    // Each case compares a single run with the same text cut inside a multi-code-point cluster
+    // (combining mark in LTR, Arabic ligature in RTL, and split cluster surrounded by text).
+    for (whole, split) in [
+        (&["é\u{0308}"][..], &["é", "\u{0308}"][..]),
+        (&["äé\u{0308}ö"][..], &["ä", "é", "\u{0308}ö"][..]),
+        (&["لا"][..], &["ل", "ا"][..]),
+        (&["بلا"][..], &["ب", "ل", "ا"][..]),
+        (&["لاب"][..], &["ل", "ا", "ب"][..]),
+        (&["لاب"][..], &["ل", "اب"][..]),
+    ] {
+        let baseline = render(whole);
+        let actual = render(split);
+        // Zero green in every ink records exact glyph coverage across color changes.
+        for (i, (&a, &b)) in baseline.iter().zip(&actual).enumerate() {
+            assert_eq!(a & 0xff00, b & 0xff00, "{split:?} at pixel {i}");
+        }
+    }
+
+    // Also cover a color-split ZWJ emoji sequence in single-piece, multi-piece, and RTL groups.
+    for (plain, split) in [
+        (&["👩‍💻"][..], &["👩‍", "💻"][..]),
+        (&["与👩‍💻"][..], &["与", "👩‍", "💻"][..]),
+        (&["👩‍💻中"][..], &["👩‍", "💻", "中"][..]),
+        (&["👩‍💻中"][..], &["👩‍", "💻中"][..]),
+        (&["العربية👩‍💻"][..], &["العربية", "👩‍", "💻"][..]),
+    ] {
+        let baseline = render(plain);
+        let actual = render(split);
+        for (i, (&a, &b)) in baseline.iter().zip(&actual).enumerate() {
+            assert_eq!(a & 0xff00, b & 0xff00, "{split:?} at pixel {i}");
+        }
+    }
+}
