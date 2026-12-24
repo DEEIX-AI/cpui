@@ -198,7 +198,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Widget | Method |
 |---|---|
 | Text | `text`, `heading`, `title`; `rich_text` for several styles, links and tags in one paragraph |
-| Button | `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
+| Button | `copy_button(text)` to copy it; `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `radio_group(&mut V)` for a named set of them, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `h_fill` makes it take the remaining height, as in an editor, `prefix` and `suffix` put text such as a unit inside the frame, `counter` shows how many characters it has, against `max_length`, `no_wrap` keeps its lines whole and `mono` sets the monospace font, for code and logs |
 | Number input, slider | `number_input(&mut N, range)` (with `no_steppers` to omit the − and + buttons, and `prefix` and `suffix`), `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)` (both take `marks(&[…])` for values to point out), where `N` is any integer type, `f32` or `f64`. Both sliders take `min_h(40)` to enlarge their pointer target without changing the track or thumbs |
@@ -211,8 +211,11 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Breadcrumb | `breadcrumb().children(…)` declares `item("Home")`, a link back up the path whose `.clicked()` is reported, and `current("Inbox")`, the page itself, last |
 | Description list | `description_list().children(…)` declares each `item("Status")` with `.text("Shipped")` or `.children(…)` for widgets. Text wraps; labels stack above values if the two columns cannot fit, or always with `vertical()`. For items that move, appear or disappear, use `list.key(id, \|list\| …)` to keep focus and state with the item |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
-| Status | `progress`, with `None` while the length of the work is unknown and `tone` for its color, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty` (with `tone` for a result page), `toast` |
+| Status | `progress_ring` where a bar has no room; `progress`, with `None` while the length of the work is unknown and `tone` for its color, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty` (with `tone` for a result page), `toast` |
 | Separators | `separator`, `vertical_separator`, `labeled_separator("or")` with a text on the line |
+| Statistic | `statistic(label, value)`, with `unit` and `change(text, tone)` |
+| Timeline | `timeline().children(…)` declares each `item("Shipped")`, with `description`, `tone`, `icon` and `children` |
+| Rating | `rating(&mut u8)`, with `clearable`, `max(10)`, `read_only` and `small` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Floating panel | `floating_panel(&mut (x, y))`, a panel the user moves by its title bar; `resizable` adds resizing by its edges, `closable` a close button |
@@ -458,6 +461,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
+| `popconfirm(&trigger, title)`, a question beside the button | A click on the trigger | Either button, Escape, a press outside |
 
 Dialogs and alert dialogs take `.w(320)` for a narrower or wider panel.
 

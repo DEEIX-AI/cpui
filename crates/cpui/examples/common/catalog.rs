@@ -36,6 +36,7 @@ pub struct Catalog {
     pub volume: f64,
     pub seats: i32,
     pub country: Option<u8>,
+    pub stars: u8,
     pub fruit: usize,
     pub tab: usize,
     pub row: Option<usize>,
@@ -164,6 +165,7 @@ impl Catalog {
             volume: 40.0,
             seats: 3,
             country: None,
+            stars: 3,
             fruit: 0,
             tab: 0,
             row: Some(1),
@@ -779,6 +781,46 @@ impl Catalog {
             ui.row().w_fill().gap(12).children(|ui| {
                 ui.progress(0.62);
                 ui.text("62%").text_sm().muted();
+            });
+        });
+        row(ui, "ui.progress_ring", "Progress ring", |ui| {
+            ui.row().gap(12).items_center().children(|ui| {
+                ui.progress_ring(0.25);
+                ui.progress_ring(0.62).size(40);
+                ui.progress_ring(None).size(40);
+            });
+        });
+        row(ui, "ui.statistic", "Statistic", |ui| {
+            ui.row().gap(32).children(|ui| {
+                ui.statistic("Response time", 84).unit("ms").change("-12%", cpui::Tone::Success);
+                ui.statistic("Active users", "112,893");
+            });
+        });
+        row(ui, "ui.popconfirm", "Popconfirm", |ui| {
+            let remove = ui.button("Remove member").response();
+            ui.popconfirm(&remove, "Remove this member?")
+                .description("They lose access at once.")
+                .confirm("Remove")
+                .danger();
+        });
+        row(ui, "ui.timeline", "Timeline", |ui| {
+            ui.timeline().children(|timeline| {
+                timeline.item("Order placed").description("12 May, 09:14");
+                timeline
+                    .item("Payment declined")
+                    .tone(cpui::Tone::Danger)
+                    .description("12 May, 09:15");
+                timeline.item("Shipped").icon(IconName::Check).tone(cpui::Tone::Success);
+            });
+        });
+        row(ui, "ui.rating", "Rating", |ui| {
+            ui.rating(&mut self.stars).clearable();
+            ui.rating(&mut self.stars).read_only().small();
+        });
+        row(ui, "ui.copy_button", "Copy button", |ui| {
+            ui.row().gap(8).items_center().children(|ui| {
+                ui.text("cargo add cpui").mono();
+                ui.copy_button("cargo add cpui").small();
             });
         });
         row(ui, "ui.empty", "Empty state", |ui| {

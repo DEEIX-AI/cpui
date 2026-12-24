@@ -61,6 +61,12 @@ pub struct Locale {
     pub week_starts_on_sunday: bool,
     /// The calendar's button that chooses today.
     pub today: &'static str,
+    /// What assistive technology calls a timeline.
+    pub timeline: &'static str,
+    /// What assistive technology calls a rating.
+    pub rating: &'static str,
+    /// What a copy button says once it has copied.
+    pub copied: &'static str,
     /// Calendar previous-month button.
     pub previous_month: &'static str,
     /// Calendar next-month button.
@@ -165,6 +171,9 @@ impl Locale {
             month_heading: "{month} {year}",
             week_starts_on_sunday: true,
             today: "Today",
+            timeline: "Timeline",
+            rating: "Rating",
+            copied: "Copied",
             previous_month: "Previous month",
             next_month: "Next month",
             twelve_hour_clock: true,
@@ -230,6 +239,9 @@ impl Locale {
             month_heading: "{year}年{month}",
             week_starts_on_sunday: false,
             today: "今天",
+            timeline: "时间线",
+            rating: "评分",
+            copied: "已拷贝",
             previous_month: "上个月",
             next_month: "下个月",
             twelve_hour_clock: false,
@@ -297,6 +309,9 @@ impl Locale {
             month_heading: "{year}年{month}",
             week_starts_on_sunday: true,
             today: "今天",
+            timeline: "時間軸",
+            rating: "評分",
+            copied: "已拷貝",
             previous_month: "上個月",
             next_month: "下個月",
             twelve_hour_clock: true,
@@ -362,6 +377,9 @@ impl Locale {
             month_heading: "{year}年{month}",
             week_starts_on_sunday: true,
             today: "今日",
+            timeline: "タイムライン",
+            rating: "評価",
+            copied: "コピーしました",
             previous_month: "前の月",
             next_month: "次の月",
             twelve_hour_clock: false,
@@ -427,6 +445,9 @@ impl Locale {
             month_heading: "{year}년 {month}",
             week_starts_on_sunday: true,
             today: "오늘",
+            timeline: "타임라인",
+            rating: "평점",
+            copied: "복사됨",
             previous_month: "이전 달",
             next_month: "다음 달",
             twelve_hour_clock: true,

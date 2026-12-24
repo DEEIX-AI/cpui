@@ -167,7 +167,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 组件 | 方法 |
 |---|---|
 | 文字 | `text`、`heading`、`title`；一段里有多种样式、链接和标签时用 `rich_text` |
-| 按钮 | `button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
+| 按钮 | `copy_button(文字)` 复制文字；`button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
 | 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、把一组单选框作为带名称整体的 `radio_group(&mut V)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`h_fill` 让它占满剩余高度（编辑器就这样用），`prefix`、`suffix` 在框内放单位等文字，`counter` 显示字数和 `max_length` 上限，`no_wrap` 让每行不折行，`mono` 使用等宽字体，适合代码和日志 |
 | 数字框、滑块 | `number_input(&mut N, 范围)`（可用 `no_steppers` 隐藏 − / + 按钮，用 `prefix`、`suffix` 加前后缀）、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`（两者都可用 `marks(&[…])` 在轨道上标出数值），`N` 可以是任意整数类型、`f32` 或 `f64`。两种滑块都可用 `min_h(40)` 加高命中区域，不改变轨道和拇指的尺寸 |
@@ -180,8 +180,11 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 面包屑 | `breadcrumb().children(…)` 里用 `item("主页")` 声明返回上级的链接（用 `.clicked()` 读取点击），用 `current("收件箱")` 声明当前页面，放在最后 |
 | 描述列表 | `description_list().children(…)` 里用 `item("状态")` 声明项，用 `.text("已发货")` 给出文字值，或用 `.children(…)` 放置控件。文字按宽度折行；两列放不下时标签自动位于值上方，`vertical()` 始终采用上下布局。条目会增删或重排时，用 `list.key(id, \|list\| …)` 让焦点和状态留在对应条目 |
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
-| 状态 | `progress`（工作量未知时传 `None`，用 `tone` 设置颜色）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`（结果页可用 `tone`）、`toast` |
+| 状态 | 放不下进度条时用 `progress_ring`；`progress`（工作量未知时传 `None`，用 `tone` 设置颜色）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`（结果页可用 `tone`）、`toast` |
 | 分隔线 | `separator`、`vertical_separator`，以及线中间带文字的 `labeled_separator("或")` |
+| 统计数值 | `statistic(标签, 数值)`，可设置 `unit` 和 `change(文字, 色调)` |
+| 时间线 | `timeline().children(…)` 里用 `item("已发货")` 声明事件，可设置 `description`、`tone`、`icon` 和 `children` |
+| 评分 | `rating(&mut u8)`，可设置 `clearable`、`max(10)`、`read_only` 和 `small` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
 | 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
 | 浮动面板 | `floating_panel(&mut (x, y))`，用户拖动标题栏移动的面板；`resizable` 加上拖动边缘调整大小，`closable` 加上关闭按钮 |
@@ -403,6 +406,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
+| `popconfirm(&trigger, 标题)`，在按钮旁确认 | 点击触发组件 | 按下任一按钮、Esc、在外部按下 |
 
 对话框和确认对话框可用 `.w(320)` 调窄或调宽。
 
