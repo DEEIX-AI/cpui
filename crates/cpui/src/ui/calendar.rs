@@ -163,6 +163,7 @@ struct Setup {
     weekdays: u8,
     /// What is shown besides the days, set on each calendar as the limits are.
     week_numbers: bool,
+    today_button: bool,
 }
 
 impl Setup {
@@ -575,6 +576,21 @@ impl Element<'_, '_, DateRangePicker<'_>> {
 }
 
 impl Element<'_, '_, Calendar<'_>> {
+    /// Adds a button under the days that chooses today. It is disabled when today cannot be
+    /// chosen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let mut day = None;
+    /// ui.calendar(&mut day).today_button();
+    /// # });
+    /// ```
+    pub fn today_button(self) -> Self {
+        self.with(|c| c.setup.today_button = true)
+    }
+
     /// Shows before each week its number by ISO 8601, as [`Date::iso_week`] gives it.
     ///
     /// # Examples
@@ -654,6 +670,21 @@ impl Element<'_, '_, Calendar<'_>> {
 }
 
 impl Element<'_, '_, DatePicker<'_>> {
+    /// Adds a button under the days that chooses today. It is disabled when today cannot be
+    /// chosen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let mut day = None;
+    /// ui.date_picker(&mut day).today_button();
+    /// # });
+    /// ```
+    pub fn today_button(self) -> Self {
+        self.with(|p| p.setup.today_button = true)
+    }
+
     /// Shows before each week its number by ISO 8601, as [`Date::iso_week`] gives it.
     ///
     /// # Examples
@@ -1096,6 +1127,18 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, setup: Setup, autofocus: bool) -> 
             access.disabled = !enabled;
         }
         ui.ctx.tree.close();
+    }
+    if setup.today_button {
+        let off = disabled || !setup.allows(today, &ui.ctx.disabled_days);
+        // Apart from the month buttons, which count from the calendar's id too.
+        ui.nested(id.with("today"), |ui| {
+            ui.open(Style::row().w_fill().center(), Content::Box);
+            let button = ui.button(locale.today).ghost().small().disabled(off);
+            if button.clicked() {
+                (picked, clicked) = (Some(today), true);
+            }
+            ui.ctx.tree.close();
+        });
     }
     ui.ctx.tree.close();
     ui.describe(id, node, accesskit::Role::Group).label = heading;

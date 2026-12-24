@@ -1263,6 +1263,9 @@ impl Catalog {
         row(ui, "ui.calendar", "Calendar", |ui| {
             ui.calendar(&mut self.day);
         });
+        row(ui, "ui.calendar", "Today button", |ui| {
+            ui.calendar(&mut self.day).today_button();
+        });
         row(ui, "ui.calendar", "Week numbers", |ui| {
             ui.calendar(&mut self.day).week_numbers();
         });

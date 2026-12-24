@@ -16,6 +16,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `week_numbers` on calendars and date pickers, and `Date::iso_week`. (#655)
 - `Table::empty` shows a text under the header while a table has no rows. (#655)
 - `Tabs::icons` shows an icon before the name of each tab. (#655)
+- `today_button` on calendars and date pickers chooses today. (#655)
 
 ### Fixed
 
