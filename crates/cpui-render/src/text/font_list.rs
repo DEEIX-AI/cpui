@@ -94,19 +94,46 @@ fn cache() -> &'static RwLock<Option<&'static [FontFamily]>> {
     FONTS.get_or_init(|| RwLock::new(None))
 }
 
-/// Returns the family whose [`normalize`]d name, or that of one of its aliases, equals that of
-/// `name`.
-pub(crate) fn find_family(name: &str) -> Option<&'static FontFamily> {
+/// Returns the file of the family whose [`normalize`]d name, or that of one of its aliases,
+/// equals that of `name`.
+pub(crate) fn find_family(name: &str) -> Option<FontFile> {
     let target = normalize(name);
     if target.is_empty() {
         return None;
     }
-    let families = installed_fonts();
+    let read = *cache().read().unwrap_or_else(PoisonError::into_inner);
+    match read {
+        Some(families) => find_in(families, &target),
+        None => find_unread(&target),
+    }
+}
+
+/// Finds the family of the normalized name `target` in `families`.
+fn find_in(families: &[FontFamily], target: &str) -> Option<FontFile> {
     // A family goes by its own name before one that only answers to it in another language.
     families
         .iter()
         .find(|family| normalize(&family.name) == target)
-        .or_else(|| families.iter().find(|family| family.matches(&target)))
+        .or_else(|| families.iter().find(|family| family.matches(target)))
+        .map(|family| family.file.clone())
+}
+
+/// Finds the family of the normalized name `target` before the installed fonts are read, by
+/// names alone: reading every font takes too long for a name none of them has.
+#[cfg(target_vendor = "apple")]
+fn find_unread(target: &str) -> Option<FontFile> {
+    static NAMES: OnceLock<Vec<String>> = OnceLock::new();
+    NAMES
+        .get_or_init(names)
+        .iter()
+        .filter(|name| normalize(name) == target)
+        .find_map(|name| super::font_path::exact_font(name))
+}
+
+/// Finds the family of the normalized name `target` before the installed fonts are read.
+#[cfg(not(target_vendor = "apple"))]
+fn find_unread(target: &str) -> Option<FontFile> {
+    find_in(installed_fonts(), target)
 }
 
 /// Sorts by name, keeping one of each normalized name.
@@ -116,13 +143,11 @@ fn sorted(mut families: Vec<FontFamily>) -> Vec<FontFamily> {
     families
 }
 
-/// Returns CoreText's families plus system fonts it omits but accepts by name, excluding
-/// reserved names starting with `.`.
+/// Returns the names of CoreText's families plus system fonts it omits but accepts by name,
+/// excluding reserved names starting with `.`.
 #[cfg(target_vendor = "apple")]
-fn list() -> Vec<FontFamily> {
-    use super::font_path::{apple_families, exact_font};
-
-    apple_families()
+fn names() -> Vec<String> {
+    super::font_path::apple_families()
         .into_iter()
         .chain(
             [
@@ -135,8 +160,16 @@ fn list() -> Vec<FontFamily> {
             .map(str::to_owned),
         )
         .filter(|name| !name.starts_with('.'))
+        .collect()
+}
+
+/// Returns the families of [`names`].
+#[cfg(target_vendor = "apple")]
+fn list() -> Vec<FontFamily> {
+    names()
+        .into_iter()
         .filter_map(|name| {
-            let file = exact_font(&name)?;
+            let file = super::font_path::exact_font(&name)?;
             let monospaced = file_is_monospace(&file);
             Some(FontFamily {
                 name,

@@ -138,7 +138,7 @@ impl FontSpec {
 
 #[cfg(target_vendor = "apple")]
 pub(crate) fn resolve_name(name: &str) -> Option<FontFile> {
-    exact_font(name).or_else(|| find_family(name).map(|family| family.file.clone()))
+    exact_font(name).or_else(|| find_family(name))
 }
 
 /// Looks `name` up exactly: CoreText, then the system interface fonts.
@@ -219,12 +219,11 @@ pub(crate) fn resolve_name(name: &str) -> Option<FontFile> {
     if let Some(found) = super::fontconfig::lookup(name, false, false) {
         return Some(found.file);
     }
-    let family = || find_family(name).map(|family| family.file.clone());
     // Scanning directories would bring back fonts the fontconfig configuration excludes.
     if super::fontconfig::available() {
-        return family();
+        return find_family(name);
     }
-    resolve_file_name(name).or_else(family)
+    resolve_file_name(name).or_else(|| find_family(name))
 }
 
 /// Returns (normalized file name, path) for all files in the font directories.
