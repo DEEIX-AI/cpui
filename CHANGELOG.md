@@ -27,6 +27,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::timeline` lists events in time order, for histories and activity logs. (#656)
 - `Ui::rating` chooses a number of stars. (#656)
 - `Ui::copy_button` copies a text and shows that it has. (#656)
+- `tab_min_w` on tabs gives every tab a least width. (#661)
 
 ### Fixed
 
