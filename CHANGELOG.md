@@ -7,6 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - Rich text draws an emoji sequence or a letter with its marks whole when a style change falls inside it, rather than dropping or splitting it. (#651)
+- Rich text keeps the font of each of two neighbouring words styled in several runs, such as bold text followed by regular text in Chinese. (#651)
 
 ## [0.4.3] - 2026-12-21
 
