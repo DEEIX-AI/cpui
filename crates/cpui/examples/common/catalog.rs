@@ -1006,6 +1006,9 @@ impl Catalog {
         row(ui, "ui.slider", "Slider", |ui| {
             ui.slider(&mut self.volume, 0.0..=100.0).step(1.0);
         });
+        row(ui, "ui.slider", "Marks", |ui| {
+            ui.slider(&mut self.volume, 0.0..=100.0).marks(&[25.0, 50.0, 75.0]);
+        });
         row(ui, "ui.slider", "Integer values", |ui| {
             // An integer slider stops at whole numbers.
             ui.slider(&mut self.rating, 0..=10);
