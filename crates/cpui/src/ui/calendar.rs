@@ -1011,8 +1011,12 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, setup: Setup, autofocus: bool) -> 
             // Numbered by its days from Monday on, which is the second day of a Sunday's row.
             let monday = start + week * 7 + i64::from(locale.week_starts_on_sunday);
             if let Some(monday) = grid_day(monday) {
-                let (_, week) = monday.iso_week();
-                ui.text_leaf(week, t.font_size_sm, t.muted_foreground, false);
+                let number = ui.push_text(monday.iso_week().1);
+                let (size, color) = (t.font_size_sm, t.muted_foreground);
+                let node = ui.text_leaf_range(number.clone(), size, color, false);
+                // Screen readers read it before the days of its week.
+                let access = ui.describe(id.with(("week", week)), node, accesskit::Role::Label);
+                access.value = number;
             }
             ui.ctx.tree.close();
         }

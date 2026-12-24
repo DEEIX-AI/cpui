@@ -609,3 +609,50 @@ fn the_today_button_never_chooses_a_day_that_cannot_be() {
     harness.settle();
     assert_eq!(harness.app.0, None);
 }
+
+/// A calendar with the numbers of its weeks.
+struct Weeks(Option<Date>);
+
+impl App for Weeks {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.calendar(&mut self.0).week_numbers();
+    }
+}
+
+#[test]
+fn week_numbers_stand_before_their_weeks_and_are_read_there() {
+    // Each number with the first and the last day of its row. Where weeks start on Sunday, a row
+    // has the number of its days from Monday on.
+    let monday = [
+        ("9", "2026-02-23", "2026-03-01"),
+        ("10", "2026-03-02", "2026-03-08"),
+        ("14", "2026-03-30", "2026-04-05"),
+    ];
+    let sunday = [
+        ("10", "2026-03-01", "2026-03-07"),
+        ("11", "2026-03-08", "2026-03-14"),
+        ("15", "2026-04-05", "2026-04-11"),
+    ];
+    for (locale, rows) in [(Locale::zh_cn(), monday), (Locale::en(), sunday)] {
+        let mut harness = sized(Weeks(date(2026, 3, 9)), 400.0, 400.0);
+        harness.ctx.set_locale(locale);
+        harness.frame();
+        let tree = harness.ctx.accessibility();
+        let read: Vec<_> = tree.nodes.iter().filter_map(|(_, n)| n.value().or(n.label())).collect();
+        for (number, first, last) in rows {
+            let label = harness.get(Role::Label, number).rect();
+            for day in [first, last] {
+                let day = harness.get(Role::Button, day).rect();
+                assert!(label.right() < day.x, "before the days");
+                assert!(
+                    day.y < label.y && label.bottom() < day.bottom(),
+                    "in their row"
+                );
+            }
+            assert!(
+                read.windows(2).any(|pair| pair == [number, first]),
+                "{read:?}"
+            );
+        }
+    }
+}
