@@ -30,6 +30,17 @@ Optional features add capabilities that not every application needs:
 cpui = { version = "0.4.3", features = ["jpeg", "i18n"] }
 ```
 
+Cargo builds dependencies without optimization in a debug build. CPUI draws on the CPU, so a
+frame then takes tens of times longer, and animations and scrolling fall well short of the
+screen's refresh rate. Add this to the `Cargo.toml` at the root of your workspace. It optimizes the
+dependencies, which are compiled once, and leaves your own code quick to rebuild and easy to
+debug:
+
+```toml
+[profile.dev.package."*"]
+opt-level = 2
+```
+
 ## 2. A first window
 
 An app is a type that implements `App`. Its fields hold the app's data, and its `ui` method

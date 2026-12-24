@@ -335,6 +335,7 @@ targets:
 - `OTHER_LDFLAGS` 列出 Rust 库及其使用的系统库。运行 `cargo rustc --lib --target aarch64-apple-ios -- --print native-static-libs` 可得到自己 crate 所需的列表。
 - 构建阶段在编译前运行。它将 Xcode 的平台和架构映射为 Rust 目标，逐一构建，再合并为一个库。Cargo 需要读写工程以外的文件，因此必须关闭脚本沙盒。
 - 全屏应用必须在工程的 `info` 部分设置 `UILaunchScreen`。缺少该项时，iOS 会以带黑边的兼容模式运行应用。
+- 在同一部分把 `CADisableMinimumFrameDurationOnPhone` 设为 `true`，120 Hz 屏幕的 iPhone 才能以高于 60 Hz 播放动画。CPUI 请求 120 Hz，iOS 只在设置了这个键时给予。iPad 不需要该键；低电量模式下所有设备都限制在 60 Hz。
 - 部署目标为 16.0，即 CPUI 支持的最低 iOS 版本。Xcode 会将其传给 Cargo。
 
 ### 构建和运行
