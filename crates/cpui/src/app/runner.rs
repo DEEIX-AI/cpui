@@ -790,6 +790,13 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             return;
         };
         let view = &mut self.views[index];
+        // winit 0.30 on macOS may send `Focused(true)` before the queued creation-time
+        // `Focused(false)` and no `true` after it: ask the window instead.
+        #[cfg(target_os = "macos")]
+        let event = match (event, view.window()) {
+            (WindowEvent::Focused(_), Some(window)) => WindowEvent::Focused(window.has_focus()),
+            (event, _) => event,
+        };
         if let Some(surface) = &mut view.surface {
             surface.access.process_event(&surface.window, &event);
         }

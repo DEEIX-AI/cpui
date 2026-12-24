@@ -1608,10 +1608,6 @@ impl View {
                 self.redraw();
             }
             WindowEvent::Focused(focused) => {
-                // winit 0.30 on macOS may send `Focused(true)` before the queued creation-time
-                // `Focused(false)` and no `true` after it: ask the window instead.
-                #[cfg(target_os = "macos")]
-                let focused = self.window().map_or(focused, |window| window.has_focus());
                 // An X11 window stays marked until told otherwise, and then cannot ask again.
                 if self.attention.focus(focused)
                     && X11
