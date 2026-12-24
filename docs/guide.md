@@ -203,7 +203,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `h_fill` makes it take the remaining height, as in an editor, `no_wrap` keeps its lines whole and `mono` sets the monospace font, for code and logs |
 | Number input, slider | `number_input(&mut N, range)` (with `no_steppers` to omit the − and + buttons), `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)`, where `N` is any integer type, `f32` or `f64`. Both sliders take `min_h(40)` to enlarge their pointer target without changing the track or thumbs |
 | Select, tabs | `select(&mut V, &[(value, text)])`, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `creatable(&mut Option<String>)` on both for options the user types, `tabs(&mut V, &[(value, text)])`, `closable` for open files, scrolling across where they do not fit |
-| Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`; `time_input(&mut Option<Time>)`, with `min`, `max`, `step` in minutes, and `no_steppers` to omit the − and + buttons, on the 12-hour clock where the locale uses it |
+| Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`; `time_input(&mut Option<Time>)`, with `min`, `max`, `step` in minutes, and `no_steppers` to omit the − and + buttons, on the 12-hour clock where the locale uses it. `"2026-03-09".parse::<Date>()` and `"09:05".parse::<Time>()` read the text they display |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show` |
 | Pagination | `pagination(&mut page, pages)`, with `siblings(n)` for the pages either side and `simple()` for just the page and count |
@@ -211,7 +211,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Breadcrumb | `breadcrumb().children(…)` declares `item("Home")`, a link back up the path whose `.clicked()` is reported, and `current("Inbox")`, the page itself, last |
 | Description list | `description_list().children(…)` declares each `item("Status")` with `.text("Shipped")` or `.children(…)` for widgets. Text wraps; labels stack above values if the two columns cannot fit, or always with `vertical()`. For items that move, appear or disappear, use `list.key(id, \|list\| …)` to keep focus and state with the item |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
-| Status | `progress`, with `None` while the length of the work is unknown, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
+| Status | `progress`, with `None` while the length of the work is unknown and `tone` for its color, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty`, `toast` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Floating panel | `floating_panel(&mut (x, y))`, a panel the user moves by its title bar; `resizable` adds resizing by its edges, `closable` a close button |
@@ -458,10 +458,15 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
 
+Dialogs and alert dialogs take `.w(320)` for a narrower or wider panel.
+
 In a menu or a popover, `ui.submenu("Export").children(|ui| …)` declares a row that opens a menu
 beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape closes it, and
 choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
 keeps it open; resting on one for a moment gives way to that row.
+
+Choosing a checked menu item leaves the menu open, so several can be switched in one visit;
+`.keep_open(false)` closes it, for one choice among several.
 
 For content of your own that should close the way a popup does, `ui.reveal(key, open)` fades a
 subtree out while keeping it inert: it stays drawn, but takes no pointer input, is skipped by Tab
@@ -539,7 +544,8 @@ close it with `ui.close_toast(key)` when the work is done.
 
 Toasts appear at the bottom right, the newest in front, with the two previous toasts visible
 behind it. When the pointer is over the stack, the stack expands to show each toast in full.
-`ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
+`ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions, and
+`ui.set_toast_width(240)` makes them narrower or wider.
 Toasts keep clear of the safe area and of an integrated title bar. For a bar the app draws itself,
 such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
 of it too, `edges` saying how far it reaches in from its edge.

@@ -46,16 +46,26 @@ impl Tone {
     /// (tinted background, text color). The text is darkened or lightened as needed to stay
     /// readable on the tint.
     pub(super) fn colors(self, t: &Theme) -> (Color, Color) {
-        let (color, strength) = match self {
+        let strength = match self {
             Tone::Neutral => return (t.muted, t.foreground),
-            Tone::Accent => (t.accent, 0.14),
-            Tone::Success => (t.success, 0.14),
-            Tone::Warning => (t.warning, 0.16),
-            Tone::Danger => (t.danger, 0.14),
+            Tone::Warning => 0.16,
+            _ => 0.14,
         };
+        let color = self.solid(t);
         let tint = t.background.mix(color.alpha(1.0), strength).alpha(1.0);
         let text = crate::theme::readable(color, tint, t.foreground);
         (color.alpha(strength), text)
+    }
+
+    /// The tone's color at full strength, for marks and bars.
+    pub(super) fn solid(self, t: &Theme) -> Color {
+        match self {
+            Tone::Neutral => t.muted_foreground,
+            Tone::Accent => t.accent,
+            Tone::Success => t.success,
+            Tone::Warning => t.warning,
+            Tone::Danger => t.danger,
+        }
     }
 
     pub(super) fn icon(self) -> IconName {

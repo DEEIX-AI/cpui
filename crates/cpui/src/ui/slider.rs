@@ -2,7 +2,7 @@ use std::ops::RangeInclusive;
 
 use cpui_render::{Color, Rect};
 
-use super::{Canvas, Element, Kind, Num, Painter, Response, Ui, Widget};
+use super::{Canvas, Element, Kind, Num, Painter, Response, Tone, Ui, Widget};
 use crate::element::Content;
 use crate::input::{Key, KeySet};
 use crate::style::{Length, Sizing, Style};
@@ -107,6 +107,7 @@ impl<'a> Ui<'a> {
         let progress = Progress {
             fraction,
             width: Sizing::FILL,
+            tone: Tone::Accent,
         };
         Element::new(self, progress)
     }
@@ -189,9 +190,28 @@ pub struct Progress {
     /// `None` while the length of the work is unknown.
     fraction: Option<f64>,
     width: Sizing,
+    tone: Tone,
 }
 
 impl Element<'_, '_, Progress> {
+    /// The color of the bar, the accent color by default.
+    ///
+    /// Screen readers are not told the color, so say what it means in words as well.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Tone;
+    /// # let used = 0.97;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.progress(used).tone(Tone::Danger);
+    /// ui.text("Disk almost full");
+    /// # });
+    /// ```
+    pub fn tone(self, tone: Tone) -> Self {
+        self.with(|p| p.tone = tone)
+    }
+
     /// The width; a plain length is a fixed width.
     ///
     /// # Examples
@@ -225,7 +245,11 @@ impl Element<'_, '_, Progress> {
 
 impl Widget for Progress {
     fn show(self, ui: &mut Ui<'_>) -> Response {
-        let fraction = self.fraction;
+        let Progress {
+            fraction,
+            width,
+            tone,
+        } = self;
         // Eases to a new value, from nothing once the length is known.
         let filled = (ui.ctx).animate(ui.peek_id(Kind::Canvas), 0, fraction.unwrap_or(0.0) as f32);
         // Where the moving part starts and ends, as shares of the bar.
@@ -238,7 +262,7 @@ impl Widget for Progress {
                 (start.max(0.0), (start + SWEEP).min(1.0))
             }
         };
-        let response = ui.canvas(self.width, TRACK).decoration().paint(|p| {
+        let response = ui.canvas(width, TRACK).decoration().paint(|p| {
             let (w, h) = p.size();
             let theme = *p.theme();
             p.rounded(Rect::new(0.0, 0.0, w, h), h / 2.0, theme.muted);
@@ -246,7 +270,7 @@ impl Widget for Progress {
                 // No narrower than its round ends, and within the bar.
                 let fill = (w * (end - start)).max(h);
                 let bar = Rect::new((w * start).min(w - fill).max(0.0), 0.0, fill, h);
-                p.rounded(bar, h / 2.0, theme.accent);
+                p.rounded(bar, h / 2.0, tone.solid(&theme));
             }
         });
         if let Some(&(id, node)) = ui.ctx.widgets.last() {

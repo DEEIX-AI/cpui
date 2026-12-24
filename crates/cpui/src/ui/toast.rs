@@ -183,6 +183,23 @@ impl<'a> Ui<'a> {
         self.ctx.toast_position = position;
     }
 
+    /// Sets the width of toasts in logical pixels.
+    ///
+    /// By default 360, more with larger text, or the window's width when it is narrow. A set
+    /// width also applies to narrow windows. Toasts stay inside the window either way.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.set_toast_width(240);
+    /// ui.toast("Saved");
+    /// # });
+    /// ```
+    pub fn set_toast_width(&mut self, width: impl crate::style::Length) {
+        self.ctx.toast_width = Some(width.px().max(0.0));
+    }
+
     /// Keeps toasts clear of bars the app draws along the edges of the window: each of `insets`
     /// is how far one reaches in from its edge, such as the height of a title bar drawn with
     /// [`Options::decorations`](crate::Options::decorations) off. Toasts keep clear of the safe
@@ -544,11 +561,12 @@ impl Ui<'_> {
             (window - padding.left - padding.right).max(0.0),
             (height - padding.top - padding.bottom).max(0.0),
         );
-        let width = if narrow {
-            inner.0
-        } else {
-            t.wider(WIDTH).min(inner.0)
-        };
+        let width = match self.ctx.toast_width {
+            Some(width) => width,
+            None if narrow => inner.0,
+            None => t.wider(WIDTH),
+        }
+        .min(inner.0);
         use ToastPosition::*;
         let left = match position {
             TopLeft | BottomLeft => 0.0,
