@@ -862,12 +862,15 @@ impl Widget for TextInput<'_> {
             (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1)
         };
         if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| !disabled) {
-            // A click inside the same input while a composition is active abandons the preedit:
-            // the OS IME keeps composing at the old caret while the rendered underline would jump
-            // to the new click offset. Clear the preedit so both sides start fresh.
-            if ctx.input.pressed && ctx.hot == Some(id) && !ctx.input.preedit.is_empty() {
+            // A click or long press in the input abandons the composition, which would jump to
+            // the new caret. The input method is told at the end of the frame.
+            let placed = ctx.input.pressed && ctx.hot == Some(id)
+                || response.secondary_clicked
+                || ctx.touch.long_press == Some(id);
+            if placed && !ctx.input.preedit.is_empty() {
                 ctx.input.preedit.clear();
                 ctx.input.preedit_cursor = None;
+                ctx.ime_reset = true;
             }
             editor.pointer(ctx, id, at);
         }

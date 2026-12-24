@@ -1075,9 +1075,11 @@ impl View {
             return;
         };
         let changed = self.ime != Some(output.ime);
-        // Focus moved between targets: reset the IME so preedit does not carry over.
+        // Focus moved between targets, or a click dropped the composition: reset the IME so
+        // preedit does not carry over.
+        let reset = std::mem::take(&mut self.ctx.ime_reset);
         let target = self.ctx.ime.map(|target| target.id);
-        let switched = output.ime && !changed && target != self.ime_target;
+        let switched = output.ime && !changed && (reset || target != self.ime_target);
         self.ime_target = target;
         if switched && !self.ctx.input.preedit.is_empty() {
             self.ctx.input.preedit.clear();

@@ -785,6 +785,8 @@ pub struct Context {
     /// Input text set by assistive technology for its target to take this pass.
     pub(crate) access_value: Option<(Id, String)>,
     pub(crate) ime: Option<ImeTarget>,
+    /// A click dropped the composition: the input method has to drop it too.
+    pub(crate) ime_reset: bool,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
     pub(crate) settle: bool,
@@ -1086,6 +1088,7 @@ impl Context {
             assistive_focus: None,
             access_value: None,
             ime: None,
+            ime_reset: false,
             repaint: false,
             settle: false,
             relayout: false,
