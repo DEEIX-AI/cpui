@@ -258,13 +258,20 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
         let focused =
             (ui.ctx.last_tree_lines.iter()).any(|l| l.tree == id && Some(l.item) == focus_now);
         let op = match selection {
-            Some(_) => ui.plan_tree_selection(id, &nav, focus_now),
+            Some(_) => {
+                let chosen = selected.as_ref().map(|value| id.with(value));
+                if chosen.is_some() && chosen != ui.local((id, "chosen"), || None::<Id>) {
+                    // The app chose the item: a range starts there, not where the user was.
+                    ui.local_mut((id, "anchor"), || None::<Id>, |anchor| *anchor = None);
+                }
+                ui.plan_tree_selection(id, &nav, focus_now)
+            }
             None => TreeOp::None,
         };
         let node = ui.open(Style::column().w_fill(), Content::Box);
         ui.describe(id, node, accesskit::Role::Tree);
         let window = ui.cull_window(id);
-        ui.nested(id, |ui| {
+        let chosen = ui.nested(id, |ui| {
             let mut tree = TreeUi {
                 ui,
                 selected,
@@ -291,7 +298,11 @@ impl<'a, T: PartialEq + Hash> Tree<'_, 'a, T> {
             f(&mut tree);
             tree.flush();
             tree.keep_only_chosen();
+            tree.selected.as_ref().map(|value| id.with(value))
         });
+        if multi {
+            ui.local_mut((id, "chosen"), || None::<Id>, |kept| *kept = chosen);
+        }
         ui.ctx.tree.close();
         ui.ctx.culled.push((id, node, window.0, window.1));
     }
@@ -398,7 +409,9 @@ impl Ui<'_> {
         // with Shift, else selects only it.
         let choose = |item: Id, anchor: &mut Option<Id>| {
             if shift && !command {
-                let from = anchor.unwrap_or(item);
+                let selected = || lines.iter().find(|l| l.tree == tree && l.selected);
+                let from = anchor.or_else(|| Some(selected()?.item)).unwrap_or(item);
+                *anchor = Some(from);
                 return TreeOp::Range {
                     ends: (from, item),
                     lead: item,
