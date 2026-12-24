@@ -194,3 +194,25 @@ fn a_word_split_across_runs_of_one_font_is_shaped_as_one() {
         );
     }
 }
+
+#[test]
+fn adjacent_groups_of_different_fonts_record_distinct_group_ranges() {
+    let fonts = fonts();
+    let text = "与执行中";
+    let mut runs = Vec::new();
+    let mut from = 0u32;
+    for (i, ch) in text.chars().enumerate() {
+        let to = from + ch.len_utf8() as u32;
+        let mut run = Run::new((from, to), RunKind::Text);
+        run.look.font = if i < 2 {
+            Font::ui(SIZE).bold()
+        } else {
+            Font::ui(SIZE)
+        };
+        runs.push(run);
+        from = to;
+    }
+    let pieces = lay_out(&fonts, text, &runs, Direction::Ltr);
+    let groups: Vec<_> = pieces.iter().map(|p| p.group).collect();
+    assert_eq!(groups, [(0, 6), (0, 6), (6, 12), (6, 12)]);
+}

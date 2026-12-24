@@ -591,3 +591,66 @@ fn changing_color_between_letters_keeps_their_positions() {
         }
     }
 }
+
+#[test]
+fn adjacent_groups_with_different_weights_keep_their_own_fonts_and_colors() {
+    struct Pairs {
+        first_bold: bool,
+        second_bold: bool,
+        left: u32,
+        right: u32,
+    }
+
+    impl App for Pairs {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.rich_text::<()>(|rt| {
+                for (a, b, bold, accent) in [
+                    ("与", "执", self.first_bold, self.left),
+                    ("行", "中", self.second_bold, self.right),
+                ] {
+                    for (part, color) in [(a, 0x111111), (b, accent)] {
+                        let span = rt.text(part).text_color(Color::hex(color));
+                        if bold {
+                            span.font_bold();
+                        }
+                    }
+                }
+            })
+            .text_size(14.0);
+        }
+    }
+
+    let mut fonts = cpui_test::fonts();
+    fonts.ui.push(cpui::FontSpec::Bytes(include_bytes!(
+        "../../../../assets/fonts/NotoSansSC-Subset.ttf"
+    )));
+    let render = |first_bold, second_bold, left, right| {
+        let setup = cpui_test::Setup::new().size(120.0, 40.0).fonts(fonts.clone());
+        let app = Pairs {
+            first_bold,
+            second_bold,
+            left,
+            right,
+        };
+        Harness::with(setup, app).snapshot().pixels.clone()
+    };
+    for first in [false, true] {
+        let mixed = render(first, !first, 0x224477, 0x224477);
+        assert!(
+            mixed != render(first, first, 0x224477, 0x224477),
+            "second group lost its font weight"
+        );
+        assert!(
+            mixed != render(!first, !first, 0x224477, 0x224477),
+            "first group lost its font weight"
+        );
+        assert!(
+            mixed != render(first, !first, 0x772244, 0x224477),
+            "first group lost its color"
+        );
+        assert!(
+            mixed != render(first, !first, 0x224477, 0x772244),
+            "second group lost its color"
+        );
+    }
+}
