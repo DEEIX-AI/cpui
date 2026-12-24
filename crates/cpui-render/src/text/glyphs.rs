@@ -22,7 +22,7 @@ use crate::text::line::{Direction, LineCache, LineCluster, ShapedLine, needs_lin
 use crate::text::punctuation::{PunctuationContext, contextual};
 use crate::text::shaper::{Settings, Shaper};
 use crate::text::squeeze::{self, Blank, Mark};
-use crate::text::system_outline::GlyphPath;
+use crate::text::system_outline::{GlyphPath, Shape};
 use crate::text::{BOLD_RATIO, FontStyle, Metrics, OBLIQUE_DEGREES, fontconfig};
 
 /// Soft limit of one glyph cache generation at 1× scale, in bytes.
@@ -59,6 +59,10 @@ pub(crate) struct GlyphKey {
     /// Stretched or narrowed horizontally until its advance is this many pixels; 0 leaves it.
     /// Joined lines and blocks use it to fill their cell exactly.
     pub(crate) fit: u16,
+    /// Stretched or narrowed vertically until its line box is this many pixels tall, with its
+    /// origin at the top of that box instead of on the baseline; 0 leaves it. Joined lines and
+    /// blocks use it to fill their row exactly.
+    pub(crate) fit_y: u16,
     /// Coverage mapped for a dark background (see [`GlyphCache::get`]).
     pub(crate) dark: bool,
     pub(crate) raster: Raster,
@@ -642,12 +646,12 @@ impl GlyphCache {
         let face = self.fonts.primary_face(kind).expect("the primary font is always loaded");
         let font = face.at(face.optical_size(size));
         let scale = size / face.units_per_em();
-        let line = font.metrics().h_line().unwrap_or_default();
+        let (ascent, descent) = line_box(&font);
         let cell = font.glyph_metrics().h_advance(GlyphId::new(face.glyph('0').into())) * scale;
         let (x_height, cap_height) = heights(&font, size);
         Metrics {
-            ascent: line.ascender.to_f32() * scale,
-            descent: -line.descender.to_f32() * scale,
+            ascent: ascent * scale,
+            descent: descent * scale,
             cell,
             x_height,
             cap_height,
@@ -983,6 +987,12 @@ pub(crate) fn heights(font: &Font, size: f32) -> (f32, f32) {
 #[derive(Default)]
 struct Scalers(Vec<(ScalerKey, ScalerFont)>);
 
+/// The ascent and descent of `font`'s line box in font units, both positive upwards and downwards.
+fn line_box(font: &Font) -> (f32, f32) {
+    let line = font.metrics().h_line().unwrap_or_default();
+    (line.ascender.to_f32(), -line.descender.to_f32())
+}
+
 /// Slot, optical-size coordinate, pixels per em and whether hinted.
 type ScalerKey = (u8, i16, u32, bool);
 
@@ -1071,8 +1081,29 @@ fn rasterize_mask(
             _ => 1.0,
         },
     };
+    // Scales the line box to the row, then hangs the glyph from its top.
+    let (stretch, rise) = match key.fit_y {
+        0 => (1.0, 0.0),
+        fit_y => {
+            let (ascent, descent) = line_box(&face.at(optical));
+            let tall = (ascent + descent) * size_px / face.units_per_em();
+            match tall > 0.0 {
+                true => (
+                    f32::from(fit_y) / tall,
+                    -f32::from(fit_y) * ascent / (ascent + descent),
+                ),
+                false => (1.0, 0.0),
+            }
+        }
+    };
+    let shape = Shape {
+        slant,
+        squeeze,
+        stretch,
+        rise,
+    };
     if let Some(system) = &face.system {
-        let mask = system.fill(key.glyph, size_px, dx, (slant, squeeze), widen)?;
+        let mask = system.fill(key.glyph, size_px, dx, shape, widen)?;
         return Some(Glyph {
             width: mask.width as u16,
             height: mask.height as u16,
@@ -1083,15 +1114,18 @@ fn rasterize_mask(
         });
     }
     let font = face.at(optical);
-    if let Some(glyph) = crate::text::color::glyph(&font, key.glyph, size_px, dx, slant) {
+    if let Some(mut glyph) = crate::text::color::glyph(&font, key.glyph, size_px, dx, slant) {
+        // A bitmap is not stretched, but still hangs from the row's top.
+        glyph.top = glyph.top.saturating_add(rise.round() as i16);
         return Some(glyph);
     }
     let scaler = scalers.get(&font, (key.slot, optical), size_px, key.hinted);
     let mut path = outline(scaler, key.glyph)?;
     // Narrowed, then slanted, so the lean stays; both before widening, so strokes keep their width.
-    if slant != 0.0 || squeeze != 1.0 {
+    if shape != Shape::UPRIGHT {
         for point in &mut path.points {
-            point.x = point.x * squeeze + point.y * slant;
+            point.x = point.x * shape.squeeze + point.y * shape.slant;
+            point.y = point.y * shape.stretch + shape.rise;
         }
     }
     if let Raster::Subpixel(order, filter) = key.raster {

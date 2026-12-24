@@ -415,18 +415,20 @@ fn nothing_is_drawn_outside_within() {
 #[cfg(target_os = "macos")]
 #[test]
 fn system_outline_glyphs_sit_on_the_baseline() {
+    use text::system_outline::Shape;
+
     // `中` spans about 0.82 em above to 0.11 em below the baseline, `一` 0.33 to 0.40 em above.
     let file = FontSpec::Name("PingFang SC".into()).resolve().unwrap();
     let face = text::font::Face::open(&file).unwrap();
     let Some(system) = &face.system else {
         return; // Older macOS PingFang is read here.
     };
-    let zhong = system.fill(face.glyph('中'), 100.0, 0.0, (0.0, 1.0), 0.0).unwrap();
+    let zhong = system.fill(face.glyph('中'), 100.0, 0.0, Shape::UPRIGHT, 0.0).unwrap();
     assert!((80..=84).contains(&zhong.top), "{}", zhong.top);
     assert!((92..=96).contains(&zhong.height), "{}", zhong.height);
-    let yi = system.fill(face.glyph('一'), 100.0, 0.0, (0.0, 1.0), 0.0).unwrap();
+    let yi = system.fill(face.glyph('一'), 100.0, 0.0, Shape::UPRIGHT, 0.0).unwrap();
     assert!((40..=41).contains(&yi.top), "{}", yi.top);
-    assert!(system.fill(face.glyph(' '), 100.0, 0.0, (0.0, 1.0), 0.0).is_none());
+    assert!(system.fill(face.glyph(' '), 100.0, 0.0, Shape::UPRIGHT, 0.0).is_none());
     // Stroke interiors are solid.
     assert!(zhong.data.iter().any(|&a| a > 250));
 }
