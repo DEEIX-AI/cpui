@@ -103,7 +103,11 @@ pub(crate) fn find_family(name: &str) -> Option<FontFile> {
     }
     let read = *cache().read().unwrap_or_else(PoisonError::into_inner);
     match read {
-        Some(families) => find_in(families, &target),
+        Some(families) => match find_in(families, &target) {
+            // A family holds the names of its regular face, fontconfig those of every face.
+            None if super::fontconfig::available() => find_unread(&target),
+            found => found,
+        },
         None => find_unread(&target),
     }
 }
@@ -130,10 +134,14 @@ fn find_unread(target: &str) -> Option<FontFile> {
         .find_map(|name| super::font_path::exact_font(name))
 }
 
-/// Finds the family of the normalized name `target` before the installed fonts are read.
+/// Finds the family of the normalized name `target` without the list of installed fonts. With
+/// fontconfig, which knows the names of every font, only the files of that name are opened.
 #[cfg(not(target_vendor = "apple"))]
 fn find_unread(target: &str) -> Option<FontFile> {
-    find_in(installed_fonts(), target)
+    match super::fontconfig::files_named(target) {
+        Some(paths) => find_in(&sorted(scan(paths.iter())), target),
+        None => find_in(installed_fonts(), target),
+    }
 }
 
 /// Sorts by name, keeping one of each normalized name.
