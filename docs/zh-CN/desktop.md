@@ -158,7 +158,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 ```
 
 - 快捷键就是 `cpui` 给菜单用的 `Shortcut`，如 `Shortcut::parse("mod-shift-space")`。`mod` 在 macOS 上是 Command，其他平台是 Control；`cmd` 只用于 macOS。
-- 按键可以是字母、数字、`` `-=[]\;',./ `` 之一，或 Backspace、Delete、Insert、方向键、Home、End、Enter、Tab、Space、Escape、PageUp、PageDown、F1 到 F12。字母和数字指当前键盘布局下不加修饰键就能输入它的那个键。在 Windows 上，如果当前布局没有拉丁字母（例如西里尔字母布局），字母指它在美式键盘上所在位置的那个键。其他按键返回 `Error::Unsupported`。
+- 按键可以是字母、数字、`` `-=[]\;',./ `` 之一，或 Backspace、Delete、Insert、方向键、Home、End、Enter、Tab、Space、Escape、PageUp、PageDown、F1 到 F12。字母和数字指当前键盘布局下不加修饰键就能输入它的那个键。如果该布局没有拉丁字母（例如西里尔字母布局），在 Windows 上字母指它在美式键盘上所在位置的那个键，在 X11 上则指用户第二个布局里的那个键。其他按键返回 `Error::Unsupported`。
 - `register(shortcut, description)` 在其他应用或本应用已经占用这个快捷键时返回 `Error::Taken`。`description` 说明它的作用，只有 Wayland 会把它显示给用户。
 - `events()` 对每次按下返回一个 `Event::Pressed(shortcut)`，无论当时哪个应用拿着键盘。按住不放不会重复触发，也没有松开事件，因为 Windows 没有。
 - `unregister(shortcut)` 释放一个快捷键，丢弃 `GlobalShortcuts` 释放全部。

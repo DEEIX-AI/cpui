@@ -194,9 +194,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   `mod` is Command on macOS and Control elsewhere; `cmd` is for macOS only.
 - The key is a letter, a digit, one of `` `-=[]\;',./ ``, or Backspace, Delete, Insert, an arrow,
   Home, End, Enter, Tab, Space, Escape, PageUp, PageDown or F1 to F12. A letter or digit is the one
-  the keyboard layout in use types without a modifier. On Windows, where that layout has no Latin
-  letters, such as a Cyrillic one, a letter is the key at its place on a US keyboard. Any other key
-  gives `Error::Unsupported`.
+  the keyboard layout in use types without a modifier. Where that layout has no Latin letters, such
+  as a Cyrillic one, a letter is the key at its place on a US keyboard on Windows, and that of the
+  user's second layout on X11. Any other key gives `Error::Unsupported`.
 - `register(shortcut, description)` gives `Error::Taken` when another application, or this one,
   holds the shortcut. `description` says what it does, and only Wayland shows it to the user.
 - `events()` gives an `Event::Pressed(shortcut)` for each press, whichever application had the
