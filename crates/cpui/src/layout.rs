@@ -1207,7 +1207,6 @@ impl Tree {
         let (bx, by) = (bx as f32 / child_scale, by as f32 / child_scale);
         let x0 = content.x - bx;
         let inner = content.w;
-        let window = self.nodes[0].rect;
         let (gap_x, gap_y) = style.gaps();
         let top = content.y - by;
         let mut y = top;
@@ -1229,7 +1228,7 @@ impl Tree {
                 let c = &self.nodes[child as usize];
                 let next = c.next;
                 if let Some(place) = c.float {
-                    let at = float_origin(place, c.at_pointer, c.rect, c.style.offset, window);
+                    let at = self.float_origin(c, place);
                     self.put(child, at, (0, 0), scale, Transform::IDENTITY);
                     child = next;
                     continue;
