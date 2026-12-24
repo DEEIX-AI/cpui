@@ -110,6 +110,8 @@ pub(super) struct MenuRow {
     pub(super) action: Option<ActionKey>,
     /// Whether this row opens a submenu, and whether it is currently open.
     pub(super) submenu: Option<bool>,
+    /// `None` keeps the menu open for what toggles or opens a submenu.
+    pub(super) keep_open: Option<bool>,
 }
 
 /// The least width of a menu, in logical pixels.
@@ -565,8 +567,9 @@ impl<'a> Ui<'a> {
         access.disabled = disabled;
         access.shortcut = row.shortcut;
         if response.clicked {
-            // Toggled items and submenu triggers leave the menu open.
-            ui.chosen |= row.toggled.is_none() && row.submenu.is_none();
+            // Toggled items and submenu triggers leave the menu open unless set otherwise.
+            let stays = row.toggled.is_some() || row.submenu.is_some();
+            ui.chosen |= !row.keep_open.unwrap_or(stays);
             if let Some(action) = row.action {
                 ui.ctx.trigger(action);
             }
@@ -885,6 +888,29 @@ impl Element<'_, '_, MenuItem> {
     /// ```
     pub fn checked(self, checked: bool) -> Self {
         self.with(|m| m.row.toggled = Some(checked))
+    }
+
+    /// Sets whether choosing the item leaves the menu open. By default a checked item does, as
+    /// a switch, and any other closes it.
+    ///
+    /// Pass `false` for a checked item that is one choice among several, such as the current
+    /// theme.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut dark = false;
+    /// # cpui::doctest::show(move |ui| {
+    /// let theme = ui.button("Theme").response();
+    /// ui.dropdown_menu(&theme).children(|ui| {
+    ///     if ui.menu_item("Dark").checked(dark).keep_open(false).clicked() {
+    ///         dark = true;
+    ///     }
+    /// });
+    /// # });
+    /// ```
+    pub fn keep_open(self, keep_open: bool) -> Self {
+        self.with(|m| m.row.keep_open = Some(keep_open))
     }
 
     /// A destructive command: the text and icon take the danger color.

@@ -463,6 +463,9 @@ beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape c
 choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
 keeps it open; resting on one for a moment gives way to that row.
 
+Choosing a checked menu item leaves the menu open, so several can be switched in one visit;
+`.keep_open(false)` closes it, for one choice among several.
+
 For content of your own that should close the way a popup does, `ui.reveal(key, open)` fades a
 subtree out while keeping it inert: it stays drawn, but takes no pointer input, is skipped by Tab
 and assistive technology, and focus inside it is cleared. Once fully hidden it is not built;

@@ -7,6 +7,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Added
 
 - `Frame::in_row` stretches box drawing, block elements and powerline separators to the height of a row, so that a grid with rows taller than the font's line box shows no gaps in its lines. (#653)
+- `keep_open` on menu items sets whether choosing one leaves the menu open, so a checked item can close it like any other. (#654)
 
 ### Fixed
 
