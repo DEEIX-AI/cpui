@@ -13,6 +13,8 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 use winit::window::Window;
 
+use super::drag::DRAGGING;
+
 /// Ticks closer together than this wait out the rest, should `DwmFlush` return at once.
 const SHORTEST: Duration = Duration::from_millis(4);
 
@@ -108,9 +110,13 @@ impl Shared {
     }
 }
 
-/// Move/size and system menus can dispatch paints inside a nested Windows loop without running
-/// winit's `AboutToWait`. Keep using native redraws there if an app wake has not been serviced.
+/// Move/size, system menus and drags out can dispatch paints inside a nested Windows loop without
+/// running winit's `AboutToWait`. Keep using native redraws there if an app wake has not been
+/// serviced.
 fn in_native_loop(owner: u32) -> bool {
+    if DRAGGING.load(Ordering::Relaxed) {
+        return true;
+    }
     // SAFETY: the structure contains only integers, rectangles and nullable handles.
     let mut info: GUITHREADINFO = unsafe { std::mem::zeroed() };
     info.cbSize = std::mem::size_of::<GUITHREADINFO>() as u32;
