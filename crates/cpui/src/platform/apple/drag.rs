@@ -267,14 +267,12 @@ pub(crate) fn drag_out(
         return false;
     }
     // SAFETY: public AppKit and Foundation methods on the main thread, with live objects. The
-    // view is not flipped, so its height turns a position from the top into one from the bottom.
-    // The event is made as a press at the pointer, which the session needs to begin; the system
-    // follows the real button from there.
+    // view is flipped: its origin is at the top left. The event is made as a press at the pointer,
+    // which the session needs to begin. The system follows the real button from there.
     unsafe {
-        let bounds: CGRect = msg_send![view, bounds];
         let in_view = CGPoint {
             x: f64::from(at.0),
-            y: bounds.h - f64::from(at.1),
+            y: f64::from(at.1),
         };
         let ns_window: *mut AnyObject = msg_send![view, window];
         if ns_window.is_null() {
