@@ -21,7 +21,7 @@ use super::generic::GenericFamily;
 #[derive(Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FontSpec {
-    /// A font or family name, such as `Menlo`, `Helvetica` or `苹方-简`.
+    /// A font or family name, such as `Menlo`, `Helvetica` or `PingFang SC`.
     ///
     /// On Apple platforms `CoreText` resolves family, PostScript and localized names. On Linux
     /// fontconfig also resolves generic names and aliases. Elsewhere file name prefixes match,

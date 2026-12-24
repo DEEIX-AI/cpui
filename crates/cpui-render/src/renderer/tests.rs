@@ -416,7 +416,7 @@ fn nothing_is_drawn_outside_within() {
 #[test]
 fn system_outline_glyphs_sit_on_the_baseline() {
     // `中` spans about 0.82 em above to 0.11 em below the baseline, `一` 0.33 to 0.40 em above.
-    let file = FontSpec::Name("苹方-简".into()).resolve().unwrap();
+    let file = FontSpec::Name("PingFang SC".into()).resolve().unwrap();
     let face = text::font::Face::open(&file).unwrap();
     let Some(system) = &face.system else {
         return; // Older macOS PingFang is read here.
@@ -435,7 +435,7 @@ fn system_outline_glyphs_sit_on_the_baseline() {
 #[test]
 fn pingfang_draws_as_the_ui_font() {
     // PingFang draws even though its glyphs are only in `hvgl`.
-    let ui = FontSpec::Name("苹方-简".into());
+    let ui = FontSpec::Name("PingFang SC".into());
     assert_eq!(ui.check(), Ok(()));
     let mut renderer = Renderer::offscreen_with(80.0, 40.0, 1.0, Color::hex(0), &fonts(&[ui], &[]))
         .expect("the test machine has system fonts");
