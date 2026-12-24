@@ -2,6 +2,12 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Added
+
+- `MenuItemElement::keep_open` lets menu items choose whether choosing them keeps the menu open, so `.checked(value).keep_open(false)` closes the menu like an ordinary command. (#646)
+
 ## [0.4.3] - 2026-12-21
 
 Restores `0.4.0` sRGB glyph blending, `[1.1, 1.25]` text stem weights (calibrated to Windows' stock `1400` ClearType contrast baseline), whole-pixel hinting, and GDI `softbuffer` presentation on Windows, eliminating text weight and fractional-DPI regressions as well as Windows 11 MPO/FXAA hover jitter, borderless DWM stretching blur, and D3D11 driver memory overhead; also fixes X11 XIM `COMPOUND_TEXT` panics on CJK IME commits.
@@ -653,6 +659,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.4.3...dev
 [0.4.3]: https://github.com/DEEIX-AI/cpui/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/DEEIX-AI/cpui/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/DEEIX-AI/cpui/compare/v0.4.0...v0.4.1
