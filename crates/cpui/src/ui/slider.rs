@@ -1,6 +1,7 @@
+use std::f32::consts::TAU;
 use std::ops::RangeInclusive;
 
-use cpui_render::{Color, Rect};
+use cpui_render::{Color, Path, Rect, StrokeStyle};
 
 use super::{Canvas, Element, Kind, Num, Painter, Response, Tone, Ui, Widget};
 use crate::element::Content;
@@ -81,6 +82,30 @@ impl<'a> Ui<'a> {
         Element::new(self, slider)
     }
 
+    /// A ring showing how far work has gone, from 0 to 1, or `None` while its length is
+    /// unknown: for a place too small for a [bar](Ui::progress).
+    ///
+    /// Text in its middle is a stack around it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.progress_ring(0.62);
+    /// ui.progress_ring(None);
+    /// # });
+    /// ```
+    pub fn progress_ring(
+        &mut self,
+        fraction: impl Into<Option<f64>>,
+    ) -> Element<'_, 'a, ProgressRing> {
+        let ring = ProgressRing {
+            fraction: clamped(fraction.into()),
+            size: None,
+        };
+        Element::new(self, ring)
+    }
+
     /// A progress bar filled to `fraction` (0–1), taking the remaining width by default. It eases
     /// to a new value, and a press on it goes to what it is in, such as a clickable row.
     ///
@@ -104,10 +129,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn progress(&mut self, fraction: impl Into<Option<f64>>) -> Element<'_, 'a, Progress> {
-        let fraction = fraction.into().map(|fraction| match fraction.is_nan() {
-            true => 0.0,
-            false => fraction.clamp(0.0, 1.0),
-        });
+        let fraction = clamped(fraction.into());
         let progress = Progress {
             fraction,
             width: Sizing::FILL,
@@ -271,15 +293,12 @@ impl Widget for Progress {
             width,
             tone,
         } = self;
-        // Eases to a new value, from nothing once the length is known.
-        let filled = (ui.ctx).animate(ui.peek_id(Kind::Canvas), 0, fraction.unwrap_or(0.0) as f32);
+        let filled = eased(ui, fraction);
         // Where the moving part starts and ends, as shares of the bar.
         let (start, end) = match fraction {
             Some(_) => (0.0, filled),
             None => {
-                let elapsed = (ui.ctx.now()).saturating_duration_since(ui.ctx.epoch).as_secs_f32();
-                let start = (elapsed / SWEEP_SECONDS).fract() * (1.0 + SWEEP) - SWEEP;
-                ui.ctx.repaint = true;
+                let start = turn(ui) * (1.0 + SWEEP) - SWEEP;
                 (start.max(0.0), (start + SWEEP).min(1.0))
             }
         };
@@ -294,10 +313,101 @@ impl Widget for Progress {
                 p.rounded(bar, h / 2.0, tone.solid(&theme));
             }
         });
-        if let Some(&(id, node)) = ui.ctx.widgets.last() {
-            let access = ui.describe(id, node, accesskit::Role::ProgressIndicator);
-            access.numeric = fraction.map(|fraction| (fraction, 0.0, 1.0, None));
-        }
+        describe_progress(ui, fraction);
+        response
+    }
+}
+
+/// A share of the work, within 0 to 1.
+fn clamped(fraction: Option<f64>) -> Option<f64> {
+    fraction.map(|fraction| match fraction.is_nan() {
+        true => 0.0,
+        false => fraction.clamp(0.0, 1.0),
+    })
+}
+
+/// Eases to a new value, from nothing once the length is known.
+fn eased(ui: &mut Ui<'_>, fraction: Option<f64>) -> f32 {
+    let id = ui.peek_id(Kind::Canvas);
+    ui.ctx.animate(id, 0, fraction.unwrap_or(0.0) as f32)
+}
+
+/// How far round the moving part of work of unknown length is, from 0 to 1.
+fn turn(ui: &mut Ui<'_>) -> f32 {
+    ui.ctx.repaint = true;
+    let elapsed = ui.ctx.now().saturating_duration_since(ui.ctx.epoch);
+    (elapsed.as_secs_f32() / SWEEP_SECONDS).fract()
+}
+
+/// Describes the canvas just drawn as progress, with its value if the length is known.
+fn describe_progress(ui: &mut Ui<'_>, fraction: Option<f64>) {
+    if let Some(&(id, node)) = ui.ctx.widgets.last() {
+        let access = ui.describe(id, node, accesskit::Role::ProgressIndicator);
+        access.numeric = fraction.map(|fraction| (fraction, 0.0, 1.0, None));
+    }
+}
+
+/// A ring that fills as work goes on, declared with [`Ui::progress_ring`].
+///
+/// # Examples
+///
+/// ```
+/// # cpui::doctest::show(move |ui| {
+/// ui.progress_ring(0.62).size(64);
+/// # });
+/// ```
+#[derive(Debug, Clone, Copy)]
+pub struct ProgressRing {
+    fraction: Option<f64>,
+    /// `None` fits a line of text.
+    size: Option<f32>,
+}
+
+impl Element<'_, '_, ProgressRing> {
+    /// The width and height; by default that of a line of text.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.progress_ring(0.4).size(48);
+    /// # });
+    /// ```
+    pub fn size(self, size: impl Length) -> Self {
+        let size = size.px().max(0.0);
+        self.with(|p| p.size = Some(size))
+    }
+}
+
+impl Widget for ProgressRing {
+    fn show(self, ui: &mut Ui<'_>) -> Response {
+        let fraction = self.fraction;
+        let filled = eased(ui, fraction);
+        let (start, share) = match fraction {
+            Some(_) => (0.0, filled),
+            None => (turn(ui), SWEEP),
+        };
+        let size = self.size.unwrap_or(ui.ctx.theme.font_size + 2.0);
+        // Kept between frames so that drawing the arc does not allocate.
+        let key = (ui.peek_id(Kind::Canvas), "arc");
+        let mut arc = ui.local_mut(key, Path::new, std::mem::take);
+        let response = ui.canvas(size, size).decoration().paint(|p| {
+            let theme = *p.theme();
+            let width = (size / 8.0).max(2.0);
+            let (center, radius) = ((size / 2.0, size / 2.0), (size - width) / 2.0);
+            p.circle(center, radius, width, theme.muted);
+            if share >= 1.0 {
+                p.circle(center, radius, width, theme.accent);
+            } else if share > 0.0 {
+                // Clockwise from the top.
+                let from = (start - 0.25) * TAU;
+                arc.clear();
+                arc.arc(center, radius, from, from + share * TAU);
+                p.stroke_path(&arc, StrokeStyle::new(width), theme.accent);
+            }
+        });
+        ui.local_mut(key, Path::new, |kept| *kept = arc);
+        describe_progress(ui, fraction);
         response
     }
 }

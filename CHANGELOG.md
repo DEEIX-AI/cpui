@@ -21,6 +21,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Select::placeholder` shows a text while nothing is chosen. (#655)
 - `Empty::tone` colors the icon of an empty state, for result pages. (#655)
 - `Ui::labeled_separator` draws a line with a text in the middle of it. (#655)
+- `Ui::progress_ring` shows progress as a ring, for places too small for a bar. (#656)
 
 ### Fixed
 

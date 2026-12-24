@@ -781,6 +781,13 @@ impl Catalog {
                 ui.text("62%").text_sm().muted();
             });
         });
+        row(ui, "ui.progress_ring", "Progress ring", |ui| {
+            ui.row().gap(12).items_center().children(|ui| {
+                ui.progress_ring(0.25);
+                ui.progress_ring(0.62).size(40);
+                ui.progress_ring(None).size(40);
+            });
+        });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")
                 .icon(IconName::Folder)
