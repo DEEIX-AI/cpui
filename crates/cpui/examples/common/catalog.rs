@@ -1080,6 +1080,10 @@ impl Catalog {
         row(ui, "ui.number_input", "Decimals", |ui| {
             ui.number_input(&mut self.rate, 0.0..=10.0).step(0.25).decimals(2).w(120);
         });
+        row(ui, "ui.number_input", "Prefix and suffix", |ui| {
+            ui.number_input(&mut self.percent, 10..=400).suffix("%").w(140);
+            ui.number_input(&mut self.rate, 0.0..=10.0).prefix("$").decimals(2).w(140);
+        });
         row(ui, "ui.number_input", "Where the buttons sit", |ui| {
             ui.column().gap(8).children(|ui| {
                 ui.number_input(&mut self.count, 1..=9).w(64);
@@ -1107,6 +1111,9 @@ impl Catalog {
         );
         row(ui, "ui.text_input", "Placeholder", |ui| {
             ui.text_input(&mut self.project).placeholder("Project name");
+        });
+        row(ui, "ui.text_input", "Prefix", |ui| {
+            ui.text_input(&mut self.link).prefix("https://");
         });
         row(ui, "ui.text_input", "With an icon", |ui| {
             ui.column().w_fill().gap(8).children(|ui| {
