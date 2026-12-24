@@ -167,7 +167,7 @@ fn a_stepped_slider_snaps_to_the_nearer_endpoint_before_the_edge() {
     }
 
     check(0, 10, 3, 9);
-    check(0.0, 1.0, 0.3, 0.3 * 3.0);
+    check(0.0, 1.0, 0.3, 0.9);
 }
 
 #[test]
