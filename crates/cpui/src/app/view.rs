@@ -272,12 +272,8 @@ impl Asked {
 
 /// Filters repeated requests and windows whose decorations cannot change.
 fn decoration_change(current: bool, wanted: Option<bool>, transparent: bool) -> Option<bool> {
-    wanted.filter(|&value| {
-        value != current
-            && !MOBILE
-            && !cfg!(target_arch = "wasm32")
-            && !(cfg!(windows) && transparent)
-    })
+    let fixed = MOBILE || cfg!(target_arch = "wasm32") || (cfg!(windows) && transparent);
+    wanted.filter(|&value| !fixed && value != current)
 }
 
 impl View {

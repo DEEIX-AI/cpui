@@ -98,6 +98,8 @@ pub struct Frame<'a> {
     pub(crate) shift: (i32, i32),
     /// 0–1; see [`Frame::with_opacity`].
     pub(crate) opacity: f32,
+    /// Top and height in physical pixels of the row being drawn; see [`Frame::in_row`].
+    pub(crate) row: Option<(i32, u16)>,
     /// `0xAARRGGBB`.
     pub(crate) background: u32,
     /// Base rectangles already filled with the background; see [`Frame::base`].
@@ -350,6 +352,43 @@ impl Frame<'_> {
         self.opacity = outer * opacity.clamp(0.0, 1.0);
         let result = paint(self);
         self.opacity = outer;
+        result
+    }
+
+    /// Draws with `paint` in a row from `top`, `height` logical pixels tall: box drawing, block
+    /// elements and powerline separators are stretched so that the font's line box fills the
+    /// row, and those in adjacent rows meet with no seam.
+    ///
+    /// Without it they are as tall as the font draws them, which leaves gaps in rows taller than
+    /// its line box. The row places them whatever baseline they are drawn at; other characters
+    /// are drawn as anywhere else. A row less than a pixel tall stretches nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Color, Font};
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let clip = frame.bounds();
+    /// let ink = Color::hex(0x18181b);
+    /// let font = Font::mono(14.0);
+    /// let cell = frame.metrics(font).cell;
+    /// let row = 24.0;
+    /// for k in 0..3 {
+    ///     let top = 4.0 + k as f32 * row;
+    ///     frame.in_row(top, row, |frame| {
+    ///         frame.cell_char(font, (10.0, top + 17.0), cell, 1, '│', ink, clip);
+    ///     });
+    /// }
+    /// # });
+    /// ```
+    pub fn in_row<R>(&mut self, top: f32, height: f32, paint: impl FnOnce(&mut Self) -> R) -> R {
+        // Both edges are rounded, not the height, so that adjacent rows share a pixel edge.
+        let y0 = pixel_round(top * self.scale);
+        let y1 = pixel_round((top + height) * self.scale);
+        let row = u16::try_from(y1.saturating_sub(y0)).ok().filter(|&h| h > 0);
+        let outer = std::mem::replace(&mut self.row, row.map(|h| (y0, h)));
+        let result = paint(self);
+        self.row = outer;
         result
     }
 
@@ -1773,6 +1812,7 @@ impl Frame<'_> {
             widen: resolved.widen,
             squeeze: 0,
             fit: 0,
+            fit_y: 0,
             dark: false,
             raster: Raster::Grayscale,
             hinted: self.hinted(resolved.slot, quarters),
@@ -1850,6 +1890,7 @@ impl Frame<'_> {
             widen,
             squeeze: 0,
             fit: 0,
+            fit_y: 0,
             dark: is_light_ink(run.color),
             raster,
             hinted,
@@ -1909,6 +1950,9 @@ impl Frame<'_> {
             return;
         }
         let run = self.glyph_run(size, baseline, color, clip);
+        // A glyph stretched to its row hangs from the row's top in place of its baseline.
+        let row = self.row.filter(|_| cells::joins_neighbors(c));
+        let (origin_px, fit_y) = row.unwrap_or((run.baseline_px, 0));
 
         // Quarter-pixel positions; full-width characters and emoji snap to whole pixels.
         let x_quarters = if fit > 0 || full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
@@ -1929,6 +1973,7 @@ impl Frame<'_> {
             widen,
             squeeze,
             fit,
+            fit_y,
             dark: is_light_ink(run.color),
             raster,
             hinted,
@@ -1938,7 +1983,7 @@ impl Frame<'_> {
             run.size_px,
             optical_size,
             snapped,
-            run.baseline_px,
+            origin_px,
             run.color,
             run.clip,
         );
