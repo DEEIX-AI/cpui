@@ -538,11 +538,11 @@ impl View {
             let _ = proxy.send_event(Event::DragOut(key, end));
         };
         #[cfg(any(windows, target_os = "macos"))]
-        let started = {
+        let started = !crate::drag_out::preparing() && {
             let theme = *self.ctx.theme();
             let scale = window.scale_factor() as f32;
             let image = drag_image(&out.label(), theme, &self.options.fonts, scale, zoom);
-            platform::drag_out(window, out, image.as_ref(), at, Box::new(done))
+            platform::drag_out(window, out, image, at, Box::new(done))
         };
         #[cfg(not(any(windows, target_os = "macos")))]
         let started = {

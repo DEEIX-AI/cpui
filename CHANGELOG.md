@@ -30,6 +30,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `tab_min_w` on tabs gives every tab a least width. (#661)
 - `free_text` lets a combobox over a `String` take any text beside its options. (#661)
 
+### Changed
+
+- `DragOut::files_later` runs `prepare` on a thread of its own, and the window goes on painting and taking input while the files are made, so an app can show progress and offer to cancel. (#662)
+
 ### Fixed
 
 - Number inputs and sliders with a decimal step land on the decimals shown, such as `0.3` rather than `0.30000000000000004`, and a maximum reached by stepping disables the + button. (#653)
@@ -38,7 +42,6 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A container’s context menu opens on a secondary click on the widgets inside it. (#661)
 - Screen readers read the name of a locked choice in a multiple combobox. (#661)
 - macOS: windows covered by others keep their preview in Mission Control instead of turning blank after a while. (#662)
-
 
 ## [0.4.3] - 2026-12-21
 

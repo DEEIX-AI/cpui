@@ -145,25 +145,24 @@ pub(crate) type DialogParent = Option<linux::Exported>;
 pub(crate) type DialogParent = ();
 
 /// Starts dragging `out` from `window`, from `at` in logical pixels of the window, to other
-/// programs, and calls `done` when the drag ends: before this returns where the system runs it to
-/// its end (Windows), later where it hands it back (macOS). Returns `false`, without calling
-/// `done`, where it cannot start one.
+/// programs, and calls `done` after this returns, when the drag ends. Windows starts it from the
+/// message loop, outside the handling of the window's event, so that the window goes on painting
+/// while it runs. Returns `false`, without calling `done`, where it cannot start one.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn drag_out(
     window: &Arc<Window>,
     out: &crate::drag_out::DragOut,
-    image: Option<&crate::drag_out::DragImage>,
+    image: Option<crate::drag_out::DragImage>,
     at: (f32, f32),
     done: Box<dyn FnOnce(crate::drag_out::DragEnd)>,
 ) -> bool {
     #[cfg(windows)]
     {
-        let _ = (window, at);
-        done(windows::drag_out(out, image));
-        true
+        let _ = at;
+        windows::drag_out(window, out, image, done)
     }
     #[cfg(target_os = "macos")]
-    apple::drag_out(window, out, image, at, done)
+    apple::drag_out(window, out, image.as_ref(), at, done)
 }
 
 /// Shows a file dialog without blocking. Unsupported platforms report `None` at once.
