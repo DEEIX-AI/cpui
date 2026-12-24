@@ -35,6 +35,7 @@ pub struct Catalog {
     pub plan: u8,
     pub volume: f64,
     pub seats: i32,
+    pub country: Option<u8>,
     pub fruit: usize,
     pub tab: usize,
     pub row: Option<usize>,
@@ -162,6 +163,7 @@ impl Catalog {
             plan: 1,
             volume: 40.0,
             seats: 3,
+            country: None,
             fruit: 0,
             tab: 0,
             row: Some(1),
@@ -1185,6 +1187,10 @@ impl Catalog {
         row(ui, "ui.select", "Select", |ui| {
             let fruits = [(0, "Apple"), (1, "Banana"), (2, "Orange")];
             ui.select(&mut self.fruit, &fruits).w(160);
+        });
+        row(ui, "ui.select", "Placeholder", |ui| {
+            let countries = [(Some(0), "France"), (Some(1), "Japan")];
+            ui.select(&mut self.country, &countries).placeholder("Choose a country");
         });
         row(ui, "ui.select", "Sizes", |ui| {
             let units = [(0, "Pixels"), (1, "Points"), (2, "Percent")];

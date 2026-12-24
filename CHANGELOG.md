@@ -18,6 +18,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Tabs::icons` shows an icon before the name of each tab. (#655)
 - `today_button` on calendars and date pickers chooses today. (#655)
 - `marks` on sliders and range sliders marks values on the track. (#655)
+- `Select::placeholder` shows a text while nothing is chosen. (#655)
 
 ### Fixed
 
