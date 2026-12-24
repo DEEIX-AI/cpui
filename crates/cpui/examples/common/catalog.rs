@@ -801,6 +801,16 @@ impl Catalog {
                 .confirm("Remove")
                 .danger();
         });
+        row(ui, "ui.timeline", "Timeline", |ui| {
+            ui.timeline().children(|timeline| {
+                timeline.item("Order placed").description("12 May, 09:14");
+                timeline
+                    .item("Payment declined")
+                    .tone(cpui::Tone::Danger)
+                    .description("12 May, 09:15");
+                timeline.item("Shipped").icon(IconName::Check).tone(cpui::Tone::Success);
+            });
+        });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")
                 .icon(IconName::Folder)
