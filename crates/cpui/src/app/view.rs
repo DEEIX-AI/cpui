@@ -210,8 +210,11 @@ pub(super) struct View {
     /// Continuous drawing requested.
     pub(super) animating: bool,
     pub(super) wake: Option<Instant>,
-    /// When the last frame started, from which the animation timer counts.
+    /// What the animation timer counts from: when the last frame started, or when it was due if
+    /// the timer asked for it.
     pub(super) last_frame: Instant,
+    /// The deadline the animation timer last reached and its interval, until a frame takes them.
+    due: Option<(Instant, Duration)>,
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
     /// Candidate window area last sent, with the scale it was sent at: Windows and X11 turn it into
@@ -329,6 +332,7 @@ impl View {
             animating: false,
             wake: None,
             last_frame: Instant::now(),
+            due: None,
             ime: None,
             ime_area: None,
             ime_target: None,
@@ -611,7 +615,7 @@ impl View {
         }
         self.rescaled = false;
         // The timer counts from the start, so that drawing does not lengthen the interval.
-        self.last_frame = Instant::now();
+        self.last_frame = frame_origin(self.due.take(), Instant::now());
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
         ctx.native = Some(Arc::clone(&surface.window));
@@ -1705,8 +1709,10 @@ impl View {
             let rate = (self.window())
                 .and_then(|w| w.current_monitor())
                 .and_then(|m| m.refresh_rate_millihertz());
-            let next = self.last_frame + frame_interval(rate);
+            let every = frame_interval(rate);
+            let next = self.last_frame + every;
             if now >= next {
+                self.due = Some((next, every));
                 timer_due = true;
             } else {
                 at(next);
@@ -1742,6 +1748,15 @@ fn finish_file_dialog(pending: &mut Option<Arc<Id>>, request: &Arc<Id>) -> Optio
 fn frame_interval(millihertz: Option<u32>) -> Duration {
     let rate = millihertz.filter(|&mhz| mhz >= 20_000).unwrap_or(60_000);
     Duration::from_micros(1_000_000_000 / u64::from(rate))
+}
+
+/// What the next timer frame counts from, for a frame starting at `now`: the deadline it was due
+/// at, so that late wakes do not add up, unless it is a whole interval or more behind.
+fn frame_origin(due: Option<(Instant, Duration)>, now: Instant) -> Instant {
+    match due {
+        Some((due, every)) if now.saturating_duration_since(due) < every => due,
+        _ => now,
+    }
 }
 
 fn named_key(key: NamedKey) -> Option<Key> {
@@ -1855,5 +1870,25 @@ mod tests {
             assert_eq!(frame_interval(rate), sixty);
         }
         assert_eq!(frame_interval(Some(120_000)), Duration::from_micros(8_333));
+    }
+
+    #[test]
+    fn late_timer_frames_keep_the_refresh_rate() {
+        let every = frame_interval(Some(120_000));
+        let late = Duration::from_millis(3);
+        let start = Instant::now();
+        let mut origin = start;
+        for _ in 0..120 {
+            let due = origin + every;
+            origin = frame_origin(Some((due, every)), due + late);
+        }
+        assert_eq!(origin - start, every * 120);
+        // A stall restarts the count rather than drawing the missed frames at once.
+        let stalled = origin + every * 5;
+        assert_eq!(
+            frame_origin(Some((origin + every, every)), stalled),
+            stalled
+        );
+        assert_eq!(frame_origin(None, stalled), stalled);
     }
 }
