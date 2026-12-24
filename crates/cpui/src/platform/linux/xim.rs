@@ -51,6 +51,9 @@ const RETRY: Duration = Duration::from_secs(5);
 /// commits and preedit changes that arrive without a window event (such as picking a candidate
 /// with the pointer) are shown.
 const POLL: Duration = Duration::from_millis(50);
+/// The same once nothing happened for [`IDLE_AFTER`], to wake an idle application less.
+const IDLE_POLL: Duration = Duration::from_millis(250);
+const IDLE_AFTER: Duration = Duration::from_secs(10);
 
 /// The XIM connection, made on the first focused text field and dropped when it fails.
 static XIM: OnceLock<Mutex<State>> = OnceLock::new();
@@ -169,12 +172,15 @@ pub(crate) fn close(window: &WinitWindow) {
 pub(crate) fn polling() -> Option<Duration> {
     let state = lock();
     let xim = state.xim.as_ref()?;
-    if xim.handler.expects_reply(Instant::now()) {
+    let now = Instant::now();
+    if xim.handler.expects_reply(now) {
         return Some(FAST_POLL);
     }
     let active = !xim.handler.pending_keys.is_empty()
         || xim.windows.values().any(|window| window.enabled && window.focused);
-    active.then_some(POLL)
+    let idle = now.saturating_duration_since(xim.last_activity) >= IDLE_AFTER
+        && xim.handler.preedit.values().all(|preedit| preedit.text.is_empty());
+    active.then_some(if idle { IDLE_POLL } else { POLL })
 }
 
 /// Handles the input method's pending messages and returns whether any text or key arrived.
@@ -273,6 +279,8 @@ struct Xim {
     /// The window whose input context has the input focus.
     active: Option<Window>,
     protocol: Atom,
+    /// When a key was last pressed, the input focus gained or a message received.
+    last_activity: Instant,
 }
 
 #[derive(Default)]
@@ -302,6 +310,7 @@ impl Xim {
             windows: HashMap::from([(window, WindowState::default())]),
             active: None,
             protocol,
+            last_activity: Instant::now(),
         };
         let deadline = Instant::now() + OPEN_TIMEOUT;
         let ready = xim.pump_until(deadline, |xim| xim.handler.ics.contains_key(&window)).ok()?;
@@ -393,6 +402,7 @@ impl Xim {
             let _ = self.select_keys(old, false);
         }
         if let Some(new) = desired {
+            self.last_activity = Instant::now();
             if let Some(&ic) = self.handler.ics.get(&new) {
                 self.client.set_focus(im, ic).map_err(|_| ())?;
                 if let Some(spot) = self.windows.get(&new).and_then(|state| state.spot) {
@@ -459,10 +469,11 @@ impl Xim {
             .forward_event(self.handler.im_id, ic, ForwardEventFlag::empty(), &raw)
             .map_err(|_| ())?;
         if pressed {
+            self.last_activity = Instant::now();
             self.handler.pending_keys.entry(ic).or_default().push_back(PendingKey {
                 detail: raw.detail,
                 time: raw.time,
-                sent_at: Instant::now(),
+                sent_at: self.last_activity,
                 event: event.clone(),
                 modifiers,
             });
@@ -592,6 +603,7 @@ impl Xim {
         if message.type_ != self.protocol {
             return Ok(false);
         }
+        self.last_activity = Instant::now();
         let (data, property) = match message.format {
             8 => (message.data.as_data8().to_vec(), None),
             32 => {
