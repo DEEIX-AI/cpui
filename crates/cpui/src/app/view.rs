@@ -49,6 +49,9 @@ const EDGE: f32 = 5.0;
 /// Logical pixels along an edge, from a corner, where a press resizes by that corner.
 const CORNER: f32 = 14.0;
 
+/// How often to ask whether an animated X11 window in the back is minimized.
+const MINIMIZED_POLL: Duration = Duration::from_millis(250);
+
 /// Android: interval for re-reading the insets.
 #[cfg(target_os = "android")]
 const INSETS_POLL: Duration = Duration::from_millis(250);
@@ -238,6 +241,8 @@ pub(super) struct View {
     minimized: bool,
     /// Maximize the window once it leaves full screen, where it cannot be both.
     remaximize: bool,
+    /// Whether an animated X11 window in the back was minimized, and when that was asked.
+    minimized_read: Option<(Instant, bool)>,
     /// The scale changed and no frame was drawn since.
     rescaled: bool,
     /// Android: last IME state change and last inset read.
@@ -344,6 +349,7 @@ impl View {
             wheel_ended: None,
             minimized: false,
             remaximize: false,
+            minimized_read: None,
             rescaled: false,
             touched: false,
             attention: Asked::default(),
@@ -1717,6 +1723,21 @@ impl View {
         }
     }
 
+    /// When to ask again whether the window is minimized, while it is. An X11 window gets no event
+    /// that tells, and one with the keyboard is not.
+    fn minimized_until(&mut self, now: Instant) -> Option<Instant> {
+        if !X11 || self.ctx.window_focused {
+            return None;
+        }
+        let recent = self.minimized_read.filter(|&(at, _)| now < at + MINIMIZED_POLL);
+        let (at, minimized) = recent.unwrap_or_else(|| {
+            let minimized = self.window().and_then(|window| window.is_minimized());
+            (now, minimized == Some(true))
+        });
+        self.minimized_read = Some((at, minimized));
+        minimized.then_some(at + MINIMIZED_POLL)
+    }
+
     /// Runs due timed work and returns the next wake time.
     pub(super) fn poll(&mut self, now: Instant) -> Option<Instant> {
         let mut wake: Option<Instant> = None;
@@ -1789,10 +1810,12 @@ impl View {
                 .and_then(|w| w.current_monitor())
                 .and_then(|m| m.refresh_rate_millihertz());
             let next = self.last_frame + frame_interval(rate);
-            if now >= next {
-                timer_due = true;
-            } else {
+            if now < next {
                 at(next);
+            } else if let Some(time) = self.minimized_until(now) {
+                at(time);
+            } else {
+                timer_due = true;
             }
         }
         if timer_due {
