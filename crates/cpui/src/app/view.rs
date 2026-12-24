@@ -830,10 +830,11 @@ impl View {
             return;
         };
         surface.native.set_animating(false);
-        surface.renderer.set_occluded(true);
         if std::mem::take(&mut self.shown) {
             self.hidden_at = platform::hide_window(&surface.window);
         }
+        // Once off screen, which lets the renderer give up the frame shown.
+        surface.renderer.set_occluded(true);
     }
 
     /// Makes a hidden window draw again, from scratch, to show with its next frame.

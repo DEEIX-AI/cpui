@@ -37,6 +37,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Rich text keeps the font of each of two neighbouring words styled in several runs, such as bold text followed by regular text in Chinese. (#653)
 - A container’s context menu opens on a secondary click on the widgets inside it. (#661)
 - Screen readers read the name of a locked choice in a multiple combobox. (#661)
+- macOS: windows covered by others keep their preview in Mission Control instead of turning blank after a while. (#662)
 
 
 ## [0.4.3] - 2026-12-21
