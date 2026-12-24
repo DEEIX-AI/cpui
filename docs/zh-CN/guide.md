@@ -184,6 +184,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 分隔线 | `separator`、`vertical_separator`，以及线中间带文字的 `labeled_separator("或")` |
 | 统计数值 | `statistic(标签, 数值)`，可设置 `unit` 和 `change(文字, 色调)` |
 | 时间线 | `timeline().children(…)` 里用 `item("已发货")` 声明事件，可设置 `description`、`tone`、`icon` 和 `children` |
+| 评分 | `rating(&mut u8)`，可设置 `clearable`、`max(10)`、`read_only` 和 `small` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
 | 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
 | 浮动面板 | `floating_panel(&mut (x, y))`，用户拖动标题栏移动的面板；`resizable` 加上拖动边缘调整大小，`closable` 加上关闭按钮 |

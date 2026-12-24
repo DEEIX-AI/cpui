@@ -25,6 +25,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::statistic` shows a labeled figure with its unit and change, for dashboards. (#656)
 - `Ui::popconfirm` asks for confirmation in a small panel beside a button. (#656)
 - `Ui::timeline` lists events in time order, for histories and activity logs. (#656)
+- `Ui::rating` chooses a number of stars. (#656)
 
 ### Fixed
 

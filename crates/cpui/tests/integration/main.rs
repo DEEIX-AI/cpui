@@ -50,6 +50,7 @@ mod pointer_dnd;
 mod popconfirm;
 mod popups;
 mod radio_group;
+mod rating;
 mod requests;
 mod resizable;
 mod rich_text;

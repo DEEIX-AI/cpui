@@ -36,6 +36,7 @@ pub struct Catalog {
     pub volume: f64,
     pub seats: i32,
     pub country: Option<u8>,
+    pub stars: u8,
     pub fruit: usize,
     pub tab: usize,
     pub row: Option<usize>,
@@ -164,6 +165,7 @@ impl Catalog {
             volume: 40.0,
             seats: 3,
             country: None,
+            stars: 3,
             fruit: 0,
             tab: 0,
             row: Some(1),
@@ -810,6 +812,10 @@ impl Catalog {
                     .description("12 May, 09:15");
                 timeline.item("Shipped").icon(IconName::Check).tone(cpui::Tone::Success);
             });
+        });
+        row(ui, "ui.rating", "Rating", |ui| {
+            ui.rating(&mut self.stars).clearable();
+            ui.rating(&mut self.stars).read_only().small();
         });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")

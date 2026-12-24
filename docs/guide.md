@@ -215,6 +215,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Separators | `separator`, `vertical_separator`, `labeled_separator("or")` with a text on the line |
 | Statistic | `statistic(label, value)`, with `unit` and `change(text, tone)` |
 | Timeline | `timeline().children(…)` declares each `item("Shipped")`, with `description`, `tone`, `icon` and `children` |
+| Rating | `rating(&mut u8)`, with `clearable`, `max(10)`, `read_only` and `small` |
 | Form | `field` with `description`, `error` and `required`; `form` |
 | Popups | `popover`, `hover_card`, `dropdown_menu`, `context_menu`, `menu_item`, `submenu`, `dialog`, `drawer`, `alert_dialog` |
 | Floating panel | `floating_panel(&mut (x, y))`, a panel the user moves by its title bar; `resizable` adds resizing by its edges, `closable` a close button |

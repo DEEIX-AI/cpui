@@ -207,13 +207,13 @@ pub use ui::{
     Drawer, DropTarget, DropdownMenu, Element, Empty, Field, FloatingPanel, Form, HoverCard, Icon,
     IconCategory, IconName, IconSource, Image, Ime, Kbd, KeyedList, List, Menu, MenuBar, MenuItem,
     Num, NumberInput, Pagination, Painter, Popconfirm, Popover, Progress, ProgressRing, Radio,
-    RadioGroup, RadioGroupUi, RadioItem, RangeSlider, Reorderable, Resizable, ResizableSecond,
-    Response, Reveal, RichText, RichTextUi, ScrollMetrics, Scrollbar, Segmented, SegmentedItem,
-    SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection, Spinner, Statistic,
-    StepItem, Steps, StepsUi, Submenu, Switch, Table, TableColumn, TableResponse, TableRow, Tabs,
-    Text, TextInput, TextRun, TextSelection, TimeInput, Timeline, TimelineItem, TimelineUi, Toast,
-    ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone, Tooltip, Tree, TreeItem,
-    TreeUi, Ui, Widget,
+    RadioGroup, RadioGroupUi, RadioItem, RangeSlider, Rating, Reorderable, Resizable,
+    ResizableSecond, Response, Reveal, RichText, RichTextUi, ScrollMetrics, Scrollbar, Segmented,
+    SegmentedItem, SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection, Spinner,
+    Statistic, StepItem, Steps, StepsUi, Submenu, Switch, Table, TableColumn, TableResponse,
+    TableRow, Tabs, Text, TextInput, TextRun, TextSelection, TimeInput, Timeline, TimelineItem,
+    TimelineUi, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem, Tone,
+    Tooltip, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, Monitor, TitleBarInsets, Window};
 pub use winit::raw_window_handle;

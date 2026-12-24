@@ -32,6 +32,7 @@ mod painter;
 mod popup;
 mod popup_button;
 mod radio;
+mod rating;
 mod reorderable;
 mod resizable;
 mod rich_text;
@@ -90,6 +91,7 @@ pub use popup::{
     Sheet, Tooltip,
 };
 pub use radio::{Radio, RadioGroup, RadioGroupUi, RadioItem};
+pub use rating::Rating;
 pub use reorderable::Reorderable;
 pub use resizable::{Resizable, ResizableSecond};
 pub use rich_text::{RichText, RichTextUi, TextRun};
