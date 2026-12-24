@@ -15,6 +15,7 @@ mod calendar;
 mod caret;
 mod color_picker;
 mod combobox;
+mod context_menu;
 mod controls;
 mod custom_widgets;
 mod description_list;

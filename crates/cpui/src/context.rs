@@ -577,6 +577,8 @@ pub struct Context {
     pub(crate) text_menu: Option<crate::ui::TextMenu>,
     /// Widgets the app gives a context menu of its own, this pass.
     pub(crate) context_menu_targets: IdSet<Id>,
+    /// The context menu this click opened and the area of its target, this pass.
+    pub(crate) menu_claim: Option<(Id, f32)>,
     /// In declaration order.
     pub(crate) menu_items: Vec<(Id, u32)>,
     /// `menu_items` of the previous pass.
@@ -973,6 +975,7 @@ impl Context {
             edit_command: None,
             text_menu: None,
             context_menu_targets: IdSet::default(),
+            menu_claim: None,
             touch: touch::TouchSelection::default(),
             menu_items: Vec::new(),
             menu_items_before: Vec::new(),
@@ -1592,6 +1595,7 @@ impl Context {
         self.tab_skipped.clear();
         self.reveal_on_focus.clear();
         self.context_menu_targets.clear();
+        self.menu_claim = None;
         self.modal_before = self.modal.is_some();
         self.modal = None;
         self.entry_focus = None;

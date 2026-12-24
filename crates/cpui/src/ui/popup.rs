@@ -1802,7 +1802,20 @@ impl<'a> ContextMenu<'_, 'a> {
         let ctx = &*ui.ctx;
         let text = ctx.text_menu.is_some_and(|m| ctx.secondary == Some(m.target));
         let opening = target.secondary_clicked && !(text && ctx.secondary != Some(target.id));
-        if opening && let Some(at) = ui.ctx.input.pointer {
+        // Of targets one inside another, the click is for the smallest, in whatever order their
+        // menus are declared.
+        let area = match ui.ctx.secondary == Some(target.id) {
+            true => 0.0,
+            false => target.last_rect.w * target.last_rect.h,
+        };
+        if opening
+            && ui.ctx.menu_claim.is_none_or(|(_, claimed)| area < claimed)
+            && let Some(at) = ui.ctx.input.pointer
+        {
+            if let Some((outer, _)) = ui.ctx.menu_claim.replace((target.id, area)) {
+                ui.ctx.menus.remove(&outer);
+                ui.ctx.relayout = true;
+            }
             ui.ctx.menus.insert(target.id, (at, frame));
         }
         let key = target.id.with("context menu");
