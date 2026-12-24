@@ -794,6 +794,13 @@ impl Catalog {
                 ui.statistic("Active users", "112,893");
             });
         });
+        row(ui, "ui.popconfirm", "Popconfirm", |ui| {
+            let remove = ui.button("Remove member").response();
+            ui.popconfirm(&remove, "Remove this member?")
+                .description("They lose access at once.")
+                .confirm("Remove")
+                .danger();
+        });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")
                 .icon(IconName::Folder)

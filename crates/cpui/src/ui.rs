@@ -85,8 +85,8 @@ pub use number::{Num, NumberInput};
 pub use pagination::Pagination;
 pub use painter::Painter;
 pub use popup::{
-    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popover, Reveal, Sheet,
-    Tooltip,
+    AlertDialog, ContextMenu, Dialog, Drawer, DropdownMenu, HoverCard, Popconfirm, Popover, Reveal,
+    Sheet, Tooltip,
 };
 pub use radio::{Radio, RadioGroup, RadioGroupUi, RadioItem};
 pub use reorderable::Reorderable;

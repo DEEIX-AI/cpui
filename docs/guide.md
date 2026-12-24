@@ -459,6 +459,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | A secondary click on the target | A chosen item, a press outside, Escape |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
+| `popconfirm(&trigger, title)`, a question beside the button | A click on the trigger | Either button, Escape, a press outside |
 
 Dialogs and alert dialogs take `.w(320)` for a narrower or wider panel.
 

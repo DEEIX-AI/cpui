@@ -404,6 +404,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `context_menu(&target)` | 在目标上按次键 | 选中一项、在外部按下、Esc |
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
+| `popconfirm(&trigger, 标题)`，在按钮旁确认 | 点击触发组件 | 按下任一按钮、Esc、在外部按下 |
 
 对话框和确认对话框可用 `.w(320)` 调窄或调宽。
 

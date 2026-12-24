@@ -23,6 +23,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::labeled_separator` draws a line with a text in the middle of it. (#655)
 - `Ui::progress_ring` shows progress as a ring, for places too small for a bar. (#656)
 - `Ui::statistic` shows a labeled figure with its unit and change, for dashboards. (#656)
+- `Ui::popconfirm` asks for confirmation in a small panel beside a button. (#656)
 
 ### Fixed
 

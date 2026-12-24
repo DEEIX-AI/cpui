@@ -12,7 +12,7 @@ use cpui_render::Rect;
 use super::collapsible::REVEAL;
 use super::menu::MENU_MIN_WIDTH;
 use super::scroll::with_body_viewport;
-use super::{Kind, Response, Ui};
+use super::{Kind, Response, Size, Ui};
 use crate::context::{DialogFocus, DialogState};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
@@ -37,6 +37,7 @@ const HOVER_CARD_CLOSE: Duration = Duration::from_millis(300);
 /// Logical pixels at a text scale of 1, as are the two below.
 const DIALOG_WIDTH: f32 = 512.0;
 const ALERT_WIDTH: f32 = 420.0;
+const CONFIRM_WIDTH: f32 = 260.0;
 const DIALOG_MARGIN: f32 = 16.0;
 /// How deep a sheet is along its edge of the window, unless set, at a text scale of 1.
 const SHEET_SIZE: (f32, f32) = (384.0, 320.0);
@@ -362,6 +363,39 @@ impl<'a> Ui<'a> {
             side: Side::Bottom,
             align: Align::Start,
             width: None,
+        }
+    }
+
+    /// Asks `title` in a small panel beside `trigger` when it is clicked, for a question too
+    /// small to stop the whole window with [`alert_dialog`](Ui::alert_dialog).
+    ///
+    /// Escape or a press outside leaves without confirming.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let remove = ui.button("Remove").response();
+    /// if ui.popconfirm(&remove, "Remove this member?").danger().confirmed() {
+    ///     // Remove them.
+    /// }
+    /// # });
+    /// ```
+    pub fn popconfirm(&mut self, trigger: &Response, title: impl Display) -> Popconfirm<'_, 'a> {
+        let title = self.push_text(title);
+        let cancel = self.push_text(self.ctx.locale.cancel);
+        let confirm = self.push_text(self.ctx.locale.ok);
+        Popconfirm {
+            ui: self,
+            trigger: *trigger,
+            title,
+            description: None,
+            cancel,
+            confirm,
+            danger: false,
+            side: Side::Bottom,
+            align: Align::Start,
+            shown: false,
         }
     }
 
@@ -742,6 +776,39 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// The buttons of a confirmation, cancel first.
+    fn answers(
+        &mut self,
+        (cancel, confirm): (Range<u32>, Range<u32>),
+        danger: bool,
+        size: Size,
+    ) -> (Response, Response) {
+        let gap = self.ctx.theme.spacing;
+        self.row().w_fill().gap(gap).justify_end().children(|ui| {
+            let cancel = ui.button_from(cancel).control_size(size).outline().response();
+            let confirm = ui
+                .button_from(confirm)
+                .control_size(size)
+                .when(danger, |b| b.danger())
+                .when(!danger, |b| b.primary())
+                .response();
+            (cancel, confirm)
+        })
+    }
+
+    /// Starts the keyboard on the answer that does no harm by mistake, as a confirmation whose
+    /// `panel` is first shown, and keeps it there through presses beside the buttons.
+    fn focus_answer(&mut self, panel: Id, danger: bool, (cancel, confirm): (&Response, &Response)) {
+        if self.ctx.full_rect_of(panel).is_none() {
+            let default = if danger { cancel.id } else { confirm.id };
+            // The ring shows only if it was opened from the keyboard.
+            self.ctx.focus = Some(default);
+        }
+        if self.ctx.focus == Some(cancel.id) || self.ctx.focus == Some(confirm.id) {
+            self.ctx.focus_claimed = true;
+        }
+    }
+
     pub(super) fn panel_style(&self, padding: f32) -> Style {
         let t = self.ctx.theme;
         Style::column()
@@ -1051,7 +1118,7 @@ pub struct Popover<'u, 'a> {
     width: Option<Sizing>,
 }
 
-impl<'a> Popover<'_, 'a> {
+impl<'u, 'a> Popover<'u, 'a> {
     /// The side of the trigger to appear on, below it by default. Without room there, it
     /// appears on the opposite side.
     ///
@@ -1151,6 +1218,13 @@ impl<'a> Popover<'_, 'a> {
     /// # });
     /// ```
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
+        let (result, ui, panel, node) = self.build(f)?;
+        ui.describe(panel, node, accesskit::Role::Group);
+        Some(result)
+    }
+
+    /// Declares the panel while it shows. Returns what `f` gave while open, with the panel.
+    fn build<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<(R, &'u mut Ui<'a>, Id, u32)> {
         let ui = self.ui;
         let (id, clicked) = (self.trigger.id, self.trigger.clicked);
         let (open, _) = ui.popup_toggle(id, clicked);
@@ -1181,11 +1255,188 @@ impl<'a> Popover<'_, 'a> {
             ui.ctx.popups.remove(&id);
         }
         (ui.popover, ui.chosen) = outer;
-        if !open {
-            return None;
+        open.then_some((result, ui, panel, node))
+    }
+}
+
+/// A small confirmation beside the button that asks for it, declared with
+/// [`Ui::popconfirm`].
+///
+/// # Examples
+///
+/// ```
+/// # cpui::doctest::show(move |ui| {
+/// # let remove = ui.button("Remove").response();
+/// ui.popconfirm(&remove, "Remove this member?").danger();
+/// # });
+/// ```
+pub struct Popconfirm<'u, 'a> {
+    ui: &'u mut Ui<'a>,
+    trigger: Response,
+    title: Range<u32>,
+    description: Option<Range<u32>>,
+    cancel: Range<u32>,
+    confirm: Range<u32>,
+    danger: bool,
+    side: Side,
+    align: Align,
+    shown: bool,
+}
+
+impl std::fmt::Debug for Popconfirm<'_, '_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Popconfirm").finish_non_exhaustive()
+    }
+}
+
+impl Popconfirm<'_, '_> {
+    /// Muted text under the question.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let remove = ui.button("Remove").response();
+    /// ui.popconfirm(&remove, "Remove?").description("They lose access at once.");
+    /// # });
+    /// ```
+    pub fn description(mut self, text: impl Display) -> Self {
+        self.description = Some(self.ui.push_text(text));
+        self
+    }
+
+    /// The text of the button that leaves without confirming.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let remove = ui.button("Remove").response();
+    /// ui.popconfirm(&remove, "Remove?").cancel("Keep");
+    /// # });
+    /// ```
+    pub fn cancel(mut self, text: impl Display) -> Self {
+        self.cancel = self.ui.push_text(text);
+        self
+    }
+
+    /// The text of the button that confirms.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let remove = ui.button("Remove").response();
+    /// ui.popconfirm(&remove, "Remove?").confirm("Remove");
+    /// # });
+    /// ```
+    pub fn confirm(mut self, text: impl Display) -> Self {
+        self.confirm = self.ui.push_text(text);
+        self
+    }
+
+    /// For what cannot be taken back: the confirm button takes the danger color, and the
+    /// keyboard starts on cancel.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let remove = ui.button("Remove").response();
+    /// ui.popconfirm(&remove, "Remove?").danger();
+    /// # });
+    /// ```
+    pub fn danger(mut self) -> Self {
+        self.danger = true;
+        self
+    }
+
+    /// Which side of the trigger it opens on; below by default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # use cpui::Side;
+    /// # let remove = ui.button("Remove").response();
+    /// ui.popconfirm(&remove, "Remove?").side(Side::Top);
+    /// # });
+    /// ```
+    pub fn side(mut self, side: Side) -> Self {
+        self.side = side;
+        self
+    }
+
+    /// How it lines up with the trigger; their starts by default.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # use cpui::Align;
+    /// # let remove = ui.button("Remove").response();
+    /// ui.popconfirm(&remove, "Remove?").align(Align::End);
+    /// # });
+    /// ```
+    pub fn align(mut self, align: Align) -> Self {
+        self.align = align;
+        self
+    }
+
+    /// Declares it, and returns true in the frame the confirm button is pressed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// # let remove = ui.button("Remove").response();
+    /// if ui.popconfirm(&remove, "Remove this member?").confirmed() {
+    ///     // Remove them.
+    /// }
+    /// # });
+    /// ```
+    pub fn confirmed(mut self) -> bool {
+        self.show()
+    }
+
+    fn show(&mut self) -> bool {
+        self.shown = true;
+        let ui = &mut *self.ui;
+        let id = self.trigger.id;
+        let (title, description) = (self.title.clone(), self.description.clone());
+        let (cancel, accept) = (self.cancel.clone(), self.confirm.clone());
+        let danger = self.danger;
+        let width = ui.ctx.theme.wider(CONFIRM_WIDTH);
+        let popover = ui.popover(&self.trigger).side(self.side).align(self.align).w(width);
+        let built = popover.build(|ui| {
+            ui.text_from(title.clone()).font_medium().w_fill();
+            if let Some(text) = description.clone() {
+                ui.text_from(text).text_sm().muted().w_fill();
+            }
+            ui.answers((cancel, accept), danger, Size::Small)
+        });
+        let Some(((cancel, confirm), ui, panel, node)) = built else {
+            return false;
+        };
+        let access = ui.describe(panel, node, accesskit::Role::AlertDialog);
+        access.label = title;
+        if let Some(text) = description {
+            access.description = text;
         }
-        ui.describe(panel, node, accesskit::Role::Group);
-        Some(result)
+        ui.focus_answer(panel, danger, (&cancel, &confirm));
+        if cancel.clicked || confirm.clicked {
+            ui.ctx.popups.remove(&id);
+            ui.ctx.focus = Some(id);
+        }
+        confirm.clicked
+    }
+}
+
+impl Drop for Popconfirm<'_, '_> {
+    fn drop(&mut self) {
+        if !self.shown && !std::thread::panicking() {
+            self.show();
+        }
     }
 }
 
@@ -2295,31 +2546,14 @@ impl AlertDialog<'_, '_> {
         let danger = self.danger;
         let header = (Some(self.title.clone()), description);
         let frame = ui.dialog_panel(self.width, ALERT_WIDTH, shown);
-        let gap = ui.ctx.theme.spacing;
         let (answer, panel, _) = ui.modal(frame, header, (open, shown), |ui| {
-            ui.row().w_fill().gap(gap).justify_end().children(|ui| {
-                let cancel = ui.button_from(cancel).outline().response();
-                let confirm = ui
-                    .button_from(accept)
-                    .when(danger, |b| b.danger())
-                    .when(!danger, |b| b.primary())
-                    .response();
-                (cancel, confirm)
-            })
+            ui.answers((cancel, accept), danger, Size::Medium)
         });
         let (cancel, confirm) = answer;
         if !open {
             return false;
         }
-        if ui.ctx.full_rect_of(panel).is_none() {
-            let default = if danger { cancel.id } else { confirm.id };
-            // The ring shows only if the dialog was opened from the keyboard.
-            ui.ctx.focus = Some(default);
-        }
-        if ui.ctx.focus == Some(cancel.id) || ui.ctx.focus == Some(confirm.id) {
-            // Presses on the backdrop or panel padding keep the chosen button focused.
-            ui.ctx.focus_claimed = true;
-        }
+        ui.focus_answer(panel, danger, (&cancel, &confirm));
         if cancel.clicked {
             ui.dismiss_dialog(id);
         } else if confirm.clicked {
