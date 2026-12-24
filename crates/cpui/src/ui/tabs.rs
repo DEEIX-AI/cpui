@@ -227,9 +227,12 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
         let strip = id.with("strip");
         let selected =
             current.map(|i| ui.nested(id.with(("key", i)), |ui| ui.peek_id(Kind::Button)));
-        ui.show_tab(strip, id, selected, pad);
+        // The bar's place under an id of its own, which a disabled bar has too.
+        let bar = id.with("bar");
+        ui.show_tab(strip, bar, selected, pad);
         let state = ui.scroll_state(strip, false);
         let node = ui.open(style, Content::Box);
+        ui.widget(bar, node, true);
         ui.interactive(id, node);
         // The tabs scroll across inside the bar where they do not fit, and are clipped only
         // then, so that the selected one's shadow is otherwise whole. A column, so that clipping
