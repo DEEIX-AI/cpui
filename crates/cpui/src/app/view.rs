@@ -1605,7 +1605,12 @@ impl View {
             WinitKey::Named(NamedKey::BrowserForward) => input.forward = true,
             _ => {}
         }
+        // Space after a dead key types the accent alone, which only the text tells.
+        let accent = !platform::apple_keys()
+            && (event.text.as_ref())
+                .is_some_and(|text| text.chars().any(|c| !c.is_whitespace() && !c.is_control()));
         let code = match &event.logical_key {
+            WinitKey::Named(NamedKey::Space) if accent => None,
             WinitKey::Named(named) => named_key(*named).map(KeyCode::Named),
             WinitKey::Character(_) => platform::shortcut_key(event).map(|c| {
                 let command = modifiers.control_key() || modifiers.super_key();
