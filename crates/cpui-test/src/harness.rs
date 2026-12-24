@@ -477,7 +477,8 @@ impl<A: App> Harness<A> {
     /// # Panics
     ///
     /// Panics when the interface still asks after 10 seconds: something moves without end, such
-    /// as a spinner. Let a time pass with [`advance`](Harness::advance) instead.
+    /// as a progress bar of unknown length. Let a time pass with [`advance`](Harness::advance)
+    /// instead.
     ///
     /// # Examples
     ///
@@ -503,7 +504,7 @@ impl<A: App> Harness<A> {
             assert!(
                 self.now < end,
                 "the interface still asks for the next frame after {SETTLE_LIMIT:?}: something \
-                 moves without end, such as a spinner"
+                 moves without end, such as a progress bar of unknown length"
             );
             self.now += REFRESH;
             output = self.frame();
