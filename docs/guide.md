@@ -458,6 +458,8 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`, Escape, a click on the scrim |
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
 
+Dialogs and alert dialogs take `.w(320)` for a narrower or wider panel.
+
 In a menu or a popover, `ui.submenu("Export").children(|ui| …)` declares a row that opens a menu
 beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape closes it, and
 choosing an item closes every menu it is in. Crossing other rows on the way to an open submenu
@@ -542,7 +544,8 @@ close it with `ui.close_toast(key)` when the work is done.
 
 Toasts appear at the bottom right, the newest in front, with the two previous toasts visible
 behind it. When the pointer is over the stack, the stack expands to show each toast in full.
-`ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions.
+`ui.set_toast_position(ToastPosition::TopCenter)` moves toasts to another of the six positions, and
+`ui.set_toast_width(240)` makes them narrower or wider.
 Toasts keep clear of the safe area and of an integrated title bar. For a bar the app draws itself,
 such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
 of it too, `edges` saying how far it reaches in from its edge.

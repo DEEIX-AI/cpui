@@ -403,6 +403,8 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `dialog(key)` | `open_dialog(key)` | `close_dialog(key)`、Esc、点击遮罩 |
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
 
+对话框和确认对话框可用 `.w(320)` 调窄或调宽。
+
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 
 带勾选状态的菜单项选中后菜单保持打开；多选一时用 `.keep_open(false)` 让它关闭菜单。
@@ -457,7 +459,7 @@ fn delete(ui: &mut Ui<'_>, items: &mut Vec<String>, trash: &mut Vec<String>) {
 
 如需提示消息持续显示到某项工作结束，添加 `.persistent()` 并指定 `.key(…)`，工作结束时调用 `ui.close_toast(key)` 关闭。
 
-提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。
+提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个，`ui.set_toast_width(240)` 调整它们的宽度。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。
 
 ## 8. 后台任务
 

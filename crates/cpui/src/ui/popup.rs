@@ -624,6 +624,7 @@ impl<'a> Ui<'a> {
             ui: self,
             id: dialog_id(key),
             title: None,
+            width: None,
         }
     }
 
@@ -737,6 +738,7 @@ impl<'a> Ui<'a> {
             confirm,
             danger: false,
             shown: false,
+            width: None,
         }
     }
 
@@ -941,8 +943,14 @@ impl<'a> Ui<'a> {
 
     /// The panel of a dialog `width` wide: in the middle of the window, fading and rising in
     /// with `shown`.
-    fn dialog_panel(&self, width: f32, shown: f32) -> (Place, Style, Option<f32>) {
+    fn dialog_panel(
+        &self,
+        width: Option<f32>,
+        default: f32,
+        shown: f32,
+    ) -> (Place, Style, Option<f32>) {
         let t = self.ctx.theme;
+        let width = width.unwrap_or_else(|| t.wider(default));
         let (window, _) = self.renderer.logical_size();
         let width = width.min(window - 2.0 * DIALOG_MARGIN).max(0.0);
         let style = self.panel_style(t.spacing * 2.5).w(width).gap(t.spacing * 2.0);
@@ -1710,9 +1718,28 @@ pub struct Dialog<'u, 'a> {
     ui: &'u mut Ui<'a>,
     id: Id,
     title: Option<Range<u32>>,
+    width: Option<f32>,
 }
 
 impl<'a> Dialog<'_, 'a> {
+    /// Sets the panel's width in logical pixels.
+    ///
+    /// By default 512, more with larger text. The panel stays inside the window either way.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("about").title("About").w(320).children(|ui| {
+    ///     ui.text("Version 1.0");
+    /// });
+    /// # });
+    /// ```
+    pub fn w(mut self, width: impl crate::style::Length) -> Self {
+        self.width = Some(width.px());
+        self
+    }
+
     /// The title, which also names the dialog for assistive technology.
     ///
     /// # Examples
@@ -1783,7 +1810,7 @@ impl<'a> Dialog<'_, 'a> {
         if shown <= 0.0 {
             return None;
         }
-        let panel = ui.dialog_panel(ui.ctx.theme.wider(DIALOG_WIDTH), shown);
+        let panel = ui.dialog_panel(self.width, DIALOG_WIDTH, shown);
         let opening = if open && !ui.inert {
             ui.ctx.dialogs.get_mut(&self.id).and_then(|state| state.opening.take())
         } else {
@@ -2156,9 +2183,26 @@ pub struct AlertDialog<'u, 'a> {
     confirm: Range<u32>,
     danger: bool,
     shown: bool,
+    width: Option<f32>,
 }
 
 impl AlertDialog<'_, '_> {
+    /// Sets the panel's width in logical pixels.
+    ///
+    /// By default 420, more with larger text. The panel stays inside the window either way.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.alert_dialog("clear", "Clear the list?").w(320).confirmed();
+    /// # });
+    /// ```
+    pub fn w(mut self, width: impl crate::style::Length) -> Self {
+        self.width = Some(width.px());
+        self
+    }
+
     /// The text below the title.
     ///
     /// # Examples
@@ -2250,7 +2294,7 @@ impl AlertDialog<'_, '_> {
         );
         let danger = self.danger;
         let header = (Some(self.title.clone()), description);
-        let frame = ui.dialog_panel(ui.ctx.theme.wider(ALERT_WIDTH), shown);
+        let frame = ui.dialog_panel(self.width, ALERT_WIDTH, shown);
         let gap = ui.ctx.theme.spacing;
         let (answer, panel, _) = ui.modal(frame, header, (open, shown), |ui| {
             ui.row().w_fill().gap(gap).justify_end().children(|ui| {
