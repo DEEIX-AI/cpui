@@ -14,6 +14,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `prefix` and `suffix` on text and number inputs show text such as a currency or a unit inside the frame. (#655)
 - `counter` on text inputs shows how many characters they have, followed by the `max_length`. (#655)
 - `week_numbers` on calendars and date pickers, and `Date::iso_week`. (#655)
+- `Table::empty` shows a text under the header while a table has no rows. (#655)
 
 ### Fixed
 
