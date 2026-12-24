@@ -518,6 +518,8 @@ impl Context {
             v.to_bits().hash(&mut h);
         }
         style.clip.hash(&mut h);
+        // Rounded corners that clip children are drawn another way than those of an empty box.
+        (style.clip && style.radius.max() > 0.0 && i + 1 < node.end as usize).hash(&mut h);
         for e in [
             style.padding.left,
             style.padding.top,
