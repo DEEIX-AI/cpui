@@ -1263,6 +1263,9 @@ impl Catalog {
         row(ui, "ui.calendar", "Calendar", |ui| {
             ui.calendar(&mut self.day);
         });
+        row(ui, "ui.calendar", "Week numbers", |ui| {
+            ui.calendar(&mut self.day).week_numbers();
+        });
         row(ui, "ui.calendar", "Earliest and latest day", |ui| {
             let today = Date::new(2026, 3, 9).expect("a real date");
             // Days outside the next two weeks are dimmed and cannot be chosen.
