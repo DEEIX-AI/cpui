@@ -107,7 +107,7 @@ fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
 }
 
-/// The clipboard's image as PNG, on Windows, Apple platforms and the X11 clipboard.
+/// The clipboard's image as PNG, on Windows, Apple platforms and Linux.
 pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
     #[cfg(windows)]
     let image = windows::image();
@@ -120,7 +120,7 @@ pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
     image
 }
 
-/// Writes `image` to the clipboard, on Windows, Apple platforms and the X11 clipboard.
+/// Writes `image` to the clipboard, on Windows, Apple platforms and Linux.
 #[cfg_attr(
     any(target_os = "android", target_arch = "wasm32"),
     allow(unused_variables)

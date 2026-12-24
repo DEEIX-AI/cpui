@@ -873,7 +873,8 @@ impl<'a> Ui<'a> {
         self.in_modal || !(self.ctx.modal.is_some() || self.ctx.modal_before)
     }
 
-    /// Writes `text` to the clipboard after this frame (the X11 clipboard on Linux).
+    /// Writes `text` to the clipboard after this frame. On Linux that is the X11 clipboard, or the
+    /// compositor's own on Wayland where it offers the `ext-data-control` protocol.
     ///
     /// # Examples
     ///
@@ -891,7 +892,7 @@ impl<'a> Ui<'a> {
 
     /// Writes `image` to the clipboard after this frame, as PNG and in the form the system keeps
     /// images in, for pasting into other programs. Images are written on Windows, macOS, iOS and
-    /// Linux (the X11 clipboard); Android and the web keep the clipboard as it is.
+    /// Linux. Android and the web keep the clipboard as it is.
     ///
     /// # Examples
     ///
@@ -910,9 +911,8 @@ impl<'a> Ui<'a> {
         self.ctx.write_image = Some(crate::platform::set_clipboard_image);
     }
 
-    /// Reads the clipboard's text (the X11 clipboard on Linux), `None` if it holds none. Text
-    /// copied earlier in this frame is returned, though it is written only after the frame, and
-    /// an image copied then leaves none.
+    /// Reads the clipboard's text, `None` if it holds none. Text copied earlier in this frame is
+    /// returned, though it is written only after the frame, and an image copied then leaves none.
     ///
     /// Read it when the user asks, such as from a Paste button, not every frame: the system can
     /// take a moment to answer, up to half a second on Linux, and iOS asks the user for permission
@@ -945,8 +945,8 @@ impl<'a> Ui<'a> {
     ///
     /// Read it when the user pastes, as [`Response::pasted`] reports for a text input, or asks,
     /// not every frame: the image may be converted to PNG first. Images are read on Windows,
-    /// macOS, iOS and Linux (the X11 clipboard); Android and the web give `None`. iOS asks the
-    /// user for permission when the image comes from another app.
+    /// macOS, iOS and Linux. Android and the web give `None`. iOS asks the user for permission
+    /// when the image comes from another app.
     ///
     /// # Examples
     ///
