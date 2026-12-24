@@ -853,13 +853,14 @@ impl Canvas<'_> {
     }
 
     /// Puts the pixels `saved` from `tiles` back outside the corners of `area` rounded by `radii`,
-    /// blended with what is drawn there along the arcs.
+    /// or `inside` them, blended with what is drawn there along the arcs.
     pub(crate) fn restore_rounded_corners(
         &mut self,
         area: IRect,
         radii: [f32; 4],
         tiles: [IRect; 4],
         saved: &[u32],
+        inside: bool,
     ) {
         let alpha = self.alpha;
         let mut saved = saved.iter();
@@ -867,7 +868,8 @@ impl Canvas<'_> {
             for y in tile.y0..tile.y1 {
                 let row = self.span(y, tile.x0, tile.x1).iter_mut().zip(saved.by_ref());
                 for (x, (p, &backdrop)) in (tile.x0..).zip(row) {
-                    match rounded_coverage(area, r, x, y) {
+                    let cov = rounded_coverage(area, r, x, y);
+                    match if inside { 255 - cov } else { cov } {
                         0 => *p = backdrop,
                         255 => {}
                         cov if alpha => *p = mix_premul(backdrop, *p, cov),
