@@ -1,5 +1,6 @@
 //! Application entry point, window options and [`run`].
 
+mod popup;
 mod runner;
 mod touch;
 mod view;
@@ -628,6 +629,8 @@ pub struct Options {
     pub transparent: bool,
     /// Let the pointer through to what is behind. See [`Options::click_through`].
     pub click_through: bool,
+    /// Popups may reach past the window. See [`Options::popups_outside`].
+    pub popups_outside: bool,
     /// Take the keyboard focus when opening. See [`Options::focused`].
     pub focused: bool,
     /// Show the window when it opens. See [`Options::visible`].
@@ -677,6 +680,7 @@ impl Default for Options {
             decorations: true,
             transparent: false,
             click_through: false,
+            popups_outside: false,
             focused: true,
             visible: true,
             skip_taskbar: false,
@@ -980,6 +984,29 @@ impl Options {
     #[must_use]
     pub fn click_through(mut self, click_through: bool) -> Options {
         self.click_through = click_through;
+        self
+    }
+
+    /// Lets menus, context menus, popovers, selects, comboboxes, pickers, tooltips and overlays
+    /// beside an anchor or at the pointer reach past the window, as in a window too small to hold
+    /// them: they are kept on the screen instead, and one that does not fit in the window is
+    /// shown in a popup window of its own, which never takes the keyboard. Dialogs, sheets,
+    /// toasts and other overlays stay in the window. A popup past the window closes when the
+    /// window loses the keyboard.
+    ///
+    /// Ignored on Wayland, the web and mobile, and by [offscreen frames](crate::Context::frame).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Pin").size(80, 60).popups_outside(true);
+    /// assert!(options.popups_outside);
+    /// ```
+    #[must_use]
+    pub fn popups_outside(mut self, popups_outside: bool) -> Options {
+        self.popups_outside = popups_outside;
         self
     }
 

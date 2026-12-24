@@ -136,7 +136,7 @@ use crate::context::{Context, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
-use crate::layout::{NONE, Place, float_room};
+use crate::layout::{NONE, Place, float_bounds, float_room};
 use crate::motion::{Motion, Spring};
 use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
@@ -1384,7 +1384,8 @@ impl<'a> Ui<'a> {
         let (width, height) = self.renderer.logical_size();
         let place = place.into();
         let window = Rect::new(0.0, 0.0, width, height);
-        let room = float_room(place.0, window);
+        let bounds = float_bounds(place.0, place.2, window, self.ctx.tree.screen);
+        let room = float_room(place.0, bounds);
         let border = style.border.map_or(0.0, |(width, _)| width);
         let body = Style::column()
             .w_fill()

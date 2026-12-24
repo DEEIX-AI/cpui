@@ -10,6 +10,7 @@ mod badge_icon;
 pub(crate) mod drops;
 #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
 mod linux;
+pub(crate) mod popup;
 pub(crate) mod screens;
 mod time;
 #[cfg(target_arch = "wasm32")]
@@ -749,33 +750,44 @@ pub(crate) const DRAW_ON_CREATE: bool = cfg!(any(target_os = "macos", target_os 
 /// Windows fill the screen and need safe area insets.
 pub(crate) const MOBILE: bool = cfg!(any(target_os = "ios", target_os = "android"));
 
+/// How to find the work area of a screen `window` can be on from the screen's `bounds`, both in
+/// physical pixels. Where the system does not tell, it is the whole screen.
+fn work_areas(window: &Window) -> impl Fn(&MonitorHandle, Rect) -> Rect + use<> {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let x11 = (!linux::is_wayland(window)).then(linux::work_areas).flatten();
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    let _ = window;
+    move |_monitor: &MonitorHandle, bounds: Rect| {
+        #[cfg(windows)]
+        let area = windows::work_area(_monitor);
+        #[cfg(target_os = "macos")]
+        let area = apple::work_area(_monitor);
+        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        let area = x11.as_ref().and_then(|areas| areas.within(bounds));
+        #[cfg(not(any(
+            windows,
+            target_os = "macos",
+            all(unix, not(any(target_vendor = "apple", target_os = "android")))
+        )))]
+        let area: Option<Rect> = None;
+        let area = area.map(|area| area.intersect(bounds));
+        area.filter(|area| area.w > 0.0 && area.h > 0.0).unwrap_or(bounds)
+    }
+}
+
 /// The screens `window` can be on, and the bounds of each in physical pixels; none on the web and
 /// mobile.
 pub(crate) fn monitors(window: &Window) -> (Vec<Monitor>, Vec<Rect>) {
     if MOBILE || cfg!(target_arch = "wasm32") {
         return (Vec::new(), Vec::new());
     }
-    // Where the system does not tell, the work area is the whole screen.
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    let x11 = (!linux::is_wayland(window)).then(linux::work_areas).flatten();
-    let work_area = |_monitor: &MonitorHandle, _bounds: Rect| -> Option<Rect> {
-        #[cfg(windows)]
-        return windows::work_area(_monitor);
-        #[cfg(target_os = "macos")]
-        return apple::work_area(_monitor);
-        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-        return x11.as_ref().and_then(|areas| areas.within(_bounds));
-        #[allow(unreachable_code)]
-        None
-    };
+    let work_area = work_areas(window);
     let (handles, screens) = screens::read(window.available_monitors(), window.primary_monitor());
     let monitors = handles.iter().zip(&screens).map(|(monitor, screen)| {
         let bounds = screen.physical;
-        let work = work_area(monitor, bounds).map(|area| area.intersect(bounds));
-        let work = work.filter(|area| area.w > 0.0 && area.h > 0.0);
         Monitor {
             bounds: screen.logical,
-            work_area: screen.logical_area(work.unwrap_or(bounds)),
+            work_area: screen.logical_area(work_area(monitor, bounds)),
             scale: screen.scale,
             primary: screen.primary,
         }

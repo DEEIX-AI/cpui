@@ -96,6 +96,8 @@ pub struct Frame<'a> {
     pub(crate) limit: IRect,
     /// Whole physical pixels everything drawn moves by; see [`Frame::shifted`].
     pub(crate) shift: (i32, i32),
+    /// Where the canvas starts in the picture that pixel clips are given in.
+    pub(crate) origin: (i32, i32),
     /// 0–1; see [`Frame::with_opacity`].
     pub(crate) opacity: f32,
     /// Top and height in physical pixels of the row being drawn; see [`Frame::in_row`].
@@ -252,11 +254,43 @@ impl Frame<'_> {
         paint: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let outer = (self.limit, self.shift);
-        self.limit = self.limit.intersect(IRect { x0, y0, x1, y1 });
+        self.limit = self.limit.intersect(self.pixel_clip((x0, y0, x1, y1)));
         self.shift = (outer.1.0 + shift.0, outer.1.1 + shift.1);
         let result = paint(self);
         (self.limit, self.shift) = outer;
         result
+    }
+
+    /// Runs `paint` with the canvas showing the part of a larger picture that starts at `origin`,
+    /// physical pixels of that picture: what is drawn, and the pixel clips of [`Self::shifted`] and
+    /// the like, stay in its coordinates. For the popup windows of `cpui`.
+    #[doc(hidden)]
+    pub fn at_origin<R>(&mut self, origin: (i32, i32), paint: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = (self.origin, self.shift, self.bounds);
+        self.shift = (
+            outer.1.0 + outer.0.0 - origin.0,
+            outer.1.1 + outer.0.1 - origin.1,
+        );
+        self.origin = origin;
+        self.bounds = self.canvas_bounds();
+        let result = paint(self);
+        (self.origin, self.shift, self.bounds) = outer;
+        result
+    }
+
+    /// The canvas in local logical coordinates.
+    fn canvas_bounds(&self) -> Rect {
+        Rect::new(
+            -self.shift.0 as f32 / self.scale,
+            -self.shift.1 as f32 / self.scale,
+            self.canvas.width as f32 / self.scale,
+            self.canvas.height as f32 / self.scale,
+        )
+    }
+
+    /// A clip given in the picture's pixels, in the canvas's.
+    fn pixel_clip(&self, (x0, y0, x1, y1): (i32, i32, i32, i32)) -> IRect {
+        IRect { x0, y0, x1, y1 }.translate((-self.origin.0, -self.origin.1))
     }
 
     /// Runs `paint` at `scale` physical pixels per local logical pixel, moved by `shift` whole
@@ -271,15 +305,10 @@ impl Frame<'_> {
         paint: impl FnOnce(&mut Self) -> R,
     ) -> R {
         let outer = (self.scale, self.bounds, self.limit, self.shift);
-        self.limit = self.limit.intersect(IRect { x0, y0, x1, y1 });
+        self.limit = self.limit.intersect(self.pixel_clip((x0, y0, x1, y1)));
         self.scale = scale;
         self.shift = (outer.3.0 + shift.0, outer.3.1 + shift.1);
-        self.bounds = Rect::new(
-            -self.shift.0 as f32 / scale,
-            -self.shift.1 as f32 / scale,
-            self.canvas.width as f32 / scale,
-            self.canvas.height as f32 / scale,
-        );
+        self.bounds = self.canvas_bounds();
         let result = paint(self);
         (self.scale, self.bounds, self.limit, self.shift) = outer;
         result
@@ -306,7 +335,7 @@ impl Frame<'_> {
         let area = rect
             .to_pixels(self.scale)
             .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
-        let clip = outer.intersect(IRect { x0, y0, x1, y1 }).intersect(area);
+        let clip = outer.intersect(self.pixel_clip((x0, y0, x1, y1))).intersect(area);
         // The corners as they are before `paint`, to be put back outside the arcs after it.
         let corners = corner_tiles(area, radii).map(|(r, tiles)| {
             let none = IRect::new(0, 0, 0, 0);

@@ -47,10 +47,19 @@ pub(crate) use title_bar::{
 };
 
 use std::ffi::{CStr, c_char};
+#[cfg(target_os = "macos")]
+use std::sync::Once;
 
 use objc2::encode::{Encode, Encoding};
 use objc2::msg_send;
 use objc2::runtime::AnyObject;
+#[cfg(target_os = "macos")]
+use objc2::{
+    class,
+    rc::{Allocated, Retained},
+    runtime::{AnyClass, Bool, Imp, Sel},
+    sel,
+};
 #[cfg(target_os = "macos")]
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 #[cfg(target_os = "macos")]
@@ -219,6 +228,81 @@ pub(crate) fn add_child(parent: &Window, child: &Window) {
         let child: *mut AnyObject = msg_send![child, window];
         if let (Some(parent), Some(child)) = (parent.as_ref(), child.as_ref()) {
             let _: () = msg_send![parent, addChildWindow: child, ordered: ABOVE];
+        }
+    }
+}
+
+/// What marks a window as a popup, which never becomes the key window.
+#[cfg(target_os = "macos")]
+const POPUP: &CStr = c"cpui.popup";
+
+/// Makes `window` a popup: it never becomes the key window, follows the pointer while another
+/// window is key, and casts no shadow of its own.
+#[cfg(target_os = "macos")]
+pub(crate) fn make_popup(window: &Window) {
+    static REPLACED: Once = Once::new();
+    /// `NSTrackingMouseMoved | NSTrackingActiveAlways | NSTrackingInVisibleRect`.
+    const MOVED_ALWAYS: usize = 0x02 | 0x80 | 0x200;
+    REPLACED.call_once(refuse_key_for_popups);
+    let Some(view) = ns_view(window) else {
+        return;
+    };
+    // SAFETY: public AppKit methods on a live view and its window, on the main thread; the window
+    // is null-checked before it is messaged. The view retains the tracking area, whose owner it is.
+    unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        let Some(ns_window) = ns_window.as_ref() else {
+            return;
+        };
+        let mark: *mut AnyObject =
+            msg_send![class!(NSString), stringWithUTF8String: POPUP.as_ptr()];
+        let _: () = msg_send![ns_window, setIdentifier: mark];
+        let _: () = msg_send![ns_window, setHasShadow: false];
+        let rect = CGRect {
+            x: 0.0,
+            y: 0.0,
+            w: 0.0,
+            h: 0.0,
+        };
+        let area: Allocated<AnyObject> = msg_send![class!(NSTrackingArea), alloc];
+        let area: Retained<AnyObject> = msg_send![
+            area,
+            initWithRect: rect,
+            options: MOVED_ALWAYS,
+            owner: view,
+            userInfo: std::ptr::null::<AnyObject>()
+        ];
+        let _: () = msg_send![view, addTrackingArea: &*area];
+    }
+}
+
+/// Replaces the answer of winit's window class to whether a window can become the key window:
+/// all can but popups.
+#[cfg(target_os = "macos")]
+fn refuse_key_for_popups() {
+    extern "C-unwind" fn can_become_key(window: &AnyObject, _: Sel) -> Bool {
+        // SAFETY: public methods of a window and of strings; the identifier is null-checked.
+        let popup = unsafe {
+            let identifier: *mut AnyObject = msg_send![window, identifier];
+            rust_string(identifier).as_bytes() == POPUP.to_bytes()
+        };
+        Bool::new(!popup)
+    }
+    let Some(class) = AnyClass::get(c"WinitWindow") else {
+        return;
+    };
+    let replacement: extern "C-unwind" fn(&AnyObject, Sel) -> Bool = can_become_key;
+    for selector in [sel!(canBecomeKeyWindow), sel!(canBecomeMainWindow)] {
+        let Some(method) = class.instance_method(selector) else {
+            continue;
+        };
+        // SAFETY: the replacement has the signature of the method it replaces, `BOOL (id, SEL)`,
+        // and answers as it did for every window that is not a popup.
+        unsafe {
+            method.set_implementation(std::mem::transmute::<
+                extern "C-unwind" fn(&AnyObject, Sel) -> Bool,
+                Imp,
+            >(replacement));
         }
     }
 }
