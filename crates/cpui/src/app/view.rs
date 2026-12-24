@@ -37,6 +37,12 @@ use crate::wrap;
 const RESIZES_BY_EDGES: bool =
     !MOBILE && cfg!(not(any(target_os = "macos", target_arch = "wasm32")));
 
+/// Whether windows here may be X11 ones: on Linux and other Unix desktops.
+const X11: bool = cfg!(all(
+    unix,
+    not(any(target_vendor = "apple", target_os = "android"))
+));
+
 /// Logical pixels along the edges of a window without decorations where a press resizes it.
 const EDGE: f32 = 5.0;
 
@@ -268,12 +274,10 @@ impl Asked {
         Some(wanted)
     }
 
-    /// Focus ends a request.
-    fn focus(&mut self, focused: bool) {
+    /// Focus ends a request. Returns whether it ended one.
+    fn focus(&mut self, focused: bool) -> bool {
         self.focused = focused;
-        if focused {
-            self.on = None;
-        }
+        focused && self.on.take().is_some()
     }
 }
 
@@ -1592,7 +1596,13 @@ impl View {
                 // `Focused(false)` and no `true` after it: ask the window instead.
                 #[cfg(target_os = "macos")]
                 let focused = self.window().map_or(focused, |window| window.has_focus());
-                self.attention.focus(focused);
+                // An X11 window stays marked until told otherwise, and then cannot ask again.
+                if self.attention.focus(focused)
+                    && X11
+                    && let Some(window) = self.window()
+                {
+                    platform::request_attention(window, None);
+                }
                 // Screens may have changed unannounced, as on Wayland, while it was in the back.
                 self.ctx.monitors.take();
                 // A popup past the window closes as the keyboard goes elsewhere, as a press on the
