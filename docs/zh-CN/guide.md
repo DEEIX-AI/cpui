@@ -182,6 +182,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
 | 状态 | 放不下进度条时用 `progress_ring`；`progress`（工作量未知时传 `None`，用 `tone` 设置颜色）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`（结果页可用 `tone`）、`toast` |
 | 分隔线 | `separator`、`vertical_separator`，以及线中间带文字的 `labeled_separator("或")` |
+| 统计数值 | `statistic(标签, 数值)`，可设置 `unit` 和 `change(文字, 色调)` |
 | 表单 | `field`，可设置 `description`、`error`、`required`；`form` |
 | 弹出层 | `popover`、`hover_card`、`dropdown_menu`、`context_menu`、`menu_item`、`submenu`、`dialog`、`drawer`、`alert_dialog` |
 | 浮动面板 | `floating_panel(&mut (x, y))`，用户拖动标题栏移动的面板；`resizable` 加上拖动边缘调整大小，`closable` 加上关闭按钮 |

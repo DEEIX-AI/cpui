@@ -788,6 +788,12 @@ impl Catalog {
                 ui.progress_ring(None).size(40);
             });
         });
+        row(ui, "ui.statistic", "Statistic", |ui| {
+            ui.row().gap(32).children(|ui| {
+                ui.statistic("Response time", 84).unit("ms").change("-12%", cpui::Tone::Success);
+                ui.statistic("Active users", "112,893");
+            });
+        });
         row(ui, "ui.empty", "Empty state", |ui| {
             ui.empty("No files yet")
                 .icon(IconName::Folder)
