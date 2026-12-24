@@ -226,3 +226,24 @@ fn a_cluster_split_across_runs_stays_whole_in_the_run_it_starts_in() {
         &[("ب", 1), ("ب\u{64e}", 0)],
     );
 }
+
+#[test]
+fn neighbouring_groups_of_different_fonts_are_drawn_apart() {
+    let fonts = fonts();
+    let text = "与执行中";
+    let mut runs = runs(
+        text,
+        &[
+            (3, RunKind::Text, 0.0),
+            (6, RunKind::Text, 0.0),
+            (9, RunKind::Text, 0.0),
+            (12, RunKind::Text, 0.0),
+        ],
+    );
+    for run in &mut runs[..2] {
+        run.look.font = run.look.font.bold();
+    }
+    let pieces = lay_out(&fonts, text, &runs, Direction::Ltr);
+    let joined: Vec<_> = pieces.iter().map(|p| p.joined).collect();
+    assert_eq!(joined, [false, true, false, true]);
+}

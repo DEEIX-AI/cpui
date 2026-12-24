@@ -111,8 +111,8 @@ pub(crate) struct Piece {
     pub(crate) rtl: bool,
     /// Room drawn left and right of the text: a run's padding where it starts or ends here.
     pub(crate) pads: (f32, f32),
-    /// Whether it was shaped together with its neighbours, and so has to be drawn with them.
-    pub(crate) grouped: bool,
+    /// Whether it was shaped together with the piece before it, and so has to be drawn with it.
+    pub(crate) joined: bool,
 }
 
 impl Piece {
@@ -362,7 +362,7 @@ impl Line<'_> {
                             w,
                             rtl,
                             pads,
-                            grouped: false,
+                            joined: false,
                         });
                         x += pads.0 + w + pads.1;
                     }
@@ -384,7 +384,9 @@ impl Line<'_> {
                     // run.
                     let none = ((f32::INFINITY, f32::NEG_INFINITY), (u32::MAX, 0));
                     let (mut band, mut bytes) = none;
-                    let piece = |i: usize, band: (f32, f32), bytes: (u32, u32)| Piece {
+                    // The group's first piece starts it; the rest join that one.
+                    let mut joined = false;
+                    let piece = |i: usize, band: (f32, f32), bytes, joined| Piece {
                         text: bytes,
                         run: self.first_run + i as u32,
                         row,
@@ -392,7 +394,7 @@ impl Line<'_> {
                         w: band.1 - band.0,
                         rtl,
                         pads: (0.0, 0.0),
-                        grouped: true,
+                        joined,
                     };
                     self.fonts.clusters(font, span, dir, |c| {
                         let first = g_lo + c.range.start as u32;
@@ -405,7 +407,8 @@ impl Line<'_> {
                             }
                         {
                             if band.1 > band.0 {
-                                pieces.push(piece(nth(pos), band, bytes));
+                                pieces.push(piece(nth(pos), band, bytes, joined));
+                                joined = true;
                             }
                             (band, bytes) = none;
                             pos += 1;
@@ -414,7 +417,7 @@ impl Line<'_> {
                         bytes = (bytes.0.min(first), bytes.1.max(g_lo + c.range.end as u32));
                     });
                     if band.1 > band.0 {
-                        pieces.push(piece(nth(pos), band, bytes));
+                        pieces.push(piece(nth(pos), band, bytes, joined));
                     }
                     // The group takes the room the line it is drawn as takes, so what follows it
                     // starts where it does.
@@ -586,13 +589,7 @@ pub(crate) fn paint(
         let piece = &p.pieces[i];
         let look = &p.runs[piece.run as usize].look;
         let mut end = i + 1;
-        while end < p.pieces.len() {
-            let prev = &p.pieces[end - 1];
-            let next = &p.pieces[end];
-            let joins = prev.grouped && next.grouped && next.row == prev.row;
-            if !joins {
-                break;
-            }
+        while p.pieces.get(end).is_some_and(|next| next.joined) {
             end += 1;
         }
         let group = &p.pieces[i..end];
