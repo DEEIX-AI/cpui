@@ -178,10 +178,26 @@ fn crc32(bytes: &[u8]) -> u32 {
 
 /// Filters `line` with `kind`, given the line above, into `out`.
 fn filter(kind: u8, line: &[u8], above: &[u8], step: usize, out: &mut [u8]) {
-    for at in 0..line.len() {
-        let left = if at >= step { line[at - step] } else { 0 };
-        let corner = if at >= step { above[at - step] } else { 0 };
-        out[at] = line[at].wrapping_sub(predict(kind, left, above[at], corner));
+    match kind {
+        1 => filter_as::<1>(line, above, step, out),
+        2 => filter_as::<2>(line, above, step, out),
+        3 => filter_as::<3>(line, above, step, out),
+        4 => filter_as::<4>(line, above, step, out),
+        _ => out.copy_from_slice(line),
+    }
+}
+
+/// [`filter`] with the kind fixed, so that its loop does not branch on it.
+fn filter_as<const KIND: u8>(line: &[u8], above: &[u8], step: usize, out: &mut [u8]) {
+    // Nothing is to the left of the first pixel.
+    let first = step.min(line.len());
+    for at in 0..first {
+        out[at] = line[at].wrapping_sub(predict(KIND, 0, above[at], 0));
+    }
+    let before = line.iter().zip(above);
+    let now = line[first..].iter().zip(&above[first..]);
+    for ((out, (&byte, &up)), (&left, &corner)) in out[first..].iter_mut().zip(now).zip(before) {
+        *out = byte.wrapping_sub(predict(KIND, left, up, corner));
     }
 }
 
