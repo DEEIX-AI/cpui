@@ -132,7 +132,7 @@ use accesskit::Role;
 use crate::access::Access;
 use crate::app::{Appearance, TextScale, Waker};
 use crate::clipboard::ClipboardImage;
-use crate::context::{Context, ThemeScope};
+use crate::context::{Context, Source, ThemeScope};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
@@ -2293,7 +2293,12 @@ impl<'a> Ui<'a> {
         let metrics = LineBox::new(&m, face.size, spec.line_height);
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
         let (content, min) = if wrap {
-            let (w, min) = ctx.labels.widths(face, s, || {
+            let source = Source {
+                font: face,
+                text: s,
+                runs: &[],
+            };
+            let (w, min) = ctx.labels.widths(source, || {
                 crate::wrap::measure(
                     s,
                     crate::wrap::LabelMeasure::new(self.renderer.font_system(), face, s),

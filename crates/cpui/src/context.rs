@@ -12,6 +12,7 @@ mod snap;
 mod text;
 pub(crate) mod touch;
 
+pub(crate) use labels::Source;
 pub(crate) use text::EditCommand;
 
 pub(crate) use settings::zoom_within;
@@ -670,7 +671,7 @@ pub struct Context {
     pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
     pub(crate) wraps: IdMap<Id, KeptLines>,
-    /// Wrapped labels measured and broken into lines in the last pass.
+    /// Labels measured and fitted to their width in the last pass.
     pub(crate) labels: labels::Labels,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,

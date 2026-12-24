@@ -1,28 +1,49 @@
-//! Wrapped labels kept from the last pass: measuring their text and breaking it into lines costs
-//! more than the rest of their layout, and few of them change from one pass to the next.
+//! Labels and paragraphs of runs kept from the last pass: measuring their text and breaking it
+//! into lines costs more than the rest of their layout, and few of them change from one pass to
+//! the next.
 
+use std::hash::{Hash, Hasher};
 use std::ops::Range;
 
 use cpui_render::Font;
 
 use crate::id::{Id, IdMap};
+use crate::rich::{Run, RunKind};
 
-/// Wrapped labels by font and text: labels that read the same share one.
+/// Labels by what their lines depend on: those that read the same share one.
 #[derive(Default)]
 pub(crate) struct Labels {
     /// Of the font system they were measured with.
     revision: u64,
     pass: u64,
     kept: IdMap<Id, Label>,
-    /// Lines of a label that is not kept.
-    scratch: Vec<Range<usize>>,
+}
+
+/// What the lines of a label depend on, besides the room they are given.
+#[derive(Clone, Copy)]
+pub(crate) struct Source<'a> {
+    pub(crate) font: Font,
+    pub(crate) text: &'a str,
+    /// The runs of a paragraph, in order and end to end; none for text in one font.
+    pub(crate) runs: &'a [Run],
+}
+
+/// What the lines of a paragraph depend on in one of its runs.
+#[derive(PartialEq)]
+struct RunShape {
+    /// The length of its text in bytes.
+    len: u32,
+    tag: bool,
+    font: Font,
+    pad: f32,
 }
 
 struct Label {
     font: Font,
     text: String,
+    runs: Vec<RunShape>,
     /// The widest line and the widest unit that cannot break, as `wrap::measure` returns them.
-    widths: (f32, f32),
+    widths: Option<(f32, f32)>,
     /// The lines for each width and line clamp it was laid out at.
     lines: Vec<Lines>,
     /// The last pass that declared it.
@@ -53,55 +74,33 @@ impl Labels {
         self.pass = pass;
     }
 
-    /// The widths of `text` in `font`, from `measure` when not kept.
+    /// The widths of `source`, from `measure` when not kept.
     pub(crate) fn widths(
         &mut self,
-        font: Font,
-        text: &str,
+        source: Source<'_>,
         measure: impl FnOnce() -> (f32, f32),
     ) -> (f32, f32) {
-        let (id, pass) = (key(font, text), self.pass);
-        if let Some(label) = self.kept.get_mut(&id)
-            && label.font == font
-            && label.text == text
-        {
-            label.seen = pass;
-            return label.widths;
-        }
-        let widths = measure();
-        let label = Label {
-            font,
-            text: text.into(),
-            widths,
-            lines: Vec::new(),
-            seen: pass,
-        };
-        self.kept.insert(id, label);
-        widths
+        *self.label(source).widths.get_or_insert_with(measure)
     }
 
-    /// The lines of `text` in `font` at `width` with at most `clamp` of them, and whether the last
-    /// is cut. `wrap` breaks them when not kept, and returns whether it cut the last.
+    /// The lines of `source` at `width` with at most `clamp` of them, and whether the last is
+    /// cut. `wrap` breaks them when not kept, and returns whether it cut the last.
     pub(crate) fn lines(
         &mut self,
-        font: Font,
-        text: &str,
+        source: Source<'_>,
         (width, clamp): (f32, Option<u32>),
         wrap: impl FnOnce(&mut Vec<Range<usize>>) -> bool,
     ) -> (&[Range<usize>], bool) {
         let (at, pass) = ((width.to_bits(), clamp), self.pass);
-        let label = self.kept.get_mut(&key(font, text));
-        let Some(label) = label.filter(|label| label.font == font && label.text == text) else {
-            self.scratch.clear();
-            let cut = wrap(&mut self.scratch);
-            return (&self.scratch, cut);
-        };
+        let label = self.label(source);
         let index = match label.lines.iter().position(|lines| lines.at == at) {
             Some(index) => index,
             None => {
                 let mut ranges = Vec::new();
                 let cut = wrap(&mut ranges);
                 let seen = pass;
+                // Most labels are laid out at one width.
+                label.lines.reserve_exact(1);
                 label.lines.push(Lines {
                     at,
                     ranges,
@@ -115,9 +114,60 @@ impl Labels {
         lines.seen = pass;
         (&lines.ranges, lines.cut)
     }
+
+    /// The label kept for `source`, a new one when there is none.
+    fn label(&mut self, source: Source<'_>) -> &mut Label {
+        let (id, pass) = (Id::ROOT.with(("label", source)), self.pass);
+        let label = self.kept.entry(id).or_insert_with(|| source.label());
+        if !source.is(label) {
+            *label = source.label();
+        }
+        label.seen = pass;
+        label
+    }
 }
 
-fn key(font: Font, text: &str) -> Id {
+impl Source<'_> {
+    fn shapes(&self) -> impl Iterator<Item = RunShape> + '_ {
+        self.runs.iter().map(|run| RunShape {
+            len: run.text.1 - run.text.0,
+            tag: run.kind == RunKind::Tag,
+            font: run.look.font,
+            pad: run.look.pad,
+        })
+    }
+
+    fn is(&self, label: &Label) -> bool {
+        label.font == self.font
+            && label.text == self.text
+            && label.runs.len() == self.runs.len()
+            && self.shapes().zip(&label.runs).all(|(shape, kept)| shape == *kept)
+    }
+
+    fn label(&self) -> Label {
+        Label {
+            font: self.font,
+            text: self.text.into(),
+            runs: self.shapes().collect(),
+            widths: None,
+            lines: Vec::new(),
+            seen: 0,
+        }
+    }
+}
+
+impl Hash for Source<'_> {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        hash_font(self.font, h);
+        self.text.hash(h);
+        for shape in self.shapes() {
+            (shape.len, shape.tag, shape.pad.to_bits()).hash(h);
+            hash_font(shape.font, h);
+        }
+    }
+}
+
+fn hash_font(font: Font, h: &mut impl Hasher) {
     let font = (
         font.kind,
         font.size.to_bits(),
@@ -126,5 +176,5 @@ fn key(font: Font, text: &str) -> Id {
         font.tabular_nums,
         font.letter_spacing.to_bits(),
     );
-    Id::ROOT.with(("label", font, text))
+    font.hash(h);
 }

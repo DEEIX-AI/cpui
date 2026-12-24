@@ -3,6 +3,7 @@
 use cpui_render::{Direction, Font, FontSystem, Rect, Renderer};
 
 use super::Context;
+use super::labels::Source;
 use super::touch::{End, move_end};
 use crate::edit::Cursor;
 use crate::element::Content;
@@ -50,6 +51,11 @@ impl Context {
             let s = &self.strings[range.start as usize..range.end as usize];
             let mut width_of = crate::wrap::LabelMeasure::new(renderer.font_system(), face, s);
             let room = || renderer.font_system().measure(face, crate::wrap::ELLIPSIS);
+            let source = Source {
+                font: face,
+                text: s,
+                runs: &[],
+            };
             let start = self.lines.len() as u32;
             let lines = &mut self.lines;
             let mut push = |r: std::ops::Range<usize>| {
@@ -63,7 +69,7 @@ impl Context {
                 push(0..end);
                 true
             } else {
-                let (lines, cut) = self.labels.lines(face, s, (width, clamp), |lines| {
+                let (lines, cut) = self.labels.lines(source, (width, clamp), |lines| {
                     let line = |r| lines.push(r);
                     match clamp {
                         Some(max) => {
@@ -128,6 +134,11 @@ impl Context {
             base: range.start,
             font: face,
         };
+        let source = Source {
+            font: face,
+            text: s,
+            runs: own,
+        };
         let first_line = self.lines.len();
         let room = || fonts.measure(face, crate::wrap::ELLIPSIS);
         let lines = &mut self.lines;
@@ -142,13 +153,22 @@ impl Context {
             let end = crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut widths());
             push(0..end);
             Some(room())
-        } else if let Some(max) = clamp {
-            let room = room();
-            let cut = crate::wrap::clamp_lines(s, width + 0.5, max as usize, room, widths(), push);
-            cut.then_some(room)
         } else {
-            crate::wrap::break_lines(s, width + 0.5, widths(), push);
-            None
+            let (lines, cut) = self.labels.lines(source, (width, clamp), |lines| {
+                let (width, line) = (width + 0.5, |r| lines.push(r));
+                match clamp {
+                    Some(max) => {
+                        let max = max as usize;
+                        crate::wrap::clamp_lines(s, width, max, room(), widths(), line)
+                    }
+                    None => {
+                        crate::wrap::break_lines(s, width, widths(), line);
+                        false
+                    }
+                }
+            });
+            lines.iter().cloned().for_each(push);
+            cut.then(room)
         };
         let layout = Line {
             fonts,

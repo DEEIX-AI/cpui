@@ -8,6 +8,7 @@ use cpui_render::{Color, Font, FontKind, FontWeight};
 
 use super::text::InheritedFont;
 use super::{Element, Kind, Response, Tone, Ui, Widget};
+use crate::context::Source;
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, KeySet};
@@ -930,7 +931,12 @@ impl<K> Widget for RichText<K> {
         let metrics = LineBox::new(&m, self.size, self.line_height);
         // Minimum width: the widest unbreakable part when wrapping, the ellipsis when truncating.
         let (content, min) = if self.wrap {
-            let (w, min) = crate::wrap::measure(s, widths);
+            let source = Source {
+                font: face,
+                text: s,
+                runs: widths.runs,
+            };
+            let (w, min) = ctx.labels.widths(source, || crate::wrap::measure(s, widths));
             (w.ceil(), min.ceil())
         } else {
             let w = widths.width(s, 0..s.len());
