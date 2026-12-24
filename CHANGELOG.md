@@ -28,6 +28,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::rating` chooses a number of stars. (#656)
 - `Ui::copy_button` copies a text and shows that it has. (#656)
 - `tab_min_w` on tabs gives every tab a least width. (#661)
+- `free_text` lets a combobox over a `String` take any text beside its options. (#661)
 
 ### Fixed
 

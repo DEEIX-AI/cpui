@@ -37,6 +37,7 @@ pub struct Catalog {
     pub seats: i32,
     pub country: Option<u8>,
     pub stars: u8,
+    pub domain: String,
     pub fruit: usize,
     pub tab: usize,
     pub row: Option<usize>,
@@ -166,6 +167,7 @@ impl Catalog {
             seats: 3,
             country: None,
             stars: 3,
+            domain: String::new(),
             fruit: 0,
             tab: 0,
             row: Some(1),
@@ -1265,6 +1267,14 @@ impl Catalog {
                 ("hz", "Hangzhou"),
             ];
             ui.combobox(&mut self.city, &cities).placeholder("Select a city").w(200);
+        });
+        row(ui, "ui.combobox", "Free text", |ui| {
+            let domains = [
+                ("gmail.com".to_owned(), "Gmail"),
+                ("outlook.com".to_owned(), "Outlook"),
+            ];
+            let domain = ui.combobox(&mut self.domain, &domains).placeholder("Domain");
+            domain.free_text().w(200);
         });
         row(ui, "ui.multi_combobox", "Several options", |ui| {
             let cities = [
