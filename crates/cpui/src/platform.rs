@@ -79,7 +79,6 @@ use winit::window::{Window, WindowAttributes, WindowButtons};
 
 use crate::clipboard::ClipboardImage;
 use crate::file_dialog::FileDialog;
-use crate::input::Input;
 use crate::window::{Attention, Monitor};
 
 /// Clipboard text with `\n` newlines; a pasted `\r` would stay invisible in inputs.
@@ -1015,6 +1014,9 @@ pub(crate) enum TextEvent {
     /// nothing left in the control.
     #[cfg(any(target_os = "ios", target_os = "android"))]
     Key(crate::input::Key),
+    /// A key press the input method sent back unused, with the modifiers held as it was pressed.
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    Returned(KeyEvent, ModifiersState),
 }
 
 /// Syncs the system text control and returns true, where one handles input (iOS, `CpuiActivity`
@@ -1050,13 +1052,18 @@ pub(crate) fn sync_text_field(
     }
 }
 
-/// Forwards a key event to the input method CPUI owns (X11); returns whether it consumed the key.
-pub(crate) fn ime_key(window: &Window, pressed: bool) -> bool {
+/// Forwards a key event to the input method CPUI owns (X11). Returns whether the input method has
+/// the key press now: [`take_text`] gives it back if it is not used.
+pub(crate) fn ime_key(
+    window: &Window,
+    event: &winit::event::KeyEvent,
+    modifiers: ModifiersState,
+) -> bool {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    return linux::ime_key(window, pressed);
+    return linux::ime_key(window, event, modifiers);
     #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
     {
-        let _ = (window, pressed);
+        let _ = (window, event, modifiers);
         false
     }
 }
@@ -1086,7 +1093,7 @@ pub(crate) fn ime_polling() -> Option<std::time::Duration> {
 }
 
 /// Handles the pending messages of the input method CPUI owns (X11) and returns whether any text
-/// changed.
+/// or key arrived.
 pub(crate) fn ime_poll() -> bool {
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     return linux::ime_poll();
@@ -1103,39 +1110,22 @@ pub(crate) fn place_ime_composition(window: &Window, area: Rect) {
     let _ = (window, area);
 }
 
-/// Merges system control or input method text into `input`; `trace` logs to stderr.
-pub(crate) fn take_text(window: Option<&Window>, input: &mut Input, trace: bool) {
+/// Takes the text of the system control or the input method.
+pub(crate) fn take_text(window: Option<&Window>) -> Vec<TextEvent> {
     #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
     let _ = window;
     #[cfg(target_os = "ios")]
-    let events = apple::take_text_events();
+    return apple::take_text_events();
     #[cfg(target_os = "android")]
-    let events = android::take_text_events();
+    return android::take_text_events();
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
-    let events = linux::ime_take_text(window);
+    return linux::ime_take_text(window);
     #[cfg(not(any(
         target_os = "ios",
         target_os = "android",
         all(unix, not(any(target_vendor = "apple", target_os = "android")))
     )))]
-    let events: Vec<TextEvent> = Vec::new();
-    for event in events {
-        if trace {
-            eprintln!("cpui: text {event:?}");
-        }
-        match event {
-            TextEvent::Commit(text) => {
-                input.preedit.clear();
-                input.preedit_cursor = None;
-                input.text.push_str(&text);
-            }
-            TextEvent::Preedit(text, cursor) => {
-                (input.preedit, input.preedit_cursor) = (text, cursor);
-            }
-            #[cfg(any(target_os = "ios", target_os = "android"))]
-            TextEvent::Key(key) => input.push_key(key),
-        }
-    }
+    Vec::new()
 }
 
 #[cfg(test)]

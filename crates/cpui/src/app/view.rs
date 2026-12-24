@@ -26,7 +26,7 @@ use crate::drag_out::{DragEnd, DragOut};
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
 use crate::locale::Locale;
-use crate::platform::{self, Instant, MOBILE, Native, screens};
+use crate::platform::{self, Instant, MOBILE, Native, TextEvent, screens};
 use crate::theme::Theme;
 use crate::ui::window_buttons::{Control, Controls};
 use crate::window::{Attention, Window};
@@ -1246,6 +1246,31 @@ impl View {
         }
     }
 
+    /// Adds the text of the system control or the input method since the last frame to the input.
+    pub(super) fn read_text(&mut self, trace: bool) {
+        for event in platform::take_text(self.window().map(|window| &**window)) {
+            if trace {
+                eprintln!("cpui: text {event:?}");
+            }
+            let input = &mut self.ctx.input;
+            match event {
+                TextEvent::Commit(text) => {
+                    input.preedit.clear();
+                    input.preedit_cursor = None;
+                    input.text.push_str(&text);
+                }
+                TextEvent::Preedit(text, cursor) => {
+                    (input.preedit, input.preedit_cursor) = (text, cursor);
+                }
+                #[cfg(any(target_os = "ios", target_os = "android"))]
+                TextEvent::Key(key) => input.push_key(key),
+                #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+                TextEvent::Returned(event, modifiers) => self.key(&event, modifiers),
+            }
+            self.touched = true;
+        }
+    }
+
     /// Adds what a touchpad did since the last frame to the input, where the system follows its
     /// gestures itself: a pan scrolls, and a pinch zooms about the pointer.
     pub(super) fn read_touchpad(&mut self) {
@@ -1517,13 +1542,12 @@ impl View {
                 ..
             } => {
                 let event = platform::key_event(event);
-                // The input method CPUI owns (X11) sees the key first and may consume it.
+                // The input method CPUI owns (X11) sees the key first, and `read_text` gets it back
+                // if it is not used.
                 if !is_synthetic
-                    && let Some(window) = self.window().cloned()
-                    && platform::ime_key(&window, event.state == ElementState::Pressed)
+                    && let Some(window) = self.window()
+                    && platform::ime_key(window, &event, self.modifiers)
                 {
-                    self.touched = true;
-                    self.redraw();
                     return;
                 }
                 // Alt + Space shows the window menu, which winit keeps from the system (Windows).
@@ -1541,7 +1565,7 @@ impl View {
                 // their modifiers: the Enter that closed a file dialog would act again, and the W
                 // of the Ctrl + W that closed another window would be typed.
                 if event.state == ElementState::Pressed && !is_synthetic {
-                    self.key(&event);
+                    self.key(&event, self.modifiers);
                     self.touched = true;
                     self.redraw();
                 }
@@ -1635,8 +1659,8 @@ impl View {
         }
     }
 
-    pub(super) fn key(&mut self, event: &winit::event::KeyEvent) {
-        let modifiers = self.modifiers;
+    /// Adds a key pressed with `modifiers` held to the input.
+    fn key(&mut self, event: &winit::event::KeyEvent, modifiers: ModifiersState) {
         let input = &mut self.ctx.input;
         match event.logical_key {
             WinitKey::Named(NamedKey::BrowserBack) => input.back = true,

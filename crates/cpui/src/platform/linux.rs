@@ -61,9 +61,13 @@ pub(crate) fn ime_focus(window: &winit::window::Window, focused: bool) {
     }
 }
 
-/// Forwards a key event of an X11 window to the input method; returns whether it consumed it.
-pub(crate) fn ime_key(window: &winit::window::Window, pressed: bool) -> bool {
-    !is_wayland(window) && xim::key(window, pressed)
+/// Forwards a key event of an X11 window to the input method; returns whether it has the key now.
+pub(crate) fn ime_key(
+    window: &winit::window::Window,
+    event: &winit::event::KeyEvent,
+    modifiers: winit::keyboard::ModifiersState,
+) -> bool {
+    !is_wayland(window) && xim::key(window, event, modifiers)
 }
 
 /// Removes the input context of a closed window.
@@ -75,15 +79,15 @@ pub(crate) fn ime_close(window: &winit::window::Window) {
 
 /// How often to check the input method while a text field wants it on some window.
 pub(crate) fn ime_polling() -> Option<std::time::Duration> {
-    xim::active().then_some(xim::POLL)
+    xim::polling()
 }
 
-/// Handles the input method's pending messages and returns whether any text changed.
+/// Handles the input method's pending messages and returns whether any text or key arrived.
 pub(crate) fn ime_poll() -> bool {
     xim::poll()
 }
 
-/// Takes the text the input method produced for `window`.
+/// Takes the text the input method produced for `window` and the keys it left alone, in order.
 pub(crate) fn ime_take_text(window: Option<&winit::window::Window>) -> Vec<TextEvent> {
     xim::take_text(window)
 }

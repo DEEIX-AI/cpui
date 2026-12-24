@@ -467,8 +467,7 @@ impl<A: App> Runner<A> {
     /// Reads native input that arrived between frames, for either redraw source.
     fn redraw_frame(&mut self, event_loop: &ActiveEventLoop, index: usize, app_frame: bool) {
         let view = &mut self.views[index];
-        let window = view.window().cloned();
-        platform::take_text(window.as_deref(), &mut view.ctx.input, self.shared.trace);
+        view.read_text(self.shared.trace);
         view.read_touchpad();
         #[cfg(any(windows, target_os = "macos"))]
         view.read_drops();
