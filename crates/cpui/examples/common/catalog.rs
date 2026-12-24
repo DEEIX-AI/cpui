@@ -1294,6 +1294,11 @@ impl Catalog {
             let tabs = [(0, "Overview"), (1, "Settings"), (2, "About")];
             ui.tabs(&mut self.tab, &tabs);
         });
+        row(ui, "ui.tabs", "With icons", |ui| {
+            let tabs = [(0, "Files"), (1, "Search"), (2, "Settings")];
+            let icons = [IconName::Folder, IconName::Search, IconName::Settings];
+            ui.tabs(&mut self.tab, &tabs).icons(&icons);
+        });
         row(ui, "ui.tabs", "Line style", |ui| {
             let tabs = [(0, "Overview"), (1, "Settings"), (2, "About")];
             ui.tabs(&mut self.view, &tabs).line();
