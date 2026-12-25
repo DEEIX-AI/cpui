@@ -200,6 +200,14 @@ impl WaylandShm {
         }
     }
 
+    /// Drops idle buffers and clears buffer ages on busy ones so the next frame draws whole.
+    pub(crate) fn reset(&mut self) {
+        self.slots.retain(|slot| slot.busy.load(Ordering::Acquire));
+        for slot in &mut self.slots {
+            slot.age = 0;
+        }
+    }
+
     /// Chooses `Argb8888` for a window that keeps alpha and `Xrgb8888` otherwise.
     pub(crate) fn set_transparent(&mut self, transparent: bool) {
         let format = if transparent {

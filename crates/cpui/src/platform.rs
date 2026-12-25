@@ -477,6 +477,13 @@ pub(crate) fn handle_app_events(
     apple::handle_app_events(quit, reopen);
 }
 
+/// Calls `woke` when the system or its displays wake from sleep (macOS).
+#[cfg_attr(not(target_os = "macos"), allow(unused_variables))]
+pub(crate) fn watch_wake(woke: impl Fn() + Send + Sync + 'static) {
+    #[cfg(target_os = "macos")]
+    apple::watch_wake(woke);
+}
+
 /// Makes a window about to be created stay over `parent`, as its owner on Windows. It minimizes
 /// with `parent`, not on its own: a macOS child window minimized alone takes its parent's group
 /// off the screen.

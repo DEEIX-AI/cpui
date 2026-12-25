@@ -32,6 +32,9 @@ const MAX_SURFACES: usize = 3;
 /// Longest wait for a free surface before skipping the frame.
 const SURFACE_WAIT: Duration = Duration::from_millis(4);
 
+/// Consecutive busy timeouts before dropping cached surfaces and allocating fresh ones.
+const MAX_BUSY_SKIPS: u8 = 3;
+
 /// Idle time before surfaces off screen become purgeable: they stop counting as process memory
 /// and may be reclaimed. Longer than a frame, shorter than the caret blink.
 const PURGEABLE_IDLE: Duration = Duration::from_millis(100);
@@ -120,6 +123,8 @@ pub(crate) struct Presenter {
     serial: u64,
     /// Surfaces whose content the system reclaimed, since [`Self::take_reclaimed`].
     reclaimed: u32,
+    /// Consecutive frames skipped because every cached surface stayed busy.
+    busy_skips: u8,
 }
 
 impl Presenter {
@@ -171,6 +176,7 @@ impl Presenter {
             spare: None,
             serial: 0,
             reclaimed: 0,
+            busy_skips: 0,
         };
         let size = super::surface_size(window);
         presenter.resize(size.width, size.height, window.scale_factor());
@@ -197,10 +203,17 @@ impl Presenter {
 
         if size != (self.width, self.height) {
             (self.width, self.height) = size;
-            self.surfaces.clear();
-            self.next = 0;
-            (self.shown, self.spare) = (None, None);
+            self.reset();
         }
+    }
+
+    /// Discards cached surfaces so the next frame allocates fresh ones.
+    pub(crate) fn reset(&mut self) {
+        self.surfaces.clear();
+        self.next = 0;
+        (self.shown, self.spare) = (None, None);
+        self.idle_since = None;
+        self.busy_skips = 0;
     }
 
     pub(crate) fn size(&self) -> (u32, u32) {
@@ -226,6 +239,10 @@ impl Presenter {
         };
         let lost = self.surfaces[index].set_purgeable(false);
         self.reclaimed += u32::from(lost);
+        // Reallocate a reclaimed surface so it starts on a fresh backing after sleep or pressure.
+        if lost && let Some(fresh) = Surface::new(self.width, self.height) {
+            self.surfaces[index] = fresh;
+        }
         let drawn = self.surfaces[index].drawn;
         let age = (!lost && drawn != 0).then(|| (self.serial + 1 - drawn) as u32);
         let surface = &self.surfaces[index];
@@ -309,9 +326,18 @@ impl Presenter {
         let count = self.surfaces.len();
         let spare = self.spare.filter(|&k| k < count && !self.surfaces[k].in_use());
         let mut others = (0..count).map(|k| (self.next + k) % count);
-        let index = spare.or_else(|| others.find(|&k| !self.surfaces[k].in_use()))?;
-        self.next = (index + 1) % count;
-        Some(index)
+        if let Some(index) = spare.or_else(|| others.find(|&k| !self.surfaces[k].in_use())) {
+            self.next = (index + 1) % count;
+            self.busy_skips = 0;
+            return Some(index);
+        }
+        if !should_reset_busy(&mut self.busy_skips, !self.surfaces.is_empty()) {
+            return None;
+        }
+        self.reset();
+        let surface = Surface::new(self.width, self.height)?;
+        self.surfaces.push(surface);
+        Some(0)
     }
 
     fn wait_for_free(&self) {
@@ -404,5 +430,44 @@ impl Presenter {
         } else if !kept {
             self.idle_since = None;
         }
+    }
+}
+
+impl Drop for Presenter {
+    fn drop(&mut self) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        // SAFETY: clearing `contents` is a public `CALayer` method on the main thread.
+        unsafe {
+            self.layer.setContents(None);
+        }
+        self.layer.removeFromSuperlayer();
+        CATransaction::commit();
+    }
+}
+
+/// Counts a busy timeout and returns whether cached surfaces should be replaced.
+fn should_reset_busy(busy_skips: &mut u8, has_surfaces: bool) -> bool {
+    if !has_surfaces {
+        return false;
+    }
+    *busy_skips = busy_skips.saturating_add(1);
+    *busy_skips >= MAX_BUSY_SKIPS
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn busy_timeouts_trigger_reset_after_threshold() {
+        let mut skips = 0;
+        assert!(!should_reset_busy(&mut skips, false));
+        assert_eq!(skips, 0);
+
+        for _ in 1..MAX_BUSY_SKIPS {
+            assert!(!should_reset_busy(&mut skips, true));
+        }
+        assert!(should_reset_busy(&mut skips, true));
     }
 }

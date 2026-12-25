@@ -896,6 +896,19 @@ impl View {
         }
     }
 
+    /// Recovers presentation surfaces and resets frame timing after system wake.
+    pub(super) fn system_woke(&mut self, now: Instant) {
+        self.last_frame = now;
+        self.due = None;
+        if let Some(surface) = &mut self.surface {
+            surface.renderer.reset_surfaces();
+        }
+        self.popups.reset_surfaces();
+        if self.visible {
+            self.redraw();
+        }
+    }
+
     /// Lets the pointer through the window or not, if asked and not already so.
     pub(super) fn set_click_through(&mut self, click_through: Option<bool>) {
         if let Some(click_through) = click_through.filter(|&wanted| wanted != self.click_through)

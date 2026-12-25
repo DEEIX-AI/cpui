@@ -307,6 +307,24 @@ impl Presenter {
     pub(crate) fn set_occluded(&mut self, _occluded: bool, _window: &Window) -> bool {
         false
     }
+
+    /// Releases cached window buffers so the next frame allocates fresh ones.
+    pub(crate) fn reset(&mut self) {
+        self.surface = None;
+        self.presented = None;
+        #[cfg(windows)]
+        if let Some(layered) = &mut self.layered {
+            layered.reset();
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(wayland) = &mut self.wayland {
+            wayland.reset();
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(wire) = &mut self.wire {
+            wire.forget();
+        }
+    }
 }
 
 /// Flushes queued GDI calls so the presenting `BitBlt` finishes before the buffer is changed.

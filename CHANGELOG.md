@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Renderer::reset_surfaces` in `cpui-render` discards cached presentation surfaces so hosts can rebuild them after system sleep or display reconfiguration. (#669)
 - `animated` on custom areas paints them again on every refresh through `App::paint`, without running `ui`, for waveforms, meters and other art that moves on its own. The gallery's waveform uses it. (#667)
 - `Options::popups_outside` lets menus, context menus, popovers, selects, comboboxes, pickers, tooltips and overlays beside an anchor reach past a small window, in popup windows that never take the keyboard (macOS, Windows, X11). (#663)
 - `Frame::in_row` stretches box drawing, block elements and powerline separators to the height of a row, so that a grid with rows taller than the font's line box shows no gaps in its lines. (#653)
@@ -40,6 +41,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- macOS: apps recover smoothly after system or display sleep by resetting cached presentation surfaces, replacing stuck or reclaimed `IOSurface` buffers, detaching the `CALayer` sublayer on drop, and re-arming `winit`'s `WaitUntil` wake timer. (#669)
 - Animations paced by a timer, as on Linux and on macOS before 14, keep the screen's refresh rate: each late wake no longer delays the frames after it. (#667)
 - Number inputs and sliders with a decimal step land on the decimals shown, such as `0.3` rather than `0.30000000000000004`, and a maximum reached by stepping disables the + button. (#653)
 - Rich text draws an emoji sequence or a letter with its marks whole when a style change falls inside it, rather than dropping or splitting it. (#653)

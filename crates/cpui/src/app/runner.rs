@@ -34,6 +34,8 @@ pub(super) enum Event {
     Quit,
     /// The user opened the application again while it runs (macOS).
     Reopen,
+    /// The system or its displays woke from sleep (macOS).
+    SystemWake,
     /// Screens were connected, removed or rearranged, or their work areas changed.
     Screens,
     /// Android's UI thread handed over input, such as a press of back: draw the windows.
@@ -75,6 +77,12 @@ pub(super) struct Runner<A: App> {
     badge: Option<String>,
     /// Changes of the screens are followed.
     screens_watched: bool,
+    /// Last `ControlFlow::WaitUntil` deadline handed to winit (macOS).
+    #[cfg(target_os = "macos")]
+    last_wait_until: Option<Instant>,
+    /// Next `about_to_wait` must reprogram winit's `WaitUntil` timer after sleep (macOS).
+    #[cfg(target_os = "macos")]
+    rearm_wait_until: bool,
     /// Unread in a browser, where `run` returns before the loop starts.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     pub(super) error: Option<Error>,
@@ -142,6 +150,10 @@ impl<A: App> Runner<A> {
             keymap,
             badge: None,
             screens_watched: false,
+            #[cfg(target_os = "macos")]
+            last_wait_until: None,
+            #[cfg(target_os = "macos")]
+            rearm_wait_until: false,
             error: None,
         }
     }
@@ -152,6 +164,18 @@ impl<A: App> Runner<A> {
 
     fn redraw_all(&self) {
         self.views.iter().for_each(View::redraw);
+    }
+
+    /// Recovers presentation surfaces and re-arms macOS wake timers after system sleep.
+    fn system_woke(&mut self) {
+        #[cfg(target_os = "macos")]
+        {
+            self.rearm_wait_until = true;
+        }
+        let now = Instant::now();
+        for view in &mut self.views {
+            view.system_woke(now);
+        }
     }
 
     /// Gives the fonts, which all windows share, the desktop's text settings, and redraws every
@@ -701,6 +725,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             #[cfg(target_os = "android")]
             Event::Redraw => self.redraw_all(),
             Event::Reopen => self.update(event_loop, true),
+            Event::SystemWake => self.system_woke(),
             Event::Settings => {
                 self.views.iter_mut().for_each(View::system_appearance_changed);
                 self.desktop_text_changed();
@@ -760,6 +785,10 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                 let _ = reopen.send_event(Event::Reopen);
             },
         );
+        let woke = self.shared.proxy.clone();
+        platform::watch_wake(move || {
+            let _ = woke.send_event(Event::SystemWake);
+        });
         for index in 0..self.views.len() {
             if self.views[index].surface.is_some() {
                 continue;
@@ -844,6 +873,61 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             let next = now + Duration::from_secs_f64(every.as_secs_f64());
             wake = Some(wake.map_or(next, |wake: Instant| wake.min(next)));
         }
+        #[cfg(target_os = "macos")]
+        let wake =
+            adjust_mac_wait_until(wake, &mut self.last_wait_until, &mut self.rearm_wait_until);
         event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+/// Forces winit's macOS `EventLoopWaker` to reprogram its `CFRunLoopTimer` after system sleep.
+///
+/// `winit 0.30` schedules the timer against `CFAbsoluteTimeGetCurrent()` (which advances across
+/// sleep) while skipping updates when the `Instant` deadline (which pauses across sleep) is
+/// unchanged. Nudging an unchanged post-wake deadline by 1 ns forces a fresh wall-clock fire date
+/// and prevents a 0.1 us repeating timer spin loop.
+#[cfg(any(target_os = "macos", test))]
+fn adjust_mac_wait_until(
+    wake: Option<Instant>,
+    last: &mut Option<Instant>,
+    rearm: &mut bool,
+) -> Option<Instant> {
+    let wake = match wake {
+        Some(time) if *rearm && *last == Some(time) => Some(time + Duration::from_nanos(1)),
+        other => other,
+    };
+    *rearm = false;
+    *last = wake;
+    wake
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_wait_until_deadline_is_nudged_after_wake() {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let mut last = None;
+        let mut rearm = false;
+
+        assert_eq!(
+            adjust_mac_wait_until(Some(deadline), &mut last, &mut rearm),
+            Some(deadline)
+        );
+
+        rearm = true;
+        let nudged = adjust_mac_wait_until(Some(deadline), &mut last, &mut rearm);
+        assert_eq!(nudged, Some(deadline + Duration::from_nanos(1)));
+        assert!(!rearm);
+
+        // Once re-armed, the same deadline is left untouched.
+        assert_eq!(adjust_mac_wait_until(nudged, &mut last, &mut rearm), nudged);
+
+        // Switching to Wait clears the remembered deadline and re-arm flag.
+        rearm = true;
+        assert_eq!(adjust_mac_wait_until(None, &mut last, &mut rearm), None);
+        assert!(!rearm);
+        assert_eq!(last, None);
     }
 }

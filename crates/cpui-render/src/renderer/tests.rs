@@ -1413,3 +1413,18 @@ fn preloaded_fonts_load_on_a_worker_thread() {
         direct.snapshot().unwrap().pixels
     );
 }
+
+#[test]
+fn reset_surfaces_redraws_whole_frame_despite_partial_damage() {
+    let mut renderer = Renderer::offscreen(20.0, 20.0, 1.0, Color::hex(0xffffff)).unwrap();
+    renderer.draw(|frame| frame.rect(Rect::new(0.0, 0.0, 10.0, 10.0), Color::hex(0x2563eb)));
+    assert_eq!(renderer.snapshot().unwrap().pixels[0], 0xff25_63eb);
+
+    renderer.reset_surfaces();
+    assert!(renderer.is_invalidated());
+    // Declare damage only on the right half; the reset must still redraw the whole canvas.
+    renderer.damage_next_frame(Rect::new(10.0, 0.0, 10.0, 20.0));
+    renderer.draw(|_| {});
+    assert!(!renderer.is_invalidated());
+    assert_eq!(renderer.snapshot().unwrap().pixels[0], 0xffff_ffff);
+}

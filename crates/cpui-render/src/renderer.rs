@@ -1157,6 +1157,35 @@ impl Renderer {
         self.stale = true;
     }
 
+    /// Discards cached presentation surfaces and redraws the next frame whole.
+    ///
+    /// Call after system sleep or display reconfiguration on platforms whose cached surfaces may
+    /// stall or belong to a previous compositor state, such as macOS. Also releases scratch
+    /// buffers. Offscreen renderers only mark the next frame for a full redraw.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Rect, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(64.0, 64.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.draw(|frame| frame.rect(Rect::new(0.0, 0.0, 10.0, 10.0), Color::hex(0x2563eb)));
+    /// assert!(!renderer.is_invalidated());
+    /// renderer.reset_surfaces();
+    /// assert!(renderer.is_invalidated());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn reset_surfaces(&mut self) {
+        self.release_scratch();
+        self.stale = true;
+        match &mut self.target {
+            Target::Window(_, presenter) => presenter.reset(),
+            Target::Image(images) => images.drawn.fill(0),
+        }
+    }
+
     /// Updates the size and scale factor; call when either changes. Does nothing offscreen.
     pub fn resize(&mut self) {
         let Target::Window(window, presenter) = &mut self.target else {

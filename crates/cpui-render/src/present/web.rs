@@ -196,4 +196,10 @@ impl Presenter {
     pub(crate) fn set_occluded(&mut self, _occluded: bool, _window: &Window) -> bool {
         false
     }
+
+    /// Marks the cached buffer stale and releases the temporary upload buffer.
+    pub(crate) fn reset(&mut self) {
+        self.presented = false;
+        self.rgba = Vec::new();
+    }
 }

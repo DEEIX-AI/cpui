@@ -64,6 +64,13 @@ impl Popups {
         self.windows.clear();
         self.pointer = None;
     }
+
+    /// Discards cached presentation surfaces on open popup windows.
+    pub(super) fn reset_surfaces(&mut self) {
+        for popup in &mut self.windows {
+            popup.renderer.reset_surfaces();
+        }
+    }
 }
 
 impl View {

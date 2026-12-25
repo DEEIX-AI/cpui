@@ -156,8 +156,13 @@ impl Presenter {
     /// Releases the buffer after [`RELEASE_IDLE`]; the next frame paints everything.
     pub(crate) fn make_idle_purgeable(&mut self) {
         if self.purgeable_at().is_some_and(|at| Instant::now() >= at) {
-            (self.pixels, self.current, self.presented) = (Vec::new(), false, None);
+            self.reset();
         }
+    }
+
+    /// Releases the kept buffer so the next frame paints everything anew.
+    pub(crate) fn reset(&mut self) {
+        (self.pixels, self.current, self.presented) = (Vec::new(), false, None);
     }
 
     pub(crate) fn set_foreground(&mut self, _foreground: bool) {}

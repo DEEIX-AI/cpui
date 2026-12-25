@@ -163,8 +163,13 @@ impl Layered {
         let size = (width.max(1), height.max(1));
         if size != (self.width, self.height) {
             (self.width, self.height) = size;
-            (self.bitmap, self.drawn) = (None, false);
+            self.reset();
         }
+    }
+
+    /// Discards the cached bitmap so the next frame allocates a fresh one.
+    pub(crate) fn reset(&mut self) {
+        (self.bitmap, self.drawn) = (None, false);
     }
 
     /// Draws into the bitmap (stride equals width) and shows it. The bitmap keeps the last frame,

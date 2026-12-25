@@ -28,7 +28,7 @@ pub(crate) use clipboard::{
     text as clipboard_text,
 };
 #[cfg(target_os = "macos")]
-pub(crate) use delegate::{handle_app_events, watch_screens};
+pub(crate) use delegate::{handle_app_events, watch_screens, watch_wake};
 pub(crate) use display_link::DisplayLink;
 #[cfg(target_os = "macos")]
 pub(crate) use drag::drag_out;

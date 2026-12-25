@@ -17,6 +17,8 @@ static QUIT: Callback = OnceLock::new();
 static REOPEN: Callback = OnceLock::new();
 /// Called when the screens or their work areas change.
 static SCREENS: Callback = OnceLock::new();
+/// Called when the system or its displays wake from sleep.
+static WAKE: Callback = OnceLock::new();
 
 /// `NSApplicationTerminateReply`.
 const TERMINATE_CANCEL: usize = 0;
@@ -92,29 +94,76 @@ pub(crate) fn watch_screens(changed: impl Fn() + Send + Sync + 'static) {
     }
 }
 
+/// Calls `woke` when the system or its displays wake from sleep, through `NSWorkspace`'s
+/// notification center. Call on the main thread after the event loop is built.
+pub(crate) fn watch_wake(woke: impl Fn() + Send + Sync + 'static) {
+    if WAKE.set(Box::new(woke)).is_err() {
+        return;
+    }
+    // SAFETY: on the main thread; `Notified`, like `Imp`, is an `extern "C-unwind"` function
+    // pointer matching `v@:@` (void; self, _cmd, notification). Every object returned by AppKit
+    // is null-checked before messaging.
+    unsafe {
+        let selector = sel!(cpuiSystemDidWake:);
+        let wake = std::mem::transmute::<Notified, Imp>(system_woke);
+        let delegate = add_to_delegate(selector, wake, c"v@:@");
+        if delegate.is_null() {
+            return;
+        }
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let Some(workspace) = workspace.as_ref() else {
+            return;
+        };
+        let center: *mut AnyObject = msg_send![workspace, notificationCenter];
+        let Some(center) = center.as_ref() else {
+            return;
+        };
+        for name in [
+            NSWorkspaceDidWakeNotification,
+            NSWorkspaceScreensDidWakeNotification,
+        ] {
+            let _: () = msg_send![
+                center,
+                addObserver: delegate,
+                selector: selector,
+                name: name,
+                object: std::ptr::null::<AnyObject>()
+            ];
+        }
+    }
+}
+
 /// Adds the method `imp` with the type encoding `types` to the class of the application
-/// delegate. Adding fails and changes nothing if the class already implements the method.
+/// delegate and returns the delegate, or null if none is set. Adding fails and changes nothing
+/// if the class already implements the method.
 ///
 /// # Safety
 ///
 /// On the main thread, with `imp` matching `types`.
-unsafe fn add_to_delegate(selector: Sel, imp: Imp, types: &CStr) {
+unsafe fn add_to_delegate(selector: Sel, imp: Imp, types: &CStr) -> *mut AnyObject {
     // SAFETY: on the main thread, as the caller ensures; the delegate is null-checked and its
     // class is valid.
     unsafe {
         let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
         let delegate: *mut AnyObject = msg_send![app, delegate];
         if delegate.is_null() {
-            return;
+            return delegate;
         }
         let class = ffi::object_getClass(delegate);
         ffi::class_addMethod(class.cast_mut(), selector, imp, types.as_ptr());
+        delegate
     }
 }
 
 extern "C-unwind" fn screens_changed(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
     if let Some(changed) = SCREENS.get() {
         changed();
+    }
+}
+
+extern "C-unwind" fn system_woke(_: *mut AnyObject, _: Sel, _: *mut AnyObject) {
+    if let Some(woke) = WAKE.get() {
+        woke();
     }
 }
 
@@ -168,4 +217,11 @@ fn quit_reason() -> Option<u32> {
         };
         (code != 0).then_some(code)
     }
+}
+
+#[link(name = "AppKit", kind = "framework")]
+// SAFETY: matches AppKit's symbols, global `NSString` pointers valid for the whole process.
+unsafe extern "C" {
+    static NSWorkspaceDidWakeNotification: &'static AnyObject;
+    static NSWorkspaceScreensDidWakeNotification: &'static AnyObject;
 }
