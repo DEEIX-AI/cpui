@@ -468,6 +468,8 @@ pub struct Context {
     pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
+    /// When a spinner next turns: kept apart, as a minimized window need not see it.
+    pub(crate) turn: Option<Instant>,
     /// Whether other windows hide all of this one.
     pub(crate) covered: bool,
     /// The input whose caret blinks, if one has focus.
@@ -929,6 +931,7 @@ impl Context {
             tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
+            turn: None,
             covered: false,
             caret_blink: None,
             popups: IdMap::default(),
@@ -1358,7 +1361,7 @@ impl Context {
             ime,
             ime_area,
             damaged,
-            wake: self.wake,
+            wake: [self.wake, self.turn].into_iter().flatten().min(),
             // Over whatever it passes, a drag shows the closed hand.
             cursor: match self.drag.as_ref().is_some_and(|d| !d.dropped) {
                 true => CursorIcon::Grabbing,
@@ -1432,7 +1435,7 @@ impl Context {
 
     /// Forgets what the pass before reported: every pass finds these anew.
     fn reset_pass(&mut self) {
-        self.wake = None;
+        (self.wake, self.turn) = (None, None);
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
         self.dismissed.clear();
@@ -2335,6 +2338,10 @@ impl Context {
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
+    }
+
+    pub(crate) fn turn_at(&mut self, at: Instant) {
+        self.turn = Some(self.turn.map_or(at, |turn| turn.min(at)));
     }
 
     /// Keeps the caret of the focused input `id` blinking, showing it from the start when another

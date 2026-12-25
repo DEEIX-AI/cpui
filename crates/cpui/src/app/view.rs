@@ -229,6 +229,8 @@ pub(super) struct View {
     /// When the timer's next frame was due, for it to count from, unless the timer ran a whole
     /// interval late.
     due: Option<Instant>,
+    /// When a spinner next turns, apart from the other timed redraws.
+    turn: Option<Instant>,
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
     /// Candidate window area last sent, with the scale it was sent at: Windows and X11 turn it into
@@ -350,6 +352,7 @@ impl View {
             wake: None,
             last_frame: Instant::now(),
             due: None,
+            turn: None,
             ime: None,
             ime_area: None,
             ime_target: None,
@@ -641,8 +644,13 @@ impl View {
         self.rescaled = false;
         // A timed wake that came due inside a Windows loop that does not run `poll`.
         #[cfg(windows)]
-        if self.wake.take_if(|time| Instant::now() >= *time).is_some() {
-            self.changed.set(true);
+        {
+            let now = Instant::now();
+            let due = |time: &mut Instant| now >= *time;
+            let taken = [self.wake.take_if(due), self.turn.take_if(due)];
+            if taken.iter().any(Option::is_some) {
+                self.changed.set(true);
+            }
         }
         ctx.ticked = !self.changed.replace(false);
         // The timer counts from the start, so that drawing does not lengthen the interval.
@@ -825,7 +833,7 @@ impl View {
                 eprintln!("cpui: clipboard set, {width} x {height} image");
             }
         }
-        self.wake = output.wake;
+        (self.wake, self.turn) = (self.ctx.wake, self.ctx.turn);
         if let Some(surface) = &self.surface {
             surface.native.set_wake(output.wake);
         }
@@ -1837,14 +1845,24 @@ impl View {
                 }
             }
         }
-        let woken = self.wake.take_if(|time| now >= *time).is_some();
+        let mut woken = self.wake.take_if(|time| now >= *time).is_some();
+        if let Some(time) = self.wake {
+            at(time);
+        }
+        if let Some(time) = self.turn {
+            if now < time {
+                at(time);
+            } else if let Some(later) = self.minimized_until(now) {
+                at(later);
+            } else {
+                self.turn = None;
+                woken = true;
+            }
+        }
         if woken {
             self.changed.set(true);
         }
         let mut timer_due = woken;
-        if let Some(time) = self.wake {
-            at(time);
-        }
         // A browser draws a requested redraw with its next frame, in step with the display; a
         // timer there would only add its wait to the frame's.
         #[cfg(target_arch = "wasm32")]
