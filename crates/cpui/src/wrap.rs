@@ -225,8 +225,8 @@ const REACH: usize = 16;
 
 /// Returns the width of `text[range]` with the fonts its marks have within `text`: one at an end
 /// of the range is measured beside the nearest character that is no mark. A row drawn on its own
-/// gives its marks other fonts where the text wraps beside them, so the wider of the two counts and
-/// no row draws past its width. The squeeze against the next range is left to [`joint`].
+/// gives its marks other fonts where the text wraps beside them, so the wider of the two counts, to
+/// wrap early rather than late. The squeeze against the next range is left to [`joint`].
 pub(crate) fn measure_among(
     fonts: &cpui_render::FontSystem,
     font: cpui_render::Font,
