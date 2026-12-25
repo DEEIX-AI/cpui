@@ -1089,8 +1089,9 @@ pub(crate) fn place_ime_composition(window: &Window, area: Rect) {
     let _ = (window, area);
 }
 
-/// Merges system control or input method text into `input`; `trace` logs to stderr.
-pub(crate) fn take_text(window: Option<&Window>, input: &mut Input, trace: bool) {
+/// Merges system control or input method text into `input`; `trace` logs to stderr. Returns
+/// whether there was any.
+pub(crate) fn take_text(window: Option<&Window>, input: &mut Input, trace: bool) -> bool {
     #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
     let _ = window;
     #[cfg(target_os = "ios")]
@@ -1105,6 +1106,7 @@ pub(crate) fn take_text(window: Option<&Window>, input: &mut Input, trace: bool)
         all(unix, not(any(target_vendor = "apple", target_os = "android")))
     )))]
     let events: Vec<TextEvent> = Vec::new();
+    let any = !events.is_empty();
     for event in events {
         if trace {
             eprintln!("cpui: text {event:?}");
@@ -1122,6 +1124,7 @@ pub(crate) fn take_text(window: Option<&Window>, input: &mut Input, trace: bool)
             TextEvent::Key(key) => input.push_key(key),
         }
     }
+    any
 }
 
 #[cfg(test)]

@@ -646,6 +646,12 @@ example.
 It is called only while some of the area is redrawn, possibly more than once in a frame, so keep
 it to drawing.
 
+For art that moves on its own, such as a waveform or a meter, declare the area `animated()`
+instead of calling `ui.request_repaint()`. While it shows, `App::paint` draws it again on every
+refresh and `ui` does not run, which costs far less CPU. `paint` reads what changes itself, such
+as a clock or a shared sample buffer. Input, timers, a `Waker` and other animations run `ui` as
+usual.
+
 Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
 Its widths, caret positions and metrics equal those of the `Frame` that draws the text.
 `ui.scale_factor()` gives the physical pixels per logical pixel, to prepare images at the size they

@@ -256,6 +256,29 @@ impl Context {
         area
     }
 
+    /// Where the animated areas show in the last drawn frame.
+    fn animated_areas(&self) -> impl Iterator<Item = Rect> + '_ {
+        self.animated.iter().filter_map(|&i| {
+            let ink = self.painted.get(i as usize)?.ink;
+            (visible(ink) && self.opacities[i as usize] > 0.0).then_some(ink)
+        })
+    }
+
+    /// Whether an animated area shows, so that frames go on.
+    pub(super) fn animates(&self) -> bool {
+        self.animated_areas().next().is_some()
+    }
+
+    /// Declares the animated areas changed, and returns their area.
+    pub(super) fn declare_animated(&self, renderer: &mut Renderer) -> f32 {
+        let mut area = 0.0;
+        for rect in self.animated_areas() {
+            renderer.damage_next_frame(rect);
+            area += rect.w * rect.h;
+        }
+        area
+    }
+
     /// The one scroll area whose content alone moved since the last frame, by whole physical
     /// pixels, if copying its pixels is right and pays: nothing is drawn over it, nothing but
     /// plain backgrounds behind it, and shadows cover enough of it to cost more to draw again than
