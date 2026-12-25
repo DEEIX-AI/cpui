@@ -1,5 +1,6 @@
 //! Schedules application frames in step with desktop composition. Both the clock and the app's
-//! timers wake the event loop without requesting a system paint.
+//! timers wake the event loop without requesting a system paint, except inside the nested Windows
+//! loops that do not run it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
@@ -22,6 +23,8 @@ const SHORTEST: Duration = Duration::from_millis(4);
 struct State {
     running: bool,
     closed: bool,
+    /// The app's next timed wake.
+    wake: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -80,6 +83,15 @@ impl FrameClock {
         }
     }
 
+    /// Sets the app's next timed wake, which is painted if it comes due while the event loop
+    /// does not run.
+    pub(crate) fn wake_at(&self, at: Option<Instant>) {
+        let mut state = self.shared.lock();
+        if std::mem::replace(&mut state.wake, at) != at {
+            self.shared.changed.notify_one();
+        }
+    }
+
     /// Whether it requests redraws; if not, the caller animates on a timer.
     pub(crate) fn works(&self) -> bool {
         !self.shared.failed.load(Ordering::Acquire)
@@ -134,7 +146,25 @@ fn run(shared: &Shared, window: &Weak<Window>) {
         {
             let mut state = shared.lock();
             while !state.running && !state.closed {
-                state = (shared.changed.wait(state)).unwrap_or_else(PoisonError::into_inner);
+                let now = Instant::now();
+                state = match state.wake {
+                    Some(at) if at > now => {
+                        let waited = shared.changed.wait_timeout(state, at - now);
+                        waited.unwrap_or_else(PoisonError::into_inner).0
+                    }
+                    Some(_) => {
+                        state.wake = None;
+                        drop(state);
+                        if in_native_loop(shared.owner) {
+                            let Some(window) = window.upgrade() else {
+                                return;
+                            };
+                            window.request_redraw();
+                        }
+                        shared.lock()
+                    }
+                    None => (shared.changed.wait(state)).unwrap_or_else(PoisonError::into_inner),
+                };
             }
             if state.closed {
                 return;

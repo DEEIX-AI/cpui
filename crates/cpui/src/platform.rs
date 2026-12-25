@@ -1002,6 +1002,15 @@ impl Native {
             clock.set_running(animating);
         }
     }
+
+    /// Windows: has the next timed wake painted inside the loops that do not run winit's timers,
+    /// as while a window is moved.
+    pub(crate) fn set_wake(&self, at: Option<Instant>) {
+        #[cfg(windows)]
+        self.clock.wake_at(at);
+        #[cfg(not(windows))]
+        let _ = at;
+    }
 }
 
 /// Adds text the input method inserted directly to a key event (macOS).

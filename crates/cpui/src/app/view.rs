@@ -639,6 +639,11 @@ impl View {
             shared.mark("first frame started");
         }
         self.rescaled = false;
+        // A timed wake that came due inside a Windows loop that does not run `poll`.
+        #[cfg(windows)]
+        if self.wake.take_if(|time| Instant::now() >= *time).is_some() {
+            self.changed.set(true);
+        }
         ctx.ticked = !self.changed.replace(false);
         // The timer counts from the start, so that drawing does not lengthen the interval.
         self.last_frame = self.due.take().unwrap_or_else(Instant::now);
@@ -821,6 +826,9 @@ impl View {
             }
         }
         self.wake = output.wake;
+        if let Some(surface) = &self.surface {
+            surface.native.set_wake(output.wake);
+        }
         #[cfg(target_os = "android")]
         {
             let dark = self.ctx.theme().is_dark();

@@ -68,7 +68,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Windows: a window hidden while minimized can be shown again. (#666)
 - Windows: the save dialog adds the extension of the chosen file type before it asks to replace a file, and the open dialog takes large selections. (#666)
 - Windows: rare Han characters and more scripts are drawn, and fonts installed while the app runs are listed. (#666)
-- Windows: animations go on while a drag out of the window runs. (#666)
+- Windows: spinners and other timed redraws go on while the window is moved, a system menu is open or something is dragged out of it. (#666)
 - Windows and Linux: a dead key followed by Space types its accent. (#666)
 - Windows and X11: global shortcuts with letters work on keyboard layouts without Latin letters. (#666)
 - X11: a slow input method no longer holds up the window, keys still arrive when it stops answering, and traditional Chinese and halfwidth katakana from one are read. (#666)
