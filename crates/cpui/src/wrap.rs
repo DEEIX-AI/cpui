@@ -218,8 +218,9 @@ fn contextual(c: char) -> bool {
 const REACH: usize = 16;
 
 /// Returns the width of `text[range]` with the fonts its marks have within `text`: one at an end
-/// of the range is measured beside the nearest character that is no mark. The squeeze against the
-/// next range is left to [`joint`].
+/// of the range is measured beside the nearest character that is no mark. A row drawn on its own
+/// gives its marks other fonts where the text wraps beside them, so the wider of the two counts and
+/// no row draws past its width. The squeeze against the next range is left to [`joint`].
 pub(crate) fn measure_among(
     fonts: &cpui_render::FontSystem,
     font: cpui_render::Font,
@@ -247,11 +248,12 @@ pub(crate) fn measure_among(
         after = reach(text[range.end..].chars());
     }
     let near = &text[range.start - before..range.end + after];
+    let alone = fonts.measure(font, slice);
     // Among ASCII a mark keeps the font it has on its own.
     if before + after == 0 || near.chars().all(|c| c.is_ascii() || contextual(c)) {
-        return fonts.measure(font, slice);
+        return alone;
     }
-    fonts.measure_in(font, near, before..before + slice.len())
+    alone.max(fonts.measure_in(font, near, before..before + slice.len()))
 }
 
 /// Returns the end of the bytes of `text[range]` kept when truncating them to `width`, without
