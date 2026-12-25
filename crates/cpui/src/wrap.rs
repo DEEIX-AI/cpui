@@ -171,11 +171,14 @@ impl<F: FnMut(&str) -> f32> Measure for F {
 }
 
 /// Measures a display label with its font. Tracked text measures the actual candidate line,
-/// including gaps across words and the paragraph direction used when drawing it.
+/// including gaps across words and the paragraph direction used when drawing it. So does text with
+/// CJK characters beside dashes, ellipses or quotes, whose fonts depend on the rest of their line.
 pub(crate) struct LabelMeasure<'a> {
     fonts: &'a cpui_render::FontSystem,
     font: cpui_render::Font,
     paragraphs: Paragraphs<'a>,
+    /// Whether to measure lines whole, as they are drawn.
+    whole: bool,
 }
 
 impl<'a> LabelMeasure<'a> {
@@ -188,22 +191,25 @@ impl<'a> LabelMeasure<'a> {
             fonts,
             font,
             paragraphs: Paragraphs::new(text),
+            // CJK starts at U+2E80.
+            whole: font.letter_spacing != 0.0
+                || text.contains(contextual) && text.chars().any(|c| c >= '\u{2E80}'),
         }
     }
 }
 
 impl Measure for LabelMeasure<'_> {
     fn width(&mut self, text: &str, range: Range<usize>) -> f32 {
-        let slice = &text[range.clone()];
-        if self.whole_line() {
-            self.fonts.measure_line(self.font, slice, self.paragraphs.dir(range.start))
+        if self.whole {
+            let dir = self.paragraphs.dir(range.start);
+            self.fonts.measure_line(self.font, &text[range], dir)
         } else {
-            measure_among(self.fonts, self.font, text, range)
+            self.fonts.measure(self.font, &text[range])
         }
     }
 
     fn whole_line(&self) -> bool {
-        self.font.letter_spacing != 0.0
+        self.whole
     }
 }
 
