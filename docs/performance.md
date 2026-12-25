@@ -11,6 +11,8 @@ benchmark in this repository. Exceeding a budget is treated as a bug.
 
 Frame times are measured offscreen, without a window. Each run yields a p95: the time that 95%
 of its frames stay under. "Typical" is the median p95 of 20 runs and "worst" is the largest.
+The frames are drawn back to back. In a window, which waits for the screen between frames, the
+processor runs slower, and the same frame takes several times as long.
 Budgets are set per scene, using twice the worst measured p95 as a guideline.
 
 | Frame, p95 | Typical | Worst | Budget |
@@ -155,6 +157,8 @@ What follows keeps a large interface within a frame:
 - **Ask for frames only while something moves.** An idle window draws nothing. `request_repaint`
   every frame keeps it drawing, so stop calling it when the animation ends, and use
   `request_repaint_after` for a clock.
+- **Animate art without `ui`.** A custom area declared `animated()` is painted again on every
+  refresh while `ui` stays put, for a waveform or a meter beside a large interface.
 - **Spend shadows.** Scrolling cards with shadows takes about 1.7 times as long as scrolling a
   plain list, in the budgets above. Put them on a few large surfaces, not on every row.
 

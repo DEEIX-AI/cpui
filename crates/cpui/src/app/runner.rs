@@ -691,6 +691,8 @@ pub(super) fn closing(windows: &[(Window, Option<Window>)], window: Window) -> V
 impl<A: App> ApplicationHandler<Event> for Runner<A> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         let trace = self.shared.trace;
+        // Whatever it is, what `ui` shows may depend on it.
+        self.views.iter().for_each(|view| view.changed.set(true));
         match event {
             Event::Wake => {
                 self.update(event_loop, false);
@@ -799,6 +801,9 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         };
         if let Some(surface) = &mut view.surface {
             surface.access.process_event(&surface.window, &event);
+        }
+        if !matches!(event, WindowEvent::RedrawRequested) {
+            view.changed.set(true);
         }
         if trace && !matches!(event, WindowEvent::RedrawRequested) {
             match &event {

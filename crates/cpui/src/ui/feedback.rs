@@ -14,8 +14,7 @@ use crate::style::{Align, Style};
 use crate::theme::Theme;
 
 const SPOKES: usize = 8;
-/// How long each spoke leads, for one turn a second.
-const SPOKE_MILLIS: u64 = 1000 / SPOKES as u64;
+const TURNS_PER_SECOND: f32 = 1.0;
 
 /// The color of a [`Badge`] or [`Alert`].
 ///
@@ -460,8 +459,9 @@ pub struct Spinner {
 }
 
 impl<'a> Ui<'a> {
-    /// A spinner for work of unknown length. It redraws eight times a second, on Windows with every
-    /// frame.
+    /// A spinner for work of unknown length. It is drawn again only when it turns a spoke, 8
+    /// times a second. To show a result as soon as it is ready, ask for that frame with a
+    /// [`Waker`](crate::Waker).
     ///
     /// # Examples
     ///
@@ -482,9 +482,10 @@ impl<'a> Ui<'a> {
     }
 
     pub(super) fn spinner_leaf(&mut self, size: f32, color: Color) {
-        let elapsed = (self.ctx.now()).saturating_duration_since(self.ctx.epoch);
-        let step = elapsed.as_millis() as u64 / SPOKE_MILLIS;
-        let head = step as usize % SPOKES;
+        // It turns a spoke at a time, and between two the picture does not change.
+        let step = Duration::from_secs_f32(1.0 / (TURNS_PER_SECOND * SPOKES as f32));
+        let steps = u32::try_from(self.elapsed().as_nanos() / step.as_nanos()).unwrap_or(0);
+        let head = steps as usize % SPOKES;
         self.canvas(size, size).decoration().paint(|p| {
             let c = size / 2.0;
             for i in 0..SPOKES {
@@ -501,13 +502,9 @@ impl<'a> Ui<'a> {
                 );
             }
         });
-        // Nothing changes until the next spoke leads.
-        let next = Duration::from_millis((step + 1) * SPOKE_MILLIS);
-        self.ctx.wake_at(self.ctx.epoch + next);
-        // Timers do not run while Windows moves a window or drags something out of it. Only the
-        // frame clock does.
-        if cfg!(windows) && self.ctx.native.is_some() {
-            self.ctx.repaint = true;
+        // A covered window is drawn again once it shows.
+        if !self.ctx.covered {
+            self.ctx.wake_at(self.ctx.epoch + step * steps.saturating_add(1));
         }
     }
 }

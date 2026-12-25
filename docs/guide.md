@@ -30,6 +30,17 @@ Optional features add capabilities that not every application needs:
 cpui = { version = "0.4.3", features = ["jpeg", "i18n"] }
 ```
 
+Cargo builds dependencies without optimization in a debug build. CPUI draws on the CPU, so a
+frame then takes tens of times longer, and animations and scrolling fall well short of the
+screen's refresh rate. Add this to the `Cargo.toml` at the root of your workspace. It optimizes the
+dependencies, which are compiled once, and leaves your own code quick to rebuild and easy to
+debug:
+
+```toml
+[profile.dev.package."*"]
+opt-level = 2
+```
+
 ## 2. A first window
 
 An app is a type that implements `App`. Its fields hold the app's data, and its `ui` method
@@ -76,7 +87,9 @@ The following three rules apply:
    transition is running, and when a delayed tooltip is due. An idle app draws nothing. To request
    a frame from a background thread, use a `Waker` (section 8). For continuous animation, call
    `ui.request_repaint()`; to draw again once a delay has passed, as a clock does,
-   `ui.request_repaint_after(delay)`.
+   `ui.request_repaint_after(delay)`. A repaint on every refresh costs energy in the app and in
+   the system's compositor, so when the picture changes only now and then, ask for the frame at
+   its next change.
 3. **`ui` may run twice per frame.** If a frame handles input or its layout changes, the
    framework runs `ui` again before presenting the frame, so the frame reflects the latest state.
    Interaction results are reported only on the first run, so the code in
@@ -634,6 +647,12 @@ Its content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom
 example.
 It is called only while some of the area is redrawn, possibly more than once in a frame, so keep
 it to drawing.
+
+For art that moves on its own, such as a waveform or a meter, declare the area `animated()`
+instead of calling `ui.request_repaint()`. While it shows, `App::paint` draws it again on every
+refresh and `ui` does not run, which costs far less CPU. `paint` reads what changes itself, such
+as a clock or a shared sample buffer. Input, timers, a `Waker` and other animations run `ui` as
+usual.
 
 Text that you lay out yourself, as in an editor, is measured during `ui` with `ui.font_system()`.
 Its widths, caret positions and metrics equal those of the `Frame` that draws the text.

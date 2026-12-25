@@ -61,7 +61,9 @@ pub trait App: 'static {
     ///
     /// It runs only while some of the area is redrawn, which a change elsewhere in the window need
     /// not cause, and may run more than once in a frame. So only draw here, the same each time, and
-    /// leave changes of state to [`ui`](Self::ui).
+    /// leave changes of state to [`ui`](Self::ui). An
+    /// [animated](crate::Element::animated) area is painted on every refresh without `ui`, and
+    /// reads what moves it here.
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
         let _ = (tag, frame, rect);
     }

@@ -184,8 +184,7 @@ fn state_changes_ease_over_the_motion_duration() {
         midway != BASE && midway != HOVER,
         "mid transition: {midway:06x}"
     );
-    // The clock moves past the transition.
-    harness.advance(Duration::from_millis(200));
+    harness.settle();
     assert_eq!(color(&harness), HOVER);
 }
 

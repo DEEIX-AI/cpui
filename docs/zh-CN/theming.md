@@ -190,6 +190,20 @@ assert!(!rounded.is_dark());
 
 直接设置 `accent` 字段时，需同时设置 `accent_hover`、`accent_active`、`ring` 和 `selection`，否则悬停和焦点仍使用原来的颜色。`with_accent` 会更新所有这些值。
 
+如果工具界面需要比 `compact()` 更紧凑，直接设置高度和间距。只缩小字号达不到效果：`with_font_size` 的单位是像素，字号变小时控件高度不变，结果是小字配大框。
+
+```rust
+use cpui::Theme;
+
+let mut dense = Theme::light().with_font_size(13);
+(dense.control_height_sm, dense.control_height, dense.control_height_lg) = (18.0, 22.0, 28.0);
+(dense.row_height, dense.spacing) = (20.0, 4.0);
+(dense.radius_sm, dense.radius, dense.radius_lg) = (2.0, 3.0, 6.0);
+assert!(dense.control_height < Theme::light().compact().control_height);
+```
+
+浅色和深色主题使用相同的值。系统放大文字时，高度仍会随之增加。
+
 ### 5.3 运行时切换
 
 应用可以在运行时修改外观和主题。当前帧按新主题重新生成后再显示，颜色在 `motion` 两倍的时长内渐变（尺寸立即改变）。修改对应用的所有窗口生效。

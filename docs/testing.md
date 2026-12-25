@@ -243,8 +243,9 @@ click, as they are from a user: let time pass between them for two single clicks
 Transitions are off unless `Setup::new().motion(true)` keeps them, to test how something moves.
 With them on, what an action starts is not there when it returns, since no time has passed: a
 popover that fades in shows once `advance` or `settle` has run. `settle` fails when the interface
-still asks for frames after 10 seconds, as it does with a progress bar of unknown length on screen,
-which moves without end. Use `advance` there.
+still asks for the next frame after 10 seconds, as it does with a skeleton on screen, which pulses
+without end. Use `advance` there. A spinner is drawn again on a timer, so `settle` does not wait
+for it.
 
 ```rust,test_harness
 use std::time::Duration;
