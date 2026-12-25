@@ -480,7 +480,13 @@ impl Xim {
             return Ok(false);
         };
         if self.hung {
-            return Ok(false);
+            // Behind the keys given back, while those are still to be read.
+            let behind = pressed && self.handler.events.iter().any(|&(at, _)| at == window);
+            if behind {
+                let returned = TextEvent::Returned(event.clone(), modifiers);
+                self.handler.push(ic, returned);
+            }
+            return Ok(behind);
         }
         // Not synchronous: an input method may never send the reply that would end the wait.
         self.client
