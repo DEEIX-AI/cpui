@@ -71,7 +71,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Windows: animations go on while a drag out of the window runs. (#666)
 - Windows and Linux: a dead key followed by Space types its accent. (#666)
 - Windows and X11: global shortcuts with letters work on keyboard layouts without Latin letters. (#666)
-- X11: a slow input method no longer holds up the window, and traditional Chinese and halfwidth katakana from one are read. (#666)
+- X11: a slow input method no longer holds up the window, keys still arrive when it stops answering, and traditional Chinese and halfwidth katakana from one are read. (#666)
 - Wayland: text and images are copied and pasted through the compositor's own clipboard where it offers `ext-data-control-v1`. (#666)
 - Linux: a notification that starts the notification server is shown. (#666)
 - Linux and macOS: a font name written loosely or not installed no longer opens every font file at startup. (#666)

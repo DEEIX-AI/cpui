@@ -41,6 +41,11 @@ const RAW_KEY_TIMEOUT: Duration = Duration::from_millis(50);
 /// How long a forwarded key press waits to come back. The input method says nothing about a key
 /// it consumed, and one that is starting or under load answers late.
 const PENDING_KEY_TTL: Duration = Duration::from_secs(5);
+/// How long a forwarded key press goes unanswered, with nothing else heard, before the input
+/// method is asked for a reply it owes.
+const PROBE_AFTER: Duration = Duration::from_secs(1);
+/// How long it has for that reply before it counts as hung.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 /// How long an answer to a forwarded key press is expected at any moment.
 const PROMPT_REPLY: Duration = Duration::from_millis(200);
 /// How often the event loop checks for such an answer.
@@ -281,6 +286,12 @@ struct Xim {
     protocol: Atom,
     /// When a key was last pressed, the input focus gained or a message received.
     last_activity: Instant,
+    /// When the input method was last heard from.
+    heard: Instant,
+    /// When it was last asked for a reply.
+    probed: Option<Instant>,
+    /// It did not reply: keys stay with the application until it is heard again.
+    hung: bool,
 }
 
 #[derive(Default)]
@@ -311,6 +322,9 @@ impl Xim {
             active: None,
             protocol,
             last_activity: Instant::now(),
+            heard: Instant::now(),
+            probed: None,
+            hung: false,
         };
         let deadline = Instant::now() + OPEN_TIMEOUT;
         let ready = xim.pump_until(deadline, |xim| xim.handler.ics.contains_key(&window)).ok()?;
@@ -461,9 +475,13 @@ impl Xim {
         } else {
             KEY_RELEASE_EVENT
         };
+        // Taken even when not forwarded, to stay in step with winit's key events.
         let Some(raw) = self.raw_key(window, want)? else {
             return Ok(false);
         };
+        if self.hung {
+            return Ok(false);
+        }
         // Not synchronous: an input method may never send the reply that would end the wait.
         self.client
             .forward_event(self.handler.im_id, ic, ForwardEventFlag::empty(), &raw)
@@ -544,12 +562,49 @@ impl Xim {
             let event = match self.client.conn().poll_for_event() {
                 Ok(Some(event)) => event,
                 Ok(None) => {
-                    self.handler.expire_pending_keys(Instant::now());
-                    return Ok(());
+                    let now = Instant::now();
+                    self.handler.expire_pending_keys(now);
+                    return self.check_alive(now);
                 }
                 Err(_) => return Err(()),
             };
             self.handle_event(event)?;
+        }
+    }
+
+    /// Gives the application back the keys of an input method that stopped answering. One that
+    /// consumed a key may well say nothing, so it is first asked for a reply it owes.
+    fn check_alive(&mut self, now: Instant) -> Result<(), ()> {
+        let Some(since) = self.handler.unheard_since(self.heard) else {
+            return Ok(());
+        };
+        if now.saturating_duration_since(since) < PROBE_AFTER {
+            return Ok(());
+        }
+        match self.probed.filter(|&at| at >= since) {
+            None => {
+                self.probed = Some(now);
+                self.client
+                    .get_im_values(self.handler.im_id, &[AttributeName::QueryInputStyle])
+                    .map_err(|_| ())?;
+            }
+            Some(at) if now.saturating_duration_since(at) >= PROBE_TIMEOUT => {
+                self.hung = true;
+                self.handler.return_keys(self.heard);
+            }
+            Some(_) => {}
+        }
+        Ok(())
+    }
+
+    /// Notes a message of the input method. One that was hung starts its compositions over.
+    fn hear(&mut self) {
+        self.heard = Instant::now();
+        self.last_activity = self.heard;
+        if std::mem::take(&mut self.hung) {
+            for &ic in self.handler.ics.values() {
+                let _ = self.client.reset_ic(self.handler.im_id, ic);
+            }
         }
     }
 
@@ -603,7 +658,7 @@ impl Xim {
         if message.type_ != self.protocol {
             return Ok(false);
         }
-        self.last_activity = Instant::now();
+        self.hear();
         let (data, property) = match message.format {
             8 => (message.data.as_data8().to_vec(), None),
             32 => {
@@ -840,6 +895,29 @@ impl Handler {
             }
             !keys.is_empty()
         });
+    }
+
+    /// When the oldest key press forwarded since `heard` was sent.
+    fn unheard_since(&self, heard: Instant) -> Option<Instant> {
+        self.pending_keys
+            .values()
+            .flatten()
+            .map(|key| key.sent_at)
+            .filter(|&at| at > heard)
+            .min()
+    }
+
+    /// Queues the key presses forwarded since `heard` as not used, ends the compositions they
+    /// would have gone into and forgets the rest.
+    fn return_keys(&mut self, heard: Instant) {
+        for ic in self.ics.values().copied().collect::<Vec<_>>() {
+            self.clear_preedit(ic);
+        }
+        for (ic, keys) in std::mem::take(&mut self.pending_keys) {
+            for key in keys.into_iter().filter(|key| key.sent_at > heard) {
+                self.push(ic, TextEvent::Returned(key.event, key.modifiers));
+            }
+        }
     }
 
     /// Takes the pending press of key `detail` at `time`. With another time only a recent press
