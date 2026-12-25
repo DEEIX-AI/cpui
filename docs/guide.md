@@ -87,7 +87,9 @@ The following three rules apply:
    transition is running, and when a delayed tooltip is due. An idle app draws nothing. To request
    a frame from a background thread, use a `Waker` (section 8). For continuous animation, call
    `ui.request_repaint()`; to draw again once a delay has passed, as a clock does,
-   `ui.request_repaint_after(delay)`.
+   `ui.request_repaint_after(delay)`. A repaint on every refresh costs energy in the app and in
+   the system's compositor, so when the picture changes only now and then, ask for the frame at
+   its next change.
 3. **`ui` may run twice per frame.** If a frame handles input or its layout changes, the
    framework runs `ui` again before presenting the frame, so the frame reflects the latest state.
    Interaction results are reported only on the first run, so the code in
