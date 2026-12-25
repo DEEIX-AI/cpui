@@ -35,6 +35,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- A spinner is drawn again only when it turns a spoke, 8 times a second, instead of on every refresh, and not while its window is covered. It no longer sets `FrameOutput::repaint`: a host that drives a `Context` itself draws again at `FrameOutput::wake`, and `Harness::settle` in `cpui-test` no longer waits for it. An app that checks for a result in `ui` while a spinner shows now checks 8 times a second; send the result with a `Waker` to show it at once.
 - `DragOut::files_later` runs `prepare` on a thread of its own, and the window goes on painting and taking input while the files are made, so an app can show progress and offer to cancel. (#662)
 
 ### Fixed

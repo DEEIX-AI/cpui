@@ -1591,6 +1591,7 @@ impl View {
                 }
             }
             WindowEvent::Occluded(occluded) => {
+                self.ctx.covered = occluded;
                 if let Some(surface) = &mut self.surface {
                     surface.renderer.set_occluded(occluded || !self.visible);
                 }

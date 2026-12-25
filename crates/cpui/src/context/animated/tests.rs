@@ -97,6 +97,21 @@ fn ui_runs_while_anything_else_animates_or_is_held() {
 }
 
 #[test]
+fn a_covered_window_is_not_woken_for_a_spinner() {
+    struct Loading;
+    impl App for Loading {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.spinner();
+        }
+    }
+    let mut target = Offscreen::new(100.0, 100.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::light());
+    assert!(ctx.frame(&mut target, &mut Loading).wake.is_some());
+    ctx.covered = true;
+    assert!(ctx.frame(&mut target, &mut Loading).wake.is_none());
+}
+
+#[test]
 fn an_area_out_of_view_asks_for_no_frames() {
     let mut window = Window::new(Meter {
         away: true,

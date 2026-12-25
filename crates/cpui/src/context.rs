@@ -467,6 +467,8 @@ pub struct Context {
     pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
+    /// Whether other windows hide all of this one.
+    pub(crate) covered: bool,
     /// The input whose caret blinks, if one has focus.
     caret_blink: Option<Blink>,
     /// Widgets with an open menu or panel, and the frame last seen.
@@ -922,6 +924,7 @@ impl Context {
             tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
+            covered: false,
             caret_blink: None,
             popups: IdMap::default(),
             measured: Vec::new(),
@@ -2304,6 +2307,14 @@ impl Context {
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
+    }
+
+    /// Asks for the frame at `at` of an animation that runs for as long as it shows, such as a
+    /// spinner. A covered window asks for none: it is drawn again once it shows.
+    pub(crate) fn wake_while_seen(&mut self, at: Instant) {
+        if !self.covered {
+            self.wake_at(at);
+        }
     }
 
     /// Keeps the caret of the focused input `id` blinking, showing it from the start when another
