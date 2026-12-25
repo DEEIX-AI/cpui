@@ -582,7 +582,9 @@ fn paint_node<A: App>(
 fn paint_inset_ring(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     if let Some((w, color)) = style.ring {
         let middle = boxed(style, rect, frame.scale()).inset(w / 2.0, w / 2.0);
-        let path = Stroke::rounded_rect(middle, style.radius.map(|r| (r - w / 2.0).max(0.0)));
+        let limit = (middle.w.min(middle.h) / 2.0).max(0.0);
+        let radius = style.radius.map(|r| (r - w / 2.0).clamp(0.0, limit));
+        let path = Stroke::rounded_rect(middle, radius);
         frame.stroke(&path, w, color, clip);
     }
 }
