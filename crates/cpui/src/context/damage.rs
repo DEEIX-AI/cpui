@@ -189,6 +189,16 @@ impl Context {
         }
     }
 
+    /// Whether nothing on screen can be kept: the renderer lost it, it was painted for another
+    /// theme, size or scale, or the focus inspector draws over it, or just did.
+    pub(super) fn redraws_all(&self, renderer: &Renderer) -> bool {
+        let size = renderer.logical_size();
+        renderer.is_invalidated()
+            || self.painted_with != Some((self.theme, size, self.scale))
+            || self.inspect
+            || self.inspected
+    }
+
     /// Declares old and new paint rects of changed nodes and returns the declared area. A theme or
     /// window size change redraws everything, as does a renderer that draws the frame whole.
     pub(super) fn declare_damage(&mut self, renderer: &mut Renderer) -> f32 {
@@ -213,15 +223,9 @@ impl Context {
                 look: self.paints[node as usize].look,
             });
         }
-        let (w, h) = renderer.logical_size();
-        // The focus inspector draws over the frame wherever it likes: redraw all of it while it is
-        // on, and once more when it is turned off, so that the outline leaves nothing behind.
-        let inspected = self.inspect || self.inspected;
-        if renderer.is_invalidated()
-            || self.painted_with != Some((self.theme, (w, h), self.scale))
-            || inspected
-        {
-            if inspected {
+        if self.redraws_all(renderer) {
+            let (w, h) = renderer.logical_size();
+            if self.inspect || self.inspected {
                 renderer.damage_next_frame(Rect::new(0.0, 0.0, w, h));
             }
             return w * h;
@@ -252,6 +256,29 @@ impl Context {
         if area == 0.0 {
             // Nothing changed: declare an empty area so only buffer rotation misses are redrawn.
             renderer.damage_next_frame(Rect::new(0.0, 0.0, 0.0, 0.0));
+        }
+        area
+    }
+
+    /// Where the animated areas show in the last drawn frame.
+    fn animated_areas(&self) -> impl Iterator<Item = Rect> + '_ {
+        self.animated.iter().filter_map(|&i| {
+            let ink = self.painted.get(i as usize)?.ink;
+            (visible(ink) && self.opacities[i as usize] > 0.0).then_some(ink)
+        })
+    }
+
+    /// Whether an animated area shows, so that frames go on.
+    pub(super) fn animates(&self) -> bool {
+        self.animated_areas().next().is_some()
+    }
+
+    /// Declares the animated areas changed, and returns their area.
+    pub(super) fn declare_animated(&self, renderer: &mut Renderer) -> f32 {
+        let mut area = 0.0;
+        for rect in self.animated_areas() {
+            renderer.damage_next_frame(rect);
+            area += rect.w * rect.h;
         }
         area
     }

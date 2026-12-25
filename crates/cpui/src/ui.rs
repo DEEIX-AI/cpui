@@ -1243,6 +1243,12 @@ impl<'a> Ui<'a> {
 
     /// Keeps redrawing at the display's refresh rate after this frame.
     ///
+    /// Each of these frames runs `ui` and costs processor time and energy, in the app and in the
+    /// system's compositor. When the picture changes only now and then, ask for the frame at its
+    /// next change with [`request_repaint_after`](Ui::request_repaint_after). For art that moves
+    /// on its own, an [animated](crate::Element::animated) custom area is drawn again without
+    /// running `ui`.
+    ///
     /// # Examples
     ///
     /// ```

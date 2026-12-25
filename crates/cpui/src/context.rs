@@ -1,5 +1,6 @@
 //! Interface state and the frame pipeline. Reused buffers keep a settled interface allocation-free.
 
+mod animated;
 mod damage;
 mod detached;
 mod focus;
@@ -466,6 +467,8 @@ pub struct Context {
     pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
+    /// Whether other windows hide all of this one.
+    pub(crate) covered: bool,
     /// The input whose caret blinks, if one has focus.
     caret_blink: Option<Blink>,
     /// Widgets with an open menu or panel, and the frame last seen.
@@ -619,6 +622,14 @@ pub struct Context {
     reveal_offsets: Vec<(Id, f32)>,
     /// Edits asked for through `Ui::replace_text` and `Ui::select_text` this frame, in order.
     pub(crate) text_requests: Vec<(Id, TextRequest)>,
+    /// Nodes of the custom areas that animate by themselves; see `Element::animated`.
+    pub(crate) animated: Vec<u32>,
+    /// Set by the window for a frame that only the animation clock asked for: `ui` need not run.
+    pub(crate) ticked: bool,
+    /// The last frame only painted the animated areas again.
+    pub(crate) reused: bool,
+    /// What the last run of `ui` declared was drawn.
+    current: bool,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
     pub(crate) cmds: Vec<Cmd>,
@@ -913,6 +924,7 @@ impl Context {
             tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
+            covered: false,
             caret_blink: None,
             popups: IdMap::default(),
             measured: Vec::new(),
@@ -1003,6 +1015,10 @@ impl Context {
             focus_offsets: Vec::new(),
             reveal_offsets: Vec::new(),
             text_requests: Vec::new(),
+            animated: Vec::new(),
+            ticked: false,
+            reused: false,
+            current: false,
             opaque: Vec::new(),
             cmds: Vec::new(),
             paths: cpui_render::PathList::default(),
@@ -1183,6 +1199,10 @@ impl Context {
     ) -> FrameOutput {
         let start = self.timing.then(Instant::now);
         self.sync_zoom(renderer);
+        self.reused = std::mem::take(&mut self.ticked) && self.only_animates(renderer);
+        if self.reused {
+            return self.draw_animated(renderer, app, app_frame);
+        }
         // What moves focus this frame says how, unless the frame says otherwise.
         self.focus_via = FocusVia::Other;
         let passes = self.timing.then(Instant::now);
@@ -1218,11 +1238,9 @@ impl Context {
         if drawn {
             self.keep_paints(renderer.logical_size());
         }
+        self.current = drawn;
         if let (Some(start), Some(layout), Some(painted)) = (start, layout, painted) {
-            if self.timings.len() >= TIMINGS {
-                self.timings.remove(0);
-            }
-            self.timings.push(FrameTiming {
+            self.keep_timing(FrameTiming {
                 input,
                 layout,
                 paint: painted.elapsed(),
@@ -1231,6 +1249,14 @@ impl Context {
         }
         self.inspected = self.inspect;
         self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Keeps the timing of a frame among the last ones.
+    fn keep_timing(&mut self, timing: FrameTiming) {
+        if self.timings.len() >= TIMINGS {
+            self.timings.remove(0);
+        }
+        self.timings.push(timing);
     }
 
     /// Passes the theme's background, which text is also tuned for, and the text antialiasing to
@@ -1310,10 +1336,18 @@ impl Context {
 
     /// Collects the output of a drawn frame and clears the per-frame input.
     fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
+        let output = self.output(drawn, ime_area, damaged);
+        self.drag_end_frame();
+        self.input.finish_frame();
+        output
+    }
+
+    /// What the frame tells the window, taking the requests made in it.
+    fn output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
         let ime = self.ime.is_some();
-        let output = FrameOutput {
+        FrameOutput {
             drawn,
-            repaint: self.repaint,
+            repaint: self.repaint || self.animates(),
             ime,
             ime_area,
             damaged,
@@ -1347,10 +1381,7 @@ impl Context {
             close_window: std::mem::take(&mut self.close_window),
             request_close: std::mem::take(&mut self.request_close),
             hide_window: std::mem::take(&mut self.hide_window),
-        };
-        self.drag_end_frame();
-        self.input.finish_frame();
-        output
+        }
     }
 
     /// Returns the input method candidate area.
@@ -1595,6 +1626,7 @@ impl Context {
         self.followers.clear();
         self.snaps.clear();
         self.sticky.clear();
+        self.animated.clear();
         self.opaque.clear();
         self.cmds.clear();
         self.paths.clear();

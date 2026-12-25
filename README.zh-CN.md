@@ -41,6 +41,10 @@ CPUI 是用于 Rust 桌面应用的原生界面框架。它完全在 CPU 上渲�
 ```toml
 [dependencies]
 cpui = "0.4.3"
+
+# 调试构建需优化依赖，否则动画会很卡。
+[profile.dev.package."*"]
+opt-level = 2
 ```
 
 ```rust

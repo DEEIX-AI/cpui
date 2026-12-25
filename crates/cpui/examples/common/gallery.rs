@@ -1,9 +1,15 @@
 //! Gallery shared by the `gallery` example, the documentation site and snapshot tests.
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::time::Instant;
+
 use cpui::{
-    Align, App, Color, Date, IconName, Locale, Rect, Shortcut, Sizing, Sort, SortDirection, Style,
-    TableColumn, Ui,
+    Align, App, Color, Date, Frame, IconName, Locale, Rect, Shortcut, Sizing, Sort, SortDirection,
+    Style, TableColumn, Ui,
 };
+// The standard clock is not available in a browser.
+#[cfg(target_arch = "wasm32")]
+use web_time::Instant;
 
 cpui::actions! {
     enum Command {
@@ -11,6 +17,8 @@ cpui::actions! {
     }
 }
 
+/// The tag of the waveform's custom area, unlike those of other pages beside the gallery.
+pub const WAVE: u32 = u32::MAX;
 /// The blocks, in the order they are placed.
 const BLOCKS: usize = 16;
 /// Narrowest column, and the space between columns and between blocks.
@@ -55,6 +63,9 @@ pub struct Gallery {
     pub wave_time: f32,
     pub wave_seen: f32,
     pub wave_playing: bool,
+    /// When `ui` last ran, from which `paint` carries the wave on, and its color.
+    pub wave_at: Option<Instant>,
+    pub wave_ink: Swatch,
     /// Changes the pattern of the cells.
     pub cells: u64,
     /// Where the name input, the template select and the popover button were last drawn.
@@ -226,6 +237,24 @@ impl App for Gallery {
             ui.request_repaint();
         }
     }
+
+    fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
+        if tag != WAVE {
+            return;
+        }
+        let since = self.wave_at.filter(|_| self.wave_playing);
+        let time = self.wave_time + since.map_or(0.0, |at| at.elapsed().as_secs_f32());
+        // Bars two pixels apart, as tall as two sines multiplied, one moving with time.
+        let bars = (rect.w / 2.0) as usize;
+        for i in 0..bars {
+            let x = i as f32 / bars as f32;
+            let moving = (x * 9.0 - time * 2.0).sin() * (x * 53.0).sin();
+            let level = moving * (1.0 - (2.0 * x - 1.0).abs());
+            let height = (level.abs() * rect.h).max(1.0);
+            let (left, top) = (rect.x + i as f32 * 2.0, rect.y + (rect.h - height) / 2.0);
+            frame.rect(Rect::new(left, top, 1.0, height), self.wave_ink.0);
+        }
+    }
 }
 
 impl Gallery {
@@ -286,28 +315,21 @@ impl Gallery {
     }
 
     fn wave(&mut self, ui: &mut Ui<'_>) {
-        block(ui, "Waveform", "ui.canvas", |ui| {
-            let time = self.wave_time;
-            ui.canvas(Sizing::FILL, 96).paint(|p| {
-                let (w, h) = p.size();
-                let ink = p.theme().foreground;
-                // Bars two pixels apart, as tall as two sines multiplied, one moving with time.
-                let bars = (w / 2.0) as usize;
-                for i in 0..bars {
-                    let x = i as f32 / bars as f32;
-                    let moving = (x * 9.0 - time * 2.0).sin() * (x * 53.0).sin();
-                    let level = moving * (1.0 - (2.0 * x - 1.0).abs());
-                    let bh = (level.abs() * h).max(1.0);
-                    p.rect(Rect::new(i as f32 * 2.0, (h - bh) / 2.0, 1.0, bh), ink);
-                }
-            });
+        block(ui, "Waveform", "ui.custom_area", |ui| {
             let now = ui.elapsed().as_secs_f32();
             if self.wave_playing {
-                // Asks for the next frame only while playing.
                 self.wave_time += now - self.wave_seen;
-                ui.request_repaint();
             }
             self.wave_seen = now;
+            self.wave_at = Some(Instant::now());
+            self.wave_ink = Swatch(ui.theme().foreground);
+            // Painted on every refresh while playing, without running `ui`.
+            let area = ui.custom_area(WAVE, Sizing::FILL, 96);
+            if self.wave_playing {
+                area.animated();
+            } else {
+                area.revision(u64::from(self.wave_time.to_bits()));
+            }
             ui.row().gap(12).items_center().children(|ui| {
                 let (label, icon) = if self.wave_playing {
                     ("Pause", IconName::Pause)
