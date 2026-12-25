@@ -172,7 +172,7 @@ impl<F: FnMut(&str) -> f32> Measure for F {
 
 /// Measures a display label with its font. Tracked text measures the actual candidate line,
 /// including gaps across words and the paragraph direction used when drawing it. So does text with
-/// CJK characters beside dashes, ellipses or quotes, whose fonts depend on the rest of their line.
+/// [`marks_need_lines`].
 pub(crate) struct LabelMeasure<'a> {
     fonts: &'a cpui_render::FontSystem,
     font: cpui_render::Font,
@@ -191,9 +191,7 @@ impl<'a> LabelMeasure<'a> {
             fonts,
             font,
             paragraphs: Paragraphs::new(text),
-            // CJK starts at U+2E80.
-            whole: font.letter_spacing != 0.0
-                || text.contains(contextual) && text.chars().any(|c| c >= '\u{2E80}'),
+            whole: font.letter_spacing != 0.0 || marks_need_lines(text),
         }
     }
 }
@@ -213,53 +211,12 @@ impl Measure for LabelMeasure<'_> {
     }
 }
 
-/// Whether `c` is a dash, ellipsis, quote or other mark that takes its font from the characters
-/// around it.
-fn contextual(c: char) -> bool {
-    matches!(c, '\u{A1}'..='\u{BF}' | '\u{2010}'..='\u{203E}')
-}
-
-/// Characters to look over for the one that decides the font of a mark, which bounds the cost in
-/// long runs of marks.
-const REACH: usize = 16;
-
-/// Returns the width of `text[range]` with the fonts its marks have within `text`: one at an end
-/// of the range is measured beside the nearest character that is no mark. A row drawn on its own
-/// gives its marks other fonts where the text wraps beside them, so the wider of the two counts, to
-/// wrap early rather than late. The squeeze against the next range is left to [`joint`].
-pub(crate) fn measure_among(
-    fonts: &cpui_render::FontSystem,
-    font: cpui_render::Font,
-    text: &str,
-    range: Range<usize>,
-) -> f32 {
-    /// The length of `chars` up to the first that is neither blank nor a mark, on the same line.
-    fn reach(chars: impl Iterator<Item = char>) -> usize {
-        let mut len = 0;
-        for c in chars.take(REACH).take_while(|&c| c != '\n') {
-            len += c.len_utf8();
-            if !c.is_whitespace() && !contextual(c) {
-                break;
-            }
-        }
-        len
-    }
-    let slice = &text[range.clone()];
-    let (mut before, mut after) = (0, 0);
-    // Text before a tab would move its stop.
-    if slice.starts_with(contextual) && !slice.contains('\t') {
-        before = reach(text[..range.start].chars().rev());
-    }
-    if slice.ends_with(|c| contextual(c) && !cpui_render::squeezable(c)) {
-        after = reach(text[range.end..].chars());
-    }
-    let near = &text[range.start - before..range.end + after];
-    let alone = fonts.measure(font, slice);
-    // Among ASCII a mark keeps the font it has on its own.
-    if before + after == 0 || near.chars().all(|c| c.is_ascii() || contextual(c)) {
-        return alone;
-    }
-    alone.max(fonts.measure_in(font, near, before..before + slice.len()))
+/// Whether lines of `text` have to be measured whole, as they are drawn: the font of a dash,
+/// ellipsis or quote beside CJK characters depends on the rest of the line it ends up in.
+pub(crate) fn marks_need_lines(text: &str) -> bool {
+    let mark = |c| matches!(c, '\u{A1}'..='\u{BF}' | '\u{2010}'..='\u{203E}');
+    // CJK starts at U+2E80.
+    text.contains(mark) && text.chars().any(|c| c >= '\u{2E80}')
 }
 
 /// Returns the end of the bytes of `text[range]` kept when truncating them to `width`, without
@@ -534,7 +491,8 @@ fn wrap_tracked(
         return emit(range);
     }
     ends.clear();
-    ends.extend(units(&text[range.clone()], range.start).map(|unit| unit.end));
+    let units = units(&text[range.clone()], range.start).map(|unit| unit.end);
+    ends.extend(units.filter(|&end| !measure.glued(end)));
     let mut start = range.start;
     while start < range.end {
         let next = ends.partition_point(|&end| end <= start);

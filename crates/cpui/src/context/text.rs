@@ -130,11 +130,13 @@ impl Context {
         let fonts = renderer.font_system();
         let s = &self.strings[range.start as usize..range.end as usize];
         let own = &self.runs[runs.start as usize..runs.end as usize];
+        let whole = crate::wrap::marks_need_lines(s);
         let widths = || RunWidths {
             fonts,
             runs: own,
             base: range.start,
             font: face,
+            whole,
         };
         let source = Source {
             font: face,

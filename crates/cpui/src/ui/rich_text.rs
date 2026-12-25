@@ -926,6 +926,7 @@ impl<K> Widget for RichText<K> {
             runs: &ctx.runs[runs],
             base: self.text.start,
             font: face,
+            whole: crate::wrap::marks_need_lines(s),
         };
         let m = fonts.metrics(face);
         let metrics = LineBox::new(&m, self.size, self.line_height);

@@ -12,7 +12,7 @@ use cpui_render::{Color, Direction, Font, FontSystem, Frame, Rect, Stroke, tab_s
 
 use crate::element::Content;
 use crate::paint::{Ink, rule};
-use crate::wrap::{Measure, measure_among};
+use crate::wrap::Measure;
 
 /// What a run is, which decides its look; links and tags take input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -149,6 +149,8 @@ pub(crate) struct RunWidths<'r> {
     pub(crate) base: u32,
     /// The paragraph's own font, which sets the tab stops.
     pub(crate) font: Font,
+    /// Whether to measure lines whole; see [`crate::wrap::marks_need_lines`].
+    pub(crate) whole: bool,
 }
 
 impl Measure for RunWidths<'_> {
@@ -199,17 +201,12 @@ impl Measure for RunWidths<'_> {
                 if lo == run.text.0 {
                     w += run.look.pad;
                 }
-                // Its characters take their fonts from the run alone, as it is drawn.
-                let own =
-                    &text[(run.text.0 - self.base) as usize..(run.text.1 - self.base) as usize];
-                let mut at = (lo - run.text.0) as usize;
-                for (j, between) in own[at..(hi - run.text.0) as usize].split('\t').enumerate() {
+                let piece = (lo - self.base) as usize..(hi - self.base) as usize;
+                for (j, between) in text[piece].split('\t').enumerate() {
                     if j > 0 {
                         w = tab_stop(w, digit);
                     }
-                    let range = at..at + between.len();
-                    at = range.end + 1;
-                    w += measure_among(self.fonts, run.look.font, own, range);
+                    w += self.fonts.measure(run.look.font, between);
                 }
                 if hi == run.text.1 {
                     w += run.look.pad;
@@ -218,6 +215,10 @@ impl Measure for RunWidths<'_> {
             i += 1;
         }
         w
+    }
+
+    fn whole_line(&self) -> bool {
+        self.whole
     }
 
     fn glued(&self, at: usize) -> bool {
