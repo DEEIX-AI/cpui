@@ -1240,10 +1240,7 @@ impl Context {
         }
         self.current = drawn;
         if let (Some(start), Some(layout), Some(painted)) = (start, layout, painted) {
-            if self.timings.len() >= TIMINGS {
-                self.timings.remove(0);
-            }
-            self.timings.push(FrameTiming {
+            self.keep_timing(FrameTiming {
                 input,
                 layout,
                 paint: painted.elapsed(),
@@ -1252,6 +1249,14 @@ impl Context {
         }
         self.inspected = self.inspect;
         self.finish_output(drawn, ime_area, damaged)
+    }
+
+    /// Keeps the timing of a frame among the last ones.
+    fn keep_timing(&mut self, timing: FrameTiming) {
+        if self.timings.len() >= TIMINGS {
+            self.timings.remove(0);
+        }
+        self.timings.push(timing);
     }
 
     /// Passes the theme's background, which text is also tuned for, and the text antialiasing to
@@ -2307,14 +2312,6 @@ impl Context {
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
-    }
-
-    /// Asks for the frame at `at` of an animation that runs for as long as it shows, such as a
-    /// spinner. A covered window asks for none: it is drawn again once it shows.
-    pub(crate) fn wake_while_seen(&mut self, at: Instant) {
-        if !self.covered {
-            self.wake_at(at);
-        }
     }
 
     /// Keeps the caret of the focused input `id` blinking, showing it from the start when another

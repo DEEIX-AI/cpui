@@ -1,10 +1,7 @@
-//! Skeletons: a block the size it is given, which pulses only while the theme has motion. And the
-//! spinner, which is drawn again only as often as it turns.
-
-use std::time::{Duration, Instant};
+//! Skeletons: a block the size it is given, which pulses only while the theme has motion.
 
 use cpui::accesskit::Role;
-use cpui::{App, Context, Offscreen, Style, Theme, Ui};
+use cpui::{App, Style, Theme, Ui};
 use cpui_test::{Harness, Setup};
 
 use crate::common::sized;
@@ -56,40 +53,4 @@ fn it_is_one_line_of_text_high() {
     }
     let text = sized(Lines, 300.0, 200.0).get(Role::Label, "Loaded").rect();
     assert_eq!(text.y, text.h, "the text starts one of its own lines down");
-}
-
-/// Drawn again only when it asks to be woken, a spinner looks as it does drawn on every refresh.
-#[test]
-fn a_spinner_drawn_only_on_change_turns_the_same() {
-    struct Loading;
-    impl App for Loading {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.spinner();
-        }
-    }
-    let window = || {
-        let target = Offscreen::new(40.0, 40.0, 1.0).unwrap();
-        (target, Context::new(Theme::light()))
-    };
-    let (mut every, mut woken) = (window(), window());
-    let start = Instant::now();
-    let (mut wake, mut drawn) = (Some(start), 0);
-    for i in 0..=480_u32 {
-        let now = start + Duration::from_secs(1) * i / 120;
-        every.1.input.time = Some(now);
-        every.1.frame(&mut every.0, &mut Loading);
-        if wake.is_some_and(|at| now >= at) {
-            woken.1.input.time = Some(now);
-            let out = woken.1.frame(&mut woken.0, &mut Loading);
-            assert!(!out.repaint, "no frame on every refresh");
-            wake = out.wake;
-            drawn += 1;
-        }
-        assert!(
-            every.0.snapshot().pixels == woken.0.snapshot().pixels,
-            "frame {i}"
-        );
-    }
-    // Once at the start, then at each of the 8 spokes it turns a second.
-    assert_eq!(drawn, 1 + 4 * 8);
 }

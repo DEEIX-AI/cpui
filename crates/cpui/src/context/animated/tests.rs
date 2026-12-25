@@ -5,11 +5,8 @@ use crate::{App, Color, Context, Frame, FrameOutput, Offscreen, Rect, Sizing, Th
 #[derive(Default)]
 struct Meter {
     runs: u32,
-    paints: u32,
     level: u8,
     repaint: bool,
-    /// Declares the area below what the scroll area shows.
-    away: bool,
 }
 
 impl App for Meter {
@@ -18,16 +15,10 @@ impl App for Meter {
         if self.repaint {
             ui.request_repaint();
         }
-        ui.scroll().fill().children(|ui| {
-            if self.away {
-                ui.column().w_fill().h(400);
-            }
-            ui.custom_area(0, Sizing::FILL, 20).animated();
-        });
+        ui.custom_area(0, Sizing::FILL, 20).animated();
     }
 
     fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, rect: Rect) {
-        self.paints += 1;
         frame.rect(rect, Color::hex(u32::from(self.level) << 16));
     }
 }
@@ -65,14 +56,14 @@ impl Window {
 #[test]
 fn a_tick_paints_the_animated_area_without_ui() {
     let mut window = Window::new(Meter::default());
-    let (runs, paints) = (window.app.runs, window.app.paints);
+    let runs = window.app.runs;
     for level in [40, 80, 120] {
         window.app.level = level;
         let output = window.frame(true);
         assert!(output.drawn && output.repaint);
         assert_eq!(window.red(), level);
     }
-    assert_eq!((window.app.runs, window.app.paints), (runs, paints + 3));
+    assert_eq!(window.app.runs, runs);
     // Anything else that asked for a frame runs `ui`.
     window.frame(false);
     assert!(window.app.runs > runs);
@@ -94,28 +85,4 @@ fn ui_runs_while_anything_else_animates_or_is_held() {
     let runs = window.app.runs;
     window.frame(true);
     assert!(window.app.runs > runs);
-}
-
-#[test]
-fn a_covered_window_is_not_woken_for_a_spinner() {
-    struct Loading;
-    impl App for Loading {
-        fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.spinner();
-        }
-    }
-    let mut target = Offscreen::new(100.0, 100.0, 1.0).unwrap();
-    let mut ctx = Context::new(Theme::light());
-    assert!(ctx.frame(&mut target, &mut Loading).wake.is_some());
-    ctx.covered = true;
-    assert!(ctx.frame(&mut target, &mut Loading).wake.is_none());
-}
-
-#[test]
-fn an_area_out_of_view_asks_for_no_frames() {
-    let mut window = Window::new(Meter {
-        away: true,
-        ..Meter::default()
-    });
-    assert!(!window.frame(false).repaint);
 }

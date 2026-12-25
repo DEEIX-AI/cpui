@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use cpui_render::Renderer;
 
-use super::{Context, FrameOutput, FrameTiming, TIMINGS};
+use super::{Context, FrameOutput, FrameTiming};
 use crate::app::App;
 use crate::paint::paint;
 
@@ -14,10 +14,7 @@ impl Context {
     pub(super) fn only_animates(&self, renderer: &Renderer) -> bool {
         self.current
             && !self.repaint
-            && !renderer.is_invalidated()
-            && self.painted_with == Some((self.theme, renderer.logical_size(), self.scale))
-            && !self.inspect
-            && !self.inspected
+            && !self.redraws_all(renderer)
             // Popup windows are drawn from a run of `ui`.
             && self.detached.is_empty()
             // A held button may act without asking for frames.
@@ -41,10 +38,7 @@ impl Context {
         let painted = self.timing.then(Instant::now);
         let drawn = renderer.draw_frame(app_frame, |frame| paint(self, frame, app));
         if let (Some(start), Some(painted)) = (start, painted) {
-            if self.timings.len() >= TIMINGS {
-                self.timings.remove(0);
-            }
-            self.timings.push(FrameTiming {
+            self.keep_timing(FrameTiming {
                 input: Duration::ZERO,
                 layout: Duration::ZERO,
                 paint: painted.elapsed(),

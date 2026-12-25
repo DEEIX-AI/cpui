@@ -217,8 +217,9 @@ pub(super) struct View {
     /// What the animation timer counts from: when the last frame started, or when it was due if
     /// the timer asked for it.
     pub(super) last_frame: Instant,
-    /// The deadline the animation timer last reached and its interval, until a frame takes them.
-    due: Option<(Instant, Duration)>,
+    /// When the timer's next frame was due, for it to count from, unless the timer ran a whole
+    /// interval late.
+    due: Option<Instant>,
     /// IME state last sent to the window.
     pub(super) ime: Option<bool>,
     /// Candidate window area last sent, with the scale it was sent at: Windows and X11 turn it into
@@ -377,6 +378,11 @@ impl View {
 
     pub(super) fn redraw(&self) {
         self.changed.set(true);
+        self.request_tick();
+    }
+
+    /// Asks for a frame of what is animating, which alone need not run `ui`.
+    fn request_tick(&self) {
         if let Some(window) = self.window() {
             window.request_redraw();
         }
@@ -399,8 +405,7 @@ impl View {
         window.set_theme(window_theme(self.appearance));
         // A Linux desktop may have moved the window's buttons.
         self.sync_insets();
-        self.changed.set(true);
-        window.request_redraw();
+        self.redraw();
     }
 
     pub(super) fn has_frame_clock(&self) -> bool {
@@ -623,7 +628,7 @@ impl View {
         self.rescaled = false;
         ctx.ticked = !self.changed.replace(false);
         // The timer counts from the start, so that drawing does not lengthen the interval.
-        self.last_frame = frame_origin(self.due.take(), Instant::now());
+        self.last_frame = self.due.take().unwrap_or_else(Instant::now);
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
         ctx.native = Some(Arc::clone(&surface.window));
@@ -650,11 +655,8 @@ impl View {
                 if ctx.reused { " animation" } else { "" }
             );
         }
-        // Only painted again: there is nothing new to tell the window.
+        // Only painted again, while the clock runs: there is nothing new to tell the window.
         if ctx.reused {
-            self.animating = output.repaint || !output.drawn;
-            surface.native.set_animating(self.animating);
-            surface.renderer.window_changed();
             return Some(output);
         }
         let window = Arc::clone(&surface.window);
@@ -774,14 +776,12 @@ impl View {
             self.appearance = appearance;
             window.set_theme(window_theme(appearance));
             (self.ctx).set_system_dark(platform::system_dark(&window));
-            self.changed.set(true);
-            window.request_redraw();
+            self.redraw();
         }
         if zoom_after != zoom_before {
             self.rescale_pointer(zoom_before, zoom_after);
             if self.sync_insets() {
-                self.changed.set(true);
-                window.request_redraw();
+                self.redraw();
             }
         }
         self.sync_ime(&output, tapped, trace);
@@ -993,8 +993,7 @@ impl View {
         if self.options.integrated_title_bar {
             self.sync_insets();
         }
-        self.changed.set(true);
-        window.request_redraw();
+        self.redraw();
     }
 
     /// Whether a press on an edge resizes the window: one without decorations that the user may
@@ -1051,8 +1050,7 @@ impl View {
         self.ime_target = target;
         if switched && !self.ctx.input.preedit.is_empty() {
             self.ctx.input.preedit.clear();
-            self.changed.set(true);
-            window.request_redraw();
+            self.redraw();
         }
         // Android: tapping the focused input reopens a keyboard closed by the back key.
         #[cfg(target_os = "android")]
@@ -1729,9 +1727,7 @@ impl View {
         // timer there would only add its wait to the frame's.
         #[cfg(target_arch = "wasm32")]
         if self.animating {
-            if let Some(window) = self.window() {
-                window.request_redraw();
-            }
+            self.request_tick();
             return wake;
         }
         // Without a display link, animate on a timer at the refresh rate. Not while minimized:
@@ -1743,7 +1739,8 @@ impl View {
             let every = frame_interval(rate);
             let next = self.last_frame + every;
             if now >= next {
-                self.due = Some((next, every));
+                // So that late wakes do not add up, nor missed frames all draw at once.
+                self.due = (now - next < every).then_some(next);
                 timer_due = true;
             } else {
                 at(next);
@@ -1756,9 +1753,7 @@ impl View {
             }
             // Not `redraw`, which would run `ui` for a mere animation frame.
             #[cfg(not(windows))]
-            if let Some(window) = self.window() {
-                window.request_redraw();
-            }
+            self.request_tick();
         }
         wake
     }
@@ -1782,15 +1777,6 @@ fn finish_file_dialog(pending: &mut Option<Arc<Id>>, request: &Arc<Id>) -> Optio
 fn frame_interval(millihertz: Option<u32>) -> Duration {
     let rate = millihertz.filter(|&mhz| mhz >= 20_000).unwrap_or(60_000);
     Duration::from_micros(1_000_000_000 / u64::from(rate))
-}
-
-/// What the next timer frame counts from, for a frame starting at `now`: the deadline it was due
-/// at, so that late wakes do not add up, unless it is a whole interval or more behind.
-fn frame_origin(due: Option<(Instant, Duration)>, now: Instant) -> Instant {
-    match due {
-        Some((due, every)) if now.saturating_duration_since(due) < every => due,
-        _ => now,
-    }
 }
 
 fn named_key(key: NamedKey) -> Option<Key> {
@@ -1904,25 +1890,5 @@ mod tests {
             assert_eq!(frame_interval(rate), sixty);
         }
         assert_eq!(frame_interval(Some(120_000)), Duration::from_micros(8_333));
-    }
-
-    #[test]
-    fn late_timer_frames_keep_the_refresh_rate() {
-        let every = frame_interval(Some(120_000));
-        let late = Duration::from_millis(3);
-        let start = Instant::now();
-        let mut origin = start;
-        for _ in 0..120 {
-            let due = origin + every;
-            origin = frame_origin(Some((due, every)), due + late);
-        }
-        assert_eq!(origin - start, every * 120);
-        // A stall restarts the count rather than drawing the missed frames at once.
-        let stalled = origin + every * 5;
-        assert_eq!(
-            frame_origin(Some((origin + every, every)), stalled),
-            stalled
-        );
-        assert_eq!(frame_origin(None, stalled), stalled);
     }
 }

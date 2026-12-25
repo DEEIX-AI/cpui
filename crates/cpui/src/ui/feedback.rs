@@ -484,8 +484,7 @@ impl<'a> Ui<'a> {
     pub(super) fn spinner_leaf(&mut self, size: f32, color: Color) {
         // It turns a spoke at a time, and between two the picture does not change.
         let step = Duration::from_secs_f32(1.0 / (TURNS_PER_SECOND * SPOKES as f32));
-        let elapsed = (self.ctx.now()).saturating_duration_since(self.ctx.epoch);
-        let steps = u32::try_from(elapsed.as_nanos() / step.as_nanos()).unwrap_or(0);
+        let steps = u32::try_from(self.elapsed().as_nanos() / step.as_nanos()).unwrap_or(0);
         let head = steps as usize % SPOKES;
         self.canvas(size, size).decoration().paint(|p| {
             let c = size / 2.0;
@@ -503,7 +502,10 @@ impl<'a> Ui<'a> {
                 );
             }
         });
-        self.ctx.wake_while_seen(self.ctx.epoch + step * steps.saturating_add(1));
+        // A covered window is drawn again once it shows.
+        if !self.ctx.covered {
+            self.ctx.wake_at(self.ctx.epoch + step * steps.saturating_add(1));
+        }
     }
 }
 
