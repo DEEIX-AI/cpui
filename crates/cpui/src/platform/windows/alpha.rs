@@ -44,7 +44,7 @@ pub(crate) fn cover_window(window: &Window) {
     }
 }
 
-/// The part of `r` in the work area of the screen it is on.
+/// The part of `r` in the work area of the screen it is on, short of a taskbar that hides itself.
 fn within_work_area(r: RECT) -> Option<RECT> {
     // SAFETY: all zeros is a valid `MONITORINFO`, plain integers.
     let mut info: MONITORINFO = unsafe { std::mem::zeroed() };
@@ -57,7 +57,10 @@ fn within_work_area(r: RECT) -> Option<RECT> {
         GetMonitorInfoW(monitor, &mut info) != 0
             && IntersectRect(&mut inside, &r, &info.rcWork) != 0
     };
-    found.then_some(inside)
+    found.then(|| {
+        frame::spare_hidden_taskbar(&mut inside);
+        inside
+    })
 }
 
 unsafe extern "system" fn subclass(

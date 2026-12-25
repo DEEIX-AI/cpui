@@ -64,7 +64,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A click that drops a composition ends it in the input method too, so the text does not appear again. (#666)
 - macOS: text inserted without a key press, such as from the Emoji & Symbols viewer, reaches the focused input. (#666)
 - macOS: a resized window keeps its top edge, and a drag out of a window starts at the pointer. (#666)
-- Windows: a transparent window goes on painting once it is maximized, full screen covers the taskbar from a maximized window, and a hidden taskbar comes up over a maximized window with its own title bar. (#666)
+- Windows: a transparent window goes on painting once it is maximized, full screen covers the taskbar from a maximized window, and a hidden taskbar comes up over a maximized transparent window or one with its own title bar. (#666)
 - Windows: a window hidden while minimized can be shown again. (#666)
 - Windows: the save dialog adds the extension of the chosen file type before it asks to replace a file, and the open dialog takes large selections. (#666)
 - Windows: rare Han characters and more scripts are drawn, and fonts installed while the app runs are listed. (#666)

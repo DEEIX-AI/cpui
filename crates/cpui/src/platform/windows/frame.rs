@@ -169,7 +169,7 @@ pub(crate) fn request_inner_size(window: &Window, size: LogicalSize<f32>) -> boo
 /// Leaves a taskbar that hides itself an edge of `area`, the content of a maximized window. The
 /// system takes a window whose content covers the whole screen for full screen and does not bring
 /// the taskbar up over it.
-fn spare_hidden_taskbar(area: &mut RECT) {
+pub(super) fn spare_hidden_taskbar(area: &mut RECT) {
     /// Physical pixels.
     const GAP: i32 = 2;
     // SAFETY: all zeros is a valid `MONITORINFO` and `APPBARDATA`. Both are sized for their calls,
