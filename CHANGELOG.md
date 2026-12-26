@@ -43,6 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- macOS and iOS: a dropped `Renderer` takes its layer off the window, which no longer shows its last frame or gathers a layer for each renderer made anew. (#670)
 - Animations paced by a timer, as on Linux and on macOS before 14, keep the screen's refresh rate: each late wake no longer delays the frames after it. (#667)
 - Number inputs and sliders with a decimal step land on the decimals shown, such as `0.3` rather than `0.30000000000000004`, and a maximum reached by stepping disables the + button. (#653)
 - Rich text draws an emoji sequence or a letter with its marks whole when a style change falls inside it, rather than dropping or splitting it. (#653)

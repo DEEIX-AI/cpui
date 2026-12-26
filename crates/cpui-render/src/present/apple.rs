@@ -406,3 +406,13 @@ impl Presenter {
         }
     }
 }
+
+impl Drop for Presenter {
+    /// Takes the sublayer off the window, which outlives it when a renderer is made anew.
+    fn drop(&mut self) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        self.layer.removeFromSuperlayer();
+        CATransaction::commit();
+    }
+}
