@@ -235,9 +235,14 @@ impl Context {
         }
 
         let mut area = 0.0;
-        let n = self.paints.len().max(self.painted.len());
-        for i in 0..n {
-            let (now, before) = (self.paints.get(i), self.painted.get(i));
+        // Nodes pair up by index, from the end while they are the same: one that comes or goes
+        // shifts those after it.
+        let ends = self.paints.iter().rev().zip(self.painted.iter().rev());
+        let tail = ends.take_while(|(a, b)| a.hash == b.hash).count();
+        let paints = &self.paints[..self.paints.len() - tail];
+        let painted = &self.painted[..self.painted.len() - tail];
+        for i in 0..paints.len().max(painted.len()) {
+            let (now, before) = (paints.get(i), painted.get(i));
             if let (Some(a), Some(b)) = (now, before)
                 && a.hash == b.hash
             {
@@ -545,6 +550,8 @@ impl Context {
             v.to_bits().hash(&mut h);
         }
         style.clip.hash(&mut h);
+        // Rounded corners that clip children are drawn another way than those of an empty box.
+        (style.clip && style.radius.max() > 0.0 && i + 1 < node.end as usize).hash(&mut h);
         for e in [
             style.padding.left,
             style.padding.top,

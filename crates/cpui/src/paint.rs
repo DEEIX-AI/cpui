@@ -217,7 +217,7 @@ fn paint_rounded_clip<A: App>(
     if style.has_outset() {
         in_place(ctx, frame, i, |frame, rect, clip| {
             let rect = boxed(style, rect, frame.scale());
-            decorate_outer(frame, style, rect, clip, inside)
+            decorate_outer(frame, style, rect, clip, (inside, true))
         });
     }
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
@@ -582,7 +582,9 @@ fn paint_node<A: App>(
 fn paint_inset_ring(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect) {
     if let Some((w, color)) = style.ring {
         let middle = boxed(style, rect, frame.scale()).inset(w / 2.0, w / 2.0);
-        let path = Stroke::rounded_rect(middle, style.radius.map(|r| (r - w / 2.0).max(0.0)));
+        let limit = (middle.w.min(middle.h) / 2.0).max(0.0);
+        let radius = style.radius.map(|r| (r - w / 2.0).clamp(0.0, limit));
+        let path = Stroke::rounded_rect(middle, radius);
         frame.stroke(&path, w, color, clip);
     }
 }
@@ -616,18 +618,42 @@ fn ring_inside(ctx: &Context, i: usize) -> bool {
     room && cut
 }
 
-/// Paints the shadow and, unless it goes `inside`, the ring around the box.
-fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside: bool) {
+/// Paints the shadow and, unless it goes `inside`, the ring around the box, whose background goes
+/// on beneath a solid border if `under`.
+fn decorate_outer(
+    frame: &mut Frame<'_>,
+    style: &Style,
+    rect: Rect,
+    clip: Rect,
+    (inside, under): (bool, bool),
+) {
     let radius = style.radius;
-    let opaque = style.background.is_some_and(|c| c.a >= 1.0);
+    let solid = frame.keeps_opaque();
+    // Whether the border hides what is beneath it.
+    let edge = match (style.border, style.border_style) {
+        (Some((w, color)), BorderStyle::Solid) => w <= 0.0 || color.a >= 1.0,
+        _ => true,
+    };
+    let opaque = solid && (under || edge) && style.background.is_some_and(|c| c.a >= 1.0);
     if let Some(shadow) = style.visible_shadow()
         && let Some(caster) = shadow.caster(rect)
     {
         // Keep the original box clear even if it has no background.
         let covered = Some(frame.covered(rect, radius));
         let radii = shadow.caster_radii(rect, radius);
-        frame.within(clip, |f| {
-            f.shadow(caster, radii, shadow.blur, 0.0, shadow.color, covered)
+        let draw =
+            |f: &mut Frame<'_>| f.shadow(caster, radii, shadow.blur, 0.0, shadow.color, covered);
+        let shaded = || {
+            style.gradient.is_some_and(|gradient| {
+                let (stops, n) = gradient.stops();
+                stops[..n].iter().all(|stop| stop.color.a >= 1.0)
+            })
+        };
+        // An opaque fill covers the corners next.
+        let hidden = opaque || solid && edge && shaded();
+        frame.within(clip, |f| match hidden {
+            true => draw(f),
+            false => f.around_corners(rect, radius, draw),
         });
     }
     if let Some((w, color)) = style.ring.filter(|_| !inside) {
@@ -640,7 +666,8 @@ fn decorate_outer(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, 
         } else {
             // One path, so a translucent ring has no darker seams where its parts meet.
             let middle = rect.inset(-w / 2.0, -w / 2.0);
-            let path = Stroke::rounded_rect(middle, radius.map(|r| r + w / 2.0));
+            let limit = rect.w.min(rect.h) / 2.0;
+            let path = Stroke::rounded_rect(middle, radius.map(|r| r.min(limit) + w / 2.0));
             frame.stroke(&path, w, color, clip);
         }
     }
@@ -675,7 +702,7 @@ fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside
     let scale = frame.scale();
     let rect = boxed(style, rect, scale);
     let border = style.border.map(|(w, color)| (line_width(w, scale), color));
-    decorate_outer(frame, style, rect, clip, inside);
+    decorate_outer(frame, style, rect, clip, (inside, false));
     let solid = border.filter(|_| style.border_style == BorderStyle::Solid);
     match (solid, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.

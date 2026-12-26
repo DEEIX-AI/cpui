@@ -157,7 +157,7 @@ impl Ui<'_> {
         };
         let style = Style::row().w(width).h(height).center().bg(background);
         let node = self.open(style, crate::element::Content::Box);
-        self.interactive(id, node);
+        self.ctx.widgets.push((id, node));
         self.icon_leaf(icon, height / 2.0, color);
         self.ctx.tree.close();
         let label = self.push_text(label);

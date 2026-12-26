@@ -13,6 +13,7 @@ mod snap;
 mod text;
 pub(crate) mod touch;
 
+pub(crate) use labels::Source;
 pub(crate) use text::EditCommand;
 
 pub(crate) use settings::zoom_within;
@@ -467,6 +468,8 @@ pub struct Context {
     pub(crate) tooltip_hidden: Option<Id>,
     /// Earliest timed redraw.
     pub(crate) wake: Option<Instant>,
+    /// When a spinner next turns: kept apart, as a minimized window need not see it.
+    pub(crate) turn: Option<Instant>,
     /// Whether other windows hide all of this one.
     pub(crate) covered: bool,
     /// The input whose caret blinks, if one has focus.
@@ -583,6 +586,8 @@ pub struct Context {
     pub(crate) edit_command: Option<(Id, text::EditCommand)>,
     /// The edit menu a right click opened on a text input or selectable text.
     pub(crate) text_menu: Option<crate::ui::TextMenu>,
+    /// The first nodes of the touch selection and of the edit menu, which end the tree.
+    text_floats: (usize, usize),
     /// Widgets the app gives a context menu of its own, this pass.
     pub(crate) context_menu_targets: IdSet<Id>,
     /// The context menu this click opened and the area of its target, this pass.
@@ -681,7 +686,7 @@ pub struct Context {
     pub(crate) histories: IdMap<Id, (History, u64)>,
     /// Lines of multiline inputs, with the text they were wrapped from, and the frame last seen.
     pub(crate) wraps: IdMap<Id, KeptLines>,
-    /// Wrapped labels measured and broken into lines in the last pass.
+    /// Labels measured and fitted to their width in the last pass.
     pub(crate) labels: labels::Labels,
     /// Text being edited in number inputs.
     pub(crate) edits: IdMap<Id, (String, u64)>,
@@ -793,6 +798,8 @@ pub struct Context {
     /// Input text set by assistive technology for its target to take this pass.
     pub(crate) access_value: Option<(Id, String)>,
     pub(crate) ime: Option<ImeTarget>,
+    /// A click dropped the composition: the input method has to drop it too.
+    pub(crate) ime_reset: bool,
     pub(crate) repaint: bool,
     /// This pass handled input that may change app state: build again.
     pub(crate) settle: bool,
@@ -924,6 +931,7 @@ impl Context {
             tooltip_hidden: None,
             tooltip_at: None,
             wake: None,
+            turn: None,
             covered: false,
             caret_blink: None,
             popups: IdMap::default(),
@@ -995,6 +1003,7 @@ impl Context {
             editables: Vec::new(),
             edit_command: None,
             text_menu: None,
+            text_floats: (0, 0),
             context_menu_targets: IdSet::default(),
             menu_claim: None,
             touch: touch::TouchSelection::default(),
@@ -1098,6 +1107,7 @@ impl Context {
             assistive_focus: None,
             access_value: None,
             ime: None,
+            ime_reset: false,
             repaint: false,
             settle: false,
             relayout: false,
@@ -1351,7 +1361,7 @@ impl Context {
             ime,
             ime_area,
             damaged,
-            wake: self.wake,
+            wake: [self.wake, self.turn].into_iter().flatten().min(),
             // Over whatever it passes, a drag shows the closed hand.
             cursor: match self.drag.as_ref().is_some_and(|d| !d.dropped) {
                 true => CursorIcon::Grabbing,
@@ -1425,7 +1435,7 @@ impl Context {
 
     /// Forgets what the pass before reported: every pass finds these anew.
     fn reset_pass(&mut self) {
-        self.wake = None;
+        (self.wake, self.turn) = (None, None);
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
         self.dismissed.clear();
@@ -1658,7 +1668,9 @@ impl Context {
         app.ui(&mut Ui::new(self, renderer));
         Ui::new(self, renderer).window_buttons();
         Ui::new(self, renderer).toasts();
+        self.text_floats.0 = self.tree.nodes.len();
         Ui::new(self, renderer).touch_selection();
+        self.text_floats.1 = self.tree.nodes.len();
         Ui::new(self, renderer).text_menu();
         if self.input.pressed && !self.focus_claimed {
             self.focus = None;
@@ -1714,6 +1726,20 @@ impl Context {
         false
     }
 
+    /// The node float `i` was opened from: its parent, or for the handles and the edit menu of a
+    /// text, which are declared at the end of the frame, that text.
+    fn float_opener(&self, i: usize) -> usize {
+        let parent = self.tree.nodes[i].parent;
+        let (touch, menu) = self.text_floats;
+        let text = match parent {
+            0 if i >= menu => self.text_menu.map(|m| m.target),
+            0 if i >= touch => self.touch.owner,
+            _ => None,
+        };
+        let node = text.and_then(|id| self.widgets.iter().find(|w| w.0 == id)).map(|w| w.1);
+        node.unwrap_or(parent) as usize
+    }
+
     fn after_layout(&mut self) -> Option<Rect> {
         let n = self.tree.nodes.len();
         let scale = self.scale;
@@ -1731,7 +1757,7 @@ impl Context {
                 (all, (0, 0, i32::MAX, i32::MAX), 0)
             } else if node.float.is_some() {
                 self.top_layer += 1;
-                self.layer_parents.push(self.layers[node.parent as usize]);
+                self.layer_parents.push(self.layers[self.float_opener(i)]);
                 let (window, screen) = (self.tree.nodes[0].rect, self.tree.screen);
                 let bounds = node.float.map_or(window, |place| {
                     float_bounds(place, node.at_pointer, window, screen)
@@ -2312,6 +2338,10 @@ impl Context {
 
     pub(crate) fn wake_at(&mut self, at: Instant) {
         self.wake = Some(self.wake.map_or(at, |w| w.min(at)));
+    }
+
+    pub(crate) fn turn_at(&mut self, at: Instant) {
+        self.turn = Some(self.turn.map_or(at, |turn| turn.min(at)));
     }
 
     /// Keeps the caret of the focused input `id` blinking, showing it from the start when another

@@ -992,7 +992,8 @@ impl Tree {
             if c.breaks {
                 // The line so far is complete; where none has begun, there is nothing to end.
                 self.share_line(start, child, inner - used, weight);
-                (start, used, weight, line) = (NONE, 0.0, 0.0, line + 1);
+                line += u32::from(start != NONE);
+                (start, used, weight) = (NONE, 0.0, 0.0);
                 child = next;
                 continue;
             }
@@ -1207,7 +1208,6 @@ impl Tree {
         let (bx, by) = (bx as f32 / child_scale, by as f32 / child_scale);
         let x0 = content.x - bx;
         let inner = content.w;
-        let window = self.nodes[0].rect;
         let (gap_x, gap_y) = style.gaps();
         let top = content.y - by;
         let mut y = top;
@@ -1229,7 +1229,7 @@ impl Tree {
                 let c = &self.nodes[child as usize];
                 let next = c.next;
                 if let Some(place) = c.float {
-                    let at = float_origin(place, c.at_pointer, c.rect, c.style.offset, window);
+                    let at = self.float_origin(c, place);
                     self.put(child, at, (0, 0), scale, Transform::IDENTITY);
                     child = next;
                     continue;

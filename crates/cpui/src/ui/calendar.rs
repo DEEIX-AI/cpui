@@ -1153,7 +1153,6 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, setup: Setup, autofocus: bool) -> 
 
     let mut done = false;
     if let Some(date) = picked {
-        view.month = date.first_of_month();
         match &mut pick {
             Pick::Day(day) => {
                 response.changed |= **day != Some(date);
@@ -1176,6 +1175,14 @@ fn month(ui: &mut Ui<'_>, mut pick: Pick<'_>, setup: Setup, autofocus: bool) -> 
                 }
             }
         }
+    }
+    // The month of a range's first day waits for the button to go up: another month under the
+    // pointer would make the release a drop on another day.
+    let begun = view.anchor.filter(|_| view.dragging);
+    if let Some(date) = picked.or(begun)
+        && !(view.dragging && ui.ctx.input.down)
+    {
+        view.month = date.first_of_month();
     }
     if turned != 0 {
         view.month = view.month.add_months(turned);

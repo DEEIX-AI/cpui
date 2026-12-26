@@ -1,4 +1,4 @@
-//! Apple features winit lacks: frame pacing, clipboard, text inserted by the IME on key press, file
+//! Apple features winit lacks: frame pacing, clipboard, text the IME inserts uncomposed, file
 //! dialogs, asking before quitting and the Dock (macOS), and system text field input (iOS).
 
 // Scope: this module and its children. Every `unsafe` block has a `// SAFETY:` comment.
@@ -37,7 +37,7 @@ pub(crate) use drop::DropTarget;
 #[cfg(target_os = "macos")]
 pub(crate) use file_dialog::show as show_file_dialog;
 #[cfg(target_os = "macos")]
-pub(crate) use inserted::{capture_inserted_text, with_inserted_text};
+pub(crate) use inserted::{capture_inserted_text, discard_composition, with_inserted_text};
 #[cfg(target_os = "ios")]
 pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_events};
 #[cfg(target_os = "macos")]

@@ -336,7 +336,7 @@ fn eased(ui: &mut Ui<'_>, fraction: Option<f64>) -> f32 {
 fn turn(ui: &mut Ui<'_>) -> f32 {
     ui.ctx.repaint = true;
     let elapsed = ui.ctx.now().saturating_duration_since(ui.ctx.epoch);
-    (elapsed.as_secs_f32() / SWEEP_SECONDS).fract()
+    (elapsed.as_secs_f64() / f64::from(SWEEP_SECONDS)).fract() as f32
 }
 
 /// Describes the canvas just drawn as progress, with its value if the length is known.

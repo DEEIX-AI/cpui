@@ -149,6 +149,8 @@ pub(crate) struct RunWidths<'r> {
     pub(crate) base: u32,
     /// The paragraph's own font, which sets the tab stops.
     pub(crate) font: Font,
+    /// Whether to measure lines whole; see [`crate::wrap::marks_need_lines`].
+    pub(crate) whole: bool,
 }
 
 impl Measure for RunWidths<'_> {
@@ -213,6 +215,10 @@ impl Measure for RunWidths<'_> {
             i += 1;
         }
         w
+    }
+
+    fn whole_line(&self) -> bool {
+        self.whole
     }
 
     fn glued(&self, at: usize) -> bool {

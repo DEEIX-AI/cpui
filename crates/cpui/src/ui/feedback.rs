@@ -504,7 +504,7 @@ impl<'a> Ui<'a> {
         });
         // A covered window is drawn again once it shows.
         if !self.ctx.covered {
-            self.ctx.wake_at(self.ctx.epoch + step * steps.saturating_add(1));
+            self.ctx.turn_at(self.ctx.epoch + step * steps.saturating_add(1));
         }
     }
 }

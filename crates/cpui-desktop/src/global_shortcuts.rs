@@ -124,8 +124,10 @@ impl GlobalShortcuts {
     ///
     /// A key is a letter, a digit, one of `` `-=[]\;',./ ``, or one of Backspace, Delete,
     /// Insert, the arrows, Home, End, Enter, Tab, Space, Escape, Page Up, Page Down and F1 to F12.
-    /// A letter or digit is the one the current keyboard layout types without a modifier. `mod`
-    /// is Command on macOS and Control elsewhere, and `cmd` is for macOS only.
+    /// A letter or digit is the one the current keyboard layout types without a modifier. Where
+    /// that layout has no Latin letters, such as a Cyrillic one, a letter is the key at its place
+    /// on a US keyboard on Windows, and that of the user's second layout on X11. `mod` is Command
+    /// on macOS and Control elsewhere, and `cmd` is for macOS only.
     ///
     /// On Wayland the desktop owns the keys: it may ask the user, who can choose another key or
     /// none, and the result is not known when this returns. A shortcut it turns down comes as

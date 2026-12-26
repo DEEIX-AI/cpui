@@ -114,6 +114,15 @@ pub struct Frame<'a> {
     pub(crate) wall: Option<Wall<'a>>,
 }
 
+/// What [`Frame::save_corners`] saved, in `Scratch::corners` from `base` on.
+struct SavedCorners {
+    radii: [f32; 4],
+    tiles: [IRect; 4],
+    /// Around the tiles.
+    bounds: IRect,
+    base: usize,
+}
+
 impl<'a> Frame<'a> {
     /// Returns what a surface of the faded `color` writes with the background image showing
     /// through it; `None` without an image, or when the color is not opaque and is blended.
@@ -337,29 +346,68 @@ impl Frame<'_> {
             .translate((self.shift.0 + shift.0, self.shift.1 + shift.1));
         let clip = outer.intersect(self.pixel_clip((x0, y0, x1, y1))).intersect(area);
         // The corners as they are before `paint`, to be put back outside the arcs after it.
-        let corners = corner_tiles(area, radii).map(|(r, tiles)| {
-            let none = IRect::new(0, 0, 0, 0);
-            let tiles = tiles.map(|tile| self.canvas.visible(tile, clip).unwrap_or(none));
-            let bounds = tiles.into_iter().fold(none, IRect::union);
-            // Glyphs not yet drawn there go under the corners.
-            self.settle(bounds);
-            let base = self.scratch.corners.len();
-            for tile in tiles.into_iter().filter(|tile| !tile.is_empty()) {
-                self.canvas.copy_append(tile, &mut self.scratch.corners);
-            }
-            (r, tiles, bounds, base)
-        });
+        let corners = self.save_corners(area, radii, clip);
         self.limit = clip;
         let result = paint(self);
         self.limit = outer;
-        if let Some((r, tiles, bounds, base)) = corners {
-            // As do the glyphs drawn inside.
-            self.settle(bounds);
-            let saved = &self.scratch.corners[base..];
-            self.canvas.restore_rounded_corners(area, r, tiles, saved);
-            self.scratch.corners.truncate(base);
-        }
+        self.restore_corners(area, corners, false);
         result
+    }
+
+    /// Runs `paint`, leaving the corners of the box `rect` rounded by `radius` as they are inside
+    /// the arcs, where [`Self::covered`] covers nothing. For the shadow of a see-through box of
+    /// `cpui`.
+    #[doc(hidden)]
+    pub fn around_corners(
+        &mut self,
+        rect: Rect,
+        radius: impl Into<Corners>,
+        paint: impl FnOnce(&mut Self),
+    ) {
+        let (area, radii) = (self.area(rect), self.physical(radius.into()));
+        let corners = self.save_corners(area, radii, self.limit);
+        paint(self);
+        self.restore_corners(area, corners, true);
+    }
+
+    /// Copies the pixels in the corner squares of `area` rounded by `radii`, within `clip`, for
+    /// [`Self::restore_corners`], or returns `None` if it is square.
+    fn save_corners(&mut self, area: IRect, radii: [f32; 4], clip: IRect) -> Option<SavedCorners> {
+        let (radii, tiles) = corner_tiles(area, radii)?;
+        let none = IRect::new(0, 0, 0, 0);
+        let tiles = tiles.map(|tile| self.canvas.visible(tile, clip).unwrap_or(none));
+        let bounds = tiles.into_iter().fold(none, IRect::union);
+        // Glyphs not yet drawn there go under the corners.
+        self.settle(bounds);
+        let base = self.scratch.corners.len();
+        for tile in tiles.into_iter().filter(|tile| !tile.is_empty()) {
+            self.canvas.copy_append(tile, &mut self.scratch.corners);
+        }
+        Some(SavedCorners {
+            radii,
+            tiles,
+            bounds,
+            base,
+        })
+    }
+
+    /// Puts the pixels of [`Self::save_corners`] back outside the arcs of `area`, or `inside` them.
+    fn restore_corners(&mut self, area: IRect, corners: Option<SavedCorners>, inside: bool) {
+        let Some(c) = corners else {
+            return;
+        };
+        // Glyphs drawn meanwhile go under the corners too.
+        self.settle(c.bounds);
+        let saved = &self.scratch.corners[c.base..];
+        self.canvas.restore_rounded_corners(area, c.radii, c.tiles, saved, inside);
+        self.scratch.corners.truncate(c.base);
+    }
+
+    /// Whether opaque colors are drawn opaque, not at a lower opacity ([`Self::with_opacity`]).
+    /// For `cpui`.
+    #[doc(hidden)]
+    pub fn keeps_opaque(&self) -> bool {
+        self.opacity >= 1.0
     }
 
     /// Runs `paint` at `opacity` (0–1, multiplied with the outer one).

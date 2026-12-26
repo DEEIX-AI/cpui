@@ -38,8 +38,8 @@ enum Input {
     /// Every sender is gone.
     Stop,
     Signal(Message),
-    /// Another connection, or none, now owns the notification service.
-    OwnerChanged,
+    /// Another connection, or none (`false`), now owns the notification service.
+    OwnerChanged(bool),
 }
 
 fn unavailable(context: &str, error: impl std::fmt::Display) -> Error {
@@ -52,12 +52,13 @@ fn bus(error: impl std::fmt::Display) -> Error {
 
 impl Backend {
     pub(crate) fn new(app_name: &str, shared: Arc<Shared>) -> Result<Backend, Error> {
-        let (proxy, signals, owners) = zbus::block_on(connect())?;
+        let (proxy, signals, owners, running) = zbus::block_on(connect())?;
         let (commands, queue) = async_channel::unbounded();
         let mut server = Server {
             proxy,
             app_name: app_name.to_owned(),
             shared,
+            running,
             markup: None,
             shown: Shown::default(),
         };
@@ -66,7 +67,7 @@ impl Backend {
             .spawn(move || {
                 let commands = queue.map(Input::Command).chain(stream::once(Input::Stop));
                 let signals = signals.map(Input::Signal);
-                let owners = owners.map(|_| Input::OwnerChanged);
+                let owners = owners.map(|owner| Input::OwnerChanged(owner.is_some()));
                 // Signals first, so that a stream of calls cannot hold back clicks.
                 zbus::block_on(server.run(signals.or(owners).or(commands)));
             })
@@ -97,12 +98,13 @@ impl Backend {
 }
 
 /// Connects to the server and follows its signals, so that no click is missed once `new`
-/// returns.
+/// returns. Also returns whether the server runs already.
 async fn connect() -> Result<
     (
         Proxy<'static>,
         zbus::proxy::SignalStream<'static>,
         zbus::proxy::OwnerChangedStream<'static>,
+        bool,
     ),
     Error,
 > {
@@ -132,7 +134,7 @@ async fn connect() -> Result<
     // Only the signals of the service's current owner arrive.
     let signals = proxy.receive_all_signals().await.map_err(bus)?;
     let owners = proxy.receive_owner_changed().await.map_err(bus)?;
-    Ok((proxy, signals, owners))
+    Ok((proxy, signals, owners, running))
 }
 
 /// The thread's state.
@@ -140,6 +142,8 @@ struct Server {
     proxy: Proxy<'static>,
     app_name: String,
     shared: Arc<Shared>,
+    /// Whether the service has an owner. A call starts it where it has none.
+    running: bool,
     /// Whether the server interprets markup in the body; `None` until asked.
     markup: Option<bool>,
     shown: Shown,
@@ -156,9 +160,13 @@ impl Server {
                     self.signal(&message);
                     Ok(())
                 }
-                Input::OwnerChanged => {
-                    self.shown.forget();
-                    self.markup = None;
+                Input::OwnerChanged(running) => {
+                    // A server that a call has just started already shows what was sent.
+                    if self.running || !running {
+                        self.shown.forget();
+                        self.markup = None;
+                    }
+                    self.running = running;
                     Ok(())
                 }
             };

@@ -37,6 +37,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - A spinner is drawn again only when it turns a spoke, 8 times a second, instead of on every refresh, and not while its window is covered. It no longer sets `FrameOutput::repaint`: a host that drives a `Context` itself draws again at `FrameOutput::wake`, and `Harness::settle` in `cpui-test` no longer waits for it. An app that checks for a result in `ui` while a spinner shows now checks 8 times a second; send the result with a `Waker` to show it at once. (#667)
 - `DragOut::files_later` runs `prepare` on a thread of its own, and the window goes on painting and taking input while the files are made, so an app can show progress and offer to cancel. (#662)
+- Large images are drawn on several threads, and gradients, images and subpixel text take about half the time or less. (#666)
+- A right click outside a menu or popover closes it. (#666)
+- Number inputs show a value the app sets while they have the focus. (#666)
 
 ### Fixed
 
@@ -47,6 +50,32 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A container’s context menu opens on a secondary click on the widgets inside it. (#661)
 - Screen readers read the name of a locked choice in a multiple combobox. (#661)
 - macOS: windows covered by others keep their preview in Mission Control instead of turning blank after a while. (#662)
+- Chinese text with dashes, ellipses and quotes wraps and is cut at its real width instead of running past it. (#666)
+- Soft hyphens, zero-width characters and variation selectors no longer show or leave gaps in text without letters, and the caret stays beside whole characters around them. (#666)
+- Shadows no longer show inside the rounded corners of boxes that are transparent or fading, and shadows without blur have smooth corners. (#666)
+- `Frame::restore` and `Frame::blend` stay inside the clip of `Frame::within`. (#666)
+- A small damaged PNG can no longer take gigabytes of memory while it is decoded. (#666)
+- Popups in wrapping rows, grids, dialogs and small windows open beside what they belong to and stay inside the window. (#666)
+- A popover stays open while the edit menu of a text in it is used. (#666)
+- Shift clicks in tables and trees extend the selection from the row the app chose, and the arrows of a tree keep the keyboard in it. (#666)
+- Items added to a reorderable list make room smoothly, and a dropped one takes clicks again at once. (#666)
+- A range in a calendar can begin on a day of the neighbouring month. (#666)
+- Screen readers are offered the focus only on elements that can take the keyboard, and hear that a disabled accordion or collapsible is disabled. (#666)
+- A click that drops a composition ends it in the input method too, so the text does not appear again. (#666)
+- macOS: text inserted without a key press, such as from the Emoji & Symbols viewer, reaches the focused input. (#666)
+- macOS: a resized window keeps its top edge, and a drag out of a window starts at the pointer. (#666)
+- Windows: a transparent window goes on painting once it is maximized, full screen covers the taskbar from a maximized window, and a hidden taskbar comes up over a maximized transparent window or one with its own title bar. (#666)
+- Windows: a window hidden while minimized can be shown again. (#666)
+- Windows: the save dialog adds the extension of the chosen file type before it asks to replace a file, and the open dialog takes large selections. (#666)
+- Windows: rare Han characters and more scripts are drawn, and fonts installed while the app runs are listed. (#666)
+- Windows: spinners and other timed redraws go on while the window is moved, a system menu is open or something is dragged out of it. (#666)
+- Windows and Linux: a dead key followed by Space types its accent. (#666)
+- Windows and X11: global shortcuts with letters work on keyboard layouts without Latin letters. (#666)
+- X11: animations, spinners among them, wait while the window is minimized. (#666)
+- X11: a slow input method no longer holds up the window, keys still arrive when it stops answering, and traditional Chinese and halfwidth katakana from one are read. (#666)
+- Wayland: text and images are copied and pasted through the compositor's own clipboard where it offers `ext-data-control-v1`. (#666)
+- Linux: a notification that starts the notification server is shown. (#666)
+- Linux and macOS: a font name written loosely or not installed no longer opens every font file at startup. (#666)
 
 ## [0.4.3] - 2026-12-21
 

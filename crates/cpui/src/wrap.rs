@@ -171,11 +171,14 @@ impl<F: FnMut(&str) -> f32> Measure for F {
 }
 
 /// Measures a display label with its font. Tracked text measures the actual candidate line,
-/// including gaps across words and the paragraph direction used when drawing it.
+/// including gaps across words and the paragraph direction used when drawing it. So does text with
+/// [`marks_need_lines`].
 pub(crate) struct LabelMeasure<'a> {
     fonts: &'a cpui_render::FontSystem,
     font: cpui_render::Font,
     paragraphs: Paragraphs<'a>,
+    /// Whether to measure lines whole, as they are drawn.
+    whole: bool,
 }
 
 impl<'a> LabelMeasure<'a> {
@@ -188,23 +191,32 @@ impl<'a> LabelMeasure<'a> {
             fonts,
             font,
             paragraphs: Paragraphs::new(text),
+            whole: font.letter_spacing != 0.0 || marks_need_lines(text),
         }
     }
 }
 
 impl Measure for LabelMeasure<'_> {
     fn width(&mut self, text: &str, range: Range<usize>) -> f32 {
-        let slice = &text[range.clone()];
-        if self.whole_line() {
-            self.fonts.measure_line(self.font, slice, self.paragraphs.dir(range.start))
+        if self.whole {
+            let dir = self.paragraphs.dir(range.start);
+            self.fonts.measure_line(self.font, &text[range], dir)
         } else {
-            self.fonts.measure(self.font, slice)
+            self.fonts.measure(self.font, &text[range])
         }
     }
 
     fn whole_line(&self) -> bool {
-        self.font.letter_spacing != 0.0
+        self.whole
     }
+}
+
+/// Whether lines of `text` have to be measured whole, as they are drawn: the font of a dash,
+/// ellipsis or quote beside CJK characters depends on the rest of the line it ends up in.
+pub(crate) fn marks_need_lines(text: &str) -> bool {
+    let mark = |c| matches!(c, '\u{A1}'..='\u{BF}' | '\u{2010}'..='\u{203E}');
+    // CJK starts at U+2E80.
+    text.contains(mark) && text.chars().any(|c| c >= '\u{2E80}')
 }
 
 /// Returns the end of the bytes of `text[range]` kept when truncating them to `width`, without
@@ -460,10 +472,10 @@ pub(crate) fn clamp_lines(
 fn break_editable_lines(
     text: &str,
     width: f32,
-    mut width_of: impl Measure,
+    width_of: &mut impl Measure,
     line: impl FnMut(Range<usize>),
 ) -> usize {
-    wrap_lines(text, width, &mut width_of, false, usize::MAX, line)
+    wrap_lines(text, width, width_of, false, usize::MAX, line)
 }
 
 /// Wraps one tracked paragraph by measuring candidates as they will be drawn.
@@ -479,7 +491,8 @@ fn wrap_tracked(
         return emit(range);
     }
     ends.clear();
-    ends.extend(units(&text[range.clone()], range.start).map(|unit| unit.end));
+    let units = units(&text[range.clone()], range.start).map(|unit| unit.end);
+    ends.extend(units.filter(|&end| !measure.glued(end)));
     let mut start = range.start;
     while start < range.end {
         let next = ends.partition_point(|&end| end <= start);
@@ -638,7 +651,7 @@ impl Wrapped {
         text: &str,
         width: f32,
         measure: (u32, u64),
-        mut width_of: impl FnMut(&str) -> f32,
+        mut width_of: impl Measure,
         lines: &mut Vec<(usize, usize)>,
     ) {
         let key = Some((width.to_bits(), measure.0, measure.1));
@@ -647,7 +660,7 @@ impl Wrapped {
             break_editable_lines(text, width, &mut width_of, |r| lines.push((r.start, r.end)));
             self.widths.clear();
             if self.measured {
-                let widths = lines.iter().map(|&(a, b)| width_of(&text[a..b]));
+                let widths = lines.iter().map(|&(a, b)| width_of.width(text, a..b));
                 self.widths.extend(widths);
             }
         } else if self.text != text {
@@ -678,7 +691,7 @@ impl Wrapped {
                 line.1 = line.1 + text.len() - old.len();
             }
             if self.measured {
-                let widths = redone.iter().map(|&(a, b)| width_of(&text[a..b]));
+                let widths = redone.iter().map(|&(a, b)| width_of.width(text, a..b));
                 self.widths.splice(from..to, widths);
             }
             lines.splice(from..to, redone.drain(..));

@@ -24,18 +24,23 @@ impl Context {
     }
 
     /// Picks the floats of the last pass that reach past the window, and those inside them,
-    /// which their windows would cover; whether there are more or fewer than before.
+    /// which their windows would cover, but none under a modal. Returns whether there are more
+    /// or fewer than before.
     pub(super) fn detach_floats(&mut self) -> bool {
         let before = self.detached.len();
         let mut detached = std::mem::take(&mut self.detached);
         detached.clear();
         if self.tree.screen.is_some() {
             let window = self.tree.nodes[0].rect.inset(-0.5, -0.5);
+            let floor = self.modal_floor();
             for (i, node) in self.tree.nodes.iter().enumerate() {
                 let Some(place) = node.float else {
                     continue;
                 };
                 let layer = self.layers[i];
+                if layer < floor {
+                    continue;
+                }
                 let parent = self.layer_parents[usize::from(layer)];
                 let within = detached.iter().any(|d: &Detached| d.layer == parent);
                 let rect = self.tree.window_rect(i);

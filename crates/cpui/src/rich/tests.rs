@@ -36,6 +36,7 @@ fn a_range_measures_as_its_runs_with_their_padding() {
         runs: &runs,
         base: 0,
         font: Font::ui(SIZE),
+        whole: false,
     };
     let m = |s: &str| fonts.measure(Font::ui(SIZE), s);
     let whole = widths.width(text, 0..text.len());
@@ -61,6 +62,7 @@ fn a_tag_keeps_its_words_together_and_breaks_beside() {
         runs: &runs,
         base: 0,
         font: Font::ui(SIZE),
+        whole: false,
     };
     assert!(!widths.glued(4) && widths.glued(9) && !widths.glued(17));
     let tag = widths_of(&fonts, &runs, text, 4..17);
@@ -77,6 +79,7 @@ fn widths_of(fonts: &FontSystem, runs: &[Run], text: &str, range: std::ops::Rang
         runs,
         base: 0,
         font: Font::ui(SIZE),
+        whole: false,
     };
     widths.width(text, range)
 }

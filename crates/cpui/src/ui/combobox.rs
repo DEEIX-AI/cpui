@@ -12,7 +12,7 @@ use super::{Element, IconName, Kind, Pattern, Response, Size, Ui, Widget};
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{Key, KeySet};
-use crate::layout::Place;
+use crate::layout::{FLOAT_GAP, Place, float_bounds, float_room};
 use crate::motion::MotionEffect;
 use crate::style::{Sizing, Style};
 use cpui_render::Rect;
@@ -897,8 +897,13 @@ fn panel<V, T: Display>(
     // An option is a row tall, or its text's line if taller.
     let height = t.row_height.max(ui.glyph_height(t.font_size));
     let layer = |ui: &mut Ui<'_>| {
-        let place = Place::Below(anchor).following(response.id);
-        ui.float_layer(place, style, true, |ui| {
+        let place = Place::Below(anchor);
+        let (window_w, window_h) = ui.renderer.logical_size();
+        let window = Rect::new(0.0, 0.0, window_w, window_h);
+        let bounds = float_bounds(place, false, window, ui.ctx.tree.screen);
+        // Within the border, so that it never covers the field.
+        let room = float_room(place, bounds) - 2.0 * FLOAT_GAP - 2.0;
+        ui.float_layer(place.following(response.id), style, true, |ui| {
             let list = ui.peek_id(Kind::Scroll);
             if state.reveal
                 && let Some(scroll) = ui.ctx.scroll.get_mut(&list)
@@ -914,7 +919,7 @@ fn panel<V, T: Display>(
                 }
                 state.reveal = false;
             }
-            let tallest = ui.ctx.theme.taller_rows(LIST_MAX);
+            let tallest = ui.ctx.theme.taller_rows(LIST_MAX).min(room.max(0.0));
             let area = Style::column().w_fill().max_h(tallest).p(PAD).gap(0);
             ui.scroll_area(area, false, ScrollSetup::default(), |ui| {
                 if rows_len == 0 {

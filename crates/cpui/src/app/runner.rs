@@ -356,6 +356,9 @@ impl<A: App> Runner<A> {
         if let Some((_, parent)) = &parent {
             platform::set_parent(&window, parent);
         }
+        if transparent {
+            platform::cover_window(&window);
+        }
         // A window opened over a hidden one shows with it.
         let parent_visible = parent
             .as_ref()
@@ -464,10 +467,7 @@ impl<A: App> Runner<A> {
     /// Reads native input that arrived between frames, for either redraw source.
     fn redraw_frame(&mut self, event_loop: &ActiveEventLoop, index: usize, app_frame: bool) {
         let view = &mut self.views[index];
-        let window = view.window().cloned();
-        if platform::take_text(window.as_deref(), &mut view.ctx.input, self.shared.trace) {
-            view.changed.set(true);
-        }
+        view.read_text(self.shared.trace);
         view.read_touchpad();
         #[cfg(any(windows, target_os = "macos"))]
         view.read_drops();
@@ -792,6 +792,13 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             return;
         };
         let view = &mut self.views[index];
+        // winit 0.30 on macOS may send `Focused(true)` before the queued creation-time
+        // `Focused(false)` and no `true` after it: ask the window instead.
+        #[cfg(target_os = "macos")]
+        let event = match (event, view.window()) {
+            (WindowEvent::Focused(_), Some(window)) => WindowEvent::Focused(window.has_focus()),
+            (event, _) => event,
+        };
         if let Some(surface) = &mut view.surface {
             surface.access.process_event(&surface.window, &event);
         }

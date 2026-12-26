@@ -42,6 +42,11 @@ pub(crate) mod fontconfig {
     }
 
     #[cfg_attr(target_vendor = "apple", allow(dead_code))]
+    pub(crate) fn files_named(_target: &str) -> Option<Vec<std::path::PathBuf>> {
+        None
+    }
+
+    #[cfg_attr(target_vendor = "apple", allow(dead_code))]
     pub(crate) fn available() -> bool {
         false
     }

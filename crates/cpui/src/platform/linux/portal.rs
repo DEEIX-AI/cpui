@@ -8,8 +8,8 @@
 //! light and the font settings and text scaling factor are unknown.
 
 use std::io::Write;
-use std::sync::{Condvar, Mutex, Once};
-use std::time::Duration;
+use std::sync::{Condvar, Mutex, Once, OnceLock};
+use std::time::{Duration, Instant};
 
 use cpui_render::{DesktopAntialias, DesktopTextSettings, SubpixelOrder};
 
@@ -30,7 +30,7 @@ pub(super) const PORTAL: &str = "org.freedesktop.portal.Desktop";
 pub(super) const PATH: &str = "/org/freedesktop/portal/desktop";
 const SETTINGS: &str = "org.freedesktop.portal.Settings";
 
-/// Longest [`dark`] and [`fonts`] wait for the first read, before the first window.
+/// Longest wait for the first read of all settings together, before the first window.
 const FIRST_READ: Duration = Duration::from_millis(100);
 /// Serial of the first subscription, after `Hello`'s; the others follow.
 const MATCH_SERIAL: u32 = 2;
@@ -72,24 +72,31 @@ fn unavailable() {
     BUTTONS.publish(None, false);
 }
 
-/// `None` if unavailable; waits up to [`FIRST_READ`] at first.
+/// What is left of [`FIRST_READ`], which starts with the first setting asked for.
+fn first_wait() -> Duration {
+    static END: OnceLock<Instant> = OnceLock::new();
+    let end = END.get_or_init(|| Instant::now() + FIRST_READ);
+    end.saturating_duration_since(Instant::now())
+}
+
+/// `None` if unavailable. Waits for the first read.
 pub(crate) fn dark() -> Option<bool> {
-    ANSWER.read(FIRST_READ)
+    ANSWER.read(first_wait())
 }
 
-/// GNOME's font settings; `None` if unavailable. Waits up to [`FIRST_READ`] at first.
+/// GNOME's font settings, `None` if unavailable. Waits for the first read.
 pub(crate) fn fonts() -> Option<DesktopTextSettings> {
-    FONTS.read(FIRST_READ)
+    FONTS.read(first_wait())
 }
 
-/// GNOME's text scaling factor; `None` if unavailable. Waits up to [`FIRST_READ`] at first.
+/// GNOME's text scaling factor, `None` if unavailable. Waits for the first read.
 pub(crate) fn text_scale() -> Option<f32> {
-    TEXT_SCALE.read(FIRST_READ)
+    TEXT_SCALE.read(first_wait())
 }
 
-/// Where the desktop has the window's buttons, if it says.
+/// Where the desktop has the window's buttons, if it says. Waits for the first read.
 pub(crate) fn buttons() -> Option<Controls> {
-    BUTTONS.read(FIRST_READ)
+    BUTTONS.read(first_wait())
 }
 
 /// A value once known: `None` until answered, and the inner `None` when unavailable.

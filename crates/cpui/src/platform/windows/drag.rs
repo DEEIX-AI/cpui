@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use std::mem::ManuallyDrop;
 use std::path::PathBuf;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{
     DATA_S_SAMEFORMATETC, DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS,
@@ -328,6 +329,9 @@ thread_local! {
     static NEXT: RefCell<Option<(DragOut, Option<DragImage>, Done)>> = const { RefCell::new(None) };
 }
 
+/// Whether the system's loop of a drag runs.
+pub(super) static DRAGGING: AtomicBool = AtomicBool::new(false);
+
 /// The window subclass that starts a drag, and the message that does.
 const SUBCLASS: usize = 0x6370_7564;
 const START: u32 = WM_APP + 0x637;
@@ -398,8 +402,10 @@ fn run(out: &DragOut, image: Option<&DragImage>) -> DragEnd {
     }
     let source: IDropSource = Source.into();
     let mut effect = DROPEFFECT_NONE;
+    DRAGGING.store(true, Ordering::Relaxed);
     // SAFETY: valid objects and a valid place for the effect, which the call fills in.
     let result = unsafe { DoDragDrop(&wrapped, &source, DROPEFFECT_COPY, &mut effect) };
+    DRAGGING.store(false, Ordering::Relaxed);
     match result == DRAGDROP_S_DROP && effect.0 & DROPEFFECT_COPY.0 != 0 {
         true => DragEnd::Dropped,
         false => DragEnd::Cancelled,

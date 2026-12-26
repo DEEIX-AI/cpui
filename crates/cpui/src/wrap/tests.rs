@@ -60,7 +60,7 @@ fn latin_breaks_at_spaces_and_trims_trailing_space() {
 fn editable_wrapping_keeps_trailing_spaces() {
     fn editable(text: &str, width: f32) -> Vec<&str> {
         let mut out = Vec::new();
-        break_editable_lines(text, width, w, |r| out.push(&text[r]));
+        break_editable_lines(text, width, &mut { w }, |r| out.push(&text[r]));
         out
     }
     assert_eq!(editable("hello ", 120.0), ["hello "]);
@@ -268,7 +268,7 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
             text.replace_range(a..b, &inserted);
             wrapped.rewrap(&text, width, (0, 0), w, &mut kept);
             let mut fresh = Vec::new();
-            break_editable_lines(&text, width, w, |r| fresh.push((r.start, r.end)));
+            break_editable_lines(&text, width, &mut { w }, |r| fresh.push((r.start, r.end)));
             assert_eq!(kept, fresh, "{text:?} at {width}");
         }
     }

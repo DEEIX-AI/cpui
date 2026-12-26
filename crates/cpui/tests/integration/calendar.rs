@@ -371,6 +371,8 @@ fn two_clicks_choose_a_range_in_either_order() {
     assert_eq!((harness.app.range, harness.app.changes), (range(5, 5), 2));
 }
 
+/// The first day is of the next month, which must not turn into view under the held button.
+
 #[test]
 fn a_range_begun_follows_the_pointer_and_escape_gives_it_up() {
     let mut harness = window(Span::on(range(2, 2)));
