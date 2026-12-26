@@ -14,6 +14,8 @@ pub(super) use unix::paths;
 pub(super) use unix::{Endpoint, claim, forward};
 #[cfg(any(target_os = "android", target_os = "ios", not(any(unix, windows))))]
 pub(super) use unsupported::{Endpoint, claim, forward};
+#[cfg(all(test, windows))]
+pub(super) use windows::owned_by_user;
 #[cfg(windows)]
 pub(super) use windows::{Endpoint, claim, forward};
 
