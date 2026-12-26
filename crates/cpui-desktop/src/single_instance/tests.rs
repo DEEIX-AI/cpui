@@ -96,3 +96,16 @@ fn what_a_crashed_instance_left_behind_does_not_stop_the_next() {
     // Its own socket goes with it.
     assert!(!socket.exists());
 }
+
+#[cfg(windows)]
+#[test]
+fn what_another_account_owns_is_not_taken_for_the_users() {
+    use std::os::windows::io::AsRawHandle;
+
+    // The system's own files belong to its installer. That the user's own pipe passes is what
+    // handing over shows.
+    let system = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    let file = std::fs::File::open(system.join(r"System32\kernel32.dll")).unwrap();
+    let handle = ::windows::Win32::Foundation::HANDLE(file.as_raw_handle());
+    assert!(!platform::owned_by_user(handle).unwrap());
+}

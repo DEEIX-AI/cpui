@@ -43,6 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Windows: a launch sends nothing to a `SingleInstance` pipe that another user, not an administrator, made first under its name, and gets `Error::Unreachable`. No pipe server can impersonate it. (#671)
 - macOS and iOS: a dropped `Renderer` takes its layer off the window, which no longer shows its last frame or gathers a layer for each renderer made anew. (#670)
 - Animations paced by a timer, as on Linux and on macOS before 14, keep the screen's refresh rate: each late wake no longer delays the frames after it. (#667)
 - Number inputs and sliders with a decimal step land on the decimals shown, such as `0.3` rather than `0.30000000000000004`, and a maximum reached by stepping disables the + button. (#653)
