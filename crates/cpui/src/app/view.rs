@@ -1453,7 +1453,7 @@ impl View {
                     }
                     Ime::Commit(text) => {
                         self.ctx.input.preedit.clear();
-                        self.ctx.input.text.push_str(&text);
+                        Self::commit_ime_text(&mut self.ctx.input, &text);
                         self.touched = true;
                     }
                     Ime::Disabled => self.ctx.input.preedit.clear(),
@@ -1587,6 +1587,17 @@ impl View {
             // IME composed text arrives through `Ime::Commit`.
             input.text.push_str(text);
         }
+    }
+
+    /// HarmonyOS 的输入法会把回车作为 IME 提交文本上报，而不是键盘事件。
+    /// 将单独的换行提交还原成 Enter，交给上层的发送快捷键处理；普通文本仍按原样追加。
+    fn commit_ime_text(input: &mut crate::input::Input, text: &str) {
+        #[cfg(target_env = "ohos")]
+        if matches!(text, "\n" | "\r" | "\r\n") {
+            input.push_key(Key::Enter);
+            return;
+        }
+        input.text.push_str(text);
     }
 
     /// Runs due timed work and returns the next wake time.
