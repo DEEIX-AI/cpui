@@ -52,7 +52,7 @@ pub(crate) struct GlyphKey {
     pub(crate) subpixel: u8,
     /// Synthesized italic: slanted upright glyphs.
     pub(crate) oblique: bool,
-    /// Synthesized weight: strokes widened by this many hundreds of weight units.
+    /// Synthesized weight: strokes widened by this many tens of weight units.
     pub(crate) widen: u8,
     /// Synthesized narrowing: this many sixteenths taken off the width, at most [`MAX_SQUEEZE`].
     pub(crate) squeeze: u8,
@@ -222,7 +222,7 @@ pub(crate) struct Resolved {
     pub(crate) advance: f32,
     /// Font advance before synthesized widening, in logical pixels.
     pub(crate) font_advance: f32,
-    /// Hundreds of weight units asked for that the font lacks: strokes are widened by them.
+    /// Tens of weight units asked for that the font lacks: strokes are widened by them.
     pub(crate) widen: u8,
 }
 
@@ -935,10 +935,10 @@ impl GlyphCache {
     }
 }
 
-/// Returns the stroke widening, as a share of the font size, that stands for `hundreds` of
-/// weight units.
-pub(crate) fn widening(hundreds: u8) -> f32 {
-    f32::from(hundreds) * BOLD_RATIO / 3.0
+/// Returns the stroke widening, as a share of the font size, that stands for `tens` of weight
+/// units.
+pub(crate) fn widening(tens: u8) -> f32 {
+    f32::from(tens) * BOLD_RATIO / 30.0
 }
 
 /// Whether a font's `gasp` table asks for grid fitting at `ppem` in antialiased text, as each
