@@ -977,3 +977,27 @@ fn an_escape_closes_one_dialog_not_the_one_opened_in_its_place() {
     harness.settle();
     assert!(harness.find(Role::Button, "Discard").is_some());
 }
+
+#[test]
+fn a_restyled_dialog_stays_in_the_window_with_its_bottom_row() {
+    struct Settings;
+    impl App for Settings {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.open_dialog("settings");
+            let panel = ui.dialog("settings").panel(|s| s.w(2000).h(2000).p(0));
+            panel.children(|ui| {
+                ui.spacer();
+                ui.button("Save");
+            });
+        }
+    }
+    let mut harness = large(Settings);
+    harness.settle();
+    let panel = harness.only(Role::Dialog).rect();
+    assert!(panel.w < 600.0 && panel.h < 400.0, "{panel:?}");
+    let save = harness.get(Role::Button, "Save").rect();
+    assert!(
+        panel.y + panel.h - (save.y + save.h) < 2.0,
+        "{panel:?} {save:?}"
+    );
+}

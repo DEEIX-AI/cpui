@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Dialog::panel` restyles a dialog's panel: its size, padding, gap, border, corner radius and colors.
 - `animated` on custom areas paints them again on every refresh through `App::paint`, without running `ui`, for waveforms, meters and other art that moves on its own. The gallery's waveform uses it. (#667)
 - `Options::popups_outside` lets menus, context menus, popovers, selects, comboboxes, pickers, tooltips and overlays beside an anchor reach past a small window, in popup windows that never take the keyboard (macOS, Windows, X11). (#663)
 - `Frame::in_row` stretches box drawing, block elements and powerline separators to the height of a row, so that a grid with rows taller than the font's line box shows no gaps in its lines. (#653)
