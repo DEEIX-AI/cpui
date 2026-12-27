@@ -143,6 +143,45 @@ impl Rect {
     }
 }
 
+/// A rectangle in physical pixels, with its origin at the top left.
+///
+/// # Examples
+///
+/// ```
+/// use cpui_render::PhysicalRect;
+///
+/// let rect = PhysicalRect { x: 10, y: 20, width: 100, height: 40 };
+/// assert_eq!((rect.x, rect.y, rect.width, rect.height), (10, 20, 100, 40));
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct PhysicalRect {
+    /// Left edge in physical pixels.
+    pub x: u32,
+    /// Top edge in physical pixels.
+    pub y: u32,
+    /// Width in physical pixels.
+    pub width: u32,
+    /// Height in physical pixels.
+    pub height: u32,
+}
+
+impl PhysicalRect {
+    /// Converts a non-empty, non-negative pixel rectangle.
+    pub(crate) fn from_irect(rect: IRect) -> Option<Self> {
+        if rect.is_empty() {
+            return None;
+        }
+        let width = rect.x1.checked_sub(rect.x0)?;
+        let height = rect.y1.checked_sub(rect.y0)?;
+        Some(PhysicalRect {
+            x: u32::try_from(rect.x0).ok()?,
+            y: u32::try_from(rect.y0).ok()?,
+            width: u32::try_from(width).ok()?,
+            height: u32::try_from(height).ok()?,
+        })
+    }
+}
+
 /// Limit on physical coordinates, leaving headroom against `i32` overflow.
 const PIXEL_LIMIT: f32 = (1 << 28) as f32;
 

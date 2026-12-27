@@ -9,10 +9,10 @@ use winit::window::Window;
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{Canvas, IRect, Scratch, Wall};
 use crate::draw::frame::Pending;
-use crate::geometry::{pixel, pixel_round};
+use crate::geometry::{PhysicalRect, pixel, pixel_round};
 use crate::parallel;
 use crate::present::{self, Presenter};
-use crate::region::Region;
+use crate::region::{MAX as MAX_DAMAGE, Region};
 use crate::text::Metrics;
 use crate::text::font::Fonts;
 use crate::text::glyphs::GlyphCache;
@@ -55,6 +55,10 @@ pub struct Renderer {
     damage: Option<Region>,
     /// Pixels declared to move next frame; see [`Self::scroll_next_frame`].
     moved: Option<Move>,
+    /// Rectangles redrawn by the last completed frame, in physical pixels; see
+    /// [`Self::damaged_rects`].
+    last_damage: [PhysicalRect; MAX_DAMAGE],
+    last_damage_len: usize,
     /// Changes of recent frames, `[0]` the last; `None` means everything. Buffers rotate, so a
     /// redraw must catch up on them.
     history: [Option<Change>; HISTORY],
@@ -927,6 +931,8 @@ impl Renderer {
             threads: 0,
             damage: None,
             moved: None,
+            last_damage: [PhysicalRect::default(); MAX_DAMAGE],
+            last_damage_len: 0,
             history: [None; HISTORY],
             stale: true,
             wallpaper: None,
@@ -964,6 +970,33 @@ impl Renderer {
             Target::Window(..) => None,
             Target::Image(images) => Some(&images.images[images.last]),
         }
+    }
+
+    /// Returns the rectangles, in physical pixels, that the last completed frame redrew.
+    ///
+    /// Rectangles are disjoint, clipped to the target, and empty ones are omitted, so the slice
+    /// holds at most three entries. It is empty when the frame redrew nothing, and holds the whole
+    /// target as one rectangle when the frame was redrawn whole: the first frame, and after
+    /// [`Self::invalidate`], a size, scale, background, font, text antialiasing or transparency
+    /// change, or damage covering at least six tenths of the target.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, PhysicalRect, Rect, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(4.0, 2.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.draw(|frame| frame.rect(Rect::new(0.0, 0.0, 2.0, 2.0), Color::hex(0xff0000)));
+    /// assert_eq!(renderer.damaged_rects(), &[PhysicalRect { x: 0, y: 0, width: 4, height: 2 }]);
+    /// renderer.damage_next_frame(Rect::new(0.0, 0.0, 0.0, 0.0));
+    /// renderer.draw(|_| {});
+    /// assert!(renderer.damaged_rects().is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn damaged_rects(&self) -> &[PhysicalRect] {
+        &self.last_damage[..self.last_damage_len]
     }
 
     /// Keeps per-pixel alpha in the frames [`Self::draw`] draws, or stops doing so.
@@ -1396,6 +1429,7 @@ impl Renderer {
         {
             (self.damage, self.cover, self.moved) = (None, None, None);
             self.base.clear();
+            self.last_damage_len = 0;
             return true;
         }
         let (w, h) = self.logical_size();
@@ -1419,6 +1453,7 @@ impl Renderer {
         });
         let declared = self.damage.take();
         let moved = self.moved.take().filter(|_| !self.stale);
+        let moved_area = moved.map(|(rect, _)| rect);
         let requested = declared.filter(|_| !self.stale);
         let history = &self.history;
         let based: &[(IRect, u32)] = if transparent { &[] } else { &self.base };
@@ -1432,6 +1467,7 @@ impl Renderer {
         };
         let (wall_map, wall_span) = (&mut self.wall_map, &mut self.wall_span);
         let (wall_rects, row, seam) = (&mut self.wall_rects, &mut self.row, &mut self.seam);
+        let mut frame_damage = Region::EMPTY;
         let mut paint = |mut canvas: Canvas<'_>, age: Option<u32>| {
             let all = IRect::new(0, 0, canvas.width as i32, canvas.height as i32);
             canvas.alpha = transparent;
@@ -1509,6 +1545,12 @@ impl Renderer {
                     }
                     draw(canvas);
                 }
+                frame_damage = painted;
+                // A rotating buffer may cancel its own net move across two frames, while the
+                // previously presented snapshot still needs this frame's moved area to catch up.
+                if let Some(rect) = moved_area {
+                    frame_damage.add(rect);
+                }
                 return Some(painted);
             }
 
@@ -1533,6 +1575,8 @@ impl Renderer {
                 canvas.fill_layered(background, based);
             }
             draw(canvas);
+            frame_damage = Region::EMPTY;
+            frame_damage.add(all);
             None
         };
 
@@ -1560,12 +1604,33 @@ impl Renderer {
         };
         self.base.clear();
         if drawn && ran {
+            let bounds = match &self.target {
+                Target::Window(_, presenter) => {
+                    let (w, h) = presenter.size();
+                    IRect::new(0, 0, w as i32, h as i32)
+                }
+                Target::Image(images) => {
+                    let image = &images.images[images.last];
+                    IRect::new(0, 0, image.width as i32, image.height as i32)
+                }
+            };
+            let mut len = 0;
+            for &rect in frame_damage.iter() {
+                if let Some(rect) = PhysicalRect::from_irect(rect.intersect(bounds)) {
+                    self.last_damage[len] = rect;
+                    len += 1;
+                }
+            }
+            self.last_damage_len = len;
             self.history.rotate_right(1);
             self.history[0] = requested.map(|damage| Change { damage, moved });
             self.stale = false;
-        } else if drawn {
-            // Nothing of this frame reached a buffer: the next one draws everything.
-            self.stale = true;
+        } else {
+            self.last_damage_len = 0;
+            if drawn {
+                // Nothing of this frame reached a buffer: the next one draws everything.
+                self.stale = true;
+            }
         }
         drawn
     }

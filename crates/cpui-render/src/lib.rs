@@ -33,7 +33,7 @@ pub use color::Color;
 pub use draw::canvas::{Covered, Stroke};
 pub use draw::frame::{Capture, CellSpan, Frame};
 pub use error::Error;
-pub use geometry::{Corners, Rect};
+pub use geometry::{Corners, PhysicalRect, Rect};
 pub use gradient::{ColorStop, GradientShape};
 pub use renderer::{FontPreload, FontSystem, Renderer, Snapshot};
 #[doc(hidden)]

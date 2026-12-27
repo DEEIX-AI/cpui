@@ -1420,3 +1420,143 @@ fn preloaded_fonts_load_on_a_worker_thread() {
         direct.snapshot().unwrap().pixels
     );
 }
+
+fn prect(x: u32, y: u32, width: u32, height: u32) -> PhysicalRect {
+    PhysicalRect {
+        x,
+        y,
+        width,
+        height,
+    }
+}
+
+#[test]
+fn damaged_rects_report_whole_static_and_partial_frames() {
+    let white = Color::hex(0xffffff);
+    let mut renderer = Renderer::offscreen(64.0, 48.0, 1.5, white).unwrap();
+    renderer.draw(|frame| frame.rect(Rect::new(0.0, 0.0, 64.0, 48.0), Color::hex(0xff0000)));
+    assert_eq!(renderer.damaged_rects(), &[prect(0, 0, 96, 72)]);
+
+    renderer.damage_next_frame(Rect::new(0.0, 0.0, 0.0, 0.0));
+    renderer.draw(|_| {});
+    assert!(renderer.damaged_rects().is_empty());
+
+    renderer.damage_next_frame(Rect::new(2.0, 2.0, 10.0, 10.0));
+    renderer.damage_next_frame(Rect::new(30.0, 2.0, 10.0, 10.0));
+    renderer.draw(|_| {});
+    assert_eq!(
+        renderer.damaged_rects(),
+        &[prect(3, 3, 15, 15), prect(45, 3, 15, 15)]
+    );
+}
+
+#[test]
+fn rotated_buffer_history_is_included_in_damaged_rects() {
+    let mut renderer = Renderer::offscreen(64.0, 48.0, 1.0, Color::hex(0xffffff))
+        .unwrap()
+        .with_buffers(2);
+    renderer.draw(|frame| frame.rect(Rect::new(0.0, 0.0, 64.0, 48.0), Color::hex(0xff0000)));
+    assert_eq!(renderer.damaged_rects(), &[prect(0, 0, 64, 48)]);
+
+    // The second buffer has never been drawn, so it redraws the whole frame.
+    renderer.damage_next_frame(Rect::new(2.0, 2.0, 10.0, 6.0));
+    renderer.draw(|frame| frame.rect(Rect::new(2.0, 2.0, 10.0, 6.0), Color::hex(0x00ff00)));
+    assert_eq!(renderer.damaged_rects(), &[prect(0, 0, 64, 48)]);
+
+    // Back on the first buffer, its previous frame declared the 10x6 patch: both it and the new
+    // patch are redrawn and reported.
+    renderer.damage_next_frame(Rect::new(40.0, 20.0, 10.0, 8.0));
+    renderer.draw(|frame| frame.rect(Rect::new(40.0, 20.0, 10.0, 8.0), Color::hex(0x0000ff)));
+    let rects = renderer.damaged_rects();
+    assert!(rects.contains(&prect(2, 2, 10, 6)), "{rects:?}");
+    assert!(rects.contains(&prect(40, 20, 10, 8)), "{rects:?}");
+    assert!(rects.len() <= 3);
+}
+
+/// Replays the reported physical damage rectangles from `current` onto a copy of `previous`,
+/// as a host with one persistent texture does, and returns the replayed image.
+fn replay_damage_rects(
+    previous: &[u32],
+    current: &[u32],
+    width: u32,
+    rects: &[PhysicalRect],
+) -> Vec<u32> {
+    let mut replayed = previous.to_vec();
+    let stride = width as usize;
+    for rect in rects {
+        let (x, y, w, h) = (
+            rect.x as usize,
+            rect.y as usize,
+            rect.width as usize,
+            rect.height as usize,
+        );
+        for row in y..y + h {
+            let start = row * stride + x;
+            replayed[start..start + w].copy_from_slice(&current[start..start + w]);
+        }
+    }
+    replayed
+}
+
+#[test]
+fn rotated_buffer_scroll_back_covers_previous_snapshot_delta() {
+    // 200x200, two buffers, red 10x10 block at x=20..30, y=30..40; scroll panel (10,10,80,80).
+    let area = Rect::new(10.0, 10.0, 80.0, 80.0);
+    let red = Color::hex(0xef4444);
+    let initial = |frame: &mut Frame<'_>| {
+        frame.rect(Rect::new(20.0, 30.0, 10.0, 10.0), red);
+    };
+    let mut renderer = Renderer::offscreen(200.0, 200.0, 1.0, Color::hex(0xffffff))
+        .unwrap()
+        .with_buffers(2);
+
+    // Frame 1 draws buffer 0; frame 2 declares a 1x1 corner patch so buffer 1 draws the same
+    // frame and its history entry is present for the two-buffer rotation step.
+    renderer.draw(initial);
+    renderer.damage_next_frame(Rect::new(0.0, 0.0, 1.0, 1.0));
+    renderer.draw(initial);
+
+    // Frame 3: scroll right by 10 into buffer 0 and paint the red block at x=30; save the snapshot.
+    renderer.scroll_next_frame(area, 10.0, 0.0);
+    renderer.draw(|frame| frame.rect(Rect::new(30.0, 30.0, 10.0, 10.0), red));
+    let previous_pixels = renderer.snapshot().unwrap().pixels.clone();
+
+    // Frame 4: scroll the same panel back left by 10 into buffer 1 and paint the block at x=20.
+    renderer.scroll_next_frame(area, -10.0, 0.0);
+    renderer.draw(|frame| frame.rect(Rect::new(20.0, 30.0, 10.0, 10.0), red));
+    let current = renderer.snapshot().unwrap();
+    let current_pixels = current.pixels.clone();
+    assert_eq!((current.width, current.height), (200, 200));
+
+    let differ = previous_pixels.iter().zip(&current_pixels).filter(|(a, b)| a != b).count();
+    assert_eq!(
+        differ, 200,
+        "the two consecutive snapshots differ in 200 pixels"
+    );
+
+    let reported = renderer.damaged_rects().to_vec();
+    let replayed = replay_damage_rects(&previous_pixels, &current_pixels, current.width, &reported);
+    let stale = replayed.iter().zip(&current_pixels).filter(|(a, b)| a != b).count();
+    assert_eq!(
+        stale, 0,
+        "replaying reported rects {reported:?} left {stale} stale pixels"
+    );
+    assert_eq!(
+        reported,
+        vec![prect(10, 10, 80, 80)],
+        "the panel delta from the previous snapshot must be covered"
+    );
+    assert!(
+        reported
+            .iter()
+            .map(|rect| u64::from(rect.width) * u64::from(rect.height))
+            .sum::<u64>()
+            < 200 * 200,
+        "must not fall back to the whole frame"
+    );
+
+    // A repeated identical scroll back frame stays static and empty.
+    renderer.damage_next_frame(Rect::new(0.0, 0.0, 0.0, 0.0));
+    renderer.draw(|_| {});
+    assert!(renderer.damaged_rects().is_empty());
+}
