@@ -979,25 +979,35 @@ fn an_escape_closes_one_dialog_not_the_one_opened_in_its_place() {
 }
 
 #[test]
-fn a_restyled_dialog_stays_in_the_window_with_its_bottom_row() {
-    struct Settings;
+fn a_restyled_dialog_keeps_its_bottom_button_in_reach() {
+    struct Settings(f32);
     impl App for Settings {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             ui.open_dialog("settings");
-            let panel = ui.dialog("settings").panel(|s| s.w(2000).h(2000).p(0));
+            let height = self.0;
+            let panel = ui.dialog("settings").panel(|s| s.w_fill().h(height).p(0));
             panel.children(|ui| {
+                for row in 0..30 {
+                    ui.text(row);
+                }
                 ui.spacer();
                 ui.button("Save");
             });
         }
     }
-    let mut harness = large(Settings);
-    harness.settle();
-    let panel = harness.only(Role::Dialog).rect();
-    assert!(panel.w < 600.0 && panel.h < 400.0, "{panel:?}");
-    let save = harness.get(Role::Button, "Save").rect();
-    assert!(
-        panel.y + panel.h - (save.y + save.h) < 2.0,
-        "{panel:?} {save:?}"
-    );
+    // Less than the content, and more than the window.
+    for height in [200.0, 2000.0] {
+        let mut harness = large(Settings(height));
+        harness.settle();
+        let panel = harness.only(Role::Dialog).rect();
+        assert!(
+            panel.w > 500.0 && panel.w < 600.0 && panel.h < 400.0,
+            "{panel:?}"
+        );
+        harness.scroll_at((300.0, 200.0), 0.0, 5000.0);
+        harness.settle();
+        let save = harness.get(Role::Button, "Save").rect();
+        let gap = panel.y + panel.h - (save.y + save.h);
+        assert!((0.0..2.0).contains(&gap), "{height}: {panel:?} {save:?}");
+    }
 }

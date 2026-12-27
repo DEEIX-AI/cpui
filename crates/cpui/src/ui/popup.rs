@@ -1034,8 +1034,15 @@ impl<'a> Ui<'a> {
     /// Places a dialog's panel in the middle of the window and no wider than it, fading and
     /// rising in with `shown`.
     fn dialog_panel(&self, mut style: Style, shown: f32) -> (Place, Style, Option<f32>) {
-        let (window, _) = self.renderer.logical_size();
-        style.max_width = style.max_width.min((window - 2.0 * DIALOG_MARGIN).max(0.0));
+        let (width, height) = self.renderer.logical_size();
+        // A floating panel has only the window to fill or to take a share of.
+        let of = |size, whole: f32| match size {
+            Sizing::Grow(_) => Sizing::Fixed(whole),
+            Sizing::Percent(share) => Sizing::Fixed(whole * share),
+            size => size,
+        };
+        (style.width, style.height) = (of(style.width, width), of(style.height, height));
+        style.max_width = style.max_width.min((width - 2.0 * DIALOG_MARGIN).max(0.0));
         // Content nearer the edge than the corners are round would cover them.
         let p = style.padding;
         style.clip |= p.top.min(p.right).min(p.bottom).min(p.left) < style.radius.max();
@@ -2042,8 +2049,9 @@ impl<'a> Dialog<'_, 'a> {
     /// Restyles the panel with `f`, which takes its default style: any size, padding, gap,
     /// border, corner radius or color of [`Style`].
     ///
-    /// The panel stays inside the window. It grows with its content up to the window's height,
-    /// or `max_h`, and scrolls beyond; with `h` set, a spacer in the content reaches the bottom.
+    /// The panel stays inside the window, which `w_fill`, `h_fill` and percentages are of. It
+    /// grows with its content up to the window's height, or `max_h`, and scrolls beyond; with
+    /// `h` set, a spacer in the content reaches the bottom.
     /// Where the padding is less than the corner radius, the content is clipped to the corners.
     ///
     /// # Examples
