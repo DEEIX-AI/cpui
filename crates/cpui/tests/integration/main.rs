@@ -19,6 +19,7 @@ mod combobox_free_text;
 mod context_menu;
 mod controls;
 mod custom_widgets;
+mod damaged_rects;
 mod description_list;
 mod design;
 mod dialog;
