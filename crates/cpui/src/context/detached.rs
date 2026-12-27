@@ -70,6 +70,8 @@ impl Context {
                 });
             }
         }
+        // Their windows stack in this order, so those on top come last.
+        detached.sort_unstable_by_key(|d| d.layer);
         self.detached = detached;
         self.detached.len() != before
     }

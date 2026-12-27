@@ -43,6 +43,10 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Selects, comboboxes, date pickers and color pickers opened from the keyboard are no longer covered by their tooltips, which also took the first press of Escape. (#685)
+- An open tooltip lies over overlays and other floats declared after it. (#685)
+- With transitions off, one press of Escape closes one dialog, not also a confirmation opened as it closes. (#685)
+- A closable badge with an empty text no longer gives an accessibility tree that is rejected with a panic. (#685)
 - Windows: a launch sends nothing to a `SingleInstance` pipe that another user, not an administrator, made first under its name, and gets `Error::Unreachable`. No pipe server can impersonate it. (#671)
 - macOS and iOS: a dropped `Renderer` takes its layer off the window, which no longer shows its last frame or gathers a layer for each renderer made anew. (#670)
 - Animations paced by a timer, as on Linux and on macOS before 14, keep the screen's refresh rate: each late wake no longer delays the frames after it. (#667)
