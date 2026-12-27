@@ -892,7 +892,7 @@ impl<'a> Ui<'a> {
     /// Keeps the dialog `id` for this frame and returns whether it is open. Escape, and with
     /// `scrim_closes` a click on the scrim, closes it first.
     fn dialog_open(&mut self, id: Id, scrim_closes: bool) -> bool {
-        let scrim = self.peek_id(Kind::Overlay);
+        let scrim = scrim_id(id);
         let ctx = &mut *self.ctx;
         let Some(state) = ctx.dialogs.get_mut(&id) else {
             return false;
@@ -1080,6 +1080,7 @@ impl<'a> Ui<'a> {
     /// no input or focus while it goes.
     fn modal<R>(
         &mut self,
+        dialog: Id,
         (place, style, margin): (Place, Style, Option<f32>),
         (title, description): (Option<Range<u32>>, Option<Range<u32>>),
         (open, shown): (bool, f32),
@@ -1087,9 +1088,10 @@ impl<'a> Ui<'a> {
     ) -> (R, Id, u32) {
         let t = self.ctx.theme;
         let scrim = Style::default().bg(t.scrim).opacity(shown);
-        self.float_layer(Place::Fill, scrim, open, |_| {});
+        let (.., scrim) = self.float_layer(Place::Fill, scrim, false, |_| {});
         if open {
-            self.ctx.modal = self.ctx.widgets.last().map(|&(_, node)| node);
+            self.ctx.widgets.push((scrim_id(dialog), scrim));
+            self.ctx.modal = Some(scrim);
         }
         let outer = std::mem::replace(&mut self.in_modal, true);
         let body = |ui: &mut Ui<'a>| {
@@ -1109,6 +1111,12 @@ impl<'a> Ui<'a> {
         }
         (result, id, node)
     }
+}
+
+/// The id of the scrim of the dialog `id`, which takes its Escape and the clicks beside it. It
+/// is named after the dialog, so that the next one declared in its place takes neither.
+fn scrim_id(id: Id) -> Id {
+    id.with("scrim")
 }
 
 /// A popover being declared, created by [`Ui::popover`].
@@ -2096,7 +2104,7 @@ impl<'a> Dialog<'_, 'a> {
             None
         };
         let ((result, scrim, target), _, panel) =
-            ui.modal(panel, (self.title, None), (open, shown), |ui| {
+            ui.modal(self.id, panel, (self.title, None), (open, shown), |ui| {
                 let saved = std::mem::replace(&mut ui.entry_target, opening.map(|_| None));
                 let scrim = ui.ctx.modal;
                 let result = f(ui);
@@ -2242,7 +2250,7 @@ impl<'a> Sheet<'_, 'a> {
         }));
         let panel = ui.sheet_panel(self.side, size, shown);
         let header = (self.title, self.description);
-        let result = ui.modal(panel, header, (open, shown), f).0;
+        let result = ui.modal(self.id, panel, header, (open, shown), f).0;
         open.then_some(result)
     }
 }
@@ -2410,7 +2418,7 @@ impl<'a> Drawer<'_, 'a> {
         // The scrim clears as the drawer is dragged away.
         let dim = shown * (1.0 - (drag.down / height.max(1.0)).min(1.0));
         let panel = (Place::Edge(Side::Bottom), style, None);
-        let (result, ..) = ui.modal(panel, (None, None), (open, dim), |ui| {
+        let (result, ..) = ui.modal(self.id, panel, (None, None), (open, dim), |ui| {
             let strip = Style::row().w_fill().h(DRAWER_GRIP).center();
             let node = ui.open(strip, crate::element::Content::Box);
             ui.ctx.widgets.push((grip, node));
@@ -2574,7 +2582,7 @@ impl AlertDialog<'_, '_> {
         let danger = self.danger;
         let header = (Some(self.title.clone()), description);
         let frame = ui.dialog_panel(self.width, ALERT_WIDTH, shown);
-        let (answer, panel, _) = ui.modal(frame, header, (open, shown), |ui| {
+        let (answer, panel, _) = ui.modal(id, frame, header, (open, shown), |ui| {
             ui.answers((cancel, accept), danger, Size::Medium)
         });
         let (cancel, confirm) = answer;

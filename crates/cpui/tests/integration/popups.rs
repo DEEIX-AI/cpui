@@ -954,3 +954,26 @@ fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
         Some("From a label")
     );
 }
+
+#[test]
+fn an_escape_closes_one_dialog_not_the_one_opened_in_its_place() {
+    struct Editor;
+    impl App for Editor {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if ui.button("Open").clicked() {
+                ui.open_dialog("edit");
+            }
+            ui.dialog("edit").title("Edit").children(|_| {});
+            if ui.dialog_dismissed("edit") {
+                ui.open_dialog("discard");
+            }
+            ui.alert_dialog("discard", "Discard changes?").confirm("Discard").confirmed();
+        }
+    }
+    // Without transitions the editor is gone at once, and the confirmation takes its place.
+    let mut harness = large(Editor);
+    harness.click(Role::Button, "Open");
+    harness.key(Key::Escape);
+    harness.settle();
+    assert!(harness.find(Role::Button, "Discard").is_some());
+}
