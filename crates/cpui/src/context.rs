@@ -1745,6 +1745,11 @@ impl Context {
         Some((self.around[at].1, self.around[at].2))
     }
 
+    /// What bounds the shadow and the ring of node `i`.
+    pub(crate) fn outer_clip(&self, i: usize) -> Rect {
+        self.around(i).map_or(self.clips[i], |around| around.0)
+    }
+
     /// The node float `i` was opened from: its parent, or for the handles and the edit menu of a
     /// text, which are declared at the end of the frame, that text.
     fn float_opener(&self, i: usize) -> usize {

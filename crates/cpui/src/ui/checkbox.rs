@@ -45,6 +45,14 @@ impl Label {
         }
         style
     }
+
+    /// Declares the label's `text` if this is its place: `first`, before the control, or after it.
+    pub(super) fn text(self, ui: &mut Ui<'_>, text: &Range<u32>, first: bool) {
+        if self.left == first {
+            let theme = ui.ctx.theme;
+            ui.text_leaf_range(text.clone(), theme.font_size, theme.foreground, false);
+        }
+    }
 }
 
 impl<'a> Ui<'a> {
@@ -148,12 +156,7 @@ impl Widget for Checkbox<'_> {
         let style = self.label.row(Style::row().gap(8)).dimmed(&theme, disabled);
         let node = ui.open(style, Content::Box);
         ui.interactive(id, node);
-        let label = |ui: &mut Ui<'_>| {
-            ui.text_leaf_range(self.text.clone(), theme.font_size, theme.foreground, false);
-        };
-        if self.label.left {
-            label(ui);
-        }
+        self.label.text(ui, &self.text, true);
         let size = theme.font_size + 2.0;
         ui.leaf(
             // The ring goes around the box, not the label.
@@ -169,9 +172,7 @@ impl Widget for Checkbox<'_> {
                 hover,
             },
         );
-        if !self.label.left {
-            label(ui);
-        }
+        self.label.text(ui, &self.text, false);
         ui.ctx.tree.close();
         let access = ui.describe(id, node, accesskit::Role::CheckBox);
         (access.label, access.toggled) = (self.text, Some(*self.checked));

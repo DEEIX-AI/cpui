@@ -362,7 +362,8 @@ impl Context {
         let area = |r: Rect| r.w * r.h;
         let shadowed: f32 = (start + 1..end)
             .filter_map(|i| {
-                self.shadow_ink(i).map(|r| area(r.intersect(self.clips[i]).intersect(clip)))
+                self.shadow_ink(i)
+                    .map(|r| area(r.intersect(self.outer_clip(i)).intersect(clip)))
             })
             .sum();
         if shadowed * SHADOW_COST < area(clip) {
@@ -531,7 +532,7 @@ impl Context {
         if let Some(ink) = self.shadow_ink(i) {
             reach = union(reach, ink);
         }
-        let reach = reach.intersect(self.around(i).map_or(self.clips[i], |a| a.0));
+        let reach = reach.intersect(self.outer_clip(i));
         if visible(reach) {
             reach
         } else {

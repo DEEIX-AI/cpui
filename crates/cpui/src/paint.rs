@@ -607,11 +607,11 @@ fn ring_inside(ctx: &Context, i: usize) -> bool {
     let window = ctx.tree.nodes[0].rect;
     // A floating node escapes its parent's clip, to the window or, for a popup that may leave
     // it, to the screen.
-    let around = ctx.around(i).map_or(ctx.clips[i], |a| a.0);
+    let bounds = ctx.outer_clip(i);
     let shown = if node.float.is_some() {
-        around
+        bounds
     } else {
-        window.intersect(around)
+        window.intersect(bounds)
     };
     // Where it is laid out, which drawing may shift while scrolling.
     let t = ctx.tree.transform_of(i);

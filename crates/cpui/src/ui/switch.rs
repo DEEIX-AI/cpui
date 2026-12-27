@@ -156,12 +156,7 @@ impl Widget for Switch<'_> {
         if !disabled {
             ui.ctx.widgets.push((id, node));
         }
-        let label = |ui: &mut Ui<'_>| {
-            ui.text_leaf_range(self.text.clone(), theme.font_size, theme.foreground, false);
-        };
-        if self.label.left {
-            label(ui);
-        }
+        self.label.text(ui, &self.text, true);
         let track = ui.leaf(
             // The ring goes around the track, not the label.
             Style::default().w(TRACK_WIDTH).h(20).rounded(10).focus_ring(&theme, ring),
@@ -177,9 +172,7 @@ impl Widget for Switch<'_> {
                 },
             },
         );
-        if !self.label.left {
-            label(ui);
-        }
+        self.label.text(ui, &self.text, false);
         ui.ctx.tree.close();
         // Revealing a larger target must show the track and its ring, not just its padding.
         let focus = if self.min_width > 0.0 || self.min_height > 0.0 {

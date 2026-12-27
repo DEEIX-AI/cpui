@@ -562,17 +562,10 @@ impl Tree {
     fn fit(&mut self, axis: Axis) {
         for i in (0..self.nodes.len()).rev() {
             let node = &self.nodes[i];
-            let (pad, sizing, content) = match axis {
-                Axis::X => (
-                    node.style.padding.left + node.style.padding.right,
-                    node.style.width,
-                    node.content.0,
-                ),
-                Axis::Y => (
-                    node.style.padding.top + node.style.padding.bottom,
-                    node.style.height,
-                    node.content.1,
-                ),
+            let (pad, sizing) = (padding(&node.style, axis), sizing_of(node, axis));
+            let content = match axis {
+                Axis::X => node.content.0,
+                Axis::Y => node.content.1,
             };
             let along = main_axis(node.style.direction) == Some(axis);
             let wraps = node.wraps();
@@ -617,10 +610,7 @@ impl Tree {
                     },
                 ),
                 // A clipping container scrolls and ignores content size, except up to a max size.
-                _ if (along || node.both_axes)
-                    && node.style.clip
-                    && limits(&node.style, axis).1.is_infinite() =>
-                {
+                _ if clips_along(node, axis) && limits(&node.style, axis).1.is_infinite() => {
                     (0.0, 0.0)
                 }
                 // Wrapping: as wide as the widest child, as high as all lines.
@@ -680,10 +670,7 @@ impl Tree {
             if node.first == NONE {
                 continue;
             }
-            let pad = match axis {
-                Axis::X => node.style.padding.left + node.style.padding.right,
-                Axis::Y => node.style.padding.top + node.style.padding.bottom,
-            };
+            let pad = padding(&node.style, axis);
             let child_scale = self.child_transform_of(i).map_or(1.0, |t| t.scale);
             let transformed = node.child_transform != NONE;
             let inner = (get(node.rect, axis) - pad).max(0.0) / child_scale;
@@ -858,14 +845,8 @@ impl Tree {
         let growers = self.in_flow(i as u32).filter(|c| grower(c, axis).is_some());
         let tight = growers.map(natural).sum::<f32>() > avail + 0.5;
         let floor = |c: &Node| {
-            let along = main_axis(c.style.direction) == Some(axis) || c.both_axes;
-            if tight && along && c.style.clip {
-                let pad = c.style.padding;
-                let pad = match axis {
-                    Axis::X => pad.left + pad.right,
-                    Axis::Y => pad.top + pad.bottom,
-                };
-                clamp(&c.style, axis, pad)
+            if tight && clips_along(c, axis) {
+                clamp(&c.style, axis, padding(&c.style, axis))
             } else {
                 natural(c)
             }
@@ -1590,6 +1571,18 @@ fn clamp(style: &Style, axis: Axis, v: f32) -> f32 {
     let (lo, hi) = limits(style, axis);
     let v = if v.is_finite() { v } else { 0.0 };
     v.min(hi).max(lo)
+}
+
+/// Whether `node` clips what runs past it along `axis`, so that its content need not fit.
+fn clips_along(node: &Node, axis: Axis) -> bool {
+    node.style.clip && (node.both_axes || main_axis(node.style.direction) == Some(axis))
+}
+
+fn padding(style: &Style, axis: Axis) -> f32 {
+    match axis {
+        Axis::X => style.padding.left + style.padding.right,
+        Axis::Y => style.padding.top + style.padding.bottom,
+    }
 }
 
 fn grower(node: &Node, axis: Axis) -> Option<f32> {
