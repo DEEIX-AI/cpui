@@ -60,7 +60,7 @@ fn latin_breaks_at_spaces_and_trims_trailing_space() {
 fn editable_wrapping_keeps_trailing_spaces() {
     fn editable(text: &str, width: f32) -> Vec<&str> {
         let mut out = Vec::new();
-        break_editable_lines(text, width, &mut { w }, |r| out.push(&text[r]));
+        break_editable_lines(text, 0, width, &mut { w }, |r| out.push(&text[r]));
         out
     }
     assert_eq!(editable("hello ", 120.0), ["hello "]);
@@ -229,6 +229,14 @@ fn scripts_without_spaces_split_anywhere_without_the_feature() {
 /// Random edits wrapped again incrementally give the lines of wrapping from scratch.
 #[test]
 fn rewrapping_after_edits_matches_wrapping_from_scratch() {
+    /// Offsets index the whole text, which measurers look up paragraphs in.
+    struct Whole<'a>(&'a str);
+    impl Measure for Whole<'_> {
+        fn width(&mut self, text: &str, range: Range<usize>) -> f32 {
+            assert_eq!(self.0.get(range.clone()), Some(&text[range.clone()]));
+            w(&text[range])
+        }
+    }
     let mut seed = 0x2545_f491_4f6c_dd1du64;
     let mut next = |n: usize| {
         seed ^= seed << 13;
@@ -266,9 +274,11 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
             let b = at(&mut next, &text).max(a);
             let inserted: String = (0..next(4)).map(|_| piece(&mut next)).collect();
             text.replace_range(a..b, &inserted);
-            wrapped.rewrap(&text, width, (0, 0), w, &mut kept);
+            wrapped.rewrap(&text, width, (0, 0), Whole(&text), &mut kept);
             let mut fresh = Vec::new();
-            break_editable_lines(&text, width, &mut { w }, |r| fresh.push((r.start, r.end)));
+            break_editable_lines(&text, 0, width, &mut { w }, |r| {
+                fresh.push((r.start, r.end))
+            });
             assert_eq!(kept, fresh, "{text:?} at {width}");
         }
     }
