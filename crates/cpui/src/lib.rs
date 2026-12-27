@@ -158,7 +158,7 @@ pub use date::{Date, ParseDateError, ParseTimeError, Time};
 pub use drag_out::{DragEnd, DragOut};
 pub use file_dialog::{FileDialog, FileDialogKind, FileDialogOutcome, FileFilter};
 pub use id::Id;
-pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Pinch, Shortcut};
+pub use input::{CursorIcon, Input, Key, KeyCode, Mods, Pinch, PointerFramePacer, Shortcut};
 pub use inspect::{FocusChange, FocusVia, FrameTiming};
 pub use layout::{Place, Side};
 pub use locale::{Locale, preferred_languages};

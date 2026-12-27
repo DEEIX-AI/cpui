@@ -25,7 +25,7 @@ use crate::context::{Context, FrameOutput, MOMENTUM_HANDOFF};
 use crate::drag_out::drag_image;
 use crate::drag_out::{DragEnd, DragOut};
 use crate::id::Id;
-use crate::input::{CursorIcon, Key, KeyCode, Shortcut};
+use crate::input::{CursorIcon, Key, KeyCode, PointerFramePacer, Shortcut};
 use crate::locale::Locale;
 use crate::platform::{self, Instant, MOBILE, Native, TextEvent, screens};
 use crate::theme::Theme;
@@ -222,6 +222,10 @@ pub(super) struct View {
     /// Something besides the animation clock has asked for a frame, so `ui` runs in the next
     /// one; see [`Context::ticked`].
     pub(super) changed: Cell<bool>,
+    /// Coalesces high-frequency pointer moves into one frame per ~60 Hz deadline.
+    pointer_pacer: PointerFramePacer,
+    /// Mouse buttons physically held, bypassing pointer coalescing while dragging.
+    mouse_buttons: MouseButtons,
     pub(super) wake: Option<Instant>,
     /// What the animation timer counts from: when the last frame started, or when it was due if
     /// the timer asked for it.
@@ -267,6 +271,21 @@ pub(super) struct View {
     /// Got input that may change app state: redraw the other windows too.
     pub(super) touched: bool,
     attention: Asked,
+}
+
+/// Mouse buttons physically held, bypassing pointer coalescing while dragging.
+#[derive(Debug, Default)]
+struct MouseButtons {
+    left: bool,
+    right: bool,
+    middle: bool,
+}
+
+impl MouseButtons {
+    /// Returns whether any mouse button is held.
+    fn held(&self) -> bool {
+        self.left || self.right || self.middle
+    }
 }
 
 /// The attention a window asked the system for, so that asking again every frame does not
@@ -349,6 +368,8 @@ impl View {
             screen: None,
             animating: false,
             changed: Cell::new(true),
+            pointer_pacer: PointerFramePacer::default(),
+            mouse_buttons: MouseButtons::default(),
             wake: None,
             last_frame: Instant::now(),
             due: None,
@@ -653,8 +674,10 @@ impl View {
             }
         }
         ctx.ticked = !self.changed.replace(false);
+        let started = Instant::now();
+        self.pointer_pacer.frame_started(started);
         // The timer counts from the start, so that drawing does not lengthen the interval.
-        self.last_frame = self.due.take().unwrap_or_else(Instant::now);
+        self.last_frame = self.due.take().unwrap_or(started);
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
         let composing = !ctx.input.preedit.is_empty();
@@ -911,6 +934,7 @@ impl View {
         self.ctx.input.pointer = None;
         self.edge = None;
         self.ctx.set_window_focused(false);
+        self.mouse_buttons = MouseButtons::default();
         self.popups.close();
         let Some(surface) = &mut self.surface else {
             return;
@@ -1394,8 +1418,14 @@ impl View {
         self.ctx.pointer_outside = false;
         // A mouse moved after a touch hovers again.
         let was_touch = std::mem::take(&mut self.ctx.input.touch);
-        if was_touch || self.ctx.pointer_moved() {
+        let moved = was_touch || self.ctx.pointer_moved() || self.mouse_buttons.held();
+        if !moved {
+            return;
+        }
+        if was_touch || self.mouse_buttons.held() {
             self.redraw();
+        } else {
+            self.pointer_pacer.request(Instant::now());
         }
     }
 
@@ -1466,6 +1496,7 @@ impl View {
                     }
                     return;
                 }
+                self.mouse_buttons.left = state == ElementState::Pressed;
                 let input = &mut self.ctx.input;
                 input.touch = false;
                 match state {
@@ -1476,22 +1507,26 @@ impl View {
                 self.redraw();
             }
             WindowEvent::MouseInput {
-                state: ElementState::Pressed,
+                state,
                 button: MouseButton::Right,
                 ..
             } => {
-                (self.ctx.input.secondary, self.ctx.input.touch) = (true, false);
-                if trace {
-                    eprintln!("cpui: secondary press at {:?}", self.ctx.input.pointer);
+                self.mouse_buttons.right = state == ElementState::Pressed;
+                if state == ElementState::Pressed {
+                    (self.ctx.input.secondary, self.ctx.input.touch) = (true, false);
+                    if trace {
+                        eprintln!("cpui: secondary press at {:?}", self.ctx.input.pointer);
+                    }
+                    self.touched = true;
+                    self.redraw();
                 }
-                self.touched = true;
-                self.redraw();
             }
             WindowEvent::MouseInput {
                 state,
                 button: MouseButton::Middle,
                 ..
             } => {
+                self.mouse_buttons.middle = state == ElementState::Pressed;
                 if state == ElementState::Pressed {
                     self.track_edge(None);
                 }
@@ -1654,6 +1689,9 @@ impl View {
                 self.redraw();
             }
             WindowEvent::Focused(focused) => {
+                if !focused {
+                    self.mouse_buttons = MouseButtons::default();
+                }
                 // An X11 window stays marked until told otherwise, and then cannot ask again.
                 if self.attention.focus(focused)
                     && X11
@@ -1809,6 +1847,14 @@ impl View {
         if !self.visible {
             return wake;
         }
+        let (pointer_due, pointer_next) =
+            pointer_poll(&self.pointer_pacer, self.visible, self.minimized, now);
+        if let Some(time) = pointer_next {
+            at(time);
+        }
+        if pointer_due {
+            self.redraw();
+        }
         // The Android IME delivers text from the UI thread.
         #[cfg(target_os = "android")]
         if platform::android::text_pending() {
@@ -1919,6 +1965,24 @@ fn finish_file_dialog(pending: &mut Option<Arc<Id>>, request: &Arc<Id>) -> Optio
 fn frame_interval(millihertz: Option<u32>) -> Duration {
     let rate = millihertz.filter(|&mhz| mhz >= 20_000).unwrap_or(60_000);
     Duration::from_micros(1_000_000_000 / u64::from(rate))
+}
+
+/// Returns whether a pending pointer frame is due at `now`, and the next pointer deadline to
+/// wait for, skipping hidden or minimized windows.
+fn pointer_poll(
+    pacer: &PointerFramePacer,
+    visible: bool,
+    minimized: bool,
+    now: Instant,
+) -> (bool, Option<Instant>) {
+    if !visible || minimized {
+        return (false, None);
+    }
+    match pacer.deadline() {
+        Some(due) if now >= due => (true, None),
+        Some(due) => (false, Some(due)),
+        None => (false, None),
+    }
 }
 
 fn named_key(key: NamedKey) -> Option<Key> {
@@ -2032,5 +2096,42 @@ mod tests {
             assert_eq!(frame_interval(rate), sixty);
         }
         assert_eq!(frame_interval(Some(120_000)), Duration::from_micros(8_333));
+    }
+
+    #[test]
+    fn pointer_drag_bypasses_pointer_coalescing_for_every_mouse_button() {
+        assert!(!MouseButtons::default().held());
+        for buttons in [
+            MouseButtons {
+                left: true,
+                ..MouseButtons::default()
+            },
+            MouseButtons {
+                right: true,
+                ..MouseButtons::default()
+            },
+            MouseButtons {
+                middle: true,
+                ..MouseButtons::default()
+            },
+        ] {
+            assert!(buttons.held());
+        }
+    }
+
+    #[test]
+    fn pointer_wait_skips_hidden_and_minimized_windows() {
+        let t0 = Instant::now();
+        let mut pacer = PointerFramePacer::default();
+        pacer.frame_started(t0);
+        pacer.request(t0 + Duration::from_millis(3));
+        let due = t0 + Duration::from_nanos(16_666_667);
+        assert_eq!(
+            pointer_poll(&pacer, true, false, t0 + Duration::from_millis(4)),
+            (false, Some(due))
+        );
+        assert_eq!(pointer_poll(&pacer, true, false, due), (true, None));
+        assert_eq!(pointer_poll(&pacer, false, false, due), (false, None));
+        assert_eq!(pointer_poll(&pacer, true, true, due), (false, None));
     }
 }

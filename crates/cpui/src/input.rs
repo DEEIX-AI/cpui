@@ -1,5 +1,9 @@
 //! Pointer, wheel, key, text and input method input of one frame.
 
+use std::time::Duration;
+
+use crate::platform::Instant;
+
 /// A named key or editing action.
 ///
 /// # Examples
@@ -720,6 +724,110 @@ impl Input {
         }
         let factor = self.pinch.map_or(1.0, |p| p.factor) * factor;
         self.pinch = Some(Pinch { factor, center });
+    }
+}
+
+/// Minimum spacing between pointer-driven CPUI frame starts (about 60 Hz).
+const POINTER_FRAME_INTERVAL: Duration = Duration::from_nanos(16_666_667);
+
+/// Coalesces high-frequency pointer moves into at most one CPUI frame per display refresh.
+///
+/// The host records each move with [`Self::request`], starts a frame when [`Self::deadline`] is
+/// due, and reports every UI frame start through [`Self::frame_started`]. Any UI frame consumes
+/// the pending request and restarts the ~60 Hz start-time interval, so continuous movement
+/// neither starves nor slides the deadline forward.
+///
+/// # Examples
+///
+/// ```
+/// use std::time::{Duration, Instant};
+/// use cpui::PointerFramePacer;
+///
+/// let start = Instant::now();
+/// let mut pacer = PointerFramePacer::default();
+/// pacer.request(start);
+/// assert_eq!(pacer.deadline(), Some(start));
+/// pacer.frame_started(start);
+/// assert_eq!(pacer.deadline(), None);
+/// pacer.request(start + Duration::from_millis(4));
+/// assert_eq!(pacer.deadline(), Some(start + Duration::from_nanos(16_666_667)));
+/// ```
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PointerFramePacer {
+    pending_deadline: Option<Instant>,
+    last_frame_start: Option<Instant>,
+}
+
+impl PointerFramePacer {
+    /// Records a pointer move at `now`.
+    ///
+    /// The first request before any frame has started schedules an immediate frame. Requests
+    /// made while one is pending coalesce into that same deadline; once the ~60 Hz interval since
+    /// the last frame start has elapsed, a new request is due immediately.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::{Duration, Instant};
+    /// use cpui::PointerFramePacer;
+    ///
+    /// let start = Instant::now();
+    /// let mut pacer = PointerFramePacer::default();
+    /// pacer.request(start);
+    /// pacer.request(start + Duration::from_millis(2));
+    /// assert_eq!(pacer.deadline(), Some(start));
+    /// ```
+    pub fn request(&mut self, now: Instant) {
+        if self.pending_deadline.is_some() {
+            return;
+        }
+        self.pending_deadline = Some(match self.last_frame_start {
+            Some(started) => started
+                .checked_add(POINTER_FRAME_INTERVAL)
+                .map_or(now, |earliest| earliest.max(now)),
+            None => now,
+        });
+    }
+
+    /// Returns the absolute time at which the pending pointer frame should start, or `None` when
+    /// no pointer move is waiting for a frame.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Instant;
+    /// use cpui::PointerFramePacer;
+    ///
+    /// let start = Instant::now();
+    /// let mut pacer = PointerFramePacer::default();
+    /// assert_eq!(pacer.deadline(), None);
+    /// pacer.request(start);
+    /// assert_eq!(pacer.deadline(), Some(start));
+    /// ```
+    pub fn deadline(&self) -> Option<Instant> {
+        self.pending_deadline
+    }
+
+    /// Reports a UI frame that started at `now`, consuming any pending pointer request and
+    /// restarting the ~60 Hz start-time interval.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::{Duration, Instant};
+    /// use cpui::PointerFramePacer;
+    ///
+    /// let start = Instant::now();
+    /// let mut pacer = PointerFramePacer::default();
+    /// pacer.request(start);
+    /// pacer.frame_started(start);
+    /// assert_eq!(pacer.deadline(), None);
+    /// pacer.request(start + Duration::from_millis(3));
+    /// assert_eq!(pacer.deadline(), Some(start + Duration::from_nanos(16_666_667)));
+    /// ```
+    pub fn frame_started(&mut self, now: Instant) {
+        self.pending_deadline = None;
+        self.last_frame_start = Some(now);
     }
 }
 
