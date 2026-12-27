@@ -46,6 +46,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A scroll area that fills and has a maximum size stays inside a parent smaller than its content.
 - A container that clips its children, such as a sheet, now draws its shadow and focus ring around it.
 - Selects, comboboxes, date pickers and color pickers opened from the keyboard are no longer covered by their tooltips, which also took the first press of Escape. (#685)
 - An open tooltip lies over overlays and other floats declared after it. (#685)

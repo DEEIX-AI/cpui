@@ -846,11 +846,28 @@ impl Tree {
     /// minimum if the total violation is positive, else only those above maximum. Freezing both
     /// at once would lose the space freed by the latter.
     fn share(&mut self, i: usize, axis: Axis, mut avail: f32, mut weight: f32) {
-        let floor = |c: &Node| {
+        let natural = |c: &Node| {
             if axis == Axis::X && c.shrink {
                 c.min_w
             } else {
                 get(c.rect, axis)
+            }
+        };
+        // One that clips and has a maximum is as large as its content, up to that. Where the
+        // parent has less room, it gives way, as one without a maximum does.
+        let growers = self.in_flow(i as u32).filter(|c| grower(c, axis).is_some());
+        let tight = growers.map(natural).sum::<f32>() > avail + 0.5;
+        let floor = |c: &Node| {
+            let along = main_axis(c.style.direction) == Some(axis) || c.both_axes;
+            if tight && along && c.style.clip {
+                let pad = c.style.padding;
+                let pad = match axis {
+                    Axis::X => pad.left + pad.right,
+                    Axis::Y => pad.top + pad.bottom,
+                };
+                clamp(&c.style, axis, pad)
+            } else {
+                natural(c)
             }
         };
         let bounded = |c: &Node, target: f32| target.min(limits(&c.style, axis).1).max(floor(c));

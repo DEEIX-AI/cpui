@@ -1401,13 +1401,15 @@ impl<'a> Ui<'a> {
         // Bounded, so that a panel that clips still grows with its content, up to here.
         let limit = (room - 2.0 * margin - 2.0 * border).max(0.0);
         panel.max_height = style.max_height.min(limit);
-        let body = Style::column().w_fill().gap(style.gap).padding(style.padding);
-        // A set height is passed on, so that a spacer in the content reaches the bottom: the
-        // panel bounds it then, as a maximum of its own would keep it from shrinking to fit.
-        let body = match style.height {
-            Sizing::Fixed(_) => body.h_fill(),
-            _ => body.max_h(panel.max_height),
-        };
+        let mut body = Style::column()
+            .w_fill()
+            .gap(style.gap)
+            .padding(style.padding)
+            .max_h(panel.max_height);
+        // A set height is passed on, so that a spacer in the content reaches the bottom.
+        if matches!(style.height, Sizing::Fixed(_)) {
+            body = body.h_fill();
+        }
         self.float_layer(place, panel, true, |ui| {
             ui.scroll_area(body, false, ScrollSetup::default(), f)
         })
