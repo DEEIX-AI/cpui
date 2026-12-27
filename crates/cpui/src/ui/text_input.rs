@@ -39,6 +39,7 @@ pub struct TextInput<'v> {
     max_rows: Option<u32>,
     mono: bool,
     no_wrap: bool,
+    break_anywhere: bool,
     autofocus: bool,
     /// The editable part of a combobox, which draws the frame: described as the combobox.
     bare: bool,
@@ -222,6 +223,7 @@ impl<'a> Ui<'a> {
             max_rows: None,
             mono: false,
             no_wrap: false,
+            break_anywhere: false,
             autofocus: false,
             bare: false,
             unframed: false,
@@ -424,6 +426,22 @@ impl Element<'_, '_, TextInput<'_>> {
     /// ```
     pub fn no_wrap(self) -> Self {
         self.with(|i| i.no_wrap = true)
+    }
+
+    /// Wraps the lines of a multiline input between any two characters, not only where words
+    /// end, so that each line is filled: hashes, Base64, hex dumps. A character made of several
+    /// code points, such as an emoji, stays whole, and the value is not changed.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut digest = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.textarea(&mut digest).mono().read_only().break_anywhere();
+    /// # });
+    /// ```
+    pub fn break_anywhere(self) -> Self {
+        self.with(|i| i.break_anywhere = true)
     }
 
     /// Takes the focus when first shown.
@@ -683,6 +701,7 @@ impl Widget for TextInput<'_> {
             max_rows,
             mono,
             no_wrap,
+            break_anywhere,
             autofocus,
             bare,
             unframed,
@@ -813,6 +832,7 @@ impl Widget for TextInput<'_> {
                 area_width: view.0,
                 password: password && !revealed,
                 mono,
+                anywhere: break_anywhere,
             },
             // Before the width is known, only paragraphs break: a pixel would put every
             // character on a line of its own.

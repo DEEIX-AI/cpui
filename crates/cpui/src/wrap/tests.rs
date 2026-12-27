@@ -300,3 +300,28 @@ fn glued_text_moves_to_the_next_line_whole() {
     break_lines(text, 80.0, Glued(4..16), |r| out.push(&text[r]));
     assert_eq!(out, ["see", "ada love", "lace now"]);
 }
+
+#[test]
+fn breaking_anywhere_fills_lines_and_keeps_characters_whole() {
+    struct Cells(bool);
+    impl Measure for Cells {
+        fn width(&mut self, text: &str, range: Range<usize>) -> f32 {
+            w(&text[range])
+        }
+        fn anywhere(&self) -> bool {
+            self.0
+        }
+    }
+    // The last character is an `e` with a combining accent: two code points.
+    let text = "ab cde\u{301}";
+    let (mut wrapped, mut lines) = (Wrapped::default(), Vec::new());
+    for (anywhere, expected) in [
+        (false, ["ab ", "cde\u{301}"]),
+        (true, ["ab cd", "e\u{301}"]),
+    ] {
+        // The same text at the same width: switching it wraps again.
+        wrapped.rewrap(text, 60.0, (0, 0), Cells(anywhere), &mut lines);
+        let shown: Vec<_> = lines.iter().map(|&(a, b)| &text[a..b]).collect();
+        assert_eq!(shown, expected);
+    }
+}

@@ -69,6 +69,8 @@ pub(super) struct Layout<'r> {
     pub(super) password: bool,
     /// In the monospace font.
     pub(super) mono: bool,
+    /// Lines wrap between any two characters.
+    pub(super) anywhere: bool,
 }
 
 impl Layout<'_> {
@@ -488,7 +490,8 @@ impl<'v> Editor<'v, '_> {
         let face = layout.size.to_bits() | u32::from(layout.mono) << 31;
         let fonts = layout.renderer.font_system();
         let measure = (face, fonts.revision());
-        let width_of = LabelMeasure::new(fonts, layout.face(), self.value);
+        let mut width_of = LabelMeasure::new(fonts, layout.face(), self.value);
+        width_of.anywhere = layout.anywhere;
         self.wrapped.measured = self.across;
         (self.wrapped).rewrap(self.value, width, measure, width_of, &mut self.lines);
     }
