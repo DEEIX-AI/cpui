@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `FrameOutput::damaged_rects()` reports at most three clipped physical-pixel rectangles of what a frame redrew (empty when unchanged, the whole target after whole-frame redraws), and the root-exported `PhysicalRect` gives their coordinates so hosts can upload only damaged regions into a persistent texture instead of the whole frame. (#689)
 - `break_anywhere` on a multiline input wraps its lines between any two characters, filling each, for hashes and other long values. (#687)
 - Checkboxes and switches can have the label before them with `label_left`, and take the width of their container with `w_fill`. (#686)
 - `Dialog::panel` and `AlertDialog::panel` restyle a dialog's panel: its size, padding, gap, border, corner radius and colors. (#686)
