@@ -2538,6 +2538,25 @@ impl AlertDialog<'_, '_> {
         self
     }
 
+    /// Restyles the panel with `f`, which takes its default style, as
+    /// [`Dialog::panel`] does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Color;
+    ///
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.alert_dialog("quit", "Quit the app?")
+    ///     .panel(|s| s.border(0, Color::hex(0)).rounded(14))
+    ///     .confirmed();
+    /// # });
+    /// ```
+    pub fn panel(mut self, f: impl FnOnce(Style) -> Style) -> Self {
+        self.panel = f(self.panel);
+        self
+    }
+
     /// The text below the title.
     ///
     /// # Examples
