@@ -43,6 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- An open tooltip lies over overlays and other floats declared after it.
 - With transitions off, one press of Escape closes one dialog, not also a confirmation opened as it closes.
 - A closable badge with an empty text no longer gives an accessibility tree that is rejected with a panic.
 - Windows: a launch sends nothing to a `SingleInstance` pipe that another user, not an administrator, made first under its name, and gets `Error::Unreachable`. No pipe server can impersonate it. (#671)

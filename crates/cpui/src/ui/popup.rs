@@ -329,7 +329,11 @@ impl<'a> Ui<'a> {
         };
         let (result, id, node) = self.float_layer(place.following(target.id), style, false, f);
         if open {
-            // Over everything, it takes Escape first, as in a dialog.
+            // Over every float, also one declared later, and first to take Escape, as in a
+            // dialog. Once fading out it is back where it was declared.
+            let nodes = &self.ctx.tree.nodes;
+            let floats = (node..nodes.len() as u32).filter(|&i| nodes[i as usize].float.is_some());
+            self.ctx.on_top.extend(floats);
             self.ctx.register_closer_at(closer, node);
             self.describe(id, node, accesskit::Role::Tooltip);
         }

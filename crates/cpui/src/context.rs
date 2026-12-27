@@ -454,6 +454,8 @@ pub struct Context {
     closers: Vec<(Id, Option<u32>)>,
     /// Topmost closable popup of the previous pass, the only one that gets Escape.
     escape_target: Option<Id>,
+    /// The float nodes of open tooltips, which lie over every other float.
+    pub(crate) on_top: Vec<u32>,
     /// Since when the pointer has hovered the current widget.
     pub(crate) hot_since: Option<Instant>,
     /// The installed translations' revision this context last followed.
@@ -924,6 +926,7 @@ impl Context {
             layer_parents: Vec::new(),
             closers: Vec::new(),
             escape_target: None,
+            on_top: Vec::new(),
             hot_since: None,
             #[cfg(feature = "i18n")]
             translations_seen: 0,
@@ -1626,6 +1629,7 @@ impl Context {
         self.culled.clear();
         self.row_scopes.clear();
         self.closers.clear();
+        self.on_top.clear();
         std::mem::swap(&mut self.tree_lines, &mut self.last_tree_lines);
         self.tree_lines.clear();
         self.grabbers.clear();
@@ -1746,9 +1750,15 @@ impl Context {
         self.clips.clear();
         self.clips_px.clear();
         self.layers.clear();
+        // A tooltip declared inside another is listed by both.
+        self.on_top.sort_unstable();
+        self.on_top.dedup();
+        // Layers follow the order floats are declared in, with those on top after the rest.
+        let floats = self.tree.nodes.iter().filter(|node| node.float.is_some()).count();
         self.layer_parents.clear();
-        self.layer_parents.push(0);
-        self.top_layer = 0;
+        self.layer_parents.resize(floats + 1, 0);
+        self.top_layer = floats as u16;
+        let (mut below, mut above) = (0, (floats - self.on_top.len()) as u16);
         for i in 0..n {
             let node = &self.tree.nodes[i];
             // Overlays escape the parent's clip and get their own layer.
@@ -1756,13 +1766,17 @@ impl Context {
                 let all = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
                 (all, (0, 0, i32::MAX, i32::MAX), 0)
             } else if node.float.is_some() {
-                self.top_layer += 1;
-                self.layer_parents.push(self.layers[self.float_opener(i)]);
+                let on_top = self.on_top.contains(&(i as u32));
+                let last = if on_top { &mut above } else { &mut below };
+                *last += 1;
+                let layer = *last;
+                let opener = self.layers[self.float_opener(i)];
+                self.layer_parents[usize::from(layer)] = opener;
                 let (window, screen) = (self.tree.nodes[0].rect, self.tree.screen);
                 let bounds = node.float.map_or(window, |place| {
                     float_bounds(place, node.at_pointer, window, screen)
                 });
-                (bounds, clip_pixels(bounds, scale), self.top_layer)
+                (bounds, clip_pixels(bounds, scale), layer)
             } else {
                 let p = node.parent as usize;
                 (self.clips[p], self.clips_px[p], self.layers[p])
