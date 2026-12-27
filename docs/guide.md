@@ -241,6 +241,9 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 Use `min_w` and `min_h` on a `switch` to enlarge its layout and pointer target without changing the
 track. If the switch has no visible label, give it a name with `aria_label`.
 
+In a list of settings, `.label_left().w_fill()` on a `checkbox` or a `switch` puts its label on the
+left and the control at the right edge.
+
 `disabled(true)` disables a widget. On a container, it disables all of its contents. Single
 choices are disabled with `disabled_options` on selects and comboboxes, `disabled_tabs` on tabs,
 and `disabled_dates` and `disabled_weekdays` on calendars and date pickers.

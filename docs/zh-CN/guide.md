@@ -203,6 +203,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 
 用 `switch` 的 `min_w` 和 `min_h` 扩大开关的布局和命中范围，不改变轨道尺寸。没有可见标签时，用 `aria_label` 为开关提供无障碍名称。
 
+在设置列表中，对 `checkbox` 或 `switch` 使用 `.label_left().w_fill()`，标签在左侧，控件靠右对齐。
+
 `disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。单个选项的停用：下拉和组合框用 `disabled_options`，标签页用 `disabled_tabs`，日历和日期选择器用 `disabled_dates` 与 `disabled_weekdays`。
 
 如果要绑定的值同时被其他代码借用，可先绑定一个局部副本，之后再写回：

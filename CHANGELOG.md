@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Checkboxes and switches can have the label before them with `label_left`, and take the width of their container with `w_fill`.
 - `AlertDialog::panel` restyles an alert dialog's panel, as `Dialog::panel` does.
 - `Dialog::panel` restyles a dialog's panel: its size, padding, gap, border, corner radius and colors.
 - `animated` on custom areas paints them again on every refresh through `App::paint`, without running `ui`, for waveforms, meters and other art that moves on its own. The gallery's waveform uses it. (#667)
