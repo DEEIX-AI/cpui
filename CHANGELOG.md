@@ -6,8 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- Checkboxes and switches can have the label before them with `label_left`, and take the width of their container with `w_fill`.
-- `Dialog::panel` and `AlertDialog::panel` restyle a dialog's panel: its size, padding, gap, border, corner radius and colors.
+- Checkboxes and switches can have the label before them with `label_left`, and take the width of their container with `w_fill`. (#686)
+- `Dialog::panel` and `AlertDialog::panel` restyle a dialog's panel: its size, padding, gap, border, corner radius and colors. (#686)
 - `animated` on custom areas paints them again on every refresh through `App::paint`, without running `ui`, for waveforms, meters and other art that moves on its own. The gallery's waveform uses it. (#667)
 - `Options::popups_outside` lets menus, context menus, popovers, selects, comboboxes, pickers, tooltips and overlays beside an anchor reach past a small window, in popup windows that never take the keyboard (macOS, Windows, X11). (#663)
 - `Frame::in_row` stretches box drawing, block elements and powerline separators to the height of a row, so that a grid with rows taller than the font's line box shows no gaps in its lines. (#653)
@@ -45,8 +45,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- A scroll area that fills and has a maximum size stays inside a parent smaller than its content.
-- A container that clips its children, such as a sheet, now draws its shadow and focus ring around it.
+- A scroll area that fills and has a maximum size stays inside a parent smaller than its content. (#686)
+- A container that clips its children, such as a sheet, now draws its shadow and focus ring around it. (#686)
 - Selects, comboboxes, date pickers and color pickers opened from the keyboard are no longer covered by their tooltips, which also took the first press of Escape. (#685)
 - An open tooltip lies over overlays and other floats declared after it. (#685)
 - With transitions off, one press of Escape closes one dialog, not also a confirmation opened as it closes. (#685)
