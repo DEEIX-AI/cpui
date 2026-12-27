@@ -389,6 +389,21 @@ fn trees_are_valid_for_the_platform_adapters() {
 }
 
 #[test]
+fn an_empty_closable_badge_keeps_the_tree_valid() {
+    // The badge has nothing to read and is not listed, but its button is.
+    struct Page;
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.badge(" ").closable();
+        }
+    }
+    let mut harness = sized(Page, 200.0, 80.0);
+    harness.frame();
+    accesskit_consumer::Tree::new(harness.ctx.accessibility(), true);
+    assert_eq!(harness.all(Role::Button).len(), 1);
+}
+
+#[test]
 fn duplicate_keys_keep_the_tree_valid() {
     // Two items under one key share an id, and a screen reader is often the first to see it.
     struct Duplicates;

@@ -268,7 +268,12 @@ impl Context {
         let mut top = Vec::new();
         for i in (0..self.access.len()).filter(|&i| shown[i]) {
             let id = node_id(self.access[i].id);
-            match parents[i] {
+            // Under the nearest ancestor that is listed: an empty badge is not, its button is.
+            let mut parent = parents[i];
+            while let Some(p) = parent.filter(|&p| !shown[p]) {
+                parent = parents[p];
+            }
+            match parent {
                 Some(p) => children[p].push(id),
                 None => top.push(id),
             }
