@@ -139,7 +139,7 @@ use crate::input::{CursorIcon, Key, KeyCode, KeySet, Shortcut};
 use crate::layout::{NONE, Place, float_bounds, float_room};
 use crate::motion::{Motion, Spring};
 use crate::paint::Ink;
-use crate::style::{Align, Edges, Sizing, Style};
+use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
 use crate::wrap::LineBox;
 
@@ -1398,19 +1398,14 @@ impl<'a> Ui<'a> {
             padding: Default::default(),
             ..style
         };
+        // Bounded, so that a panel that clips still grows with its content, up to here.
         let limit = (room - 2.0 * margin - 2.0 * border).max(0.0);
         panel.max_height = style.max_height.min(limit);
-        let mut body = Style::column().w_fill().gap(style.gap).padding(style.padding);
-        // The body clips in the panel's place, inside its border: a node that clips also cuts
-        // off its own shadow.
-        let mut inset = 0.0;
-        if style.clip {
-            inset = border;
-            panel.clip = false;
-            panel.padding = Edges::all(border);
-            body.radius = style.radius.map(|r| (r - border).max(0.0));
-        }
-        body = body.max_h((panel.max_height - 2.0 * inset).max(0.0));
+        let mut body = Style::column()
+            .w_fill()
+            .gap(style.gap)
+            .padding(style.padding)
+            .max_h(panel.max_height);
         // A set height is passed on, so that a spacer in the content reaches the bottom.
         if style.height != Sizing::Fit {
             body = body.h(Sizing::FILL);

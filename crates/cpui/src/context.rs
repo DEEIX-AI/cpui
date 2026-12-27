@@ -442,6 +442,8 @@ pub struct Context {
     pub(crate) layers: Vec<u16>,
     /// `clips` in physical pixels, where scrolled content draws; see [`Tree::drawn`].
     pub(crate) clips_px: Vec<Pixels>,
+    /// For the nodes that clip and draw a shadow or a ring, the clip around each, in node order.
+    around: Vec<(u32, Rect, Pixels)>,
     pub(crate) top_layer: u16,
     /// The floats of the last frame shown in popup windows.
     detached: Vec<detached::Detached>,
@@ -919,6 +921,7 @@ impl Context {
             strings: String::new(),
             clips: Vec::new(),
             clips_px: Vec::new(),
+            around: Vec::new(),
             layers: Vec::new(),
             top_layer: 0,
             detached: Vec::new(),
@@ -1730,6 +1733,18 @@ impl Context {
         false
     }
 
+    /// What node `i` draws within: its own clip, if it has one, and those around it.
+    pub(crate) fn own_clip(&self, i: usize) -> (Rect, Pixels) {
+        (self.clips[i], self.clips_px[i])
+    }
+
+    /// For a node that clips and draws a shadow or a ring, the clip around it: that bounds
+    /// those, as CSS does, while its own clip bounds what is inside it.
+    pub(crate) fn around(&self, i: usize) -> Option<(Rect, Pixels)> {
+        let at = self.around.binary_search_by_key(&(i as u32), |a| a.0).ok()?;
+        Some((self.around[at].1, self.around[at].2))
+    }
+
     /// The node float `i` was opened from: its parent, or for the handles and the edit menu of a
     /// text, which are declared at the end of the frame, that text.
     fn float_opener(&self, i: usize) -> usize {
@@ -1749,6 +1764,7 @@ impl Context {
         let scale = self.scale;
         self.clips.clear();
         self.clips_px.clear();
+        self.around.clear();
         self.layers.clear();
         // A tooltip declared inside another is listed by both.
         self.on_top.sort_unstable();
@@ -1782,6 +1798,9 @@ impl Context {
                 (self.clips[p], self.clips_px[p], self.layers[p])
             };
             self.layers.push(layer);
+            if node.clips_x() && node.style.has_outset() {
+                self.around.push((i as u32, parent, parent_px));
+            }
             let t = self.tree.transform_of(i);
             let (clip, clip_px) = if node.clips_x() {
                 if t.is_identity() {

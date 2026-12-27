@@ -379,6 +379,7 @@ fn a_moving_box_shadow_leaves_no_stale_pixels() {
     #[derive(Default)]
     struct Panel {
         hide_shadow: bool,
+        clips: bool,
         top: f32,
     }
     impl App for Panel {
@@ -392,6 +393,7 @@ fn a_moving_box_shadow_leaves_no_stale_pixels() {
                     .bg_surface()
                     .bordered()
                     .rounded_md()
+                    .when(self.clips, |card| card.overflow_hidden())
                     .when(!self.hide_shadow, |card| {
                         card.box_shadow(shadow.offset(-12, -4).spread(7))
                             .hover(|s| s.box_shadow(shadow.offset(22, -4).spread(-3)))
@@ -403,26 +405,33 @@ fn a_moving_box_shadow_leaves_no_stale_pixels() {
         }
     }
 
-    let mut twins = Twins::new(Panel::default, (320.0, 240.0), 1.5, 3);
-    twins.step(|_| {});
-    let pixel = |x: u32, y: u32, target: &Offscreen| {
-        let image = target.snapshot();
-        image.pixels[(y * image.width + x) as usize]
-    };
-    // The pixel on the left sees the horizontal move; the one above the center sees spread.
-    let left = pixel(6, 66, &twins.partial.0);
-    let above = pixel(120, 12, &twins.partial.0);
-    let at = Some((80.0, 45.0));
-    twins.step(|c| c.input.pointer = at);
-    let moving = twins.step(|c| c.input.pointer = at);
-    assert!(moving.damaged < 320.0 * 240.0 / 2.0, "partial redraw");
-    assert_ne!(pixel(6, 66, &twins.partial.0), left, "the shadow moves");
-    assert_ne!(pixel(120, 12, &twins.partial.0), above, "spread changes");
+    // A node that clips its children draws its shadow all the same.
+    for clips in [false, true] {
+        let panel = move || Panel {
+            clips,
+            ..Panel::default()
+        };
+        let mut twins = Twins::new(panel, (320.0, 240.0), 1.5, 3);
+        twins.step(|_| {});
+        let pixel = |x: u32, y: u32, target: &Offscreen| {
+            let image = target.snapshot();
+            image.pixels[(y * image.width + x) as usize]
+        };
+        // The pixel on the left sees the horizontal move; the one above the center sees spread.
+        let left = pixel(6, 66, &twins.partial.0);
+        let above = pixel(120, 12, &twins.partial.0);
+        let at = Some((80.0, 45.0));
+        twins.step(|c| c.input.pointer = at);
+        let moving = twins.step(|c| c.input.pointer = at);
+        assert!(moving.damaged < 320.0 * 240.0 / 2.0, "partial redraw");
+        assert_ne!(pixel(6, 66, &twins.partial.0), left, "the shadow moves");
+        assert_ne!(pixel(120, 12, &twins.partial.0), above, "spread changes");
 
-    twins.step(|c| (c.input.pointer, c.input.scroll) = (at, 34.0));
-    assert!(twins.partial.2.top < 0.0, "the box crosses the scroll clip");
-    twins.each(|_, app| app.hide_shadow = true);
-    twins.step(|c| c.input.pointer = None);
+        twins.step(|c| (c.input.pointer, c.input.scroll) = (at, 34.0));
+        assert!(twins.partial.2.top < 0.0, "the box crosses the scroll clip");
+        twins.each(|_, app| app.hide_shadow = true);
+        twins.step(|c| c.input.pointer = None);
+    }
 }
 
 /// Cards with shadows, which cost more to draw again than to copy, one of them changing.

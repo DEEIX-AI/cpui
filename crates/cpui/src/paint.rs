@@ -9,7 +9,6 @@ use cpui_render::{
 use crate::app::App;
 use crate::context::Context;
 use crate::element::{Cmd, Content, ReplayPath};
-use crate::layout::NONE;
 use crate::style::{BorderStyle, Style};
 use crate::theme::Theme;
 use crate::ui::Shapes;
@@ -119,6 +118,9 @@ fn paint_range<A: App>(
             };
             continue;
         }
+        if let Some(around) = ctx.around(i) {
+            paint_around(ctx, frame, i, around);
+        }
         let has_inner = i + 1 < node.end as usize || !matches!(ctx.elements[i], Content::Box);
         let rounded = node.style.clip && node.style.radius.max() > 0.0;
         if rounded && has_inner {
@@ -132,7 +134,7 @@ fn paint_range<A: App>(
             i += 1;
             continue;
         }
-        in_place(ctx, frame, i, |frame, rect, clip| {
+        in_place(ctx, frame, i, ctx.own_clip(i), |frame, rect, clip| {
             paint_node(ctx, frame, app, i, rect, clip, true);
         });
         i += 1;
@@ -146,6 +148,7 @@ fn in_place(
     ctx: &Context,
     frame: &mut Frame<'_>,
     i: usize,
+    (clipped, clipped_px): (Rect, Pixels),
     paint: impl FnOnce(&mut Frame<'_>, Rect, Rect),
 ) {
     let run = |frame: &mut Frame<'_>| {
@@ -161,7 +164,7 @@ fn in_place(
             let shift_y = round_half_up(ty_px) as i32;
             let rem_x = (tx_px - shift_x as f32) / eff_scale;
             let rem_y = (ty_px - shift_y as f32) / eff_scale;
-            let clip = ctx.clips_px[i];
+            let clip = clipped_px;
             let (x0, y0, x1, y1) = clip;
             let local_rect = Rect::new(x + rem_x, y + rem_y, rect.w, rect.h);
             let within = Rect::new(
@@ -175,12 +178,12 @@ fn in_place(
             });
         }
         if shift == (0, 0) {
-            return paint(frame, rect, ctx.clips[i]);
+            return paint(frame, rect, clipped);
         }
-        let clip = ctx.clips_px[i];
+        let clip = clipped_px;
         // A custom area draws where the app knows it is, so its pixels are not copied.
         if matches!(ctx.elements[i], Content::Custom { .. }) {
-            return frame.shifted((0, 0), clip, |f| paint(f, rect, ctx.clips[i]));
+            return frame.shifted((0, 0), clip, |f| paint(f, rect, clipped));
         }
         let s = frame.scale();
         let (x0, y0, x1, y1) = clip;
@@ -200,9 +203,18 @@ fn in_place(
     }
 }
 
-/// Paints a clipping container with rounded corners and its subtree on `layer`: its shadow and
-/// ring around it, then its background square and its children clipped to the corners, then its
-/// border over them.
+/// Paints the shadow and the ring of clipping node `i` within `around`.
+fn paint_around(ctx: &Context, frame: &mut Frame<'_>, i: usize, around: (Rect, Pixels)) {
+    let style = &ctx.tree.nodes[i].style;
+    let inside = ring_inside(ctx, i);
+    in_place(ctx, frame, i, around, |frame, rect, clip| {
+        let rect = boxed(style, rect, frame.scale());
+        decorate_outer(frame, style, rect, clip, (inside, true))
+    });
+}
+
+/// Paints a clipping container with rounded corners and its subtree on `layer`: its background
+/// square and its children clipped to the corners, then its border over them.
 fn paint_rounded_clip<A: App>(
     ctx: &Context,
     frame: &mut Frame<'_>,
@@ -214,12 +226,6 @@ fn paint_rounded_clip<A: App>(
     let style = &node.style;
     let scale = frame.scale();
     let inside = ring_inside(ctx, i);
-    if style.has_outset() {
-        in_place(ctx, frame, i, |frame, rect, clip| {
-            let rect = boxed(style, rect, frame.scale());
-            decorate_outer(frame, style, rect, clip, (inside, true))
-        });
-    }
     let border = style.border.filter(|&(w, c)| w > 0.0 && c.a > 0.0);
     let t = ctx.tree.transform_of(i);
     let (outer, radius, shift) = if t.is_identity() {
@@ -233,7 +239,7 @@ fn paint_rounded_clip<A: App>(
     frame.within_rounded(outer, radius, shift, ctx.clips_px[i], |frame| {
         let filled = style.background.is_some() || style.gradient.is_some();
         if filled || !matches!(ctx.elements[i], Content::Box) {
-            in_place(ctx, frame, i, |frame, rect, clip| {
+            in_place(ctx, frame, i, ctx.own_clip(i), |frame, rect, clip| {
                 if let Some(bg) = style.background {
                     frame.rect_clipped(rect, 0.0, bg, clip);
                 }
@@ -248,7 +254,7 @@ fn paint_rounded_clip<A: App>(
         }
         paint_range(ctx, frame, app, layer, i + 1, node.end as usize);
         if border.is_some() || inside {
-            in_place(ctx, frame, i, |frame, rect, clip| {
+            in_place(ctx, frame, i, ctx.own_clip(i), |frame, rect, clip| {
                 // Under a subtree scale the frame's scale is the display scale times it.
                 let scale = frame.scale();
                 if let Some((w, color)) = border {
@@ -292,7 +298,8 @@ fn paint_node<A: App>(
             Content::Rule => rule(rect, frame.scale()),
             _ => rect,
         };
-        decorate(frame, style, drawn, clip, inside);
+        let outer = ctx.around(i).is_none();
+        decorate(frame, style, drawn, clip, (inside, outer));
     }
 
     let inner = ctx.tree.nodes[i].content_in(rect);
@@ -598,12 +605,13 @@ fn ring_inside(ctx: &Context, i: usize) -> bool {
         return false;
     };
     let window = ctx.tree.nodes[0].rect;
-    // What clips its parent's children; a floating node escapes that, to the window or, for a
-    // popup that may leave it, to the screen.
-    let shown = match node.parent {
-        _ if node.float.is_some() => ctx.clips[i],
-        parent if parent == NONE => window,
-        parent => window.intersect(ctx.clips[parent as usize]),
+    // A floating node escapes its parent's clip, to the window or, for a popup that may leave
+    // it, to the screen.
+    let around = ctx.around(i).map_or(ctx.clips[i], |a| a.0);
+    let shown = if node.float.is_some() {
+        around
+    } else {
+        window.intersect(around)
     };
     // Where it is laid out, which drawing may shift while scrolling.
     let t = ctx.tree.transform_of(i);
@@ -695,14 +703,23 @@ fn paint_clipped_border(
     });
 }
 
-/// Paints the box's decorations, but its ring if that goes `inside`, over what the node draws.
-fn decorate(frame: &mut Frame<'_>, style: &Style, rect: Rect, clip: Rect, inside: bool) {
+/// Paints the box's decorations, but its ring if that goes `inside`, over what the node draws,
+/// and its shadow and ring around it only if `outer`.
+fn decorate(
+    frame: &mut Frame<'_>,
+    style: &Style,
+    rect: Rect,
+    clip: Rect,
+    (inside, outer): (bool, bool),
+) {
     let radius = style.radius;
     let opaque = style.background.is_some_and(|c| c.a >= 1.0);
     let scale = frame.scale();
     let rect = boxed(style, rect, scale);
     let border = style.border.map(|(w, color)| (line_width(w, scale), color));
-    decorate_outer(frame, style, rect, clip, (inside, false));
+    if outer {
+        decorate_outer(frame, style, rect, clip, (inside, false));
+    }
     let solid = border.filter(|_| style.border_style == BorderStyle::Solid);
     match (solid, style.background) {
         // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.

@@ -531,7 +531,7 @@ impl Context {
         if let Some(ink) = self.shadow_ink(i) {
             reach = union(reach, ink);
         }
-        let reach = reach.intersect(self.clips[i]);
+        let reach = reach.intersect(self.around(i).map_or(self.clips[i], |a| a.0));
         if visible(reach) {
             reach
         } else {
