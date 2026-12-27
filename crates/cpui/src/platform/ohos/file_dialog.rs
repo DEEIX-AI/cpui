@@ -47,6 +47,28 @@ struct DialogResponse {
 impl_bridge_napi_type!(DialogOptions, "ohos.files.DialogOptions");
 impl_bridge_napi_type!(DialogResponse, "ohos.files.DialogResponse");
 
+/// 将 CPUI 的扩展名列表转换成文件插件约定的分号分隔后缀。
+///
+/// `FileFilter` 对调用方暴露的是不带点的扩展名，而
+/// `@ohos-rs/ability-plugin-files` 接收的同样是后缀（例如 `toml;yaml`），
+/// 再由 ArkTS 侧转换为系统选择器的语法。这里不把 Windows 风格的
+/// `*.toml` 传过桥，避免鸿蒙选择器把它当成字面量后缀。
+fn picker_pattern(extensions: &[String]) -> Option<String> {
+    let suffixes = extensions
+        .iter()
+        .filter_map(|extension| {
+            let extension = extension.trim();
+            let extension = extension
+                .strip_prefix("*.")
+                .or_else(|| extension.strip_prefix('.'))
+                .unwrap_or(extension)
+                .trim();
+            (!extension.is_empty() && extension != "*").then_some(extension)
+        })
+        .collect::<Vec<_>>();
+    (!suffixes.is_empty()).then(|| suffixes.join(";"))
+}
+
 struct FilesPlugin;
 
 impl BridgePlugin for FilesPlugin {
@@ -79,14 +101,7 @@ pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) 
             .into_iter()
             .map(|filter| DialogFilter {
                 name: Some(filter.name),
-                pattern: Some(
-                    filter
-                        .extensions
-                        .iter()
-                        .map(|extension| format!("*.{extension}"))
-                        .collect::<Vec<_>>()
-                        .join(";"),
-                ),
+                pattern: picker_pattern(&filter.extensions),
             })
             .collect(),
         parent_window_id: Some(u64::from(window.id()) as i64),
@@ -107,4 +122,24 @@ pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) 
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::picker_pattern;
+
+    #[test]
+    fn picker_pattern_uses_suffixes_without_globs() {
+        let extensions = vec!["toml".into(), ".yaml".into(), "*.json".into()];
+        assert_eq!(
+            picker_pattern(&extensions).as_deref(),
+            Some("toml;yaml;json")
+        );
+    }
+
+    #[test]
+    fn picker_pattern_ignores_empty_extensions() {
+        let extensions = vec!["".into(), "  ".into(), "*".into()];
+        assert_eq!(picker_pattern(&extensions), None);
+    }
 }
