@@ -286,7 +286,9 @@ impl<'a> Ui<'a> {
         if escaped || target.clicked || control.clicked || activated {
             ctx.tooltip_hidden = Some(closer);
         }
-        let hidden = ctx.tooltip_hidden == Some(closer);
+        // The popup its control has open is where the tooltip would be, and has Escape first.
+        // That is not recorded as hidden, which holds one tooltip: the one last dismissed.
+        let hidden = ctx.popups.contains_key(&control.id) || ctx.tooltip_hidden == Some(closer);
         let resting = hovered && !ctx.input.down && !ctx.tooltip_pressed;
         let wait = delay.unwrap_or(TOOLTIP_DELAY);
         let rested = resting

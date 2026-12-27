@@ -43,6 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Selects, comboboxes, date pickers and color pickers opened from the keyboard are no longer covered by their tooltips, which also took the first press of Escape.
 - An open tooltip lies over overlays and other floats declared after it.
 - With transitions off, one press of Escape closes one dialog, not also a confirmation opened as it closes.
 - A closable badge with an empty text no longer gives an accessibility tree that is rejected with a panic.
