@@ -89,7 +89,9 @@ impl Presenter {
             presented: None,
             releasable: !wayland,
             partial: !x11,
-            alpha: x11 || (cfg!(all(target_os = "linux", not(target_env = "ohos"))) && wayland) || cfg!(windows),
+            alpha: x11
+                || (cfg!(all(target_os = "linux", not(target_env = "ohos"))) && wayland)
+                || cfg!(windows),
             #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
             is_wayland: wayland,
             #[cfg(windows)]

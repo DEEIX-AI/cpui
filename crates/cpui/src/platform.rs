@@ -207,13 +207,10 @@ pub(crate) fn show_file_dialog(window: &Window, dialog: FileDialog, done: Done) 
     apple::show_file_dialog(dialog, done);
     #[cfg(windows)]
     windows::show_file_dialog(window, dialog, done);
-    #[cfg(any(
-        target_os = "ios",
-        target_os = "android",
-        target_env = "ohos",
-        target_arch = "wasm32"
-    ))]
+    #[cfg(any(target_os = "ios", target_os = "android", target_arch = "wasm32"))]
     done(None);
+    #[cfg(target_env = "ohos")]
+    ohos::show_file_dialog(window, dialog, done);
     #[cfg(all(
         unix,
         not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
@@ -1122,7 +1119,10 @@ pub(crate) fn key_event(event: KeyEvent) -> KeyEvent {
     not(any(
         target_os = "ios",
         target_os = "android",
-        all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )),
     allow(dead_code)
 )]
@@ -1156,14 +1156,20 @@ pub(crate) fn sync_text_field(
     {
         android::sync_text_input(focused, switched)
     }
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     {
         linux::ime_sync(window, focused, area, switched)
     }
     #[cfg(not(any(
         target_os = "ios",
         target_os = "android",
-        all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )))]
     {
         false
@@ -1172,9 +1178,15 @@ pub(crate) fn sync_text_field(
 
 /// Forwards a key event to the input method CPUI owns (X11); returns whether it consumed the key.
 pub(crate) fn ime_key(window: &Window, pressed: bool) -> bool {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     return linux::ime_key(window, pressed);
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     {
         let _ = (window, pressed);
         false
@@ -1183,34 +1195,58 @@ pub(crate) fn ime_key(window: &Window, pressed: bool) -> bool {
 
 /// Tells the input method CPUI owns (X11) that the window gained or lost the keyboard focus.
 pub(crate) fn ime_focus(window: &Window, focused: bool) {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     linux::ime_focus(window, focused);
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     let _ = (window, focused);
 }
 
 /// Removes the input context of a closed window.
 pub(crate) fn ime_close(window: &Window) {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     linux::ime_close(window);
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     let _ = window;
 }
 
 /// How often to check the input method CPUI owns (X11) while a text field wants it.
 pub(crate) fn ime_polling() -> Option<std::time::Duration> {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     return linux::ime_polling();
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     None
 }
 
 /// Handles the pending messages of the input method CPUI owns (X11) and returns whether any text
 /// changed.
 pub(crate) fn ime_poll() -> bool {
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     return linux::ime_poll();
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     false
 }
 
@@ -1225,18 +1261,27 @@ pub(crate) fn place_ime_composition(window: &Window, area: Rect) {
 
 /// Merges system control or input method text into `input`; `trace` logs to stderr.
 pub(crate) fn take_text(window: Option<&Window>, input: &mut Input, trace: bool) {
-    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))))]
+    #[cfg(not(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    )))]
     let _ = window;
     #[cfg(target_os = "ios")]
     let events = apple::take_text_events();
     #[cfg(target_os = "android")]
     let events = android::take_text_events();
-    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))))]
+    #[cfg(all(
+        unix,
+        not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+    ))]
     let events = linux::ime_take_text(window);
     #[cfg(not(any(
         target_os = "ios",
         target_os = "android",
-        all(unix, not(any(target_vendor = "apple", target_os = "android", target_env = "ohos")))
+        all(
+            unix,
+            not(any(target_vendor = "apple", target_os = "android", target_env = "ohos"))
+        )
     )))]
     let events: Vec<TextEvent> = Vec::new();
     for event in events {
