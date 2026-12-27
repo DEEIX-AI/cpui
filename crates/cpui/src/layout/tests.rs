@@ -172,6 +172,13 @@ fn a_filling_clip_with_a_maximum_stays_in_its_parent() {
         t.layout();
         assert_eq!(rect(&t, list), (0.0, 0.0, 200.0, 200.0));
     }
+    // Content of its own is not given up, only room for children.
+    let mut t = Tree::default();
+    t.open(Style::column().h(Sizing::Fixed(20.0)));
+    let style = Style::column().fill().max_h(500.0).overflow_hidden();
+    let text = t.leaf(style, (30.0, 40.0));
+    t.layout();
+    assert_eq!(rect(&t, text), (0.0, 0.0, 30.0, 40.0));
 }
 
 #[test]

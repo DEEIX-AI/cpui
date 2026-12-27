@@ -843,15 +843,16 @@ impl Tree {
                 get(c.rect, axis)
             }
         };
-        // One that clips and has a maximum is as large as its content, up to that. Where the
-        // parent has less room, it gives way, as one without a maximum does. Not in a scroll
-        // area, where running past the end is how content is reached.
+        // A container that clips and has a maximum is as large as its children, up to that. Where
+        // the parent has less room, it gives way, as one without a maximum does. Content of its
+        // own stays, and so does all of it in a scroll area, where running past the end is how
+        // content is reached.
         let parent = &self.nodes[i];
         let scrolls = parent.scrolls && clips_along(parent, axis);
         let growers = || self.in_flow(i as u32).filter(|c| grower(c, axis).is_some());
         let tight = !scrolls && growers().map(natural).sum::<f32>() > avail + 0.5;
         let floor = |c: &Node| {
-            if tight && clips_along(c, axis) {
+            if tight && clips_along(c, axis) && c.content == (0.0, 0.0) {
                 clamp(&c.style, axis, padding(&c.style, axis))
             } else {
                 natural(c)
