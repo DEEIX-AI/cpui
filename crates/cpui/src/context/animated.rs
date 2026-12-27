@@ -37,6 +37,7 @@ impl Context {
         let damaged = self.declare_animated(renderer);
         let painted = self.timing.then(Instant::now);
         let drawn = renderer.draw_frame(app_frame, |frame| paint(self, frame, app));
+        let damaged_rects = renderer.damaged_rects();
         if let (Some(start), Some(painted)) = (start, painted) {
             self.keep_timing(FrameTiming {
                 input: Duration::ZERO,
@@ -46,7 +47,7 @@ impl Context {
             });
         }
         // The input is left for the next run of `ui`.
-        self.output(drawn, None, damaged)
+        self.output(drawn, None, damaged, damaged_rects)
     }
 }
 

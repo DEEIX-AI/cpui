@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cpui_render::{Color, Rect, Renderer, TextAntialias};
+use cpui_render::{Color, PhysicalRect, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
@@ -307,7 +307,8 @@ pub struct FrameOutput {
     pub ime: bool,
     /// Input method candidate window area, in logical pixels.
     pub ime_area: Option<Rect>,
-    /// Damaged area in square logical pixels, excluding buffer rotation redraws.
+    /// Damaged area in square logical pixels, excluding buffer rotation redraws. See
+    /// [`Self::damaged_rects`] for the physical rectangles to upload.
     pub damaged: f32,
     /// Time of a timed redraw.
     pub wake: Option<Instant>,
@@ -371,6 +372,70 @@ pub struct FrameOutput {
     pub request_close: bool,
     /// Hide this window without closing it.
     pub hide_window: bool,
+    /// Rectangles redrawn by this frame, in physical pixels; see [`Self::damaged_rects`].
+    damage: DamagedRects,
+}
+
+/// Up to three damaged rectangles kept inline so producing them allocates nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct DamagedRects {
+    rects: [PhysicalRect; 3],
+    len: usize,
+}
+
+impl DamagedRects {
+    fn from_slice(rects: &[PhysicalRect]) -> Self {
+        let mut out = Self::default();
+        let len = out.rects.len().min(rects.len());
+        out.rects[..len].copy_from_slice(&rects[..len]);
+        out.len = len;
+        out
+    }
+
+    fn as_slice(&self) -> &[PhysicalRect] {
+        &self.rects[..self.len]
+    }
+}
+
+impl FrameOutput {
+    /// Returns the rectangles, in physical pixels, that this frame redrew.
+    ///
+    /// Up to three disjoint rectangles, clipped to the offscreen target with empty ones omitted.
+    /// The slice is empty when the frame changed nothing. A whole-frame redraw, including the
+    /// first frame and one after a resize, scale, transparency, background, font or text
+    /// antialiasing change, returns one rectangle covering the target.
+    ///
+    /// Pixels outside these rectangles are unchanged from the previous frame. When scrolled
+    /// pixels were moved, the rectangle containing them is included, so copying every listed
+    /// rectangle from the current snapshot onto the previous target image reproduces it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{App, Context, Offscreen, PhysicalRect, Theme, Ui};
+    ///
+    /// struct Empty;
+    /// impl App for Empty {
+    ///     fn ui(&mut self, _: &mut Ui<'_>) {}
+    /// }
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// let mut target = Offscreen::new(10.0, 10.0, 1.0)?;
+    /// let mut ctx = Context::new(Theme::light());
+    /// let mut app = Empty;
+    /// let first = ctx.frame(&mut target, &mut app);
+    /// assert_eq!(
+    ///     first.damaged_rects(),
+    ///     &[PhysicalRect { x: 0, y: 0, width: 10, height: 10 }]
+    /// );
+    /// let settled = ctx.frame(&mut target, &mut app);
+    /// assert!(settled.damaged_rects().is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn damaged_rects(&self) -> &[PhysicalRect] {
+        self.damage.as_slice()
+    }
 }
 
 /// Interface state kept between frames.
@@ -1251,6 +1316,7 @@ impl Context {
                 crate::paint::inspect(self, frame);
             }
         });
+        let damaged_rects = renderer.damaged_rects();
         if drawn {
             self.keep_paints(renderer.logical_size());
         }
@@ -1264,7 +1330,7 @@ impl Context {
             });
         }
         self.inspected = self.inspect;
-        self.finish_output(drawn, ime_area, damaged)
+        self.finish_output(drawn, ime_area, damaged, damaged_rects)
     }
 
     /// Keeps the timing of a frame among the last ones.
@@ -1351,15 +1417,27 @@ impl Context {
     }
 
     /// Collects the output of a drawn frame and clears the per-frame input.
-    fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
-        let output = self.output(drawn, ime_area, damaged);
+    fn finish_output(
+        &mut self,
+        drawn: bool,
+        ime_area: Option<Rect>,
+        damaged: f32,
+        damaged_rects: &[PhysicalRect],
+    ) -> FrameOutput {
+        let output = self.output(drawn, ime_area, damaged, damaged_rects);
         self.drag_end_frame();
         self.input.finish_frame();
         output
     }
 
     /// What the frame tells the window, taking the requests made in it.
-    fn output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
+    fn output(
+        &mut self,
+        drawn: bool,
+        ime_area: Option<Rect>,
+        damaged: f32,
+        damaged_rects: &[PhysicalRect],
+    ) -> FrameOutput {
         let ime = self.ime.is_some();
         FrameOutput {
             drawn,
@@ -1367,6 +1445,7 @@ impl Context {
             ime,
             ime_area,
             damaged,
+            damage: DamagedRects::from_slice(damaged_rects),
             wake: [self.wake, self.turn].into_iter().flatten().min(),
             // Over whatever it passes, a drag shows the closed hand.
             cursor: match self.drag.as_ref().is_some_and(|d| !d.dropped) {
