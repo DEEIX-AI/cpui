@@ -241,6 +241,9 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 Use `min_w` and `min_h` on a `switch` to enlarge its layout and pointer target without changing the
 track. If the switch has no visible label, give it a name with `aria_label`.
 
+In a list of settings, `.label_left().w_fill()` on a `checkbox` or a `switch` puts its label on the
+left and the control at the right edge.
+
 `disabled(true)` disables a widget. On a container, it disables all of its contents. Single
 choices are disabled with `disabled_options` on selects and comboboxes, `disabled_tabs` on tabs,
 and `disabled_dates` and `disabled_weekdays` on calendars and date pickers.
@@ -476,7 +479,9 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
 | `popconfirm(&trigger, title)`, a question beside the button | A click on the trigger | Either button, Escape, a press outside |
 
-Dialogs and alert dialogs take `.w(320)` for a narrower or wider panel.
+Dialogs and alert dialogs take `.w(320)` for a narrower or wider panel, and `.panel(|s| …)` to
+restyle it with any `Style` setting. `.panel(|s| s.w(800).h(520).p(0).gap(0))` makes a settings
+window whose sidebar reaches the edges.
 
 In a menu or a popover, `ui.submenu("Export").children(|ui| …)` declares a row that opens a menu
 beside it: on hover, on a click, or with Right, Enter or Space. Left or Escape closes it, and

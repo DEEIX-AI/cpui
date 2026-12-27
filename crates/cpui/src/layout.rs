@@ -197,6 +197,8 @@ pub(crate) struct Node {
     pub(crate) scroll: (i32, i32),
     /// Scrolls across its direction too: its content does not size it either way.
     pub(crate) both_axes: bool,
+    /// A scroll area: what runs past it is reached by scrolling.
+    pub(crate) scrolls: bool,
     /// Scrolls content across, as a table does.
     pub(crate) pans: bool,
     /// Narrower than its content where there is no room for it.
@@ -411,6 +413,7 @@ impl Tree {
             end: NONE,
             scroll: (0, 0),
             both_axes: false,
+            scrolls: false,
             pans: false,
             yields: false,
             pairs: PairLayout::None,
@@ -562,17 +565,10 @@ impl Tree {
     fn fit(&mut self, axis: Axis) {
         for i in (0..self.nodes.len()).rev() {
             let node = &self.nodes[i];
-            let (pad, sizing, content) = match axis {
-                Axis::X => (
-                    node.style.padding.left + node.style.padding.right,
-                    node.style.width,
-                    node.content.0,
-                ),
-                Axis::Y => (
-                    node.style.padding.top + node.style.padding.bottom,
-                    node.style.height,
-                    node.content.1,
-                ),
+            let (pad, sizing) = (padding(&node.style, axis), sizing_of(node, axis));
+            let content = match axis {
+                Axis::X => node.content.0,
+                Axis::Y => node.content.1,
             };
             let along = main_axis(node.style.direction) == Some(axis);
             let wraps = node.wraps();
@@ -617,10 +613,7 @@ impl Tree {
                     },
                 ),
                 // A clipping container scrolls and ignores content size, except up to a max size.
-                _ if (along || node.both_axes)
-                    && node.style.clip
-                    && limits(&node.style, axis).1.is_infinite() =>
-                {
+                _ if clips_along(node, axis) && limits(&node.style, axis).1.is_infinite() => {
                     (0.0, 0.0)
                 }
                 // Wrapping: as wide as the widest child, as high as all lines.
@@ -680,10 +673,7 @@ impl Tree {
             if node.first == NONE {
                 continue;
             }
-            let pad = match axis {
-                Axis::X => node.style.padding.left + node.style.padding.right,
-                Axis::Y => node.style.padding.top + node.style.padding.bottom,
-            };
+            let pad = padding(&node.style, axis);
             let child_scale = self.child_transform_of(i).map_or(1.0, |t| t.scale);
             let transformed = node.child_transform != NONE;
             let inner = (get(node.rect, axis) - pad).max(0.0) / child_scale;
@@ -846,11 +836,26 @@ impl Tree {
     /// minimum if the total violation is positive, else only those above maximum. Freezing both
     /// at once would lose the space freed by the latter.
     fn share(&mut self, i: usize, axis: Axis, mut avail: f32, mut weight: f32) {
-        let floor = |c: &Node| {
+        let natural = |c: &Node| {
             if axis == Axis::X && c.shrink {
                 c.min_w
             } else {
                 get(c.rect, axis)
+            }
+        };
+        // A container that clips and has a maximum is as large as its children, up to that. Where
+        // the parent has less room, it gives way, as one without a maximum does. Content of its
+        // own stays, and so does all of it in a scroll area, where running past the end is how
+        // content is reached.
+        let parent = &self.nodes[i];
+        let scrolls = parent.scrolls && clips_along(parent, axis);
+        let growers = || self.in_flow(i as u32).filter(|c| grower(c, axis).is_some());
+        let tight = !scrolls && growers().map(natural).sum::<f32>() > avail + 0.5;
+        let floor = |c: &Node| {
+            if tight && clips_along(c, axis) && c.content == (0.0, 0.0) {
+                clamp(&c.style, axis, padding(&c.style, axis))
+            } else {
+                natural(c)
             }
         };
         let bounded = |c: &Node, target: f32| target.min(limits(&c.style, axis).1).max(floor(c));
@@ -1573,6 +1578,18 @@ fn clamp(style: &Style, axis: Axis, v: f32) -> f32 {
     let (lo, hi) = limits(style, axis);
     let v = if v.is_finite() { v } else { 0.0 };
     v.min(hi).max(lo)
+}
+
+/// Whether `node` clips what runs past it along `axis`, so that its content need not fit.
+fn clips_along(node: &Node, axis: Axis) -> bool {
+    node.style.clip && (node.both_axes || main_axis(node.style.direction) == Some(axis))
+}
+
+fn padding(style: &Style, axis: Axis) -> f32 {
+    match axis {
+        Axis::X => style.padding.left + style.padding.right,
+        Axis::Y => style.padding.top + style.padding.bottom,
+    }
 }
 
 fn grower(node: &Node, axis: Axis) -> Option<f32> {

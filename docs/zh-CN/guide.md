@@ -203,6 +203,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 
 用 `switch` 的 `min_w` 和 `min_h` 扩大开关的布局和命中范围，不改变轨道尺寸。没有可见标签时，用 `aria_label` 为开关提供无障碍名称。
 
+在设置列表中，对 `checkbox` 或 `switch` 使用 `.label_left().w_fill()`，标签在左侧，控件靠右对齐。
+
 `disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。单个选项的停用：下拉和组合框用 `disabled_options`，标签页用 `disabled_tabs`，日历和日期选择器用 `disabled_dates` 与 `disabled_weekdays`。
 
 如果要绑定的值同时被其他代码借用，可先绑定一个局部副本，之后再写回：
@@ -415,7 +417,7 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
 | `popconfirm(&trigger, 标题)`，在按钮旁确认 | 点击触发组件 | 按下任一按钮、Esc、在外部按下 |
 
-对话框和确认对话框可用 `.w(320)` 调窄或调宽。
+对话框和确认对话框可用 `.w(320)` 调窄或调宽，也可用 `.panel(|s| …)` 以任意 `Style` 设置改变面板样式。`.panel(|s| s.w(800).h(520).p(0).gap(0))` 可做出侧栏直达边缘的设置窗口。
 
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
 

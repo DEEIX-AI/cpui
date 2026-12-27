@@ -1393,16 +1393,23 @@ impl<'a> Ui<'a> {
         let bounds = float_bounds(place.0, place.2, window, self.ctx.tree.screen);
         let room = float_room(place.0, bounds);
         let border = style.border.map_or(0.0, |(width, _)| width);
-        let body = Style::column()
-            .w_fill()
-            .gap(style.gap)
-            .padding(style.padding)
-            .max_h((room - 2.0 * margin - 2.0 * border).max(0.0));
-        let panel = Style {
+        let mut panel = Style {
             gap: 0.0,
             padding: Default::default(),
             ..style
         };
+        // Bounded, so that a panel that clips still grows with its content, up to here.
+        let limit = (room - 2.0 * margin - 2.0 * border).max(0.0);
+        panel.max_height = style.max_height.min(limit);
+        let mut body = Style::column()
+            .w_fill()
+            .gap(style.gap)
+            .padding(style.padding)
+            .max_h(panel.max_height);
+        // A set height is passed on, so that a spacer in the content reaches the bottom.
+        if matches!(style.height, Sizing::Fixed(_)) {
+            body = body.h_fill();
+        }
         self.float_layer(place, panel, true, |ui| {
             ui.scroll_area(body, false, ScrollSetup::default(), f)
         })

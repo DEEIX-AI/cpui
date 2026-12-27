@@ -660,11 +660,12 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn dialog(&mut self, key: impl Hash) -> Dialog<'_, 'a> {
+        let panel = self.dialog_style(DIALOG_WIDTH);
         Dialog {
             ui: self,
             id: dialog_id(key),
             title: None,
-            width: None,
+            panel,
         }
     }
 
@@ -769,6 +770,7 @@ impl<'a> Ui<'a> {
         let locale = self.ctx.locale;
         let cancel = self.push_text(locale.cancel);
         let confirm = self.push_text(locale.ok);
+        let panel = self.dialog_style(ALERT_WIDTH);
         AlertDialog {
             ui: self,
             id: dialog_id(key),
@@ -778,7 +780,7 @@ impl<'a> Ui<'a> {
             confirm,
             danger: false,
             shown: false,
-            width: None,
+            panel,
         }
     }
 
@@ -1019,20 +1021,31 @@ impl<'a> Ui<'a> {
         (result, cleared)
     }
 
-    /// The panel of a dialog `width` wide: in the middle of the window, fading and rising in
-    /// with `shown`.
-    fn dialog_panel(
-        &self,
-        width: Option<f32>,
-        default: f32,
-        shown: f32,
-    ) -> (Place, Style, Option<f32>) {
+    /// The look of a dialog's panel before it is restyled, `width` wide at a text scale of 1.
+    fn dialog_style(&self, width: f32) -> Style {
         let t = self.ctx.theme;
-        let width = width.unwrap_or_else(|| t.wider(default));
-        let (window, _) = self.renderer.logical_size();
-        let width = width.min(window - 2.0 * DIALOG_MARGIN).max(0.0);
-        let style = self.panel_style(t.spacing * 2.5).w(width).gap(t.spacing * 2.0);
-        let style = style.shadow(40, 16, self.modal_shadow());
+        self.panel_style(t.spacing * 2.5).w(t.wider(width)).gap(t.spacing * 2.0).shadow(
+            40,
+            16,
+            self.modal_shadow(),
+        )
+    }
+
+    /// Places a dialog's panel in the middle of the window and no wider than it, fading and
+    /// rising in with `shown`.
+    fn dialog_panel(&self, mut style: Style, shown: f32) -> (Place, Style, Option<f32>) {
+        let (width, height) = self.renderer.logical_size();
+        // A floating panel has only the window to fill or to take a share of.
+        let of = |size, whole: f32| match size {
+            Sizing::Grow(_) => Sizing::Fixed(whole),
+            Sizing::Percent(share) => Sizing::Fixed(whole * share),
+            size => size,
+        };
+        (style.width, style.height) = (of(style.width, width), of(style.height, height));
+        style.max_width = style.max_width.min((width - 2.0 * DIALOG_MARGIN).max(0.0));
+        // Content nearer the edge than the corners are round would cover them.
+        let p = style.padding;
+        style.clip |= p.top.min(p.right).min(p.bottom).min(p.left) < style.radius.max();
         let style = style.opacity(shown).offset(0, (1.0 - shown) * DIALOG_RISE);
         (Place::Center, style, Some(DIALOG_MARGIN))
     }
@@ -2011,7 +2024,7 @@ pub struct Dialog<'u, 'a> {
     ui: &'u mut Ui<'a>,
     id: Id,
     title: Option<Range<u32>>,
-    width: Option<f32>,
+    panel: Style,
 }
 
 impl<'a> Dialog<'_, 'a> {
@@ -2029,7 +2042,44 @@ impl<'a> Dialog<'_, 'a> {
     /// # });
     /// ```
     pub fn w(mut self, width: impl crate::style::Length) -> Self {
-        self.width = Some(width.px());
+        self.panel = self.panel.w(width.px());
+        self
+    }
+
+    /// Restyles the panel with `f`, which takes its default style: any size, padding, gap,
+    /// border, corner radius or color of [`Style`].
+    ///
+    /// The panel stays inside the window, which `w_fill`, `h_fill` and percentages are of. It
+    /// grows with its content up to the window's height, or `max_h`, and scrolls beyond; with
+    /// `h` set, a spacer in the content reaches the bottom.
+    /// Where the padding is less than the corner radius, the content is clipped to the corners.
+    ///
+    /// # Examples
+    ///
+    /// A settings window with a sidebar that reaches the edges, and no border:
+    ///
+    /// ```
+    /// use cpui::Color;
+    ///
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.dialog("settings")
+    ///     .panel(|s| s.w(800).h(520).p(0).gap(0).border(0, Color::hex(0)))
+    ///     .children(|ui| {
+    ///         ui.row().w_fill().h_fill().gap(0).children(|ui| {
+    ///             ui.column().w(200).h_fill().p(12).bg_muted().children(|ui| {
+    ///                 ui.text("General");
+    ///             });
+    ///             ui.column().fill().p(20).children(|ui| {
+    ///                 ui.text("Language");
+    ///                 ui.spacer();
+    ///                 ui.button("Save").primary();
+    ///             });
+    ///         });
+    ///     });
+    /// # });
+    /// ```
+    pub fn panel(mut self, f: impl FnOnce(Style) -> Style) -> Self {
+        self.panel = f(self.panel);
         self
     }
 
@@ -2103,7 +2153,7 @@ impl<'a> Dialog<'_, 'a> {
         if shown <= 0.0 {
             return None;
         }
-        let panel = ui.dialog_panel(self.width, DIALOG_WIDTH, shown);
+        let panel = ui.dialog_panel(self.panel, shown);
         let opening = if open && !ui.inert {
             ui.ctx.dialogs.get_mut(&self.id).and_then(|state| state.opening.take())
         } else {
@@ -2476,7 +2526,7 @@ pub struct AlertDialog<'u, 'a> {
     confirm: Range<u32>,
     danger: bool,
     shown: bool,
-    width: Option<f32>,
+    panel: Style,
 }
 
 impl AlertDialog<'_, '_> {
@@ -2492,7 +2542,26 @@ impl AlertDialog<'_, '_> {
     /// # });
     /// ```
     pub fn w(mut self, width: impl crate::style::Length) -> Self {
-        self.width = Some(width.px());
+        self.panel = self.panel.w(width.px());
+        self
+    }
+
+    /// Restyles the panel with `f`, which takes its default style, as
+    /// [`Dialog::panel`] does.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Color;
+    ///
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.alert_dialog("quit", "Quit the app?")
+    ///     .panel(|s| s.border(0, Color::hex(0)).rounded(14))
+    ///     .confirmed();
+    /// # });
+    /// ```
+    pub fn panel(mut self, f: impl FnOnce(Style) -> Style) -> Self {
+        self.panel = f(self.panel);
         self
     }
 
@@ -2587,7 +2656,7 @@ impl AlertDialog<'_, '_> {
         );
         let danger = self.danger;
         let header = (Some(self.title.clone()), description);
-        let frame = ui.dialog_panel(self.width, ALERT_WIDTH, shown);
+        let frame = ui.dialog_panel(self.panel, shown);
         let (answer, panel, _) = ui.modal(id, frame, header, (open, shown), |ui| {
             ui.answers((cancel, accept), danger, Size::Medium)
         });
