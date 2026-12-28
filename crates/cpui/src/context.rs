@@ -755,6 +755,8 @@ pub struct Context {
     pub(crate) followed: Followed,
 
     pub(crate) hot: Option<Id>,
+    /// The widget the mouse moved into this pass. Scrolling under a still pointer doesn't count.
+    pub(crate) pointer_entered: Option<Id>,
     /// The decoration the pointer hovers in `hot`, which takes its presses.
     pub(crate) hot_decoration: Option<Id>,
     pub(crate) hot_tooltip: Option<Id>,
@@ -1118,6 +1120,7 @@ impl Context {
             composed: String::new(),
             followed: Default::default(),
             hot: None,
+            pointer_entered: None,
             hot_decoration: None,
             hot_tooltip: None,
             keyboard_activation: None,
@@ -1507,13 +1510,7 @@ impl Context {
 
     /// Later passes: input is consumed, hover is recomputed, transitions do not advance.
     fn resume(&mut self) {
-        let (hot, decoration, tooltip, hot_scroll, hot_edge) = self.under_pointer();
-        if (hot, decoration, tooltip) != (self.hot, self.hot_decoration, self.hot_tooltip) {
-            self.hot_since = self.last_time;
-            self.tooltip_pressed = false;
-        }
-        (self.hot, self.hot_decoration, self.hot_tooltip) = (hot, decoration, tooltip);
-        (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
+        self.update_hover();
         self.dt = 0.0;
         self.reset_pass();
         self.secondary = None;
@@ -1548,18 +1545,9 @@ impl Context {
         // Also while a scrolling finger rests.
         self.touch_scrolling = self.input.touch_scroll
             || (self.input.down && self.inertia.iter().any(|i| i.dragging().is_some()));
-        let top = self.topmost(&self.hits);
-        let (hot, decoration, tooltip, hot_scroll, hot_edge) = self.under_pointer();
-        let moved = (hot, decoration, tooltip) != (self.hot, self.hot_decoration, self.hot_tooltip);
-        if moved || self.hot_since.is_none() {
-            self.hot_since = Some(now);
-        }
-        if moved {
-            self.tooltip_pressed = false;
-        }
-        self.tooltip_pressed |= (hot.is_some() || tooltip.is_some()) && self.input.pressed;
-        (self.hot, self.hot_decoration, self.hot_tooltip) = (hot, decoration, tooltip);
-        (self.hot_scroll, self.hot_edge) = (hot_scroll, hot_edge);
+        let top = self.update_hover();
+        self.tooltip_pressed |=
+            (self.hot.is_some() || self.hot_tooltip.is_some()) && self.input.pressed;
         self.reset_pass();
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.touch_begin();

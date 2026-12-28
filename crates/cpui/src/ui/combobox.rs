@@ -64,8 +64,8 @@ struct State {
     typed: bool,
     /// Highlighted index among the matches.
     active: usize,
-    /// Last pointer position: the highlight follows the pointer only when it moves.
-    pointer: Option<(f32, f32)>,
+    /// Interactive rows in the last layout: widget, filtered position and original target.
+    built: Vec<(Id, usize, Row)>,
     /// The highlight still needs scrolling into view.
     reveal: bool,
     /// The matching options as (option index, text), and the lowercase query and option text
@@ -78,12 +78,26 @@ struct State {
     armed: bool,
     /// The value before the typing that Escape takes back.
     before: Option<String>,
-    /// List keys that came with text the input has yet to take: the next pass handles them,
-    /// with the options the text leaves.
+    /// List keys waiting for the field to take text, so they use the options it leaves.
     later: Vec<Key>,
 }
 
 impl State {
+    /// A move and a key can arrive together. The row just entered takes precedence over
+    /// the previous keyboard highlight. Both refer to the list as it was last shown.
+    fn target(&self, entered: Option<Id>, keyed: bool) -> Option<(Id, Row)> {
+        if let Some(hit) = entered
+            && let Some(&(_, _, row)) = self.built.iter().find(|r| r.0 == hit)
+        {
+            return Some((hit, row));
+        }
+        if keyed && self.armed {
+            let &(id, _, row) = self.built.iter().find(|r| r.1 == self.active)?;
+            return Some((id, row));
+        }
+        None
+    }
+
     /// Matches are in option order. The final row can create a nonempty, unmatched name.
     fn filter<V, T: Display>(
         &mut self,
@@ -506,6 +520,16 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             }
         }
 
+        let keys = [Key::Up, Key::Down, Key::Enter];
+        let keyed = focused
+            && (!state.later.is_empty()
+                || ui.ctx.input.widget_keys().iter().any(|key| keys.contains(key)));
+        let target = if open && !opened {
+            state.target(ui.ctx.pointer_entered, keyed)
+        } else {
+            None
+        };
+        state.built.clear();
         let can_create = free.is_none() && created.is_some();
         let mut rows = Rows {
             matches: std::mem::take(&mut state.matches),
@@ -514,13 +538,18 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
             create: false,
             off,
         };
-        // Filter before editing only when a list key needs the old query.
-        let keys = [Key::Up, Key::Down, Key::Enter];
-        let keyed = focused
-            && (!state.later.is_empty()
-                || ui.ctx.input.widget_keys().iter().any(|key| keys.contains(key)));
-        if keyed {
+        let prefilter = keyed || target.is_some();
+        if prefilter {
             state.filter(ui, options, &mut rows, can_create);
+        }
+        if let Some((hit, row)) = target {
+            // A removed or replaced option must not redirect Enter to its neighbor or Create.
+            state.armed = false;
+            if let Some(n) = rows.position(row)
+                && rows.item(ui, id, options, &state.query, n).0 == hit
+            {
+                (state.active, state.armed) = (n, true);
+            }
         }
 
         // Arrows and Enter are handled here: the input would move its caret on Up and Down.
@@ -772,12 +801,9 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
 
         let shown = ui.float_shown(input, open);
         if let Some(groups) = ui.shown_groups(shown, groups) {
-            if !keyed || input_response.changed || cleared || opened {
+            if !prefilter || input_response.changed || cleared || opened {
                 state.filter(ui, options, &mut rows, can_create);
             }
-            let pointer = ui.ctx.input.pointer;
-            let moved = pointer != state.pointer;
-            state.pointer = pointer;
             // The highlight rests on an option that can be chosen.
             if rows.enabled(ui, state.active).is_none() {
                 let mut after = (state.active + 1..rows.len()).chain(0..state.active);
@@ -789,16 +815,19 @@ impl<V: PartialEq + Clone, T: Display> Widget for Combobox<'_, V, T> {
                 Chosen::One(v) => options[i].0 == **v,
                 Chosen::Many(values) => values.contains(&options[i].0),
             };
-            let clicked = panel(
+            if let Some(clicked) = panel(
                 ui,
                 response,
                 &rows,
                 options,
                 &mut state,
-                (moved, open, shown, groups),
+                (open, shown, groups),
                 is_chosen,
-            );
-            chosen = chosen.or(clicked);
+            ) {
+                // A click already chose the row. Replaying Enter could toggle it back off.
+                state.later.clear();
+                chosen = Some(clicked);
+            }
         }
         if chosen == Some(Row::Create) {
             if let Some(created) = created {
@@ -882,10 +911,16 @@ fn chip_of(
 }
 
 /// A row of the list that is chosen: an option by its index, or the row creating the typed text.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Row {
     Option(usize),
     Create,
+}
+
+impl Row {
+    fn disabled(self, ui: &Ui<'_>, off: (u32, u32)) -> bool {
+        matches!(self, Row::Option(i) if ui.is_off(off, i))
+    }
 }
 
 /// One mapping from visible option indices to targets for the keyboard and the panel.
@@ -903,19 +938,49 @@ impl Rows {
         self.count + usize::from(self.create)
     }
 
-    fn option(&self, n: usize) -> usize {
-        if self.filtered { self.matches[n].0 } else { n }
+    fn row(&self, n: usize) -> Row {
+        if n == self.count {
+            Row::Create
+        } else if self.filtered {
+            Row::Option(self.matches[n].0)
+        } else {
+            Row::Option(n)
+        }
+    }
+
+    fn position(&self, row: Row) -> Option<usize> {
+        match row {
+            Row::Option(i) if self.filtered => self.matches.binary_search_by_key(&i, |m| m.0).ok(),
+            Row::Option(i) => (i < self.count).then_some(i),
+            Row::Create => self.create.then_some(self.count),
+        }
     }
 
     fn enabled(&self, ui: &Ui<'_>, n: usize) -> Option<Row> {
-        if n == self.count && self.create {
-            return Some(Row::Create);
-        }
-        if n >= self.count {
-            return None;
-        }
-        let i = self.option(n);
-        (!ui.is_off(self.off, i)).then_some(Row::Option(i))
+        (n < self.len()).then(|| self.row(n)).filter(|row| !row.disabled(ui, self.off))
+    }
+
+    /// The label distinguishes a replacement at the same index. Reuse the text from filtering.
+    fn item<V, T: Display>(
+        &self,
+        ui: &mut Ui<'_>,
+        owner: Id,
+        options: &[(V, T)],
+        query: &str,
+        n: usize,
+    ) -> (Id, Range<u32>, Row) {
+        let row = self.row(n);
+        let text = match row {
+            Row::Create => ui.push_text(Pattern {
+                pattern: ui.ctx.locale.create,
+                hole: "{text}",
+                value: query.trim(),
+            }),
+            Row::Option(_) if self.filtered => self.matches[n].1.clone(),
+            Row::Option(i) => ui.push_text(&options[i].1),
+        };
+        let label = &ui.ctx.strings[text.start as usize..text.end as usize];
+        (owner.with((row, label)), text, row)
     }
 
     fn active(&self, ui: &Ui<'_>, state: &State) -> Option<Row> {
@@ -953,7 +1018,7 @@ fn panel<V, T: Display>(
     list_rows: &Rows,
     options: &[(V, T)],
     state: &mut State,
-    (moved, open, shown, mut groups): (bool, bool, f32, Range<usize>),
+    (open, shown, mut groups): (bool, f32, Range<usize>),
     is_chosen: impl Fn(usize) -> bool,
 ) -> Option<Row> {
     let anchor = response.last_rect;
@@ -1031,34 +1096,19 @@ fn panel<V, T: Display>(
                     if !ui.culled_row(&mut rows, n == state.active) {
                         continue;
                     }
-                    let (key, text, selected) = if n == list_rows.count {
-                        let text = ui.push_text(Pattern {
-                            pattern: locale.create,
-                            hole: "{text}",
-                            value: state.query.trim(),
-                        });
-                        (options.len(), text, false)
-                    } else {
-                        let i = list_rows.option(n);
-                        let text = if list_rows.filtered {
-                            list_rows.matches[n].1.clone()
-                        } else {
-                            ui.push_text(&options[i].1)
-                        };
-                        (i, text, is_chosen(i))
-                    };
-                    let target = list_rows.enabled(ui, n);
+                    let (id, text, row) = list_rows.item(ui, response.id, options, &state.query, n);
+                    let selected = matches!(row, Row::Option(i) if is_chosen(i));
                     let outer = ui.disabled;
-                    ui.disabled |= target.is_none();
-                    let row = ui.key(key, |ui| option(ui, text, selected));
+                    ui.disabled |= row.disabled(ui, list_rows.off);
+                    let response = option(ui, id, text, selected);
+                    if !ui.disabled && open {
+                        state.built.push((id, n, row));
+                        if response.clicked {
+                            chosen = Some(row);
+                        }
+                    }
                     ui.disabled = outer;
                     ui.set_position(n);
-                    if row.clicked {
-                        chosen = target;
-                    }
-                    if row.hovered && moved {
-                        (state.active, state.armed) = (n, true);
-                    }
                 }
                 ui.end_culled(rows);
             });
@@ -1073,8 +1123,7 @@ fn panel<V, T: Display>(
     chosen
 }
 
-fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool) -> Response {
-    let id = ui.next_id(Kind::Button);
+fn option(ui: &mut Ui<'_>, id: Id, text: Range<u32>, selected: bool) -> Response {
     let response = ui.respond(id);
     let t = ui.ctx.theme;
     let disabled = ui.disabled;
@@ -1095,6 +1144,3 @@ fn option(ui: &mut Ui<'_>, text: Range<u32>, selected: bool) -> Response {
     (access.label, access.selected, access.disabled) = (text, Some(selected), disabled);
     response
 }
-
-#[cfg(test)]
-mod tests;

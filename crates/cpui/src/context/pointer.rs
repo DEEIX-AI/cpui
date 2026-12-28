@@ -67,12 +67,15 @@ impl Context {
             self.hot_scroll,
             self.hot_edge,
         );
-        self.under_pointer() != hot
+        self.under_pointer(self.topmost(&self.hits)) != hot
     }
 
-    /// Returns whether motion of the pointer asks for a frame: the hover changed, a button is
-    /// held, or the pointer is over a [`canvas`](crate::Ui::canvas) or
+    /// Returns whether motion of the pointer asks for a frame: the hover changed, the primary
+    /// or middle button is held, or the pointer is over a [`canvas`](crate::Ui::canvas) or
     /// [`custom_area`](crate::Ui::custom_area) that [tracks it](crate::Element::track_pointer).
+    ///
+    /// Update [`Input::pointer`](crate::Input::pointer) on every move. A host can collect hover
+    /// changes until the next display refresh. Handle presses, drags and releases immediately.
     ///
     /// # Examples
     ///
@@ -88,27 +91,48 @@ impl Context {
     /// # let mut ctx = cpui::Context::new(cpui::Theme::light());
     /// # let mut app = Hello;
     /// # ctx.frame(&mut target, &mut app);
-    /// ctx.input.pointer = Some((10.0, 10.0));
-    /// if ctx.pointer_moved() {
+    /// let mut pending = false;
+    /// for at in [(10.0, 10.0), (12.0, 10.0)] {
+    ///     ctx.input.pointer = Some(at);
+    ///     pending |= ctx.pointer_moved();
+    /// }
+    /// // On the next refresh, even if the pointer has stopped:
+    /// if std::mem::take(&mut pending) {
     ///     ctx.frame(&mut target, &mut app);
     /// }
     /// # Ok(())
     /// # }
     /// ```
     pub fn pointer_moved(&self) -> bool {
-        self.hover_changed() || self.input.down || self.input.middle_down || self.pointer_tracked
+        self.input.down || self.input.middle_down || self.pointer_tracked || self.hover_changed()
+    }
+
+    /// Update hover once per pass. Scroll and pinch routing also need the original hit's layer.
+    pub(super) fn update_hover(&mut self) -> Option<(Id, u16)> {
+        let top = self.topmost(&self.hits);
+        let (hot, decoration, tooltip, scrollers, edges) = self.under_pointer(top);
+        self.pointer_entered = hot.filter(|_| {
+            hot != self.hot && self.input.pointer != self.last_pointer && !self.input.touch
+        });
+        let moved = (hot, decoration, tooltip) != (self.hot, self.hot_decoration, self.hot_tooltip);
+        if moved || self.hot_since.is_none() {
+            self.hot_since = self.last_time;
+        }
+        if moved {
+            self.tooltip_pressed = false;
+        }
+        (self.hot, self.hot_decoration, self.hot_tooltip) = (hot, decoration, tooltip);
+        (self.hot_scroll, self.hot_edge) = (scrollers, edges);
+        top
     }
 
     /// The widget under the pointer, the decoration in it the pointer is on, the vertical and
     /// horizontal scroll areas it hovers, which a touch does not, and those of them whose
     /// scrollbar's edge it is at. A finger that scrolls is over nothing.
-    pub(super) fn under_pointer(&self) -> Hovered {
-        if self.touch_scrolling {
-            return (None, None, None, [None; 2], [None; 2]);
-        }
+    fn under_pointer(&self, hit: Option<(Id, u16)>) -> Hovered {
         // A press holds the pointer past the edge, where its last point still tells a drag where
         // it is: nothing out there is hovered.
-        if self.pointer_outside {
+        if self.touch_scrolling || self.pointer_outside {
             return (None, None, None, [None; 2], [None; 2]);
         }
         let top = |hits| self.topmost(hits).map(|(id, _)| id);
@@ -117,8 +141,7 @@ impl Context {
             false => [top(&self.scroll_hits), top(&self.scroll_hits_x)],
         };
         let edges = scrollers.map(|area| area.filter(|&id| self.on_scrollbar_edge(id)));
-        let (widget, decoration) =
-            self.input.pointer.map_or((None, None), |at| self.pointer_hit(at));
+        let (widget, decoration) = self.press_target(hit);
         let tooltip = if self.input.touch || self.tooltip_labels.is_empty() {
             None
         } else {
@@ -145,7 +168,11 @@ impl Context {
 
     /// The press owner and any decoration passing its press through, at a point in the last layout.
     pub(crate) fn pointer_hit(&self, at: (f32, f32)) -> (Option<Id>, Option<Id>) {
-        let widget = topmost_at(&self.hits, at).map(|(id, _)| id);
+        self.press_target(topmost_at(&self.hits, at))
+    }
+
+    fn press_target(&self, hit: Option<(Id, u16)>) -> (Option<Id>, Option<Id>) {
+        let widget = hit.map(|(id, _)| id);
         match widget.and_then(|id| self.pressed_through.get(&id)) {
             Some(&owner) => (Some(owner), widget),
             None => (widget, None),
@@ -556,9 +583,9 @@ impl Context {
     /// # }
     /// ```
     pub fn title_bar_widget_at(&self, x: f32, y: f32) -> bool {
-        let widget = topmost_at(&self.hits, (x, y)).map(|(id, _)| id);
-        let widget = widget.map(|id| self.pressed_through.get(&id).copied().unwrap_or(id));
-        widget.is_some_and(|id| self.title_bar_widgets.contains(&id))
+        self.pointer_hit((x, y))
+            .0
+            .is_some_and(|id| self.title_bar_widgets.contains(&id))
     }
 
     /// Returns where the widget marked as the window's
