@@ -1913,14 +1913,19 @@ impl<'a> ContextMenu<'_, 'a> {
             let at = entry.0;
             ui.local_mut(key, || at, |kept| *kept = at);
         }
+        // The panel is the next `Overlay` id, and it is only declared below, after the fade:
+        // asked for before that, it names an overlay that is not on screen yet, and the menu
+        // then reads every press inside itself as a press outside and closes on it.
+        let shown = ui.float_shown(key, open);
+        if shown <= 0.0 {
+            return None;
+        }
         let panel = ui.peek_id(Kind::Overlay);
         let outside = Rect::new(0.0, 0.0, 0.0, 0.0);
         if open && !opening && (ui.ctx.input.secondary || ui.dismissed(panel, outside)) {
             ui.ctx.menus.remove(&target.id);
-            open = false;
-        }
-        let shown = ui.float_shown(key, open);
-        if shown <= 0.0 {
+            // The panel it leaves goes on fading out, where it was.
+            ui.float_shown(key, false);
             return None;
         }
         if open {
