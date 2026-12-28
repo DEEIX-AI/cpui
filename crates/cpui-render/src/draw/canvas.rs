@@ -1080,6 +1080,52 @@ impl Canvas<'_> {
         }
     }
 
+    /// Copies validated opaque BGRA8 rows with byte stride `stride`, clipped to the active damage.
+    pub(crate) fn bgra_opaque(
+        &mut self,
+        area: IRect,
+        stride: usize,
+        data: &[u8],
+        opacity: u32,
+        clip: IRect,
+    ) {
+        let Some(v) = self.visible(area, clip) else {
+            return;
+        };
+        let cols = v.width();
+        let (dst_stride, threads, alpha) = (self.stride, self.threads, self.alpha);
+        let work = v.pixels() * if opacity == 255 { 1 } else { BLEND_COST };
+
+        parallel::bands(
+            self.lines(v.y0, v.y1),
+            dst_stride,
+            threads,
+            work,
+            |first, band| {
+                for (i, line) in band.chunks_mut(dst_stride).enumerate() {
+                    let y = v.y0 + (first + i) as i32;
+                    let start = (y - area.y0) as usize * stride + (v.x0 - area.x0) as usize * 4;
+                    let pixels = data[start..start + cols * 4].as_chunks::<4>().0;
+                    let row = &mut line[v.x0 as usize..v.x1 as usize];
+                    if opacity == 255 {
+                        for (dst, src) in row.iter_mut().zip(pixels) {
+                            *dst = u32::from_le_bytes(*src) | 0xff00_0000;
+                        }
+                    } else if alpha {
+                        for (dst, src) in row.iter_mut().zip(pixels) {
+                            *dst =
+                                blend_alpha(*dst, u32::from_le_bytes(*src) | 0xff00_0000, opacity);
+                        }
+                    } else {
+                        for (dst, src) in row.iter_mut().zip(pixels) {
+                            *dst = blend(*dst, u32::from_le_bytes(*src) | 0xff00_0000, opacity);
+                        }
+                    }
+                }
+            },
+        );
+    }
+
     /// [`Self::rgba`] with the canvas mode fixed, so that its loops do not branch on it.
     fn rgba_as<const ALPHA: bool>(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
         let Some(v) = self.visible(area, clip) else {

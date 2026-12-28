@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Frame::bgra_opaque` copies unscaled opaque BGRA8 rows with an explicit byte stride directly into the frame without repacking to RGBA. (#712)
 - `value_tooltip` shows the value of the thumb under the pointer or moved by the keyboard, including endpoints between steps. Range sliders show one value at a time. (#695)
 - `select`, `combobox` and `multi_combobox` take `groups` for list headings and `clearable` for a clear button. Clearing skips disabled choices and cannot select a disabled default. (#695)
 - `progress_ring` takes a `tone` for its color, as `progress` does. (#695)

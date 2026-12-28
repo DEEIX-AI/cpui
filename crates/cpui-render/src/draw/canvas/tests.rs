@@ -571,3 +571,68 @@ fn shadows_blend_their_flat_parts_as_each_pixel_would() {
         assert!(got == want, "{case}");
     }
 }
+
+#[test]
+fn bgra_opaque_copies_strided_rows_and_respects_clip_and_opacity() {
+    // 3x2 BGRA8 image with stride 16 (4 bytes of padding on row 0; row 1 ends tightly).
+    let mut src = Vec::new();
+    // Row 0: red, green, blue, then 4 bytes of padding.
+    src.extend_from_slice(&[0x00, 0x00, 0xff, 0x00]);
+    src.extend_from_slice(&[0x00, 0xff, 0x00, 0xff]);
+    src.extend_from_slice(&[0xff, 0x00, 0x00, 0x7f]);
+    src.extend_from_slice(&[0xde, 0xad, 0xbe, 0xef]);
+    // Row 1: yellow, cyan, white (no trailing padding needed on the final row).
+    src.extend_from_slice(&[0x00, 0xff, 0xff, 0xff]);
+    src.extend_from_slice(&[0xff, 0xff, 0x00, 0xff]);
+    src.extend_from_slice(&[0xff, 0xff, 0xff, 0xff]);
+
+    let mut px = vec![0xff11_2233u32; 5 * 4];
+    let mut c = canvas(&mut px, 5, 4);
+    c.bgra_opaque(
+        IRect::new(1, 1, 3, 2),
+        16,
+        &src,
+        255,
+        IRect::new(2, 1, 2, 2),
+    );
+
+    // Outside the clip stays untouched.
+    assert_eq!(px[5 + 1], 0xff11_2233);
+    // Inside the clip receives opaque 0xAARRGGBB values (alpha forced to 0xff).
+    assert_eq!(px[5 + 2], 0xff00_ff00);
+    assert_eq!(px[5 + 3], 0xff00_00ff);
+    assert_eq!(px[10 + 2], 0xff00_ffff);
+    assert_eq!(px[10 + 3], 0xffff_ffff);
+
+    // Translucent copy blends identically to `blend` / `blend_alpha`.
+    for alpha in [false, true] {
+        let mut out = vec![if alpha { 0 } else { 0xff20_4060u32 }; 3 * 2];
+        let mut c = canvas(&mut out, 3, 2);
+        c.alpha = alpha;
+        c.bgra_opaque(IRect::new(0, 0, 3, 2), 16, &src, 128, ALL);
+        let expected = if alpha {
+            blend_alpha(0, 0xffff_0000, 128)
+        } else {
+            blend(0xff20_4060, 0xffff_0000, 128)
+        };
+        assert_eq!(out[0], expected);
+    }
+}
+
+#[test]
+fn frame_bgra_opaque_ignores_invalid_layouts() {
+    use crate::{Color, Rect, Renderer};
+
+    let mut renderer = Renderer::offscreen(8.0, 8.0, 1.0, Color::hex(0x102030)).unwrap();
+    let valid = [0xff_u8; 4 * 4];
+    renderer.draw(|frame| {
+        let clip = Rect::new(0.0, 0.0, 8.0, 8.0);
+        // Empty dimensions, stride smaller than row, truncated slice, and overflow draw nothing.
+        frame.bgra_opaque((0.0, 0.0), 0, 2, 8, &valid, clip);
+        frame.bgra_opaque((0.0, 0.0), 2, 0, 8, &valid, clip);
+        frame.bgra_opaque((0.0, 0.0), 2, 2, 4, &valid, clip);
+        frame.bgra_opaque((0.0, 0.0), 2, 2, 8, &valid[..15], clip);
+        frame.bgra_opaque((0.0, 0.0), u32::MAX, 2, 8, &valid, clip);
+    });
+    assert!(renderer.snapshot().unwrap().pixels.iter().all(|&p| p == 0xff10_2030));
+}

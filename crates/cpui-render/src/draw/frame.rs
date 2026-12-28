@@ -537,6 +537,64 @@ impl Frame<'_> {
         self.canvas.rgba(area, rgba, opacity, clip);
     }
 
+    /// Draws an unscaled opaque BGRA8 image with byte row stride `stride`, top left at `(x, y)`
+    /// (logical, rounded to physical pixels).
+    ///
+    /// `width` and `height` are physical pixels, and `stride` is the distance in bytes between
+    /// consecutive rows (at least `width * 4`). Each source pixel's alpha channel is treated as
+    /// opaque (`255`). Nothing is drawn outside `clip`, or at all when the layout is empty or
+    /// `pixels` is too short for `height` rows of `stride` bytes.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // Two rows of 2 BGRA8 pixels with 4 bytes of row padding (stride = 12).
+    /// let pixels = [
+    ///     0xeb, 0x63, 0x25, 0xff, 0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0,
+    ///     0xff, 0xff, 0xff, 0xff, 0xeb, 0x63, 0x25, 0xff,
+    /// ];
+    /// let clip = frame.bounds();
+    /// frame.bgra_opaque((10.0, 10.0), 2, 2, 12, &pixels, clip);
+    /// # });
+    /// ```
+    pub fn bgra_opaque(
+        &mut self,
+        (x, y): (f32, f32),
+        width: u32,
+        height: u32,
+        stride: usize,
+        pixels: &[u8],
+        clip: Rect,
+    ) {
+        let opacity = self.pixel_opacity();
+        let Some(row) = (width as usize).checked_mul(4) else {
+            return;
+        };
+        let Some(last) = height.checked_sub(1) else {
+            return;
+        };
+        let needed = (last as usize).checked_mul(stride).and_then(|n| n.checked_add(row));
+        if opacity == 0
+            || row == 0
+            || stride < row
+            || needed.is_none_or(|n| n > pixels.len())
+            || width > i32::MAX as u32
+            || height > i32::MAX as u32
+        {
+            return;
+        }
+        let area = IRect::new(
+            pixel_round(x * self.scale).saturating_add(self.shift.0),
+            pixel_round(y * self.scale).saturating_add(self.shift.1),
+            width as i32,
+            height as i32,
+        );
+        let clip = self.clip(clip);
+        self.settle(area.intersect(clip));
+        self.canvas.bgra_opaque(area, stride, pixels, opacity, clip);
+    }
+
     /// Draws a non-premultiplied RGBA image scaled to `rect` (logical pixels), unfiltered.
     ///
     /// Nothing is drawn outside `clip`, or at all when `rgba` is shorter than `width * height * 4`
