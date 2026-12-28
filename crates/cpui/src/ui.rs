@@ -1938,10 +1938,37 @@ impl<'a> Ui<'a> {
         (start, items.len() as u32)
     }
 
+    fn disabled_indices(&self, off: (u32, u32)) -> &[u32] {
+        &self.ctx.disabled_items[off.0 as usize..off.1 as usize]
+    }
+
     /// Whether the option at `index` is among those noted as `off`.
     fn is_off(&self, off: (u32, u32), index: usize) -> bool {
-        let items = &self.ctx.disabled_items[off.0 as usize..off.1 as usize];
-        items.binary_search(&(index as u32)).is_ok()
+        self.disabled_indices(off).binary_search(&(index as u32)).is_ok()
+    }
+
+    /// Checks just the disabled options when clearing a choice or removing a chip by value.
+    fn value_is_off<V: PartialEq, T>(
+        &self,
+        options: &[(V, T)],
+        off: (u32, u32),
+        value: &V,
+    ) -> bool {
+        self.disabled_indices(off).iter().any(|&i| options[i as usize].0 == *value)
+    }
+
+    /// The default, if clearing a single choice would change it. It need not be an option.
+    fn clear_value<V: PartialEq, T>(
+        &self,
+        clear: Option<fn() -> V>,
+        options: &[(V, T)],
+        off: (u32, u32),
+        current: &V,
+    ) -> Option<V> {
+        clear
+            .filter(|_| !self.disabled)
+            .map(|default| default())
+            .filter(|v| v != current && !self.value_is_off(options, off, v))
     }
 
     /// Returns whether `key` was pressed while the widget of `response` had focus. For a

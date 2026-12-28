@@ -15,7 +15,7 @@ const REPEAT_AFTER: Duration = Duration::from_millis(400);
 const REPEAT_EVERY: Duration = Duration::from_millis(80);
 
 mod sealed {
-    pub trait Sealed: Sized + 'static {
+    pub trait Sealed: Sized + 'static + std::fmt::LowerExp {
         fn interpolate(lo: Self, hi: Self, at: f64, step: Option<Self>) -> Self;
         fn fraction(self, lo: Self, hi: Self) -> f64;
     }
@@ -125,7 +125,7 @@ integers!(i8, i16, i32, i64, isize, u8, u16, u32, u64, usize);
 
 /// The fewest decimal places that write `value` exactly at its own precision, or `None` when it
 /// has more than an `f64` keeps, as `1.0 / 3.0` does.
-fn places<N: Num>(value: N) -> Option<u32> {
+pub(super) fn places<N: Num>(value: N) -> Option<u32> {
     let wide = value.to_f64();
     (0..=f64::DIGITS).find(|&places| {
         let scale = 10_f64.powi(places as i32);
@@ -500,14 +500,7 @@ impl<N: Num> Widget for NumberInput<'_, N> {
         let gap = ui.ctx.theme.spacing / 2.0;
         // Room for the widest value, up to about ten digits, so that the field stays readable in
         // a row sized to its content. A fixed width is kept as given.
-        struct End<N>(N, usize);
-        impl<N: Num> fmt::Display for End<N> {
-            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                self.0.write_to(self.1, f);
-                Ok(())
-            }
-        }
-        let ends = [End(lo, decimals), End(hi, decimals)];
+        let ends = [Shown(lo, decimals), Shown(hi, decimals)];
         let font = size.font(&ui.ctx.theme);
         let widest = match width {
             Sizing::Fixed(_) => 0.0,
@@ -643,4 +636,14 @@ pub(super) fn stepper_steps(ui: &mut Ui<'_>, button: &Response) -> bool {
     }
     ui.local_mut(key, || None, |kept| *kept = next);
     steps
+}
+
+/// A number written with a set count of decimal places.
+pub(super) struct Shown<N>(pub(super) N, pub(super) usize);
+
+impl<N: Num> fmt::Display for Shown<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.write_to(self.1, f);
+        Ok(())
+    }
 }

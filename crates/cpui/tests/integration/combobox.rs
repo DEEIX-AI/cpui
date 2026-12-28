@@ -804,3 +804,56 @@ fn a_field_over_a_combobox_scrolled_out_of_view_takes_the_press() {
     harness.type_text("Kiwi");
     assert_eq!(harness.app.name, "Kiwi");
 }
+
+#[test]
+fn erasing_a_search_preserves_a_missing_choice_or_one_with_a_disabled_default() {
+    struct Owner(u8, bool);
+
+    impl App for Owner {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let options = [(0, "Unassigned"), (1, "Ada")];
+            let disabled: &[u8] = if self.1 { &[0] } else { &[] };
+            ui.combobox(&mut self.0, &options).clearable().disabled_options(disabled);
+        }
+    }
+
+    // The owner may be missing temporarily while options load.
+    for (owner, required, expected) in [(2, false, 2), (1, true, 1), (1, false, 0)] {
+        let mut harness = window(Owner(owner, required));
+        open(&mut harness);
+        harness.type_text("a");
+        harness.key(Key::Backspace);
+        assert_eq!(harness.app.0, expected);
+    }
+}
+
+#[test]
+fn clearing_a_filtered_selection_keeps_locked_values_and_cancels_enter() {
+    struct Basket(Vec<u8>);
+
+    impl App for Basket {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.multi_combobox(&mut self.0, &FRUITS)
+                .groups(&[(1, "Pome"), (3, "Other")])
+                .disabled_options(&[2])
+                .clearable()
+                .w(300);
+        }
+    }
+
+    let mut harness = window(Basket(vec![1, 2]));
+    open(&mut harness);
+    harness.type_text("gr");
+    harness.frame();
+    let buttons = harness.all(Role::Button);
+    let clear = buttons.iter().find(|b| b.node.description().is_none()).unwrap().center();
+    harness.press_at(clear);
+    harness.ctx.input.push_key(Key::Enter);
+    harness.release();
+    harness.frame();
+    assert_eq!(
+        harness.app.0,
+        [2],
+        "Enter must not add Grape back after Clear"
+    );
+}

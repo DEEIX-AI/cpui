@@ -504,7 +504,10 @@ impl<'a> Ui<'a> {
         let node = ui.open(style, Content::Box);
         if !disabled {
             ui.ctx.widgets.push((id, node));
-            ui.ctx.menu_items.push((id, node));
+            // A fading menu still has bounds but must not take the arrow keys.
+            if !ui.inert {
+                ui.ctx.menu_items.push((id, node));
+            }
         }
         ui.nested(id, |ui| {
             let icon_size = t.font_size + 2.0;

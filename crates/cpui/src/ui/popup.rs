@@ -20,6 +20,7 @@ use crate::layout::{FLOAT_GAP, Place, Side};
 use crate::motion::MotionEffect;
 use crate::platform::Instant;
 use crate::style::{Align, Edges, Sizing, Style};
+use crate::theme::Theme;
 
 /// How long the pointer rests on a widget before its tooltip shows.
 const TOOLTIP_DELAY: Duration = Duration::from_millis(100);
@@ -230,6 +231,14 @@ impl Drop for Tooltip<'_, '_> {
     }
 }
 
+fn tooltip_style(style: Style, t: &Theme) -> Style {
+    style
+        .max_w(t.wider(TOOLTIP_WIDTH))
+        .padding(Edges::xy(8.0, 4.0))
+        .bg(t.tooltip)
+        .rounded(t.radius_sm)
+}
+
 impl<'a> Ui<'a> {
     pub(super) fn tooltip_range(
         &mut self,
@@ -317,13 +326,7 @@ impl<'a> Ui<'a> {
         if shown <= 0.0 {
             return None;
         }
-        let t = self.ctx.theme;
-        let style = style
-            .max_w(t.wider(TOOLTIP_WIDTH))
-            .padding(Edges::xy(8.0, 4.0))
-            .bg(t.tooltip)
-            .rounded(t.radius_sm)
-            .opacity(shown);
+        let style = tooltip_style(style, &self.ctx.theme).opacity(shown);
         let place = Place::Anchored {
             anchor: anchor?,
             side,
@@ -331,15 +334,56 @@ impl<'a> Ui<'a> {
         };
         let (result, id, node) = self.float_layer(place.following(target.id), style, false, f);
         if open {
-            // Over every float, also one declared later, and first to take Escape, as in a
-            // dialog. Once fading out it is back where it was declared.
-            let nodes = &self.ctx.tree.nodes;
-            let floats = (node..nodes.len() as u32).filter(|&i| nodes[i as usize].float.is_some());
-            self.ctx.on_top.extend(floats);
+            // First to take Escape, as in a dialog. Once fading out it is back where it was
+            // declared.
+            self.float_on_top(node);
             self.ctx.register_closer_at(closer, node);
             self.describe(id, node, accesskit::Role::Tooltip);
         }
         Some(result)
+    }
+
+    /// Draws the float at `node` over every float, also one declared later.
+    fn float_on_top(&mut self, node: u32) {
+        let nodes = &self.ctx.tree.nodes;
+        let floats = (node..nodes.len() as u32).filter(|&i| nodes[i as usize].float.is_some());
+        self.ctx.on_top.extend(floats);
+    }
+
+    /// A bubble over a thumb in the slider's local coordinates. It stays through a drag.
+    /// The slider already tells assistive technology its value.
+    pub(super) fn value_bubble(
+        &mut self,
+        widget: Id,
+        anchor: Rect,
+        open: bool,
+        text: impl Display,
+    ) {
+        // Not over other content once the widget is scrolled out of view.
+        let open = open && self.ctx.visible_anchor(widget, true).is_some();
+        let shown = self.float_shown(widget, open);
+        if shown <= 0.0 {
+            return;
+        }
+        let t = self.ctx.theme;
+        let place = Place::Anchored {
+            anchor: self.ctx.widget_transform(widget).rect(anchor),
+            side: Side::Top,
+            align: Align::Center,
+        };
+        let style = tooltip_style(Style::row(), &t).opacity(shown);
+        let told = self.ctx.access.len();
+        // Ids counted under its own key: it comes and goes, and must not renumber later floats.
+        let (_, _, node) = self.nested(widget.with("bubble"), |ui| {
+            ui.float_layer(place.following(widget), style, false, |ui| {
+                let value = ui.widget_text(text).text_sm().tabular_nums(true).truncate();
+                value.text_color(t.tooltip_foreground);
+            })
+        });
+        self.ctx.access.truncate(told);
+        if open {
+            self.float_on_top(node);
+        }
     }
 
     /// A popover below `trigger`, toggled by clicking it. [`side`](Popover::side) and
