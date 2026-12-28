@@ -408,11 +408,59 @@ impl Presenter {
 }
 
 impl Drop for Presenter {
-    /// Takes the sublayer off the window, which outlives it when a renderer is made anew.
+    /// Clears and detaches the sublayer and releases its `IOSurface` pool.
     fn drop(&mut self) {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
+        // SAFETY: `None` clears `CALayer.contents` on the owning thread so Core Animation does
+        // not retain the final `IOSurface` after detachment.
+        unsafe { self.layer.setContents(None) };
         self.layer.removeFromSuperlayer();
         CATransaction::commit();
+        for surface in &mut self.surfaces {
+            surface.set_purgeable(true);
+        }
+        self.surfaces.clear();
+    }
+}
+
+#[cfg(test)]
+mod drop_tests {
+    use super::*;
+
+    #[test]
+    fn dropping_presenter_clears_layer_contents_and_detaches_sublayer() {
+        let root = CALayer::new();
+        let layer = CALayer::new();
+        root.addSublayer(&layer);
+        let surface = Surface::new(4, 4).expect("allocate test IOSurface");
+        // SAFETY: `IOSurfaceRef` is toll-free bridged to `IOSurface`, which `CALayer` accepts.
+        unsafe {
+            let contents: &AnyObject =
+                &*CFRetained::as_ptr(&surface.surface).as_ptr().cast::<AnyObject>();
+            layer.setContents(Some(contents));
+        }
+        // SAFETY: `contents` reads the retained `CALayer` property set above on the owning thread.
+        assert!(unsafe { layer.contents() }.is_some());
+        assert!(layer.superlayer().is_some());
+
+        let handle = layer.clone();
+        let presenter = Presenter {
+            layer,
+            surfaces: vec![surface],
+            next: 0,
+            width: 4,
+            height: 4,
+            shown: Some(0),
+            spare: None,
+            idle_since: None,
+            serial: 1,
+            reclaimed: 0,
+        };
+        drop(presenter);
+
+        // SAFETY: `contents` reads the `CALayer` property after `Presenter::drop` cleared it.
+        assert!(unsafe { handle.contents() }.is_none());
+        assert!(handle.superlayer().is_none());
     }
 }

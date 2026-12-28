@@ -53,6 +53,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Closing or destroying a window marks its renderer occluded, clears its Apple layer contents and `IOSurface` buffers on drop, and removes views for natively destroyed windows. (#710)
 - Multiline text inputs no longer scroll or show a vertical scrollbar when all their lines fit. (#698)
 - Clicks and text drops land at the pointer even when a scrolled input's text shrinks in the same frame. (#698)
 - A combobox handles a pointer move before an arrow key or Enter in the same frame and avoids choosing a replacement when the highlighted option disappears. (#697)

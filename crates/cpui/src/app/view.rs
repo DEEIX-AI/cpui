@@ -168,6 +168,12 @@ pub(super) struct Surface {
     pub(super) access: accesskit_winit::Adapter,
 }
 
+impl Drop for Surface {
+    fn drop(&mut self) {
+        self.renderer.set_occluded(true);
+    }
+}
+
 pub(super) struct View {
     pub(super) key: Window,
     pub(super) options: Options,
