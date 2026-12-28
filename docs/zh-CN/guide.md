@@ -21,6 +21,7 @@ cpui = "0.4.3"
 | `webp` | `Bitmap::from_webp`，解码 WebP 图片 | 较小 |
 | `i18n` | 用 `t!` 使用 Fluent 译文，见[国际化](i18n.md) | 约 0.1 MB |
 | `word-break` | 泰文、老挝文、高棉文和缅甸文按词断行 | 约 1.1 MB |
+| `serde` | `Date`、`Time` 的 `Serialize`、`Deserialize`，格式为 `2026-03-09` 和 `09:05` | 较小 |
 
 ```toml
 [dependencies]

@@ -16,6 +16,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `keep_open` on menu items sets whether choosing one leaves the menu open, so a checked item can close it like any other. (#654)
 - `w` on dialogs and alert dialogs and `Ui::set_toast_width` set how wide they are. (#654)
 - `Date` and `Time` can be parsed from the text they display, with `str::parse`. (#654)
+- The `serde` feature serializes `Date` and `Time` as `2026-03-09` and `09:05`, and refuses a date or time that does not exist. (#695)
 - `tone` on progress bars colors them, such as for a quota almost used up or a job that failed. (#654)
 - `prefix` and `suffix` on text and number inputs show text such as a currency or a unit inside the frame. (#655)
 - `counter` on text inputs shows how many characters they have, followed by the `max_length`. (#655)

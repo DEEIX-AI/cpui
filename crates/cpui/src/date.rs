@@ -6,7 +6,8 @@ use std::str::FromStr;
 /// A proleptic Gregorian date without a time or time zone.
 ///
 /// The value of [`Ui::calendar`](crate::Ui::calendar) and
-/// [`Ui::date_picker`](crate::Ui::date_picker). Ordered by time; displays as `2026-03-09`.
+/// [`Ui::date_picker`](crate::Ui::date_picker). Ordered by time; displays as `2026-03-09`, which
+/// is also how it is serialized with the `serde` feature.
 ///
 /// # Examples
 ///
@@ -310,7 +311,8 @@ impl FromStr for Date {
 
 /// A time of day, to the minute, without a date or time zone.
 ///
-/// The value of [`Ui::time_input`](crate::Ui::time_input). Ordered by time; displays as `09:05`.
+/// The value of [`Ui::time_input`](crate::Ui::time_input). Ordered by time; displays as `09:05`,
+/// which is also how it is serialized with the `serde` feature.
 ///
 /// # Examples
 ///
@@ -436,9 +438,73 @@ pub(crate) fn utc_date(seconds: i64) -> (i32, u8, u8) {
     (date.year, date.month, date.day)
 }
 
+/// Serialized as the text `Display` writes and read back by `FromStr`, so that a date or time
+/// that does not exist is refused.
+#[cfg(feature = "serde")]
+mod text_form {
+    use std::fmt;
+    use std::marker::PhantomData;
+    use std::str::FromStr;
+
+    use serde::de::{Deserialize, Deserializer, Error, Visitor};
+    use serde::ser::{Serialize, Serializer};
+
+    use super::{Date, Time};
+
+    struct Text<T>(&'static str, PhantomData<T>);
+
+    impl<T: FromStr> Visitor<'_> for Text<T>
+    where
+        T::Err: fmt::Display,
+    {
+        type Value = T;
+
+        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.write_str(self.0)
+        }
+
+        fn visit_str<E: Error>(self, text: &str) -> Result<T, E> {
+            text.parse().map_err(E::custom)
+        }
+    }
+
+    macro_rules! as_text {
+        ($type:ty, $expecting:literal) => {
+            impl Serialize for $type {
+                fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+                    to.collect_str(self)
+                }
+            }
+
+            impl<'de> Deserialize<'de> for $type {
+                fn deserialize<D: Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+                    from.deserialize_str(Text($expecting, PhantomData))
+                }
+            }
+        };
+    }
+
+    as_text!(Date, "a date as YYYY-MM-DD");
+    as_text!(Time, "a time as HH:MM");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "serde")]
+    #[test]
+    fn deserializing_checks_dates_and_times_in_their_display_format() {
+        use serde::Deserialize;
+        use serde::de::value::{Error, StrDeserializer};
+
+        let date = |text| Date::deserialize(StrDeserializer::<Error>::new(text)).ok();
+        assert_eq!(date("2024-02-29"), Date::new(2024, 2, 29));
+        assert_eq!(date("2023-02-29"), None);
+        let time = |text| Time::deserialize(StrDeserializer::<Error>::new(text)).ok();
+        assert_eq!(time("09:05"), Time::new(9, 5));
+        assert_eq!(time("24:00"), None);
+    }
 
     #[test]
     fn weeks_around_new_year_belong_to_the_year_of_their_thursday() {
