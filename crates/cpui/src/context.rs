@@ -23,7 +23,7 @@ use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
 
-use cpui_render::{Color, Rect, Renderer, TextAntialias};
+use cpui_render::{Color, PixelRect, Rect, Renderer, TextAntialias};
 
 use crate::access::{Access, AccessRequest};
 use crate::action::{ActionKey, Keymap};
@@ -371,6 +371,43 @@ pub struct FrameOutput {
     pub request_close: bool,
     /// Hide this window without closing it.
     pub hide_window: bool,
+    /// See [`Self::damaged_rects`]; unused ones are empty, at the end.
+    rects: [PixelRect; Renderer::MAX_CHANGED_RECTS],
+}
+
+impl FrameOutput {
+    /// Returns where this frame may differ from the one drawn before it, in physical pixels: a
+    /// host that shows [`Offscreen::snapshot`](crate::Offscreen::snapshot) through a texture
+    /// uploads these alone. None when nothing changed; the whole frame after a change to all of
+    /// it, such as a resize or a new theme. A host that skips a frame's upload adds its areas to
+    /// the next one's.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{App, Context, Offscreen, Theme, Ui};
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// let mut target = Offscreen::new(200.0, 100.0, 2.0)?;
+    /// let mut ctx = Context::new(Theme::light());
+    /// # struct Hello;
+    /// # impl App for Hello {
+    /// #     fn ui(&mut self, ui: &mut Ui<'_>) {
+    /// #         ui.text("Hello");
+    /// #     }
+    /// # }
+    /// # let mut app = Hello;
+    /// let output = ctx.frame(&mut target, &mut app);
+    /// // The first frame is all new.
+    /// let whole = output.damaged_rects()[0];
+    /// assert_eq!((whole.width, whole.height), (400, 200));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn damaged_rects(&self) -> &[PixelRect] {
+        let count = self.rects.iter().take_while(|rect| rect.width > 0).count();
+        &self.rects[..count]
+    }
 }
 
 /// Interface state kept between frames.
@@ -1264,7 +1301,10 @@ impl Context {
             });
         }
         self.inspected = self.inspect;
-        self.finish_output(drawn, ime_area, damaged)
+        let output = self.output(renderer, drawn, ime_area, damaged);
+        self.drag_end_frame();
+        self.input.finish_frame();
+        output
     }
 
     /// Keeps the timing of a frame among the last ones.
@@ -1350,18 +1390,21 @@ impl Context {
         (ime_area, input)
     }
 
-    /// Collects the output of a drawn frame and clears the per-frame input.
-    fn finish_output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
-        let output = self.output(drawn, ime_area, damaged);
-        self.drag_end_frame();
-        self.input.finish_frame();
-        output
-    }
-
     /// What the frame tells the window, taking the requests made in it.
-    fn output(&mut self, drawn: bool, ime_area: Option<Rect>, damaged: f32) -> FrameOutput {
+    fn output(
+        &mut self,
+        renderer: &Renderer,
+        drawn: bool,
+        ime_area: Option<Rect>,
+        damaged: f32,
+    ) -> FrameOutput {
         let ime = self.ime.is_some();
+        let mut rects = [PixelRect::default(); Renderer::MAX_CHANGED_RECTS];
+        for (to, rect) in rects.iter_mut().zip(renderer.changed_rects()) {
+            *to = rect;
+        }
         FrameOutput {
+            rects,
             drawn,
             repaint: self.repaint || self.animates(),
             ime,

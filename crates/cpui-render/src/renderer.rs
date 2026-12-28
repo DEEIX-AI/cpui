@@ -19,7 +19,8 @@ use crate::text::glyphs::GlyphCache;
 use crate::text::line::{Direction, TextCluster};
 use crate::wallpaper::{Map, Wallpaper};
 use crate::{
-    Color, Covered, DesktopTextSettings, Error, Font, FontSet, Frame, Rect, TextAntialias,
+    Color, Covered, DesktopTextSettings, Error, Font, FontSet, Frame, PixelRect, Rect,
+    TextAntialias,
 };
 
 /// Holds the fonts, glyph cache and presentation target, and draws whole frames.
@@ -58,6 +59,8 @@ pub struct Renderer {
     /// Changes of recent frames, `[0]` the last; `None` means everything. Buffers rotate, so a
     /// redraw must catch up on them.
     history: [Option<Change>; HISTORY],
+    /// See [`Self::changed_rects`].
+    changed: Region,
     /// The next frame must be redrawn whole.
     stale: bool,
     /// See [`Self::set_wallpaper`]; windows may share one.
@@ -928,6 +931,7 @@ impl Renderer {
             damage: None,
             moved: None,
             history: [None; HISTORY],
+            changed: Region::EMPTY,
             stale: true,
             wallpaper: None,
             wall_map: (Vec::new(), Vec::new()),
@@ -1264,6 +1268,43 @@ impl Renderer {
         }
     }
 
+    /// The most rectangles [`Self::changed_rects`] returns.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 3);
+    /// ```
+    pub const MAX_CHANGED_RECTS: usize = crate::region::MAX;
+
+    /// Returns where the last frame drawn may differ from the one before it: what to upload to
+    /// keep a copy of the image, such as a texture, up to date. None when it changed nothing;
+    /// the whole image when no damage was declared for it, as after a resize.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Rect, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(100.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.draw(|_| {});
+    /// renderer.damage_next_frame(Rect::new(10.0, 10.0, 20.0, 20.0));
+    /// renderer.draw(|_| {});
+    /// let areas: Vec<_> = renderer.changed_rects().map(|r| (r.width, r.height)).collect();
+    /// assert_eq!(areas, [(20, 20)]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn changed_rects(&self) -> impl Iterator<Item = PixelRect> + '_ {
+        self.changed.iter().map(|rect| PixelRect {
+            x: rect.x0 as u32,
+            y: rect.y0 as u32,
+            width: rect.width() as u32,
+            height: rect.height() as u32,
+        })
+    }
+
     /// Declares that only `rect` (logical pixels) changes next frame; calls accumulate.
     ///
     /// Without a declaration the whole frame is redrawn. With one, only these areas and those the
@@ -1384,6 +1425,7 @@ impl Renderer {
             self.gamma = gammas_for(contrast);
             self.stale = true;
         }
+        self.changed = Region::EMPTY;
         if !self.stale
             && self.damage.as_ref().is_some_and(|r| r.area() == 0)
             && match &self.target {
@@ -1432,8 +1474,10 @@ impl Renderer {
         };
         let (wall_map, wall_span) = (&mut self.wall_map, &mut self.wall_span);
         let (wall_rects, row, seam) = (&mut self.wall_rects, &mut self.row, &mut self.seam);
+        let mut image = None;
         let mut paint = |mut canvas: Canvas<'_>, age: Option<u32>| {
             let all = IRect::new(0, 0, canvas.width as i32, canvas.height as i32);
+            image = Some(all);
             canvas.alpha = transparent;
             if let Some(wallpaper) = wallpaper {
                 let size = (canvas.width, canvas.height);
@@ -1537,10 +1581,8 @@ impl Renderer {
         };
 
         // A presenter that finds no buffer returns without painting.
-        let mut ran = false;
         let drawn = match &mut self.target {
             Target::Window(window, presenter) => presenter.frame(|canvas, age| {
-                ran = true;
                 let painted = paint(canvas, age);
                 window.pre_present_notify();
                 painted
@@ -1551,7 +1593,6 @@ impl Renderer {
                 let age = (drawn != 0).then(|| (images.serial + 1 - drawn) as u32);
                 let image = &mut images.images[k];
                 let (w, h) = (image.width as usize, image.height as usize);
-                ran = true;
                 let _ = paint(Canvas::new(&mut image.pixels, w, h, w), age);
                 images.serial += 1;
                 (images.drawn[k], images.last) = (images.serial, k);
@@ -1559,7 +1600,13 @@ impl Renderer {
             }
         };
         self.base.clear();
-        if drawn && ran {
+        if drawn && let Some(image) = image {
+            // Against the last frame, not what a rotating buffer had to catch up on.
+            match requested {
+                Some(damage) => (damage.iter().chain(moved.iter().map(|(rect, _)| rect)))
+                    .for_each(|rect| self.changed.add(rect.intersect(image))),
+                None => self.changed.add(image),
+            }
             self.history.rotate_right(1);
             self.history[0] = requested.map(|damage| Change { damage, moved });
             self.stale = false;
