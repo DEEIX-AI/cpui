@@ -362,3 +362,33 @@ fn tabs_keep_the_selection_in_view_when_tabs_change() {
     harness.settle();
     assert!(visible(&harness, name));
 }
+
+#[test]
+fn showing_and_hiding_a_slider_value_keeps_the_editor_in_a_later_popover_focused() {
+    struct Filter(String);
+
+    impl App for Filter {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().p(20).gap(16).children(|ui| {
+                ui.slider(&mut 5, 0..=10).value_tooltip().w(200);
+                let trigger = ui.button("Filter").response();
+                ui.popover(&trigger).children(|ui| {
+                    ui.text_input(&mut self.0).w(160);
+                });
+            });
+        }
+    }
+
+    let mut harness = window(Filter(String::new()));
+    harness.click(Role::Button, "Filter");
+    harness.settle();
+    let editor = harness.only(Role::TextInput).center();
+    harness.click_at(editor);
+    harness.type_text("a");
+    // The bubble must not change the ids of the popover or the editor inside it.
+    harness.move_to(harness.only(Role::Slider).center());
+    harness.type_text("b");
+    harness.move_to(editor);
+    harness.type_text("c");
+    assert_eq!(harness.app.0, "abc");
+}

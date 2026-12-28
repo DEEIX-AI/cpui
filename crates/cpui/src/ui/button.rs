@@ -3,9 +3,11 @@
 use std::fmt::Display;
 use std::ops::Range;
 
-use super::{Element, IconSource, Kind, Response, Size, Ui, Widget};
+use super::{Element, IconName, IconSource, Kind, Response, Size, Ui, Widget};
+use crate::CursorIcon;
 use crate::action::{Action, ActionKey};
 use crate::element::Content;
+use crate::id::Id;
 use crate::input::{KeySet, Shortcut};
 use crate::style::{Sizing, Style};
 
@@ -492,5 +494,34 @@ impl Widget for Button {
         access.focus_only = focus_only;
         access.shortcut = self.action.and_then(|(_, key)| key);
         response
+    }
+}
+
+/// The size of an icon in a field whose text is `font` tall.
+pub(super) const fn field_icon_size(font: f32) -> f32 {
+    font + 2.0
+}
+
+impl Ui<'_> {
+    /// A small × inside a field or chip, which takes clicks of its own and is read as "Clear",
+    /// with `of` saying what. Returns whether it was clicked.
+    pub(super) fn clear_button(&mut self, id: Id, size: f32, of: Range<u32>) -> bool {
+        let response = self.respond(id);
+        let (t, disabled) = (self.ctx.theme, self.disabled);
+        let color = match response.hovered {
+            true => t.foreground,
+            false => t.muted_foreground,
+        };
+        let node = self.icon_leaf(IconName::Close, size, color);
+        if !disabled {
+            self.ctx.widgets.push((id, node));
+            if response.hovered {
+                self.ctx.cursor = CursorIcon::Pointer;
+            }
+        }
+        let label = self.push_text(self.ctx.locale().clear);
+        let access = self.describe(id, node, accesskit::Role::Button);
+        (access.label, access.description, access.disabled) = (label, of, disabled);
+        response.clicked
     }
 }

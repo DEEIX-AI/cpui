@@ -738,6 +738,12 @@ pub struct Context {
     /// The options and tabs disabled, by position, and the days of calendars, as noted while the
     /// widgets that name them are set up.
     pub(crate) disabled_items: Vec<u32>,
+    /// The option each group of a select or combobox starts at, and its title.
+    pub(crate) headings: Vec<(u32, std::ops::Range<u32>)>,
+    /// The node of each row with a title over it, and the title's height.
+    pub(crate) titled: Vec<(u32, f32)>,
+    /// Node of the current option where the arrows enter an open select.
+    pub(crate) menu_entry: Option<u32>,
     pub(crate) disabled_days: Vec<crate::date::Date>,
     /// Where sliders declared this pass have marks, as shares of their tracks.
     pub(crate) slider_marks: Vec<f32>,
@@ -1103,6 +1109,9 @@ impl Context {
             input_lines: Vec::new(),
             input_highlights: Vec::new(),
             disabled_items: Vec::new(),
+            headings: Vec::new(),
+            titled: Vec::new(),
+            menu_entry: None,
             disabled_days: Vec::new(),
             slider_marks: Vec::new(),
             scratch_lines: Vec::new(),
@@ -1695,6 +1704,9 @@ impl Context {
         self.input_lines.clear();
         self.input_highlights.clear();
         self.disabled_items.clear();
+        self.headings.clear();
+        self.titled.clear();
+        self.menu_entry = None;
         self.disabled_days.clear();
         self.slider_marks.clear();
         self.focusables.clear();

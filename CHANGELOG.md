@@ -6,6 +6,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `value_tooltip` shows the value of the thumb under the pointer or moved by the keyboard, including endpoints between steps. Range sliders show one value at a time. (#695)
+- `select`, `combobox` and `multi_combobox` take `groups` for list headings and `clearable` for a clear button. Clearing skips disabled choices and cannot select a disabled default. (#695)
+- `progress_ring` takes a `tone` for its color, as `progress` does. (#695)
 - `break_anywhere` on a multiline input wraps its lines between any two characters, filling each, for hashes and other long values. (#687)
 - Checkboxes and switches can have the label before them with `label_left`, and take the width of their container with `w_fill`. (#686)
 - `Dialog::panel` and `AlertDialog::panel` restyle a dialog's panel: its size, padding, gap, border, corner radius and colors. (#686)
@@ -49,6 +52,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A long `select` opens at its current option. The arrows start there and skip disabled options even outside the visible rows. `scroll_into_view` reaches disabled widgets too. (#695)
 - Editing a multiline input no longer crashes when it holds text such as CJK quotes and the paragraph edited is not the first, and that paragraph is wrapped in its own direction, not an earlier one's. (#687)
 - A scroll area that fills and has a maximum size stays inside a parent smaller than its content. (#686)
 - A container that clips its children, such as a sheet, now draws its shadow and focus ring around it. (#686)

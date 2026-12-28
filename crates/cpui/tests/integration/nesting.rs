@@ -178,7 +178,8 @@ fn a_long_select_list_stays_inside_the_window() {
         list.y0 >= 0.0 && list.y1 <= 300.0,
         "the list is inside the window: {list:?}"
     );
-    // With focus outside the list, Up goes to the last item.
+    // Up enters at the current option, the first, and then wraps to the last item.
+    harness.key(Key::Up);
     harness.key(Key::Up);
     let last = harness.get(Role::ListBoxOption, "Option 39").node;
     let b = last.bounds().unwrap();

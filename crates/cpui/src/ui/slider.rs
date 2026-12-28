@@ -1,8 +1,10 @@
 use std::f32::consts::TAU;
+use std::fmt;
 use std::ops::RangeInclusive;
 
 use cpui_render::{Color, Path, Rect, StrokeStyle};
 
+use super::number::{Shown, places};
 use super::{Canvas, Element, Kind, Num, Painter, Response, Tone, Ui, Widget};
 use crate::element::Content;
 use crate::input::{Key, KeySet};
@@ -46,6 +48,7 @@ pub struct Slider<'v, N> {
     width: Sizing,
     height: f32,
     marks: (u32, u32),
+    value_tooltip: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -78,6 +81,7 @@ impl<'a> Ui<'a> {
             width: Sizing::FILL,
             height: THUMB,
             marks: (0, 0),
+            value_tooltip: false,
         };
         Element::new(self, slider)
     }
@@ -102,6 +106,7 @@ impl<'a> Ui<'a> {
         let ring = ProgressRing {
             fraction: clamped(fraction.into()),
             size: None,
+            tone: Tone::Accent,
         };
         Element::new(self, ring)
     }
@@ -139,85 +144,109 @@ impl<'a> Ui<'a> {
     }
 }
 
-impl<N: Num> Element<'_, '_, Slider<'_, N>> {
-    /// Marks these values on the track. The thumb does not stop at them; `step` decides where
-    /// it stops. Values outside the range are left out.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// # let mut size = 14;
-    /// ui.slider(&mut size, 10..=30).marks(&[12, 16, 24]);
-    /// # });
-    /// ```
-    pub fn marks(mut self, marks: &[N]) -> Self {
-        let bounds = N::bounds(&self.spec().range);
-        let marks = note_marks(self.ui, marks, bounds);
-        self.with(|s| s.marks = marks)
-    }
+macro_rules! slider_options {
+    ($kind:ident, $init:literal, $example:literal) => {
+        impl<N: Num> Element<'_, '_, $kind<'_, N>> {
+            /// Shows a value above the thumb on hover, drag or keyboard movement.
+            /// The bubble uses the decimal places of the step and adds more for values
+            /// between steps, such as a range ending partway through a step.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = $init]
+            /// # cpui::doctest::show(move |ui| {
+            #[doc = concat!($example, ".value_tooltip();")]
+            /// # });
+            /// ```
+            pub fn value_tooltip(self) -> Self {
+                self.with(|s| s.value_tooltip = true)
+            }
 
-    /// Snaps to multiples of `step` from the range's start. Both endpoints are reachable.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let mut size = 14.0_f64;
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.slider(&mut size, 10.0..=24.0).step(1.0);
-    /// # });
-    /// ```
-    pub fn step(self, step: N) -> Self {
-        self.with(|s| s.step = (step > N::from_f64(0.0)).then_some(step))
-    }
+            /// Marks these values on the track. Only `step` determines where thumbs stop.
+            /// Values outside the range are left out.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = $init]
+            /// # cpui::doctest::show(move |ui| {
+            #[doc = concat!($example, ".marks(&[0, 50, 100]);")]
+            /// # });
+            /// ```
+            pub fn marks(mut self, marks: &[N]) -> Self {
+                let bounds = N::bounds(&self.spec().range);
+                let marks = note_marks(self.ui, marks, bounds);
+                self.with(|s| s.marks = marks)
+            }
 
-    /// The width; a plain length is a fixed width.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let mut level = 3_u32;
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.slider(&mut level, 1..=5).w(160);
-    /// # });
-    /// ```
-    pub fn w(self, width: impl Into<Sizing>) -> Self {
-        let width = width.into();
-        self.with(|s| s.width = width)
-    }
+            /// Snaps to multiples of `step` from the range's start. Both endpoints are reachable.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = $init]
+            /// # cpui::doctest::show(move |ui| {
+            #[doc = concat!($example, ".step(5);")]
+            /// # });
+            /// ```
+            pub fn step(self, step: N) -> Self {
+                self.with(|s| s.step = (step > N::from_f64(0.0)).then_some(step))
+            }
 
-    /// Takes the remaining width (the default).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.row().w_fill().gap(8).children(|ui| {
-    ///     ui.text("Name");
-    ///     ui.slider(&mut 0.5_f32, 0.0..=1.0).w_fill();
-    /// });
-    /// # });
-    /// ```
-    pub fn w_fill(self) -> Self {
-        self.w(Sizing::FILL)
-    }
+            /// Sets the width. A plain length is a fixed width.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = $init]
+            /// # cpui::doctest::show(move |ui| {
+            #[doc = concat!($example, ".w(160);")]
+            /// # });
+            /// ```
+            pub fn w(self, width: impl Into<Sizing>) -> Self {
+                let width = width.into();
+                self.with(|s| s.width = width)
+            }
 
-    /// Sets the minimum layout and pointer-target height in logical pixels. The track and thumb
-    /// stay centered without growing. Heights below the thumb diameter (16), or non-finite
-    /// heights, use the default height.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let mut volume = 50_u8;
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.slider(&mut volume, 0..=100).min_h(40);
-    /// # });
-    /// ```
-    pub fn min_h(self, height: impl Length) -> Self {
-        self.with(|slider| slider.height = slider_height(height))
-    }
+            /// Takes the remaining width (the default).
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = $init]
+            /// # cpui::doctest::show(move |ui| {
+            #[doc = concat!($example, ".w_fill();")]
+            /// # });
+            /// ```
+            pub fn w_fill(self) -> Self {
+                self.w(Sizing::FILL)
+            }
+
+            /// Sets the minimum layout and pointer-target height in logical pixels.
+            /// The track and thumbs stay centered without growing. Non-finite heights and
+            /// heights below the thumb diameter (16) use the default height.
+            ///
+            /// # Examples
+            ///
+            /// ```
+            #[doc = $init]
+            /// # cpui::doctest::show(move |ui| {
+            #[doc = concat!($example, ".min_h(40);")]
+            /// # });
+            /// ```
+            pub fn min_h(self, height: impl Length) -> Self {
+                self.with(|slider| slider.height = slider_height(height))
+            }
+        }
+    };
 }
+
+slider_options!(
+    Slider,
+    "# let mut level = 40;",
+    "ui.slider(&mut level, 0..=100)"
+);
 
 /// A progress bar, declared with [`Ui::progress`].
 ///
@@ -361,6 +390,7 @@ pub struct ProgressRing {
     fraction: Option<f64>,
     /// `None` fits a line of text.
     size: Option<f32>,
+    tone: Tone,
 }
 
 impl Element<'_, '_, ProgressRing> {
@@ -377,6 +407,23 @@ impl Element<'_, '_, ProgressRing> {
         let size = size.px().max(0.0);
         self.with(|p| p.size = Some(size))
     }
+
+    /// The color of the arc, the accent color by default.
+    ///
+    /// Screen readers are not told the color, so say what it means in words as well.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Tone;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.progress_ring(0.97).tone(Tone::Danger);
+    /// ui.text("Disk almost full");
+    /// # });
+    /// ```
+    pub fn tone(self, tone: Tone) -> Self {
+        self.with(|p| p.tone = tone)
+    }
 }
 
 impl Widget for ProgressRing {
@@ -388,22 +435,22 @@ impl Widget for ProgressRing {
             None => (turn(ui), SWEEP),
         };
         let size = self.size.unwrap_or(ui.ctx.theme.font_size + 2.0);
+        let color = self.tone.solid(&ui.ctx.theme);
         // Kept between frames so that drawing the arc does not allocate.
         let key = (ui.peek_id(Kind::Canvas), "arc");
         let mut arc = ui.local_mut(key, Path::new, std::mem::take);
         let response = ui.canvas(size, size).decoration().paint(|p| {
-            let theme = *p.theme();
             let width = (size / 8.0).max(2.0);
             let (center, radius) = ((size / 2.0, size / 2.0), (size - width) / 2.0);
-            p.circle(center, radius, width, theme.muted);
+            p.circle(center, radius, width, p.theme().muted);
             if share >= 1.0 {
-                p.circle(center, radius, width, theme.accent);
+                p.circle(center, radius, width, color);
             } else if share > 0.0 {
                 // Clockwise from the top.
                 let from = (start - 0.25) * TAU;
                 arc.clear();
                 arc.arc(center, radius, from, from + share * TAU);
-                p.stroke_path(&arc, StrokeStyle::new(width), theme.accent);
+                p.stroke_path(&arc, StrokeStyle::new(width), color);
             }
         });
         ui.local_mut(key, Path::new, |kept| *kept = arc);
@@ -421,6 +468,7 @@ impl<N: Num> Widget for Slider<'_, N> {
             width,
             height,
             marks,
+            value_tooltip,
         } = self;
         let disabled = ui.disabled;
         let (lo, hi) = N::bounds(&range);
@@ -448,7 +496,7 @@ impl<N: Num> Widget for Slider<'_, N> {
         let hover = ui.ctx.fade(id, 0, before.hovered || before.pressed, 1.0);
         // Taken out to be read while drawing, and put back for the sliders after this one.
         let list = std::mem::take(&mut ui.ctx.slider_marks);
-        let mut response = slider_canvas(ui, width, height).paint(|p| {
+        let mut response = slider_canvas(ui, width, height, value_tooltip).paint(|p| {
             let (track, accent) = slider_track(p, disabled);
             let x = thumb_x(t, track.w);
             p.rounded(Rect { w: x, ..track }, TRACK / 2.0, accent);
@@ -463,6 +511,15 @@ impl<N: Num> Widget for Slider<'_, N> {
             let numeric = (value.to_f64(), start, hi.to_f64(), step.map(Num::to_f64));
             access.numeric = Some(numeric);
             access.disabled = disabled;
+        }
+        if value_tooltip {
+            let rect = ui.ctx.local_rect_of(id).unwrap_or(before.last_rect);
+            let thumb = thumb_rect(rect, t);
+            let pointed = before.hovered
+                && ui.ctx.local_pointer_for(id).is_some_and(|(x, y)| thumb.contains(x, y));
+            let (keyed, _) = bubble_keys(ui, focused);
+            let on = before.pressed || pointed || keyed;
+            ui.value_bubble(id, thumb, on, ThumbValue(value, (lo, hi), step));
         }
         // Compare as the stored type, so holding still reports no change.
         response.changed = !value.same(previous);
@@ -493,6 +550,7 @@ pub struct RangeSlider<'v, N> {
     width: Sizing,
     height: f32,
     marks: (u32, u32),
+    value_tooltip: bool,
 }
 
 impl<'a> Ui<'a> {
@@ -527,91 +585,17 @@ impl<'a> Ui<'a> {
             width: Sizing::FILL,
             height: THUMB,
             marks: (0, 0),
+            value_tooltip: false,
         };
         Element::new(self, slider)
     }
 }
 
-impl<N: Num> Element<'_, '_, RangeSlider<'_, N>> {
-    /// Marks these values on the track. The thumb does not stop at them; `step` decides where
-    /// it stops. Values outside the range are left out.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # cpui::doctest::show(move |ui| {
-    /// # let (mut from, mut to) = (9, 17);
-    /// ui.range_slider(&mut from, &mut to, 0..=24).marks(&[6, 12, 18]);
-    /// # });
-    /// ```
-    pub fn marks(mut self, marks: &[N]) -> Self {
-        let bounds = N::bounds(&self.spec().range);
-        let marks = note_marks(self.ui, marks, bounds);
-        self.with(|s| s.marks = marks)
-    }
-
-    /// Snaps both values to multiples of `step` from the range's start, with reachable endpoints.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let (mut from, mut to) = (9_u8, 17_u8);
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.range_slider(&mut from, &mut to, 0..=24).step(1);
-    /// # });
-    /// ```
-    pub fn step(self, step: N) -> Self {
-        self.with(|s| s.step = (step > N::from_f64(0.0)).then_some(step))
-    }
-
-    /// The width; a plain length is a fixed width.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let (mut from, mut to) = (2_u32, 4_u32);
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.range_slider(&mut from, &mut to, 1..=5).w(160);
-    /// # });
-    /// ```
-    pub fn w(self, width: impl Into<Sizing>) -> Self {
-        let width = width.into();
-        self.with(|s| s.width = width)
-    }
-
-    /// Takes the remaining width (the default).
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let (mut from, mut to) = (0.2_f32, 0.8_f32);
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.row().w_fill().gap(8).children(|ui| {
-    ///     ui.text("Range");
-    ///     ui.range_slider(&mut from, &mut to, 0.0..=1.0).w_fill();
-    /// });
-    /// # });
-    /// ```
-    pub fn w_fill(self) -> Self {
-        self.w(Sizing::FILL)
-    }
-
-    /// Sets the minimum layout and pointer-target height in logical pixels. The track and both
-    /// thumbs stay centered without growing. Heights below the thumb diameter (16), or non-finite
-    /// heights, use the default height.
-    ///
-    /// # Examples
-    ///
-    /// ```
-    /// # let (mut low, mut high) = (20_u8, 80_u8);
-    /// # cpui::doctest::show(move |ui| {
-    /// ui.range_slider(&mut low, &mut high, 0..=100).min_h(40);
-    /// # });
-    /// ```
-    pub fn min_h(self, height: impl Length) -> Self {
-        self.with(|slider| slider.height = slider_height(height))
-    }
-}
+slider_options!(
+    RangeSlider,
+    "# let (mut low, mut high) = (20, 80);",
+    "ui.range_slider(&mut low, &mut high, 0..=100)"
+);
 
 impl<N: Num> Widget for RangeSlider<'_, N> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
@@ -624,6 +608,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
             width,
             height,
             marks,
+            value_tooltip,
         } = self;
         let disabled = ui.disabled;
         let (lo, hi) = N::bounds(&range);
@@ -642,16 +627,19 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
         let before = ui.respond(id);
         // Grab the nearer thumb; if they coincide, choose by the pointer's side.
         let pressing = !disabled && ui.ctx.input.pressed && ui.ctx.hot == Some(id);
-        let pointer = ui.ctx.local_pointer_for(id).map(|(x, _)| x);
+        let pointer = ui.ctx.local_pointer_for(id);
         let rect = ui.ctx.local_rect_of(id).unwrap_or(before.last_rect);
-        if pressing && let Some(x) = pointer {
-            let at = position_at(x, rect);
-            let (low, high) = (fraction_of(low, lo, hi), fraction_of(high, lo, hi));
-            let (to_low, to_high) = ((at - low).abs(), (high - at).abs());
-            let grab_high = to_high < to_low || (to_high == to_low && at > high);
-            ui.local_mut((id, "grabbed"), || false, |g| *g = grab_high);
-        }
-        let grab_high = ui.local((id, "grabbed"), || false);
+        let grab_high = ui.local_mut(
+            (id, "grabbed"),
+            || false,
+            |grabbed| {
+                if pressing && let Some((x, _)) = pointer {
+                    let ends = (fraction_of(low, lo, hi), fraction_of(high, lo, hi));
+                    *grabbed = nearer_high(position_at(x, rect), ends);
+                }
+                *grabbed
+            },
+        );
         let (_, ring_low) = ui.take_focus(id, KEYS);
         if pressing && grab_high {
             ui.ctx.focus = Some(upper);
@@ -669,7 +657,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
             high = nudged(ui, high, (low, hi), step);
         }
         if before.pressed
-            && let Some(x) = pointer
+            && let Some((x, _)) = pointer
         {
             let value = value_at(x, rect, (lo, hi), step);
             if grab_high {
@@ -684,7 +672,7 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
         let hover_high = ui.ctx.fade(upper, 0, held && grab_high, 1.0);
         let around = ui.open(Style::column().w(width).h(height), Content::Box);
         let list = std::mem::take(&mut ui.ctx.slider_marks);
-        let mut response = slider_canvas(ui, width, height).paint(|p| {
+        let mut response = slider_canvas(ui, width, height, value_tooltip).paint(|p| {
             let (track, accent) = slider_track(p, disabled);
             let (x_low, x_high) = (thumb_x(t_low, track.w), thumb_x(t_high, track.w));
             p.rect(Rect::new(x_low, track.y, x_high - x_low, TRACK), accent);
@@ -731,11 +719,109 @@ impl<N: Num> Widget for RangeSlider<'_, N> {
         // After its thumbs, so that what is said of the widget goes to the whole.
         let group = ui.describe(whole, around, accesskit::Role::Group);
         (group.owner, group.disabled) = (Some(id), disabled);
+        if value_tooltip {
+            let thumbs = [thumb_rect(rect, t_low), thumb_rect(rect, t_high)];
+            let pointed = if before.pressed {
+                Some(grab_high)
+            } else {
+                pointer.filter(|_| before.hovered).and_then(|(x, y)| {
+                    let high = nearer_high(position_at(x, rect), (t_low, t_high));
+                    thumbs[usize::from(high)].contains(x, y).then_some(high)
+                })
+            };
+            let (keyboard, nudging) = bubble_keys(ui, on_low || on_high);
+            let keyed = keyboard.then_some(on_high);
+            // One bubble and one fade. Keep its thumb through the fade out, and let the last
+            // input decide while the pointer is parked over the other thumb.
+            let pointer = ui.pointer();
+            let show_high = ui.local_mut((id, "bubble"), Bubble::default, |last| {
+                let from_key = !before.pressed && (nudging || keyed != last.keyed);
+                let moved = before.pressed || pointer != last.pointer;
+                last.high = match (pointed, keyed) {
+                    (_, Some(high)) if from_key => high,
+                    (Some(_), Some(_)) if !moved => last.high,
+                    _ => pointed.or(keyed).unwrap_or(last.high),
+                };
+                (last.keyed, last.pointer) = (keyed, pointer);
+                last.high
+            });
+            let thumb = thumbs[usize::from(show_high)];
+            let value = if show_high { high } else { low };
+            let on = pointed.is_some() || keyed.is_some();
+            ui.value_bubble(id, thumb, on, ThumbValue(value, (lo, hi), step));
+        }
         response.changed = !low.same(previous.0) || !high.same(previous.1);
         if response.changed {
             (*low_target, *high_target) = (low, high);
         }
         response
+    }
+}
+
+/// Whether the high of two thumbs, at `low` and `high`, is the one for a press at `at`: the
+/// nearer one, and where they are as near, the one on the pointer's side.
+fn nearer_high(at: f32, (low, high): (f32, f32)) -> bool {
+    let (to_low, to_high) = ((at - low).abs(), (high - at).abs());
+    to_high < to_low || (to_high == to_low && at > high)
+}
+
+/// The hover area and bubble anchor stay on the thumb even in a taller slider.
+fn thumb_rect(rect: Rect, t: f32) -> Rect {
+    let x = rect.x + thumb_x(t, rect.w) - THUMB / 2.0;
+    Rect::new(x, rect.y + (rect.h - THUMB) / 2.0, THUMB, THUMB)
+}
+
+/// Whether the keyboard is showing the bubble and whether it is moving the thumb now.
+/// A key after a pointer press makes the focus visible again.
+fn bubble_keys(ui: &mut Ui<'_>, focused: bool) -> (bool, bool) {
+    let moving = focused && ui.ctx.input.widget_keys().iter().any(|&key| KEYS.contains(key));
+    ui.ctx.focus_visible |= moving;
+    (focused && ui.ctx.focus_visible, moving)
+}
+
+/// Which thumb a range slider's bubble last showed and what might move it.
+#[derive(Default)]
+struct Bubble {
+    high: bool,
+    keyed: Option<bool>,
+    pointer: Option<(f32, f32)>,
+}
+
+/// Formatted only when the bubble shows.
+struct ThumbValue<N>(N, (N, N), Option<N>);
+
+impl<N: Num> ThumbValue<N> {
+    fn decimals(&self) -> Option<u32> {
+        let Self(value, (lo, hi), step) = *self;
+        if N::INTEGER {
+            return Some(0);
+        }
+        // Either end, and a value set by the app, may fall between steps.
+        if let Some(step) = step {
+            let digits = places(step).max(places(lo)).unwrap_or(0);
+            return Some(digits.max(places(value)?));
+        }
+        // Two places for continuous sliders, more to tell their keyboard steps apart.
+        let span = hi.to_f64() - lo.to_f64();
+        let extra = if span > 0.0 {
+            -span.log10().floor() as u32
+        } else {
+            0
+        };
+        let mut digits = 2 + extra;
+        if value == lo || value == hi {
+            digits = digits.max(places(value)?);
+        }
+        (digits <= f64::DIGITS).then_some(digits)
+    }
+}
+
+impl<N: Num> fmt::Display for ThumbValue<N> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.decimals() {
+            Some(digits) => Shown(self.0, digits as usize).fmt(f),
+            None => write!(f, "{:e}", self.0),
+        }
     }
 }
 
@@ -781,11 +867,18 @@ fn value_at<N: Num>(x: f32, rect: Rect, (lo, hi): (N, N), step: Option<N>) -> N 
 }
 
 // A disabled slider still draws and has bounds, but must not take presses from its parent.
-fn slider_canvas<'u, 'a>(ui: &'u mut Ui<'a>, width: Sizing, height: f32) -> Canvas<'u, 'a> {
+fn slider_canvas<'u, 'a>(
+    ui: &'u mut Ui<'a>,
+    width: Sizing,
+    height: f32,
+    track: bool,
+) -> Canvas<'u, 'a> {
     let disabled = ui.disabled;
     let canvas = ui.canvas(width, height);
     if disabled {
         canvas.pointer_events_none()
+    } else if track {
+        canvas.track_pointer()
     } else {
         canvas
     }
