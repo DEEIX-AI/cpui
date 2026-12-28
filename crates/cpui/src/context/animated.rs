@@ -46,7 +46,7 @@ impl Context {
             });
         }
         // The input is left for the next run of `ui`.
-        self.output(drawn, None, damaged)
+        self.output(renderer, drawn, None, damaged)
     }
 }
 

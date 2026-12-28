@@ -238,3 +238,30 @@ impl From<[f32; 4]> for Corners {
         }
     }
 }
+
+/// A rectangle of whole physical pixels, with the origin at the top left.
+///
+/// # Examples
+///
+/// ```
+/// use cpui_render::{Color, PixelRect, Renderer};
+///
+/// # fn main() -> Result<(), cpui_render::Error> {
+/// let mut renderer = Renderer::offscreen(100.0, 50.0, 2.0, Color::hex(0xffffff))?;
+/// renderer.draw(|_| {});
+/// let all = PixelRect { x: 0, y: 0, width: 200, height: 100 };
+/// assert!(renderer.changed_rects().eq([all]));
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct PixelRect {
+    /// Left edge.
+    pub x: u32,
+    /// Top edge.
+    pub y: u32,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+}
