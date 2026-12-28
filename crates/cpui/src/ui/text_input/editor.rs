@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
 
-use cpui_render::{Color, Direction, Font, Rect, Renderer};
+use cpui_render::{Color, Direction, Font, FontKind, FontSystem, Rect};
 use unicode_bidi::BidiClass;
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -17,12 +17,18 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::Key;
 use crate::ui::{Response, Ui};
-use crate::wrap::{LabelMeasure, Wrapped};
+use crate::wrap::{LabelMeasure, LineBox, Wrapped};
 
 pub(super) const DOT: &str = "•";
 
 /// The room the caret takes after its position.
 pub(super) const CARET: f32 = 2.0;
+
+/// Keeps hit testing and caret movement within the current text.
+fn clamp_scroll((x, y): (f32, f32), view: (f32, f32), extent: (f32, f32)) -> (f32, f32) {
+    let clamp = |offset: f32, view: f32, extent: f32| offset.min((extent - view).max(0.0)).max(0.0);
+    (clamp(x, view.0, extent.0), clamp(y, view.1, extent.1))
+}
 
 /// Runs `f` on one dot per character of `value`. The dots are kept between calls, so a value
 /// that stays allocates nothing, unless it is longer than any password.
@@ -60,32 +66,26 @@ fn bidi(text: &str, (start, end): (usize, usize)) -> bool {
 }
 
 pub(super) struct Layout<'r> {
-    pub(super) renderer: &'r Renderer,
-    pub(super) size: f32,
-    pub(super) advance: f32,
+    pub(super) fonts: &'r FontSystem,
+    pub(super) face: Font,
+    pub(super) line_box: LineBox,
     /// Width of the text area a line is placed in, in logical pixels.
     pub(super) area_width: f32,
     /// Measured as dots; positions remain byte positions in the real text.
     pub(super) password: bool,
-    /// In the monospace font.
-    pub(super) mono: bool,
     /// Lines wrap between any two characters.
     pub(super) anywhere: bool,
 }
 
 impl Layout<'_> {
-    pub(super) fn width(&self, s: &str) -> f32 {
-        self.renderer.font_system().measure(self.face(), s)
-    }
-
     /// The line `pos` is on: the last one starting at or before it.
-    pub(super) fn line_of(lines: &[(usize, usize)], pos: usize) -> usize {
+    fn line_of(lines: &[(usize, usize)], pos: usize) -> usize {
         lines.partition_point(|&(start, _)| start <= pos).saturating_sub(1)
     }
 
     /// The row a caret at `pos` is drawn on, where a soft wrap shares `pos` between two rows: the
     /// earlier one for an `affinity` of `RowEnd`, otherwise the later one as `line_of`.
-    pub(super) fn row_of(lines: &[(usize, usize)], pos: usize, affinity: Affinity) -> usize {
+    fn row_of(lines: &[(usize, usize)], pos: usize, affinity: Affinity) -> usize {
         let row = Self::line_of(lines, pos);
         match affinity == Affinity::RowEnd && row > 0 && lines[row - 1].1 == pos {
             true => row - 1,
@@ -93,18 +93,12 @@ impl Layout<'_> {
         }
     }
 
-    pub(super) fn face(&self) -> Font {
-        match self.mono {
-            true => Font::mono(self.size),
-            false => Font::ui(self.size),
-        }
-    }
-
-    pub(super) fn shown_width(&self, text: &str) -> f32 {
+    fn shown_width(&self, text: &str) -> f32 {
+        let measure = |s: &str| self.fonts.measure(self.face, s);
         if self.password {
-            masked(text, |dots| self.width(dots))
+            masked(text, measure)
         } else {
-            self.width(text)
+            measure(text)
         }
     }
 
@@ -114,7 +108,7 @@ impl Layout<'_> {
         if !dir.is_rtl() {
             return 0.0;
         }
-        let used = self.renderer.font_system().measure_line(self.face(), line, dir);
+        let used = self.fonts.measure_line(self.face, line, dir);
         crate::wrap::align_offset(
             crate::style::Align::Start,
             (self.area_width - used).max(0.0),
@@ -240,7 +234,6 @@ impl Layout<'_> {
         skip: impl Fn(usize) -> bool,
     ) -> Option<(usize, Affinity)> {
         const SAME: f32 = 1.0 / 1024.0;
-        let fonts = self.renderer.font_system();
         let mut stops = if word {
             let mut stops = vec![0];
             stops.extend(
@@ -264,7 +257,7 @@ impl Layout<'_> {
         stops.retain(|&i| !skip(i));
         // The nearest stop: its x, whether it is on the far side of its character, and itself.
         let mut best: Option<(f32, bool, usize, Affinity)> = None;
-        fonts.clusters(self.face(), line, dir, |cluster| {
+        self.fonts.clusters(self.face, line, dir, |cluster| {
             let (a, b) = (cluster.range.start, cluster.range.end);
             let first = stops.partition_point(|&i| i < a);
             let last = stops.partition_point(|&i| i <= b);
@@ -311,10 +304,9 @@ impl Layout<'_> {
 
     /// The caret x at byte `at` of `line`, drawn against its `affinity` side.
     fn caret_x(&self, line: &str, dir: Direction, at: usize, affinity: Affinity) -> f32 {
-        let fonts = self.renderer.font_system();
         if affinity == Affinity::After && at < line.len() {
             let mut after = None;
-            fonts.clusters(self.face(), line, dir, |cluster| {
+            self.fonts.clusters(self.face, line, dir, |cluster| {
                 if cluster.range.start == at {
                     after = Some(match cluster.rtl {
                         true => cluster.x + cluster.width,
@@ -326,12 +318,12 @@ impl Layout<'_> {
                 return x;
             }
         }
-        fonts.caret_x(self.face(), line, dir, at)
+        self.fonts.caret_x(self.face, line, dir, at)
     }
 
     /// The position of `pos`, drawn against its `affinity` side, from the text area's top left,
     /// before scrolling.
-    pub(super) fn point(
+    fn point(
         &self,
         text: &str,
         lines: &[(usize, usize)],
@@ -339,9 +331,8 @@ impl Layout<'_> {
     ) -> (f32, f32) {
         if self.password {
             let at = text[..pos.min(text.len())].chars().count() * DOT.len();
-            let fonts = self.renderer.font_system();
             let x = masked(text, |dots| {
-                fonts.caret_x(self.face(), dots, crate::wrap::paragraph_dir(dots, 0), at)
+                self.fonts.caret_x(self.face, dots, crate::wrap::paragraph_dir(dots, 0), at)
             });
             return (x, 0.0);
         }
@@ -353,32 +344,31 @@ impl Layout<'_> {
         let left = self.align_left(line, dir);
         (
             left + self.caret_x(line, dir, at, affinity),
-            i as f32 * self.advance,
+            i as f32 * self.line_box.advance,
         )
     }
 
     /// The byte position nearest `(x, y)`, from the text area's top left, before scrolling, and
     /// the side whose caret is drawn nearer.
-    pub(super) fn offset(
+    fn offset(
         &self,
         text: &str,
         lines: &[(usize, usize)],
         (x, y): (f32, f32),
     ) -> (usize, Affinity) {
         if self.password {
-            let fonts = self.renderer.font_system();
             let dot = masked(text, |dots| {
-                fonts.index_at(self.face(), dots, crate::wrap::paragraph_dir(dots, 0), x)
+                self.fonts.index_at(self.face, dots, crate::wrap::paragraph_dir(dots, 0), x)
             }) / DOT.len();
             let pos = text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
             return (pos, Affinity::Before);
         }
-        let i = ((y / self.advance).floor().max(0.0) as usize).min(lines.len() - 1);
+        let i = ((y / self.line_box.advance).floor().max(0.0) as usize).min(lines.len() - 1);
         let (start, end) = lines[i];
         let (line, dir) = (&text[start..end], crate::wrap::paragraph_dir(text, start));
         // A right-to-left line is drawn inset from the left edge; measure from where it starts.
         let x = x - self.align_left(line, dir);
-        let at = self.renderer.font_system().index_at(self.face(), line, dir, x);
+        let at = self.fonts.index_at(self.face, line, dir, x);
         // Past the end of a row that a soft wrap continues, the caret stays on that row.
         let wrapped = at == line.len() && lines.get(i + 1).is_some_and(|next| next.0 == end);
         // Where the direction changes, the position nearest `x` may be drawn against the
@@ -409,7 +399,6 @@ fn flatten(text: &str, multiline: bool) -> Cow<'_, str> {
     }
 }
 
-/// The text of an input being edited this frame: its caret, its lines and its limits.
 /// An input method's composition in the text laid out with it, in bytes of that text.
 pub(super) struct Composition {
     pub(super) range: Range<usize>,
@@ -417,6 +406,7 @@ pub(super) struct Composition {
     pub(super) converting: Range<usize>,
 }
 
+/// The text, caret and layout of an input being edited this frame.
 pub(super) struct Editor<'v, 'r> {
     pub(super) id: Id,
     pub(super) value: &'v mut String,
@@ -487,10 +477,10 @@ impl<'v> Editor<'v, '_> {
         };
         let layout = &self.layout;
         // The size, which is positive, with the font in its sign.
-        let face = layout.size.to_bits() | u32::from(layout.mono) << 31;
-        let fonts = layout.renderer.font_system();
+        let face = layout.face.size.to_bits() | u32::from(layout.face.kind == FontKind::Mono) << 31;
+        let fonts = layout.fonts;
         let measure = (face, fonts.revision());
-        let mut width_of = LabelMeasure::new(fonts, layout.face(), self.value);
+        let mut width_of = LabelMeasure::new(fonts, layout.face, self.value);
         width_of.anywhere = layout.anywhere;
         self.wrapped.measured = self.across;
         (self.wrapped).rewrap(self.value, width, measure, width_of, &mut self.lines);
@@ -599,39 +589,74 @@ impl<'v> Editor<'v, '_> {
         changed
     }
 
-    /// A press places the caret, a double click selects a word, a triple click everything, and
-    /// a drag extends the selection. `at` is the pointer in the text area.
-    pub(super) fn pointer(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
-        if ctx.input.pressed && ctx.hot == Some(id) {
-            ctx.focus = Some(id);
-            ctx.focus_claimed = true;
-            ctx.focus_visible = false;
-            self.goal = None;
-            let (pos, side) = self.offset(at);
-            match ctx.clicks {
-                2 => self.select_word(pos),
-                n if n >= 3 => self.cursor = Cursor::all(self.value),
-                _ => self.cursor.move_to_side(pos, side, ctx.input.shift),
-            }
-        } else if ctx.active == Some(id) && ctx.dragged() {
-            self.goal = None;
-            let (pos, side) = self.offset(at);
-            self.cursor.move_to_side(pos, side, true);
-        }
+    /// A press or drop may arrive as the value shrinks, before layout updates the scroll
+    /// state. Hit test within the current text, measuring only for a scrolled input.
+    fn hit(&self, (x, y): (f32, f32), scroll: (f32, f32), view: (f32, f32)) -> (usize, Affinity) {
+        let (dx, dy) = if scroll == (0.0, 0.0) {
+            scroll
+        } else {
+            clamp_scroll(scroll, view, self.extent())
+        };
+        self.offset((x + dx, y + dy))
     }
 
-    /// A long press at `at` selects the word there and shows the touch handles.
-    pub(super) fn long_press(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
-        let (pos, _) = self.offset(at);
-        self.select_word(pos);
-        (ctx.focus, ctx.touch.owner) = (Some(id), Some(id));
+    /// Places the caret, selects or drops text at the pointer in the input's viewport.
+    pub(super) fn pointer(
+        &mut self,
+        ctx: &mut Context,
+        response: &mut Response,
+        at: (f32, f32),
+        scroll: (f32, f32),
+        view: (f32, f32),
+    ) {
+        let press = ctx.input.pressed && ctx.hot == Some(self.id);
+        let drag = ctx.active == Some(self.id) && ctx.dragged();
+        let long_press = ctx.touch.long_press == Some(self.id);
+        let placed = press || response.secondary_clicked || long_press;
+        let dropped = !self.read_only && response.hovered && ctx.input.dropped_text.is_some();
+        if !placed && !drag && !dropped {
+            return;
+        }
+        // A composition would jump to the new caret. Tell the input method to abandon it.
+        if placed && !ctx.input.preedit.is_empty() {
+            ctx.input.preedit.clear();
+            ctx.input.preedit_cursor = None;
+            ctx.ime_reset = true;
+        }
+        if press || response.secondary_clicked || dropped {
+            (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(self.id), true, false);
+        }
+        let (pos, side) = self.hit(at, scroll, view);
+        if press || drag {
+            self.goal = None;
+            match (press, ctx.clicks) {
+                (true, 2) => self.select_word(pos),
+                (true, n) if n >= 3 => self.cursor = Cursor::all(self.value),
+                _ => self.cursor.move_to_side(pos, side, !press || ctx.input.shift),
+            }
+        }
+        if response.secondary_clicked {
+            self.secondary(pos, side);
+        }
+        // The drop is its own undo step. Leave the text available to the app.
+        if dropped && let Some(text) = ctx.input.dropped_text.take() {
+            self.cursor.move_to_side(pos, side, false);
+            self.goal = None;
+            if self.insert(ctx, &flatten(&text, self.multiline), Join::Never) {
+                self.relayout();
+                response.changed = true;
+            }
+            ctx.input.dropped_text = Some(text);
+        }
+        if long_press {
+            self.select_word(pos);
+            (ctx.focus, ctx.touch.owner) = (Some(self.id), Some(self.id));
+        }
     }
 
     /// A right click outside the selection selects the word there on Apple platforms, as their
     /// text fields do, and puts the caret there elsewhere, for the edit menu it opens.
-    pub(super) fn secondary(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
-        (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
-        let (pos, side) = self.offset(at);
+    fn secondary(&mut self, pos: usize, side: Affinity) {
         let selection = self.cursor.selection();
         if self.cursor.has_selection() && (selection.start..=selection.end).contains(&pos) {
             return;
@@ -643,32 +668,16 @@ impl<'v> Editor<'v, '_> {
         }
     }
 
-    /// Text dropped from another program goes in at `at`, as an undo step of its own, and the
-    /// input takes focus. Returns whether the text changed.
-    pub(super) fn drop_text(
+    /// Follows a selection handle dragged to `at` in the input's viewport.
+    pub(super) fn touch(
         &mut self,
-        ctx: &mut Context,
-        id: Id,
+        end: usize,
         at: (f32, f32),
-        text: &str,
-    ) -> bool {
-        (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
-        let (pos, side) = self.offset(at);
-        self.cursor.move_to_side(pos, side, false);
+        scroll: (f32, f32),
+        view: (f32, f32),
+    ) {
+        self.cursor = move_end(self.cursor, end, self.hit(at, scroll, view).0);
         self.goal = None;
-        let inserted = self.insert(ctx, &flatten(text, self.multiline), Join::Never);
-        if inserted {
-            self.relayout();
-        }
-        inserted
-    }
-
-    /// Follows a dragged selection handle. `to_text` maps a window position into the text area.
-    pub(super) fn touch(&mut self, ctx: &Context, to_text: impl Fn((f32, f32)) -> (f32, f32)) {
-        if let Some((end, at)) = ctx.touch.drag {
-            self.cursor = move_end(self.cursor, end, self.offset(to_text(at)).0);
-            self.goal = None;
-        }
     }
 
     /// Which commands of the edit menu apply, in its order: cut, copy, paste and select all.
@@ -846,10 +855,11 @@ impl<'v> Editor<'v, '_> {
                 // A short row clamps the caret, not the column the next row is entered at.
                 let x = *self.goal.get_or_insert(x);
                 let dy = if key == Key::Up { -1.0 } else { 1.0 };
-                let target = y + self.layout.advance * (dy + 0.5);
+                let advance = self.layout.line_box.advance;
+                let target = y + advance * (dy + 0.5);
                 let (pos, side) = if target < 0.0 {
                     (0, Affinity::Before)
-                } else if target >= self.lines.len() as f32 * self.layout.advance {
+                } else if target >= self.lines.len() as f32 * advance {
                     (value.len(), Affinity::Before)
                 } else {
                     self.offset((x, target))
@@ -873,51 +883,42 @@ impl<'v> Editor<'v, '_> {
     /// How far the text scrolls, across and down, with room for the caret at the end of a line. A
     /// wrapped input scrolls only down, so a long text is not measured across.
     pub(super) fn extent(&self) -> (f32, f32) {
-        match self.multiline {
-            true => {
-                let across = if self.across {
-                    self.wrapped.widest() + CARET
-                } else {
-                    0.0
-                };
-                (across, self.lines.len() as f32 * self.layout.advance)
-            }
-            false => (
-                self.layout.shown_width(self.value) + CARET,
-                self.layout.advance,
-            ),
-        }
+        let width = if !self.across {
+            0.0
+        } else if self.multiline {
+            self.wrapped.widest() + CARET
+        } else {
+            self.layout.shown_width(self.value) + CARET
+        };
+        (width, self.layout.line_box.height(self.lines.len()))
     }
 
-    /// Scrolls so that the caret at `caret` stays inside a `view` of this size; `line` is the
-    /// caret's height.
+    /// Scrolls just enough to keep the caret inside the view.
     pub(super) fn scroll_to(
         &self,
         caret: (f32, f32),
         scroll: (f32, f32),
         view: (f32, f32),
-        line: f32,
+        extent: (f32, f32),
     ) -> (f32, f32) {
         if view.0 <= 0.0 || view.1 <= 0.0 {
             return scroll;
         }
-        let fit = |pos: f32, len: f32, scroll: f32, extent: f32, view: f32| {
-            let scroll = scroll.min(pos).max(pos + len - view);
-            scroll.min((extent - view).max(0.0)).max(0.0)
-        };
-        let extent = self.extent();
+        let fit =
+            |pos: f32, len: f32, scroll: f32, view: f32| scroll.min(pos).max(pos + len - view);
         let x = match self.across {
             // Moved to the left out of view, among lines, to where the start of the line shows
             // it: from the start, rather than with the line scrolled away before it.
             true if self.multiline && caret.0 < scroll.0 && caret.0 + CARET <= view.0 => 0.0,
-            true => fit(caret.0, CARET, scroll.0, extent.0, view.0),
+            true => fit(caret.0, CARET, scroll.0, view.0),
             false => 0.0,
         };
-        let y = match self.multiline {
-            true => fit(caret.1, line, scroll.1, extent.1, view.1),
-            false => 0.0,
+        let y = if self.multiline {
+            fit(caret.1, self.layout.line_box.line, scroll.1, view.1)
+        } else {
+            0.0
         };
-        (x, y)
+        clamp_scroll((x, y), view, extent)
     }
 
     /// Returns what the input draws: its text or `placeholder`, the composition of an input
@@ -932,6 +933,8 @@ impl<'v> Editor<'v, '_> {
         caret_point: (f32, f32),
         scroll: (f32, f32),
     ) -> (Content, Range<u32>, bool, Rect) {
+        // The input method places candidates at the start of a composition.
+        let start = composition.map(|c| self.point(c.range.start));
         let (value, password) = (self.value.as_str(), self.layout.password);
         let lines = std::mem::take(&mut self.lines);
         let placeholder_shown = value.is_empty();
@@ -978,7 +981,10 @@ impl<'v> Editor<'v, '_> {
         } else {
             (caret_point.0 - scroll.0, caret_point.1 - scroll.1)
         };
-        let caret_rect = Rect::new(caret_at.0, caret_at.1, 1.0, self.layout.advance);
+        let (x, y) = start.map_or(caret_at, |(x, y)| {
+            ((x - scroll.0).max(0.0), (y - scroll.1).max(0.0))
+        });
+        let caret_rect = Rect::new(x, y, 1.0, self.layout.line_box.line);
         let element = Content::Input {
             text: text.clone(),
             preedit,
@@ -992,12 +998,12 @@ impl<'v> Editor<'v, '_> {
             },
             caret_at,
             scroll,
-            advance: self.layout.advance,
+            advance: self.layout.line_box.advance,
             placeholder: placeholder_shown,
             focused,
             caret,
-            size: self.layout.size,
-            mono: self.layout.mono,
+            size: self.layout.face.size,
+            mono: self.layout.face.kind == FontKind::Mono,
         };
         (element, text, placeholder_shown, caret_rect)
     }

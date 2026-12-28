@@ -733,12 +733,11 @@ fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
     // At the end of a paragraph, the caret moves past a typed space.
     let mut harness = form("", true);
     harness.focus();
-    harness.type_text("hello");
-    let ime_x = |harness: &mut Harness<Form>| harness.frame().ime_area.unwrap().x;
-    let before = ime_x(&mut harness);
-    harness.type_text(" ");
-    assert!(ime_x(&mut harness) > before, "the caret passes the space");
-    harness.compose("ni");
+    let before = harness.type_text("hello").ime_area.unwrap();
+    let after = harness.type_text(" ").ime_area.unwrap();
+    assert!(after.x > before.x, "the caret passes the space");
+    let ime = harness.compose("ni").ime_area.unwrap();
+    assert_eq!(ime.h, harness.app.selection.unwrap().caret_rect.h);
     harness.type_text("你");
     assert_eq!(harness.app.value, "hello 你");
 
@@ -899,8 +898,8 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
 
     // The wheel scrolls the text, not the caret.
     let input = harness.app.input;
-    harness.scroll_at((input.x + 20.0, input.y + 20.0), 0.0, 40.0);
-    harness.frame();
+    let at = (input.x + 1.0, input.y + 12.0);
+    harness.scroll_at(at, 0.0, 40.0);
     assert_eq!(harness.app.scroll.unwrap().offset, 40.0);
     assert_eq!(harness.app.selection.unwrap().caret, lines.len());
 
@@ -916,6 +915,15 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
             "{caret:?}"
         );
     }
+
+    // A drop at the top as the text shrinks to fit must not use the old scroll offset.
+    harness.app.value = "ne\ntwo\nthree".into();
+    harness.ctx.input.dropped_text = Some("o".into());
+    harness.frame();
+    assert_eq!(harness.app.value, "one\ntwo\nthree");
+    harness.scroll_at(at, 0.0, 40.0);
+    let scroll = harness.app.scroll.unwrap();
+    assert_eq!((scroll.max_offset(), scroll.offset), (0.0, 0.0));
 
     // A wheel does not move the text of a single line sideways.
     let mut harness = form(&"A long line ".repeat(10), false);
@@ -968,7 +976,7 @@ fn highlights_paint_behind_their_bytes_but_not_behind_a_passwords_dots() {
 #[derive(Default)]
 struct Message {
     text: String,
-    scrolled: f32,
+    scroll: Option<ScrollMetrics>,
 }
 
 impl App for Message {
@@ -977,45 +985,38 @@ impl App for Message {
             ui.column().h(250).children(|_| {});
             let area = ui.textarea(&mut self.text).multiline(1).max_rows(3);
             let area = area.aria_label("信息").response();
-            self.scrolled = ui.scroll_offset(&area);
+            self.scroll = ui.scroll_metrics(&area);
         });
     }
 }
 
 #[test]
 fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
-    let mut harness = crate::common::window(Message::default());
-    let bounds = |harness: &cpui_test::Harness<Message>| {
-        let node = harness.get(cpui::accesskit::Role::MultilineTextInput, "信息").node;
-        node.bounds().unwrap()
-    };
-    let height = |harness: &cpui_test::Harness<Message>| bounds(harness).y1 - bounds(harness).y0;
-    let one = height(&harness);
+    let mut harness = window(Message::default());
+    let area =
+        |h: &Harness<Message>| h.get(cpui::accesskit::Role::MultilineTextInput, "信息").rect();
+    let one = area(&harness).h;
     harness.key(Key::Tab);
+    assert_eq!(harness.app.scroll.unwrap().max_offset(), 0.0);
     harness.key(Key::Enter);
-    let row = height(&harness) - one;
+    let row = area(&harness).h - one;
     harness.key(Key::Enter);
-    harness.frame();
-    assert_eq!(
-        (height(&harness) - one, harness.app.scrolled),
-        (2.0 * row, 0.0),
-        "all shows"
-    );
+    assert_eq!(area(&harness).h - one, 2.0 * row);
     harness.key(Key::Enter);
-    harness.frame();
-    assert_eq!(height(&harness) - one, 2.0 * row, "no taller than three");
-    assert!(harness.app.scrolled > 0.0);
+    assert_eq!(area(&harness).h - one, 2.0 * row, "no taller than three");
+    let scroll = harness.app.scroll.unwrap();
+    assert_eq!((scroll.max_offset(), scroll.offset), (row, row));
     assert!(
-        bounds(&harness).y1 <= 300.0,
+        area(&harness).bottom() <= 300.0,
         "the page follows the caret as the box grows"
     );
     harness.app.text.clear();
     harness.frame();
-    assert_eq!(height(&harness), one);
+    assert_eq!(area(&harness).h, one);
     // A composition grows it too, and the page follows that as well.
     harness.compose(&"zhongwen shurufa ".repeat(8));
     harness.frame();
-    assert!(height(&harness) > one && bounds(&harness).y1 <= 300.0);
+    assert!(area(&harness).h > one && area(&harness).bottom() <= 300.0);
 }
 
 /// A notepad: a text area between a header and a status line, with a limit on its growing that
