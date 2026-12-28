@@ -61,6 +61,8 @@ sleep 0.5
 copied=$(timeout 3 xclip -o -selection clipboard)
 [ "$copied" = "hello linux pasted 粘贴" ] || fail "text after pasting is '$copied'"
 import -window root "$out/input.png"
+# Leave the text input so its blinking caret does not wake the idle window.
+xdotool mousemove 550 330 click 1
 xdotool windowsize "$(xdotool search --name "Hello CPUI" | head -1)" 520 320
 sleep 0.8
 import -window root "$out/resized.png"

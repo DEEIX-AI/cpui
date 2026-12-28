@@ -314,10 +314,9 @@ impl Element<'_, '_, CustomArea> {
         self
     }
 
-    /// Asks for a frame on every move of the pointer over the area, where normally a frame
-    /// follows only a change of the hovered widget, a drag or a touch. For anything drawn from
-    /// the pointer's position, such as a link that shows the hand cursor, a crosshair, or a
-    /// readout under the pointer, read with [`Ui::pointer`] and [`Ui::set_cursor`].
+    /// Asks for a frame whenever the pointer moves over the area. Moves before the same
+    /// refresh share a frame with the latest position, except during a drag.
+    /// For a link that shows the hand cursor, use [`Ui::pointer`] and [`Ui::set_cursor`].
     ///
     /// # Examples
     ///
@@ -618,10 +617,9 @@ impl Canvas<'_, '_> {
         self
     }
 
-    /// Asks for a frame on every move of the pointer over the canvas, where normally a frame
-    /// follows only a change of the hovered widget, a drag or a touch. For anything drawn from
-    /// the pointer's position, such as a crosshair or a readout under the pointer, read with
-    /// [`Ui::pointer`] and [`Ui::set_cursor`].
+    /// Asks for a frame whenever the pointer moves over the canvas. Moves before the same
+    /// refresh share a frame with the latest position, except during a drag.
+    /// For a crosshair or a readout under the pointer, use [`Ui::pointer`] and [`Ui::set_cursor`].
     ///
     /// # Examples
     ///

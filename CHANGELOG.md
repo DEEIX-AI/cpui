@@ -43,6 +43,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- CPUI windows redraw hover changes at the display refresh rate while drags still request an immediate redraw. (#697)
 - Font weights are drawn to the nearest 10, not the nearest 100, so `FontWeight(450)` lies between regular and medium. A family without a weight axis widens its heaviest face not past a heavier weight: 480 is now a widened regular, not the medium face. (#687)
 - A spinner is drawn again only when it turns a spoke, 8 times a second, instead of on every refresh, and not while its window is covered. It no longer sets `FrameOutput::repaint`: a host that drives a `Context` itself draws again at `FrameOutput::wake`, and `Harness::settle` in `cpui-test` no longer waits for it. An app that checks for a result in `ui` while a spinner shows now checks 8 times a second; send the result with a `Waker` to show it at once. (#667)
 - `DragOut::files_later` runs `prepare` on a thread of its own, and the window goes on painting and taking input while the files are made, so an app can show progress and offer to cancel. (#662)
@@ -52,6 +53,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A combobox handles a pointer move before an arrow key or Enter in the same frame and avoids choosing a replacement when the highlighted option disappears. (#697)
 - A long `select` opens at its current option. The arrows start there and skip disabled options even outside the visible rows. `scroll_into_view` reaches disabled widgets too. (#695)
 - Editing a multiline input no longer crashes when it holds text such as CJK quotes and the paragraph edited is not the first, and that paragraph is wrapped in its own direction, not an earlier one's. (#687)
 - A scroll area that fills and has a maximum size stays inside a parent smaller than its content. (#686)

@@ -617,10 +617,17 @@ pub(crate) fn hide_window(window: &Window) -> Option<winit::dpi::Position> {
     place
 }
 
-/// Shows the window menu of `window` at `(x, y)` in it, in logical pixels (Windows; winit shows
-/// it nowhere else).
-pub(crate) fn show_window_menu(window: &Window, (x, y): (f32, f32)) {
-    window.show_window_menu(winit::dpi::LogicalPosition::new(x, y));
+/// Asks the system for the window menu at `(x, y)` in logical pixels. Returns whether
+/// the platform handles the request and may take over the pointer.
+pub(crate) fn show_window_menu(window: &Window, (x, y): (f32, f32)) -> bool {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    let supported = linux::is_wayland(window);
+    #[cfg(not(all(unix, not(any(target_vendor = "apple", target_os = "android")))))]
+    let supported = cfg!(windows);
+    if supported {
+        window.show_window_menu(winit::dpi::LogicalPosition::new(x, y));
+    }
+    supported
 }
 
 /// Marks `button`, in physical pixels of the window's content, as its maximize button, which

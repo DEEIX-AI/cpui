@@ -122,7 +122,7 @@ impl<A: App> Runner<A> {
         let keymap = Arc::new(std::mem::take(&mut options.keymap));
         let mut views = Vec::new();
         if main {
-            let mut main = View::new(Window::MAIN, options, style, &shared);
+            let mut main = View::new(Window::MAIN, options, style, waker.clone());
             main.ctx.share_keymap(Arc::clone(&keymap));
             views.push(main);
         }
@@ -593,7 +593,7 @@ impl<A: App> Runner<A> {
         if self.shared.trace {
             eprintln!("cpui: window opened, {} open", self.views.len() + 1);
         }
-        let mut view = View::new(key, options, self.style, &self.shared);
+        let mut view = View::new(key, options, self.style, self.waker.clone());
         view.ctx.share_keymap(Arc::clone(&self.keymap));
         self.views.push(view);
         self.sync_windows();
@@ -738,6 +738,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         }
         // The surface is going away: drop windows and renderers, keep interface state.
         for view in &mut self.views {
+            view.pause_frames();
             view.surface = None;
             (view.shown, view.ime, view.ime_area, view.ime_target) = (false, None, None, None);
             view.cursor = CursorIcon::Default;
@@ -802,7 +803,12 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         if let Some(surface) = &mut view.surface {
             surface.access.process_event(&surface.window, &event);
         }
-        if !matches!(event, WindowEvent::RedrawRequested) {
+        // A move within the same widget can leave an animation-only frame alone.
+        // The view marks moves that need UI after hit testing, including in popup windows.
+        if !matches!(
+            event,
+            WindowEvent::RedrawRequested | WindowEvent::CursorMoved { .. }
+        ) {
             view.changed.set(true);
         }
         if trace && !matches!(event, WindowEvent::RedrawRequested) {

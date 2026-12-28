@@ -1068,6 +1068,20 @@ the app's own embedded in the program, the same on every machine; a browser has 
 own, so a target there is created this way, followed by `transparent(true)` to keep alpha. To
 change fonts later, create a new target; the interface's state stays in the `Context`.
 
+### High-rate pointer input
+
+CPUI windows use the latest hover position at the next display refresh. A host driving
+`Context::frame` controls its own schedule. After the first frame, update `ctx.input.pointer`
+in logical pixels on **every** move. For hover, set `pending |= ctx.pointer_moved()` per window.
+When it first becomes true, request the next display callback. Keep that appointment even if
+the pointer stops. More moves update the position without postponing the frame.
+
+Handle presses, releases, drags, pointer exit, scrolling and keys promptly. Any call to
+`ctx.frame` consumes the pending move. Clear the flag when the frame starts, request another
+refresh if `output.repaint || !output.drawn`, and keep the timer for `output.wake`. Stop
+requesting hover frames while hidden or minimized and draw once on restore. In a browser,
+use `requestAnimationFrame` directly.
+
 ## 12. Next steps
 
 - [`layout.md`](layout.md): sizing rules, alignment, wrapping, scrolling and overlays.
