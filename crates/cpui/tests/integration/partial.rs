@@ -699,3 +699,100 @@ fn content_on_half_pixels_scrolls_past_the_window_top_as_drawn_again() {
         twins.lift();
     }
 }
+
+#[test]
+fn custom_area_damage_repaints_subregions_and_reports_physical_damage_rect() {
+    struct Tiles {
+        highlight: Rect,
+        revision: Option<u64>,
+        damage: Vec<Rect>,
+        seen: Vec<cpui::PixelRect>,
+    }
+
+    impl App for Tiles {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let area = ui.custom_area(0, Sizing::FILL, Sizing::FILL).opaque();
+            if let Some(rev) = self.revision {
+                area.revision(rev).damage(&self.damage);
+            }
+        }
+
+        fn paint(&mut self, _tag: u32, frame: &mut Frame<'_>, rect: Rect) {
+            self.seen.push(frame.damage_rect());
+            frame.rect(rect, Color::hex(0x18181b));
+            frame.rect(self.highlight, Color::hex(0x2563eb));
+        }
+    }
+
+    let make = |revision| Tiles {
+        highlight: Rect::new(20.0, 20.0, 30.0, 20.0),
+        revision,
+        damage: Vec::new(),
+        seen: Vec::new(),
+    };
+    let mut partial = (
+        Offscreen::new(200.0, 120.0, 2.0).unwrap(),
+        Context::new(Theme::dark()),
+        make(Some(1)),
+    );
+    let mut full = (
+        Offscreen::new(200.0, 120.0, 2.0).unwrap(),
+        Context::new(Theme::dark()),
+        make(None),
+    );
+
+    partial.1.frame(&mut partial.0, &mut partial.2);
+    full.1.frame(&mut full.0, &mut full.2);
+    assert_eq!(partial.0.snapshot().pixels, full.0.snapshot().pixels);
+
+    let next = Rect::new(120.0, 60.0, 30.0, 20.0);
+    let dirty = vec![partial.2.highlight, next];
+    partial.2.seen.clear();
+    partial.2.highlight = next;
+    partial.2.damage = dirty;
+    full.2.highlight = next;
+
+    let out = partial.1.frame(&mut partial.0, &mut partial.2);
+    full.1.frame(&mut full.0, &mut full.2);
+    assert_eq!(partial.0.snapshot().pixels, full.0.snapshot().pixels);
+    assert!(out.damaged < 200.0 * 120.0 / 4.0, "damaged={}", out.damaged);
+    // At 2× scale each 30×20 logical rect maps to 60×40 physical pixels.
+    assert_eq!(partial.2.seen.len(), 2, "{:?}", partial.2.seen);
+    assert!(partial.2.seen.contains(&cpui::PixelRect {
+        x: 40,
+        y: 40,
+        width: 60,
+        height: 40,
+    }));
+    assert!(partial.2.seen.contains(&cpui::PixelRect {
+        x: 240,
+        y: 120,
+        width: 60,
+        height: 40,
+    }));
+
+    // Verify rotating 3-buffer catch-up with custom damage matches full redraws pixel for pixel.
+    let mut triple = (
+        Offscreen::new(200.0, 120.0, 2.0).unwrap().with_buffers(3),
+        Context::new(Theme::dark()),
+        make(Some(1)),
+    );
+    let mut reference = (
+        Offscreen::new(200.0, 120.0, 2.0).unwrap(),
+        Context::new(Theme::dark()),
+        make(None),
+    );
+    triple.1.frame(&mut triple.0, &mut triple.2);
+    reference.1.frame(&mut reference.0, &mut reference.2);
+    assert_eq!(triple.0.snapshot().pixels, reference.0.snapshot().pixels);
+    for step in 1..=6 {
+        let prev = triple.2.highlight;
+        let next = Rect::new(10.0 + step as f32 * 20.0, 40.0, 30.0, 20.0);
+        triple.2.highlight = next;
+        triple.2.damage = vec![prev, next];
+        reference.2.highlight = next;
+        triple.1.frame(&mut triple.0, &mut triple.2);
+        reference.1.frame(&mut reference.0, &mut reference.2);
+        assert_eq!(triple.0.snapshot().pixels, reference.0.snapshot().pixels);
+    }
+}

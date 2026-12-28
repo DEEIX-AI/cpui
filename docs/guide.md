@@ -660,7 +660,9 @@ Use `ui.custom_area` for the full drawing API (bitmaps, polygons, clipping) or f
 Its content is drawn directly by `App::paint` through a `Frame`. See `Ui::custom_area` for an
 example.
 It is called only while some of the area is redrawn, possibly more than once in a frame, so keep
-it to drawing.
+it to drawing. When only part of a large area changes, keep a stable `revision(...)`, pass the
+changed local rectangles to `damage(&[Rect])`, and read `frame.damage_rect()` inside `App::paint`
+to redraw only the active physical region.
 
 For art that moves on its own, such as a waveform or a meter, declare the area `animated()`
 instead of calling `ui.request_repaint()`. While it shows, `App::paint` draws it again on every

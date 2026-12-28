@@ -678,6 +678,10 @@ pub struct Context {
     current: bool,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
+    /// Local logical damage rectangles declared by custom areas in the current frame.
+    pub(crate) custom_damage_rects: Vec<Rect>,
+    /// Node indices and ranges into [`Self::custom_damage_rects`].
+    pub(crate) custom_damage: Vec<(u32, std::ops::Range<u32>)>,
     pub(crate) cmds: Vec<Cmd>,
     /// The paths of `Cmd::Path`.
     pub(crate) paths: cpui_render::PathList,
@@ -1080,6 +1084,8 @@ impl Context {
             reused: false,
             current: false,
             opaque: Vec::new(),
+            custom_damage_rects: Vec::new(),
+            custom_damage: Vec::new(),
             cmds: Vec::new(),
             paths: cpui_render::PathList::default(),
             replay_path: None,
@@ -1302,6 +1308,9 @@ impl Context {
         });
         if drawn {
             self.keep_paints(renderer.logical_size());
+        } else if !self.custom_damage.is_empty() {
+            // The caller may advance its incremental damage before the retry.
+            renderer.invalidate();
         }
         self.current = drawn;
         if let (Some(start), Some(layout), Some(painted)) = (start, layout, painted) {
@@ -1685,6 +1694,8 @@ impl Context {
         self.sticky.clear();
         self.animated.clear();
         self.opaque.clear();
+        self.custom_damage_rects.clear();
+        self.custom_damage.clear();
         self.cmds.clear();
         self.paths.clear();
         self.runs.clear();

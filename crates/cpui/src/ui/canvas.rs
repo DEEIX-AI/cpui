@@ -108,6 +108,8 @@ pub struct CustomArea {
     height: Sizing,
     opaque: bool,
     revision: Option<u64>,
+    /// Local logical damage rectangles in `ctx.custom_damage_rects`.
+    damage: Range<u32>,
     /// Painted again on every refresh; see [`CustomArea::animated`].
     animated: bool,
     focusable: bool,
@@ -129,6 +131,7 @@ impl CustomArea {
             height,
             opaque: false,
             revision: None,
+            damage: 0..0,
             animated: false,
             focusable: false,
             keys: KeySet::of(&[]),
@@ -152,6 +155,37 @@ impl Element<'_, '_, CustomArea> {
     /// ```
     pub fn opaque(mut self) -> Self {
         self.spec().opaque = true;
+        self
+    }
+
+    /// Declares local logical rectangles to redraw in this frame while the area's
+    /// [revision](Self::revision) stays unchanged.
+    ///
+    /// Without an explicit [`revision`](Self::revision), this sets a stable default revision of
+    /// `0` so only the declared sub-regions are redrawn. Changing the revision, moving, or
+    /// resizing the area still redraws the whole area.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Rect;
+    /// # cpui::doctest::show(move |ui| {
+    /// let dirty = [Rect::new(10.0, 10.0, 40.0, 20.0)];
+    /// ui.custom_area(0, 200, 100).opaque().revision(1).damage(&dirty);
+    /// # });
+    /// ```
+    pub fn damage(mut self, rects: &[Rect]) -> Self {
+        let start = self.ui.ctx.custom_damage_rects.len() as u32;
+        self.ui.ctx.custom_damage_rects.extend_from_slice(rects);
+        let end = self.ui.ctx.custom_damage_rects.len() as u32;
+        let area = self.spec();
+        area.revision.get_or_insert(0);
+        if area.damage.is_empty() {
+            area.damage = start..end;
+        } else {
+            debug_assert_eq!(area.damage.end, start);
+            area.damage.end = end;
+        }
         self
     }
 
@@ -368,6 +402,9 @@ impl Widget for CustomArea {
             let size = ui.ctx.local_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
             let caret = Rect::new(0.0, 0.0, size.0, size.1);
             ui.ctx.ime = Some(ImeTarget { id, node, caret });
+        }
+        if !self.animated && !self.damage.is_empty() {
+            ui.ctx.custom_damage.push((node, self.damage));
         }
         if self.opaque {
             ui.ctx.opaque.push(node);

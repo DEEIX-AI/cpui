@@ -230,11 +230,31 @@ impl Context {
             }
             return w * h;
         }
-        if let Some(moved) = self.moved_area(renderer) {
+        if self.custom_damage.is_empty()
+            && let Some(moved) = self.moved_area(renderer)
+        {
             return self.declare_moved(renderer, &moved);
         }
 
         let mut area = 0.0;
+        for &(node, ref range) in &self.custom_damage {
+            let i = node as usize;
+            let bounds = self.tree.nodes[i].rect;
+            let identity = self.tree.transform_of(i).is_identity();
+            for &(mut rect) in &self.custom_damage_rects[range.start as usize..range.end as usize] {
+                rect.x += bounds.x;
+                rect.y += bounds.y;
+                let dirty = if identity {
+                    rect.intersect(bounds).intersect(self.clips[i])
+                } else {
+                    self.paints[i].ink
+                };
+                if visible(dirty) {
+                    renderer.damage_next_frame(dirty);
+                    area += dirty.w * dirty.h;
+                }
+            }
+        }
         // Nodes pair up by index, from the end while they are the same: one that comes or goes
         // shifts those after it.
         let ends = self.paints.iter().rev().zip(self.painted.iter().rev());

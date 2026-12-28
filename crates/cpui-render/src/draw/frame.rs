@@ -20,7 +20,7 @@ use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
 use crate::vector::{Paint, push_rounded_rect, raster_bounds, rasterize_to_canvas, with_dots};
-use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
+use crate::{Color, FillRule, Font, FontKind, Path, PixelRect, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
 mod effects;
@@ -190,6 +190,29 @@ impl Frame<'_> {
             return IRect::new(0, 0, 0, 0);
         }
         clip.to_pixels_outer(self.scale).translate(self.shift).intersect(self.limit)
+    }
+
+    /// Returns the physical-pixel rectangle currently being painted in this pass.
+    ///
+    /// During a partial redraw, `App::paint` may run once per damaged rectangle and this returns
+    /// the active clip region in physical frame pixels.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let rect = frame.damage_rect();
+    /// assert!(rect.width > 0 && rect.height > 0);
+    /// # });
+    /// ```
+    pub fn damage_rect(&self) -> PixelRect {
+        let rect = self.canvas.region;
+        PixelRect {
+            x: rect.x0 as u32,
+            y: rect.y0 as u32,
+            width: rect.width() as u32,
+            height: rect.height() as u32,
+        }
     }
 
     /// Whether drawing `rect` could reach any pixel being redrawn: a partial redraw draws each
