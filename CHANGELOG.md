@@ -41,6 +41,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `free_text` lets a combobox over a `String` take any text beside its options. (#661)
 - `Options::integrated_title_bar` works on Windows and Linux too: CPUI draws the window buttons, in the order a Linux desktop asks for, and `Ui::title_bar_insets` reports the room they take. `Locale` has their names. A sheet that would be under the buttons, on macOS too, opens below them. (#662)
 
+- A selectable `rich_text` paragraph shows Copy and Select All on a right click, as a selectable text does, and Copy takes its selection.
+
 ### Changed
 
 - CPUI windows redraw hover changes at the display refresh rate while drags still request an immediate redraw. (#697)
@@ -53,6 +55,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A context menu reads the panel it opens after the panel's fade, so pressing an item chooses it instead of closing the menu.
 - Multiline text inputs no longer scroll or show a vertical scrollbar when all their lines fit. (#698)
 - Clicks and text drops land at the pointer even when a scrolled input's text shrinks in the same frame. (#698)
 - A combobox handles a pointer move before an arrow key or Enter in the same frame and avoids choosing a replacement when the highlighted option disappears. (#697)
