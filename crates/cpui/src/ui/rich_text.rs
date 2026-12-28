@@ -964,6 +964,9 @@ impl<K> Widget for RichText<K> {
         if self.selectable {
             ctx.widgets.push((self.id, node));
             ctx.selectables.push((self.id, node));
+            // Copy and Select All on a right click, as a selectable `Text` does: a paragraph of
+            // a document can be read but not edited, and its selection is copied the same way.
+            ctx.text_menu = Some(super::TextMenu::label(self.id, ctx.theme));
             if ctx.hot == Some(self.id) || ctx.active == Some(self.id) {
                 ctx.cursor = CursorIcon::Text;
             }
