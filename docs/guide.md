@@ -24,6 +24,7 @@ Optional features add capabilities that not every application needs:
 | `webp` | `Bitmap::from_webp` for WebP images | small |
 | `i18n` | Fluent translations with `t!`; see [Internationalization](i18n.md) | about 0.1 MB |
 | `word-break` | Line breaking between words in Thai, Lao, Khmer and Myanmar | about 1.1 MB |
+| `serde` | `Serialize` and `Deserialize` for `Date` and `Time`, as `2026-03-09` and `09:05` | small |
 
 ```toml
 [dependencies]
@@ -214,8 +215,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Button | `copy_button(text)` to copy it; `button`, with `primary`, `outline`, `ghost`, `danger`, `link`, `small`, `large`, `icon`, `loading` |
 | Checkbox, radio button, switch, toggle | `checkbox(&mut bool, …)`, `radio(&mut V, value, …)`, `radio_group(&mut V)` for a named set of them, `switch(&mut bool, …)`, `toggle(&mut bool, …)`, `toggle_group(&mut Option<V>)`, `segmented(&mut V)` for exactly one of a few |
 | Text input | `text_input(&mut String)`, with `placeholder`, `multiline`, `autofocus`; `max_rows` lets a multiline one grow with its text, `h_fill` makes it take the remaining height, as in an editor, `prefix` and `suffix` put text such as a unit inside the frame, `counter` shows how many characters it has, against `max_length`, `no_wrap` keeps its lines whole, `break_anywhere` fills each line, for hashes and other long values, and `mono` sets the monospace font, for code and logs |
-| Number input, slider | `number_input(&mut N, range)` (with `no_steppers` to omit the − and + buttons, and `prefix` and `suffix`), `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)` (both take `marks(&[…])` for values to point out), where `N` is any integer type, `f32` or `f64`. Both sliders take `min_h(40)` to enlarge their pointer target without changing the track or thumbs |
-| Select, tabs | `select(&mut V, &[(value, text)])` with a `placeholder` while nothing matches, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `free_text` on a `String` combobox to take any text, `creatable(&mut Option<String>)` on both for options the user types, `tabs(&mut V, &[(value, text)])`, `icons` before the names, `tab_min_w`, `closable` for open files, scrolling across where they do not fit |
+| Number input, slider | `number_input(&mut N, range)` (with `no_steppers` to omit the − and + buttons, and `prefix` and `suffix`), `slider(&mut N, range)`, `range_slider(&mut N, &mut N, range)` (both take `marks(&[…])` for values to point out), where `N` is any integer type, `f32` or `f64`. Both sliders take `min_h(40)` to enlarge their pointer target without changing the track or thumbs, and `value_tooltip` to show the value above the thumb in use, including a range endpoint between steps |
+| Select, tabs | `select(&mut V, &[(value, text)])` with a `placeholder` while nothing matches, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `free_text` on a `String` combobox to take any text, `creatable(&mut Option<String>)` on both for options the user types, `groups(&[(value, title)])` on both for headings, each over the options from that value on, and `clearable` for a clear button, `tabs(&mut V, &[(value, text)])`, `icons` before the names, `tab_min_w`, `closable` for open files, scrolling across where they do not fit |
 | Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`, all with `week_numbers` for ISO 8601 weeks (`Date::iso_week`), and the single ones with `today_button`; `time_input(&mut Option<Time>)`, with `min`, `max`, `step` in minutes, and `no_steppers` to omit the − and + buttons, on the 12-hour clock where the locale uses it. `"2026-03-09".parse::<Date>()` and `"09:05".parse::<Time>()` read the text they display |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
 | Table | `table(&columns, rows)`, with each row declared in `show`; `empty` shows a text while there are none |
@@ -224,7 +225,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Breadcrumb | `breadcrumb().children(…)` declares `item("Home")`, a link back up the path whose `.clicked()` is reported, and `current("Inbox")`, the page itself, last |
 | Description list | `description_list().children(…)` declares each `item("Status")` with `.text("Shipped")` or `.children(…)` for widgets. Text wraps; labels stack above values if the two columns cannot fit, or always with `vertical()`. For items that move, appear or disappear, use `list.key(id, \|list\| …)` to keep focus and state with the item |
 | Reorderable list | `reorderable(&mut [T], key)`, with `row`, `gap` and `w_fill`: items move by a drag, or by Alt with an arrow key |
-| Status | `progress_ring` where a bar has no room; `progress`, with `None` while the length of the work is unknown and `tone` for its color, `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty` (with `tone` for a result page), `toast` |
+| Status | `progress`, with `None` while the length of the work is unknown, and `progress_ring` where a bar has no room, both with `tone` for their color; `badge` and `alert` (`closable` adds a close button to either, and `closed` tells when it is pressed), `spinner`, `kbd`, `empty` (with `tone` for a result page), `toast` |
 | Separators | `separator`, `vertical_separator`, `labeled_separator("or")` with a text on the line |
 | Statistic | `statistic(label, value)`, with `unit` and `change(text, tone)` |
 | Timeline | `timeline().children(…)` declares each `item("Shipped")`, with `description`, `tone`, `icon` and `children` |
@@ -247,6 +248,14 @@ left and the control at the right edge.
 `disabled(true)` disables a widget. On a container, it disables all of its contents. Single
 choices are disabled with `disabled_options` on selects and comboboxes, `disabled_tabs` on tabs,
 and `disabled_dates` and `disabled_weekdays` on calendars and date pickers.
+
+With `clearable`, clearing a single choice restores `V::default()`, such as `None`. If that
+value is disabled or the current choice is missing from the options, the clear button stays
+hidden and erasing a search keeps the choice. You can always erase free text. Clearing a
+multiple selection keeps disabled choices.
+
+For long lists, pass `groups` in option order so the field can find the headings in one scan.
+When the popup has room for only one row, it shows the active option ahead of its heading.
 
 If the bound value is borrowed elsewhere at the same time, bind a local copy and write it back
 afterwards:
@@ -1043,7 +1052,9 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-`target.snapshot()` returns the pixels of the latest frame, for screenshot comparison.
+`target.snapshot()` returns the pixels of the latest frame, for screenshot comparison. A host
+that displays them through a texture can upload just the areas returned by
+`FrameOutput::damaged_rects`. These cover up to three rectangles in physical pixels.
 `ctx.accessibility()` returns the accessibility tree, in which widgets can be found by role and
 name.
 

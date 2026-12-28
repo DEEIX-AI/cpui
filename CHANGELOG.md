@@ -6,15 +6,20 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `value_tooltip` shows the value of the thumb under the pointer or moved by the keyboard, including endpoints between steps. Range sliders show one value at a time. (#695)
+- `select`, `combobox` and `multi_combobox` take `groups` for list headings and `clearable` for a clear button. Clearing skips disabled choices and cannot select a disabled default. (#695)
+- `progress_ring` takes a `tone` for its color, as `progress` does. (#695)
 - `break_anywhere` on a multiline input wraps its lines between any two characters, filling each, for hashes and other long values. (#687)
 - Checkboxes and switches can have the label before them with `label_left`, and take the width of their container with `w_fill`. (#686)
 - `Dialog::panel` and `AlertDialog::panel` restyle a dialog's panel: its size, padding, gap, border, corner radius and colors. (#686)
+- `FrameOutput::damaged_rects` and `Renderer::changed_rects` give the areas of a frame that may differ from the one before, in physical pixels, so that a host compositing through a texture uploads only them. (#695)
 - `animated` on custom areas paints them again on every refresh through `App::paint`, without running `ui`, for waveforms, meters and other art that moves on its own. The gallery's waveform uses it. (#667)
 - `Options::popups_outside` lets menus, context menus, popovers, selects, comboboxes, pickers, tooltips and overlays beside an anchor reach past a small window, in popup windows that never take the keyboard (macOS, Windows, X11). (#663)
 - `Frame::in_row` stretches box drawing, block elements and powerline separators to the height of a row, so that a grid with rows taller than the font's line box shows no gaps in its lines. (#653)
 - `keep_open` on menu items sets whether choosing one leaves the menu open, so a checked item can close it like any other. (#654)
 - `w` on dialogs and alert dialogs and `Ui::set_toast_width` set how wide they are. (#654)
 - `Date` and `Time` can be parsed from the text they display, with `str::parse`. (#654)
+- The `serde` feature serializes `Date` and `Time` as `2026-03-09` and `09:05`, and refuses a date or time that does not exist. (#695)
 - `tone` on progress bars colors them, such as for a quota almost used up or a job that failed. (#654)
 - `prefix` and `suffix` on text and number inputs show text such as a currency or a unit inside the frame. (#655)
 - `counter` on text inputs shows how many characters they have, followed by the `max_length`. (#655)
@@ -47,6 +52,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- A long `select` opens at its current option. The arrows start there and skip disabled options even outside the visible rows. `scroll_into_view` reaches disabled widgets too. (#695)
 - Editing a multiline input no longer crashes when it holds text such as CJK quotes and the paragraph edited is not the first, and that paragraph is wrapped in its own direction, not an earlier one's. (#687)
 - A scroll area that fills and has a maximum size stays inside a parent smaller than its content. (#686)
 - A container that clips its children, such as a sheet, now draws its shadow and focus ring around it. (#686)

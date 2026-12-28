@@ -44,6 +44,8 @@ zbus = { version = "5.19", default-features = false, features = ["async-io"] }
 async-channel = "2"
 futures-lite = { version = "2", default-features = false }
 unicode-segmentation = "1"
+# `Serialize` and `Deserialize` for dates and times, behind the `serde` feature.
+serde = { version = "1", default-features = false }
 # Word boundaries of scripts written without spaces (Thai, Lao, Khmer, Myanmar).
 icu_segmenter = { version = "2", default-features = false, features = ["compiled_data"] }
 unicode-bidi = "0.3"

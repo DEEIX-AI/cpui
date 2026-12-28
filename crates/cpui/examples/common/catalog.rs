@@ -36,6 +36,7 @@ pub struct Catalog {
     pub volume: f64,
     pub seats: i32,
     pub country: Option<u8>,
+    pub food: Option<u8>,
     pub stars: u8,
     pub domain: String,
     pub fruit: usize,
@@ -166,6 +167,7 @@ impl Catalog {
             volume: 40.0,
             seats: 3,
             country: None,
+            food: None,
             stars: 3,
             domain: String::new(),
             fruit: 0,
@@ -790,6 +792,7 @@ impl Catalog {
                 ui.progress_ring(0.25);
                 ui.progress_ring(0.62).size(40);
                 ui.progress_ring(None).size(40);
+                ui.progress_ring(0.9).size(40).tone(cpui::Tone::Danger);
             });
         });
         row(ui, "ui.statistic", "Statistic", |ui| {
@@ -1064,6 +1067,10 @@ impl Catalog {
             // An integer slider stops at whole numbers.
             ui.slider(&mut self.rating, 0..=10);
         });
+        row(ui, "ui.slider", "Value tooltip", |ui| {
+            let slider = ui.slider(&mut self.volume, 0.0..=100.0).step(1.0);
+            slider.value_tooltip();
+        });
         row(ui, "ui.slider", "Fixed width", |ui| {
             ui.slider(&mut self.opacity, 0.0..=100.0).w(160);
         });
@@ -1240,6 +1247,12 @@ impl Catalog {
         row(ui, "ui.select", "Placeholder", |ui| {
             let countries = [(Some(0), "France"), (Some(1), "Japan")];
             ui.select(&mut self.country, &countries).placeholder("Choose a country");
+        });
+        row(ui, "ui.select", "Grouped, clearable", |ui| {
+            let foods = [(Some(1), "Apple"), (Some(2), "Banana"), (Some(3), "Leek")];
+            let groups = [(Some(1), "Fruit"), (Some(3), "Vegetables")];
+            let food = ui.select(&mut self.food, &foods).groups(&groups);
+            food.placeholder("Choose a food").clearable().w(200);
         });
         row(ui, "ui.select", "Sizes", |ui| {
             let units = [(0, "Pixels"), (1, "Points"), (2, "Percent")];

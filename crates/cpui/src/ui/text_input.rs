@@ -5,6 +5,7 @@ use std::ops::Range;
 
 use cpui_render::{Color, Font, Rect};
 
+use super::button::field_icon_size;
 use super::scroll::{Scrollbar, thumb_id};
 use super::{Element, IconName, IconSource, Kind, Response, Size, TextMenu, Ui, Widget};
 use crate::context::{Caret, ImeTarget, across, scroll_px};
@@ -756,10 +757,8 @@ impl Widget for TextInput<'_> {
                 || revealable);
         let inset = if grouped { 0.0 } else { pad.0 };
         let (group, clear) = (id.with("group"), id.with("clear"));
-        let clear_response = ui.respond(clear);
-        let cleared = clearable && !read_only && clear_response.clicked;
+        let cleared = clearable && !read_only && ui.respond(clear).clicked;
         let focus_group = grouped && (cleared || ui.respond(group).clicked);
-        let clear_hover = grouped && clear_response.hovered;
         // Shown as typed while its button is on; hidden again when the input goes away.
         let reveal = id.with("reveal");
         let frame = ui.ctx.frames;
@@ -1138,7 +1137,7 @@ impl Widget for TextInput<'_> {
         });
         ui.ctx.composed = composed;
         let muted = theme.muted_foreground;
-        let glyph = size + 2.0;
+        let glyph = field_icon_size(size);
         if grouped {
             let outer = ui.open(framed(Style::row().gap(gap)), Content::Box);
             if !disabled {
@@ -1210,17 +1209,7 @@ impl Widget for TextInput<'_> {
                 read_text(ui, id.with("count"), text, theme.font_size_sm, color);
             }
             if clearable && !read_only && filled {
-                let color = if clear_hover { theme.foreground } else { muted };
-                let button = ui.icon_leaf(IconName::Close, glyph, color);
-                if !disabled {
-                    ui.ctx.widgets.push((clear, button));
-                    if clear_hover {
-                        ui.ctx.cursor = CursorIcon::Pointer;
-                    }
-                }
-                let label = ui.push_text(ui.ctx.locale().clear);
-                let access = ui.describe(clear, button, accesskit::Role::Button);
-                (access.label, access.disabled) = (label, disabled);
+                ui.clear_button(clear, glyph, 0..0);
             }
             if revealable {
                 let color = if reveal_hover {

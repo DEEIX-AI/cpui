@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::common::rect_center;
 use cpui::{
     App, Bitmap, BoxShadow, Color, Context, Edges, Frame, FrameOutput, Gradient, IconName,
-    Offscreen, Rect, Sizing, Style, Theme, Ui,
+    Offscreen, Rect, Sizing, Snapshot, Style, Theme, Ui,
 };
 
 #[test]
@@ -100,6 +100,29 @@ impl App for Scene {
     }
 }
 
+/// A host's copy of a frame, updated from its damaged rectangles alone.
+#[derive(Default)]
+struct Host(Vec<u32>);
+
+impl Host {
+    fn upload(&mut self, out: &FrameOutput, frame: &Snapshot) {
+        // Starting from a value no frame holds, the first upload has to cover everything.
+        self.0.resize(frame.pixels.len(), 0x0001_0203);
+        let stride = frame.width as usize;
+        for rect in out.damaged_rects() {
+            let (x, width) = (rect.x as usize, rect.width as usize);
+            for y in rect.y..rect.y + rect.height {
+                let at = y as usize * stride + x;
+                self.0[at..at + width].copy_from_slice(&frame.pixels[at..at + width]);
+            }
+        }
+        assert!(
+            self.0 == frame.pixels,
+            "the damaged rectangles miss pixels that changed"
+        );
+    }
+}
+
 /// `partial` redraws parts of three rotating buffers; `full` redraws every frame.
 struct Pair {
     partial: (Offscreen, Context, Scene),
@@ -109,6 +132,7 @@ struct Pair {
     start: std::time::Instant,
     /// Whether the targets keep alpha, which the frame compared must show.
     transparent: bool,
+    host: Host,
 }
 
 impl Pair {
@@ -123,6 +147,7 @@ impl Pair {
             frame: 0,
             start: std::time::Instant::now(),
             transparent,
+            host: Host::default(),
         }
     }
 
@@ -141,6 +166,7 @@ impl Pair {
         fctx.frame(fr, fapp);
 
         let (a, b) = (r.snapshot(), fr.snapshot());
+        self.host.upload(&out, a);
         if self.transparent && self.frame == 1 {
             // Otherwise both sides could be opaque and still match: the run would prove nothing
             // about the path that keeps alpha.
@@ -200,6 +226,7 @@ fn exercise(p: &mut Pair) {
 
     let idle = p.step(|_| {});
     assert_eq!(idle.damaged, 0.0);
+    assert!(idle.damaged_rects().is_empty());
 
     let at = rect_center(p.scene().button);
     let hover = p.step(|c| c.input.pointer = Some(at));
@@ -309,6 +336,7 @@ struct Twins<A> {
     full: (Offscreen, Context, A),
     start: Instant,
     ms: u64,
+    host: Host,
 }
 
 impl<A: App> Twins<A> {
@@ -320,6 +348,7 @@ impl<A: App> Twins<A> {
             full: (offscreen(), context(), app()),
             start: Instant::now(),
             ms: 0,
+            host: Host::default(),
         }
     }
 
@@ -342,6 +371,7 @@ impl<A: App> Twins<A> {
         renderer.invalidate();
         ctx.frame(renderer, app);
         let (a, b) = (self.partial.0.snapshot(), self.full.0.snapshot());
+        self.host.upload(&out, a);
         let differ = a.pixels.iter().zip(&b.pixels).filter(|(x, y)| x != y).count();
         assert_eq!(differ, 0, "{differ} stale pixels at {} ms", self.ms);
         out

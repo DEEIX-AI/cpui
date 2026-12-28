@@ -604,6 +604,7 @@ dependencies = [
  "js-sys",
  "libc",
  "objc2 0.6.5",
+ "serde",
  "sys-locale",
  "unic-langid",
  "unicode-bidi",

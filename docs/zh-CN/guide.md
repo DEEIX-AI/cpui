@@ -21,6 +21,7 @@ cpui = "0.4.3"
 | `webp` | `Bitmap::from_webp`，解码 WebP 图片 | 较小 |
 | `i18n` | 用 `t!` 使用 Fluent 译文，见[国际化](i18n.md) | 约 0.1 MB |
 | `word-break` | 泰文、老挝文、高棉文和缅甸文按词断行 | 约 1.1 MB |
+| `serde` | `Date`、`Time` 的 `Serialize`、`Deserialize`，格式为 `2026-03-09` 和 `09:05` | 较小 |
 
 ```toml
 [dependencies]
@@ -177,8 +178,8 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 按钮 | `copy_button(文字)` 复制文字；`button`，可设置 `primary`、`outline`、`ghost`、`danger`、`link`、`small`、`large`、`icon`、`loading` |
 | 复选框、单选框、开关、切换按钮 | `checkbox(&mut bool, …)`、`radio(&mut V, 值, …)`、把一组单选框作为带名称整体的 `radio_group(&mut V)`、`switch(&mut bool, …)`、`toggle(&mut bool, …)`、`toggle_group(&mut Option<V>)`、必须且只能选一项的 `segmented(&mut V)` |
 | 输入框 | `text_input(&mut String)`，可设置 `placeholder`、`multiline`、`autofocus`；`max_rows` 让多行输入框随内容增高，`h_fill` 让它占满剩余高度（编辑器就这样用），`prefix`、`suffix` 在框内放单位等文字，`counter` 显示字数和 `max_length` 上限，`no_wrap` 让每行不折行，`break_anywhere` 按字符换行、填满每一行（适合哈希等长字符串），`mono` 使用等宽字体，适合代码和日志 |
-| 数字框、滑块 | `number_input(&mut N, 范围)`（可用 `no_steppers` 隐藏 − / + 按钮，用 `prefix`、`suffix` 加前后缀）、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`（两者都可用 `marks(&[…])` 在轨道上标出数值），`N` 可以是任意整数类型、`f32` 或 `f64`。两种滑块都可用 `min_h(40)` 加高命中区域，不改变轨道和拇指的尺寸 |
-| 选择框、标签页 | `select(&mut V, &[(值, 文字)])`（没有匹配项时显示 `placeholder`）、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`String` combobox 上用 `free_text` 接受任意文字、两者都可用 `creatable(&mut Option<String>)` 让用户输入新选项、`tabs(&mut V, &[(值, 文字)])`，`icons` 在名称前加图标，`tab_min_w` 设置每个标签的最小宽度，打开的文件可用 `closable`，放不下时横向滚动 |
+| 数字框、滑块 | `number_input(&mut N, 范围)`（可用 `no_steppers` 隐藏 − / + 按钮，用 `prefix`、`suffix` 加前后缀）、`slider(&mut N, 范围)`、`range_slider(&mut N, &mut N, 范围)`（两者都可用 `marks(&[…])` 在轨道上标出数值），`N` 可以是任意整数类型、`f32` 或 `f64`。两种滑块都可用 `min_h(40)` 加高命中区域，不改变轨道和拇指的尺寸；用 `value_tooltip` 在当前操作的拇指上方显示数值，范围端点落在两个步长之间时也会显示该端点的值 |
+| 选择框、标签页 | `select(&mut V, &[(值, 文字)])`（没有匹配项时显示 `placeholder`）、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`String` combobox 上用 `free_text` 接受任意文字、两者都可用 `creatable(&mut Option<String>)` 让用户输入新选项、用 `groups(&[(值, 标题)])` 分组（标题位于该值的选项之前）、用 `clearable` 显示清除按钮、`tabs(&mut V, &[(值, 文字)])`，`icons` 在名称前加图标，`tab_min_w` 设置每个标签的最小宽度，打开的文件可用 `closable`，放不下时横向滚动 |
 | 日期和时间 | `calendar(&mut Option<Date>)`、`date_picker(&mut Option<Date>)`；选择日期范围用 `calendar_range(&mut Option<(Date, Date)>)`、`date_range_picker(&mut Option<(Date, Date)>)`，都可用 `week_numbers` 显示 ISO 8601 周数（`Date::iso_week`），单日的两种可用 `today_button` 加「今天」按钮；时间用 `time_input(&mut Option<Time>)`，支持 `min`、`max`、以分钟计的 `step` 及 `no_steppers` 隐藏 − / + 按钮，语言使用 12 小时制时按 12 小时输入。`"2026-03-09".parse::<Date>()` 和 `"09:05".parse::<Time>()` 可读回它们显示出的文本 |
 | 导航 | `sidebar_item(&mut V, 值, …)`、`sidebar_label` |
 | 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明；`empty` 设置没有行时显示的文字 |
@@ -187,7 +188,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 面包屑 | `breadcrumb().children(…)` 里用 `item("主页")` 声明返回上级的链接（用 `.clicked()` 读取点击），用 `current("收件箱")` 声明当前页面，放在最后 |
 | 描述列表 | `description_list().children(…)` 里用 `item("状态")` 声明项，用 `.text("已发货")` 给出文字值，或用 `.children(…)` 放置控件。文字按宽度折行；两列放不下时标签自动位于值上方，`vertical()` 始终采用上下布局。条目会增删或重排时，用 `list.key(id, \|list\| …)` 让焦点和状态留在对应条目 |
 | 可重排列表 | `reorderable(&mut [T], key)`，可设置 `row`、`gap`、`w_fill`：拖动或按 Alt 加方向键移动项 |
-| 状态 | 放不下进度条时用 `progress_ring`；`progress`（工作量未知时传 `None`，用 `tone` 设置颜色）、`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`（结果页可用 `tone`）、`toast` |
+| 状态 | `progress`（工作量未知时传 `None`），放不下进度条时用 `progress_ring`，二者都用 `tone` 设置颜色；`badge` 和 `alert`（二者都可用 `closable` 添加关闭按钮，`closed` 报告它被按下）、`spinner`、`kbd`、`empty`（结果页可用 `tone`）、`toast` |
 | 分隔线 | `separator`、`vertical_separator`，以及线中间带文字的 `labeled_separator("或")` |
 | 统计数值 | `statistic(标签, 数值)`，可设置 `unit` 和 `change(文字, 色调)` |
 | 时间线 | `timeline().children(…)` 里用 `item("已发货")` 声明事件，可设置 `description`、`tone`、`icon` 和 `children` |
@@ -206,6 +207,10 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 在设置列表中，对 `checkbox` 或 `switch` 使用 `.label_left().w_fill()`，标签在左侧，控件靠右对齐。
 
 `disabled(true)` 停用组件。用于容器时，停用容器内的全部组件。单个选项的停用：下拉和组合框用 `disabled_options`，标签页用 `disabled_tabs`，日历和日期选择器用 `disabled_dates` 与 `disabled_weekdays`。
+
+启用 `clearable` 后，清除单选值会恢复 `V::default()`，例如 `None`。如果默认值对应的选项已停用，或当前选择暂时不在选项中，清除按钮会隐藏，删空搜索文字也会保留原选择。自由输入的文字始终可以删空。清除多选值时会保留已停用的选项。
+
+长列表建议按选项顺序传入 `groups`，这样只需扫描一遍选项即可定位所有分组标题。弹层只能放下一行时，优先显示当前选项。
 
 如果要绑定的值同时被其他代码借用，可先绑定一个局部副本，之后再写回：
 
@@ -788,7 +793,7 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-`target.snapshot()` 返回最近一帧的像素，用于截图对比。`ctx.accessibility()` 返回无障碍树，可在其中按角色和名称查找组件。
+`target.snapshot()` 返回最近一帧的像素，用于截图对比。通过纹理显示这些像素的宿主只需上传 `FrameOutput::damaged_rects`：可能与上一帧不同的区域，以物理像素表示，最多三块。`ctx.accessibility()` 返回无障碍树，可在其中按角色和名称查找组件。
 
 `Offscreen::new_transparent` 创建不画窗口背景、保留逐像素透明度的目标，供自行合成界面的宿主使用，例如叠加在游戏画面上的纹理。它的快照是预乘透明度的像素；与上一帧画出内容相同的帧不会重画，其 `FrameOutput::damaged` 为 0，宿主无需重新上传。
 
