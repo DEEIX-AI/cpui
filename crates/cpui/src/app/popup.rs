@@ -67,6 +67,14 @@ impl Popups {
 }
 
 impl View {
+    /// On Apple platforms detached popups have their own reclaimable surfaces.
+    pub(super) fn idle_renderers(&mut self) -> impl Iterator<Item = &mut Renderer> {
+        let main = self.surface.iter_mut().map(|surface| &mut surface.renderer);
+        #[cfg(target_vendor = "apple")]
+        let main = main.chain(self.popups.windows.iter_mut().map(|popup| &mut popup.renderer));
+        main
+    }
+
     /// Tells the next frame how far popups may reach, if they may leave the window.
     pub(super) fn place_popups(&mut self) {
         if !self.options.popups_outside {
@@ -151,7 +159,7 @@ impl View {
                     let renderer =
                         Renderer::with_font_system(Arc::clone(&window), background, fonts.clone());
                     let mut renderer = renderer.ok()?;
-                    renderer.set_transparent(shadows);
+                    self.configure_renderer(&mut renderer, shadows);
                     Some(PopupWindow {
                         window,
                         renderer,
@@ -183,7 +191,11 @@ impl View {
             // A window on a screen of another scale draws at the scale of its host.
             let zoom = f64::from(self.ctx.zoom()) * display / popup.window.scale_factor();
             popup.renderer.set_zoom(zoom as f32);
-            self.ctx.draw_detached(index, &mut popup.renderer, app);
+            // The host may already be idle. Retry a missed popup frame on its next refresh.
+            if !self.ctx.draw_detached(index, &mut popup.renderer, app) {
+                self.set_ticking(true);
+                continue;
+            }
             if !popup.shown {
                 platform::show_window(&popup.window, false, Some(&host));
                 popup.shown = true;
@@ -201,6 +213,13 @@ impl View {
             PhysicalPosition::new(at.x + f64::from(x), at.y + f64::from(y))
         };
         match event {
+            #[cfg(target_vendor = "apple")]
+            WindowEvent::Occluded(occluded) => {
+                self.popups.windows[index].renderer.set_occluded(occluded);
+                if !occluded {
+                    self.redraw();
+                }
+            }
             WindowEvent::CursorMoved { position, .. } => {
                 self.popups.pointer = Some(index);
                 let at = shift(position).to_logical::<f32>(self.input_scale());

@@ -55,9 +55,29 @@ CPUI window adds about 9 MB:
   pixel). A CPU renderer needs at least this buffer while the window is visible.
 - The rest is heap, of which CPUI allocates about 0.7 MB, including 0.3 MB of glyph cache.
 
-Presentation buffers are returned to the system while the window is idle, unfocused or covered.
-While the pointer moves over the window and each move redraws it, as over a canvas or custom area
-that tracks the pointer, the window holds two more buffers; the peak is about 43 MB.
+While the pointer moves over a canvas that tracks it and each move redraws the window, the
+window can hold two additional buffers. The peak is about 43 MB.
+
+On macOS and iOS, CPUI keeps the spare presentation buffer for two seconds after each frame
+by default. A blinking caret can then reuse it without an extra wake-up between frames.
+To reduce the memory footprint of a particular window, choose a timeout shorter than its
+update interval. For example, if the caret blinks every 500 ms, a 200 ms timeout leaves
+about 300 ms per cycle for the system to reclaim the spare.
+
+```rust
+use cpui::Options;
+use std::time::Duration;
+
+let editor = Options::new("Editor").spare_surface_idle_timeout(Duration::from_millis(200));
+```
+
+Marking the spare reclaimable may wake the app. On macOS this can lower the process's
+memory footprint while its resident size stays the same. If the system discards the pixels,
+the renderer redraws the entire buffer on reuse. The displayed image stays intact.
+
+Detached popups inherit the window's timeout. The minimum is 100 ms. Losing focus or becoming
+fully covered skips the wait. Temporary drawing buffers still expire after two idle seconds
+and are released immediately when the window is hidden.
 
 ## Compared with other frameworks
 

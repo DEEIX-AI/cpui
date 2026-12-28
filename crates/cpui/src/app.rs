@@ -6,6 +6,7 @@ mod touch;
 mod view;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use cpui_render::{FontSet, FontSpec, Frame, Rect};
 use winit::event_loop::EventLoop;
@@ -629,6 +630,8 @@ pub struct Options {
     pub decorations: bool,
     /// Show what is behind the window where nothing is drawn. See [`Options::transparent`].
     pub transparent: bool,
+    /// Spare buffer idle time. See [`Options::spare_surface_idle_timeout`].
+    pub spare_surface_idle_timeout: Option<Duration>,
     /// Let the pointer through to what is behind. See [`Options::click_through`].
     pub click_through: bool,
     /// Popups may reach past the window. See [`Options::popups_outside`].
@@ -681,6 +684,7 @@ impl Default for Options {
             always_on_top: false,
             decorations: true,
             transparent: false,
+            spare_surface_idle_timeout: None,
             click_through: false,
             popups_outside: false,
             focused: true,
@@ -966,6 +970,30 @@ impl Options {
     #[must_use]
     pub fn transparent(mut self, transparent: bool) -> Options {
         self.transparent = transparent;
+        self
+    }
+
+    /// Sets how long this window keeps its spare presentation buffer after presenting a frame.
+    ///
+    /// On macOS and iOS, the default is two seconds so a blinking caret can reuse the spare
+    /// `IOSurface` without an extra wake-up. The minimum is 100 ms. Detached popups inherit
+    /// this setting. Other platforms ignore it.
+    ///
+    /// A delay shorter than the update interval can lower the memory footprint between frames.
+    /// Marking the spare reclaimable may wake the app, and losing its contents requires a full
+    /// redraw on reuse. The displayed image and the two-second drawing cache timeout are unchanged.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    /// use std::time::Duration;
+    ///
+    /// let editor = Options::new("Editor").spare_surface_idle_timeout(Duration::from_millis(200));
+    /// ```
+    #[must_use]
+    pub fn spare_surface_idle_timeout(mut self, timeout: Duration) -> Options {
+        self.spare_surface_idle_timeout = Some(timeout);
         self
     }
 
