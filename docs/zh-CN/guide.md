@@ -799,6 +799,12 @@ fn main() -> Result<(), cpui::Error> {
 
 `Offscreen::new` 使用系统字体。`Offscreen::with_fonts` 使用指定的字体，例如嵌入程序、各台机器一致的字体；浏览器没有自带字体，那里的目标要用它创建，需要保留透明度时再接 `transparent(true)`。之后要换字体，新建一个目标即可，界面状态保存在 `Context` 里。
 
+### 高频指针输入
+
+CPUI 窗口在下次屏幕刷新时使用最新的悬停位置。自行调用 `Context::frame` 的宿主负责调度帧。首帧后，每次移动都要用逻辑像素更新 `ctx.input.pointer`。悬停时，每个窗口分别记录 `pending |= ctx.pointer_moved()`。首次变为真时就申请下一次刷新回调，即使指针停下也要执行。后续移动只更新位置，不推迟已经安排的帧。
+
+按下、松开、拖动、指针离开、滚动和按键都应及时处理。任何一次 `ctx.frame` 都会处理待绘的移动，开始绘制时清除标记。若 `output.repaint || !output.drawn`，申请下一次刷新，同时保留 `output.wake` 指定的定时唤醒。窗口隐藏或最小化后暂停悬停刷新，恢复时主动绘制一帧。浏览器中直接用 `requestAnimationFrame`。
+
 ## 12. 接下来
 
 - [`layout.md`](layout.md)：尺寸规则、对齐、换行、滚动和浮层。
