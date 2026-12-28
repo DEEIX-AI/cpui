@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use winit::window::Window;
 
@@ -1177,9 +1178,38 @@ impl Renderer {
         self.stale |= (presenter.size(), self.scale) != before;
     }
 
+    /// Sets how long an Apple window keeps its spare `IOSurface` after each presentation.
+    ///
+    /// Applies from the next presented frame. `None` restores the two-second default. Durations
+    /// below 100 ms use 100 ms so an animation can reuse its buffers. The displayed surface
+    /// is unaffected. Does nothing offscreen or on other platforms.
+    ///
+    /// A short timeout can lower the memory footprint between frames at the cost of extra
+    /// wake-ups. Schedule idle work using [`Self::purgeable_at`] after each presentation
+    /// and each call to [`Self::make_idle_purgeable`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// # fn configure(renderer: &mut cpui_render::Renderer) {
+    /// renderer.set_spare_surface_idle_timeout(Some(Duration::from_millis(200)));
+    /// # }
+    /// ```
+    pub fn set_spare_surface_idle_timeout(&mut self, timeout: Option<Duration>) {
+        #[cfg(target_vendor = "apple")]
+        if let Target::Window(_, presenter) = &mut self.target {
+            presenter.set_spare_surface_idle_timeout(timeout);
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        let _ = timeout;
+    }
+
     /// Returns when to call [`Self::make_idle_purgeable`], or `None` once done or offscreen.
     ///
-    /// Drawing may stop before then, so schedule a wake-up.
+    /// Drawing may stop before then, so schedule a wake-up. Check again after each call
+    /// to [`Self::make_idle_purgeable`], as another buffer may be due later.
     pub fn purgeable_at(&self) -> Option<crate::Instant> {
         match &self.target {
             Target::Window(_, presenter) => presenter.purgeable_at(),
@@ -1191,12 +1221,18 @@ impl Renderer {
     /// on Apple platforms, and elsewhere releases the window buffers (except Wayland) until the
     /// next frame.
     ///
-    /// Does nothing until enough time has passed since the last frame.
+    /// On Apple platforms, drawing buffers are released after two idle seconds even if the
+    /// [spare surface](Self::set_spare_surface_idle_timeout) has a different timeout.
     pub fn make_idle_purgeable(&mut self) {
-        self.release_scratch();
         if let Target::Window(_, presenter) = &mut self.target {
+            #[cfg(target_vendor = "apple")]
+            if !presenter.make_idle_purgeable(crate::Instant::now()) {
+                return;
+            }
+            #[cfg(not(target_vendor = "apple"))]
             presenter.make_idle_purgeable();
         }
+        self.release_scratch();
     }
 
     /// Releases the buffers a peak frame grew, which an idle or hidden renderer needs no longer.
