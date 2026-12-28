@@ -1226,6 +1226,32 @@ impl Renderer {
         }
     }
 
+    /// Sets the color space tagged on Apple presentation surfaces.
+    ///
+    /// Call before presenting when drawing pixels already encoded in `space`, such as Display P3
+    /// captures, and map sRGB UI colors through [`crate::SurfaceColorSpace::ui_color`]. Changing
+    /// the color space retires existing Apple surfaces and forces a full redraw. Does nothing on
+    /// offscreen targets or non-Apple platforms.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer, SurfaceColorSpace};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(16.0, 16.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.set_color_space(SurfaceColorSpace::DisplayP3);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn set_color_space(&mut self, _space: crate::SurfaceColorSpace) {
+        #[cfg(target_vendor = "apple")]
+        if let Target::Window(_, presenter) = &mut self.target {
+            presenter.set_color_space(_space);
+            self.stale = true;
+        }
+    }
+
     /// Sets whether the window is fully invisible (covered, minimized, or on another desktop).
     ///
     /// The drawing buffers are released. Apple platforms make the displayed buffer purgeable too,

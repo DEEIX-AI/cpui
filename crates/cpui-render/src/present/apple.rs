@@ -11,7 +11,7 @@ use objc2::{MainThreadMarker, msg_send};
 use objc2_core_foundation::{
     CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
 };
-use objc2_core_graphics::kCGColorSpaceSRGB;
+use objc2_core_graphics::{kCGColorSpaceDisplayP3, kCGColorSpaceSRGB};
 use objc2_io_surface::{
     IOSurfaceLockOptions, IOSurfacePurgeabilityState, IOSurfaceRef, kIOSurfaceBytesPerElement,
     kIOSurfaceColorSpace, kIOSurfaceHeight, kIOSurfacePixelFormat, kIOSurfaceWidth,
@@ -20,6 +20,7 @@ use objc2_quartz_core::{CALayer, CATransaction, kCAGravityTopLeft};
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::Window;
 
+use crate::SurfaceColorSpace;
 use crate::draw::canvas::Canvas;
 use crate::region::Region;
 
@@ -50,7 +51,7 @@ struct Surface {
 
 impl Surface {
     /// `None` if the system cannot allocate it.
-    fn new(width: u32, height: u32) -> Option<Self> {
+    fn new(width: u32, height: u32, space: SurfaceColorSpace) -> Option<Self> {
         let values =
             [width as i32, height as i32, 4, PIXEL_FORMAT_BGRA as i32].map(CFNumber::new_i32);
         // SAFETY: constant strings exported by IOSurface.framework, valid for the whole process.
@@ -67,10 +68,15 @@ impl Surface {
         // SAFETY: `CFString` keys and `CFNumber` values give width, height, element size and
         // pixel format, as `IOSurfaceCreate` requires. The dictionary outlives the call.
         let surface = unsafe { IOSurfaceRef::new(properties.as_opaque()) }?;
-        // Tag as sRGB, or wide-gamut displays oversaturate it.
-
-        // SAFETY: both are framework constant `CFString`s, as `IOSurfaceSetValue` requires.
-        unsafe { surface.set_value(kIOSurfaceColorSpace, kCGColorSpaceSRGB) };
+        // Tag explicitly so wide-gamut displays match the surface's encoding.
+        // SAFETY: all keys and named color spaces are process-lifetime framework `CFString`s.
+        unsafe {
+            let name = match space {
+                SurfaceColorSpace::Srgb => kCGColorSpaceSRGB,
+                SurfaceColorSpace::DisplayP3 => kCGColorSpaceDisplayP3,
+            };
+            surface.set_value(kIOSurfaceColorSpace, name);
+        }
         let stride = surface.bytes_per_row() / 4;
         Some(Self {
             surface,
@@ -104,6 +110,7 @@ impl Surface {
 
 pub(crate) struct Presenter {
     layer: Retained<CALayer>,
+    space: SurfaceColorSpace,
     /// Cleared on resize. Idle ones are kept, purgeable, to avoid recreating them.
     surfaces: Vec<Surface>,
     /// Where the search starts next.
@@ -162,6 +169,7 @@ impl Presenter {
 
         let mut presenter = Self {
             layer,
+            space: SurfaceColorSpace::default(),
             surfaces: Vec::new(),
             next: 0,
             width: 0,
@@ -197,6 +205,15 @@ impl Presenter {
 
         if size != (self.width, self.height) {
             (self.width, self.height) = size;
+            self.surfaces.clear();
+            self.next = 0;
+            (self.shown, self.spare) = (None, None);
+        }
+    }
+
+    pub(crate) fn set_color_space(&mut self, space: SurfaceColorSpace) {
+        if self.space != space {
+            self.space = space;
             self.surfaces.clear();
             self.next = 0;
             (self.shown, self.spare) = (None, None);
@@ -296,7 +313,7 @@ impl Presenter {
         if self.surfaces.iter().all(Surface::in_use) {
             if self.surfaces.len() < MAX_SURFACES {
                 // If allocation fails, wait for an existing surface.
-                match Surface::new(self.width, self.height) {
+                match Surface::new(self.width, self.height, self.space) {
                     Some(surface) => self.surfaces.push(surface),
                     None if self.surfaces.is_empty() => return None,
                     None => self.wait_for_free(),
@@ -414,5 +431,35 @@ impl Drop for Presenter {
         CATransaction::setDisableActions(true);
         self.layer.removeFromSuperlayer();
         CATransaction::commit();
+    }
+}
+
+#[cfg(test)]
+mod color_space_tests {
+    use super::*;
+
+    #[test]
+    fn switching_color_space_retires_existing_surfaces() {
+        let mut presenter = Presenter {
+            layer: CALayer::new(),
+            space: SurfaceColorSpace::Srgb,
+            surfaces: vec![Surface::new(4, 4, SurfaceColorSpace::Srgb).expect("sRGB IOSurface")],
+            next: 0,
+            width: 4,
+            height: 4,
+            shown: Some(0),
+            spare: None,
+            idle_since: None,
+            serial: 1,
+            reclaimed: 0,
+        };
+        presenter.set_color_space(SurfaceColorSpace::Srgb);
+        assert_eq!(presenter.surfaces.len(), 1);
+
+        presenter.set_color_space(SurfaceColorSpace::DisplayP3);
+        assert!(presenter.surfaces.is_empty());
+        assert_eq!(presenter.shown, None);
+        assert_eq!(presenter.spare, None);
+        assert!(Surface::new(4, 4, SurfaceColorSpace::DisplayP3).is_some());
     }
 }

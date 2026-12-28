@@ -629,6 +629,8 @@ pub struct Options {
     pub decorations: bool,
     /// Show what is behind the window where nothing is drawn. See [`Options::transparent`].
     pub transparent: bool,
+    /// Color space tagged on Apple presentation surfaces. See [`Options::color_space`].
+    pub color_space: crate::SurfaceColorSpace,
     /// Let the pointer through to what is behind. See [`Options::click_through`].
     pub click_through: bool,
     /// Popups may reach past the window. See [`Options::popups_outside`].
@@ -681,6 +683,7 @@ impl Default for Options {
             always_on_top: false,
             decorations: true,
             transparent: false,
+            color_space: crate::SurfaceColorSpace::Srgb,
             click_through: false,
             popups_outside: false,
             focused: true,
@@ -966,6 +969,27 @@ impl Options {
     #[must_use]
     pub fn transparent(mut self, transparent: bool) -> Options {
         self.transparent = transparent;
+        self
+    }
+
+    /// Sets the color space tagged on Apple presentation surfaces.
+    ///
+    /// Use [`SurfaceColorSpace::DisplayP3`](crate::SurfaceColorSpace::DisplayP3) when presenting
+    /// Display P3 pixels directly without converting them to sRGB, and convert sRGB UI controls
+    /// with [`SurfaceColorSpace::ui_color`](crate::SurfaceColorSpace::ui_color). Ignored on
+    /// non-Apple platforms.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Options, SurfaceColorSpace};
+    ///
+    /// let options = Options::new("Overlay").color_space(SurfaceColorSpace::DisplayP3);
+    /// assert_eq!(options.color_space, SurfaceColorSpace::DisplayP3);
+    /// ```
+    #[must_use]
+    pub fn color_space(mut self, color_space: crate::SurfaceColorSpace) -> Options {
+        self.color_space = color_space;
         self
     }
 
