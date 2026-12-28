@@ -217,17 +217,19 @@ pub(super) struct View {
     pub(super) parent: Option<(Window, Weak<WinitWindow>)>,
     /// The bounds of the screen the window was last on, in physical pixels.
     screen: Option<Rect>,
-    /// Continuous drawing requested.
-    pub(super) animating: bool,
+    /// The next refresh has work, including a pointer move waiting for a single frame.
+    ticking: bool,
+    /// Buttons for which Input reports presses only, and the popup that took each press,
+    /// if any. Primary and middle presses already have their own lifecycle in Input.
+    pub(super) other_buttons: Vec<(MouseButton, Option<usize>)>,
     /// Something besides the animation clock has asked for a frame, so `ui` runs in the next
     /// one; see [`Context::ticked`].
     pub(super) changed: Cell<bool>,
-    pub(super) wake: Option<Instant>,
+    wake: Option<Instant>,
     /// What the animation timer counts from: when the last frame started, or when it was due if
     /// the timer asked for it.
-    pub(super) last_frame: Instant,
-    /// When the timer's next frame was due, for it to count from, unless the timer ran a whole
-    /// interval late.
+    last_frame: Instant,
+    /// Next refresh on platforms without a native clock. Shared by moves and animations.
     due: Option<Instant>,
     /// When a spinner next turns, apart from the other timed redraws.
     turn: Option<Instant>,
@@ -304,7 +306,7 @@ fn decoration_change(current: bool, wanted: Option<bool>, transparent: bool) -> 
 
 impl View {
     /// The system window is created later.
-    pub(super) fn new(key: Window, options: Options, style: Style, shared: &Shared) -> View {
+    pub(super) fn new(key: Window, options: Options, style: Style, waker: Waker) -> View {
         let (light, dark, appearance, locale, text_scale, zoom) = style;
         let mut ctx = Context::new(light);
         ctx.set_themes(light, dark);
@@ -312,10 +314,7 @@ impl View {
         ctx.set_locale(locale);
         ctx.set_text_scale(text_scale);
         ctx.set_zoom(zoom);
-        let wake = shared.proxy.clone();
-        ctx.set_waker(Waker::new(move || {
-            let _ = wake.send_event(Event::Wake);
-        }));
+        ctx.set_waker(waker);
         let desktop = !MOBILE && !cfg!(target_arch = "wasm32");
         let hidden = desktop && !options.visible;
         // A maximized window is not moved to the middle.
@@ -347,7 +346,8 @@ impl View {
             hidden_at: None,
             parent: None,
             screen: None,
-            animating: false,
+            ticking: false,
+            other_buttons: Vec::new(),
             changed: Cell::new(true),
             wake: None,
             last_frame: Instant::now(),
@@ -404,6 +404,31 @@ impl View {
         }
     }
 
+    /// The native clock, or `poll` where there is none, serves every request for the same
+    /// refresh. Any frame that gets there first decides afresh whether to keep ticking.
+    fn set_ticking(&mut self, ticking: bool) {
+        let ticking = ticking && self.visible && !self.minimized;
+        // Browser requests are one-shot. Arm one when work starts or a frame finishes,
+        // never on every poll: winit would cancel and replace the pending callback.
+        #[cfg(target_arch = "wasm32")]
+        if ticking {
+            self.request_tick();
+        }
+        if self.ticking != ticking {
+            self.ticking = ticking;
+            if let Some(surface) = &mut self.surface {
+                surface.native.set_animating(ticking);
+            }
+        }
+    }
+
+    /// The next frame on restore starts its own clock, even on a replacement surface.
+    pub(super) fn pause_frames(&mut self) {
+        self.set_ticking(false);
+        self.due = None;
+        self.other_buttons.clear();
+    }
+
     /// Whether the size the window has just taken came with a new scale and is to be drawn at
     /// once. Windows gives a window that size before it asks for a frame, and until one is drawn
     /// shows what the window held at the old scale, with the rest of it empty.
@@ -422,10 +447,6 @@ impl View {
         // A Linux desktop may have moved the window's buttons.
         self.sync_insets();
         self.redraw();
-    }
-
-    pub(super) fn has_frame_clock(&self) -> bool {
-        (self.surface.as_ref()).is_some_and(|s| s.native.has_frame_clock())
     }
 
     /// Whether the content extends into the title bar, which a window has only with decorations.
@@ -577,6 +598,16 @@ impl View {
         self.redraw();
     }
 
+    fn show_window_menu(&mut self, (x, y): (f32, f32)) {
+        let zoom = self.ctx.zoom();
+        if let Some(window) = self.window()
+            && platform::show_window_menu(window, (x * zoom, y * zoom))
+        {
+            // The system menu may keep the release without the window losing focus.
+            self.other_buttons.clear();
+        }
+    }
+
     /// Hands the drag of `out`, which the pointer held down began, to the system.
     fn start_drag_out(
         &mut self,
@@ -603,8 +634,6 @@ impl View {
             let _ = (window, out, at, done);
             false
         };
-        // The release belongs to the system now, which keeps the pointer until it ends.
-        self.ctx.input.down = false;
         if !started {
             self.drag_out_ended(DragEnd::Cancelled);
         }
@@ -642,10 +671,10 @@ impl View {
             shared.mark("first frame started");
         }
         self.rescaled = false;
+        let now = Instant::now();
         // A timed wake that came due inside a Windows loop that does not run `poll`.
         #[cfg(windows)]
         {
-            let now = Instant::now();
             let due = |time: &mut Instant| now >= *time;
             let taken = [self.wake.take_if(due), self.turn.take_if(due)];
             if taken.iter().any(Option::is_some) {
@@ -653,8 +682,13 @@ impl View {
             }
         }
         ctx.ticked = !self.changed.replace(false);
-        // The timer counts from the start, so that drawing does not lengthen the interval.
-        self.last_frame = self.due.take().unwrap_or_else(Instant::now);
+        // Count from the scheduled refresh to avoid drift. An earlier input frame or a
+        // missed interval starts a new schedule instead of waiting or catching up.
+        self.last_frame = self
+            .due
+            .take()
+            .filter(|&due| now >= due && now - due < due - self.last_frame)
+            .unwrap_or(now);
         let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
         let composing = !ctx.input.preedit.is_empty();
@@ -682,11 +716,15 @@ impl View {
                 if ctx.reused { " animation" } else { "" }
             );
         }
-        // Only painted again, while the clock runs: there is nothing new to tell the window.
-        if ctx.reused {
+        // A paint-only frame also consumes the browser's one-shot callback. Schedule the
+        // next refresh before skipping the window updates on that path.
+        let ticking =
+            output.repaint || !output.drawn || lifted || surface.native.touchpad_running();
+        self.set_ticking(ticking);
+        if self.ctx.reused {
             return Some(output);
         }
-        let window = Arc::clone(&surface.window);
+        let window = Arc::clone(self.window()?);
         if startup {
             shared.mark("first frame drawn");
         }
@@ -764,10 +802,13 @@ impl View {
         {
             platform::request_attention(&window, attention);
         }
+        if output.drag_window || output.drag_out.is_some() {
+            // The system takes the pointer and keeps the release.
+            self.ctx.input.down = false;
+            self.other_buttons.clear();
+        }
         if output.drag_window {
             let _ = window.drag_window();
-            // The system moves the window and keeps the release.
-            self.ctx.input.down = false;
         }
         if let Some(out) = output.drag_out.take() {
             self.start_drag_out(&window, &out, shared);
@@ -785,9 +826,8 @@ impl View {
             platform::set_maximize_button(&window, button);
             self.maximize_button = button;
         }
-        if let Some((x, y)) = output.window_menu {
-            let zoom = self.ctx.zoom();
-            platform::show_window_menu(&window, (x * zoom, y * zoom));
+        if let Some(at) = output.window_menu {
+            self.show_window_menu(at);
         }
         // One file dialog per window at a time.
         if let Some((id, dialog)) = output.file_dialog.take()
@@ -818,8 +858,6 @@ impl View {
             }
         }
         self.sync_ime(&output, tapped, composing, trace);
-        let gesturing = (self.surface.as_ref()).is_some_and(|s| s.native.touchpad_running());
-        self.animating = output.repaint || !output.drawn || lifted || gesturing;
         if let Some(text) = &output.clipboard {
             platform::set_clipboard_text(text);
             if trace {
@@ -850,11 +888,7 @@ impl View {
                 self.back_handled = Some(back);
             }
         }
-        // Animation frames come from the display link, or the timer in `poll`. Requesting a redraw
-        // here would draw continuously.
-        let animating = self.animating;
         if let Some(surface) = &mut self.surface {
-            surface.native.set_animating(animating);
             // Showing the window or setting its state may have undone what shows its alpha.
             surface.renderer.window_changed();
         }
@@ -906,6 +940,7 @@ impl View {
     /// Hides the window, which keeps its interface state and draws nothing until shown again.
     pub(super) fn hide(&mut self) {
         self.visible = false;
+        self.pause_frames();
         (self.held, self.focus_on_show) = (false, false);
         // Shown again where the pointer then is, with no press carried over.
         self.ctx.input.pointer = None;
@@ -915,7 +950,6 @@ impl View {
         let Some(surface) = &mut self.surface else {
             return;
         };
-        surface.native.set_animating(false);
         if std::mem::take(&mut self.shown) {
             self.hidden_at = platform::hide_window(&surface.window);
         }
@@ -963,11 +997,7 @@ impl View {
         });
         if self.minimized {
             self.popups.close();
-            #[cfg(windows)]
-            if let Some(surface) = &mut self.surface {
-                // A posted app wake reaches the loop even when Windows does not paint the window.
-                surface.native.set_animating(false);
-            }
+            self.pause_frames();
             return;
         }
         if let Some(window) = self.window().cloned() {
@@ -1067,14 +1097,17 @@ impl View {
         self.redraw();
     }
 
+    fn mouse_held(&self) -> bool {
+        self.ctx.input.down || self.ctx.input.middle_down || !self.other_buttons.is_empty()
+    }
+
     /// Whether a press on an edge resizes the window: one without decorations that the user may
     /// resize, not while it fills the screen or a mouse button is held.
     fn resizes_by_edges(&self) -> bool {
         RESIZES_BY_EDGES
             && !self.decorated(self.transparent)
             && self.options.resizable
-            && !self.ctx.input.down
-            && !self.ctx.input.middle_down
+            && !self.mouse_held()
             && (self.window()).is_some_and(|w| w.fullscreen().is_none() && !w.is_maximized())
     }
 
@@ -1394,8 +1427,20 @@ impl View {
         self.ctx.pointer_outside = false;
         // A mouse moved after a touch hovers again.
         let was_touch = std::mem::take(&mut self.ctx.input.touch);
-        if was_touch || self.ctx.pointer_moved() {
+        if was_touch || self.mouse_held() {
             self.redraw();
+            return;
+        }
+        // Once a UI frame is pending, only its final position matters. A paint-only
+        // animation still needs a hit test to decide whether to rebuild the interface.
+        if self.ticking && self.changed.get() {
+            return;
+        }
+        if self.ctx.pointer_moved() {
+            self.changed.set(true);
+            if !self.ticking {
+                self.set_ticking(true);
+            }
         }
     }
 
@@ -1404,6 +1449,61 @@ impl View {
         if self.ctx.hover_changed() || self.ctx.is_dragging() {
             self.redraw();
         }
+    }
+
+    pub(super) fn mouse_button(
+        &mut self,
+        button: MouseButton,
+        state: ElementState,
+        popup: Option<usize>,
+        trace: bool,
+    ) {
+        let pressed = state == ElementState::Pressed;
+        // The system resizes the window and keeps the release.
+        if button == MouseButton::Left
+            && popup.is_none()
+            && let Some(edge) = self.edge
+        {
+            if pressed && let Some(window) = self.window() {
+                let _ = window.drag_resize_window(edge);
+            }
+            return;
+        }
+        if button == MouseButton::Middle && pressed {
+            self.track_edge(None);
+        }
+        if !matches!(button, MouseButton::Left | MouseButton::Middle) {
+            self.other_buttons.retain(|&(held, _)| held != button);
+            if !pressed {
+                return;
+            }
+            self.other_buttons.push((button, popup));
+        }
+        let input = &mut self.ctx.input;
+        match button {
+            MouseButton::Left => {
+                input.down = pressed;
+                input.pressed |= pressed;
+                input.released |= !pressed;
+            }
+            MouseButton::Middle => {
+                input.middle_down = pressed;
+                input.middle_pressed |= pressed;
+                input.middle_released |= !pressed;
+            }
+            MouseButton::Right => {
+                input.secondary = true;
+                if trace {
+                    eprintln!("cpui: secondary press at {:?}", input.pointer);
+                }
+            }
+            MouseButton::Back => input.back = true,
+            MouseButton::Forward => input.forward = true,
+            MouseButton::Other(_) => return,
+        }
+        self.ctx.input.touch = false;
+        self.touched = true;
+        self.redraw();
     }
 
     pub(super) fn input(&mut self, event: WindowEvent, trace: bool) {
@@ -1452,75 +1552,8 @@ impl View {
                     self.pointer_gone();
                 }
             }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Left,
-                ..
-            } => {
-                // The system resizes the window and keeps the release.
-                if let Some(edge) = self.edge {
-                    if state == ElementState::Pressed
-                        && let Some(window) = self.window()
-                    {
-                        let _ = window.drag_resize_window(edge);
-                    }
-                    return;
-                }
-                let input = &mut self.ctx.input;
-                input.touch = false;
-                match state {
-                    ElementState::Pressed => (input.pressed, input.down) = (true, true),
-                    ElementState::Released => (input.released, input.down) = (true, false),
-                }
-                self.touched = true;
-                self.redraw();
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: MouseButton::Right,
-                ..
-            } => {
-                (self.ctx.input.secondary, self.ctx.input.touch) = (true, false);
-                if trace {
-                    eprintln!("cpui: secondary press at {:?}", self.ctx.input.pointer);
-                }
-                self.touched = true;
-                self.redraw();
-            }
-            WindowEvent::MouseInput {
-                state,
-                button: MouseButton::Middle,
-                ..
-            } => {
-                if state == ElementState::Pressed {
-                    self.track_edge(None);
-                }
-                let input = &mut self.ctx.input;
-                input.touch = false;
-                match state {
-                    ElementState::Pressed => {
-                        (input.middle_pressed, input.middle_down) = (true, true);
-                    }
-                    ElementState::Released => {
-                        (input.middle_released, input.middle_down) = (true, false);
-                    }
-                }
-                self.touched = true;
-                self.redraw();
-            }
-            WindowEvent::MouseInput {
-                state: ElementState::Pressed,
-                button: button @ (MouseButton::Back | MouseButton::Forward),
-                ..
-            } => {
-                let input = &mut self.ctx.input;
-                match button {
-                    MouseButton::Back => input.back = true,
-                    _ => input.forward = true,
-                }
-                input.touch = false;
-                self.touched = true;
-                self.redraw();
+            WindowEvent::MouseInput { state, button, .. } => {
+                self.mouse_button(button, state, None, trace)
             }
             // A pen near the screen moves without touching it.
             WindowEvent::Touch(touch)
@@ -1622,9 +1655,7 @@ impl View {
                     && self.modifiers == ModifiersState::ALT
                     && event.physical_key == space;
                 if window_menu && event.state == ElementState::Pressed {
-                    if let Some(window) = self.window() {
-                        platform::show_window_menu(window, (0.0, 0.0));
-                    }
+                    self.show_window_menu((0.0, 0.0));
                     return;
                 }
                 // On gaining focus winit reports keys still held as presses (Windows, X11), before
@@ -1654,6 +1685,9 @@ impl View {
                 self.redraw();
             }
             WindowEvent::Focused(focused) => {
+                if !focused {
+                    self.other_buttons.clear();
+                }
                 // An X11 window stays marked until told otherwise, and then cannot ask again.
                 if self.attention.focus(focused)
                     && X11
@@ -1863,28 +1897,23 @@ impl View {
             self.changed.set(true);
         }
         let mut timer_due = woken;
-        // A browser draws a requested redraw with its next frame, in step with the display; a
-        // timer there would only add its wait to the frame's.
-        #[cfg(target_arch = "wasm32")]
-        if self.animating {
-            self.request_tick();
-            return wake;
-        }
-        // Without a display link, animate on a timer at the refresh rate. Not while minimized:
-        // frames are skipped then, so the timer would only ask for frames that draw nothing.
-        if self.animating && !self.minimized && !self.has_frame_clock() {
-            let rate = (self.window())
-                .and_then(|w| w.current_monitor())
-                .and_then(|m| m.refresh_rate_millihertz());
-            let every = frame_interval(rate);
-            let next = self.last_frame + every;
+        // Read the monitor once per frame, even if many moves arrive before the refresh.
+        if self.ticking
+            && !cfg!(target_arch = "wasm32")
+            && let Some(surface) = &self.surface
+            && !surface.native.has_frame_clock()
+        {
+            let next = *self.due.get_or_insert_with(|| {
+                let rate =
+                    surface.window.current_monitor().and_then(|m| m.refresh_rate_millihertz());
+                // After an idle spell there was no missed tick to catch up with.
+                (self.last_frame + frame_interval(rate)).max(now)
+            });
             if now < next {
                 at(next);
             } else if let Some(time) = self.minimized_until(now) {
                 at(time);
             } else {
-                // So that late wakes do not add up, nor missed frames all draw at once.
-                self.due = (now - next < every).then_some(next);
                 timer_due = true;
             }
         }

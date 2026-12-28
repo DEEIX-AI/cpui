@@ -102,6 +102,10 @@ impl View {
     /// Gives each popup of the frame just drawn its window, and draws it.
     pub(super) fn draw_popups<A: App>(&mut self, event_loop: &ActiveEventLoop, app: &mut A) {
         let count = self.ctx.detached().len();
+        // A removed popup can no longer deliver the matching button release.
+        if count < self.popups.windows.len() {
+            self.other_buttons.retain(|&(_, popup)| popup.is_none_or(|index| index < count));
+        }
         self.popups.windows.truncate(count);
         self.popups.pointer = self.popups.pointer.filter(|&at| at < count);
         if count == 0 || !self.shown {
@@ -213,8 +217,10 @@ impl View {
                 touch.location = shift(touch.location);
                 self.input(WindowEvent::Touch(touch), trace);
             }
-            WindowEvent::MouseInput { .. }
-            | WindowEvent::MouseWheel { .. }
+            WindowEvent::MouseInput { button, state, .. } => {
+                self.mouse_button(button, state, Some(index), trace)
+            }
+            WindowEvent::MouseWheel { .. }
             | WindowEvent::PinchGesture { .. }
             | WindowEvent::ModifiersChanged(_) => self.input(event, trace),
             WindowEvent::RedrawRequested
