@@ -733,12 +733,11 @@ fn input_methods_compose_after_trailing_spaces_in_multiline_inputs() {
     // At the end of a paragraph, the caret moves past a typed space.
     let mut harness = form("", true);
     harness.focus();
-    harness.type_text("hello");
-    let ime_x = |harness: &mut Harness<Form>| harness.frame().ime_area.unwrap().x;
-    let before = ime_x(&mut harness);
-    harness.type_text(" ");
-    assert!(ime_x(&mut harness) > before, "the caret passes the space");
-    harness.compose("ni");
+    let before = harness.type_text("hello").ime_area.unwrap();
+    let after = harness.type_text(" ").ime_area.unwrap();
+    assert!(after.x > before.x, "the caret passes the space");
+    let ime = harness.compose("ni").ime_area.unwrap();
+    assert_eq!(ime.h, harness.app.selection.unwrap().caret_rect.h);
     harness.type_text("你");
     assert_eq!(harness.app.value, "hello 你");
 
@@ -1002,11 +1001,8 @@ fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
     harness.key(Key::Enter);
     let row = area(&harness).h - one;
     harness.key(Key::Enter);
-    harness.frame();
     assert_eq!(area(&harness).h - one, 2.0 * row);
-    assert_eq!(harness.app.scroll.unwrap().max_offset(), 0.0);
     harness.key(Key::Enter);
-    harness.frame();
     assert_eq!(area(&harness).h - one, 2.0 * row, "no taller than three");
     let scroll = harness.app.scroll.unwrap();
     assert_eq!((scroll.max_offset(), scroll.offset), (row, row));

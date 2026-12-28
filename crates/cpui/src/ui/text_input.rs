@@ -735,7 +735,8 @@ impl Widget for TextInput<'_> {
         } else {
             Font::ui(size)
         };
-        let metrics = ui.renderer.font_system().metrics(face);
+        let fonts = ui.renderer.font_system();
+        let metrics = fonts.metrics(face);
         let line_box = LineBox::new(&metrics, size, None);
         let line = line_box.line;
         let pad = (
@@ -825,13 +826,12 @@ impl Widget for TextInput<'_> {
             lines,
             wrapped,
             layout: Layout {
-                renderer: ui.renderer,
-                size,
+                fonts,
+                face,
                 line_box,
                 // Where a right-to-left line is placed within the text area.
                 area_width: view.0,
                 password: password && !revealed,
-                mono,
                 anywhere: break_anywhere,
             },
             // Before the width is known, only paragraphs break: a pixel would put every
@@ -1048,7 +1048,7 @@ impl Widget for TextInput<'_> {
             let ends = [range.start, range.end].map(|pos| {
                 // The caret's handle stays with the caret, on the side it is drawn against.
                 let (x, y) = match pos == cursor.caret {
-                    true => editor.caret_point(),
+                    true => caret_point,
                     false => editor.point(pos),
                 };
                 let (x, y) = (origin.0 + x, origin.1 + y);
@@ -1115,15 +1115,9 @@ impl Widget for TextInput<'_> {
         let scale = ui.effective_scale();
         let px = (scroll_px(scroll.0, scale), scroll_px(scroll.1, scale));
         let scroll = (px.0 as f32 / scale, px.1 as f32 / scale);
-        // Candidates open where the composition starts, not along with its caret.
-        let start = composition.as_ref().map(|c| editor.point(c.range.start));
         let shown = (focused, caret_shown, composition.as_ref());
         let (element, text, placeholder_shown, caret) =
             editor.element(ui, (placeholder, highlights), shown, caret_point, scroll);
-        let caret = start.map_or(caret, |(x, y)| {
-            let (x, y) = ((x - scroll.0).max(0.0), (y - scroll.1).max(0.0));
-            Rect::new(x, y, caret.w, caret.h)
-        });
         ui.ctx.composed = composed;
         let muted = theme.muted_foreground;
         let glyph = field_icon_size(size);

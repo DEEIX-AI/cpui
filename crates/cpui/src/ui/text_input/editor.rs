@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use std::cell::RefCell;
 use std::ops::Range;
 
-use cpui_render::{Color, Direction, Font, Rect, Renderer};
+use cpui_render::{Color, Direction, Font, FontKind, FontSystem, Rect};
 use unicode_bidi::BidiClass;
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -60,32 +60,26 @@ fn bidi(text: &str, (start, end): (usize, usize)) -> bool {
 }
 
 pub(super) struct Layout<'r> {
-    pub(super) renderer: &'r Renderer,
-    pub(super) size: f32,
+    pub(super) fonts: &'r FontSystem,
+    pub(super) face: Font,
     pub(super) line_box: LineBox,
     /// Width of the text area a line is placed in, in logical pixels.
     pub(super) area_width: f32,
     /// Measured as dots; positions remain byte positions in the real text.
     pub(super) password: bool,
-    /// In the monospace font.
-    pub(super) mono: bool,
     /// Lines wrap between any two characters.
     pub(super) anywhere: bool,
 }
 
 impl Layout<'_> {
-    pub(super) fn width(&self, s: &str) -> f32 {
-        self.renderer.font_system().measure(self.face(), s)
-    }
-
     /// The line `pos` is on: the last one starting at or before it.
-    pub(super) fn line_of(lines: &[(usize, usize)], pos: usize) -> usize {
+    fn line_of(lines: &[(usize, usize)], pos: usize) -> usize {
         lines.partition_point(|&(start, _)| start <= pos).saturating_sub(1)
     }
 
     /// The row a caret at `pos` is drawn on, where a soft wrap shares `pos` between two rows: the
     /// earlier one for an `affinity` of `RowEnd`, otherwise the later one as `line_of`.
-    pub(super) fn row_of(lines: &[(usize, usize)], pos: usize, affinity: Affinity) -> usize {
+    fn row_of(lines: &[(usize, usize)], pos: usize, affinity: Affinity) -> usize {
         let row = Self::line_of(lines, pos);
         match affinity == Affinity::RowEnd && row > 0 && lines[row - 1].1 == pos {
             true => row - 1,
@@ -93,18 +87,12 @@ impl Layout<'_> {
         }
     }
 
-    pub(super) fn face(&self) -> Font {
-        match self.mono {
-            true => Font::mono(self.size),
-            false => Font::ui(self.size),
-        }
-    }
-
-    pub(super) fn shown_width(&self, text: &str) -> f32 {
+    fn shown_width(&self, text: &str) -> f32 {
+        let measure = |s: &str| self.fonts.measure(self.face, s);
         if self.password {
-            masked(text, |dots| self.width(dots))
+            masked(text, measure)
         } else {
-            self.width(text)
+            measure(text)
         }
     }
 
@@ -114,7 +102,7 @@ impl Layout<'_> {
         if !dir.is_rtl() {
             return 0.0;
         }
-        let used = self.renderer.font_system().measure_line(self.face(), line, dir);
+        let used = self.fonts.measure_line(self.face, line, dir);
         crate::wrap::align_offset(
             crate::style::Align::Start,
             (self.area_width - used).max(0.0),
@@ -240,7 +228,6 @@ impl Layout<'_> {
         skip: impl Fn(usize) -> bool,
     ) -> Option<(usize, Affinity)> {
         const SAME: f32 = 1.0 / 1024.0;
-        let fonts = self.renderer.font_system();
         let mut stops = if word {
             let mut stops = vec![0];
             stops.extend(
@@ -264,7 +251,7 @@ impl Layout<'_> {
         stops.retain(|&i| !skip(i));
         // The nearest stop: its x, whether it is on the far side of its character, and itself.
         let mut best: Option<(f32, bool, usize, Affinity)> = None;
-        fonts.clusters(self.face(), line, dir, |cluster| {
+        self.fonts.clusters(self.face, line, dir, |cluster| {
             let (a, b) = (cluster.range.start, cluster.range.end);
             let first = stops.partition_point(|&i| i < a);
             let last = stops.partition_point(|&i| i <= b);
@@ -311,10 +298,9 @@ impl Layout<'_> {
 
     /// The caret x at byte `at` of `line`, drawn against its `affinity` side.
     fn caret_x(&self, line: &str, dir: Direction, at: usize, affinity: Affinity) -> f32 {
-        let fonts = self.renderer.font_system();
         if affinity == Affinity::After && at < line.len() {
             let mut after = None;
-            fonts.clusters(self.face(), line, dir, |cluster| {
+            self.fonts.clusters(self.face, line, dir, |cluster| {
                 if cluster.range.start == at {
                     after = Some(match cluster.rtl {
                         true => cluster.x + cluster.width,
@@ -326,12 +312,12 @@ impl Layout<'_> {
                 return x;
             }
         }
-        fonts.caret_x(self.face(), line, dir, at)
+        self.fonts.caret_x(self.face, line, dir, at)
     }
 
     /// The position of `pos`, drawn against its `affinity` side, from the text area's top left,
     /// before scrolling.
-    pub(super) fn point(
+    fn point(
         &self,
         text: &str,
         lines: &[(usize, usize)],
@@ -339,9 +325,8 @@ impl Layout<'_> {
     ) -> (f32, f32) {
         if self.password {
             let at = text[..pos.min(text.len())].chars().count() * DOT.len();
-            let fonts = self.renderer.font_system();
             let x = masked(text, |dots| {
-                fonts.caret_x(self.face(), dots, crate::wrap::paragraph_dir(dots, 0), at)
+                self.fonts.caret_x(self.face, dots, crate::wrap::paragraph_dir(dots, 0), at)
             });
             return (x, 0.0);
         }
@@ -359,16 +344,15 @@ impl Layout<'_> {
 
     /// The byte position nearest `(x, y)`, from the text area's top left, before scrolling, and
     /// the side whose caret is drawn nearer.
-    pub(super) fn offset(
+    fn offset(
         &self,
         text: &str,
         lines: &[(usize, usize)],
         (x, y): (f32, f32),
     ) -> (usize, Affinity) {
         if self.password {
-            let fonts = self.renderer.font_system();
             let dot = masked(text, |dots| {
-                fonts.index_at(self.face(), dots, crate::wrap::paragraph_dir(dots, 0), x)
+                self.fonts.index_at(self.face, dots, crate::wrap::paragraph_dir(dots, 0), x)
             }) / DOT.len();
             let pos = text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
             return (pos, Affinity::Before);
@@ -378,7 +362,7 @@ impl Layout<'_> {
         let (line, dir) = (&text[start..end], crate::wrap::paragraph_dir(text, start));
         // A right-to-left line is drawn inset from the left edge; measure from where it starts.
         let x = x - self.align_left(line, dir);
-        let at = self.renderer.font_system().index_at(self.face(), line, dir, x);
+        let at = self.fonts.index_at(self.face, line, dir, x);
         // Past the end of a row that a soft wrap continues, the caret stays on that row.
         let wrapped = at == line.len() && lines.get(i + 1).is_some_and(|next| next.0 == end);
         // Where the direction changes, the position nearest `x` may be drawn against the
@@ -409,7 +393,6 @@ fn flatten(text: &str, multiline: bool) -> Cow<'_, str> {
     }
 }
 
-/// The text of an input being edited this frame: its caret, its lines and its limits.
 /// An input method's composition in the text laid out with it, in bytes of that text.
 pub(super) struct Composition {
     pub(super) range: Range<usize>,
@@ -417,6 +400,7 @@ pub(super) struct Composition {
     pub(super) converting: Range<usize>,
 }
 
+/// The text, caret and layout of an input being edited this frame.
 pub(super) struct Editor<'v, 'r> {
     pub(super) id: Id,
     pub(super) value: &'v mut String,
@@ -487,10 +471,10 @@ impl<'v> Editor<'v, '_> {
         };
         let layout = &self.layout;
         // The size, which is positive, with the font in its sign.
-        let face = layout.size.to_bits() | u32::from(layout.mono) << 31;
-        let fonts = layout.renderer.font_system();
+        let face = layout.face.size.to_bits() | u32::from(layout.face.kind == FontKind::Mono) << 31;
+        let fonts = layout.fonts;
         let measure = (face, fonts.revision());
-        let mut width_of = LabelMeasure::new(fonts, layout.face(), self.value);
+        let mut width_of = LabelMeasure::new(fonts, layout.face, self.value);
         width_of.anywhere = layout.anywhere;
         self.wrapped.measured = self.across;
         (self.wrapped).rewrap(self.value, width, measure, width_of, &mut self.lines);
@@ -931,6 +915,8 @@ impl<'v> Editor<'v, '_> {
         caret_point: (f32, f32),
         scroll: (f32, f32),
     ) -> (Content, Range<u32>, bool, Rect) {
+        // The input method places candidates at the start of a composition.
+        let start = composition.map(|c| self.point(c.range.start));
         let (value, password) = (self.value.as_str(), self.layout.password);
         let lines = std::mem::take(&mut self.lines);
         let placeholder_shown = value.is_empty();
@@ -977,7 +963,10 @@ impl<'v> Editor<'v, '_> {
         } else {
             (caret_point.0 - scroll.0, caret_point.1 - scroll.1)
         };
-        let caret_rect = Rect::new(caret_at.0, caret_at.1, 1.0, self.layout.line_box.line);
+        let (x, y) = start.map_or(caret_at, |(x, y)| {
+            ((x - scroll.0).max(0.0), (y - scroll.1).max(0.0))
+        });
+        let caret_rect = Rect::new(x, y, 1.0, self.layout.line_box.line);
         let element = Content::Input {
             text: text.clone(),
             preedit,
@@ -995,8 +984,8 @@ impl<'v> Editor<'v, '_> {
             placeholder: placeholder_shown,
             focused,
             caret,
-            size: self.layout.size,
-            mono: self.layout.mono,
+            size: self.layout.face.size,
+            mono: self.layout.face.kind == FontKind::Mono,
         };
         (element, text, placeholder_shown, caret_rect)
     }
