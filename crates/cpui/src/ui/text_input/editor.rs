@@ -24,6 +24,12 @@ pub(super) const DOT: &str = "•";
 /// The room the caret takes after its position.
 pub(super) const CARET: f32 = 2.0;
 
+/// Keeps hit testing and caret movement within the current text.
+fn clamp_scroll((x, y): (f32, f32), view: (f32, f32), extent: (f32, f32)) -> (f32, f32) {
+    let clamp = |offset: f32, view: f32, extent: f32| offset.min((extent - view).max(0.0)).max(0.0);
+    (clamp(x, view.0, extent.0), clamp(y, view.1, extent.1))
+}
+
 /// Runs `f` on one dot per character of `value`. The dots are kept between calls, so a value
 /// that stays allocates nothing, unless it is longer than any password.
 // Clippy asks for the `const` that is there when it builds for Android.
@@ -583,39 +589,74 @@ impl<'v> Editor<'v, '_> {
         changed
     }
 
-    /// A press places the caret, a double click selects a word, a triple click everything, and
-    /// a drag extends the selection. `at` is the pointer in the text area.
-    pub(super) fn pointer(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
-        if ctx.input.pressed && ctx.hot == Some(id) {
-            ctx.focus = Some(id);
-            ctx.focus_claimed = true;
-            ctx.focus_visible = false;
-            self.goal = None;
-            let (pos, side) = self.offset(at);
-            match ctx.clicks {
-                2 => self.select_word(pos),
-                n if n >= 3 => self.cursor = Cursor::all(self.value),
-                _ => self.cursor.move_to_side(pos, side, ctx.input.shift),
-            }
-        } else if ctx.active == Some(id) && ctx.dragged() {
-            self.goal = None;
-            let (pos, side) = self.offset(at);
-            self.cursor.move_to_side(pos, side, true);
-        }
+    /// A press or drop may arrive as the value shrinks, before layout updates the scroll
+    /// state. Hit test within the current text, measuring only for a scrolled input.
+    fn hit(&self, (x, y): (f32, f32), scroll: (f32, f32), view: (f32, f32)) -> (usize, Affinity) {
+        let (dx, dy) = if scroll == (0.0, 0.0) {
+            scroll
+        } else {
+            clamp_scroll(scroll, view, self.extent())
+        };
+        self.offset((x + dx, y + dy))
     }
 
-    /// A long press at `at` selects the word there and shows the touch handles.
-    pub(super) fn long_press(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
-        let (pos, _) = self.offset(at);
-        self.select_word(pos);
-        (ctx.focus, ctx.touch.owner) = (Some(id), Some(id));
+    /// Places the caret, selects or drops text at the pointer in the input's viewport.
+    pub(super) fn pointer(
+        &mut self,
+        ctx: &mut Context,
+        response: &mut Response,
+        at: (f32, f32),
+        scroll: (f32, f32),
+        view: (f32, f32),
+    ) {
+        let press = ctx.input.pressed && ctx.hot == Some(self.id);
+        let drag = ctx.active == Some(self.id) && ctx.dragged();
+        let long_press = ctx.touch.long_press == Some(self.id);
+        let placed = press || response.secondary_clicked || long_press;
+        let dropped = !self.read_only && response.hovered && ctx.input.dropped_text.is_some();
+        if !placed && !drag && !dropped {
+            return;
+        }
+        // A composition would jump to the new caret. Tell the input method to abandon it.
+        if placed && !ctx.input.preedit.is_empty() {
+            ctx.input.preedit.clear();
+            ctx.input.preedit_cursor = None;
+            ctx.ime_reset = true;
+        }
+        if press || response.secondary_clicked || dropped {
+            (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(self.id), true, false);
+        }
+        let (pos, side) = self.hit(at, scroll, view);
+        if press || drag {
+            self.goal = None;
+            match (press, ctx.clicks) {
+                (true, 2) => self.select_word(pos),
+                (true, n) if n >= 3 => self.cursor = Cursor::all(self.value),
+                _ => self.cursor.move_to_side(pos, side, !press || ctx.input.shift),
+            }
+        }
+        if response.secondary_clicked {
+            self.secondary(pos, side);
+        }
+        // The drop is its own undo step. Leave the text available to the app.
+        if dropped && let Some(text) = ctx.input.dropped_text.take() {
+            self.cursor.move_to_side(pos, side, false);
+            self.goal = None;
+            if self.insert(ctx, &flatten(&text, self.multiline), Join::Never) {
+                self.relayout();
+                response.changed = true;
+            }
+            ctx.input.dropped_text = Some(text);
+        }
+        if long_press {
+            self.select_word(pos);
+            (ctx.focus, ctx.touch.owner) = (Some(self.id), Some(self.id));
+        }
     }
 
     /// A right click outside the selection selects the word there on Apple platforms, as their
     /// text fields do, and puts the caret there elsewhere, for the edit menu it opens.
-    pub(super) fn secondary(&mut self, ctx: &mut Context, id: Id, at: (f32, f32)) {
-        (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
-        let (pos, side) = self.offset(at);
+    fn secondary(&mut self, pos: usize, side: Affinity) {
         let selection = self.cursor.selection();
         if self.cursor.has_selection() && (selection.start..=selection.end).contains(&pos) {
             return;
@@ -627,32 +668,16 @@ impl<'v> Editor<'v, '_> {
         }
     }
 
-    /// Text dropped from another program goes in at `at`, as an undo step of its own, and the
-    /// input takes focus. Returns whether the text changed.
-    pub(super) fn drop_text(
+    /// Follows a selection handle dragged to `at` in the input's viewport.
+    pub(super) fn touch(
         &mut self,
-        ctx: &mut Context,
-        id: Id,
+        end: usize,
         at: (f32, f32),
-        text: &str,
-    ) -> bool {
-        (ctx.focus, ctx.focus_claimed, ctx.focus_visible) = (Some(id), true, false);
-        let (pos, side) = self.offset(at);
-        self.cursor.move_to_side(pos, side, false);
+        scroll: (f32, f32),
+        view: (f32, f32),
+    ) {
+        self.cursor = move_end(self.cursor, end, self.hit(at, scroll, view).0);
         self.goal = None;
-        let inserted = self.insert(ctx, &flatten(text, self.multiline), Join::Never);
-        if inserted {
-            self.relayout();
-        }
-        inserted
-    }
-
-    /// Follows a dragged selection handle. `to_text` maps a window position into the text area.
-    pub(super) fn touch(&mut self, ctx: &Context, to_text: impl Fn((f32, f32)) -> (f32, f32)) {
-        if let Some((end, at)) = ctx.touch.drag {
-            self.cursor = move_end(self.cursor, end, self.offset(to_text(at)).0);
-            self.goal = None;
-        }
     }
 
     /// Which commands of the edit menu apply, in its order: cut, copy, paste and select all.
@@ -879,28 +904,21 @@ impl<'v> Editor<'v, '_> {
         if view.0 <= 0.0 || view.1 <= 0.0 {
             return scroll;
         }
-        let fit = |pos: f32, len: f32, scroll: f32, extent: f32, view: f32| {
-            let scroll = scroll.min(pos).max(pos + len - view);
-            scroll.min((extent - view).max(0.0)).max(0.0)
-        };
+        let fit =
+            |pos: f32, len: f32, scroll: f32, view: f32| scroll.min(pos).max(pos + len - view);
         let x = match self.across {
             // Moved to the left out of view, among lines, to where the start of the line shows
             // it: from the start, rather than with the line scrolled away before it.
             true if self.multiline && caret.0 < scroll.0 && caret.0 + CARET <= view.0 => 0.0,
-            true => fit(caret.0, CARET, scroll.0, extent.0, view.0),
+            true => fit(caret.0, CARET, scroll.0, view.0),
             false => 0.0,
         };
-        let y = match self.multiline {
-            true => fit(
-                caret.1,
-                self.layout.line_box.line,
-                scroll.1,
-                extent.1,
-                view.1,
-            ),
-            false => 0.0,
+        let y = if self.multiline {
+            fit(caret.1, self.layout.line_box.line, scroll.1, view.1)
+        } else {
+            0.0
         };
-        (x, y)
+        clamp_scroll((x, y), view, extent)
     }
 
     /// Returns what the input draws: its text or `placeholder`, the composition of an input

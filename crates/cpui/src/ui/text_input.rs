@@ -877,47 +877,22 @@ impl Widget for TextInput<'_> {
             (ctx.focus, ctx.focus_claimed) = (Some(id), true);
         }
         editor.relayout();
-        let to_text = |p: (f32, f32)| {
+        let in_view = |p| {
             let (x, y) = transform.inverse_point(p);
-            (x - last.x - inset + scroll.0, y - last.y - pad.1 + scroll.1)
+            (x - last.x - inset, y - last.y - pad.1)
         };
-        if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| !disabled) {
-            // A click or long press in the input abandons the composition, which would jump to
-            // the new caret. The input method is told at the end of the frame.
-            let placed = ctx.input.pressed && ctx.hot == Some(id)
-                || response.secondary_clicked
-                || ctx.touch.long_press == Some(id);
-            if placed && !ctx.input.preedit.is_empty() {
-                ctx.input.preedit.clear();
-                ctx.input.preedit_cursor = None;
-                ctx.ime_reset = true;
-            }
-            editor.pointer(ctx, id, at);
-        }
-        if let Some(at) = ctx.input.pointer.map(to_text).filter(|_| response.secondary_clicked) {
-            editor.secondary(ctx, id, at);
-        }
-        if !disabled
-            && !read_only
-            && response.hovered
-            && let (Some(text), Some(at)) = (
-                ctx.input.dropped_text.clone(),
-                ctx.input.pointer.map(to_text),
-            )
-        {
-            response.changed |= editor.drop_text(ctx, id, at, &text);
-        }
         if !disabled {
             ctx.editables.push(id);
-        }
-        if ctx.touch.long_press == Some(id)
-            && let Some(at) = ctx.input.pointer.map(to_text)
-        {
-            editor.long_press(ctx, id, at);
+            if let Some(at) = ctx.input.pointer {
+                editor.pointer(ctx, &mut response, in_view(at), scroll, view);
+            }
         }
         let focused = ctx.focus == Some(id) && !disabled;
-        if focused && ctx.touch.owner == Some(id) {
-            editor.touch(ctx, to_text);
+        if focused
+            && ctx.touch.owner == Some(id)
+            && let Some((end, at)) = ctx.touch.drag
+        {
+            editor.touch(end, in_view(at), scroll, view);
         }
         if let Some((_, command)) = ctx.edit_command.take_if(|(target, _)| *target == id) {
             editor.command(ctx, command, &mut response);

@@ -898,9 +898,8 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
 
     // The wheel scrolls the text, not the caret.
     let input = harness.app.input;
-    let at = (input.x + 20.0, input.y + 20.0);
+    let at = (input.x + 1.0, input.y + 12.0);
     harness.scroll_at(at, 0.0, 40.0);
-    harness.frame();
     assert_eq!(harness.app.scroll.unwrap().offset, 40.0);
     assert_eq!(harness.app.selection.unwrap().caret, lines.len());
 
@@ -917,11 +916,12 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
         );
     }
 
-    // Shrinking to exactly three lines clears the old offset and leaves nothing to scroll.
-    harness.app.value = "one\ntwo\nthree".into();
+    // A drop at the top as the text shrinks to fit must not use the old scroll offset.
+    harness.app.value = "ne\ntwo\nthree".into();
+    harness.ctx.input.dropped_text = Some("o".into());
     harness.frame();
+    assert_eq!(harness.app.value, "one\ntwo\nthree");
     harness.scroll_at(at, 0.0, 40.0);
-    harness.frame();
     let scroll = harness.app.scroll.unwrap();
     assert_eq!((scroll.max_offset(), scroll.offset), (0.0, 0.0));
 
