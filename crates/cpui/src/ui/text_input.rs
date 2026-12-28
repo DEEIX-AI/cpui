@@ -15,6 +15,7 @@ use crate::id::Id;
 use crate::input::CursorIcon;
 use crate::input::{Key, KeySet};
 use crate::style::{Sizing, Style};
+use crate::wrap::LineBox;
 
 mod editor;
 
@@ -735,16 +736,19 @@ impl Widget for TextInput<'_> {
             Font::ui(size)
         };
         let metrics = ui.renderer.font_system().metrics(face);
-        let line = (metrics.ascent + metrics.descent).ceil();
+        let line_box = LineBox::new(&metrics, size, None);
+        let line = line_box.line;
         let pad = (
             control.padding(&theme) * 10.0 / 14.0,
             ((control.height(&theme) - line) / 2.0).max(2.0),
         );
         let pad = if unframed { (0.0, 0.0) } else { pad };
         let multiline = rows.is_some();
+        let rows = rows.unwrap_or(1) as usize;
         // A height set by the app replaces the growing; a single line has none to set.
         let tall = tall.filter(|_| multiline);
-        let max_rows = max_rows.filter(|_| tall.is_none());
+        let max_rows =
+            max_rows.filter(|_| multiline && tall.is_none()).map(|n| rows.max(n as usize));
         // Icons or a clear button move the border to the outer row and drop the side padding.
         let revealable = password && revealable;
         let affixed = !prefix.is_empty() || !suffix.is_empty();
@@ -774,7 +778,7 @@ impl Widget for TextInput<'_> {
         let reveal_hover = reveal_response.is_some_and(|r| r.hovered);
         let transform = ui.ctx.widget_transform(id);
         let last = ui.ctx.local_rect_of(id).unwrap_or(response.last_rect);
-        let view = (last.w - 2.0 * inset, last.h - 2.0 * pad.1);
+        let mut view = (last.w - 2.0 * inset, last.h - 2.0 * pad.1);
         // Without a width, a multiline input cannot wrap, nor a focused one show its caret;
         // rebuild after layout.
         if (multiline || autofocus) && last.w <= 0.0 {
@@ -823,10 +827,7 @@ impl Widget for TextInput<'_> {
             layout: Layout {
                 renderer: ui.renderer,
                 size,
-                advance: match multiline {
-                    true => crate::wrap::line_advance(line, size),
-                    false => line,
-                },
+                line_box,
                 // Where a right-to-left line is placed within the text area.
                 area_width: view.0,
                 password: password && !revealed,
@@ -987,17 +988,13 @@ impl Widget for TextInput<'_> {
         }
         let caret_shown = blinking && (composing || ctx.caret_shown());
         let caret_point = editor.caret_point();
-        // A growing input is as tall as its text, up to its limit, and does not scroll until then.
-        let advance = editor.layout.advance;
-        let (rows, view, fits) = match (rows, max_rows) {
-            (Some(least), Some(most)) => {
-                let lines = editor.lines.len() as u32;
-                let shown = lines.clamp(least, most.max(least));
-                let height = line + advance * (shown - 1) as f32;
-                (shown, (view.0, height), lines <= shown)
-            }
-            _ => (rows.unwrap_or(1), view, false),
-        };
+        let extent = editor.extent();
+        let visible_rows = max_rows.map_or(rows, |max| editor.lines.len().clamp(rows, max));
+        let height = line_box.height(visible_rows);
+        // Follow the caret using the height the growing input will have after layout.
+        if max_rows.is_some() {
+            view.1 = height;
+        }
         // The caret comes into view when it moves, its keys are pressed, the text or a composition
         // changes, or the focus arrives by other than a press; otherwise the wheel and the
         // scrollbar can take the text elsewhere.
@@ -1010,17 +1007,12 @@ impl Widget for TextInput<'_> {
         let followed = focused && last.w > 0.0 && ctx.followed.update(id, shown, pressed);
         let moved = response.changed || steered || followed || kept.is_some() && cursor != before;
         if moved {
-            scroll = editor.scroll_to(caret_point, scroll, view, line);
-        }
-        if fits {
-            scroll.1 = 0.0;
-        }
-        if moved || fits {
+            scroll = editor.scroll_to(caret_point, scroll, view, extent);
             let offset = if multiline { scroll.1 } else { scroll.0 };
             ctx.scroll.entry(id).or_default().offset = offset;
-        }
-        if let Some(x) = sideways.filter(|_| moved) {
-            ctx.scroll.entry(x).or_default().offset = scroll.0;
+            if let Some(x) = sideways {
+                ctx.scroll.entry(x).or_default().offset = scroll.0;
+            }
         }
         let local_caret_rect = Rect::new(
             last.x + inset - scroll.0 + caret_point.0,
@@ -1041,7 +1033,7 @@ impl Widget for TextInput<'_> {
         // Growing, it may take the caret out of view in the area around it, which follows.
         let keyed = !ctx.input.widget_keys().is_empty() && cursor != before;
         let composed_on = followed && composition.is_some();
-        if multiline && max_rows.is_some() && (response.changed || keyed || composed_on) {
+        if max_rows.is_some() && (response.changed || keyed || composed_on) {
             ctx.reveal_caret = Some((id, local_caret_rect));
         }
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
@@ -1083,7 +1075,6 @@ impl Widget for TextInput<'_> {
         let hover = ui.ctx.animate(id, 0, f32::from(response.hovered || over_bar));
         let ring = ui.ctx.animate(id, 1, if focused { 1.0 } else { 0.0 });
         let invalid = ui.invalid;
-        let height = line + advance * (rows - 1) as f32;
         // With the caret after the text.
         let min_width = match min_text > 0.0 {
             true => min_text + 2.0 * pad.0 + 2.0,
@@ -1124,8 +1115,6 @@ impl Widget for TextInput<'_> {
         let scale = ui.effective_scale();
         let px = (scroll_px(scroll.0, scale), scroll_px(scroll.1, scale));
         let scroll = (px.0 as f32 / scale, px.1 as f32 / scale);
-        // Before the lines go back to the context with the element.
-        let extent = editor.extent();
         // Candidates open where the composition starts, not along with its caret.
         let start = composition.as_ref().map(|c| editor.point(c.range.start));
         let shown = (focused, caret_shown, composition.as_ref());

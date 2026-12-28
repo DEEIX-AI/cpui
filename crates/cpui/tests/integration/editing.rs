@@ -899,7 +899,8 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
 
     // The wheel scrolls the text, not the caret.
     let input = harness.app.input;
-    harness.scroll_at((input.x + 20.0, input.y + 20.0), 0.0, 40.0);
+    let at = (input.x + 20.0, input.y + 20.0);
+    harness.scroll_at(at, 0.0, 40.0);
     harness.frame();
     assert_eq!(harness.app.scroll.unwrap().offset, 40.0);
     assert_eq!(harness.app.selection.unwrap().caret, lines.len());
@@ -916,6 +917,14 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
             "{caret:?}"
         );
     }
+
+    // Shrinking to exactly three lines clears the old offset and leaves nothing to scroll.
+    harness.app.value = "one\ntwo\nthree".into();
+    harness.frame();
+    harness.scroll_at(at, 0.0, 40.0);
+    harness.frame();
+    let scroll = harness.app.scroll.unwrap();
+    assert_eq!((scroll.max_offset(), scroll.offset), (0.0, 0.0));
 
     // A wheel does not move the text of a single line sideways.
     let mut harness = form(&"A long line ".repeat(10), false);
@@ -968,7 +977,7 @@ fn highlights_paint_behind_their_bytes_but_not_behind_a_passwords_dots() {
 #[derive(Default)]
 struct Message {
     text: String,
-    scrolled: f32,
+    scroll: Option<ScrollMetrics>,
 }
 
 impl App for Message {
@@ -977,45 +986,41 @@ impl App for Message {
             ui.column().h(250).children(|_| {});
             let area = ui.textarea(&mut self.text).multiline(1).max_rows(3);
             let area = area.aria_label("信息").response();
-            self.scrolled = ui.scroll_offset(&area);
+            self.scroll = ui.scroll_metrics(&area);
         });
     }
 }
 
 #[test]
 fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
-    let mut harness = crate::common::window(Message::default());
-    let bounds = |harness: &cpui_test::Harness<Message>| {
-        let node = harness.get(cpui::accesskit::Role::MultilineTextInput, "信息").node;
-        node.bounds().unwrap()
-    };
-    let height = |harness: &cpui_test::Harness<Message>| bounds(harness).y1 - bounds(harness).y0;
-    let one = height(&harness);
+    let mut harness = window(Message::default());
+    let area =
+        |h: &Harness<Message>| h.get(cpui::accesskit::Role::MultilineTextInput, "信息").rect();
+    let one = area(&harness).h;
     harness.key(Key::Tab);
+    assert_eq!(harness.app.scroll.unwrap().max_offset(), 0.0);
     harness.key(Key::Enter);
-    let row = height(&harness) - one;
-    harness.key(Key::Enter);
-    harness.frame();
-    assert_eq!(
-        (height(&harness) - one, harness.app.scrolled),
-        (2.0 * row, 0.0),
-        "all shows"
-    );
+    let row = area(&harness).h - one;
     harness.key(Key::Enter);
     harness.frame();
-    assert_eq!(height(&harness) - one, 2.0 * row, "no taller than three");
-    assert!(harness.app.scrolled > 0.0);
+    assert_eq!(area(&harness).h - one, 2.0 * row);
+    assert_eq!(harness.app.scroll.unwrap().max_offset(), 0.0);
+    harness.key(Key::Enter);
+    harness.frame();
+    assert_eq!(area(&harness).h - one, 2.0 * row, "no taller than three");
+    let scroll = harness.app.scroll.unwrap();
+    assert_eq!((scroll.max_offset(), scroll.offset), (row, row));
     assert!(
-        bounds(&harness).y1 <= 300.0,
+        area(&harness).bottom() <= 300.0,
         "the page follows the caret as the box grows"
     );
     harness.app.text.clear();
     harness.frame();
-    assert_eq!(height(&harness), one);
+    assert_eq!(area(&harness).h, one);
     // A composition grows it too, and the page follows that as well.
     harness.compose(&"zhongwen shurufa ".repeat(8));
     harness.frame();
-    assert!(height(&harness) > one && bounds(&harness).y1 <= 300.0);
+    assert!(area(&harness).h > one && area(&harness).bottom() <= 300.0);
 }
 
 /// A notepad: a text area between a header and a status line, with a limit on its growing that

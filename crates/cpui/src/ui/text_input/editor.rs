@@ -17,7 +17,7 @@ use crate::element::Content;
 use crate::id::Id;
 use crate::input::Key;
 use crate::ui::{Response, Ui};
-use crate::wrap::{LabelMeasure, Wrapped};
+use crate::wrap::{LabelMeasure, LineBox, Wrapped};
 
 pub(super) const DOT: &str = "•";
 
@@ -62,7 +62,7 @@ fn bidi(text: &str, (start, end): (usize, usize)) -> bool {
 pub(super) struct Layout<'r> {
     pub(super) renderer: &'r Renderer,
     pub(super) size: f32,
-    pub(super) advance: f32,
+    pub(super) line_box: LineBox,
     /// Width of the text area a line is placed in, in logical pixels.
     pub(super) area_width: f32,
     /// Measured as dots; positions remain byte positions in the real text.
@@ -353,7 +353,7 @@ impl Layout<'_> {
         let left = self.align_left(line, dir);
         (
             left + self.caret_x(line, dir, at, affinity),
-            i as f32 * self.advance,
+            i as f32 * self.line_box.advance,
         )
     }
 
@@ -373,7 +373,7 @@ impl Layout<'_> {
             let pos = text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
             return (pos, Affinity::Before);
         }
-        let i = ((y / self.advance).floor().max(0.0) as usize).min(lines.len() - 1);
+        let i = ((y / self.line_box.advance).floor().max(0.0) as usize).min(lines.len() - 1);
         let (start, end) = lines[i];
         let (line, dir) = (&text[start..end], crate::wrap::paragraph_dir(text, start));
         // A right-to-left line is drawn inset from the left edge; measure from where it starts.
@@ -846,10 +846,11 @@ impl<'v> Editor<'v, '_> {
                 // A short row clamps the caret, not the column the next row is entered at.
                 let x = *self.goal.get_or_insert(x);
                 let dy = if key == Key::Up { -1.0 } else { 1.0 };
-                let target = y + self.layout.advance * (dy + 0.5);
+                let advance = self.layout.line_box.advance;
+                let target = y + advance * (dy + 0.5);
                 let (pos, side) = if target < 0.0 {
                     (0, Affinity::Before)
-                } else if target >= self.lines.len() as f32 * self.layout.advance {
+                } else if target >= self.lines.len() as f32 * advance {
                     (value.len(), Affinity::Before)
                 } else {
                     self.offset((x, target))
@@ -873,30 +874,23 @@ impl<'v> Editor<'v, '_> {
     /// How far the text scrolls, across and down, with room for the caret at the end of a line. A
     /// wrapped input scrolls only down, so a long text is not measured across.
     pub(super) fn extent(&self) -> (f32, f32) {
-        match self.multiline {
-            true => {
-                let across = if self.across {
-                    self.wrapped.widest() + CARET
-                } else {
-                    0.0
-                };
-                (across, self.lines.len() as f32 * self.layout.advance)
-            }
-            false => (
-                self.layout.shown_width(self.value) + CARET,
-                self.layout.advance,
-            ),
-        }
+        let width = if !self.across {
+            0.0
+        } else if self.multiline {
+            self.wrapped.widest() + CARET
+        } else {
+            self.layout.shown_width(self.value) + CARET
+        };
+        (width, self.layout.line_box.height(self.lines.len()))
     }
 
-    /// Scrolls so that the caret at `caret` stays inside a `view` of this size; `line` is the
-    /// caret's height.
+    /// Scrolls just enough to keep the caret inside the view.
     pub(super) fn scroll_to(
         &self,
         caret: (f32, f32),
         scroll: (f32, f32),
         view: (f32, f32),
-        line: f32,
+        extent: (f32, f32),
     ) -> (f32, f32) {
         if view.0 <= 0.0 || view.1 <= 0.0 {
             return scroll;
@@ -905,7 +899,6 @@ impl<'v> Editor<'v, '_> {
             let scroll = scroll.min(pos).max(pos + len - view);
             scroll.min((extent - view).max(0.0)).max(0.0)
         };
-        let extent = self.extent();
         let x = match self.across {
             // Moved to the left out of view, among lines, to where the start of the line shows
             // it: from the start, rather than with the line scrolled away before it.
@@ -914,7 +907,13 @@ impl<'v> Editor<'v, '_> {
             false => 0.0,
         };
         let y = match self.multiline {
-            true => fit(caret.1, line, scroll.1, extent.1, view.1),
+            true => fit(
+                caret.1,
+                self.layout.line_box.line,
+                scroll.1,
+                extent.1,
+                view.1,
+            ),
             false => 0.0,
         };
         (x, y)
@@ -978,7 +977,7 @@ impl<'v> Editor<'v, '_> {
         } else {
             (caret_point.0 - scroll.0, caret_point.1 - scroll.1)
         };
-        let caret_rect = Rect::new(caret_at.0, caret_at.1, 1.0, self.layout.advance);
+        let caret_rect = Rect::new(caret_at.0, caret_at.1, 1.0, self.layout.line_box.line);
         let element = Content::Input {
             text: text.clone(),
             preedit,
@@ -992,7 +991,7 @@ impl<'v> Editor<'v, '_> {
             },
             caret_at,
             scroll,
-            advance: self.layout.advance,
+            advance: self.layout.line_box.advance,
             placeholder: placeholder_shown,
             focused,
             caret,
