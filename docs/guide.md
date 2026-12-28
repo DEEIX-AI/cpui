@@ -24,6 +24,7 @@ Optional features add capabilities that not every application needs:
 | `webp` | `Bitmap::from_webp` for WebP images | small |
 | `i18n` | Fluent translations with `t!`; see [Internationalization](i18n.md) | about 0.1 MB |
 | `word-break` | Line breaking between words in Thai, Lao, Khmer and Myanmar | about 1.1 MB |
+| `serde` | `Serialize` and `Deserialize` for `Date` and `Time`, as `2026-03-09` and `09:05` | small |
 
 ```toml
 [dependencies]
