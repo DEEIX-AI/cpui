@@ -1273,7 +1273,7 @@ impl Renderer {
     /// # Examples
     ///
     /// ```
-    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 3);
+    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 16);
     /// ```
     pub const MAX_CHANGED_RECTS: usize = crate::region::MAX;
 
