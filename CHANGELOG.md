@@ -56,6 +56,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - Multiline text inputs no longer scroll or show a vertical scrollbar when all their lines fit. (#698)
+- A focused text input keeps a visible caret in view when resized, including while composing text. (#722)
 - Clicks and text drops land at the pointer even when a scrolled input's text shrinks in the same frame. (#698)
 - A combobox handles a pointer move before an arrow key or Enter in the same frame and avoids choosing a replacement when the highlighted option disappears. (#697)
 - A long `select` opens at its current option. The arrows start there and skip disabled options even outside the visible rows. `scroll_into_view` reaches disabled widgets too. (#695)
