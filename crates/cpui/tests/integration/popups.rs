@@ -918,6 +918,13 @@ fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
             let title = ui.text_input(&mut self.title).response();
             ui.context_menu(&title).children(|ui| ui.menu_item("Rename").clicked());
             ui.text("From a label").selectable();
+            for name in ["first", "second"] {
+                ui.rich_text::<()>(|t| {
+                    t.text("Run ");
+                    t.code(name);
+                })
+                .selectable();
+            }
         }
     }
 
@@ -945,14 +952,13 @@ fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
     assert_eq!(menu(&mut harness, &title), ["Rename"], "the app's own");
     harness.key(Key::Escape);
 
-    let label = harness.get(Role::Label, "From a label");
-    assert_eq!(menu(&mut harness, &label), ["Copy", "Select All"]);
-    choose(&mut harness, "Select All");
-    menu(&mut harness, &label);
-    assert_eq!(
-        choose(&mut harness, "Copy").as_deref(),
-        Some("From a label")
-    );
+    for text in ["From a label", "Run first"] {
+        let label = harness.get(Role::Label, text);
+        assert_eq!(menu(&mut harness, &label), ["Copy", "Select All"]);
+        choose(&mut harness, "Select All");
+        menu(&mut harness, &label);
+        assert_eq!(choose(&mut harness, "Copy").as_deref(), Some(text));
+    }
 }
 
 #[test]

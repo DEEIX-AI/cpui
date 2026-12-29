@@ -56,6 +56,18 @@ impl Cursor {
         }
     }
 
+    /// Selects the word at `pos`, or the last word at the end of the text.
+    pub(crate) fn word(text: &str, pos: usize) -> Cursor {
+        let mut word = Cursor::at(0);
+        for (at, w) in text.split_word_bound_indices() {
+            word = Cursor::span(at, at + w.len());
+            if pos < word.caret {
+                break;
+            }
+        }
+        word
+    }
+
     /// Selects all of `text`, with the caret at its end.
     pub(crate) fn all(text: &str) -> Cursor {
         Cursor::span(0, text.len())
@@ -283,18 +295,6 @@ pub(crate) fn next_word(text: &str, pos: usize) -> usize {
         .split_word_bound_indices()
         .find(|(_, w)| is_word(w))
         .map_or(text.len(), |(at, w)| pos + at + w.len())
-}
-
-/// The word at `pos` (double click); the last word at the end.
-pub(crate) fn word_at(text: &str, pos: usize) -> Range<usize> {
-    let mut last = 0..0;
-    for (at, w) in text.split_word_bound_indices() {
-        last = at..at + w.len();
-        if pos < at + w.len() {
-            break;
-        }
-    }
-    last
 }
 
 #[cfg(test)]
