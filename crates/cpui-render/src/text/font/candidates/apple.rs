@@ -27,6 +27,7 @@ pub(super) fn defaults(han: Option<Han>) -> Candidates {
         math: named(&["STIX Two Math"]),
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
+        han: None,
         fallbacks: fallbacks.into_iter().map(Choices::files).collect(),
         emoji: 3,
     };
@@ -80,6 +81,7 @@ pub(super) fn defaults(han: Option<Han>) -> Candidates {
         math: paths(&["/System/Library/Fonts/Supplemental/STIXTwoMath.otf"]),
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
+        han: None,
         fallbacks: vec![
             // Since macOS 15 PingFang glyphs are only in `hvgl`; older systems lack the
             // file and use the next fonts.

@@ -2,8 +2,6 @@
 //! the platform's defaults and fallbacks), the fonts of generic families, a font for a character
 //! nothing listed has, and the language that picks CJK glyph forms. One module per platform.
 
-use std::sync::{Arc, OnceLock};
-
 use super::Choices;
 use crate::GenericFamily;
 use crate::text::font_path::FontFile;
@@ -24,6 +22,8 @@ pub(super) struct Candidates {
     pub(super) mono_rest: Vec<FontFile>,
     /// The same for the interface font.
     pub(super) ui_rest: Vec<FontFile>,
+    /// Regional preference to discover on demand when no language was specified.
+    pub(super) han: Option<HanFonts>,
     /// One entry per fallback slot.
     pub(super) fallbacks: Vec<Choices>,
     /// Index of the color emoji font in `fallbacks`.
@@ -52,38 +52,36 @@ impl Candidates {
         found
     }
 
-    /// Puts the first of `files` there is ahead of every fallback: the font with a language's
-    /// own glyph forms, before the ones that cover what it lacks.
-    fn prefer(&mut self, han: Option<Han>, files: fn(Han) -> Vec<FontFile>) {
-        if han != Some(Han::Simplified) {
-            self.fallbacks.insert(0, Choices::han(han, files));
-            self.emoji += 1;
+    /// Try regional glyph forms ahead of the other platform fallbacks.
+    fn prefer(&mut self, han: Option<Han>, select: fn(Han) -> Vec<FontFile>) {
+        if let Some(han) = han {
+            let files = select(han);
+            if !files.is_empty() {
+                self.fallbacks.insert(0, Choices::files(files));
+                self.emoji += 1;
+            }
+        } else {
+            self.han = Some(HanFonts {
+                select,
+                files: None,
+                slots: Vec::new(),
+            });
         }
     }
 }
 
-/// A single choice of regional fonts shared by the pending slots at every weight.
+/// One language choice for all families, one face per weight.
 pub(super) struct HanFonts {
     select: fn(Han) -> Vec<FontFile>,
-    files: OnceLock<Vec<FontFile>>,
+    files: Option<Vec<FontFile>>,
+    pub(super) slots: Vec<(i16, Option<u8>)>,
 }
 
 impl HanFonts {
-    pub(super) fn files(&self) -> &[FontFile] {
-        self.files.get_or_init(|| (self.select)(Han::preferred(user_languages())))
-    }
-}
-
-impl Choices {
-    fn han(han: Option<Han>, select: fn(Han) -> Vec<FontFile>) -> Choices {
-        match han {
-            Some(han) => Choices::files(select(han)),
-            // Even creating the language iterator can scan the executable's directory on macOS.
-            None => Choices::Han(Arc::new(HanFonts {
-                select,
-                files: OnceLock::new(),
-            })),
-        }
+    pub(super) fn files(&mut self) -> &[FontFile] {
+        // Even creating the iterator can scan the executable's directory on macOS.
+        self.files
+            .get_or_insert_with(|| (self.select)(Han::preferred(user_languages())))
     }
 }
 
@@ -225,9 +223,12 @@ pub(crate) fn font_for_char(c: char) -> Option<FontFile> {
 /// Returns the fonts for characters a requested font lacks, when no [`Fonts`](super::Fonts) is
 /// at hand: the platform's interface fonts, then every fallback, best first and without repeats.
 pub(crate) fn fallback_files() -> Vec<FontFile> {
-    let found = Candidates::for_platform(&[], &[], None);
+    let mut found = Candidates::for_platform(&[], &[], None);
     let mut files = found.ui;
     files.extend(found.ui_rest);
+    if let Some(han) = &mut found.han {
+        files.extend_from_slice(han.files());
+    }
     files.extend(found.fallbacks.iter().flat_map(Choices::all));
     let mut unique: Vec<FontFile> = Vec::with_capacity(files.len());
     for file in files {

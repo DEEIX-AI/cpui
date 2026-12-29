@@ -23,6 +23,7 @@ pub(super) fn defaults(han: Option<Han>) -> Candidates {
         }],
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
+        han: None,
         fallbacks: vec![
             system(&["msyh.ttc", "simsun.ttc"]),
             // Arabic and Hebrew still use Segoe UI when the interface font is replaced.

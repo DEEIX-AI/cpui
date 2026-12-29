@@ -21,20 +21,14 @@ pub(super) fn defaults(han: Option<Han>) -> Candidates {
     ]));
 
     let files = |list: &[&str]| Choices::files(paths(list));
-    Candidates {
+    let mut found = Candidates {
         mono,
         ui: ui_paths,
         math: Vec::new(),
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
+        han: None,
         fallbacks: vec![
-            Choices::han(han, |han| {
-                vec![
-                    noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han),
-                    FontFile::first("/system/fonts/NotoSansSC-Regular.otf"),
-                    FontFile::first("/system/fonts/DroidSansFallback.ttf"),
-                ]
-            }),
             files(&[
                 "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
                 "/system/fonts/NotoNaskhArabic-Regular.ttf",
@@ -44,8 +38,16 @@ pub(super) fn defaults(han: Option<Han>) -> Candidates {
             files(&["/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf"]),
             files(&["/system/fonts/NotoColorEmoji.ttf"]),
         ],
-        emoji: 4,
-    }
+        emoji: 3,
+    };
+    found.prefer(han, |han| {
+        vec![
+            noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han),
+            FontFile::first("/system/fonts/NotoSansSC-Regular.otf"),
+            FontFile::first("/system/fonts/DroidSansFallback.ttf"),
+        ]
+    });
+    found
 }
 
 /// Where Android lists the fonts it falls back to, newest format first.
