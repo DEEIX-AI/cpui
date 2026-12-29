@@ -86,12 +86,12 @@ pub(super) fn defaults(configured: (bool, bool), language: Option<&str>) -> Cand
         mono_rest,
         ui_rest,
         fallbacks: vec![
-            Choices {
+            Choices::List {
                 query: Some(format!("sans-serif:lang={language}")),
                 files: cjk,
                 probe: Some('中'),
             },
-            Choices {
+            Choices::List {
                 query: Some("sans-serif:lang=ar".to_owned()),
                 files: fixed(&[
                     "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
@@ -100,7 +100,7 @@ pub(super) fn defaults(configured: (bool, bool), language: Option<&str>) -> Cand
                 ]),
                 probe: Some('ب'),
             },
-            Choices {
+            Choices::List {
                 query: Some("sans-serif:lang=he".to_owned()),
                 files: fixed(&[
                     "/usr/share/fonts/truetype/noto/NotoSansHebrew-Regular.ttf",
@@ -109,7 +109,7 @@ pub(super) fn defaults(configured: (bool, bool), language: Option<&str>) -> Cand
                 ]),
                 probe: Some('א'),
             },
-            Choices {
+            Choices::List {
                 query: Some("emoji".to_owned()),
                 files: fixed(&["/usr/share/fonts/truetype/noto/NotoColorEmoji.ttf"]),
                 probe: Some('😀'),

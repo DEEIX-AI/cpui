@@ -5,14 +5,14 @@ use crate::text::font_path::FontFile;
 
 /// Returns the fonts of iOS. Their paths vary between releases, so CoreText is asked by name.
 #[cfg(target_os = "ios")]
-pub(super) fn defaults(han: Han) -> Candidates {
+pub(super) fn defaults(han: Option<Han>) -> Candidates {
     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
-    let named = |names: &[&str]| -> Vec<FontFile> {
+    fn named(names: &[&str]) -> Vec<FontFile> {
         names
             .iter()
             .filter_map(|name| crate::text::font_path::exact_font(name))
             .collect()
-    };
+    }
     mono.extend(named(&["Menlo", "Courier"]));
     ui_paths.extend(named(&["Helvetica Neue", "Helvetica"]));
     let fallbacks = vec![
@@ -30,13 +30,13 @@ pub(super) fn defaults(han: Han) -> Candidates {
         fallbacks: fallbacks.into_iter().map(Choices::files).collect(),
         emoji: 3,
     };
-    found.prefer(named(match han {
-        Han::Simplified => &[],
-        Han::Traditional => &["PingFang TC"],
-        Han::HongKong => &["PingFang HK"],
-        Han::Japanese => &["HiraginoSans-W4", "Hiragino Sans"],
-        Han::Korean => &["Apple SD Gothic Neo"],
-    }));
+    found.prefer(han, |han| match han {
+        Han::Simplified => Vec::new(),
+        Han::Traditional => named(&["PingFang TC"]),
+        Han::HongKong => named(&["PingFang HK"]),
+        Han::Japanese => named(&["HiraginoSans-W4", "Hiragino Sans"]),
+        Han::Korean => named(&["Apple SD Gothic Neo"]),
+    });
     found
 }
 
@@ -52,7 +52,7 @@ const HIRAGINO: &str = "/System/Library/Fonts/\u{30d2}\u{30e9}\u{30ad}\u{3099}\u
 
 /// Returns the fonts of macOS, by path.
 #[cfg(not(target_os = "ios"))]
-pub(super) fn defaults(han: Han) -> Candidates {
+pub(super) fn defaults(han: Option<Han>) -> Candidates {
     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
     let paths =
         |list: &[&str]| -> Vec<FontFile> { list.iter().copied().map(FontFile::first).collect() };
@@ -66,11 +66,13 @@ pub(super) fn defaults(han: Han) -> Candidates {
         "/System/Library/Fonts/Helvetica.ttc",
     ]));
 
-    let face = |path: &str, postscript: &str| FontFile {
-        path: path.into(),
-        postscript: Some(postscript.to_owned()),
-        index: None,
-    };
+    fn face(path: &str, postscript: &str) -> FontFile {
+        FontFile {
+            path: path.into(),
+            postscript: Some(postscript.to_owned()),
+            index: None,
+        }
+    }
 
     let mut found = Candidates {
         mono,
@@ -109,11 +111,11 @@ pub(super) fn defaults(han: Han) -> Candidates {
         emoji: 5,
     };
     // PingFang SC, above, draws simplified forms and what these lack.
-    found.prefer(match han {
+    found.prefer(han, |han| match han {
         Han::Simplified => Vec::new(),
         Han::Traditional => vec![face(PINGFANG, "PingFangTC-Regular")],
         Han::HongKong => vec![face(PINGFANG, "PingFangHK-Regular")],
-        Han::Japanese => paths(&[HIRAGINO]),
+        Han::Japanese => vec![FontFile::first(HIRAGINO)],
         Han::Korean => vec![face(
             "/System/Library/Fonts/AppleSDGothicNeo.ttc",
             "AppleSDGothicNeo-Regular",

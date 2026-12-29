@@ -4,6 +4,8 @@
 //! character. A font opened at one weight takes one slot, shared by every chain that names it.
 //! Fonts other than the primaries, italics and derived bold faces are mapped on first use.
 
+use std::sync::Arc;
+
 use skrifa::raw::types::NameId;
 
 use crate::cache::FastMap;
@@ -241,7 +243,8 @@ pub struct FontSet {
     /// The stacks of [`FontKind::Custom`], by index; at most [`FontSet::MAX_STACKS`] are used.
     pub stacks: Vec<FontStack>,
     /// The language that picks the glyph forms of Han characters, such as `zh-CN`, `zh-TW`,
-    /// `zh-HK`, `ja` or `ko`; `None` follows the user's languages.
+    /// `zh-HK`, `ja` or `ko`. On Apple platforms, Windows and Android, `None` follows the user's
+    /// languages on first CJK fallback. A tag without Han forms selects simplified Chinese there.
     ///
     /// Set the interface language so that its text and glyph forms agree.
     pub cjk_language: Option<String>,
@@ -347,6 +350,8 @@ struct Family {
     /// of the kind it is based on, those of the other kind unless configured, the platform
     /// fallbacks, then the other kind's configured fonts, all at the family's weight.
     chain: Vec<u8>,
+    /// The regional fallback selected by the user's languages, if any.
+    han: Option<u8>,
     /// Weight shift (see [`Face::open_at`]).
     shift: i16,
     monospaced: bool,
@@ -564,7 +569,14 @@ impl Fonts {
                 chain.push(slot);
             }
         }
-        chain.extend(self.fallback_slots(shift));
+        let fallbacks = self.fallback_slots(shift);
+        let han = fallbacks.iter().copied().find(|&slot| {
+            matches!(
+                self.slots[usize::from(slot)],
+                Slot::Pending(Choices::Han(_), _)
+            )
+        });
+        chain.extend(fallbacks);
         for file in last {
             if let Some(slot) = self.slot_for(file, shift)
                 && !chain.contains(&slot)
@@ -576,6 +588,7 @@ impl Fonts {
         self.families.push(Family {
             primary,
             chain,
+            han,
             shift,
             monospaced,
             features,
@@ -816,6 +829,7 @@ impl Fonts {
         // Earlier fonts often carry a monochrome glyph for the same emoji.
         let emoji = [self.configured_emoji, Some(self.emoji)];
         let emoji = emoji.into_iter().flatten().filter(|_| crate::text::emoji::presentation(c));
+        let han = entry.han;
         let chain = entry.chain.iter().copied();
         let order: Vec<u8> = emoji.chain(own).chain(chain).collect();
         if self.resolved.len() >= RESOLVED_ENTRIES {
@@ -823,6 +837,11 @@ impl Fonts {
         }
 
         for slot in order {
+            // A miss in another script must not trigger language discovery. Keep the same
+            // order for that script even after the regional font opens.
+            if Some(slot) == han && !crate::text::punctuation::is_cjk(c) {
+                continue;
+            }
             self.ensure_loaded(slot);
 
             if let Some(face) = self.face(slot) {
@@ -999,17 +1018,20 @@ pub(crate) fn italic_candidates(file: &FontFile, face: &Face) -> Vec<FontFile> {
 
 /// Candidates for a fallback slot: fontconfig results precede fixed files. Queried on first use.
 #[derive(Clone)]
-struct Choices {
-    /// Such as `sans-serif:lang=zh-cn`.
-    query: Option<String>,
-    files: Vec<FontFile>,
-    /// Representative character.
-    probe: Option<char>,
+enum Choices {
+    List {
+        /// Such as `sans-serif:lang=zh-cn`.
+        query: Option<String>,
+        files: Vec<FontFile>,
+        /// Representative character.
+        probe: Option<char>,
+    },
+    Han(Arc<candidates::HanFonts>),
 }
 
 impl Choices {
     fn files(files: Vec<FontFile>) -> Choices {
-        Choices {
+        Choices::List {
             query: None,
             files,
             probe: None,
@@ -1018,21 +1040,34 @@ impl Choices {
 
     /// Returns every candidate, best first.
     fn all(&self) -> Vec<FontFile> {
-        let mut files = self.query.as_deref().map_or_else(Vec::new, fontconfig::sorted);
-        files.extend(self.files.iter().cloned());
-        files
+        match self {
+            Choices::List { query, files, .. } => {
+                let mut all = query.as_deref().map_or_else(Vec::new, fontconfig::sorted);
+                all.extend(files.iter().cloned());
+                all
+            }
+            Choices::Han(han) => han.files().to_vec(),
+        }
     }
 
-    /// Opens, at weight `shift`, the first candidate containing [`Self::probe`], or the first
+    /// Opens, at weight `shift`, the first candidate containing the probe, or the first
     /// that opens when there is no probe or none contains it.
     fn open(&self, shift: i16) -> Option<(Face, FontFile)> {
-        let asked = self.query.as_deref().map_or_else(Vec::new, fontconfig::sorted);
+        let (query, files, probe) = match self {
+            Choices::List {
+                query,
+                files,
+                probe,
+            } => (query, files, *probe),
+            Choices::Han(han) => return first_opened(han.files(), shift),
+        };
+        let asked = query.as_deref().map_or_else(Vec::new, fontconfig::sorted);
         let mut first = None;
-        let faces = asked.iter().chain(&self.files);
+        let faces = asked.iter().chain(files);
         for (face, file) in
             faces.filter_map(|file| Face::open_at(file, shift).map(|f| (f, file.clone())))
         {
-            let Some(probe) = self.probe else {
+            let Some(probe) = probe else {
                 return Some((face, file));
             };
             if face.glyph(probe) != 0 {

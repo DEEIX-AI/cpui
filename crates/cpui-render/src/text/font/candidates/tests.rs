@@ -2,6 +2,64 @@
 
 use super::*;
 
+thread_local! {
+    static LANGUAGE_LOOKUPS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+// Count creation of the iterator, including calls that never advance it.
+pub(super) fn user_languages() -> impl Iterator<Item = String> {
+    LANGUAGE_LOOKUPS.set(LANGUAGE_LOOKUPS.get() + 1);
+    ["en-US", "ja-JP", "zh-CN"].into_iter().map(String::from)
+}
+
+#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+#[test]
+fn an_explicit_cjk_language_never_asks_for_the_users_languages() {
+    use crate::text::font::Fonts;
+    use crate::{FontKind, FontSet};
+
+    for language in ["ja", "ko", "zh-Hant", "zh-HK", "zh-CN", "fr"] {
+        let set = FontSet {
+            cjk_language: Some(language.into()),
+            ..FontSet::default()
+        };
+        let mut fonts = Fonts::load(&set).unwrap();
+        fonts.resolve(FontKind::Ui, false, '骨');
+        assert_eq!(LANGUAGE_LOOKUPS.get(), 0, "{language}");
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn only_the_first_han_fallback_asks_for_the_users_languages() {
+    use crate::text::font::{Fonts, Slot};
+    use crate::{FontKind, FontSet, FontSpec, FontStack, FontWeight};
+
+    let mut set = FontSet::default();
+    set.weights.mono = FontWeight(500);
+    let listed = set.add(FontStack::proportional(vec![FontSpec::Path(
+        "/System/Library/Fonts/Hiragino Sans GB.ttc".into(),
+    )]));
+    let mut fonts = Fonts::load(&set).unwrap();
+    assert_eq!(LANGUAGE_LOOKUPS.get(), 0);
+    for c in ['A', 'é', '😀', 'ب', 'א'] {
+        assert_ne!(fonts.resolve(FontKind::Ui, false, c).1, 0, "{c}");
+    }
+    assert_eq!(fonts.resolve(listed, false, '骨').0, fonts.primary(listed));
+    assert_eq!(LANGUAGE_LOOKUPS.get(), 0);
+
+    for kind in [FontKind::Ui, FontKind::Mono] {
+        let (slot, glyph) = fonts.resolve(kind, false, '骨');
+        assert_ne!(glyph, 0);
+        assert_eq!(LANGUAGE_LOOKUPS.get(), 1);
+        let Slot::Ready(loaded) = &fonts.slots[usize::from(slot)] else {
+            panic!("no face for Han");
+        };
+        let file = &loaded.origin.as_ref().unwrap().0;
+        assert!(file.path.to_string_lossy().ends_with("W4.ttc"), "{file:?}");
+    }
+}
+
 #[test]
 fn chinese_japanese_and_korean_locales_pick_their_own_glyph_forms() {
     for (locale, language) in [
@@ -25,7 +83,7 @@ fn the_app_language_overrides_the_system_language_for_cjk_glyphs() {
 }
 
 #[test]
-fn han_forms_follow_the_apps_language_then_the_users() {
+fn han_forms_follow_the_first_language_written_with_han_characters() {
     for (tag, han) in [
         ("ja_JP.UTF-8", Some(Han::Japanese)),
         ("ko", Some(Han::Korean)),
@@ -39,33 +97,31 @@ fn han_forms_follow_the_apps_language_then_the_users() {
     ] {
         assert_eq!(Han::of(tag), han, "{tag}");
     }
-    let user = || ["en-US", "ja-JP", "zh-CN"].map(String::from);
-    assert_eq!(Han::preferred(None, user()), Han::Japanese);
-    assert_eq!(Han::preferred(Some("zh-TW"), user()), Han::Traditional);
-    // An app in a language without Han characters leaves them to the user's.
-    assert_eq!(Han::preferred(Some("fr"), user()), Han::Japanese);
-    assert_eq!(Han::preferred(Some("fr"), []), Han::Simplified);
+    let user = ["en-US", "ja-JP", "zh-CN"].map(String::from);
+    assert_eq!(Han::preferred(user), Han::Japanese);
+    assert_eq!(Han::preferred(["fr".into()]), Han::Simplified);
 }
 
 #[test]
 fn every_platform_puts_the_japanese_font_ahead_and_keeps_emoji_in_place() {
     let first = |found: &Candidates| found.fallbacks[0].all().remove(0);
-    for (plain, japanese, name) in [
+    for (defaults, name) in [
         (
-            windows::defaults(Han::Simplified),
-            windows::defaults(Han::Japanese),
+            windows::defaults as fn(Option<Han>) -> Candidates,
             "YuGothM.ttc",
         ),
-        (
-            apple::defaults(Han::Simplified),
-            apple::defaults(Han::Japanese),
-            "W4.ttc",
-        ),
+        (apple::defaults, "W4.ttc"),
     ] {
+        let plain = defaults(Some(Han::Simplified));
+        let japanese = defaults(Some(Han::Japanese));
+        let deferred = defaults(None);
         assert!(first(&japanese).path.to_string_lossy().ends_with(name));
         let emoji = |found: &Candidates| found.fallbacks[found.emoji].all();
         assert_eq!(emoji(&japanese), emoji(&plain), "{name}");
+        assert_eq!(emoji(&deferred), emoji(&plain), "{name}");
+        assert_eq!(first(&deferred), first(&japanese), "{name}");
     }
-    let android = first(&android::defaults(Han::Japanese));
+    let android = first(&android::defaults(Some(Han::Japanese)));
+    assert_eq!(first(&android::defaults(None)), android);
     assert_eq!(android.postscript.as_deref(), Some("NotoSansCJKjp-Regular"));
 }

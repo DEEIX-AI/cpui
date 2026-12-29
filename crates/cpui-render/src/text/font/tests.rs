@@ -346,7 +346,7 @@ fn the_cjk_slot_skips_fonts_without_chinese() {
     };
 
     // A font without Han comes first; the later one is chosen.
-    let choices = Choices {
+    let choices = Choices::List {
         query: None,
         files: vec![latin.clone(), chinese.clone()],
         probe: Some('中'),
@@ -355,7 +355,7 @@ fn the_cjk_slot_skips_fonts_without_chinese() {
     assert_ne!(face.glyph('中'), 0);
 
     // The same for query results, whatever fontconfig ranks first.
-    let choices = Choices {
+    let choices = Choices::List {
         query: Some(query.to_owned()),
         files: Vec::new(),
         probe: Some('中'),
@@ -363,7 +363,7 @@ fn the_cjk_slot_skips_fonts_without_chinese() {
     assert_ne!(choices.open(0).unwrap().0.glyph('中'), 0);
 
     // If none has it, the first that opens is used.
-    let choices = Choices {
+    let choices = Choices::List {
         query: None,
         files: vec![latin.clone()],
         probe: Some('中'),

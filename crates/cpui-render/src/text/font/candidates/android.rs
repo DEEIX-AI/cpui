@@ -5,7 +5,7 @@ use crate::text::font::has_char;
 use crate::text::font_path::FontFile;
 
 /// Returns the fonts of Android.
-pub(super) fn defaults(han: Han) -> Candidates {
+pub(super) fn defaults(han: Option<Han>) -> Candidates {
     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
     let paths =
         |list: &[&str]| -> Vec<FontFile> { list.iter().copied().map(FontFile::first).collect() };
@@ -20,6 +20,7 @@ pub(super) fn defaults(han: Han) -> Candidates {
         "/system/fonts/DroidSans.ttf",
     ]));
 
+    let files = |list: &[&str]| Choices::files(paths(list));
     Candidates {
         mono,
         ui: ui_paths,
@@ -27,24 +28,22 @@ pub(super) fn defaults(han: Han) -> Candidates {
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
         fallbacks: vec![
-            std::iter::once(noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han))
-                .chain(paths(&[
-                    "/system/fonts/NotoSansSC-Regular.otf",
-                    "/system/fonts/DroidSansFallback.ttf",
-                ]))
-                .collect(),
-            paths(&[
+            Choices::han(han, |han| {
+                vec![
+                    noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han),
+                    FontFile::first("/system/fonts/NotoSansSC-Regular.otf"),
+                    FontFile::first("/system/fonts/DroidSansFallback.ttf"),
+                ]
+            }),
+            files(&[
                 "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
                 "/system/fonts/NotoNaskhArabic-Regular.ttf",
                 "/system/fonts/NotoSansArabic-Regular.ttf",
             ]),
-            paths(&["/system/fonts/NotoSansHebrew-Regular.ttf"]),
-            paths(&["/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf"]),
-            paths(&["/system/fonts/NotoColorEmoji.ttf"]),
-        ]
-        .into_iter()
-        .map(Choices::files)
-        .collect(),
+            files(&["/system/fonts/NotoSansHebrew-Regular.ttf"]),
+            files(&["/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf"]),
+            files(&["/system/fonts/NotoColorEmoji.ttf"]),
+        ],
         emoji: 4,
     }
 }

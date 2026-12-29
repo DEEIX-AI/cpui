@@ -2,6 +2,8 @@
 //! the platform's defaults and fallbacks), the fonts of generic families, a font for a character
 //! nothing listed has, and the language that picks CJK glyph forms. One module per platform.
 
+use std::sync::{Arc, OnceLock};
+
 use super::Choices;
 use crate::GenericFamily;
 use crate::text::font_path::FontFile;
@@ -37,7 +39,7 @@ impl Candidates {
         language: Option<&str>,
     ) -> Candidates {
         // Linux asks fontconfig by language instead.
-        let han = || Han::preferred(language, user_languages());
+        let han = || language.map(|tag| Han::of(tag).unwrap_or(Han::Simplified));
         let mut found = match Platform::CURRENT {
             Platform::Web => web::defaults(),
             Platform::Apple => apple::defaults(han()),
@@ -52,10 +54,35 @@ impl Candidates {
 
     /// Puts the first of `files` there is ahead of every fallback: the font with a language's
     /// own glyph forms, before the ones that cover what it lacks.
-    fn prefer(&mut self, files: Vec<FontFile>) {
-        if !files.is_empty() {
-            self.fallbacks.insert(0, Choices::files(files));
+    fn prefer(&mut self, han: Option<Han>, files: fn(Han) -> Vec<FontFile>) {
+        if han != Some(Han::Simplified) {
+            self.fallbacks.insert(0, Choices::han(han, files));
             self.emoji += 1;
+        }
+    }
+}
+
+/// A single choice of regional fonts shared by the pending slots at every weight.
+pub(super) struct HanFonts {
+    select: fn(Han) -> Vec<FontFile>,
+    files: OnceLock<Vec<FontFile>>,
+}
+
+impl HanFonts {
+    pub(super) fn files(&self) -> &[FontFile] {
+        self.files.get_or_init(|| (self.select)(Han::preferred(user_languages())))
+    }
+}
+
+impl Choices {
+    fn han(han: Option<Han>, select: fn(Han) -> Vec<FontFile>) -> Choices {
+        match han {
+            Some(han) => Choices::files(select(han)),
+            // Even creating the language iterator can scan the executable's directory on macOS.
+            None => Choices::Han(Arc::new(HanFonts {
+                select,
+                files: OnceLock::new(),
+            })),
         }
     }
 }
@@ -92,26 +119,23 @@ impl Han {
         }
     }
 
-    /// The forms of the app's language, else of the first of the user's that is written with Han
-    /// characters; simplified where neither is.
-    fn preferred(app: Option<&str>, user: impl IntoIterator<Item = String>) -> Han {
-        app.and_then(Han::of)
-            .or_else(|| user.into_iter().find_map(|tag| Han::of(&tag)))
-            .unwrap_or(Han::Simplified)
+    /// The first of the user's languages written with Han characters, else simplified.
+    fn preferred(user: impl IntoIterator<Item = String>) -> Han {
+        user.into_iter().find_map(|tag| Han::of(&tag)).unwrap_or(Han::Simplified)
     }
 }
 
-/// The user's languages, best first.
-#[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+/// The user's languages, best first. Fontconfig knows them on Linux.
+#[cfg(not(test))]
 fn user_languages() -> impl Iterator<Item = String> {
-    sys_locale::get_locales()
-}
-
-/// Not asked for where fontconfig knows them, or there are no system fonts.
-#[cfg(not(any(windows, target_vendor = "apple", target_os = "android")))]
-fn user_languages() -> impl Iterator<Item = String> {
+    #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
+    return sys_locale::get_locales();
+    #[cfg(not(any(windows, target_vendor = "apple", target_os = "android")))]
     std::iter::empty()
 }
+
+#[cfg(test)]
+use tests::user_languages;
 
 /// The face of the Noto Sans CJK collection at `path` with `han`'s forms; unnamed, it would give
 /// its first, the Japanese one.
