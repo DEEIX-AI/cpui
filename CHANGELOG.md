@@ -45,6 +45,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- On macOS, iOS, Windows and Android, leaving `FontSet::cjk_language` unset defers reading the user's languages until the first CJK font fallback, while a tag such as `fr` now selects Simplified Chinese glyph forms. (#732)
 - Text-heavy document previews render faster on Apple silicon. (#715)
 - CPUI windows redraw hover changes at the display refresh rate while drags still request an immediate redraw. (#697)
 - Font weights are drawn to the nearest 10, not the nearest 100, so `FontWeight(450)` lies between regular and medium. A family without a weight axis widens its heaviest face not past a heavier weight: 480 is now a widened regular, not the medium face. (#687)

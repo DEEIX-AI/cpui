@@ -454,8 +454,13 @@ let article = move |ui: &mut Ui<'_>| {
   interface font and the monospaced font. Weights set on text are offsets from this value: with
   450 as above, `.font_bold()` draws at 750.
 - `cjk_language` selects the glyph forms of Han characters, some of which differ between Chinese,
-  Japanese and Korean. If unset, the first of the user's languages written with Han characters
-  decides; on Linux, the system locale.
+  Japanese and Korean. On macOS, iOS, Windows and Android, leave it at `None` to follow the
+  user's languages. CPUI reads them when a CJK character or a shared symbol such as `∝` first
+  needs a regional fallback font. It uses the first language written with Han characters, or
+  Simplified Chinese if there is none.
+  Setting a language skips this lookup. In the example, `ja` selects Japanese forms. A tag with
+  no recognized Han forms, such as `fr`, selects Simplified Chinese forms. On Linux, `None`
+  follows the system locale.
 - `FontSet::add` registers a `FontStack`, a list of fonts for an additional kind of text, such as
   the body of a document. It returns a `FontKind` that selects those fonts. `FontKind::Math` is
   built in and draws formulas.
