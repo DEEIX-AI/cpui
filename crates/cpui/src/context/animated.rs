@@ -20,6 +20,7 @@ impl Context {
             // A held button may act without asking for frames.
             && !self.input.down
             && !self.input.middle_down
+            && !self.contacts.has_events()
             && self.animates()
     }
 

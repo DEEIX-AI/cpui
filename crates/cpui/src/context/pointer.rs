@@ -471,8 +471,33 @@ impl Context {
         }
     }
 
+    /// A cancelled drag must neither fling nor keep the next drag on its axis or area.
+    pub(crate) fn cancel_touch_scroll(&mut self) {
+        if self.input.touch_scroll {
+            (
+                self.input.scroll,
+                self.input.scroll_x,
+                self.input.touch_scroll,
+            ) = (0.0, 0.0, false);
+        }
+        for inertia in &mut self.inertia {
+            if inertia.dragging().is_some() {
+                inertia.catch();
+            }
+        }
+    }
+
     /// Drops a press and what it began: a window that loses focus may never see the release.
     pub(crate) fn cancel_pointer(&mut self) {
+        self.contacts.cancel_all();
+        self.cancel_touch_scroll();
+        self.touched = None;
+        if self.input.touch {
+            self.input.pointer = None;
+            self.input.secondary = false;
+            self.input.cancel = false;
+            self.input.pinch = None;
+        }
         self.input.down = false;
         self.input.pressed = false;
         self.input.released = false;
