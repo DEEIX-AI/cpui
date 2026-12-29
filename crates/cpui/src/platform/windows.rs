@@ -43,13 +43,15 @@ use windows_sys::Win32::System::DataExchange::{
 use windows_sys::Win32::System::Memory::{
     GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock,
 };
+use windows_sys::Win32::UI::Input::Touch::IsTouchWindow;
 use windows_sys::Win32::UI::Shell::{
     DefSubclassProc, SetCurrentProcessExplicitAppUserModelID, SetWindowSubclass,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    LWA_ALPHA, MA_NOACTIVATE, MSG, SPI_GETWHEELSCROLLCHARS, SPI_GETWHEELSCROLLLINES,
-    SYSTEM_PARAMETERS_INFO_ACTION, SetLayeredWindowAttributes, SystemParametersInfoW,
-    WM_MOUSEACTIVATE, WM_MOUSEHWHEEL, WM_MOUSEWHEEL,
+    GetMessageExtraInfo, LWA_ALPHA, MA_NOACTIVATE, MSG, SPI_GETWHEELSCROLLCHARS,
+    SPI_GETWHEELSCROLLLINES, SYSTEM_PARAMETERS_INFO_ACTION, SetLayeredWindowAttributes,
+    SystemParametersInfoW, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
 };
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
@@ -77,14 +79,25 @@ thread_local! {
     static WHEEL_CONTROL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// Notes whether each wheel message says Control is held, before it is handled: a precision
-/// touchpad pinches as Control with the wheel, which the key state may not report. Lets every
-/// message through.
-pub(crate) fn watch_wheel(msg: *const std::ffi::c_void) -> bool {
+/// Filters compatibility mouse messages only where winit receives the original touches.
+pub(crate) fn filter_input(msg: *const std::ffi::c_void) -> bool {
     // SAFETY: winit passes the message it is about to handle, valid during the call.
     let msg = unsafe { &*msg.cast::<MSG>() };
-    if matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {
-        WHEEL_CONTROL.set(msg.wParam & MK_CONTROL != 0);
+    match msg.message {
+        // A precision touchpad pinches as Control with the wheel, even without a Control key.
+        WM_MOUSEWHEEL | WM_MOUSEHWHEEL => WHEEL_CONTROL.set(msg.wParam & MK_CONTROL != 0),
+        WM_MOUSEMOVE | WM_LBUTTONDOWN | WM_LBUTTONUP | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN
+        | WM_RBUTTONUP | WM_RBUTTONDBLCLK => {
+            // Windows tags promoted mouse messages with MI_WP_SIGNATURE. Bit 7 distinguishes
+            // touch from pen and the low seven bits identify the cursor.
+            // SAFETY: this thread just removed the message from its queue. IsTouchWindow
+            // accepts the message window and an optional flags output, unused here.
+            return unsafe {
+                GetMessageExtraInfo() as u32 & 0xFFFF_FF80 == 0xFF51_5780
+                    && IsTouchWindow(msg.hwnd, std::ptr::null_mut()) != 0
+            };
+        }
+        _ => {}
     }
     false
 }

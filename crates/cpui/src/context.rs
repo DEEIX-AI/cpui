@@ -1,6 +1,7 @@
 //! Interface state and the frame pipeline. Reused buffers keep a settled interface allocation-free.
 
 mod animated;
+pub(crate) mod contacts;
 mod damage;
 mod detached;
 mod focus;
@@ -718,6 +719,7 @@ pub struct Context {
     scroll_gesture: [Option<(Id, Instant)>; 2],
     /// An ongoing trackpad gesture with reported phases, kept to its area across siblings.
     scroll_flow: ScrollFlow,
+    pub(crate) contacts: contacts::ContactState,
     /// Widgets that asked for pinches, and the one this frame's pinch zooms.
     pub(crate) pinchers: Vec<Id>,
     pub(crate) pinched: Option<Id>,
@@ -1101,6 +1103,7 @@ impl Context {
             inertia: Default::default(),
             scroll_gesture: [None; 2],
             scroll_flow: ScrollFlow::default(),
+            contacts: contacts::ContactState::default(),
             pinchers: Vec::new(),
             pinched: None,
             carets: IdMap::default(),
@@ -1482,6 +1485,7 @@ impl Context {
         self.tree.layout_heights(self.scale);
         let ime_area = self.after_layout();
         self.select_text(renderer);
+        self.finish_contacts();
         self.touch_end_pass();
         // Another pass tells a widget that it lost the keyboard, and what follows from that.
         let holders = &self.focus_holders;
@@ -1581,7 +1585,8 @@ impl Context {
             || input.drag_ended.is_some()
             || input.file_dialog.is_some()
             || input.file_dialog_unavailable.is_some()
-            || input.pinch.is_some();
+            || input.pinch.is_some()
+            || self.contacts.has_events();
         self.pointer_before = self.last_pointer;
         self.last_pointer = input.pointer;
         // Press and release in one frame: release first if still held, else it is a full click.
@@ -1678,6 +1683,7 @@ impl Context {
         self.grabbers.clear();
         self.title_bar_widgets.clear();
         self.maximize_button = None;
+        self.contacts.begin_pass();
         self.pinchers.clear();
         self.scrollers.clear();
         self.followers.clear();

@@ -139,6 +139,8 @@ impl Context {
     pub fn set_zoom(&mut self, zoom: f32) {
         let zoom = zoom_within(zoom);
         if zoom != self.zoom {
+            // Native input starts using the new zoom immediately, even before the next draw.
+            self.contacts.rescale(self.zoom / zoom);
             self.zoom = zoom;
             self.settle = true;
         }

@@ -54,6 +54,9 @@ pub(super) struct Runner<A: App> {
     /// A reused snapshot: building a frame can open or close windows.
     #[cfg(windows)]
     app_frames: Vec<WindowId>,
+    /// On X11 winit precedes a touch with an otherwise indistinguishable mouse move.
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+    x11_cursor: Option<(WindowId, WindowEvent)>,
     /// The keys of `views`, for `App::update`.
     windows: Vec<Window>,
     /// The keys of the hidden ones.
@@ -134,6 +137,8 @@ impl<A: App> Runner<A> {
             views,
             #[cfg(windows)]
             app_frames: Vec::new(),
+            #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+            x11_cursor: None,
             waker,
             started: false,
             shared,
@@ -733,12 +738,13 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
     }
 
     fn suspended(&mut self, _: &ActiveEventLoop) {
-        if !platform::SURFACE_LOST_ON_SUSPEND {
-            return;
-        }
-        // The surface is going away: drop windows and renderers, keep interface state.
+        // iOS and the browser can suspend without sending a focus change or a touch cancel.
         for view in &mut self.views {
             view.pause_frames();
+            if !platform::SURFACE_LOST_ON_SUSPEND {
+                continue;
+            }
+            // Android takes the surface away. Keep the interface for its replacement.
             view.surface = None;
             (view.shown, view.ime, view.ime_area, view.ime_target) = (false, None, None, None);
             view.cursor = CursorIcon::Default;
@@ -763,6 +769,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
         );
         for index in 0..self.views.len() {
             if self.views[index].surface.is_some() {
+                self.views[index].redraw();
                 continue;
             }
             if let Err(error) = self.create(event_loop, index) {
@@ -781,6 +788,57 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        {
+            use winit::platform::x11::ActiveEventLoopExtX11;
+            // winit emits the pair back-to-back at identical physical coordinates. Dropping
+            // just the paired move keeps a captured finger from dragging the shared pointer.
+            if let Some((window, cursor)) = self.x11_cursor.take() {
+                let paired = matches!((&cursor, &event),
+                    (WindowEvent::CursorMoved { position, .. }, WindowEvent::Touch(t))
+                        if window == id && *position == t.location);
+                if !paired {
+                    self.dispatch_window_event(event_loop, window, cursor);
+                }
+            }
+            if matches!(event, WindowEvent::CursorMoved { .. })
+                && event_loop.is_x11()
+                && self.views.iter().any(|v| v.ctx.contacts.enabled())
+            {
+                self.x11_cursor = Some((id, event));
+                return;
+            }
+        }
+        self.dispatch_window_event(event_loop, id, event);
+    }
+
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
+        if let Some((window, cursor)) = self.x11_cursor.take() {
+            self.dispatch_window_event(event_loop, window, cursor);
+        }
+        #[cfg(windows)]
+        self.draw_app_frames(event_loop);
+        if platform::ime_poll() {
+            self.redraw_all();
+        }
+        let now = Instant::now();
+        let mut wake = self.views.iter_mut().filter_map(|view| view.poll(now)).min();
+        if let Some(every) = platform::ime_polling() {
+            let next = now + Duration::from_secs_f64(every.as_secs_f64());
+            wake = Some(wake.map_or(next, |wake: Instant| wake.min(next)));
+        }
+        event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
+    }
+}
+
+impl<A: App> Runner<A> {
+    fn dispatch_window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        id: WindowId,
+        event: WindowEvent,
+    ) {
         let trace = self.shared.trace;
         let Some(index) = self.find(id) else {
             let popup = self.views.iter_mut().find_map(|view| {
@@ -843,20 +901,5 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
                 }
             }
         }
-    }
-
-    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
-        #[cfg(windows)]
-        self.draw_app_frames(event_loop);
-        if platform::ime_poll() {
-            self.redraw_all();
-        }
-        let now = Instant::now();
-        let mut wake = self.views.iter_mut().filter_map(|view| view.poll(now)).min();
-        if let Some(every) = platform::ime_polling() {
-            let next = now + Duration::from_secs_f64(every.as_secs_f64());
-            wake = Some(wake.map_or(next, |wake: Instant| wake.min(next)));
-        }
-        event_loop.set_control_flow(wake.map_or(ControlFlow::Wait, ControlFlow::WaitUntil));
     }
 }

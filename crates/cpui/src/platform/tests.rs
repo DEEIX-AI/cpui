@@ -85,7 +85,9 @@ fn a_wheel_message_with_control_reads_as_control_held() {
             time: 0,
             pt: POINT { x: 0, y: 0 },
         };
-        super::windows::watch_wheel(std::ptr::from_ref(&msg).cast());
+        assert!(!super::windows::filter_input(
+            std::ptr::from_ref(&msg).cast()
+        ));
         super::wheel_control()
     };
     assert!(wheel((120 << 16) | 0x0008));

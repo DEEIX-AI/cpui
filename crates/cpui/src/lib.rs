@@ -147,6 +147,7 @@ pub use app::AndroidApp;
 pub use app::run_in_background;
 pub use app::{App, AppControl, Appearance, Error, Options, TextScale, Waker, run};
 pub use clipboard::ClipboardImage;
+pub use context::contacts::{Contact, ContactId, Contacts, TouchPhase};
 pub use context::{Context, FrameOutput};
 pub use cpui_render::{
     CellSpan, Color, ColorStop, Corners, Covered, Direction as TextDirection, FillRule, Font,

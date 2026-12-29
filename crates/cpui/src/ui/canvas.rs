@@ -43,6 +43,7 @@ impl<'a> Ui<'a> {
             radius: 0.0,
             passive: false,
             track_pointer: false,
+            multi_touch: false,
             decoration: false,
             role: None,
             label: None,
@@ -89,6 +90,36 @@ impl<'a> Ui<'a> {
     ) -> Element<'_, 'a, CustomArea> {
         Element::new(self, CustomArea::new(tag, width.into(), height.into()))
     }
+
+    /// Returns the active fingers and this frame's touch events for a canvas or custom area.
+    ///
+    /// The view is empty unless the widget opts in with `multi_touch`. Positions are in
+    /// logical pixels from the widget's top left.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let pad = ui.custom_area(0, 240, 120).multi_touch().response();
+    /// let fingers = ui.contacts_on(&pad).active().count();
+    /// ui.text(format_args!("{fingers} fingers"));
+    /// # });
+    /// ```
+    pub fn contacts_on(&self, response: &Response) -> crate::Contacts<'_> {
+        self.ctx.contacts.view(response.id)
+    }
+
+    fn area_response(&mut self, kind: Kind, track_pointer: bool, multi_touch: bool) -> Response {
+        let id = self.next_id(kind);
+        let response = self.respond(id);
+        if track_pointer && response.hovered {
+            self.ctx.pointer_tracked = true;
+        }
+        if multi_touch && !self.disabled && !self.inert {
+            self.ctx.register_contacts(id);
+        }
+        response
+    }
 }
 
 /// An area drawn by [`crate::App::paint`]; created by [`Ui::custom_area`].
@@ -119,6 +150,7 @@ pub struct CustomArea {
     passive: bool,
     /// Asks for a frame on every move of the pointer in it; see [`CustomArea::track_pointer`].
     track_pointer: bool,
+    multi_touch: bool,
 }
 
 impl CustomArea {
@@ -136,6 +168,7 @@ impl CustomArea {
             radius: 0.0,
             passive: false,
             track_pointer: false,
+            multi_touch: false,
         }
     }
 }
@@ -335,15 +368,32 @@ impl Element<'_, '_, CustomArea> {
         self.spec().track_pointer = true;
         self
     }
+
+    /// Tracks each finger that starts in the area independently.
+    ///
+    /// Read the touches with [`Ui::contacts_on`]. Mouse input still goes through [`Response`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.custom_area(0, 240, 120).multi_touch().aria_label("Drawing pad");
+    /// # });
+    /// ```
+    pub fn multi_touch(mut self) -> Self {
+        self.spec().multi_touch = true;
+        self
+    }
 }
 
 impl Widget for CustomArea {
     fn show(self, ui: &mut Ui<'_>) -> Response {
-        let id = ui.next_id(Kind::Custom);
-        let mut response = ui.respond(id);
-        if self.track_pointer && response.hovered {
-            ui.ctx.pointer_tracked = true;
-        }
+        let mut response = ui.area_response(
+            Kind::Custom,
+            self.track_pointer,
+            self.multi_touch && !self.passive,
+        );
+        let id = response.id;
         if self.focusable {
             (response.focused, response.ring) = ui.take_focus(id, self.keys);
         }
@@ -403,6 +453,7 @@ pub struct Canvas<'u, 'a> {
     passive: bool,
     /// Asks for a frame on every move of the pointer in it; see [`Canvas::track_pointer`].
     track_pointer: bool,
+    multi_touch: bool,
     /// Only shows something; see [`Canvas::decoration`].
     decoration: bool,
     /// How it is described to assistive technology; not at all unless one of these is set.
@@ -639,6 +690,26 @@ impl Canvas<'_, '_> {
         self
     }
 
+    /// Tracks each finger that starts in the canvas independently.
+    ///
+    /// Read the touches with [`Painter::contacts`] while drawing or [`Ui::contacts_on`] afterward.
+    /// Mouse input still goes through [`Response`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// let pad = ui.canvas(240, 120).multi_touch().paint(|_| {});
+    /// if pad.clicked() {
+    ///     // Handle a mouse click.
+    /// }
+    /// # });
+    /// ```
+    pub fn multi_touch(mut self) -> Self {
+        self.multi_touch = true;
+        self
+    }
+
     /// Only shows something, as an icon does: in a widget that takes presses, such as a card
     /// clicked as a whole, they go to that widget, while it is still hovered for a tooltip.
     pub(super) fn decoration(mut self) -> Self {
@@ -672,11 +743,12 @@ impl Canvas<'_, '_> {
     /// ```
     pub fn paint(self, draw: impl FnOnce(&mut Painter<'_>)) -> Response {
         let ui = self.ui;
-        let id = ui.next_id(Kind::Canvas);
-        let mut response = ui.respond(id);
-        if self.track_pointer && response.hovered {
-            ui.ctx.pointer_tracked = true;
-        }
+        let mut response = ui.area_response(
+            Kind::Canvas,
+            self.track_pointer,
+            self.multi_touch && !self.passive && !self.decoration,
+        );
+        let id = response.id;
         if self.focusable {
             (response.focused, response.ring) = ui.take_focus(id, self.keys);
         }
@@ -700,6 +772,7 @@ impl Canvas<'_, '_> {
             theme,
             size,
             response,
+            contacts: ctx.contacts.view(id),
             opaque: false,
             ime: ime.then_some(&ctx.input),
             caret: None,

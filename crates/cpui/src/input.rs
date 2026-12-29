@@ -713,6 +713,11 @@ pub struct Pinch {
 }
 
 impl Input {
+    /// A release followed by another press before the frame must keep the new pointer.
+    pub(crate) fn touch_lifted(&self) -> bool {
+        self.touch && self.released && !self.down
+    }
+
     /// Adds a pinch by `factor` about `center` to this frame's.
     pub(crate) fn pinch_by(&mut self, factor: f32, center: (f32, f32)) {
         if !(factor.is_finite() && factor > 0.0) {

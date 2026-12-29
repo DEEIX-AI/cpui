@@ -245,8 +245,6 @@ pub(super) struct View {
     /// client on X11); false means winit does.
     ime_handled: bool,
     pub(super) touch: Touch,
-    /// A finger just lifted: clear the pointer after this frame, as touch has no hover.
-    pub(super) lifted: bool,
     /// When a trackpad gesture last ended, where the platform tells.
     wheel_ended: Option<Instant>,
     /// Whether the window is minimized. Keep the layout and scroll positions until it returns.
@@ -358,7 +356,6 @@ impl View {
             ime_target: None,
             ime_handled: false,
             touch: Touch::default(),
-            lifted: false,
             wheel_ended: None,
             minimized: false,
             remaximize: false,
@@ -432,7 +429,13 @@ impl View {
     pub(super) fn pause_frames(&mut self) {
         self.set_ticking(false);
         self.due = None;
+        self.reset_input();
+        self.ctx.cancel_pointer();
+    }
+
+    fn reset_input(&mut self) {
         self.other_buttons.clear();
+        self.touch = Touch::default();
     }
 
     /// Whether the size the window has just taken came with a new scale and is to be drawn at
@@ -695,7 +698,8 @@ impl View {
             .take()
             .filter(|&due| now >= due && now - due < due - self.last_frame)
             .unwrap_or(now);
-        let tapped = self.lifted && ctx.input.pressed && !ctx.input.cancel;
+        let lifted = ctx.input.touch_lifted();
+        let tapped = lifted && ctx.input.pressed && !ctx.input.cancel;
         let zoom_before = ctx.zoom();
         let composing = !ctx.input.preedit.is_empty();
         ctx.native = Some(Arc::clone(&surface.window));
@@ -709,7 +713,6 @@ impl View {
             surface.access.update_if_active(|| ctx.accessibility());
         }
         // Clear the pointer after a lift and redraw to drop hover.
-        let lifted = std::mem::take(&mut self.lifted);
         if lifted {
             ctx.input.pointer = None;
         }
@@ -1561,24 +1564,19 @@ impl View {
             WindowEvent::MouseInput { state, button, .. } => {
                 self.mouse_button(button, state, None, trace)
             }
-            // A pen near the screen moves without touching it.
-            WindowEvent::Touch(touch)
-                if touch.phase == TouchPhase::Moved && !self.touch.is_active() => {}
             WindowEvent::Touch(touch) => {
                 let p = touch.location.to_logical::<f32>(scale);
-                let (id, at) = (touch.id, (p.x, p.y));
-                self.ctx.input.touch = true;
-                match touch.phase {
-                    TouchPhase::Started => self.touch.start(id, at, Instant::now(), &mut self.ctx),
-                    TouchPhase::Moved => self.touch.moved(id, at, &mut self.ctx.input),
-                    TouchPhase::Ended | TouchPhase::Cancelled => {
-                        let cancelled = touch.phase == TouchPhase::Cancelled;
-                        let now = Instant::now();
-                        self.lifted |= self.touch.end(id, at, cancelled, now, &mut self.ctx);
-                    }
+                let phase = match touch.phase {
+                    TouchPhase::Started => crate::TouchPhase::Down,
+                    TouchPhase::Moved => crate::TouchPhase::Move,
+                    TouchPhase::Ended => crate::TouchPhase::Up,
+                    TouchPhase::Cancelled => crate::TouchPhase::Cancel,
+                };
+                let id = (touch.device_id, touch.id);
+                if self.touch.handle(&mut self.ctx, id, phase, (p.x, p.y), Instant::now()) {
+                    self.touched = true;
+                    self.redraw();
                 }
-                self.touched = true;
-                self.redraw();
             }
             WindowEvent::PinchGesture { delta, .. } => {
                 // Reported for macOS trackpads; elsewhere pinches come as touches, from
@@ -1692,7 +1690,7 @@ impl View {
             }
             WindowEvent::Focused(focused) => {
                 if !focused {
-                    self.other_buttons.clear();
+                    self.reset_input();
                 }
                 // An X11 window stays marked until told otherwise, and then cannot ask again.
                 if self.attention.focus(focused)
@@ -1708,7 +1706,7 @@ impl View {
                 if !focused && self.popups.open() && self.dialog_open.is_none() {
                     self.ctx.input.blurred = true;
                 }
-                if focused != self.ctx.window_focused {
+                if !focused || focused != self.ctx.window_focused {
                     // Losing it drops a press or drag the window may never see the end of.
                     self.ctx.set_window_focused(focused);
                     self.redraw();
