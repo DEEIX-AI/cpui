@@ -59,6 +59,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Clicks and text drops land at the pointer even when a scrolled input's text shrinks in the same frame. (#698)
 - A combobox handles a pointer move before an arrow key or Enter in the same frame and avoids choosing a replacement when the highlighted option disappears. (#697)
 - A long `select` opens at its current option. The arrows start there and skip disabled options even outside the visible rows. `scroll_into_view` reaches disabled widgets too. (#695)
+- Delete at the end of a line removes the whole CRLF line break in a multiline input. (#726)
 - Editing a multiline input no longer crashes when it holds text such as CJK quotes and the paragraph edited is not the first, and that paragraph is wrapped in its own direction, not an earlier one's. (#687)
 - A scroll area that fills and has a maximum size stays inside a parent smaller than its content. (#686)
 - A container that clips its children, such as a sheet, now draws its shadow and focus ring around it. (#686)
