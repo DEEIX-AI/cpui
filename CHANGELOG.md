@@ -61,6 +61,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - A long `select` opens at its current option. The arrows start there and skip disabled options even outside the visible rows. `scroll_into_view` reaches disabled widgets too. (#695)
 - Editing a multiline input no longer crashes when it holds text such as CJK quotes and the paragraph edited is not the first, and that paragraph is wrapped in its own direction, not an earlier one's. (#687)
 - A scroll area that fills and has a maximum size stays inside a parent smaller than its content. (#686)
+- On macOS and Windows, a failed clipboard write leaves the text selected when cutting from an input. (#725)
 - A container that clips its children, such as a sheet, now draws its shadow and focus ring around it. (#686)
 - Selects, comboboxes, date pickers and color pickers opened from the keyboard are no longer covered by their tooltips, which also took the first press of Escape. (#685)
 - An open tooltip lies over overlays and other floats declared after it. (#685)
