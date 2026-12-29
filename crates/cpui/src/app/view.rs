@@ -379,6 +379,12 @@ impl View {
         self.surface.as_ref().map(|s| &s.window)
     }
 
+    /// Settings shared by the window and its detached popups.
+    pub(super) fn configure_renderer(&self, renderer: &mut Renderer, transparent: bool) {
+        renderer.set_transparent(transparent);
+        renderer.set_spare_surface_idle_timeout(self.options.spare_surface_idle_timeout);
+    }
+
     /// Physical pixels per logical interface pixel, including the zoom.
     pub(super) fn input_scale(&self) -> f64 {
         self.window().map_or(1.0, |w| w.scale_factor()) * f64::from(self.ctx.zoom())
@@ -406,7 +412,7 @@ impl View {
 
     /// The native clock, or `poll` where there is none, serves every request for the same
     /// refresh. Any frame that gets there first decides afresh whether to keep ticking.
-    fn set_ticking(&mut self, ticking: bool) {
+    pub(super) fn set_ticking(&mut self, ticking: bool) {
         let ticking = ticking && self.visible && !self.minimized;
         // Browser requests are one-shot. Arm one when work starts or a frame finishes,
         // never on every poll: winit would cancel and replace the pending callback.
@@ -1715,8 +1721,8 @@ impl View {
                 if focused && let Some(window) = self.window() {
                     platform::raise_file_dialog(window);
                 }
-                if let Some(surface) = &mut self.surface {
-                    surface.renderer.set_foreground(focused);
+                for renderer in self.idle_renderers() {
+                    renderer.set_foreground(focused);
                 }
                 // The text size is changed in the Settings app, so it is read again on return.
                 #[cfg(any(target_os = "ios", target_os = "android"))]
@@ -1830,12 +1836,14 @@ impl View {
         let mut wake: Option<Instant> = None;
         let mut at = |time: Instant| wake = Some(wake.map_or(time, |w: Instant| w.min(time)));
         // Release idle presentation buffers without waiting for a frame.
-        if let Some(surface) = &mut self.surface
-            && let Some(time) = surface.renderer.purgeable_at()
-        {
-            if now >= time {
-                surface.renderer.make_idle_purgeable();
-            } else {
+        for renderer in self.idle_renderers() {
+            let mut next = renderer.purgeable_at();
+            if next.is_some_and(|time| now >= time) {
+                renderer.make_idle_purgeable();
+                // The spare or a buffer still in use can have a later deadline.
+                next = renderer.purgeable_at();
+            }
+            if let Some(time) = next {
                 at(time);
             }
         }

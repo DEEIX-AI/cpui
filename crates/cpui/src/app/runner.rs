@@ -382,7 +382,7 @@ impl<A: App> Runner<A> {
             None => Renderer::new(Arc::clone(&window), background, &self.fonts),
         };
         let mut renderer = renderer.map_err(|e| Error(e.to_string()))?;
-        renderer.set_transparent(transparent);
+        self.views[index].configure_renderer(&mut renderer, transparent);
         if main {
             self.shared.mark("renderer created");
         }
