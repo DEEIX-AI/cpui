@@ -49,9 +49,10 @@ fn latin_breaks_at_spaces_and_trims_trailing_space() {
 fn editable_wrapping_keeps_trailing_spaces() {
     fn editable(text: &str, width: f32) -> Vec<&str> {
         let mut out = Vec::new();
-        break_editable_lines(text, 0, width, &mut { w }, &mut out);
+        break_editable_lines(text, 0..text.len(), width, &mut { w }, &mut out);
         out.into_iter().map(|(a, b)| &text[a..b]).collect()
     }
+    assert_eq!(editable("a\r\n\r\nb\r", 120.0), ["a", "", "b\r"]);
     assert_eq!(editable("hello ", 120.0), ["hello "]);
     assert_eq!(editable("   ", 120.0), ["   "]);
     assert_eq!(editable("hello \nworld", 120.0), ["hello ", "world"]);
@@ -228,6 +229,8 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
         "  ",
         "\n",
         "\n\n",
+        "\r\n",
+        "\r",
         "长文字",
         "，",
         "é",
@@ -254,7 +257,7 @@ fn rewrapping_after_edits_matches_wrapping_from_scratch() {
             text.replace_range(a..b, &inserted);
             wrapped.rewrap(&text, width, (0, 0), Whole(&text), &mut kept);
             let mut fresh = Vec::new();
-            break_editable_lines(&text, 0, width, &mut { w }, &mut fresh);
+            break_editable_lines(&text, 0..text.len(), width, &mut { w }, &mut fresh);
             assert_eq!(kept, fresh, "{text:?} at {width}");
         }
     }

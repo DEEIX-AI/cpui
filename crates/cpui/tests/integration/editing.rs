@@ -294,6 +294,24 @@ fn long_text_scrolls_to_keep_the_caret_visible() {
 }
 
 #[test]
+fn end_and_delete_join_crlf_lines_in_one_step() {
+    let mut h = form("abc\r\ndef", true);
+    h.focus();
+    h.keys(&[Key::Home, Key::End]);
+    assert_eq!(h.app.selection.unwrap().caret, 3);
+    h.keys(&[Key::Delete]);
+    assert_eq!(h.app.value, "abcdef");
+    h.keys(&[Key::Undo]);
+    assert_eq!(h.app.value, "abc\r\ndef");
+    h.keys(&[Key::Home]);
+    h.type_text("茶");
+    h.keys(&[Key::End]);
+    assert_eq!(h.app.selection.unwrap().caret, "茶abc".len());
+    h.keys(&[Key::Right, Key::Backspace]);
+    assert_eq!(h.app.value, "茶abcdef");
+}
+
+#[test]
 fn multiline_inputs_insert_newlines_and_move_between_lines() {
     let mut harness = form("", true);
     assert!(
