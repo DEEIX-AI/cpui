@@ -544,7 +544,7 @@ impl<'v> Editor<'v, '_> {
             }
             None => text.len(),
         };
-        let fits = end > 0 || !selection.is_empty();
+        let fits = end > 0;
         if fits {
             self.replace(ctx, selection, &text[..end], join);
         }
