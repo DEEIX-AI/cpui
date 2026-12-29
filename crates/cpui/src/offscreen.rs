@@ -161,7 +161,31 @@ impl Offscreen {
         self
     }
 
-    /// Returns the most recently completed frame.
+    /// Resizes the target in logical pixels at the given display scale, keeping its fonts,
+    /// glyph cache and transparency.
+    ///
+    /// A change in physical size gives a blank snapshot. A change in size or scale redraws
+    /// the whole next frame. Nonpositive dimensions give an empty image. A nonpositive or
+    /// nonfinite scale uses 1.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Offscreen;
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// let mut target = Offscreen::new_transparent(200.0, 100.0, 1.0)?;
+    /// target.resize(320.0, 180.0, 1.5);
+    /// let image = target.snapshot();
+    /// assert_eq!((image.width, image.height), (480, 270));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize(&mut self, width: f32, height: f32, scale: f32) {
+        self.renderer.resize_offscreen(width, height, scale);
+    }
+
+    /// Returns the most recently completed frame, or a blank image after a change in pixel size.
     ///
     /// # Examples
     ///
@@ -277,6 +301,54 @@ mod tests {
         };
         let first = draw();
         assert_eq!(draw(), first);
+    }
+
+    #[test]
+    fn resizing_redraws_the_whole_overlay_once() {
+        let mut target = Offscreen::new_transparent(160.0, 100.0, 1.0).unwrap().with_buffers(3);
+        let mut ctx = Context::new(Theme::dark());
+        ctx.frame(&mut target, &mut Card);
+        for (width, height, scale) in [
+            (200.0, 120.0, 1.0),
+            (160.0, 96.0, 1.25), // Same physical size, different layout.
+            (170.0, 105.0, 1.75),
+            (160.0, 100.0, 1.0),
+        ] {
+            let mut fresh = Offscreen::new_transparent(width, height, scale).unwrap();
+            Context::new(Theme::dark()).frame(&mut fresh, &mut Card);
+            let expected = fresh.snapshot();
+            target.resize(width, height, scale);
+            assert_eq!(target.snapshot().width, expected.width);
+            assert_eq!(target.snapshot().height, expected.height);
+            let output = ctx.frame(&mut target, &mut Card);
+            let [whole] = output.damaged_rects() else {
+                panic!("a resize needs one full upload");
+            };
+            assert_eq!((whole.x, whole.y), (0, 0));
+            assert_eq!(
+                (whole.width, whole.height),
+                (expected.width, expected.height)
+            );
+            assert!(target.snapshot().pixels == expected.pixels);
+            target.resize(width, height, scale);
+            assert!(ctx.frame(&mut target, &mut Card).damaged_rects().is_empty());
+        }
+    }
+
+    #[test]
+    fn an_empty_target_can_be_resized_again() {
+        let mut target = Offscreen::new(160.0, 100.0, 1.0).unwrap();
+        let mut ctx = Context::new(Theme::dark());
+        ctx.frame(&mut target, &mut Card);
+        for (w, h, scale) in [(0.0, 40.0, 0.0), (50.0, -1.0, -2.0)] {
+            target.resize(w, h, scale);
+            assert!(target.snapshot().pixels.is_empty());
+            assert!(ctx.frame(&mut target, &mut Card).damaged_rects().is_empty());
+        }
+        target.resize(160.0, 100.0, 2.0);
+        let output = ctx.frame(&mut target, &mut Card);
+        assert_eq!(output.damaged_rects()[0].width, 320);
+        assert_eq!(target.snapshot().pixels.len(), 320 * 200);
     }
 
     #[test]

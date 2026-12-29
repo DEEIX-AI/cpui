@@ -73,6 +73,129 @@ fn zooming_and_back_restores_the_scale_exactly() {
 }
 
 #[test]
+fn offscreen_resizes_keep_the_glyph_cache_and_renderer_settings() {
+    let mut renderer = Renderer::offscreen(60.0, 24.0, 1.0, Color::hex(0))
+        .unwrap()
+        .with_buffers(3)
+        .with_threads(2)
+        .with_hinting(false);
+    renderer.set_transparent(true);
+    renderer.set_text_antialias(TextAntialias::System);
+    renderer.draw(|frame| {
+        let all = frame.bounds();
+        frame.text(Font::ui(14.0), (2.0, 18.0), "Ab", Color::hex(0xffffff), all);
+    });
+    let fonts = renderer.font_system().clone();
+    let cached = fonts.0.borrow().cached();
+    assert!(cached > 0);
+    for width in 61..=110 {
+        renderer.resize_offscreen(width as f32, 24.0, 1.0);
+        assert!(renderer.is_invalidated());
+        assert!(Rc::ptr_eq(&fonts.0, &renderer.fonts.0));
+        assert_eq!(fonts.0.borrow().cached(), cached);
+        assert!(renderer.is_transparent());
+        assert!(!fonts.0.borrow().hinting);
+        assert_eq!(renderer.text_antialias(), TextAntialias::System);
+        assert_eq!(renderer.threads, 2);
+        let Target::Image(images) = &renderer.target else {
+            unreachable!();
+        };
+        assert_eq!(images.images.len(), 3);
+        for image in &images.images {
+            assert_eq!((image.width, image.height), (width, 24));
+            assert_eq!(image.pixels.len(), (width * 24) as usize);
+        }
+        renderer.draw(|_| {});
+        assert!(!renderer.is_invalidated());
+    }
+}
+
+#[test]
+fn offscreen_resize_handles_invalid_scales_and_unrepresentable_sizes() {
+    let mut renderer = Renderer::offscreen(40.0, 24.0, 2.0, Color::hex(0)).unwrap();
+    for scale in [0.0, -1.0, f32::NAN, f32::INFINITY] {
+        renderer.resize_offscreen(40.0, 24.0, scale);
+        assert_eq!(renderer.scale(), 1.0);
+        assert_eq!(renderer.logical_size(), (40.0, 24.0));
+    }
+    renderer.resize_offscreen(65536.0, 65536.0, 1.0);
+    assert!(renderer.snapshot().unwrap().pixels.is_empty());
+    renderer.resize_offscreen(40.0, 24.0, 1.0);
+    assert_eq!(renderer.snapshot().unwrap().pixels.len(), 40 * 24);
+}
+
+#[test]
+fn offscreen_resize_reuses_storage_while_dragging_and_releases_it_on_shrink() {
+    let mut renderer = Renderer::offscreen(120.0, 80.0, 1.0, Color::hex(0)).unwrap();
+    renderer.draw(|_| {});
+    let original = renderer.snapshot().unwrap().pixels.as_ptr();
+    for width in [119.0, 118.0, 120.0] {
+        renderer.resize_offscreen(width, 80.0, 1.0);
+        let pixels = &renderer.snapshot().unwrap().pixels;
+        assert_eq!(pixels.as_ptr(), original);
+        assert!(pixels.iter().all(|&p| p == 0));
+    }
+    renderer.resize_offscreen(12.0, 8.0, 1.0);
+    assert!(renderer.snapshot().unwrap().pixels.capacity() < 120 * 80);
+}
+
+#[test]
+fn offscreen_resize_discards_old_uploads_and_buffer_contents() {
+    let mut renderer = Renderer::offscreen(80.0, 48.0, 1.0, Color::hex(0xffffff))
+        .unwrap()
+        .with_buffers(3);
+    for _ in 0..3 {
+        renderer.draw(|frame| frame.rect(frame.bounds(), Color::hex(0xff0000)));
+    }
+    let all = Rect::new(0.0, 0.0, 80.0, 48.0);
+    renderer.cover_next_frame(all);
+    renderer.base_next_frame(&[(all, Color::hex(0xff0000))]);
+    renderer.damage_next_frame(Rect::new(70.0, 0.0, 2.0, 2.0));
+    renderer.resize_offscreen(40.0, 24.0, 1.0);
+    assert_eq!(renderer.changed_rects().count(), 0);
+    assert!(renderer.snapshot().unwrap().pixels.iter().all(|&p| p == 0));
+    let patch = Rect::new(0.0, 0.0, 4.0, 4.0);
+    for i in 0..5 {
+        let color = if i % 2 == 0 { 0x00ff00 } else { 0x0000ff };
+        renderer.damage_next_frame(patch);
+        renderer.draw(|frame| frame.rect(patch, Color::hex(color)));
+        let size = if i == 0 { (40, 24) } else { (4, 4) };
+        assert!(renderer.changed_rects().map(|r| (r.width, r.height)).eq([size]));
+        let pixels = &renderer.snapshot().unwrap().pixels;
+        assert_eq!(pixels[0], 0xff00_0000 | color);
+        assert_eq!(pixels[12 * 40 + 20], 0xffff_ffff);
+    }
+}
+
+#[test]
+fn offscreen_scale_changes_keep_buffers_and_apply_zoom_once() {
+    let mut renderer = Renderer::offscreen(60.0, 24.0, 1.0, Color::hex(0)).unwrap().with_buffers(2);
+    renderer.set_zoom(1.5);
+    renderer.draw(|_| {});
+    let buffers = |renderer: &Renderer| {
+        let Target::Image(images) = &renderer.target else {
+            unreachable!();
+        };
+        images.images.iter().map(|image| image.pixels.as_ptr()).collect::<Vec<_>>()
+    };
+    let before = buffers(&renderer);
+    renderer.resize_offscreen(30.0, 12.0, 2.0);
+    assert_eq!(buffers(&renderer), before);
+    assert!(renderer.is_invalidated());
+    assert_eq!(renderer.scale(), 3.0);
+    assert_eq!(renderer.logical_size(), (20.0, 8.0));
+    renderer.draw(|_| {});
+    renderer.resize_offscreen(30.0, 12.0, 2.0);
+    assert!(!renderer.is_invalidated());
+    assert_eq!(buffers(&renderer), before);
+    renderer.invalidate();
+    renderer.resize_offscreen(30.0, 12.0, 2.0);
+    assert!(renderer.is_invalidated());
+    renderer.set_zoom(1.0);
+    assert_eq!(renderer.scale(), 2.0);
+}
+
+#[test]
 fn opacity_fades_everything_drawn_inside_it() {
     let mut renderer = Renderer::offscreen(20.0, 10.0, 1.0, Color::hex(0x000000)).unwrap();
     renderer.draw(|frame| {

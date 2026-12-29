@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `Offscreen::resize` resizes an in-memory target without reloading fonts or losing its glyph cache and transparency setting. (#729)
 - Set the width and color of each edge with `border_t`, `border_r`, `border_b` and `border_l` on styles and containers. (#746)
 - Use `multi_touch` on a canvas or custom area to track fingers independently while other controls keep their usual tap, scroll and pinch gestures. (#727)
 - On macOS and iOS, `Options::spare_surface_idle_timeout` sets how long each window keeps its spare buffer before the system may reclaim it. (#702)

@@ -892,8 +892,18 @@ impl Renderer {
         Self::with_target(target, FontSystem::from_preload(fonts), scale, background)
     }
 
-    fn image_target(width: f32, height: f32, scale: f32) -> Target {
+    fn image_size(width: f32, height: f32, scale: f32) -> (u32, u32) {
         let (w, h) = ((width * scale) as u32, (height * scale) as u32);
+        // Canvas coordinates are signed, and the pixel count must fit in one buffer.
+        let fits = w.checked_mul(h).is_some_and(|n| n as usize <= isize::MAX as usize / 4);
+        if w > i32::MAX as u32 || h > i32::MAX as u32 || !fits {
+            return (0, 0);
+        }
+        (w, h)
+    }
+
+    fn image_target(width: f32, height: f32, scale: f32) -> Target {
+        let (w, h) = Self::image_size(width, height, scale);
         Target::Image(Images {
             images: vec![Snapshot {
                 pixels: vec![0; (w * h) as usize],
@@ -964,6 +974,9 @@ impl Renderer {
     }
 
     /// Returns the last completed offscreen frame, or `None` for a window.
+    ///
+    /// After [resizing](Self::resize_offscreen) to a different physical size, the snapshot
+    /// holds a blank image until the next draw.
     pub fn snapshot(&self) -> Option<&Snapshot> {
         match &self.target {
             Target::Window(..) => None,
@@ -1176,6 +1189,62 @@ impl Renderer {
         // The buffer's pixel density follows the display, not the zoom.
         presenter.resize(size.width, size.height, scale);
         self.stale |= (presenter.size(), self.scale) != before;
+    }
+
+    /// Resizes an offscreen image in logical pixels, keeping its fonts, zoom and drawing settings.
+    ///
+    /// The display scale determines the physical image size before zoom. A nonpositive or
+    /// nonfinite scale uses 1. Nonpositive dimensions give an empty image. Changing the physical
+    /// size or scale redraws the whole next frame. Does nothing for a window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(200.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.resize_offscreen(320.0, 180.0, 1.5);
+    /// assert_eq!(renderer.snapshot().unwrap().width, 480);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize_offscreen(&mut self, width: f32, height: f32, scale: f32) {
+        let Target::Image(images) = &mut self.target else {
+            return;
+        };
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let (w, h) = Self::image_size(width, height, scale);
+        let first = &images.images[0];
+        if (w, h) != (first.width, first.height) {
+            let len = (w * h) as usize;
+            for image in &mut images.images {
+                image.width = w;
+                image.height = h;
+                // Reuse storage during a drag, but release a much larger canvas.
+                if len <= image.pixels.capacity() / 4 {
+                    image.pixels = Vec::new();
+                }
+                image.pixels.clear();
+                image.pixels.resize(len, 0);
+            }
+            images.last = 0;
+            images.serial = 0;
+            images.drawn.fill(0);
+        } else if scale == self.display {
+            return;
+        }
+        self.display = scale;
+        self.scale = scale * self.zoom;
+        // Hints and uploads for the old viewport no longer describe this image.
+        self.base.clear();
+        self.cover = None;
+        self.changed = Region::EMPTY;
+        self.stale = true;
     }
 
     /// Sets how long an Apple window keeps its spare `IOSurface` after each presentation.

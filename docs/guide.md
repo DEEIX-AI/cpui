@@ -1067,6 +1067,11 @@ per-pixel alpha, for a host that composites the interface itself, such as a text
 scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
 drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
 
+When the host changes size or display scale, call `target.resize(width, height, scale)` with
+logical dimensions. The target keeps its fonts, glyph cache and transparency. A change in
+physical size gives a blank snapshot. Draw the next frame before uploading it. A change in
+physical size or scale makes that frame cover the whole image.
+
 `Offscreen::new` draws with the platform's fonts. `Offscreen::with_fonts` takes others, such as
 the app's own embedded in the program, the same on every machine; a browser has no fonts of its
 own, so a target there is created this way, followed by `transparent(true)` to keep alpha. To
