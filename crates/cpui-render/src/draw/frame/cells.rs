@@ -263,13 +263,13 @@ impl Frame<'_> {
             let found = (slot, resolved.glyph);
             if resolved.font_advance <= cell {
                 let offset = ((cell - resolved.advance) / 2.0).max(0.0);
-                let whole = self.glyphs.fonts.is_emoji_slot(slot);
                 self.draw_run_glyph(
                     &shared,
                     synthesized,
-                    (at.0 + offset, whole),
+                    (at.0 + offset, c),
                     found,
-                    (raster, hinted),
+                    Some((raster, hinted)),
+                    (0, 0),
                 );
             } else {
                 self.draw_wide_cell_char(synthesized, size, at, cell, false, c, found, color, clip);
