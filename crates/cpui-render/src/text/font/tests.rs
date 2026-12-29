@@ -849,12 +849,26 @@ fn a_font_already_open_serves_a_character_before_the_system_is_asked() {
     );
 }
 
-#[test]
-fn fine_weights_leave_slots_for_fallback_fonts() {
+fn inter_fonts() -> Fonts {
     const INTER: &[u8] = include_bytes!("../../../../../assets/fonts/Inter-Regular.ttf");
     const SEMIBOLD: &[u8] = include_bytes!("../../../../../assets/fonts/Inter-SemiBold.ttf");
     let specs = [FontSpec::Bytes(INTER), FontSpec::Bytes(SEMIBOLD)];
-    let mut fonts = fonts_with(&specs, &[], &[], (400, 400, 400));
+    fonts_with(&[], &specs, &[], (400, 400, 400))
+}
+
+#[test]
+fn bold_can_take_the_last_slot() {
+    let mut fonts = inter_fonts();
+    fonts.slots.resize_with(usize::from(u8::MAX), || Slot::Missing);
+    let (slot, glyph, _) = fonts.resolve_weighted(FontKind::Ui, 30, false, 'A');
+    assert_eq!(slot, u8::MAX);
+    assert_ne!(glyph, 0);
+    assert!(fonts.is_derived_slot(slot));
+}
+
+#[test]
+fn fine_weights_leave_slots_for_fallback_fonts() {
+    let mut fonts = inter_fonts();
     let (regular, _) = fonts.resolve(FontKind::Ui, false, 'A');
     while fonts.slots.len() < super::weight::FINE_WEIGHT_SLOTS {
         fonts.slots.push(Slot::Pending(Choices::files(Vec::new()), 0));

@@ -244,13 +244,14 @@ impl Fonts {
             .and_then(|(file, shift)| Face::open_at(file, shift.saturating_add(units)))
             .filter(|face| (face.gained - loaded.face.gained) * toward > 0.0);
         let derived = face.map(|face| {
+            let slot = self.slots.len() as u8;
             self.slots.push(Slot::Ready(Loaded {
                 face,
                 origin: None,
                 derived: Vec::new(),
                 slanted,
             }));
-            self.slots.len() as u8 - 1
+            slot
         });
         // Strokes are only widened, so a heavier face cannot make up a lighter weight: where the
         // family has none light enough, the one for the nearest hundred stands in.
