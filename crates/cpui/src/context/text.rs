@@ -8,7 +8,7 @@ use super::touch::{End, move_end};
 use crate::edit::Cursor;
 use crate::element::Content;
 use crate::id::Id;
-use crate::input::{Key, KeySet};
+use crate::input::{CursorIcon, Key, KeySet};
 use crate::rich::{Laid, Line};
 use crate::wrap::LineBox;
 
@@ -322,24 +322,35 @@ impl Context {
         })
     }
 
+    /// Plain and rich labels share selection and the edit menu.
+    pub(crate) fn register_selectable(&mut self, id: Id, node: u32) {
+        self.widgets.push((id, node));
+        self.selectables.push((id, node));
+        if self.secondary == Some(id) {
+            self.text_menu = Some(crate::ui::TextMenu::label(id, self.theme));
+        }
+        if self.hot == Some(id) || self.active == Some(id) {
+            self.cursor = CursorIcon::Text;
+        }
+    }
+
     /// Updates label selection and handles copy.
     pub(super) fn select_text(&mut self, renderer: &Renderer) {
-        let node_of = |list: &[(Id, u32)], id| list.iter().find(|(i, _)| *i == id).map(|&(_, n)| n);
-        let hit = (self.hot)
-            .and_then(|id| Some((id, node_of(&self.selectables, id)?)))
-            .zip(self.input.pointer);
-        // Keep the selection when pressing a handle or an edit menu.
-        let text_menu = self.text_menu.is_some_and(|m| self.menus.contains_key(&m.target));
-        let on_menu = text_menu || self.hot.is_some_and(|id| self.touch.contains(id));
-        if self.input.pressed && !on_menu {
-            self.text_selection = hit.map(|((id, node), at)| {
+        let node_of = |id| self.selectables.iter().find(|(i, _)| *i == id).map(|&(_, n)| n);
+        let hit = |target: Option<Id>| {
+            let id = target?;
+            Some((id, node_of(id)?, self.input.pointer?))
+        };
+        // Keep the selection when pressing its handles or menu.
+        if self.input.pressed
+            && !self.text_menu_pressed
+            && !self.hot.is_some_and(|id| self.touch.contains(id))
+        {
+            self.text_selection = hit(self.hot).map(|(id, node, at)| {
                 let pos = self.text_offset(renderer, node, at);
                 let s = self.text_of_node(node);
                 let cursor = match self.clicks {
-                    2 => {
-                        let word = crate::edit::word_at(s, pos);
-                        Cursor::span(word.start, word.end)
-                    }
+                    2 => Cursor::word(s, pos),
                     n if n >= 3 => Cursor::all(s),
                     _ => {
                         let same = self.text_selection.filter(|(i, _)| *i == id);
@@ -352,17 +363,14 @@ impl Context {
             });
         }
         // Long press selects the word.
-        if let Some(((id, node), at)) =
-            hit.filter(|((id, _), _)| self.touch.long_press == Some(*id))
-        {
+        if let Some((id, node, at)) = hit(self.touch.long_press) {
             let pos = self.text_offset(renderer, node, at);
-            let word = crate::edit::word_at(self.text_of_node(node), pos);
-            let cursor = Cursor::span(word.start, word.end);
+            let cursor = Cursor::word(self.text_of_node(node), pos);
             (self.text_selection, self.touch.owner) = (Some((id, cursor)), Some(id));
         }
         // A right click outside the selection selects the word there on Apple platforms, as
         // their text does, for the edit menu it opens.
-        if let Some(((id, node), at)) = hit.filter(|((id, _), _)| self.secondary == Some(*id))
+        if let Some((id, node, at)) = hit(self.secondary)
             && crate::platform::apple_keys()
         {
             let pos = self.text_offset(renderer, node, at);
@@ -371,12 +379,11 @@ impl Context {
                 s == id && c.has_selection() && (range.start..=range.end).contains(&pos)
             };
             if !self.text_selection.as_ref().is_some_and(selected) {
-                let word = crate::edit::word_at(self.text_of_node(node), pos);
-                self.text_selection = Some((id, Cursor::span(word.start, word.end)));
+                self.text_selection = Some((id, Cursor::word(self.text_of_node(node), pos)));
             }
         }
         if let Some((id, EditCommand::SelectAll)) = self.edit_command
-            && let Some(node) = node_of(&self.selectables, id)
+            && let Some(node) = node_of(id)
         {
             self.text_selection = Some((id, Cursor::all(self.text_of_node(node))));
             self.edit_command = None;
@@ -384,8 +391,8 @@ impl Context {
         let Some((id, mut cursor)) = self.text_selection else {
             return;
         };
-        let Some(node) = node_of(&self.selectables, id)
-            .filter(|&node| self.layers[node as usize] >= self.modal_floor())
+        let Some(node) =
+            node_of(id).filter(|&node| self.layers[node as usize] >= self.modal_floor())
         else {
             self.text_selection = None;
             return;

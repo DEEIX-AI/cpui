@@ -43,26 +43,23 @@ impl Ui<'_> {
     /// app gives it a context menu of its own, and sends the chosen command to it.
     pub(crate) fn text_menu(&mut self) {
         let ctx = &mut *self.ctx;
-        // Selectable text follows its selection, which it updates after building.
-        if let Some(menu) = ctx.text_menu.as_mut().filter(|m| !m.editable) {
-            let target = menu.target;
-            let selection = ctx.text_selection.filter(|&(s, _)| s == target);
-            menu.commands[1] = selection.is_some_and(|(_, c)| c.has_selection());
-        }
-        let Some(menu) = ctx.text_menu else {
+        let Some(mut menu) = ctx.text_menu else {
             return;
         };
-        // The app's own takes its place.
-        if ctx.context_menu_targets.contains(&menu.target) {
+        // The app replaces the menu, or the text is gone.
+        if ctx.context_menu_targets.contains(&menu.target)
+            || !ctx.widgets.iter().any(|&(w, _)| w == menu.target)
+        {
             ctx.text_menu = None;
             return;
         }
-        // Gone with its text.
-        if !ctx.widgets.iter().any(|&(w, _)| w == menu.target) {
-            ctx.menus.remove(&menu.target);
-            ctx.text_menu = None;
-            return;
+        if !menu.editable {
+            menu.commands[EditCommand::Copy as usize] = ctx
+                .text_selection
+                .is_some_and(|(id, cursor)| id == menu.target && cursor.has_selection());
         }
+        let id = menu.target.with("text menu");
+        let escape = ctx.input.keys.contains(&Key::Escape) && ctx.menus.contains_key(&id);
         let target = self.respond(menu.target);
         let l = self.ctx.locale;
         let items = [
@@ -73,40 +70,34 @@ impl Ui<'_> {
         ];
         let (mut shown, mut chosen) = (false, None);
         self.with_theme(menu.theme, |ui| {
-            ui.key("cpui-text-menu", |ui| {
-                ui.context_menu(&target).children(|ui| {
-                    shown = true;
-                    for (command, text, key) in items {
-                        if !menu.editable
-                            && matches!(command, EditCommand::Cut | EditCommand::Paste)
-                        {
-                            continue;
-                        }
-                        if command == EditCommand::SelectAll {
-                            ui.menu_separator();
-                        }
-                        let item = ui.menu_item(text).shortcut(Shortcut::command(key));
-                        if item.disabled(!menu.commands[command as usize]).clicked() {
-                            chosen = Some(command);
-                        }
+            ui.context_menu(&target).show(id, |ui| {
+                shown = true;
+                for (command, text, key) in items {
+                    if !menu.editable && matches!(command, EditCommand::Cut | EditCommand::Paste) {
+                        continue;
                     }
-                })
+                    if command == EditCommand::SelectAll {
+                        ui.menu_separator();
+                    }
+                    let item = ui.menu_item(text).shortcut(Shortcut::command(key));
+                    if item.disabled(!menu.commands[command as usize]).clicked() {
+                        chosen = Some(command);
+                    }
+                }
             })
         });
         let ctx = &mut *self.ctx;
-        if !shown {
+        // On the opening frame no time may have elapsed for the fade yet.
+        let open = ctx.menus.contains_key(&id);
+        if !shown && !open {
             ctx.text_menu = None;
-            // Escape closes the menu alone: the input keeps the keyboard.
-            if menu.editable && ctx.input.keys.contains(&Key::Escape) {
-                ctx.focus = Some(menu.target);
-            }
         }
         if let Some(command) = chosen {
             ctx.edit_command = Some((menu.target, command));
-            // The input keeps the keyboard, as after its keys.
-            if menu.editable {
-                ctx.focus = Some(menu.target);
-            }
+        }
+        // Return the keyboard when the menu closes, before the fade ends.
+        if menu.editable && (chosen.is_some() || (escape && !open)) {
+            ctx.focus = Some(menu.target);
         }
     }
 }

@@ -562,11 +562,10 @@ impl<'v> Editor<'v, '_> {
 
     /// Selects the word at `pos`. A password is one word, so word boundaries stay hidden.
     fn select_word(&mut self, pos: usize) {
-        let word = match self.layout.password {
-            true => 0..self.value.len(),
-            false => edit::word_at(self.value, pos),
+        self.cursor = match self.layout.password {
+            true => Cursor::all(self.value),
+            false => Cursor::word(self.value, pos),
         };
-        self.cursor = Cursor::span(word.start, word.end);
         self.goal = None;
     }
 

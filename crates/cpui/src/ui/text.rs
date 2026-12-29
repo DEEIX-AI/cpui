@@ -5,7 +5,6 @@ use cpui_render::{Color, Font, FontKind, FontWeight};
 
 use super::{Element, Kind, Response, TextSpec, Ui, Widget};
 use crate::id::Id;
-use crate::input::CursorIcon;
 use crate::style::{Align, Length, Sizing};
 
 /// The font settings a container gives the text inside, which a text sets over.
@@ -567,15 +566,7 @@ impl Widget for Text {
         let response = ui.respond(self.id);
         let node = ui.text_node(self.spec);
         if self.selectable {
-            let ctx = &mut *ui.ctx;
-            ctx.widgets.push((self.id, node));
-            ctx.selectables.push((self.id, node));
-            if ctx.secondary == Some(self.id) {
-                ctx.text_menu = Some(super::TextMenu::label(self.id, ctx.theme));
-            }
-            if ctx.hot == Some(self.id) || ctx.active == Some(self.id) {
-                ctx.cursor = CursorIcon::Text;
-            }
+            ui.ctx.register_selectable(self.id, node);
         }
         let role = if self.heading {
             Role::Heading

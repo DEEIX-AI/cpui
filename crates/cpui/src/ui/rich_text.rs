@@ -710,7 +710,9 @@ impl<K> Element<'_, '_, RichText<K>> {
     /// Lets the user select across the runs and copy them as plain text.
     ///
     /// Dragging selects, a double click selects a word and a triple click everything, as in
-    /// selectable [text](Ui::text). A press on a link or tag clicks it instead.
+    /// selectable [text](Ui::text). A primary click on a link or tag activates it instead.
+    /// A right click anywhere in the paragraph offers Copy and Select All unless the app supplies a
+    /// [context menu](Ui::context_menu) for the paragraph.
     ///
     /// # Examples
     ///
@@ -898,6 +900,11 @@ impl<K> Element<'_, '_, RichText<K>> {
 impl<K> Widget for RichText<K> {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let disabled = ui.disabled;
+        // Links and tags handle primary and middle clicks. A right click belongs to the
+        // selectable paragraph, including when the app supplies its menu.
+        if self.selectable && self.hovered && ui.ctx.secondary.is_some() {
+            ui.ctx.secondary = Some(self.id);
+        }
         let mut response = ui.respond(self.id);
         // Links take focus and claim Space and Enter only when the paragraph is enabled.
         for i in self.links.start as usize..self.links.end as usize {
@@ -956,11 +963,7 @@ impl<K> Widget for RichText<K> {
             selection: 0..0,
         });
         if self.selectable {
-            ctx.widgets.push((self.id, node));
-            ctx.selectables.push((self.id, node));
-            if ctx.hot == Some(self.id) || ctx.active == Some(self.id) {
-                ctx.cursor = CursorIcon::Text;
-            }
+            ctx.register_selectable(self.id, node);
         }
         // A link without text has nothing to point at or name.
         let links = (self.links.start as usize..self.links.end as usize).filter(|&i| {

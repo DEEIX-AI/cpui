@@ -62,8 +62,8 @@ fn words_skip_spaces_and_punctuation() {
     assert_eq!(next_word(text, 5), 10);
     assert_eq!(prev_word(text, text.len()), 11);
     assert_eq!(prev_word(text, 11), 7);
-    assert_eq!(word_at(text, 8), 7..10);
-    assert_eq!(word_at(text, text.len()), 11..16);
+    assert_eq!(Cursor::word(text, 8).selection(), 7..10);
+    assert_eq!(Cursor::word(text, text.len()).selection(), 11..16);
 }
 
 #[test]

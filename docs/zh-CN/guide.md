@@ -119,6 +119,8 @@ fn toolbar(ui: &mut Ui<'_>, name: &mut String, saved: &mut bool) {
 
 `ui.rich_text` 排版由若干片段组成的一段文字，每个片段有自己的样式：`text`、`bold`、`italic`、`code`、链接 `link` 或标签 `tag`，样式可以叠加，例如 `t.bold("现在").italic()`。各片段像普通文字一样一起折行，加上 `selectable()` 后可以跨片段选中，复制得到纯文本。Markdown 等标记由应用自己解析成片段。
 
+右键点击可选文本会打开包含“复制”和“全选”的菜单。“复制”保留跨片段的选区内容，“全选”只选中当前段落。要使用自定义菜单，把该段落的 `Response` 传给 `ui.context_menu`。
+
 链接和标签带有应用指定的键。它们可以用 Tab 到达，用回车或空格激活，读屏软件把它们列为链接。`clicked_key()` 返回被点击的那一个的键：
 
 ```rust

@@ -628,6 +628,8 @@ pub struct Context {
     pub(crate) edit_command: Option<(Id, text::EditCommand)>,
     /// The edit menu a right click opened on a text input or selectable text.
     pub(crate) text_menu: Option<crate::ui::TextMenu>,
+    /// A press in the selected label's context menu, even if the choice closed it this pass.
+    pub(crate) text_menu_pressed: bool,
     /// The first nodes of the touch selection and of the edit menu, which end the tree.
     text_floats: (usize, usize),
     /// Widgets the app gives a context menu of its own, this pass.
@@ -1056,6 +1058,7 @@ impl Context {
             editables: Vec::new(),
             edit_command: None,
             text_menu: None,
+            text_menu_pressed: false,
             text_floats: (0, 0),
             context_menu_targets: IdSet::default(),
             menu_claim: None,
@@ -1707,6 +1710,7 @@ impl Context {
         self.tab_skipped.clear();
         self.reveal_on_focus.clear();
         self.context_menu_targets.clear();
+        self.text_menu_pressed = false;
         self.menu_claim = None;
         self.modal_before = self.modal.is_some();
         self.modal = None;
