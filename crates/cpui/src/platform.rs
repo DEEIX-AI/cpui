@@ -43,13 +43,13 @@ use windows::{set_text as set_system_text, text as system_text};
 #[cfg(windows)]
 pub(crate) use windows::raise_file_dialog;
 
-/// Prepares the event loop: on Windows, to read the flags of wheel messages.
+/// Prepares the event loop: on Windows, to distinguish mouse, wheel and touch input.
 #[cfg(not(target_os = "android"))]
 pub(crate) fn prepare_event_loop<T>(builder: &mut winit::event_loop::EventLoopBuilder<T>) {
     #[cfg(windows)]
     winit::platform::windows::EventLoopBuilderExtWindows::with_msg_hook(
         builder,
-        windows::watch_wheel,
+        windows::filter_input,
     );
     #[cfg(not(windows))]
     let _ = builder;
