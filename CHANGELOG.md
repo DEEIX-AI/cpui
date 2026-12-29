@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- `multi_touch` on a canvas or custom area tracks fingers independently. Read active touches and their events with `Painter::contacts` or `Ui::contacts_on`. (#699)
 - On macOS and iOS, `Options::spare_surface_idle_timeout` sets how long each window keeps its spare buffer before the system may reclaim it. (#702)
 - `value_tooltip` shows the value of the thumb under the pointer or moved by the keyboard, including endpoints between steps. Range sliders show one value at a time. (#695)
 - `select`, `combobox` and `multi_combobox` take `groups` for list headings and `clearable` for a clear button. Clearing skips disabled choices and cannot select a disabled default. (#695)
