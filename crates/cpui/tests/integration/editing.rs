@@ -423,6 +423,26 @@ fn dragging_selects_text() {
 }
 
 #[test]
+fn clicking_password_dots_keeps_graphemes_whole() {
+    for first in ["e\u{301}", "👍🏽", "🇨🇳", "👩‍💻"] {
+        let value = format!("{first}Z");
+        let mut h = form(&value, false);
+        h.app.password = true;
+        h.focus();
+        h.keys(&[Key::Home]);
+        let start = h.app.selection.unwrap().caret_rect;
+        h.keys(&[Key::Right]);
+        let end = h.app.selection.unwrap();
+        assert_eq!(end.caret, first.len());
+        h.single_click(((start.x + end.caret_rect.x) / 2.0, start.y + start.h / 2.0));
+        let caret = h.app.selection.unwrap().caret;
+        assert!(caret == 0 || caret == first.len(), "{first} at {caret}");
+        h.keys(&[Key::Backspace]);
+        assert_eq!(h.app.value, if caret == 0 { &value } else { "Z" });
+    }
+}
+
+#[test]
 fn passwords_are_masked_and_cannot_be_copied() {
     use cpui::accesskit::Role;
     let mut harness = form("密码ab", false);

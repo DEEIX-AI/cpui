@@ -360,8 +360,21 @@ impl Layout<'_> {
             let dot = masked(text, |dots| {
                 self.fonts.index_at(self.face, dots, crate::wrap::paragraph_dir(dots, 0), x)
             }) / DOT.len();
-            let pos = text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
-            return (pos, Affinity::Before);
+            // Several dots can represent one grapheme. Land on its nearer edge.
+            let mut remaining = dot;
+            for (start, grapheme) in text.grapheme_indices(true) {
+                let count = grapheme.chars().count();
+                if remaining < count {
+                    let at = if remaining * 2 < count {
+                        start
+                    } else {
+                        start + grapheme.len()
+                    };
+                    return (at, Affinity::Before);
+                }
+                remaining -= count;
+            }
+            return (text.len(), Affinity::Before);
         }
         let i = ((y / self.line_box.advance).floor().max(0.0) as usize).min(lines.len() - 1);
         let (start, end) = lines[i];
