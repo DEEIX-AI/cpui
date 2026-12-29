@@ -309,6 +309,10 @@ impl View {
     pub(super) fn new(key: Window, options: Options, style: Style, waker: Waker) -> View {
         let (light, dark, appearance, locale, text_scale, zoom) = style;
         let mut ctx = Context::new(light);
+        #[cfg(any(target_os = "macos", windows))]
+        {
+            ctx.write_cut = Some(platform::set_clipboard_text);
+        }
         ctx.set_themes(light, dark);
         ctx.set_appearance(appearance);
         ctx.set_locale(locale);
@@ -865,8 +869,8 @@ impl View {
         }
         self.sync_ime(&output, tapped, composing, trace);
         if let Some(text) = &output.clipboard {
-            platform::set_clipboard_text(text);
-            if trace {
+            let written = platform::set_clipboard_text(text);
+            if trace && written {
                 eprintln!("cpui: clipboard set, {} chars", text.chars().count());
             }
         }

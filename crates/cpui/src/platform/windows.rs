@@ -195,15 +195,17 @@ pub(crate) fn text() -> Option<String> {
     })
 }
 
-pub(crate) fn set_text(text: &str) {
+pub(crate) fn set_text(text: &str) -> bool {
     let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
     let bytes: Vec<u8> = wide.iter().flat_map(|unit| unit.to_ne_bytes()).collect();
     with_clipboard(|| {
         // SAFETY: the clipboard is open.
-        unsafe { EmptyClipboard() };
-        put(CF_UNICODETEXT, &bytes);
-        Some(())
-    });
+        if unsafe { EmptyClipboard() } == 0 {
+            return None;
+        }
+        put(CF_UNICODETEXT, &bytes).then_some(())
+    })
+    .is_some()
 }
 
 /// Copies an image: as the PNG that browsers and other programs read first, and as a bitmap with
@@ -228,24 +230,26 @@ pub(crate) fn set_image(image: &ClipboardImage) {
 
 /// Puts `bytes` on the open clipboard in `format`, in movable global memory, which the system
 /// owns once it takes it.
-fn put(format: u32, bytes: &[u8]) {
+fn put(format: u32, bytes: &[u8]) -> bool {
     // SAFETY: the clipboard is open; the memory is written within its size, and freed here if the
     // system does not take it.
     unsafe {
         let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
         if memory.is_null() {
-            return;
+            return false;
         }
         let data = GlobalLock(memory).cast::<u8>();
         if data.is_null() {
             GlobalFree(memory);
-            return;
+            return false;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
         GlobalUnlock(memory);
         if SetClipboardData(format, memory).is_null() {
             GlobalFree(memory);
+            return false;
         }
+        true
     }
 }
 

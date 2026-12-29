@@ -115,9 +115,9 @@ pub(crate) fn image() -> Option<Vec<u8>> {
     })
 }
 
-pub(crate) fn set_text(text: &str) {
+pub(crate) fn set_text(text: &str) -> bool {
     let Some(string) = ns_string(text) else {
-        return;
+        return false;
     };
     // SAFETY: public pasteboard methods on the main thread; `string` is a valid NSString.
     unsafe {
@@ -125,12 +125,15 @@ pub(crate) fn set_text(text: &str) {
         {
             let board: *mut AnyObject = msg_send![class!(NSPasteboard), generalPasteboard];
             let _: isize = msg_send![board, clearContents];
-            let _: Bool = msg_send![board, setString: &*string, forType: NSPasteboardTypeString];
+            let written: Bool =
+                msg_send![board, setString: &*string, forType: NSPasteboardTypeString];
+            written.as_bool()
         }
         #[cfg(target_os = "ios")]
         {
             let board: *mut AnyObject = msg_send![class!(UIPasteboard), generalPasteboard];
             let _: () = msg_send![board, setString: &*string];
+            true
         }
     }
 }

@@ -87,11 +87,15 @@ pub(crate) fn clipboard_text() -> Option<String> {
 }
 
 /// Writes `\r\n` newlines on Windows.
-pub(crate) fn set_clipboard_text(text: &str) {
-    if cfg!(windows) {
-        set_system_text(&windows_newlines(text));
-    } else {
+pub(crate) fn set_clipboard_text(text: &str) -> bool {
+    #[cfg(windows)]
+    return set_system_text(&windows_newlines(text));
+    #[cfg(target_vendor = "apple")]
+    return set_system_text(text);
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    {
         set_system_text(text);
+        true
     }
 }
 
@@ -103,6 +107,7 @@ fn unix_newlines(text: String) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
 fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
 }
