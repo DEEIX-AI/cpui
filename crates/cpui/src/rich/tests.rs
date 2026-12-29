@@ -31,13 +31,7 @@ fn a_range_measures_as_its_runs_with_their_padding() {
     let fonts = fonts();
     let text = "plain code";
     let runs = runs(text, &[(6, RunKind::Text, 0.0), (10, RunKind::Code, 4.0)]);
-    let mut widths = RunWidths {
-        fonts: &fonts,
-        runs: &runs,
-        base: 0,
-        font: Font::ui(SIZE),
-        whole: false,
-    };
+    let mut widths = widths(&fonts, &runs);
     let m = |s: &str| fonts.measure(Font::ui(SIZE), s);
     let whole = widths.width(text, 0..text.len());
     assert!((whole - (m("plain ") + m("code") + 8.0)).abs() < 0.01);
@@ -57,31 +51,24 @@ fn a_tag_keeps_its_words_together_and_breaks_beside() {
         (0, RunKind::Text, 0.0),
     ];
     let runs = runs(text, &cuts);
-    let widths = RunWidths {
-        fonts: &fonts,
-        runs: &runs,
-        base: 0,
-        font: Font::ui(SIZE),
-        whole: false,
-    };
+    let mut widths = widths(&fonts, &runs);
     assert!(!widths.glued(4) && widths.glued(9) && !widths.glued(17));
-    let tag = widths_of(&fonts, &runs, text, 4..17);
+    let tag = widths.width(text, 4..17);
     let mut lines = Vec::new();
     // Room for "ask @ada" but not the whole tag.
     let narrow = tag - 1.0 + fonts.measure(Font::ui(SIZE), "ask ");
-    break_lines(text, narrow, widths, |r| lines.push(&text[r]));
-    assert_eq!(lines, ["ask", "@ada lovelace", "now"]);
+    break_lines(text, narrow, None, widths, &mut lines);
+    assert!(lines.into_iter().map(|(a, b)| &text[a..b]).eq(["ask", "@ada lovelace", "now"]));
 }
 
-fn widths_of(fonts: &FontSystem, runs: &[Run], text: &str, range: std::ops::Range<usize>) -> f32 {
-    let mut widths = RunWidths {
+fn widths<'a>(fonts: &'a FontSystem, runs: &'a [Run]) -> RunWidths<'a> {
+    RunWidths {
         fonts,
         runs,
         base: 0,
         font: Font::ui(SIZE),
         whole: false,
-    };
-    widths.width(text, range)
+    }
 }
 
 #[test]
@@ -166,7 +153,7 @@ fn a_tab_reaches_its_stop_from_the_start_of_the_line_across_runs() {
     // The second run starts after the first "i", yet its tab ends where one of the whole line would.
     let pieces = lay_out(&fonts, text, &runs, Direction::Ltr);
     assert_eq!(pieces.last().unwrap().x, stop);
-    let whole = widths_of(&fonts, &runs, text, 0..text.len());
+    let whole = widths(&fonts, &runs).width(text, 0..text.len());
     assert_eq!(whole, stop + fonts.measure(Font::ui(SIZE), "c"));
 }
 

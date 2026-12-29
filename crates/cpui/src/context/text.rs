@@ -9,7 +9,7 @@ use crate::edit::Cursor;
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{Key, KeySet};
-use crate::rich::{Laid, Line, RunWidths};
+use crate::rich::{Laid, Line};
 use crate::wrap::LineBox;
 
 /// A command of the edit menu of a text input or selectable text, which touch or a right click
@@ -48,52 +48,26 @@ impl Context {
             let metrics = *metrics;
             let node = &self.tree.nodes[i];
             let width = node.rect.w - node.style.padding.left - node.style.padding.right;
+            if !wrap && node.content.0 <= width + 0.5 {
+                continue;
+            }
+            let fonts = renderer.font_system();
             let s = &self.strings[range.start as usize..range.end as usize];
-            let mut width_of = crate::wrap::LabelMeasure::new(renderer.font_system(), face, s);
-            let room = || renderer.font_system().measure(face, crate::wrap::ELLIPSIS);
             let source = Source {
                 font: face,
                 text: s,
                 runs: &[],
             };
+            let fit = if wrap { Fit::Wrap(clamp) } else { Fit::Cut };
             let start = self.lines.len() as u32;
-            let lines = &mut self.lines;
-            let mut push = |r: std::ops::Range<usize>| {
-                lines.push((range.start + r.start as u32, range.start + r.end as u32));
-            };
-            let cut = if !wrap {
-                if node.content.0 <= width + 0.5 {
-                    continue;
-                }
-                let end = self.labels.cut(source, width, || {
-                    crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut width_of)
-                });
-                push(0..end);
-                true
-            } else {
-                let (lines, cut) = self.labels.lines(source, (width, Fit::Wrap(clamp)), |lines| {
-                    let line = |r| lines.push(r);
-                    match clamp {
-                        Some(max) => {
-                            let room = room();
-                            crate::wrap::clamp_lines(
-                                s,
-                                width + 0.5,
-                                max as usize,
-                                room,
-                                width_of,
-                                line,
-                            )
-                        }
-                        None => {
-                            crate::wrap::break_lines(s, width + 0.5, width_of, line);
-                            false
-                        }
-                    }
-                });
-                lines.iter().cloned().for_each(push);
-                cut
-            };
+            let cut = self.labels.fit(
+                source,
+                (width, fit),
+                fonts,
+                || crate::wrap::LabelMeasure::new(fonts, face, s),
+                range.start,
+                &mut self.lines,
+            );
             let count = self.lines.len() - start as usize;
             if wrap {
                 self.tree.nodes[i].content.1 = metrics.height(count);
@@ -130,51 +104,26 @@ impl Context {
         let fonts = renderer.font_system();
         let s = &self.strings[range.start as usize..range.end as usize];
         let own = &self.runs[runs.start as usize..runs.end as usize];
-        let whole = crate::wrap::marks_need_lines(s);
-        let widths = || RunWidths {
-            fonts,
-            runs: own,
-            base: range.start,
-            font: face,
-            whole,
-        };
-        let source = Source {
-            font: face,
-            text: s,
-            runs: own,
-        };
         let first_line = self.lines.len();
-        let room = || fonts.measure(face, crate::wrap::ELLIPSIS);
-        let lines = &mut self.lines;
-        let mut push = |r: std::ops::Range<usize>| {
-            lines.push((range.start + r.start as u32, range.start + r.end as u32));
-        };
-        // Room for the ellipsis that ends the last line, if it has one.
         let ellipsis = if !wrap && node.content.0 <= width + 0.5 {
-            push(0..s.len());
+            self.lines.push((range.start, range.end));
             None
-        } else if !wrap {
-            let end = self.labels.cut(source, width, || {
-                crate::wrap::truncate(s, 0..s.len(), width + 0.5 - room(), &mut widths())
-            });
-            push(0..end);
-            Some(room())
         } else {
-            let (lines, cut) = self.labels.lines(source, (width, Fit::Wrap(clamp)), |lines| {
-                let (width, line) = (width + 0.5, |r| lines.push(r));
-                match clamp {
-                    Some(max) => {
-                        let max = max as usize;
-                        crate::wrap::clamp_lines(s, width, max, room(), widths(), line)
-                    }
-                    None => {
-                        crate::wrap::break_lines(s, width, widths(), line);
-                        false
-                    }
-                }
-            });
-            lines.iter().cloned().for_each(push);
-            cut.then(room)
+            let source = Source {
+                font: face,
+                text: s,
+                runs: own,
+            };
+            let fit = if wrap { Fit::Wrap(clamp) } else { Fit::Cut };
+            let cut = self.labels.fit(
+                source,
+                (width, fit),
+                fonts,
+                || source.run_widths(fonts, range.start, true),
+                range.start,
+                &mut self.lines,
+            );
+            cut.then(|| fonts.measure(face, crate::wrap::ELLIPSIS))
         };
         let layout = Line {
             fonts,

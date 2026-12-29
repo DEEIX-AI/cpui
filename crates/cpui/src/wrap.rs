@@ -1,4 +1,4 @@
-//! Line wrapping without allocation.
+//! Line wrapping into reusable buffers.
 //!
 //! Lines break where the Unicode line breaking algorithm allows (see [`breaks`]) and at `\n`. An
 //! unbreakable run wider than the line is split by grapheme. Trailing spaces take no width. Punctuation
@@ -228,8 +228,20 @@ impl Measure for LabelMeasure<'_> {
 /// ellipsis or quote beside CJK characters depends on the rest of the line it ends up in.
 pub(crate) fn marks_need_lines(text: &str) -> bool {
     let mark = |c| matches!(c, '\u{A1}'..='\u{BF}' | '\u{2010}'..='\u{203E}');
-    // CJK starts at U+2E80.
-    text.contains(mark) && text.chars().any(|c| c >= '\u{2E80}')
+    // Only these two UTF-8 lead bytes can start a mark. Skip blocks that have
+    // neither, then decode from the first candidate block, not from the start.
+    let mut start = 0;
+    for block in text.as_bytes().chunks(1024) {
+        if block.contains(&0xe2) || block.contains(&0xc2) {
+            // A split character started in the preceding block and cannot be a mark.
+            while !text.is_char_boundary(start) {
+                start += 1;
+            }
+            return text[start..].contains(mark) && text.chars().any(|c| c >= '\u{2E80}');
+        }
+        start += block.len();
+    }
+    false
 }
 
 /// Returns the end of the bytes of `text[range]` kept when truncating them to `width`, without
@@ -440,57 +452,38 @@ fn glue(
     unit
 }
 
-/// Passes each line's byte range, without trailing spaces or `\n`, to `line`.
-///
-/// Returns the line count, at least 1. Leading indent stays with the first visible character.
+/// Wraps a label without trailing spaces. Returns whether the last line
+/// needed cutting to leave room for the ellipsis.
 pub(crate) fn break_lines(
     text: &str,
     width: f32,
+    clamp: Option<(usize, f32)>,
     mut width_of: impl Measure,
-    line: impl FnMut(Range<usize>),
-) -> usize {
-    wrap_lines(text, 0, width, &mut width_of, true, usize::MAX, line)
-}
-
-/// As [`break_lines`], but passing at most `max` lines. When visible text follows the last one, it
-/// is cut to leave `room` for an ellipsis, as [`truncate`] cuts, and this returns true.
-pub(crate) fn clamp_lines(
-    text: &str,
-    width: f32,
-    max: usize,
-    room: f32,
-    mut width_of: impl Measure,
-    mut line: impl FnMut(Range<usize>),
+    lines: &mut Vec<(usize, usize)>,
 ) -> bool {
-    let mut last = None;
-    wrap_lines(text, 0, width, &mut width_of, true, max, |r| {
-        if let Some(before) = last.replace(r) {
-            line(before);
-        }
-    });
-    let last = last.unwrap_or(0..0);
-    if text[last.end..].trim().is_empty() {
-        line(last);
+    let max = clamp.map_or(usize::MAX, |(limit, _)| limit);
+    wrap_lines(text, 0, width, &mut width_of, true, max, lines);
+    let (Some((_, room)), Some((start, end))) = (clamp, lines.last_mut()) else {
+        return false;
+    };
+    if text[*end..].trim().is_empty() {
         return false;
     }
-    // The rest of its paragraph, cut to fit with the ellipsis.
-    let end = text[last.start..].find('\n').map_or(text.len(), |n| last.start + n);
-    let cut = truncate(text, last.start..end, width - room, &mut width_of);
-    line(last.start..cut);
+    // Fit the rest of the last paragraph on its final visible line.
+    let stop = text[*start..].find('\n').map_or(text.len(), |n| *start + n);
+    *end = truncate(text, *start..stop, width - room, &mut width_of);
     true
 }
 
-/// As [`break_lines`], but keeping each line's trailing spaces, which still do not count toward its
-/// width, so that the caret, a selection and input method text can sit among or after them.
-/// Wraps from byte `from`, the start of a paragraph.
+/// An editable line keeps trailing spaces so the caret and selection can reach them.
 fn break_editable_lines(
     text: &str,
     from: usize,
     width: f32,
     width_of: &mut impl Measure,
-    line: impl FnMut(Range<usize>),
-) -> usize {
-    wrap_lines(text, from, width, width_of, false, usize::MAX, line)
+    lines: &mut Vec<(usize, usize)>,
+) {
+    wrap_lines(text, from, width, width_of, false, usize::MAX, lines);
 }
 
 /// Wraps one tracked paragraph by measuring candidates as they will be drawn.
@@ -547,7 +540,7 @@ fn wrap_tracked(
     false
 }
 
-/// Wraps from byte `from`, the start of a paragraph, stopping after `max` lines.
+/// Replaces the output with at most `max` lines, starting at paragraph boundary `from`.
 fn wrap_lines(
     text: &str,
     from: usize,
@@ -555,14 +548,13 @@ fn wrap_lines(
     width_of: &mut impl Measure,
     trim: bool,
     max: usize,
-    mut line: impl FnMut(Range<usize>),
-) -> usize {
-    let mut lines = 0;
-    // Returns whether `max` lines are out.
+    lines: &mut Vec<(usize, usize)>,
+) {
+    lines.clear();
     let mut emit = |r: Range<usize>| {
-        line(if trim { trim_end(text, r) } else { r });
-        lines += 1;
-        lines >= max
+        let r = if trim { trim_end(text, r) } else { r };
+        lines.push((r.start, r.end));
+        lines.len() >= max
     };
     // Between two characters, the widths of the parts do not add up to the line's: kerning,
     // ligatures and joining scripts would leave lines short.
@@ -573,7 +565,7 @@ fn wrap_lines(
         let end = base + paragraph.len();
         if whole {
             if wrap_tracked(text, base..end, width, width_of, &mut ends, &mut emit) {
-                return lines;
+                return;
             }
             base = end + 1;
             continue;
@@ -602,7 +594,7 @@ fn wrap_lines(
             // Blanks alone, as a tab after another, hang at the end of the line.
             if ink && !trimmed.is_empty() && used + seam + visible > width {
                 if emit(start..unit.start) {
-                    return lines;
+                    return;
                 }
                 (start, used, ink, seam, visible) = (unit.start, 0.0, false, 0.0, alone);
                 (anchor, anchored) = (start, 0.0);
@@ -619,7 +611,7 @@ fn wrap_lines(
                         let least = first_ink(text, start..at).unwrap_or(at);
                         let cut = break_before_marks(text, least, at);
                         if emit(start..cut) {
-                            return lines;
+                            return;
                         }
                         let moved = cut..at;
                         (start, used) = (cut, width_of.width(text, moved.clone()));
@@ -645,11 +637,10 @@ fn wrap_lines(
             }
         }
         if emit(start..end) {
-            return lines;
+            return;
         }
         base = end + 1;
     }
-    lines
 }
 
 /// The text and width a list of lines was wrapped from, so that wrapping a changed text again
@@ -682,17 +673,15 @@ impl Wrapped {
     ) {
         let (whole, anywhere) = (width_of.whole_line(), width_of.anywhere());
         let key = Some((width.to_bits(), measure.0, measure.1, whole, anywhere));
+        let changed = self.text != text;
         if self.key != key || lines.is_empty() || self.measured == self.widths.is_empty() {
-            lines.clear();
-            break_editable_lines(text, 0, width, &mut width_of, |r| {
-                lines.push((r.start, r.end))
-            });
+            break_editable_lines(text, 0, width, &mut width_of, lines);
             self.widths.clear();
             if self.measured {
                 let widths = lines.iter().map(|&(a, b)| width_of.width(text, a..b));
                 self.widths.extend(widths);
             }
-        } else if self.text != text {
+        } else if changed {
             let old = self.text.as_str();
             let mut prefix = common_prefix(old.as_bytes(), text.as_bytes());
             let room = old.len().min(text.len()) - prefix;
@@ -711,11 +700,8 @@ impl Wrapped {
             let from = lines.partition_point(|&(a, _)| a < start);
             let to = lines.partition_point(|&(a, _)| a <= old_end);
             let redone = &mut self.redone;
-            redone.clear();
             // Cut after the last paragraph only: offsets stay those of the whole text.
-            break_editable_lines(&text[..end], start, width, &mut width_of, |r| {
-                redone.push((r.start, r.end));
-            });
+            break_editable_lines(&text[..end], start, width, &mut width_of, redone);
             for line in &mut lines[to..] {
                 line.0 = line.0 + text.len() - old.len();
                 line.1 = line.1 + text.len() - old.len();
@@ -727,7 +713,7 @@ impl Wrapped {
             lines.splice(from..to, redone.drain(..));
         }
         self.key = key;
-        if self.text != text {
+        if changed {
             self.text.clear();
             self.text.push_str(text);
         }
