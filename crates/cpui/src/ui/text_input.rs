@@ -979,15 +979,25 @@ impl Widget for TextInput<'_> {
         });
         let pressing = ctx.input.pressed || ctx.input.down || ctx.input.released;
         let pressed = pressing || ctx.input.secondary;
+        // Reflow may move the caret without changing its byte position. Respect a user who
+        // scrolled away from it before the resize.
+        let resized = focused
+            && ctx.followed.input == Some(id)
+            && ctx.followed.visible_in.is_some_and(|old| old != view);
         let followed = focused && last.w > 0.0 && ctx.followed.update(id, shown, pressed);
         let moved = response.changed || steered || followed || kept.is_some() && cursor != before;
-        if moved {
+        if moved || resized {
             scroll = editor.scroll_to(caret_point, scroll, view, extent);
             let offset = if multiline { scroll.1 } else { scroll.0 };
             ctx.scroll.entry(id).or_default().offset = offset;
             if let Some(x) = sideways {
                 ctx.scroll.entry(x).or_default().offset = scroll.0;
             }
+        }
+        if focused {
+            let (x, y) = (caret_point.0 - scroll.0, caret_point.1 - scroll.1);
+            ctx.followed.visible_in =
+                (x >= 0.0 && x < view.0 && y >= 0.0 && y < view.1).then_some(view);
         }
         let local_caret_rect = Rect::new(
             last.x + inset - scroll.0 + caret_point.0,
@@ -1227,6 +1237,8 @@ impl Widget for TextInput<'_> {
 #[derive(Default)]
 pub(crate) struct Followed {
     pub(crate) input: Option<Id>,
+    /// Viewport of the last focused input, while its caret was visible.
+    visible_in: Option<(f32, f32)>,
     preedit: String,
     /// Where the caret was in the text while composing.
     at: usize,

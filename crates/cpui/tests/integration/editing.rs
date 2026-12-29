@@ -13,6 +13,8 @@ struct Form {
     value: String,
     multiline: bool,
     password: bool,
+    width: Option<f32>,
+    across: bool,
     read_only: bool,
     max_length: Option<usize>,
     search: bool,
@@ -38,6 +40,8 @@ impl App for Form {
                 ui.take_key(key);
             }
             let input = ui.text_input(&mut self.value);
+            let input = input.when_some(self.width, |i, w| i.w(w));
+            let input = input.when(self.across, |i| i.no_wrap());
             let input = input.when(self.password, |i| i.password());
             let input = input.when(self.read_only, |i| i.read_only());
             let input = input.when_some(self.max_length, |i, n| i.max_length(n));
@@ -941,6 +945,14 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
         );
     }
 
+    harness.scroll_at(at, 0.0, -80.0);
+    let away = harness.app.scroll.unwrap().offset;
+    assert!(away < harness.app.scroll.unwrap().max_offset());
+    harness.app.width = Some(180.0);
+    harness.frame();
+    harness.frame();
+    assert_eq!(harness.app.scroll.unwrap().offset, away);
+
     // A drop at the top as the text shrinks to fit must not use the old scroll offset.
     harness.app.value = "ne\ntwo\nthree".into();
     harness.ctx.input.dropped_text = Some("o".into());
@@ -1163,6 +1175,40 @@ fn narrow() -> cpui_test::Harness<Narrow> {
     let mut harness = crate::common::window(app);
     harness.frame();
     harness
+}
+
+#[test]
+fn resizing_keeps_a_visible_caret_and_composition_in_view() {
+    let text = "alpha beta gamma delta epsilon zeta eta theta";
+    for (multiline, across) in [(false, false), (true, false), (true, true)] {
+        for composing in [false, true] {
+            let mut h = form(text, multiline);
+            h.app.width = Some(265.0);
+            h.app.across = across;
+            h.key(Key::Tab);
+            h.keys(&[Key::End]);
+            if composing {
+                h.compose("pinyin");
+            }
+            for width in [110.0, 265.0] {
+                h.app.width = Some(width);
+                h.frame();
+                h.frame();
+                let ime = h.frame().ime_area.unwrap();
+                let input = h.app.input;
+                let selection = h.app.selection.unwrap();
+                assert_eq!(selection.caret, text.len());
+                assert_eq!(h.app.value, text);
+                for r in [selection.caret_rect, ime] {
+                    assert!(r.x >= input.x && r.x < input.right(), "{input:?} {r:?}");
+                    assert!(
+                        r.y >= input.y && r.bottom() <= input.bottom(),
+                        "{input:?} {r:?}"
+                    );
+                }
+            }
+        }
+    }
 }
 
 #[test]
