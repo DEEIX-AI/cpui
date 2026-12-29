@@ -1,7 +1,5 @@
-//! Branch-free span blending loops. Baseline x86-64 lacks 32-bit vector multiplication, so an
+//! Span blending loops. Baseline x86-64 lacks 32-bit vector multiplication, so an
 //! AVX2 copy is also compiled and picked at runtime.
-
-#![allow(unsafe_code)]
 
 use super::{Falloff, div255, lerp, lerp_alpha, mix, mix_alpha, mix_channels};
 
@@ -20,6 +18,7 @@ macro_rules! wide {
                     body($($arg),*)
                 }
 
+                #[allow(unsafe_code)]
                 if std::is_x86_feature_detected!("avx2") {
                     // SAFETY: AVX2 support was checked above.
                     return unsafe { avx2($($arg),*) };
@@ -139,38 +138,70 @@ wide! {
 }
 
 wide! {
-    /// [`mix`]es `color` into `row` by each pixel's 8-bit `mask` coverage.
-    fn mix_mask(row: &mut [u32], mask: &[u8], color: u32) {
-        for (p, &m) in row.iter_mut().zip(mask) {
-            *p = mix(*p, color, u32::from(m));
+    /// Blends an 8-bit mask. Select the opacity and canvas mode outside the pixel loop.
+    fn mix_mask(row: &mut [u32], mask: &[u8], color: u32, alpha: bool) {
+        assert_eq!(row.len(), mask.len());
+        match (alpha, color >> 24 == 255) {
+            (false, true) => mask_span::<false, true>(row, mask, color),
+            (true, true) => mask_span::<true, true>(row, mask, color),
+            (false, false) => mask_span::<false, false>(row, mask, color),
+            (true, false) => mask_span::<true, false>(row, mask, color),
         }
     }
 }
 
-wide! {
-    /// [`mix_alpha`]s `color` into `row` by each pixel's 8-bit `mask` coverage.
-    fn mix_mask_alpha(row: &mut [u32], mask: &[u8], color: u32) {
-        for (p, &m) in row.iter_mut().zip(mask) {
-            *p = mix_alpha(*p, color, u32::from(m));
-        }
-    }
-}
+// Inline into both the baseline and AVX2 loops.
+#[inline(always)]
+fn mask_span<const ALPHA: bool, const OPAQUE: bool>(row: &mut [u32], mask: &[u8], color: u32) {
+    let opacity = color >> 24;
+    #[cfg(all(
+        target_arch = "aarch64",
+        target_feature = "neon",
+        target_endian = "little"
+    ))]
+    let (row, mask) = {
+        use std::arch::aarch64::*;
 
-wide! {
-    /// [`mix`]es `color` into `row` by each pixel's 8-bit `mask` coverage scaled by `opacity`.
-    fn mix_mask_opacity(row: &mut [u32], mask: &[u8], color: u32, opacity: u32) {
-        for (p, &m) in row.iter_mut().zip(mask) {
-            *p = mix(*p, color, div255(opacity * u32::from(m)));
+        const LANES: [u8; 16] = [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3];
+        let (pixels, tail) = row.as_chunks_mut::<4>();
+        let (coverage, rest) = mask.as_chunks::<4>();
+        #[allow(unsafe_code)]
+        // SAFETY: NEON is enabled and each load/store covers exactly LANES or a
+        // full [u32; 4] chunk. These intrinsics do not require 16-byte alignment.
+        unsafe {
+            let lanes = vld1q_u8(LANES.as_ptr());
+            // Alpha is part of the same interpolation, from dst alpha toward 255.
+            let src = vreinterpretq_u8_u32(vdupq_n_u32(color | 0xff00_0000));
+            let force = vdupq_n_u32(if ALPHA { 0 } else { 0xff00_0000 });
+            // Exact div255: round((x + round(x / 256)) / 256), with x <= 255².
+            let div = |x| vrshrn_n_u16::<8>(vrsraq_n_u16::<8>(x, x));
+            for (p, m) in pixels.iter_mut().zip(coverage) {
+                let mut a = vreinterpret_u8_u32(vdup_n_u32(u32::from_le_bytes(*m)));
+                if !OPAQUE {
+                    a = div(vmull_u8(a, vdup_n_u8(opacity as u8)));
+                }
+                let a = vqtbl1q_u8(vcombine_u8(a, a), lanes);
+                let dst = vreinterpretq_u8_u32(vld1q_u32(p.as_ptr()));
+                let inv = vmvnq_u8(a);
+                let lo = vmull_u8(vget_low_u8(dst), vget_low_u8(inv));
+                let hi = vmull_high_u8(dst, inv);
+                let lo = div(vmlal_u8(lo, vget_low_u8(src), vget_low_u8(a)));
+                let hi = div(vmlal_high_u8(hi, src, a));
+                let out = vreinterpretq_u32_u8(vcombine_u8(lo, hi));
+                vst1q_u32(p.as_mut_ptr(), vorrq_u32(out, force));
+            }
         }
-    }
-}
+        (tail, rest)
+    };
 
-wide! {
-    /// [`mix_alpha`]s `color` into `row` by each pixel's 8-bit `mask` coverage scaled by `opacity`.
-    fn mix_mask_opacity_alpha(row: &mut [u32], mask: &[u8], color: u32, opacity: u32) {
-        for (p, &m) in row.iter_mut().zip(mask) {
-            *p = mix_alpha(*p, color, div255(opacity * u32::from(m)));
-        }
+    for (p, &m) in row.iter_mut().zip(mask) {
+        let m = u32::from(m);
+        let a = if OPAQUE { m } else { div255(opacity * m) };
+        *p = if ALPHA {
+            mix_alpha(*p, color, a)
+        } else {
+            mix(*p, color, a)
+        };
     }
 }
 

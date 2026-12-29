@@ -227,74 +227,52 @@ fn div255(x: u32) -> u32 {
     (x + 128 + ((x + 128) >> 8)) >> 8
 }
 
-/// Blends the non-premultiplied `src` over `dst` with coverage `cov` (0–255); opaque result.
+/// Blends straight `src` at coverage `cov` (0–255) over an opaque or premultiplied canvas.
 #[inline(always)]
-fn blend(dst: u32, src: u32, cov: u32) -> u32 {
-    let a = (src >> 24) & 0xff;
-
+fn blend(dst: u32, src: u32, cov: u32, alpha: bool) -> u32 {
+    let a = src >> 24;
     if a == 0 || cov == 0 {
         return dst;
     }
 
     let sa = div255(a * cov);
-
     if sa >= 255 {
-        return src | 0xff00_0000;
+        src | 0xff00_0000
+    } else if alpha {
+        mix_alpha(dst, src, sa)
+    } else {
+        mix(dst, src, sa)
     }
-    mix(dst, src, sa)
+}
+
+/// Blends two channels in separate 16-bit lanes. Each weighted sum is at most
+/// 255², so rounding as in [`div255`] cannot carry into the next lane.
+#[inline(always)]
+fn mix_pair(dst: u32, src: u32, sa: u32) -> u32 {
+    const MASK: u32 = 0x00ff_00ff;
+    let pair = (src & MASK) * sa + (dst & MASK) * (255 - sa) + 0x0080_0080;
+    ((pair + ((pair >> 8) & MASK)) >> 8) & MASK
 }
 
 /// Blends the color of `src` over `dst` with alpha `sa` (0–255), ignoring its own alpha.
-///
-/// Red and blue share one multiplication in 16-bit lanes. A lane peaks at 65025 and cannot
-/// overflow with the carry, so results equal per-channel [`div255`].
 #[inline(always)]
 fn mix(dst: u32, src: u32, sa: u32) -> u32 {
-    let da = 255 - sa;
-    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
-    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
-    let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * da);
+    let rb = mix_pair(dst, src, sa);
+    let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * (255 - sa));
     0xff00_0000 | rb | (g << 8)
 }
 
-/// Blends the non-premultiplied `src` over `dst` with coverage `cov` (0–255), as src-over of
-/// premultiplied pixels: `dst` keeps its alpha, moved toward opaque by `cov`.
-#[inline(always)]
-fn blend_alpha(dst: u32, src: u32, cov: u32) -> u32 {
-    let a = (src >> 24) & 0xff;
-
-    if a == 0 || cov == 0 {
-        return dst;
-    }
-
-    let sa = div255(a * cov);
-
-    if sa >= 255 {
-        return src | 0xff00_0000;
-    }
-    mix_alpha(dst, src, sa)
-}
-
-/// [`mix`] over premultiplied pixels, which keep their alpha: the colors add up as their
-/// coverage does, and the alpha becomes `sa + dst_alpha * (255 - sa) / 255`.
+/// Interpolating toward opaque gives `sa + dst_alpha * (255 - sa) / 255`.
 #[inline(always)]
 fn mix_alpha(dst: u32, src: u32, sa: u32) -> u32 {
-    let da = 255 - sa;
-    let alpha = sa + div255((dst >> 24) * da);
-    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
-    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
-    let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * da);
-    (alpha << 24) | rb | (g << 8)
+    mix_premul(dst, src | 0xff00_0000, sa)
 }
 
 /// Linearly blends premultiplied `dst` toward premultiplied `src` by `sa` (0–255).
 #[inline(always)]
 fn mix_premul(dst: u32, src: u32, sa: u32) -> u32 {
-    let da = 255 - sa;
-    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
-    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
-    let ag = ((src >> 8) & 0x00ff_00ff) * sa + ((dst >> 8) & 0x00ff_00ff) * da + 0x0080_0080;
-    let ag = ((ag + ((ag >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+    let rb = mix_pair(dst, src, sa);
+    let ag = mix_pair(dst >> 8, src >> 8, sa);
     (ag << 8) | rb
 }
 
@@ -786,11 +764,7 @@ impl Canvas<'_> {
 
                         if cov > 0 {
                             let color = tint.map_or(color, |t| t.at(x, y));
-                            *p = if alpha {
-                                blend_alpha(*p, color, cov)
-                            } else {
-                                blend(*p, color, cov)
-                            };
+                            *p = blend(*p, color, cov, alpha);
                         }
                     }
                 }
@@ -841,11 +815,7 @@ impl Canvas<'_> {
 
                     if cov > 0 {
                         let color = tint.map_or(color, |t| t.at(x, y));
-                        *p = if ALPHA {
-                            blend_alpha(*p, color, cov)
-                        } else {
-                            blend(*p, color, cov)
-                        };
+                        *p = blend(*p, color, cov, ALPHA);
                     }
                 }
             }
@@ -994,38 +964,16 @@ impl Canvas<'_> {
     ///
     /// Panics if `data` is shorter than the area of `area` and the visible part reaches past it.
     pub(crate) fn coverage(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
-        match self.alpha {
-            true => self.coverage_as::<true>(area, data, color, clip),
-            false => self.coverage_as::<false>(area, data, color, clip),
-        }
-    }
-
-    /// [`Self::coverage`] with the canvas mode fixed, so that its loops do not branch on it.
-    fn coverage_as<const ALPHA: bool>(
-        &mut self,
-        area: IRect,
-        data: &[u8],
-        color: u32,
-        clip: IRect,
-    ) {
-        let opacity = (color >> 24) & 0xff;
-        let Some(v) = self.visible(area, clip).filter(|_| opacity > 0) else {
+        let Some(v) = self.visible(area, clip).filter(|_| color >> 24 != 0) else {
             return;
         };
-        let (w, cols) = (area.width(), v.width());
-        let alpha = ALPHA;
-
+        let w = area.width();
+        let alpha = self.alpha;
         for y in v.y0..v.y1 {
             let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
-            let mask = &data[src..src + cols];
             let row = self.row(y, v);
-
-            match (alpha, opacity == 255) {
-                (false, true) => wide::mix_mask(row, mask, color),
-                (true, true) => wide::mix_mask_alpha(row, mask, color),
-                (false, false) => wide::mix_mask_opacity(row, mask, color, opacity),
-                (true, false) => wide::mix_mask_opacity_alpha(row, mask, color, opacity),
-            }
+            let mask = &data[src..src + row.len()];
+            wide::mix_mask(row, mask, color, alpha);
         }
     }
 
@@ -1245,19 +1193,14 @@ impl Canvas<'_> {
             for (p, &c) in self.row(y, v).iter_mut().zip(cover.iter()) {
                 let cov = (c.min(1.0) * 255.0).round() as u32;
                 if cov > 0 {
-                    *p = if alpha {
-                        blend_alpha(*p, color, cov)
-                    } else {
-                        blend(*p, color, cov)
-                    };
+                    *p = blend(*p, color, cov, alpha);
                 }
             }
         }
     }
 
     pub(crate) fn visible(&self, area: IRect, clip: IRect) -> Option<IRect> {
-        let canvas = IRect::new(0, 0, self.width as i32, self.height as i32);
-        let v = area.intersect(clip).intersect(canvas).intersect(self.region);
+        let v = area.intersect(clip).intersect(self.region);
         (!v.is_empty()).then_some(v)
     }
 
@@ -1285,11 +1228,7 @@ fn scale_row<const ALPHA: bool>(
     for p in row {
         let [r, g, b, a] = pixels[((at >> 32) as usize).min(last)];
         let color = u32::from_le_bytes([b, g, r, a]);
-        *p = if ALPHA {
-            blend_alpha(*p, color, opacity)
-        } else {
-            blend(*p, color, opacity)
-        };
+        *p = blend(*p, color, opacity, ALPHA);
         at += step;
     }
 }

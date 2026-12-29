@@ -1,8 +1,6 @@
 //! Filling with a gradient.
 
-use super::{
-    BLEND_COST, Canvas, Covered, IRect, blend, blend_alpha, corner_radius, rounded_coverage,
-};
+use super::{BLEND_COST, Canvas, Covered, IRect, blend, corner_radius, rounded_coverage};
 use crate::gradient::{Fine, Layout, dither};
 use crate::parallel;
 
@@ -49,8 +47,7 @@ impl Shade<'_> {
                 let color = dither(color, x - self.origin.0, y - self.origin.1);
                 *p = match color >> 24 {
                     255 => color,
-                    _ if alpha => blend_alpha(*p, color, 255),
-                    _ => blend(*p, color, 255),
+                    _ => blend(*p, color, 255, alpha),
                 };
                 x += 1;
             }
@@ -104,11 +101,7 @@ impl Canvas<'_> {
                         if cov > 0 {
                             let p = &mut line[x as usize];
                             let color = shade.at(x, y);
-                            *p = if alpha {
-                                blend_alpha(*p, color, cov)
-                            } else {
-                                blend(*p, color, cov)
-                            };
+                            *p = blend(*p, color, cov, alpha);
                         }
                     }
                     shade.fill(
@@ -142,11 +135,7 @@ impl Canvas<'_> {
                 if m > 0 {
                     let color = shade.at(x, y);
                     let cov = u32::from(m);
-                    *p = if alpha {
-                        blend_alpha(*p, color, cov)
-                    } else {
-                        blend(*p, color, cov)
-                    };
+                    *p = blend(*p, color, cov, alpha);
                 }
             }
         }
