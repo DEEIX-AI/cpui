@@ -3,12 +3,12 @@
 //! one pass to the next.
 
 use std::hash::{Hash, Hasher};
-use std::ops::Range;
 
-use cpui_render::Font;
+use cpui_render::{Font, FontSystem};
 
 use crate::id::{Id, IdMap};
-use crate::rich::{Run, RunKind};
+use crate::rich::{Run, RunKind, RunWidths};
+use crate::wrap::{self, Measure};
 
 /// Labels by what their lines depend on: those that read the same share one.
 #[derive(Default)]
@@ -53,7 +53,7 @@ struct Label {
 
 /// How text is fitted to a width.
 #[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Fit {
+pub(super) enum Fit {
     /// Broken into lines, at most so many.
     Wrap(Option<u32>),
     /// Cut to one line.
@@ -63,7 +63,7 @@ pub(crate) enum Fit {
 struct Lines {
     /// The width's bits, and the fit.
     at: (u32, Fit),
-    ranges: Vec<Range<usize>>,
+    ranges: Vec<(usize, usize)>,
     /// The last line is cut, to end with an ellipsis.
     cut: bool,
     seen: u64,
@@ -97,14 +97,48 @@ impl Labels {
         *self.label(source).widths.get_or_insert_with(measure)
     }
 
-    /// The lines of `source` fitted to `width` by `fit`, and whether the last is cut. `wrap` finds
-    /// them when not kept, and returns whether it cut the last.
-    pub(crate) fn lines(
+    /// Appends fitted lines in frame string coordinates, returning whether the
+    /// last line is cut. Construct the measurer only on a cache miss.
+    pub(super) fn fit<M: Measure>(
         &mut self,
         source: Source<'_>,
         (width, fit): (f32, Fit),
-        wrap: impl FnOnce(&mut Vec<Range<usize>>) -> bool,
-    ) -> (&[Range<usize>], bool) {
+        fonts: &FontSystem,
+        measure: impl FnOnce() -> M,
+        base: u32,
+        out: &mut Vec<(u32, u32)>,
+    ) -> bool {
+        let text = source.text;
+        let room = || fonts.measure(source.font, wrap::ELLIPSIS);
+        let available = width + 0.5;
+        let truncate =
+            |mut widths: M| wrap::truncate(text, 0..text.len(), available - room(), &mut widths);
+        if fit == Fit::Cut && text.len() > CUT_LIMIT {
+            out.push((base, base + truncate(measure()) as u32));
+            return true;
+        }
+        let (lines, cut) = self.lines(source, (width, fit), |lines| match fit {
+            Fit::Cut => {
+                lines.push((0, truncate(measure())));
+                true
+            }
+            Fit::Wrap(clamp) => {
+                let limit = clamp.map(|max| (max as usize, room()));
+                wrap::break_lines(text, available, limit, measure(), lines)
+            }
+        });
+        out.extend(lines.iter().map(|&(a, b)| (base + a as u32, base + b as u32)));
+        cut
+    }
+
+    /// The lines of `source` fitted to `width` by `fit`, and whether the last is cut. `wrap` finds
+    /// them when not kept, and returns whether it cut the last.
+    fn lines(
+        &mut self,
+        source: Source<'_>,
+        (width, fit): (f32, Fit),
+        wrap: impl FnOnce(&mut Vec<(usize, usize)>) -> bool,
+    ) -> (&[(usize, usize)], bool) {
         let (at, pass) = ((width.to_bits(), fit), self.pass);
         let label = self.label(source);
         let index = match label.lines.iter().position(|lines| lines.at == at) {
@@ -129,23 +163,6 @@ impl Labels {
         (&lines.ranges, lines.cut)
     }
 
-    /// The end of `source` cut to one line of `width`, from `truncate` when not kept.
-    pub(crate) fn cut(
-        &mut self,
-        source: Source<'_>,
-        width: f32,
-        truncate: impl FnOnce() -> usize,
-    ) -> usize {
-        if source.text.len() > CUT_LIMIT {
-            return truncate();
-        }
-        let (lines, _) = self.lines(source, (width, Fit::Cut), |lines| {
-            lines.push(0..truncate());
-            true
-        });
-        lines[0].end
-    }
-
     /// The label kept for `source`, a new one when there is none.
     fn label(&mut self, source: Source<'_>) -> &mut Label {
         let (id, pass) = (Id::ROOT.with(("label", source)), self.pass);
@@ -158,7 +175,23 @@ impl Labels {
     }
 }
 
-impl Source<'_> {
+impl<'a> Source<'a> {
+    /// A single unwrapped width needs no line-breaking decisions.
+    pub(crate) fn run_widths(
+        self,
+        fonts: &'a FontSystem,
+        base: u32,
+        fitting: bool,
+    ) -> RunWidths<'a> {
+        RunWidths {
+            fonts,
+            runs: self.runs,
+            base,
+            font: self.font,
+            whole: fitting && wrap::marks_need_lines(self.text),
+        }
+    }
+
     fn shapes(&self) -> impl Iterator<Item = RunShape> + '_ {
         self.runs.iter().map(|run| RunShape {
             len: run.text.1 - run.text.0,

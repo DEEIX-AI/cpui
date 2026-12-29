@@ -836,6 +836,31 @@ fn the_caret_reaches_past_trailing_spaces_in_multiline_inputs() {
     assert!(caret.right() <= harness.app.input.right(), "{caret:?}");
 }
 
+#[test]
+fn repeated_deletes_stop_at_navigation_and_undo_with_the_selection() {
+    let original = "a👍🏽middlee\u{301}yz";
+    let mut harness = form(original, false);
+    harness.focus();
+    harness.keys(&[Key::End, Key::Delete]);
+    harness.shift_keys(&[Key::Left, Key::Left]);
+    harness.keys(&[
+        Key::Backspace,
+        Key::Backspace,
+        Key::Home,
+        Key::Delete,
+        Key::Delete,
+    ]);
+    assert_eq!(harness.app.value, "middle");
+    harness.keys(&[Key::Undo]);
+    assert_eq!(harness.app.value, "a👍🏽middle");
+    harness.keys(&[Key::Undo]);
+    assert_eq!(harness.app.value, original);
+    assert_eq!(
+        harness.app.selection.unwrap().range(),
+        original.len() - 2..original.len()
+    );
+}
+
 /// Typing undoes as one step and a paste as another.
 #[test]
 fn undo_takes_back_typing_and_pastes() {

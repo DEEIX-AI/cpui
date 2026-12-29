@@ -35,19 +35,22 @@ pub(crate) struct GlyphOp {
     data: Arc<[u8]>,
     /// Bitmap area in physical pixels.
     area: IRect,
-    clip: IRect,
+    visible: IRect,
     /// `0xAARRGGBB`, or opacity (0–255) for color glyphs.
     color: u32,
     format: GlyphFormat,
 }
 
-/// Values shared by the glyphs of one run of cells, computed once for the run.
+/// Values shared by a run of text or cells.
 struct GlyphRun {
-    color: Color,
+    argb: u32,
+    /// Color glyphs use only opacity, truncated rather than rounded as in ARGB.
+    alpha: u8,
+    dark: bool,
     clip: IRect,
     scale: f32,
     baseline_px: i32,
-    size: f32,
+    optical_size: f32,
     size_px: f32,
     /// Physical pixel font size in quarter pixels.
     size_quarters: u32,
@@ -147,7 +150,9 @@ impl Frame<'_> {
         parallel::bands(lines, stride, threads, work, |first, band| {
             let mut band = Canvas::band(band, bounds.y0 as usize + first, shape);
             for op in ops {
-                band.glyph(op.format, op.area, &op.data, op.color, op.clip);
+                if op.visible.y0 < band.region.y1 && band.region.y0 < op.visible.y1 {
+                    band.glyph(op.format, op.area, &op.data, op.color, op.visible);
+                }
             }
         });
         pending.ops.clear();
@@ -1332,6 +1337,8 @@ impl Frame<'_> {
         let mut pen = x;
         let mut prev = None;
         let right = clip.right().min(self.limit_rect().right());
+        let faded = self.faded(color);
+        let run = self.glyph_run(size, baseline, faded, clip);
         for (at, unit) in sequence::indexed_units(slice) {
             let at = start + at;
             match unit {
@@ -1342,11 +1349,17 @@ impl Frame<'_> {
                         pen -= trim.width;
                     }
                     prev = mark;
-                    if pen <= right {
-                        let at = (pen, baseline);
-                        let synthesized = (self.slanted(style, resolved.slot), resolved.widen);
-                        let found = (resolved.slot, resolved.glyph);
-                        self.draw_glyph(synthesized, size, at, c, found, color, clip);
+                    if pen <= right && faded.a > 0.0 && !c.is_whitespace() && !c.is_control() {
+                        let slot = resolved.slot;
+                        let synthesized = (self.slanted(style, slot), resolved.widen);
+                        self.draw_run_glyph(
+                            &run,
+                            synthesized,
+                            (pen, c),
+                            (slot, resolved.glyph),
+                            None,
+                            (0, 0),
+                        );
                     }
                     pen += resolved.advance;
                 }
@@ -1668,29 +1681,39 @@ impl Frame<'_> {
         color: Color,
         clip: Rect,
     ) {
+        let faded = self.faded(color);
+        if faded.a <= 0.0 {
+            return;
+        }
         let right = clip.right().min(self.limit_rect().right());
+        let run = self.glyph_run(size, baseline, faded, clip);
         for g in glyphs {
             let gx = x + g.x;
             if gx > right {
                 break;
             }
+            if g.base.is_whitespace() || g.base.is_control() {
+                continue;
+            }
             let fonts = &self.glyphs.fonts;
-            let synthesized = if fonts.is_emoji_slot(g.slot) {
+            let emoji = fonts.is_emoji_slot(g.slot);
+            let synthesized = if emoji {
                 (false, 0)
             } else if fonts.is_derived_slot(g.slot) {
                 (self.slanted(style, g.slot), 0)
             } else {
                 (self.slanted(style, g.slot), style.step.max(0) as u8)
             };
-            self.draw_glyph(
-                synthesized,
-                size,
-                (gx, baseline - g.y),
-                g.base,
-                (g.slot, g.id),
-                color,
-                clip,
-            );
+            // Apply a mark's vertical offset before snapping the baseline.
+            let run = if g.y == 0.0 {
+                &run
+            } else {
+                &GlyphRun {
+                    baseline_px: pixel_round((baseline - g.y) * run.scale),
+                    ..run
+                }
+            };
+            self.draw_run_glyph(run, synthesized, (gx, g.base), (g.slot, g.id), None, (0, 0));
         }
     }
 
@@ -1721,7 +1744,7 @@ impl Frame<'_> {
     }
 
     /// `base` is the first character of the sequence.
-    pub(crate) fn draw_shaped(
+    fn draw_shaped(
         &mut self,
         (size, optical_size): (f32, f32),
         (x, baseline): (f32, f32),
@@ -1931,27 +1954,35 @@ impl Frame<'_> {
         let (_, logical) = crate::text::quantize(size);
         let (size_quarters, size_px) = crate::text::quantize(logical * scale);
         GlyphRun {
-            color,
+            argb: color.argb(),
+            alpha: (color.a.clamp(0.0, 1.0) * 255.0) as u8,
+            dark: is_light_ink(color),
             clip: self.clip(clip),
             scale,
             baseline_px: pixel_round(baseline * scale),
-            size,
+            optical_size: size,
             size_px,
             size_quarters,
         }
     }
 
-    /// Draws a glyph of a run whose shared values are already in `run`; `whole` snaps it to
-    /// whole pixels, as wide and emoji glyphs do.
+    /// Draws a glyph using the run's settings. ASCII cells also reuse the slot's raster mode.
     fn draw_run_glyph(
         &mut self,
         run: &GlyphRun,
         (oblique, widen): (bool, u8),
-        (x, whole): (f32, bool),
+        (x, c): (f32, char),
         (slot, glyph): (u8, u16),
-        (raster, hinted): (Raster, bool),
+        raster: Option<(Raster, bool)>,
+        (squeeze, fit): (u8, u16),
     ) {
-        let x_quarters = if whole {
+        let (raster, hinted) = raster.unwrap_or_else(|| {
+            self.glyphs.raster(slot, run.size_quarters, self.antialias, self.opaque)
+        });
+        // Joined cells hang from the row's top instead of the baseline.
+        let row = self.row.filter(|_| cells::joins_neighbors(c));
+        let (origin, fit_y) = row.unwrap_or((run.baseline_px, 0));
+        let x_quarters = if fit > 0 || full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
             round_half_up(x * run.scale) * 4.0
         } else {
             round_half_up(x * run.scale * 4.0)
@@ -1965,28 +1996,20 @@ impl Frame<'_> {
             subpixel,
             oblique,
             widen,
-            squeeze: 0,
-            fit: 0,
-            fit_y: 0,
-            dark: is_light_ink(run.color),
+            squeeze,
+            fit,
+            fit_y,
+            dark: run.dark,
             raster,
             hinted,
         };
-        self.paint_glyph(
-            key,
-            run.size_px,
-            run.size,
-            snapped,
-            run.baseline_px,
-            run.color,
-            run.clip,
-        );
+        self.paint_glyph(run, key, snapped, origin);
     }
 
     /// Draws `c`, resolved to `slot` and `glyph`, slanted and widened as `oblique` and `widen`
     /// say; skips whitespace, controls and clear colors.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn draw_glyph(
+    fn draw_glyph(
         &mut self,
         (oblique, widen): (bool, u8),
         size: f32,
@@ -2026,64 +2049,25 @@ impl Frame<'_> {
         if color.a <= 0.0 || c.is_whitespace() || c.is_control() {
             return;
         }
-        let run = self.glyph_run(size, baseline, color, clip);
-        // A glyph stretched to its row hangs from the row's top in place of its baseline.
-        let row = self.row.filter(|_| cells::joins_neighbors(c));
-        let (origin_px, fit_y) = row.unwrap_or((run.baseline_px, 0));
-
-        // Quarter-pixel positions; full-width characters and emoji snap to whole pixels.
-        let x_quarters = if fit > 0 || full_width(c) || self.glyphs.fonts.is_emoji_slot(slot) {
-            round_half_up(x * run.scale) * 4.0
-        } else {
-            round_half_up(x * run.scale * 4.0)
-        };
-        let snapped = (x_quarters / 4.0).floor();
-        let subpixel = (x_quarters - snapped * 4.0) as u8;
-        let (raster, hinted) =
-            self.glyphs.raster(slot, run.size_quarters, self.antialias, self.opaque);
-        let key = GlyphKey {
-            slot,
-            glyph,
-            size: run.size_quarters,
-            subpixel,
-            oblique,
-            widen,
-            squeeze,
-            fit,
-            fit_y,
-            dark: is_light_ink(run.color),
-            raster,
-            hinted,
-        };
-        self.paint_glyph(
-            key,
-            run.size_px,
-            optical_size,
-            snapped,
-            origin_px,
-            run.color,
-            run.clip,
+        let mut run = self.glyph_run(size, baseline, color, clip);
+        run.optical_size = optical_size;
+        self.draw_run_glyph(
+            &run,
+            (oblique, widen),
+            (x, c),
+            (slot, glyph),
+            None,
+            (squeeze, fit),
         );
     }
 
-    /// Rasterizes and blends the glyph `key` at the already snapped pixel `snapped` and
-    /// `baseline_px`, with `color` faded and `clip` in physical pixels.
-    #[allow(clippy::too_many_arguments)]
-    fn paint_glyph(
-        &mut self,
-        key: GlyphKey,
-        size_px: f32,
-        optical_size: f32,
-        snapped: f32,
-        baseline_px: i32,
-        color: Color,
-        clip: IRect,
-    ) {
+    /// Rasterizes and blends the glyph at its aligned physical position.
+    fn paint_glyph(&mut self, run: &GlyphRun, key: GlyphKey, snapped: f32, baseline_px: i32) {
         let gamma = &self.gamma[usize::from(key.dark)];
-        let Some(glyph) = self.glyphs.get(key, size_px, optical_size, gamma) else {
+        let Some(glyph) = self.glyphs.get(key, run.size_px, run.optical_size, gamma) else {
             return;
         };
-
+        let clip = run.clip;
         let area = IRect::new(
             pixel(snapped) + glyph.left as i32 + self.shift.0,
             baseline_px - glyph.top as i32 + self.shift.1,
@@ -2093,23 +2077,22 @@ impl Frame<'_> {
 
         let format = glyph.format;
         let color = match format {
-            GlyphFormat::Color => (color.a.clamp(0.0, 1.0) * 255.0) as u32,
-            _ => color.argb(),
+            GlyphFormat::Color => u32::from(run.alpha),
+            _ => run.argb,
         };
         let Some(pending) = self.pending.as_deref_mut() else {
             self.canvas.glyph(format, area, &glyph.data, color, clip);
             return;
         };
-        let seen = area.intersect(clip).intersect(self.canvas.region);
-        if seen.is_empty() {
+        let Some(visible) = self.canvas.visible(area, clip) else {
             return;
-        }
-        pending.bounds = Some(pending.bounds.map_or(seen, |b| b.union(seen)));
-        pending.pixels += seen.pixels();
+        };
+        pending.bounds = Some(pending.bounds.map_or(visible, |b| b.union(visible)));
+        pending.pixels += visible.pixels();
         pending.ops.push(GlyphOp {
             data: Arc::clone(&glyph.data),
             area,
-            clip,
+            visible,
             color,
             format,
         });

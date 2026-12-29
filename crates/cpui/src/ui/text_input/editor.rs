@@ -749,19 +749,23 @@ impl<'v> Editor<'v, '_> {
             *ctx.input.widget_text_mut() = text;
         }
         let shift = ctx.input.shift;
-        for i in 0..ctx.input.widget_keys().len() {
-            let key = ctx.input.widget_keys()[i];
+        let mut i = 0;
+        while let Some(&key) = ctx.input.widget_keys().get(i) {
+            i += 1;
             let edited = match key {
                 Key::Backspace | Key::Delete | Key::Cut | Key::Undo | Key::Redo if read_only => {
                     false
                 }
                 Key::Enter if multiline && read_only => false,
-                Key::Backspace => {
-                    let range = edit::backward(self.value, self.cursor);
-                    self.delete(ctx, range, Join::Deleting)
-                }
-                Key::Delete => {
-                    let range = edit::forward(self.value, self.cursor);
+                Key::Backspace | Key::Delete => {
+                    // Consecutive deletes already share an undo step. Move the text
+                    // and lay it out once, stopping at any other key.
+                    let start = i - 1;
+                    while ctx.input.widget_keys().get(i) == Some(&key) {
+                        i += 1;
+                    }
+                    let range =
+                        edit::deletion(self.value, self.cursor, key == Key::Backspace, i - start);
                     self.delete(ctx, range, Join::Deleting)
                 }
                 Key::Cut if self.cursor.has_selection() && !password => {

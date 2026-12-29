@@ -461,7 +461,10 @@ fn paint_node<A: App>(
             let mut paragraphs = crate::wrap::Paragraphs::new(value);
             for (i, &(a, b)) in lines.iter().enumerate() {
                 let top = inner.y + i as f32 * advance - scroll.1;
-                if top + line < area.y || top > area.bottom() {
+                if top > area.bottom() {
+                    break;
+                }
+                if top + line < area.y {
                     continue;
                 }
                 let baseline = baseline_of(frame, top, &m, line);

@@ -15,12 +15,12 @@ fn canvas(px: &mut [u32], w: usize, h: usize) -> Canvas<'_> {
 
 #[test]
 fn blend_endpoints() {
-    assert_eq!(blend(0xff00_0000, 0xffff_ffff, 255), 0xffff_ffff);
-    assert_eq!(blend(0xff12_3456, 0xffff_ffff, 0), 0xff12_3456);
-    assert_eq!(blend(0xff12_3456, 0x00ff_ffff, 255), 0xff12_3456);
+    assert_eq!(blend(0xff00_0000, 0xffff_ffff, 255, false), 0xffff_ffff);
+    assert_eq!(blend(0xff12_3456, 0xffff_ffff, 0, false), 0xff12_3456);
+    assert_eq!(blend(0xff12_3456, 0x00ff_ffff, 255, false), 0xff12_3456);
 
     // Half-opaque white on black gives mid grey, within 1 of 128.
-    let mid = blend(0xff00_0000, 0x80ff_ffff, 255);
+    let mid = blend(0xff00_0000, 0x80ff_ffff, 255, false);
     assert!(((mid >> 16) & 0xff).abs_diff(128) <= 1);
 }
 
@@ -45,8 +45,6 @@ fn mix_matches_per_channel() {
             }
         }
     }
-    assert_eq!(mix(0xff12_3456, 0x00ab_cdef, 0), 0xff12_3456);
-    assert_eq!(mix(0xff12_3456, 0x00ab_cdef, 255), 0xffab_cdef);
 }
 
 #[test]
@@ -65,7 +63,7 @@ fn span_loops_match_the_single_pixel_functions() {
         let sa = a.min(255);
 
         // A translucent fill matches per-pixel `blend`.
-        let want: Vec<u32> = row.iter().map(|&p| blend(p, color, 255)).collect();
+        let want: Vec<u32> = row.iter().map(|&p| blend(p, color, 255, false)).collect();
         assert_eq!(run(&|o| wide::mix_span(o, color, color >> 24)), want);
         let want: Vec<u32> = row.iter().map(|&p| mix(p, color, sa)).collect();
         assert_eq!(run(&|o| wide::mix_span(o, color, sa)), want);
@@ -115,23 +113,23 @@ fn alpha_blending_keeps_premultiplied_pixels() {
         0x00ff_0000,
     ] {
         let a = src >> 24;
-        let pixel = blend_alpha(0, src, 255);
+        let pixel = blend(0, src, 255, true);
         assert_eq!(pixel >> 24, a, "{src:08x}");
         for shift in [0, 8, 16] {
             let want = div255(((src >> shift) & 0xff) * a);
-            assert!(((pixel >> shift) & 0xff).abs_diff(want) <= 1, "{src:08x}");
+            assert_eq!((pixel >> shift) & 0xff, want, "{src:08x}");
         }
     }
     // Opaque content stays opaque.
-    assert_eq!(blend_alpha(0, 0xff33_66cc, 255), 0xff33_66cc);
+    assert_eq!(blend(0, 0xff33_66cc, 255, true), 0xff33_66cc);
 }
 
 #[test]
 fn blending_adds_up_the_opacity_of_what_is_there() {
-    // Three quarter-opaque layers over a clear canvas, as `blend_alpha` composes them.
+    // Three quarter-opaque layers over a clear canvas.
     let mut pixel = 0;
     for _ in 0..3 {
-        pixel = blend_alpha(pixel, 0x4012_3456, 255);
+        pixel = blend(pixel, 0x4012_3456, 255, true);
     }
     assert_eq!(pixel >> 24, 148);
     // The destination's own alpha raises the result, whatever its color.
@@ -144,10 +142,7 @@ fn blending_adds_up_the_opacity_of_what_is_there() {
     for shift in [0, 8, 16] {
         let (dst, src) = ((0x4020_3010 >> shift) & 0xff, (0x4000_4080 >> shift) & 0xff);
         let want = div255(dst * 127 + src * 128);
-        assert!(
-            ((mixed >> shift) & 0xff).abs_diff(want) <= 1,
-            "shift {shift}"
-        );
+        assert_eq!((mixed >> shift) & 0xff, want, "shift {shift}");
     }
 }
 
@@ -444,14 +439,14 @@ fn rounded_rect_spans_match_pixel_by_pixel() {
                 for x in a..b {
                     let p = &mut px[y as usize * 30 + x as usize];
                     if solid.contains(&x) {
-                        *p = blend(*p, color, 255);
+                        *p = blend(*p, color, 255, false);
                         continue;
                     }
                     let px = x as f32 + 0.5;
                     let r = corner_radius(radii, px < center.0, py < center.1);
                     let cov = rounded_coverage(area, r, x, y);
                     if cov > 0 {
-                        *p = blend(*p, color, cov);
+                        *p = blend(*p, color, cov, false);
                     }
                 }
             }
@@ -476,12 +471,27 @@ fn rounded_rect_spans_match_pixel_by_pixel() {
 }
 
 #[test]
-fn coverage_is_clipped_against_its_own_origin() {
-    let mut px = vec![0xff00_0000u32; 4 * 4];
-    let data = [255, 0, 0, 255];
-    canvas(&mut px, 4, 4).coverage(IRect::new(-1, -1, 2, 2), &data, 0xffff_ffff, ALL);
-    assert_eq!(px[0], 0xffff_ffff);
-    assert_eq!(px[1], 0xff00_0000);
+fn clipped_coverage_matches_pixel_blending() {
+    // Skip a row and two columns of the mask. The unaligned span covers all
+    // 256 weights plus a three-pixel tail, with untouched pixels on both sides.
+    let mask: Vec<_> = (0..2 * 261).map(|i| (i * 73) as u8).collect();
+    let area = IRect::new(-1, -1, 261, 2);
+    let clip = IRect::new(1, 0, 259, 1);
+    for color in [0xffc8_4010, 0x7f01_ff7f] {
+        for alpha in [false, true] {
+            let mut px: Vec<_> = (0..261)
+                .map(|i| blend(0, 0xff20_80ff, if alpha { i % 256 } else { 255 }, true))
+                .collect();
+            let mut want = px.clone();
+            for (p, &m) in want[1..260].iter_mut().zip(&mask[261 + 2..]) {
+                *p = blend(*p, color, u32::from(m), alpha);
+            }
+            let mut dst = canvas(&mut px, 261, 1);
+            dst.alpha = alpha;
+            dst.coverage(area, &mask, color, clip);
+            assert_eq!(px, want);
+        }
+    }
 }
 
 #[test]

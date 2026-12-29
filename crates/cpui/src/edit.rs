@@ -99,20 +99,18 @@ impl Cursor {
     }
 }
 
-/// What Backspace deletes: the selection, or the grapheme before the caret.
-pub(crate) fn backward(text: &str, cursor: Cursor) -> Range<usize> {
-    match cursor.has_selection() {
-        true => cursor.selection(),
-        false => prev_grapheme(text, cursor.caret)..cursor.caret,
+/// A run of Backspaces or Deletes consumes the selection first, then whole
+/// graphemes on the untouched side of the caret.
+pub(crate) fn deletion(text: &str, cursor: Cursor, backward: bool, count: usize) -> Range<usize> {
+    let mut range = cursor.selection();
+    for _ in usize::from(cursor.has_selection())..count {
+        if backward {
+            range.start = prev_grapheme(text, range.start);
+        } else {
+            range.end = next_grapheme(text, range.end);
+        }
     }
-}
-
-/// What Delete deletes: the selection, or the grapheme after the caret.
-pub(crate) fn forward(text: &str, cursor: Cursor) -> Range<usize> {
-    match cursor.has_selection() {
-        true => cursor.selection(),
-        false => cursor.caret..next_grapheme(text, cursor.caret),
-    }
+    range
 }
 
 /// How an edit joins the undo step before it.

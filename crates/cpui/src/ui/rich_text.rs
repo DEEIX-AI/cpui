@@ -12,7 +12,7 @@ use crate::context::Source;
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, KeySet};
-use crate::rich::{Look, Run, RunKind, RunWidths};
+use crate::rich::{Look, Run, RunKind};
 use crate::style::{Align, Length, Sizing, Style};
 use crate::theme::Theme;
 use crate::wrap::{LineBox, Measure};
@@ -921,26 +921,20 @@ impl<K> Widget for RichText<K> {
         let fonts = ui.renderer.font_system();
         let face = Font::ui(self.size);
         let s = &ctx.strings[self.text.start as usize..self.text.end as usize];
-        let mut widths = RunWidths {
-            fonts,
-            runs: &ctx.runs[runs],
-            base: self.text.start,
+        let source = Source {
             font: face,
-            whole: crate::wrap::marks_need_lines(s),
+            text: s,
+            runs: &ctx.runs[runs],
         };
+        let widths = || source.run_widths(fonts, self.text.start, self.wrap);
         let m = fonts.metrics(face);
         let metrics = LineBox::new(&m, self.size, self.line_height);
         // Minimum width: the widest unbreakable part when wrapping, the ellipsis when truncating.
         let (content, min) = if self.wrap {
-            let source = Source {
-                font: face,
-                text: s,
-                runs: widths.runs,
-            };
-            let (w, min) = ctx.labels.widths(source, || crate::wrap::measure(s, widths));
+            let (w, min) = ctx.labels.widths(source, || crate::wrap::measure(s, widths()));
             (w.ceil(), min.ceil())
         } else {
-            let w = widths.width(s, 0..s.len());
+            let w = widths().width(s, 0..s.len());
             (w.ceil(), fonts.measure(face, crate::wrap::ELLIPSIS))
         };
         let style = Style::default().w(self.width);
