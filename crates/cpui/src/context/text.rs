@@ -341,10 +341,11 @@ impl Context {
             let id = target?;
             Some((id, node_of(id)?, self.input.pointer?))
         };
-        // Keep the selection when pressing a handle or an edit menu.
-        let text_menu = self.text_menu.is_some_and(|m| self.menus.contains_key(&m.target));
-        let on_menu = text_menu || self.hot.is_some_and(|id| self.touch.contains(id));
-        if self.input.pressed && !on_menu {
+        // Keep the selection when pressing its handles or menu.
+        if self.input.pressed
+            && !self.text_menu_pressed
+            && !self.hot.is_some_and(|id| self.touch.contains(id))
+        {
             self.text_selection = hit(self.hot).map(|(id, node, at)| {
                 let pos = self.text_offset(renderer, node, at);
                 let s = self.text_of_node(node);

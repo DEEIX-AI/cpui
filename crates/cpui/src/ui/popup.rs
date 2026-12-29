@@ -1880,9 +1880,16 @@ impl<'a> ContextMenu<'_, 'a> {
     /// # });
     /// ```
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
+        let key = self.ui.parent.with(("context menu", self.target.id));
+        self.ui.ctx.context_menu_targets.insert(self.target.id);
+        self.show(key, f)
+    }
+
+    /// A built-in edit menu and an app menu may replace each other on the same target.
+    /// Keep the open state, panel and rows in the scope of the menu that received the press.
+    pub(super) fn show<R>(self, key: Id, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
         let ui = self.ui;
         let target = self.target;
-        ui.ctx.context_menu_targets.insert(target.id);
         let frame = ui.ctx.frames;
         // Text inside that the click was on opens its own edit menu instead.
         let ctx = &*ui.ctx;
@@ -1898,45 +1905,53 @@ impl<'a> ContextMenu<'_, 'a> {
             && ui.ctx.menu_claim.is_none_or(|(_, claimed)| area < claimed)
             && let Some(at) = ui.ctx.input.pointer
         {
-            if let Some((outer, _)) = ui.ctx.menu_claim.replace((target.id, area)) {
+            if let Some((outer, _)) = ui.ctx.menu_claim.replace((key, area)) {
                 ui.ctx.menus.remove(&outer);
                 ui.ctx.relayout = true;
             }
-            ui.ctx.menus.insert(target.id, (at, frame));
+            ui.ctx.menus.insert(key, (at, frame));
         }
-        let key = target.id.with("context menu");
         // Kept while it fades out, where it was.
         let mut open = false;
-        if let Some(entry) = ui.ctx.menus.get_mut(&target.id) {
+        if let Some(entry) = ui.ctx.menus.get_mut(&key) {
             entry.1 = frame;
             open = true;
             let at = entry.0;
             ui.local_mut(key, || at, |kept| *kept = at);
         }
-        let panel = ui.peek_id(Kind::Overlay);
-        let outside = Rect::new(0.0, 0.0, 0.0, 0.0);
-        if open && !opening && (ui.ctx.input.secondary || ui.dismissed(panel, outside)) {
-            ui.ctx.menus.remove(&target.id);
-            open = false;
+        if open && !opening {
+            // A sibling overlay may have disappeared since the last layout.
+            let panel = ui.nested(key, |ui| ui.peek_id(Kind::Overlay));
+            let outside = Rect::new(0.0, 0.0, 0.0, 0.0);
+            if ui.ctx.input.secondary || ui.dismissed(panel, outside) {
+                ui.ctx.menus.remove(&key);
+                open = false;
+            } else if ui.ctx.input.pressed
+                && ui.ctx.text_selection.is_some_and(|(id, _)| id == target.id)
+            {
+                ui.ctx.text_menu_pressed = true;
+            }
         }
         let shown = ui.float_shown(key, open);
         if shown <= 0.0 {
             return None;
         }
         if open {
-            (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
+            ui.ctx.claim_keys(KeySet::of(&[Key::Up, Key::Down]));
         }
         let at = ui.local(key, || (0.0, 0.0));
         let place = Place::At(at.0, at.1).at_pointer();
         let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
         let (result, outcome) = ui.inert_unless(open, |ui| {
-            ui.menu_panel(place, style, accesskit::Role::Menu, f)
+            ui.nested(key, |ui| {
+                ui.menu_panel(place, style, accesskit::Role::Menu, f)
+            })
         });
         if !open {
             return None;
         }
         if outcome.chosen {
-            ui.ctx.menus.remove(&target.id);
+            ui.ctx.menus.remove(&key);
             ui.ctx.focus = None;
         }
         Some(result)

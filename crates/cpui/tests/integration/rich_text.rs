@@ -84,7 +84,6 @@ fn bounds(node: &Node) -> (f64, f64, f64, f64) {
 trait PageExt {
     fn link(&self, name: &str) -> Node;
     fn message(&self) -> Node;
-    fn copied(&mut self) -> Option<String>;
     fn size_of(&self, name: &str) -> (f64, f64);
 }
 
@@ -96,10 +95,6 @@ impl PageExt for Harness<Page> {
     /// The message: a text node holding the text of all its runs.
     fn message(&self) -> Node {
         self.get(Role::Label, MESSAGE).node
-    }
-
-    fn copied(&mut self) -> Option<String> {
-        self.key(Key::Copy).clipboard
     }
 
     /// The size of the paragraph named `name`.
@@ -230,19 +225,26 @@ fn a_screen_reader_sees_one_text_and_each_link() {
 #[test]
 fn selecting_across_runs_copies_plain_text() {
     let mut harness = window(Page::new("", &[]));
-    let (px0, py0, ..) = bounds(&harness.message());
+    let tag = harness.get(Role::Link, "@alice");
+    let (x, y) = tag.center();
+    let start = harness.get(Role::Label, MESSAGE).rect().x + 1.0;
     // A triple click on plain text selects everything.
-    let (x0, y0, _, y1) = bounds(&harness.link("@alice"));
-    let on_text = ((x0 - 20.0) as f32, ((y0 + y1) / 2.0) as f32);
     for _ in 0..3 {
-        harness.click_at(on_text);
+        harness.click_at((tag.rect().x - 20.0, y));
     }
-    assert_eq!(harness.copied().as_deref(), Some(MESSAGE));
-    // Dragging from the paragraph's start to past its end.
-    harness.press_at((px0 as f32 + 1.0, py0 as f32 + 5.0));
-    harness.move_to((390.0, 290.0));
-    harness.release();
-    assert_eq!(harness.copied().as_deref(), Some(MESSAGE));
+    assert_eq!(harness.key(Key::Copy).clipboard.as_deref(), Some(MESSAGE));
+
+    // Drag through the tag, then right-click inside it and copy in a single frame.
+    harness.drag_at((start, y), (tag.rect().right(), y));
+    harness.secondary_click_at((x, y));
+    let copy = harness.get(Role::MenuItem, "Copy").center();
+    let input = &mut harness.ctx.input;
+    input.pointer = Some(copy);
+    (input.pressed, input.released) = (true, true);
+    assert_eq!(
+        harness.frame().clipboard.as_deref(),
+        Some("Assigned to @alice")
+    );
     assert!(harness.app.clicked.is_empty(), "selecting clicks nothing");
 }
 
