@@ -149,6 +149,10 @@ This placement model has three consequences:
 The runs wrap together as plain text does, and `selectable()` selects and copies them as plain
 text. Your application turns its own markup, such as Markdown, into runs.
 
+Right-clicking selectable text opens a menu with Copy and Select All. Copy uses the selection
+across runs. Select All selects just that paragraph. To replace the menu, pass the paragraph's
+`Response` to `ui.context_menu`.
+
 Links and tags take a key of your choice. They are reached with Tab and activated with Enter or
 Space, and screen readers list them as links. `clicked_key()` returns the key of the one clicked:
 
