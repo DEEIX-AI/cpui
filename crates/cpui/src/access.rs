@@ -139,7 +139,7 @@ fn speaks_for_children(role: Role) -> bool {
             | Role::MultilineTextInput
             | Role::PasswordInput
             | Role::SpinButton
-            // Badges, keys and toasts put their text in their value.
+            // Badges and keys put their text in their value.
             | Role::Label
             | Role::Alert
     )
@@ -249,14 +249,16 @@ impl Context {
                 {
                     return false;
                 }
-                // An alert, a badge or a select speaks for its text, but its button that closes
-                // or clears it is listed.
+                // These widgets speak for their text, but their buttons remain actionable.
                 let button = self.access[i].role == Role::Button;
                 let mut ancestor = parents[i];
                 while let Some(p) = ancestor {
                     let role = self.access[p].role;
-                    let listed =
-                        button && matches!(role, Role::Alert | Role::Label | Role::ComboBox);
+                    let listed = button
+                        && matches!(
+                            role,
+                            Role::Alert | Role::Status | Role::Label | Role::ComboBox
+                        );
                     if hidden[p] || (speaks_for_children(role) || self.access[p].speaks) && !listed
                     {
                         return false;

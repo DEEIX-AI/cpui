@@ -904,6 +904,9 @@ pub struct Context {
     pub(crate) window_controls: crate::ui::window_buttons::Controls,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
+    pub(crate) toast_style: crate::ui::toast::ToastStyle,
+    /// Space beyond the safe area and bars at each edge.
+    pub(crate) toast_margin: crate::style::Edges,
     /// See [`Ui::set_toast_width`].
     pub(crate) toast_width: Option<f32>,
     /// How far the app's own bars reach in from each edge; see [`Ui::set_toast_insets`].
@@ -1208,6 +1211,8 @@ impl Context {
             window_controls: Default::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
+            toast_style: Default::default(),
+            toast_margin: crate::style::Edges::all(16),
             toast_width: None,
             toast_insets: crate::style::Edges::default(),
             frames: 0,

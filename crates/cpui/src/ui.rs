@@ -114,7 +114,7 @@ pub use text_input::{TextInput, TextSelection};
 pub(crate) use text_menu::TextMenu;
 pub use time_input::TimeInput;
 pub use timeline::{Timeline, TimelineItem, TimelineUi};
-pub use toast::{Toast, ToastPosition};
+pub use toast::{Toast, ToastPosition, ToastStyle};
 pub use toggle::Toggle;
 pub use toggle_group::{ToggleGroup, ToggleGroupUi, ToggleItem};
 pub use tree::{Tree, TreeItem, TreeUi};

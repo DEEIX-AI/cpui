@@ -16,7 +16,7 @@ use crate::theme::Theme;
 const SPOKES: usize = 8;
 const TURNS_PER_SECOND: f32 = 1.0;
 
-/// The color of a [`Badge`] or [`Alert`].
+/// The color of a [`Badge`], [`Alert`] or [toast](Ui::toast).
 ///
 /// # Examples
 ///
@@ -316,6 +316,22 @@ pub struct Alert {
 }
 
 impl<'a> Ui<'a> {
+    /// Let even an unbroken path wrap before it can push an action off the end of the row.
+    pub(super) fn message_column(&mut self, style: Style, text: impl FnOnce(&mut Self)) {
+        let column = self.ctx.tree.nodes.len();
+        self.container(style.w_fill().gap(2)).children(text);
+        self.ctx.tree.nodes[column].yields = true;
+    }
+
+    /// Centers the icon beside the first line, even when the message wraps.
+    pub(super) fn message_icon(&mut self, icon: &IconSource, size: f32, color: Color) -> f32 {
+        let line = self.glyph_height(self.ctx.theme.font_size);
+        self.open(Style::row().h(line.max(size)).self_start(), Content::Box);
+        self.icon_slot(icon, size, color);
+        self.ctx.tree.close();
+        line
+    }
+
     /// A full-width message in a tinted box. The icon follows the tone unless set.
     ///
     /// # Examples
@@ -405,23 +421,15 @@ impl Widget for Alert {
         let node = ui.open(style, Content::Box);
         ui.ctx.widgets.push((id, node));
         let icon = self.icon.unwrap_or(self.tone.icon().into());
-        // Beside the first line of the text, in the middle of that line.
-        let line = ui.glyph_height(t.font_size);
-        ui.open(Style::row().h(line).items_center(), Content::Box);
-        ui.icon_slot(&icon, t.font_size + 2.0, fg);
-        ui.ctx.tree.close();
-        // The column may be narrower than a word too long for the line, as in a path, and text
-        // that fills it then breaks that word instead of pushing past the alert.
-        let column = ui.ctx.tree.nodes.len();
+        let line = ui.message_icon(&icon, super::icon::default_size(t.font_size), fg);
         ui.nested(id, |ui| {
-            ui.column().w_fill().gap(2).text_color(fg).children(|ui| {
+            ui.message_column(Style::column(), |ui| {
                 if let Some(title) = self.title.clone() {
-                    ui.text_from(title).font_bold().w_fill();
+                    ui.text_from(title).font_bold().text_color(fg).w_fill();
                 }
-                ui.text_from(self.text.clone()).w_fill();
+                ui.text_from(self.text.clone()).text_color(fg).w_fill();
             });
         });
-        ui.ctx.tree.nodes[column].yields = true;
         if self.closable {
             // On the first line, taking no more height than it, with its icon against the padding.
             let overhang = (t.control_height_sm - line) / 2.0;
