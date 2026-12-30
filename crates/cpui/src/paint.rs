@@ -750,10 +750,19 @@ fn decorate(
     }
     let solid = border.filter(|_| style.border_style == BorderStyle::Solid);
     match (solid, style.background) {
-        // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
+        // Opaque: skip pixels the inner background covers, keeping the corner squares and
+        // border strips so the inner edge still antialiases into the border color.
         (Some((w, border)), Some(bg)) if opaque => {
-            frame.rect_clipped(rect, radius, border, clip);
-            frame.rect_clipped(rect.inset(w, w), radius.map(|r| (r - w).max(0.0)), bg, clip);
+            let inner = rect.inset(w, w);
+            let inner_radius = radius.map(|r| (r - w).max(0.0));
+            if frame.keeps_opaque() && inner.w > 0.0 && inner.h > 0.0 {
+                let covered = frame.covered(inner, inner_radius);
+                frame.within(clip, |f| f.rect_except(rect, radius, border, covered));
+                frame.rect_clipped(inner, inner_radius, bg, clip);
+            } else {
+                frame.rect_clipped(rect, radius, border, clip);
+                frame.rect_clipped(inner, inner_radius, bg, clip);
+            }
         }
         (Some((w, border)), bg) => {
             if let Some(bg) = bg {

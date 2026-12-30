@@ -479,3 +479,169 @@ fn a_rounded_clip_keeps_its_inset_focus_ring_over_its_children() {
     assert_ne!(sample(false, 0.0), sample(false, 1.0));
     assert_ne!(sample(true, 0.0), sample(true, 1.0));
 }
+
+/// Skipping pixels covered by an opaque background under a solid border must match filling the
+/// full outer border rectangle first across square, uniform rounded, per-corner rounded,
+/// translucent-border, fractional-scale, thick-border, faded and transparent cases.
+#[test]
+fn opaque_solid_bordered_boxes_match_full_border_fill() {
+    use cpui::Corners;
+
+    #[derive(Clone, Copy)]
+    struct Case {
+        w: f32,
+        h: f32,
+        border_w: f32,
+        border: Color,
+        bg: Color,
+        radius: Corners,
+        opacity: f32,
+    }
+
+    struct Actual(Case);
+    impl App for Actual {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let c = self.0;
+            ui.column().p(12).children(|ui| {
+                let mut style =
+                    Style::column().size(c.w, c.h).bg(c.bg).border(c.border_w, c.border);
+                style.radius = c.radius;
+                if c.opacity < 1.0 {
+                    style = style.opacity(c.opacity);
+                }
+                ui.container(style);
+            });
+        }
+    }
+
+    struct Reference(Case);
+    impl App for Reference {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let c = self.0;
+            ui.column().p(12).children(|ui| {
+                ui.custom_area(1, Sizing::Fixed(c.w), Sizing::Fixed(c.h));
+            });
+        }
+
+        fn paint(&mut self, _key: u32, frame: &mut Frame<'_>, rect: Rect) {
+            let c = self.0;
+            let scale = frame.scale();
+            let edge = |v: f32| (v * scale + 0.5).floor() as i32;
+            let (x0, y0, x1, y1) = (
+                edge(rect.x),
+                edge(rect.y),
+                edge(rect.right()),
+                edge(rect.bottom()),
+            );
+            let snapped = Rect::new(
+                x0 as f32 / scale,
+                y0 as f32 / scale,
+                (x1 - x0) as f32 / scale,
+                (y1 - y0) as f32 / scale,
+            );
+            let w = (c.border_w * scale + 0.001).floor().max(1.0) / scale;
+            let inner = snapped.inset(w, w);
+            let inner_radius = c.radius.map(|r| (r - w).max(0.0));
+            let clip = frame.bounds();
+            let draw = |f: &mut Frame<'_>| {
+                f.rect_clipped(snapped, c.radius, c.border, clip);
+                f.rect_clipped(inner, inner_radius, c.bg, clip);
+            };
+            if c.opacity < 1.0 {
+                frame.with_opacity(c.opacity, draw);
+            } else {
+                draw(frame);
+            }
+        }
+    }
+
+    let bg = Color::hex(0x1e1f22);
+    let solid_border = Color::hex(0x3574f0);
+    let alpha_border = Color::hex(0x3574f0).alpha(0.35);
+    let cases = [
+        Case {
+            w: 120.0,
+            h: 80.0,
+            border_w: 1.0,
+            border: solid_border,
+            bg,
+            radius: Corners::all(0.0),
+            opacity: 1.0,
+        },
+        Case {
+            w: 120.0,
+            h: 80.0,
+            border_w: 1.0,
+            border: solid_border,
+            bg,
+            radius: Corners::all(10.0),
+            opacity: 1.0,
+        },
+        Case {
+            w: 120.0,
+            h: 80.0,
+            border_w: 2.0,
+            border: alpha_border,
+            bg,
+            radius: Corners::all(14.0),
+            opacity: 1.0,
+        },
+        Case {
+            w: 120.0,
+            h: 80.0,
+            border_w: 1.5,
+            border: alpha_border,
+            bg,
+            radius: Corners {
+                top_left: 0.0,
+                top_right: 12.0,
+                bottom_right: 6.0,
+                bottom_left: 20.0,
+            },
+            opacity: 1.0,
+        },
+        Case {
+            w: 120.0,
+            h: 80.0,
+            border_w: 2.0,
+            border: solid_border,
+            bg,
+            radius: Corners::all(10.0),
+            opacity: 0.6,
+        },
+        Case {
+            w: 16.0,
+            h: 16.0,
+            border_w: 10.0,
+            border: solid_border,
+            bg,
+            radius: Corners::all(6.0),
+            opacity: 1.0,
+        },
+    ];
+
+    for transparent in [false, true] {
+        for scale in [1.0_f32, 1.25, 1.5, 2.0] {
+            for (idx, case) in cases.iter().copied().enumerate() {
+                let make = || {
+                    if transparent {
+                        Offscreen::new_transparent(160.0, 120.0, scale).unwrap()
+                    } else {
+                        Offscreen::new(160.0, 120.0, scale).unwrap()
+                    }
+                };
+                let mut actual_target = make();
+                let mut ref_target = make();
+                Context::new(Theme::dark()).frame(&mut actual_target, &mut Actual(case));
+                Context::new(Theme::dark()).frame(&mut ref_target, &mut Reference(case));
+                let a = actual_target.snapshot();
+                let b = ref_target.snapshot();
+                let diffs = a.pixels.iter().zip(&b.pixels).filter(|(p, q)| p != q).count();
+                assert_eq!(
+                    diffs, 0,
+                    "case {idx} (scale={scale}, transparent={transparent}) differed in {diffs} pixels"
+                );
+            }
+        }
+    }
+}
