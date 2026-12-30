@@ -30,7 +30,7 @@ pub(crate) use std::time::Instant;
 pub(crate) use web_time::Instant;
 
 pub use color::Color;
-pub use draw::canvas::{Covered, Stroke};
+pub use draw::canvas::{Bitmap, Covered, Stroke};
 pub use draw::frame::{Capture, CellSpan, Frame};
 pub use error::Error;
 pub use geometry::{Corners, PixelRect, Rect};

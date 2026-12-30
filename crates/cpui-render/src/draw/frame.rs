@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{
-    BLEND_COST, Backdrop, Canvas, Covered, IRect, Ink, Scratch, Shade, Stroke, Tinted, Wall,
-    corner_tiles, stroke_area,
+    BLEND_COST, Backdrop, Canvas, Covered, IRect, Ink, Pixels, Scratch, Shade, Stroke, Tinted,
+    Wall, byte_len, corner_tiles, stroke_area,
 };
 use crate::geometry::{Corners, pixel, pixel_round, round_half_up};
 use crate::gradient::{self, ColorStop, Fine, GradientShape, Layout};
@@ -628,15 +628,37 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn pixels_scaled(&mut self, rect: Rect, width: u32, height: u32, rgba: &[u8], clip: Rect) {
+        if byte_len(width, height).is_none_or(|n| n > rgba.len()) {
+            return;
+        }
+        self.draw_scaled(rect, (width, height), Pixels::Rgba(rgba), clip);
+    }
+
+    /// Draws a prepared [bitmap](crate::Bitmap) with the same nearest-neighbor sampling and
+    /// clipping as [`pixels_scaled`](Self::pixels_scaled).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Bitmap, Rect};
+    /// let tile = Bitmap::from_rgba(2, 2, &[255; 16]).unwrap();
+    /// # cpui_render::doctest::frame(|frame| {
+    /// frame.bitmap_scaled(Rect::new(0.0, 0.0, 20.0, 20.0), &tile, frame.bounds());
+    /// # });
+    /// ```
+    pub fn bitmap_scaled(&mut self, rect: Rect, bitmap: &crate::Bitmap, clip: Rect) {
+        self.draw_scaled(rect, bitmap.size(), Pixels::Prepared(bitmap), clip);
+    }
+
+    fn draw_scaled(&mut self, rect: Rect, (w, h): (u32, u32), source: Pixels<'_>, clip: Rect) {
         let opacity = self.pixel_opacity();
-        let size = (width as usize, height as usize);
-        if opacity == 0 || rgba.len() < size.0 * size.1 * 4 {
+        if opacity == 0 || w == 0 || h == 0 {
             return;
         }
         let area = self.area(rect);
         let clip = self.clip(clip);
         self.settle(area.intersect(clip));
-        self.canvas.rgba_scaled(area, size, rgba, opacity, clip);
+        self.canvas.scaled(area, (w as usize, h as usize), source, opacity, clip);
     }
 
     /// Draws the base layer: the opaque rectangles `rects` that lie directly on the background,

@@ -559,7 +559,7 @@ fn sparkline(ui: &mut Ui<'_>, values: &[f32]) {
 
 大面积内容只有局部变化时，保持 `revision` 不变，每帧传入 `.damage(&rects)`。矩形相对区域左上角，以逻辑像素表示。物体移动时同时传入新旧范围，没有变化时传空切片。需要整体更新时改变版本号。在 `paint` 中，`frame.damage_rect()` 返回本次绘制范围，以整个帧的物理像素表示。它可能包含旧缓冲区错过的变化，应绘制与之相交的全部内容。
 
-不需要缩放的不透明 BGRA 采集缓冲区可以直接交给 `frame.bgra_opaque`，行跨度以字节表示，忽略源透明度，最后一行无需补齐。
+临时 RGBA 数据可以用 `frame.pixels_scaled` 绘制。重复使用的图像用 `cpui_render::Bitmap::from_rgba` 创建一次，再调用 `frame.bitmap_scaled`。首次绘制会缓存各行的透明度分类。两者都使用最近邻采样。不需要缩放的不透明 BGRA 采集缓冲区可以直接交给 `frame.bgra_opaque`，行跨度以字节表示，忽略源透明度，最后一行无需补齐。
 
 波形、电平表这类自己在动的内容，应把区域声明为 `animated()`，而不是调用 `ui.request_repaint()`。区域可见时，每次屏幕刷新只调用 `App::paint` 重画它，不运行 `ui`，CPU 占用低得多。变化的数据由 `paint` 自己读取，例如时钟或共享的采样缓冲区。输入、定时器、`Waker` 和其他动画仍照常运行 `ui`。
 
