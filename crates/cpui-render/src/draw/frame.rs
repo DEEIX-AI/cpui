@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{
-    BLEND_COST, Canvas, Covered, IRect, Ink, Scratch, Shade, Stroke, Tinted, Wall, corner_tiles,
-    stroke_area,
+    BLEND_COST, Backdrop, Canvas, Covered, IRect, Ink, Scratch, Shade, Stroke, Tinted, Wall,
+    corner_tiles, stroke_area,
 };
 use crate::geometry::{Corners, pixel, pixel_round, round_half_up};
 use crate::gradient::{self, ColorStop, Fine, GradientShape, Layout};
@@ -752,7 +752,14 @@ impl Frame<'_> {
         let tint = surface.then(|| self.tinted(color)).flatten();
         if radius.max() > 0.0 {
             let radii = self.physical(radius);
-            self.canvas.rounded_rect(area, radii, color.argb(), clip, None, tint);
+            self.canvas.rounded_rect(
+                area,
+                radii,
+                color.argb(),
+                clip,
+                None,
+                tint.map(Backdrop::Wallpaper),
+            );
         } else {
             self.canvas.rect(area, color.argb(), clip, None, tint);
         }
@@ -811,6 +818,43 @@ impl Frame<'_> {
         let radii = self.physical(radius.into());
         self.settle(area.intersect(clip));
         (self.canvas).rounded_rect(area, radii, color.argb(), clip, Some(covered), None);
+    }
+
+    /// Draws a solid border and its inset opaque background, fading both together. For `cpui`.
+    #[doc(hidden)]
+    pub fn bordered_rect(
+        &mut self,
+        rect: Rect,
+        radius: Corners,
+        width: f32,
+        border: Color,
+        background: Color,
+    ) {
+        let inner = rect.inset(width, width);
+        let radii = radius.map(|r| (r - width).max(0.0));
+        // The border and fill meet only in the inner corner squares. Draw them together
+        // there so that a fading background never picks up color from beneath it.
+        self.rect_except(rect, radius, border, self.covered(inner, 0.0));
+        if radii.max() <= 0.0 {
+            self.rect(inner, background);
+            return;
+        }
+        let area = self.area(rect);
+        let edge = Backdrop::Border {
+            area,
+            radii: self.physical(radius).map(|r| r.clamp(0.0, area.max_radius())),
+            color: self.faded(border).argb(),
+        };
+        let inner = self.area(inner);
+        self.settle(inner.intersect(self.limit));
+        self.canvas.rounded_rect(
+            inner,
+            self.physical(radii),
+            self.faded(background).argb(),
+            self.limit,
+            None,
+            Some(edge),
+        );
     }
 
     /// Fills outside the corner arcs of `rect` with `color`, rounding content already drawn there.

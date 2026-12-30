@@ -5,7 +5,7 @@ use crate::text::font::has_char;
 use crate::text::font_path::FontFile;
 
 /// Returns the fonts of Android.
-pub(super) fn defaults(han: Han) -> Candidates {
+pub(super) fn defaults(han: Option<Han>) -> Candidates {
     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
     let paths =
         |list: &[&str]| -> Vec<FontFile> { list.iter().copied().map(FontFile::first).collect() };
@@ -20,33 +20,34 @@ pub(super) fn defaults(han: Han) -> Candidates {
         "/system/fonts/DroidSans.ttf",
     ]));
 
-    Candidates {
+    let files = |list: &[&str]| Choices::files(paths(list));
+    let mut found = Candidates {
         mono,
         ui: ui_paths,
         math: Vec::new(),
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
+        han: None,
         fallbacks: vec![
-            std::iter::once(noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han))
-                .chain(paths(&[
-                    "/system/fonts/NotoSansSC-Regular.otf",
-                    "/system/fonts/DroidSansFallback.ttf",
-                ]))
-                .collect(),
-            paths(&[
+            files(&[
                 "/system/fonts/NotoNaskhArabicUI-Regular.ttf",
                 "/system/fonts/NotoNaskhArabic-Regular.ttf",
                 "/system/fonts/NotoSansArabic-Regular.ttf",
             ]),
-            paths(&["/system/fonts/NotoSansHebrew-Regular.ttf"]),
-            paths(&["/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf"]),
-            paths(&["/system/fonts/NotoColorEmoji.ttf"]),
+            files(&["/system/fonts/NotoSansHebrew-Regular.ttf"]),
+            files(&["/system/fonts/NotoSansSymbols-Regular-Subsetted.ttf"]),
+            files(&["/system/fonts/NotoColorEmoji.ttf"]),
+        ],
+        emoji: 3,
+    };
+    found.prefer(han, |han| {
+        vec![
+            noto_cjk("/system/fonts/NotoSansCJK-Regular.ttc", han),
+            FontFile::first("/system/fonts/NotoSansSC-Regular.otf"),
+            FontFile::first("/system/fonts/DroidSansFallback.ttf"),
         ]
-        .into_iter()
-        .map(Choices::files)
-        .collect(),
-        emoji: 4,
-    }
+    });
+    found
 }
 
 /// Where Android lists the fonts it falls back to, newest format first.

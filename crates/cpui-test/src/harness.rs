@@ -242,7 +242,6 @@ pub struct Harness<A: App> {
     target: Offscreen,
     size: (f32, f32),
     scale: f32,
-    fonts: FontSet,
     now: Instant,
     /// What the last frame returned.
     output: FrameOutput,
@@ -289,7 +288,7 @@ impl<A: App> Harness<A> {
     /// let harness = Harness::with(Setup::new().size(480, 320), Hello);
     /// assert_eq!(harness.snapshot().width, 480);
     /// ```
-    pub fn with(setup: Setup, app: A) -> Harness<A> {
+    pub fn with(setup: Setup, mut app: A) -> Harness<A> {
         let Setup {
             size,
             scale,
@@ -303,7 +302,9 @@ impl<A: App> Harness<A> {
         let mut ctx = Context::new(theme);
         // The system's setting differs from one machine to another.
         ctx.set_text_antialias(TextAntialias::Grayscale);
-        let (mut app, mut target, now) = (app, target(size, scale, &fonts), Instant::now());
+        let mut target = Offscreen::with_fonts(size.0, size.1, scale, &fonts)
+            .unwrap_or_else(|problem| panic!("the harness has nothing to draw with: {problem}"));
+        let now = Instant::now();
         ctx.input.time = Some(now);
         let output = ctx.frame(&mut target, &mut app);
         Harness {
@@ -312,7 +313,6 @@ impl<A: App> Harness<A> {
             target,
             size,
             scale,
-            fonts,
             now,
             output,
         }
@@ -416,8 +416,7 @@ impl<A: App> Harness<A> {
     /// ```
     pub fn resize(&mut self, width: impl Length, height: impl Length) -> FrameOutput {
         self.size = (width.px(), height.px());
-        // The state of the interface is in the context: a target holds only pixels.
-        self.target = target(self.size, self.scale, &self.fonts);
+        self.target.resize(self.size.0, self.size.1, self.scale);
         self.frame()
     }
 
@@ -577,14 +576,6 @@ impl<A: App> Harness<A> {
         if let Err(problem) = checked {
             panic!("snapshot {name:?}: {problem}");
         }
-    }
-}
-
-/// A target of `size` logical pixels at `scale`, drawing with `fonts`.
-fn target(size: (f32, f32), scale: f32, fonts: &FontSet) -> Offscreen {
-    match Offscreen::with_fonts(size.0, size.1, scale, fonts) {
-        Ok(target) => target,
-        Err(problem) => panic!("the harness has nothing to draw with: {problem}"),
     }
 }
 

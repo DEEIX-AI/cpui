@@ -144,7 +144,7 @@ impl Rect {
 }
 
 /// Limit on physical coordinates, leaving headroom against `i32` overflow.
-const PIXEL_LIMIT: f32 = (1 << 28) as f32;
+pub(crate) const PIXEL_LIMIT: f32 = (1 << 28) as f32;
 
 /// Converts a rounded coordinate, clamped to [`PIXEL_LIMIT`]; NaN gives 0.
 pub(crate) fn pixel(v: f32) -> i32 {

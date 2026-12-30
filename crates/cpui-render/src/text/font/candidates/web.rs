@@ -10,6 +10,7 @@ pub(super) fn defaults() -> Candidates {
         math: Vec::new(),
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
+        han: None,
         fallbacks: vec![Choices::files(Vec::new())],
         emoji: 0,
     }

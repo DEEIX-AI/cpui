@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Resize an `Offscreen` target without reloading fonts. Use `new_physical` and `resize_physical` to match a texture exactly at fractional display scales. (#768)
+- Use `Options::pause_loading_when_unfocused(true)` to pause loading animations in an unfocused window while progress updates remain visible. (#768)
 - Set the width and color of each edge with `border_t`, `border_r`, `border_b` and `border_l` on styles and containers. (#746)
 - Use `truncate_middle()` to keep both ends of a long label visible on one line.
 - Use `multi_touch` on a canvas or custom area to track fingers independently while other controls keep their usual tap, scroll and pinch gestures. (#727)
@@ -47,6 +49,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- On Apple platforms, Windows and Android, fonts look up the user's languages only when a regional fallback is needed. (#768)
+- Opaque panels with a uniform solid border skip painting the border color under the interior. (#768)
 - Text-heavy document previews render faster on Apple silicon. (#715)
 - CPUI windows redraw hover changes at the display refresh rate while drags still request an immediate redraw. (#697)
 - Font weights are drawn to the nearest 10, not the nearest 100, so `FontWeight(450)` lies between regular and medium. A family without a weight axis widens its heaviest face not past a heavier weight: 480 is now a widened regular, not the medium face. (#687)
@@ -58,6 +62,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Fading a panel no longer shows its solid border color through the background. (#768)
+- Spinners and indeterminate progress bars and rings stop animating and requesting frames when `Theme::motion` is zero. (#768)
+- Zooming a canvas with Ctrl or Command and the wheel updates it in the same frame. (#768)
 - When a length limit blocks an entire replacement, the text input keeps the original text and selection. (#767)
 - On macOS and Windows, Cut leaves the selection intact if the clipboard rejects the write. (#767)
 - Forward Delete and Backspace now join lines separated by CRLF without leaving a stray carriage return. (#767)

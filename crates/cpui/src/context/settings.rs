@@ -415,6 +415,22 @@ impl Context {
         }
     }
 
+    /// Sets whether loading animations pause when this window loses focus, as in
+    /// [`Options::pause_loading_when_unfocused`](crate::Options::pause_loading_when_unfocused).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::{Context, Theme};
+    ///
+    /// let mut ctx = Context::new(Theme::light());
+    /// ctx.set_pause_loading_when_unfocused(true);
+    /// ctx.set_window_focused(false);
+    /// ```
+    pub fn set_pause_loading_when_unfocused(&mut self, pause: bool) {
+        self.pause_loading_when_unfocused = pause;
+    }
+
     /// Returns the application's keymap. See [`Keymap`].
     ///
     /// # Examples

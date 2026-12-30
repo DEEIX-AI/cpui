@@ -889,12 +889,17 @@ impl App for Zoomable {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         let mut canvas = None;
         let (_, page) = ui.scroll().w_fill().h(200).children_with_response(|ui| {
-            canvas = Some(ui.canvas(100, 100).paint(|_| {}));
+            let width = self.pinch.map_or(100.0, |p| 100.0 * p.factor);
+            canvas = Some(ui.canvas(100, 100).paint(|p| {
+                p.rect(Rect::new(0.0, 0.0, width, 100.0), p.theme().muted);
+            }));
             for i in 0..30 {
                 ui.text(format_args!("Line {i}"));
             }
         });
-        self.pinch = ui.pinch_on(&canvas.unwrap());
+        if let Some(pinch) = ui.pinch_on(&canvas.unwrap()) {
+            assert!(self.pinch.replace(pinch).is_none(), "pinch delivered twice");
+        }
         self.page = ui.scroll_offset(&page);
     }
 }
@@ -914,8 +919,15 @@ fn command_with_the_wheel_pinches_a_widget_taking_pinches_and_scrolls_elsewhere(
     };
     // Down over the canvas zooms out about the pointer, from the canvas's top left, and does not
     // scroll.
+    let sample = |h: &Harness<Zoomable>| {
+        let image = h.snapshot();
+        image.pixels[40 * image.width as usize + 90]
+    };
+    let before = sample(&harness);
     wheel(&mut harness, (50.0, 40.0), 40.0);
-    let pinch = harness.app.pinch.unwrap();
+    // The canvas was declared before pinch_on. Its contents must shrink in this frame.
+    assert_ne!(sample(&harness), before);
+    let pinch = harness.app.pinch.take().unwrap();
     assert!(
         (pinch.factor - (-0.2f32).exp()).abs() < 1e-5,
         "{}",

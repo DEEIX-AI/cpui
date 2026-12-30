@@ -11,7 +11,7 @@ use winit::window::Window;
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{Canvas, IRect, Scratch, Wall};
 use crate::draw::frame::Pending;
-use crate::geometry::{pixel, pixel_round};
+use crate::geometry::{PIXEL_LIMIT, pixel, pixel_round};
 use crate::parallel;
 use crate::present::{self, Presenter};
 use crate::region::Region;
@@ -635,6 +635,28 @@ pub(crate) struct Images {
     pub(crate) serial: u64,
 }
 
+fn valid_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
+}
+
+/// Only logical inputs go through the truncating conversion.
+fn image_pixels(width: f32, height: f32, scale: f32) -> (u32, u32) {
+    ((width * scale) as u32, (height * scale) as u32)
+}
+
+fn image_size(w: u32, h: u32) -> (u32, u32) {
+    // Both edges must be drawable and a buffer must fit in the address space.
+    let fits = w.checked_mul(h).is_some_and(|n| n as usize <= isize::MAX as usize / 4);
+    if w.max(h) > PIXEL_LIMIT as u32 || !fits {
+        return (0, 0);
+    }
+    (w, h)
+}
+
 /// A frame rendered offscreen; each pixel is `0xAARRGGBB`.
 ///
 /// # Examples
@@ -666,6 +688,19 @@ impl Snapshot {
             width,
             height,
             pixels: vec![0; width as usize * height as usize],
+        }
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        let len = width as usize * height as usize;
+        // Reuse storage during a drag, but release a much larger canvas.
+        if len <= self.pixels.capacity() / 4 {
+            *self = Self::blank(width, height);
+        } else {
+            self.width = width;
+            self.height = height;
+            self.pixels.clear();
+            self.pixels.resize(len, 0);
         }
     }
 }
@@ -852,9 +887,76 @@ impl Renderer {
         background: Color,
         fonts: &FontSet,
     ) -> Result<Renderer, Error> {
-        let target = Self::image_target(width, height, scale);
+        let preload = FontPreload::new(fonts)?;
+        Ok(Self::offscreen_with_preload(
+            width, height, scale, background, preload,
+        ))
+    }
+
+    /// Creates an offscreen renderer with the given physical pixel dimensions.
+    ///
+    /// Use the pixel size of the host's texture directly, even at fractional display scales.
+    /// The logical bounds are the pixel dimensions divided by `scale`. A nonpositive or
+    /// nonfinite scale uses 1. Sizes too large to represent give an empty image.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let renderer = Renderer::offscreen_physical(901, 600, 1.75, Color::hex(0xffffff))?;
+    /// assert_eq!(renderer.logical_size(), (901.0 / 1.75, 600.0 / 1.75));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn offscreen_physical(
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        background: Color,
+    ) -> Result<Renderer, Error> {
+        Self::offscreen_physical_with(width_px, height_px, scale, background, &FontSet::default())
+    }
+
+    /// Creates a renderer like [`Self::offscreen_physical`] with the fonts and weights in `fonts`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, FontSet, FontSpec, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut fonts = FontSet::default();
+    /// fonts.ui.push(FontSpec::Name("Georgia".into()));
+    /// let r = Renderer::offscreen_physical_with(901, 600, 1.75, Color::hex(0), &fonts)?;
+    /// assert_eq!(r.snapshot().unwrap().width, 901);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn offscreen_physical_with(
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        background: Color,
+        fonts: &FontSet,
+    ) -> Result<Renderer, Error> {
         let fonts = FontSystem::new(fonts)?;
-        Ok(Self::with_target(target, fonts, scale, background))
+        let target = Self::image_target((width_px, height_px));
+        Ok(Self::with_target(
+            target,
+            fonts,
+            valid_scale(scale),
+            background,
+        ))
     }
 
     /// Like [`Self::offscreen_with`], with fonts loaded ahead by [`FontPreload`].
@@ -867,12 +969,13 @@ impl Renderer {
         background: Color,
         fonts: FontPreload,
     ) -> Renderer {
-        let target = Self::image_target(width, height, scale);
+        let scale = valid_scale(scale);
+        let target = Self::image_target(image_pixels(width, height, scale));
         Self::with_target(target, FontSystem::from_preload(fonts), scale, background)
     }
 
-    fn image_target(width: f32, height: f32, scale: f32) -> Target {
-        let (w, h) = ((width * scale) as u32, (height * scale) as u32);
+    fn image_target((w, h): (u32, u32)) -> Target {
+        let (w, h) = image_size(w, h);
         Target::Image(Images {
             images: vec![Snapshot::blank(w, h)],
             last: 0,
@@ -935,6 +1038,8 @@ impl Renderer {
     }
 
     /// Returns the last completed offscreen frame, or `None` for a window.
+    ///
+    /// Changing the image's physical size leaves a blank snapshot until the next draw.
     pub fn snapshot(&self) -> Option<&Snapshot> {
         match &self.target {
             Target::Window(..) => None,
@@ -1063,11 +1168,7 @@ impl Renderer {
     /// The window keeps its physical size, so its logical size shrinks or grows. Glyphs are
     /// rasterized at the new size and stay sharp.
     pub fn set_zoom(&mut self, zoom: f32) {
-        let zoom = if zoom.is_finite() && zoom > 0.0 {
-            zoom
-        } else {
-            1.0
-        };
+        let zoom = valid_scale(zoom);
         if zoom == self.zoom {
             return;
         }
@@ -1147,6 +1248,73 @@ impl Renderer {
         // The buffer's pixel density follows the display, not the zoom.
         presenter.resize(size.width, size.height, scale);
         self.stale |= (presenter.size(), self.scale) != before;
+    }
+
+    /// Resizes an offscreen image in logical pixels, keeping its fonts, zoom and drawing settings.
+    ///
+    /// The display scale determines the physical image size before zoom. A nonpositive or
+    /// nonfinite scale uses 1. Nonpositive dimensions give an empty image. Changing the physical
+    /// size or scale redraws the whole next frame. Does nothing for a window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(200.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.resize_offscreen(320.0, 180.0, 1.5);
+    /// assert_eq!(renderer.snapshot().unwrap().width, 480);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize_offscreen(&mut self, width: f32, height: f32, scale: f32) {
+        let scale = valid_scale(scale);
+        let (w, h) = image_pixels(width, height, scale);
+        self.resize_offscreen_physical(w, h, scale);
+    }
+
+    /// Resizes an offscreen image in physical pixels, keeping its fonts, zoom and drawing settings.
+    ///
+    /// A change in scale alone keeps the buffers and redraws the whole next frame.
+    /// A nonpositive or nonfinite scale uses 1. Sizes too large to represent give an empty image.
+    /// Does nothing for a window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut r = Renderer::offscreen(320.0, 180.0, 1.0, Color::hex(0))?;
+    /// r.resize_offscreen_physical(915, 908, 1.75);
+    /// let image = r.snapshot().unwrap();
+    /// assert_eq!((image.width, image.height), (915, 908));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize_offscreen_physical(&mut self, width_px: u32, height_px: u32, scale: f32) {
+        let Target::Image(images) = &mut self.target else {
+            return;
+        };
+        let scale = valid_scale(scale);
+        let (w, h) = image_size(width_px, height_px);
+        let first = &images.images[0];
+        if (w, h) != (first.width, first.height) {
+            for image in &mut images.images {
+                image.resize(w, h);
+            }
+            images.drawn.fill(0);
+        } else if scale == self.display {
+            return;
+        }
+        self.display = scale;
+        self.scale = scale * self.zoom;
+        // Hints and uploads for the old viewport no longer describe this image.
+        self.base.clear();
+        self.cover = None;
+        self.changed.clear();
+        self.stale = true;
     }
 
     /// Sets how long an Apple window keeps its spare `IOSurface` after each presentation.

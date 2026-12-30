@@ -638,6 +638,8 @@ pub struct Options {
     pub popups_outside: bool,
     /// Take the keyboard focus when opening. See [`Options::focused`].
     pub focused: bool,
+    /// Pause loading animations in the background. See [`Options::pause_loading_when_unfocused`].
+    pub pause_loading_when_unfocused: bool,
     /// Show the window when it opens. See [`Options::visible`].
     pub visible: bool,
     /// Leave the window out of the taskbar. See [`Options::skip_taskbar`].
@@ -688,6 +690,7 @@ impl Default for Options {
             click_through: false,
             popups_outside: false,
             focused: true,
+            pause_loading_when_unfocused: false,
             visible: true,
             skip_taskbar: false,
             parent: None,
@@ -1057,6 +1060,25 @@ impl Options {
     #[must_use]
     pub fn focused(mut self, focused: bool) -> Options {
         self.focused = focused;
+        self
+    }
+
+    /// Pauses loading animations while the window lacks keyboard focus. Off by default.
+    ///
+    /// Spinners, including those in buttons, progress bars and rings, and skeletons stay
+    /// visible without requesting frames or timers. Progress updates appear immediately.
+    /// On focus, the animations allowed by the theme resume.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Options;
+    ///
+    /// let options = Options::new("Downloads").pause_loading_when_unfocused(true);
+    /// ```
+    #[must_use]
+    pub fn pause_loading_when_unfocused(mut self, pause: bool) -> Options {
+        self.pause_loading_when_unfocused = pause;
         self
     }
 
