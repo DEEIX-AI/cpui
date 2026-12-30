@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
-- `Offscreen::new_physical` and `Offscreen::resize_physical` match a host texture's exact pixel dimensions at fractional display scales. (#730)
+- `Offscreen::new_physical` and `Offscreen::resize_physical` match a host texture's exact pixel dimensions at fractional display scales. (#758)
 - `Offscreen::resize` resizes an in-memory target without reloading fonts or losing its glyph cache and transparency setting. (#757)
 - Set the width and color of each edge with `border_t`, `border_r`, `border_b` and `border_l` on styles and containers. (#746)
 - Use `multi_touch` on a canvas or custom area to track fingers independently while other controls keep their usual tap, scroll and pinch gestures. (#727)
