@@ -1,4 +1,15 @@
-//! Images on the clipboard, read and written as PNG whatever form the system keeps them in.
+//! Clipboard write results and images, read and written as PNG.
+
+/// The host's reply to [`Ui::copy_text_with_id`](crate::Ui::copy_text_with_id).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CopyOutcome {
+    /// The system accepted the text.
+    Copied,
+    /// The write failed.
+    Failed,
+    /// The host requested the write but cannot confirm it.
+    Unknown,
+}
 
 /// Largest image read, decoded: 256 MB, as for [`Bitmap`](crate::Bitmap).
 #[cfg(any(windows, test))]

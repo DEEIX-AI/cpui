@@ -203,7 +203,9 @@ impl<'a> Ui<'a> {
     /// ```
     /// # cpui::doctest::show(move |ui| {
     /// if ui.button("Copy link").clicked() {
-    ///     ui.copy_text("https://example.com");
+    ///     ui.copy_text_with_id("link", "https://example.com");
+    /// }
+    /// if ui.take_copy_result("link") == Some(cpui::CopyOutcome::Copied) {
     ///     ui.toast("Link copied");
     /// }
     /// # });

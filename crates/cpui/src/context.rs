@@ -317,6 +317,9 @@ pub struct FrameOutput {
     /// Copied or cut text for the system clipboard. Hosts that receive a cut here have no
     /// acknowledgement step. The selection has already been removed and can be undone.
     pub clipboard: Option<String>,
+    /// For a copy that asks for a result, return this id with the outcome in
+    /// [`Input::copy_result`](crate::Input::copy_result) and run another frame.
+    pub copy_id: Option<Id>,
     /// A copied image for the system clipboard, instead of text.
     pub clipboard_image: Option<crate::ClipboardImage>,
     /// New window title, sent only when it changes.
@@ -560,7 +563,7 @@ pub struct Context {
     pub(crate) clicks: u32,
     last_press: Option<(Instant, (f32, f32))>,
     /// Text or an image copied this frame; copying one drops the other.
-    pub(crate) clipboard: Option<String>,
+    pub(crate) clipboard: Option<(String, Option<Id>)>,
     /// Simulates a synchronous clipboard write without changing the system clipboard.
     #[cfg(test)]
     pub(crate) write_cut: Option<fn(&str) -> bool>,
@@ -1439,6 +1442,7 @@ impl Context {
         damaged: f32,
     ) -> FrameOutput {
         let ime = self.ime.is_some();
+        let (clipboard, copy_id) = self.clipboard.take().unzip();
         let mut rects = [PixelRect::default(); Renderer::MAX_CHANGED_RECTS];
         for (to, rect) in rects.iter_mut().zip(renderer.changed_rects()) {
             *to = rect;
@@ -1456,7 +1460,8 @@ impl Context {
                 true => CursorIcon::Grabbing,
                 false => self.cursor,
             },
-            clipboard: self.clipboard.take(),
+            clipboard,
+            copy_id: copy_id.flatten(),
             clipboard_image: self.clipboard_image.take(),
             title: self.title.take_change().flatten(),
             fullscreen: self.fullscreen.take(),
@@ -1624,6 +1629,7 @@ impl Context {
             || !input.dropped.is_empty()
             || input.dropped_text.is_some()
             || input.drag_ended.is_some()
+            || input.copy_result.is_some()
             || input.file_dialog.is_some()
             || input.file_dialog_unavailable.is_some()
             || self.contacts.has_events();

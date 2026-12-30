@@ -4,8 +4,7 @@
 //! X11, from [`xsettings`]. Both portals talk over [`dbus`].
 //!
 //! A background thread owns the X11 connection, serving our text and receiving others' text and PNG
-//! images, large ones in parts. Our text is sent whole, so text over the X11 request limit is not
-//! served.
+//! images, large ones in parts in either direction.
 
 mod data_control;
 mod dbus;
@@ -18,6 +17,7 @@ pub(crate) mod xsettings;
 pub(crate) use file_dialog::show as show_file_dialog;
 pub(crate) use wayland::Exported;
 
+use crate::CopyOutcome;
 use crate::platform::TextEvent;
 
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -384,12 +384,17 @@ fn serve(x: &X11, replies: &Sender<Reply>) {
 /// ownership first. Holding the `owned` lock prevents interleaving with [`own`].
 fn lost(x: &X11, selection: Atom) {
     let mut owned = x.owned.lock().unwrap_or_else(PoisonError::into_inner);
-    let owner = (x.conn.get_selection_owner(selection).ok())
-        .and_then(|cookie| cookie.reply().ok())
-        .map(|reply| reply.owner);
-    if owner != Some(x.window) {
+    if !owns(x, selection) {
         *owned = None;
     }
+}
+
+fn owns(x: &X11, selection: Atom) -> bool {
+    x.conn
+        .get_selection_owner(selection)
+        .ok()
+        .and_then(|cookie| cookie.reply().ok())
+        .is_some_and(|reply| reply.owner == x.window)
 }
 
 /// Sends what we own to a requester in the format it asks for, refusing others. Large data goes
@@ -579,25 +584,37 @@ pub(crate) fn image() -> Option<Vec<u8>> {
     request(x, x.atoms.png)
 }
 
-pub(crate) fn set_text(text: &str) {
-    own(Owned::Text(Arc::from(text.as_bytes())));
+pub(crate) fn set_text(text: &str, confirm: bool) -> CopyOutcome {
+    own(Owned::Text(Arc::from(text.as_bytes())), confirm)
 }
 
 pub(crate) fn set_image(png: &[u8]) {
-    own(Owned::Png(Arc::from(png)));
+    own(Owned::Png(Arc::from(png)), false);
 }
 
 /// Owns the clipboard with `data`.
-fn own(data: Owned) {
+fn own(data: Owned, confirm: bool) -> CopyOutcome {
     if let Some(clipboard) = data_control::clipboard() {
-        return clipboard.own(data);
+        clipboard.own(data);
+        return CopyOutcome::Unknown;
     }
     let Some(x) = *X.get_or_init(connect) else {
-        return;
+        return CopyOutcome::Failed;
     };
-    // Hold the lock until the ownership request is sent, so [`lost`] cannot interleave.
+    // Keep the lock through confirmation so `lost` cannot clear a newer selection.
     let mut owned = x.owned.lock().unwrap_or_else(PoisonError::into_inner);
+    let selection = x.atoms.clipboard;
+    if x.conn.set_selection_owner(x.window, selection, CURRENT_TIME).is_err()
+        || x.conn.flush().is_err()
+        || (confirm && !owns(x, selection))
+    {
+        *owned = None;
+        return CopyOutcome::Failed;
+    }
     *owned = Some(data);
-    let _ = x.conn.set_selection_owner(x.window, x.atoms.clipboard, CURRENT_TIME);
-    let _ = x.conn.flush();
+    if confirm {
+        CopyOutcome::Copied
+    } else {
+        CopyOutcome::Unknown
+    }
 }

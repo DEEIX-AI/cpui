@@ -312,10 +312,10 @@ pub(crate) fn clipboard_text() -> Option<String> {
     .flatten()
 }
 
-pub(crate) fn set_clipboard_text(text: &str) {
+pub(crate) fn set_clipboard_text(text: &str) -> bool {
     with_activity(|env, activity| {
         let Some(manager) = clipboard(env, activity)? else {
-            return Ok(());
+            return Ok(false);
         };
         let label = JObject::from(env.new_string("")?);
         let text = JObject::from(env.new_string(text)?);
@@ -333,8 +333,9 @@ pub(crate) fn set_clipboard_text(text: &str) {
             jni_sig!("(Landroid/content/ClipData;)V"),
             &[JValue::Object(&clip.l()?)],
         )?;
-        Ok(())
-    });
+        Ok(true)
+    })
+    .unwrap_or(false)
 }
 
 fn clipboard<'local>(

@@ -77,7 +77,7 @@ use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::monitor::MonitorHandle;
 use winit::window::{Window, WindowAttributes, WindowButtons};
 
-use crate::clipboard::ClipboardImage;
+use crate::clipboard::{ClipboardImage, CopyOutcome};
 use crate::file_dialog::FileDialog;
 use crate::window::{Attention, Monitor};
 
@@ -86,16 +86,30 @@ pub(crate) fn clipboard_text() -> Option<String> {
     system_text().map(unix_newlines)
 }
 
-/// Writes `\r\n` newlines on Windows.
-pub(crate) fn set_clipboard_text(_window: &Window, text: &str) -> bool {
-    #[cfg(windows)]
-    return set_system_text(_window, &windows_newlines(text));
-    #[cfg(target_vendor = "apple")]
-    return set_system_text(text);
-    #[cfg(not(any(windows, target_vendor = "apple")))]
+/// Only tracked writes wait for the X server to confirm clipboard ownership.
+pub(crate) fn set_clipboard_text(_window: &Window, text: &str, _confirm: bool) -> CopyOutcome {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        set_system_text(text);
-        true
+        set_system_text(text, _confirm)
+    }
+    #[cfg(any(
+        windows,
+        target_vendor = "apple",
+        target_os = "android",
+        target_arch = "wasm32"
+    ))]
+    {
+        #[cfg(windows)]
+        let sent = set_system_text(_window, text);
+        #[cfg(not(windows))]
+        let sent = set_system_text(text);
+        if !sent {
+            CopyOutcome::Failed
+        } else if cfg!(any(windows, target_os = "macos")) {
+            CopyOutcome::Copied
+        } else {
+            CopyOutcome::Unknown
+        }
     }
 }
 

@@ -598,6 +598,7 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
 - `ui.text_selection(&input)` 读取输入框的光标、选区以及光标在屏幕上的位置。`ui.replace_text(&input, 范围, 文字)` 和 `ui.select_text(&input, 范围)` 由应用修改输入框，用于工具栏、补全或插入上传结果，每次替换都是一个独立的撤销步骤。
 - `ui.back_pressed()` 和 `ui.forward_pressed()` 报告鼠标或键盘上的后退键和前进键，用于在浏览历史中后退和前进。
 - `ui.focus(&response)` 将键盘焦点移到指定组件，例如按 ⌘F 时移到搜索框。`.tab_stop(false)` 让组件不参与 Tab 切换，例如自绘标题栏上的窗口按钮：点击或 `ui.focus` 仍能聚焦它，按 Tab 会从它继续向后。`ui.clear_focus()` 从有焦点的组件收回键盘，供应用自己用 `ui.input()` 读取；点击、Tab 或对话框关闭会重新聚焦组件，所以在应用占用键盘期间要每帧调用。此时输入法无法组字。`ui.copy_text(文字)` 将文字写入系统剪贴板，`ui.clipboard_text()` 读取剪贴板中的文字。只在用户要求时读取，例如点击“粘贴”按钮时，不要每帧读取。`ui.clipboard_image()` 以 PNG 格式读取剪贴板中的图片（例如截图）及其尺寸，`ui.copy_image(图片)` 写入图片，图片可用 `ClipboardImage::from_png` 或 `ClipboardImage::from_bitmap` 创建；`response.pasted()` 报告用户在输入框中粘贴了内容，即使剪贴板中只有图片、没有文字。
+- 需要确认复制结果时，用 `ui.copy_text_with_id(key, text)` 发起请求，每帧用 `ui.take_copy_result(key)` 读取一次结果。同一帧只有最后一次复制生效。结果为 `CopyOutcome::Copied`（已写入）、`Failed`（失败）或 `Unknown`（无法确认）。Windows 和 macOS 检查写入结果，X11 检查剪贴板所有权。自定义宿主收到 `output.copy_id` 时，在下一帧将 `(id, outcome)` 写入 `ctx.input.copy_result`。
 - 如需在用户关闭窗口时保持窗口打开（例如先询问是否保存），在 `App::close_requested(窗口)` 中返回 false。示例见 `App`。在 macOS 上，通过“退出”菜单项、⌘Q 或程序坞退出时，也会这样逐个询问每个窗口，全部同意才退出。
 
 ### 动作和键位

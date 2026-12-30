@@ -823,6 +823,10 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   one, made with `ClipboardImage::from_png` or `ClipboardImage::from_bitmap`;
   `response.pasted()` tells when the user pastes into a text input, even when the clipboard holds
   an image and no text.
+- For confirmation use `ui.copy_text_with_id(key, text)` and call `ui.take_copy_result(key)` each
+  frame. Only the last copy runs. Its reply is `CopyOutcome::Copied`, `Failed` or `Unknown`.
+  Windows and macOS confirm writes, and X11 checks clipboard ownership. A custom host returns
+  `(id, outcome)` in `ctx.input.copy_result` on the next frame when `output.copy_id` is set.
 - To keep a window open when the user closes it, for example to offer saving first, return false
   from `App::close_requested(window)`. See `App` for an example. On macOS, quitting with the Quit
   menu item, Command + Q or the Dock asks each window the same way, and the application quits only

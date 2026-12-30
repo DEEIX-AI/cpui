@@ -869,9 +869,16 @@ impl View {
         }
         self.sync_ime(&output, tapped, composing, trace);
         if let Some(text) = &output.clipboard {
-            let written = platform::set_clipboard_text(&window, text);
-            if trace && written {
-                eprintln!("cpui: clipboard set, {} chars", text.chars().count());
+            let outcome = platform::set_clipboard_text(&window, text, output.copy_id.is_some());
+            if trace {
+                eprintln!(
+                    "cpui: clipboard {outcome:?}, {} chars",
+                    text.chars().count()
+                );
+            }
+            if let Some(id) = output.copy_id {
+                self.ctx.input.copy_result = Some((id, outcome));
+                self.redraw();
             }
         }
         if let (Some(image), Some(write)) = (&output.clipboard_image, self.ctx.write_image) {

@@ -749,7 +749,7 @@ impl<'v> Editor<'v, '_> {
                 false
             }
             EditCommand::Copy => {
-                ctx.copy_text(self.value[self.cursor.selection()].to_owned());
+                ctx.copy_text(self.value[self.cursor.selection()].to_owned(), None);
                 false
             }
         };
@@ -905,7 +905,7 @@ impl<'v> Editor<'v, '_> {
             Key::Down => self.cursor.move_to(value.len(), shift),
             Key::SelectAll => self.cursor = Cursor::all(value),
             Key::Copy if self.cursor.has_selection() && !password => {
-                ctx.copy_text(value[self.cursor.selection()].to_owned());
+                ctx.copy_text(value[self.cursor.selection()].to_owned(), None);
             }
             // A multiline Enter that could not insert a newline submits nothing.
             Key::Enter => response.submitted |= !self.multiline,
