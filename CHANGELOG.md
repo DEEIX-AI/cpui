@@ -57,7 +57,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Spinners, loading buttons and indeterminate progress bars and rings stay still and stop scheduling redraws when `Theme::motion` is zero.
+- Spinners, loading buttons and indeterminate progress bars and rings stay still and stop scheduling redraws when `Theme::motion` is zero. (#749)
 - Selectable rich text offers Copy and Select All on right-click, and context menu items stay clickable when another overlay disappears. (#728)
 - Multiline text inputs no longer scroll or show a vertical scrollbar when all their lines fit. (#698)
 - Clicks and text drops land at the pointer even when a scrolled input's text shrinks in the same frame. (#698)
