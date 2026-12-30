@@ -548,7 +548,12 @@ multiply.
 
 Hover, switch, checkbox and focus changes transition over the `motion` duration. During a
 transition, only the affected widget is redrawn. Set `motion` to 0 to disable all transitions.
-It is the master switch: turning it back on restores the per-effect choices below.
+Turning it back on restores the per-effect choices below.
+
+With motion off, spinners (including those in buttons), progress bars and rings, and skeletons
+stay still. Use `Options::pause_loading_when_unfocused(true)` to pause just these animations
+while another window has the keyboard. Progress updates still appear on the next frame.
+The theme determines which animations resume when focus returns.
 
 In custom widgets, `ui.animate(key, target)` returns a value that moves toward the target at the
 same pace:

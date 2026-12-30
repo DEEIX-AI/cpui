@@ -313,6 +313,7 @@ impl View {
         ctx.set_text_scale(text_scale);
         ctx.set_zoom(zoom);
         ctx.set_waker(waker);
+        ctx.set_pause_loading_when_unfocused(options.pause_loading_when_unfocused);
         let desktop = !MOBILE && !cfg!(target_arch = "wasm32");
         let hidden = desktop && !options.visible;
         // A maximized window is not moved to the middle.
