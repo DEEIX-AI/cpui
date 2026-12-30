@@ -55,6 +55,18 @@ pub(crate) fn prepare_event_loop<T>(builder: &mut winit::event_loop::EventLoopBu
     let _ = builder;
 }
 
+/// Turns off the raw input device events winit registers when it creates the event loop.
+///
+/// On Windows, a keyboard Raw Input registration keeps `WH_KEYBOARD_LL` hooks in this process
+/// from receiving keys while one of its windows is foreground. CPUI delivers window events only.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn disable_device_events<T>(event_loop: &winit::event_loop::EventLoop<T>) {
+    #[cfg(windows)]
+    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Never);
+    #[cfg(not(windows))]
+    let _ = event_loop;
+}
+
 /// Whether the wheel event being handled came with Control held by its own account, as a
 /// precision touchpad's pinch does on Windows though the key may not be reported down. Elsewhere
 /// the key state tells.

@@ -1548,6 +1548,7 @@ fn run_loop<A: App>(
     event_loop: EventLoop<runner::Event>,
     mut runner: Runner<A>,
 ) -> Result<(), Error> {
+    crate::platform::disable_device_events(&event_loop);
     event_loop.run_app(&mut runner).map_err(|e| Error(e.to_string()))?;
     runner.error.take().map_or(Ok(()), Err)
 }
