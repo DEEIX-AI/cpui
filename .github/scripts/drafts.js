@@ -7,9 +7,11 @@
 // - A pull request this script made a draft is marked ready again once both are met. One that its
 //   author marks ready before that becomes a draft again.
 //
-// Drafts are never closed here. Pull requests by maintainers and bots, and those into `main`, are
-// left alone. Every run looks at all open pull requests. Run by the drafts job of
-// pull-requests.yml.
+// Drafts are never closed here. Pull requests by owners, maintainers, and bots, pull requests
+// manually marked ready or reopened by a maintainer, and those into `main`, are left alone. Every
+// run looks at all open pull requests. Run by the drafts job of pull-requests.yml.
+
+const { createPrivilegeChecker } = require("./maintainers.js");
 
 module.exports = async ({ github, context, core }) => {
   if (!process.env.DRAFTS_TOKEN) {
@@ -35,13 +37,12 @@ module.exports = async ({ github, context, core }) => {
     }
   };
 
-  // Keep in sync with ALLOWED in cla.js.
-  const MAINTAINERS = new Set(["chenyme"]);
   const MARKER = "<!-- drafts -->";
   // Present while the pull request waits as a draft that this workflow made.
   const WAITING = "<!-- drafts: waiting -->";
   const CLA_WAIT = 30 * 60 * 1000;
   const { owner, repo } = context.repo;
+  const isPrivileged = createPrivilegeChecker(github, { owner, repo }, core);
   const now = Date.now();
   const guide = `https://github.com/${owner}/${repo}/blob/HEAD/.github/CONTRIBUTING.md#pull-requests`;
 
@@ -50,10 +51,16 @@ module.exports = async ({ github, context, core }) => {
       pullRequests(states: OPEN, baseRefName: "dev", first: 50, after: $cursor) {
         pageInfo { hasNextPage endCursor }
         nodes {
-          id number isDraft createdAt
+          id number isDraft createdAt authorAssociation
           author { login __typename }
           closingIssuesReferences(first: 1) { totalCount }
           commits(last: 1) { nodes { commit { status { context(name: "CLA") { state } } } } }
+          manualOverride: timelineItems(itemTypes: [READY_FOR_REVIEW_EVENT, REOPENED_EVENT], last: 1) {
+            nodes {
+              ... on ReadyForReviewEvent { actor { login } }
+              ... on ReopenedEvent { actor { login } }
+            }
+          }
         }
       }
     }
@@ -91,7 +98,9 @@ module.exports = async ({ github, context, core }) => {
   for (const pr of pulls) {
     try {
       const author = pr.author;
-      if (!author || author.__typename === "Bot" || MAINTAINERS.has(author.login.toLowerCase())) continue;
+      if (!author || author.__typename === "Bot" || (await isPrivileged(author.login, pr.authorAssociation))) {
+        continue;
+      }
       const linked = pr.closingIssuesReferences.totalCount > 0;
       // Right after a push the CLA check has not reported on the new head commit yet.
       const cla = pr.commits.nodes[0]?.commit.status?.context?.state;
@@ -101,6 +110,19 @@ module.exports = async ({ github, context, core }) => {
 
       if (!pr.isDraft) {
         if (linked && !(unsigned && late)) continue;
+        // Respect a maintainer who manually marked the pull request ready for review or reopened it.
+        const actor = pr.manualOverride.nodes[0]?.actor?.login;
+        if (actor && (await isPrivileged(actor))) {
+          const previous = await botComment(pr.number);
+          if (previous?.body.includes(WAITING)) {
+            await say(
+              pr.number,
+              previous,
+              `${MARKER}\nThis pull request was marked ready for review by a maintainer.`,
+            );
+          }
+          continue;
+        }
         await stage("convertPullRequestToDraft", pr.id);
         await say(pr.number, await botComment(pr.number), waiting(linked, signed));
         core.info(`#${pr.number}: made a draft.`);

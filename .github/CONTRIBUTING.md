@@ -49,6 +49,7 @@ The benchmark compares its results with the [performance budgets](../docs/perfor
 - Update the guides when behavior they describe changes.
 - Sign the [Contributor License Agreement](CLA.md) once. On your first pull request, a bot asks you to sign it by commenting on the pull request; the "CLA" check passes when every commit author has signed.
 - A pull request without a linked issue becomes a draft at once, as does one whose commit authors have not all signed the CLA 30 minutes after it is opened. Drafts are not reviewed. Once both are done, it is marked ready for review again.
+- Contributors other than repository maintainers may have at most 2 open pull requests at the same time and open at most 3 pull requests within a rolling 24-hour window. Additional pull requests are closed automatically with a note explaining when they can be reopened or resubmitted.
 - The builds of a pull request from outside the project run once a maintainer approves them.
 
 ## Conventions
