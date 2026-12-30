@@ -1309,7 +1309,7 @@ impl Renderer {
     /// # Examples
     ///
     /// ```
-    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 3);
+    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 16);
     /// ```
     pub const MAX_CHANGED_RECTS: usize = crate::region::MAX;
 
@@ -1461,9 +1461,9 @@ impl Renderer {
             self.gamma = gammas_for(contrast);
             self.stale = true;
         }
-        self.changed = Region::EMPTY;
+        self.changed.clear();
         if !self.stale
-            && self.damage.as_ref().is_some_and(|r| r.area() == 0)
+            && self.damage.as_ref().is_some_and(Region::is_empty)
             && match &self.target {
                 Target::Window(_, presenter) => presenter.retains(
                     #[cfg(windows)]
