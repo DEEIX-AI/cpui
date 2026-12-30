@@ -188,6 +188,31 @@ impl Element<'_, '_, CustomArea> {
         self
     }
 
+    /// Marks parts of this area for repaint in this frame. Rectangles are logical pixels
+    /// relative to its top left. Calls accumulate, including across layout passes.
+    ///
+    /// Supply both the previous and new bounds of anything that moved. Use an empty slice for
+    /// unchanged content. This sets a default [revision](Self::revision) of zero. Changing the
+    /// revision still repaints the area, as does [animating](Self::animated) it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::Rect;
+    /// # cpui::doctest::show(move |ui| {
+    /// let dirty = [Rect::new(10.0, 10.0, 40.0, 20.0)];
+    /// ui.custom_area(0, 200, 100).revision(1).damage(&dirty);
+    /// # });
+    /// ```
+    pub fn damage(mut self, rects: &[Rect]) -> Self {
+        self.spec().revision.get_or_insert(0);
+        if !rects.is_empty() {
+            let id = self.ui.peek_id(Kind::Custom);
+            self.ui.ctx.custom_damage.extend(rects.iter().map(|&rect| (id, rect)));
+        }
+        self
+    }
+
     /// The content revision: the area is redrawn only when it or the area's position changes, or
     /// something else redraws part of it. Without one, it is redrawn every frame.
     ///

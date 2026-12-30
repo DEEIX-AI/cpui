@@ -6,6 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Mark local changes with `custom_area(...).damage(&rects)` and skip untouched tiles with `Frame::damage_rect`. (#779)
 - Use `copy_text_with_id` and `take_copy_result` to check clipboard writes, with copy buttons showing success only after confirmation. (#776)
 - Single-line text inputs can `reject_multiline_paste` and report `paste_rejected` without replacing the selection. (#776)
 - Keep both ends of a filename visible with `text(name).truncate_middle()`. Selecting across the ellipsis copies the omitted text too. (#770)

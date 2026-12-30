@@ -20,7 +20,7 @@ use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
 use crate::vector::{Paint, push_rounded_rect, raster_bounds, rasterize_to_canvas, with_dots};
-use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
+use crate::{Color, FillRule, Font, FontKind, Path, PixelRect, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
 mod effects;
@@ -195,6 +195,21 @@ impl Frame<'_> {
             return IRect::new(0, 0, 0, 0);
         }
         clip.to_pixels_outer(self.scale).translate(self.shift).intersect(self.limit)
+    }
+
+    /// Returns the part of the current repaint pass inside the active clip, in physical
+    /// pixels from the top left of the frame. Use it to skip tiles that cannot be seen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let dirty = frame.damage_rect();
+    /// assert!(dirty.width > 0 && dirty.height > 0);
+    /// # });
+    /// ```
+    pub fn damage_rect(&self) -> PixelRect {
+        self.canvas.region.intersect(self.limit).into()
     }
 
     /// Whether drawing `rect` could reach any pixel being redrawn: a partial redraw draws each

@@ -628,6 +628,67 @@ fn custom_paint_runs_only_for_what_is_redrawn() {
 }
 
 #[test]
+fn local_damage_follows_a_scrolled_custom_area_across_rotating_buffers() {
+    struct Tiles {
+        x: f32,
+        dirty: Vec<Rect>,
+        seen: Vec<(f32, cpui::PixelRect)>,
+    }
+    impl App for Tiles {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().p(8).children(|ui| {
+                ui.scroll().fill().children(|ui| {
+                    // The shadow makes the renderer copy the scrolled pixels.
+                    ui.column().size(120, 180).shadow_sm().children(|ui| {
+                        ui.custom_area(0, 120, 180).damage(&self.dirty);
+                        self.dirty.clear();
+                    });
+                });
+            });
+        }
+
+        fn paint(&mut self, _: u32, frame: &mut Frame<'_>, rect: Rect) {
+            self.seen.push((rect.y, frame.damage_rect()));
+            frame.rect(rect, Color::hex(0x18181b));
+            frame.rect(
+                Rect::new(rect.x + self.x, rect.y + 30.0, 6.0, 8.0),
+                Color::hex(0x2563eb),
+            );
+        }
+    }
+    let mut t = Twins::new(
+        || Tiles {
+            x: 0.0,
+            dirty: Vec::new(),
+            seen: Vec::new(),
+        },
+        (160.0, 100.0),
+        2.0,
+        3,
+    );
+    t.step(|_| {});
+    for step in 1..=8 {
+        t.each(|_, app| {
+            app.seen.clear();
+            app.dirty.push(Rect::new(app.x, 30.0, 6.0, 8.0));
+            app.x += 12.0;
+            app.dirty.push(Rect::new(app.x, 30.0, 6.0, 8.0));
+        });
+        if step == 5 {
+            let moved = t.drag((40.0, 40.0), 12.0);
+            assert!(t.partial.2.seen.iter().any(|(y, _)| *y < 8.0));
+            assert!(moved.damaged < 120.0 * 84.0 / 2.0);
+        } else {
+            let out = t.step(|_| {});
+            if step == 4 {
+                assert!(out.damaged < 500.0);
+                assert!(t.partial.2.seen.iter().any(|(_, r)| r.y == 76 && r.height == 16));
+            }
+        }
+    }
+}
+
+#[test]
 fn scrolled_content_matches_full_frames() {
     let (w, h) = (360.0, 520.0);
     // A top inset of a fraction of a pixel puts the edges of the scroll areas inside pixels.

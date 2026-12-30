@@ -694,6 +694,8 @@ pub struct Context {
     current: bool,
     /// Canvas nodes declared to fill themselves with an opaque color.
     pub(crate) opaque: Vec<u32>,
+    /// Local changes collected across UI passes, positioned after the final layout.
+    pub(crate) custom_damage: Vec<(Id, Rect)>,
     pub(crate) cmds: Vec<Cmd>,
     /// The paths of `Cmd::Path`.
     pub(crate) paths: cpui_render::PathList,
@@ -1108,6 +1110,7 @@ impl Context {
             reused: false,
             current: false,
             opaque: Vec::new(),
+            custom_damage: Vec::new(),
             cmds: Vec::new(),
             paths: cpui_render::PathList::default(),
             replay_path: None,
@@ -1334,6 +1337,9 @@ impl Context {
         });
         if drawn {
             self.keep_paints(renderer.logical_size());
+        } else if !self.custom_damage.is_empty() {
+            // The app can consume its changes even if this frame could not be presented.
+            renderer.invalidate();
         }
         self.current = drawn;
         if let (Some(start), Some(layout), Some(painted)) = (start, layout, painted) {
@@ -1559,6 +1565,7 @@ impl Context {
     }
 
     fn begin(&mut self) {
+        self.custom_damage.clear();
         self.position_read.set(false);
         self.pointer_tracked = false;
         // The framework's text follows the installed translations' language.

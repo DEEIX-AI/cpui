@@ -265,3 +265,14 @@ pub struct PixelRect {
     /// Height.
     pub height: u32,
 }
+
+impl From<IRect> for PixelRect {
+    fn from(rect: IRect) -> Self {
+        Self {
+            x: rect.x0 as u32,
+            y: rect.y0 as u32,
+            width: rect.width() as u32,
+            height: rect.height() as u32,
+        }
+    }
+}
