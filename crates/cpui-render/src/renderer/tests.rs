@@ -1203,27 +1203,36 @@ fn scrolling_from_outside_the_image_repaints_the_exposed_edge() {
 }
 
 #[test]
+fn reducing_buffers_keeps_the_last_frame() {
+    let mut renderer = Renderer::offscreen(1.0, 1.0, 1.0, Color::hex(0x123456))
+        .unwrap()
+        .with_buffers(3);
+    renderer.draw(|_| {});
+    let renderer = renderer.with_buffers(1);
+    assert_eq!(renderer.snapshot().unwrap().pixels, [0xff123456]);
+}
+
+#[test]
 fn moves_missed_by_a_buffer_add_up_to_one() {
-    let all = IRect::new(0, 0, 200, 400);
     let list = IRect::new(0, 40, 200, 360);
     let strip = |y, h| {
         let mut region = Region::EMPTY;
         region.add(IRect::new(0, y, 200, h));
         region
     };
-    let history = [
-        Some(Change {
+    let history = VecDeque::from([
+        Change {
             damage: strip(385, 15),
             moved: Some((list, (0, -15))),
-        }),
-        Some(Change {
+        },
+        Change {
             damage: strip(380, 20),
             moved: Some((list, (0, -20))),
-        }),
-        None,
-        None,
-    ];
-    let plan = |damage, moved, age| plan(damage, moved, Some(age), false, all, &history).unwrap();
+        },
+    ]);
+    // An older buffer is missing at least one change. Replaying just the known moves corrupts it.
+    assert!(plan(&Region::EMPTY, None, Some(4), false, &history).is_none());
+    let plan = |damage, moved, age| plan(&damage, moved, Some(age), false, &history).unwrap();
 
     // Three frames old: one move by 45 rows, and the 45 rows they brought into view.
     let (region, moved) = plan(strip(390, 10), Some((list, (0, -10))), 3);

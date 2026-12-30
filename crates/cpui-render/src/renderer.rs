@@ -1,6 +1,7 @@
 //! The renderer and frame drawing.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,9 +58,8 @@ pub struct Renderer {
     damage: Option<Region>,
     /// Pixels declared to move next frame; see [`Self::scroll_next_frame`].
     moved: Option<Move>,
-    /// Changes of recent frames, `[0]` the last; `None` means everything. Buffers rotate, so a
-    /// redraw must catch up on them.
-    history: [Option<Change>; HISTORY],
+    /// Recent partial frames, newest first. A full frame invalidates all older changes.
+    history: VecDeque<Change>,
     /// See [`Self::changed_rects`].
     changed: Region,
     /// The next frame must be redrawn whole.
@@ -546,7 +546,6 @@ const HISTORY: usize = 4;
 type Move = (IRect, (i32, i32));
 
 /// What a drawn frame changed: the pixels it moved, then the areas it redrew.
-#[derive(Clone, Copy)]
 struct Change {
     damage: Region,
     moved: Option<Move>,
@@ -559,32 +558,29 @@ struct Change {
 /// what an earlier frame redrew inside it moves along with the later frames. Otherwise, and with
 /// a wallpaper, which stays in place behind the content, the moved rectangles are redrawn.
 fn plan(
-    damage: Region,
+    damage: &Region,
     moved: Option<Move>,
     age: Option<u32>,
     wall: bool,
-    all: IRect,
-    history: &[Option<Change>; HISTORY],
+    history: &VecDeque<Change>,
 ) -> Option<(Region, Option<Move>)> {
-    let missed = history.get(..age?.checked_sub(1)? as usize)?;
-    if missed.iter().any(Option::is_none) {
+    if age == Some(1) && moved.is_none() {
+        return Some((*damage, None));
+    }
+    let missed = age?.checked_sub(1)? as usize;
+    if missed > history.len() {
         return None;
     }
-    let changes = || missed.iter().flatten();
-    let mut region = damage;
-    let mut moves = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
-    let shared = match moves.next() {
-        Some(&(first, _)) if !wall && moves.all(|&(rect, _)| rect == first) => {
-            Some(first.intersect(all))
-        }
-        Some(_) => {
-            let moved = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
-            moved.for_each(|&(rect, _)| region.add(rect));
-            None
-        }
-        None => None,
-    };
-    let Some(rect) = shared.filter(|rect| !rect.is_empty()) else {
+    let changes = || history.iter().take(missed);
+    let mut region = *damage;
+    let mut moves = moved
+        .iter()
+        .chain(changes().filter_map(|c| c.moved.as_ref()))
+        .map(|&(rect, _)| rect);
+    let first = moves.next();
+    let shared = first.filter(|&rect| !wall && moves.clone().all(|other| other == rect));
+    let Some(rect) = shared else {
+        first.into_iter().chain(moves).for_each(|rect| region.add(rect));
         changes().for_each(|c| region.merge(&c.damage));
         return Some((region, None));
     };
@@ -662,6 +658,16 @@ pub struct Snapshot {
     pub width: u32,
     /// The height in physical pixels.
     pub height: u32,
+}
+
+impl Snapshot {
+    fn blank(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            pixels: vec![0; width as usize * height as usize],
+        }
+    }
 }
 
 /// Coverage tables for dark ink (`[0]`, light surfaces) and light ink (`[1]`, dark surfaces).
@@ -868,11 +874,7 @@ impl Renderer {
     fn image_target(width: f32, height: f32, scale: f32) -> Target {
         let (w, h) = ((width * scale) as u32, (height * scale) as u32);
         Target::Image(Images {
-            images: vec![Snapshot {
-                pixels: vec![0; (w * h) as usize],
-                width: w,
-                height: h,
-            }],
+            images: vec![Snapshot::blank(w, h)],
             last: 0,
             drawn: vec![0],
             serial: 0,
@@ -904,7 +906,7 @@ impl Renderer {
             threads: 0,
             damage: None,
             moved: None,
-            history: [None; HISTORY],
+            history: VecDeque::new(),
             changed: Region::EMPTY,
             stale: true,
             wallpaper: None,
@@ -921,17 +923,13 @@ impl Renderer {
     #[must_use]
     pub fn with_buffers(mut self, buffers: usize) -> Renderer {
         if let Target::Image(images) = &mut self.target {
-            let first = &images.images[0];
-            let blank = Snapshot {
-                pixels: vec![0; first.pixels.len()],
-                width: first.width,
-                height: first.height,
-            };
-            images.images.resize_with(buffers.max(1), || Snapshot {
-                pixels: blank.pixels.clone(),
-                ..blank
-            });
+            // Preserve the last completed frame even when its slot is being removed.
+            images.images.swap(0, images.last);
+            images.last = 0;
+            let (w, h) = (images.images[0].width, images.images[0].height);
+            images.images.resize_with(buffers.max(1), || Snapshot::blank(w, h));
             images.drawn = vec![0; images.images.len()];
+            self.history.clear();
         }
         self
     }
@@ -1460,8 +1458,8 @@ impl Renderer {
             Covered::new(area, [0.0; 4])
         });
         let declared = self.damage.take();
+        let requested = declared.as_ref().filter(|_| !self.stale);
         let moved = self.moved.take().filter(|_| !self.stale);
-        let requested = declared.filter(|_| !self.stale);
         let history = &self.history;
         let based: &[(IRect, u32)] = if transparent { &[] } else { &self.base };
         let (pending, threads) = (&mut self.pending, self.threads);
@@ -1523,22 +1521,19 @@ impl Renderer {
             };
             // An `age`-frames-old buffer needs the later changes; unknown or too old redraws all.
             let total = i64::from(all.x1) * i64::from(all.y1);
-            let plan = requested
-                .and_then(|damage| plan(damage, moved, age, wall.is_some(), all, history))
-                .filter(|(r, _)| r.area() * 10 < total * PARTIAL_LIMIT);
-            if let Some((region, moved)) = plan {
-                let mut painted = Region::EMPTY;
+            if let Some(damage) = requested
+                && let Some((mut region, moved)) = plan(damage, moved, age, wall.is_some(), history)
+                && region.area() * 10 < total * PARTIAL_LIMIT
+            {
                 if let Some((rect, by)) = moved {
                     canvas.threads = threads_for(rect.pixels());
                     canvas.move_rect(rect, by, seam);
-                    painted.add(rect);
                 }
                 for &rect in region.iter() {
                     let rect = rect.intersect(all);
                     if rect.is_empty() {
                         continue;
                     }
-                    painted.add(rect);
                     let mut canvas = canvas.limited(rect);
                     canvas.threads = threads_for(rect.pixels());
                     if transparent {
@@ -1553,7 +1548,11 @@ impl Renderer {
                     }
                     draw(canvas);
                 }
-                return Some(painted);
+                // Report copied pixels to the presenter without painting them again.
+                if let Some((rect, _)) = moved {
+                    region.add(rect);
+                }
+                return Some(region);
             }
 
             canvas.threads = threads_for(all.pixels());
@@ -1602,13 +1601,25 @@ impl Renderer {
         self.base.clear();
         if drawn && let Some(image) = image {
             // Against the last frame, not what a rotating buffer had to catch up on.
-            match requested {
-                Some(damage) => (damage.iter().chain(moved.iter().map(|(rect, _)| rect)))
-                    .for_each(|rect| self.changed.add(rect.intersect(image))),
-                None => self.changed.add(image),
+            if let Some(damage) = requested {
+                self.changed.merge(damage);
+                if let Some((rect, _)) = moved {
+                    self.changed.add(rect);
+                }
+                // A single offscreen buffer is always current. Only rotating buffers need history.
+                if !matches!(&self.target, Target::Image(images) if images.images.len() == 1) {
+                    if self.history.len() == HISTORY {
+                        self.history.pop_back();
+                    }
+                    self.history.push_front(Change {
+                        damage: *damage,
+                        moved,
+                    });
+                }
+            } else {
+                self.changed.add(image);
+                self.history.clear();
             }
-            self.history.rotate_right(1);
-            self.history[0] = requested.map(|damage| Change { damage, moved });
             self.stale = false;
         } else if drawn {
             // Nothing of this frame reached a buffer: the next one draws everything.
@@ -1644,18 +1655,18 @@ impl Renderer {
         height: f32,
         mut paint: impl FnMut(&mut Frame<'_>),
     ) -> Snapshot {
-        let (w, h) = (
-            (width * self.scale).round().max(0.0) as usize,
-            (height * self.scale).round().max(0.0) as usize,
-        );
         // Clear, and drawn once: the canvas keeps alpha.
-        let mut pixels = vec![0; w * h];
+        let mut image = Snapshot::blank(
+            (width * self.scale).round() as u32,
+            (height * self.scale).round() as u32,
+        );
+        let (w, h) = (image.width as usize, image.height as usize);
         let mut glyphs = self.fonts.0.borrow_mut();
         glyphs.note_scale(self.scale);
         glyphs.new_frame();
         let bounds = Rect::new(0.0, 0.0, width, height);
         {
-            let mut canvas = Canvas::new(&mut pixels, w, h, w);
+            let mut canvas = Canvas::new(&mut image.pixels, w, h, w);
             canvas.alpha = true;
             canvas.threads = thread_count(self.threads, w * h);
             let mut frame = Frame {
@@ -1682,11 +1693,7 @@ impl Renderer {
             paint(&mut frame);
             frame.flush();
         }
-        Snapshot {
-            pixels,
-            width: w as u32,
-            height: h as u32,
-        }
+        image
     }
 }
 
