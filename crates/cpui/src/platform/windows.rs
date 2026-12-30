@@ -168,11 +168,11 @@ const OPEN_ATTEMPTS: u32 = 5;
 const OPEN_RETRY: std::time::Duration = std::time::Duration::from_millis(5);
 
 /// Runs `f` with the clipboard open; `None` if it stays busy.
-fn with_clipboard<R>(f: impl FnOnce() -> Option<R>) -> Option<R> {
+fn with_clipboard<R>(owner: HWND, f: impl FnOnce() -> Option<R>) -> Option<R> {
     for attempt in 0..OPEN_ATTEMPTS {
-        // SAFETY: opened without an owner window and, once open, closed whatever `f` returns.
+        // SAFETY: owner is null for reads or a live window for writes. Close after any result.
         unsafe {
-            if OpenClipboard(std::ptr::null_mut()) != 0 {
+            if OpenClipboard(owner) != 0 {
                 let result = f();
                 CloseClipboard();
                 return result;
@@ -186,7 +186,7 @@ fn with_clipboard<R>(f: impl FnOnce() -> Option<R>) -> Option<R> {
 }
 
 pub(crate) fn text() -> Option<String> {
-    with_clipboard(|| {
+    with_clipboard(std::ptr::null_mut(), || {
         // SAFETY: the clipboard is open; the valid handle is locked, read as UTF-16 up to a NUL
         // within `GlobalSize` (other programs may omit the NUL), then unlocked.
         unsafe {
@@ -208,57 +208,70 @@ pub(crate) fn text() -> Option<String> {
     })
 }
 
-pub(crate) fn set_text(text: &str) {
-    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
-    let bytes: Vec<u8> = wide.iter().flat_map(|unit| unit.to_ne_bytes()).collect();
-    with_clipboard(|| {
-        // SAFETY: the clipboard is open.
-        unsafe { EmptyClipboard() };
-        put(CF_UNICODETEXT, &bytes);
-        Some(())
-    });
+/// Emptying the clipboard makes the window passed to `OpenClipboard` its owner.
+/// Without a window, `SetClipboardData` can fail even after the clipboard was cleared.
+fn replace_clipboard<R>(owner: HWND, write: impl FnOnce() -> R) -> Option<R> {
+    with_clipboard(owner, || {
+        // SAFETY: the clipboard is open for this window.
+        (unsafe { EmptyClipboard() } != 0).then(write)
+    })
+}
+
+pub(crate) fn set_text(window: &winit::window::Window, text: &str) -> bool {
+    hwnd(window).is_some_and(|owner| write_text(owner, text))
+}
+
+fn write_text(owner: HWND, text: &str) -> bool {
+    // CF_UNICODETEXT ends at the first NUL. A truncated write cannot complete a cut.
+    if text.contains('\0') {
+        return false;
+    }
+    let bytes: Vec<_> = text.encode_utf16().chain([0]).flat_map(u16::to_ne_bytes).collect();
+    replace_clipboard(owner, || put(CF_UNICODETEXT, &bytes)).unwrap_or(false)
 }
 
 /// Copies an image: as the PNG that browsers and other programs read first, and as a bitmap with
 /// alpha, which the system turns into the other bitmap forms for programs that read only those.
-pub(crate) fn set_image(image: &ClipboardImage) {
+pub(crate) fn set_image(window: &winit::window::Window, image: &ClipboardImage) {
+    let Some(owner) = hwnd(window) else {
+        return;
+    };
     let name: Vec<u16> = "PNG".encode_utf16().chain([0]).collect();
     // SAFETY: a NUL-terminated name, copied by the call; registering a known name returns its id.
     let png = unsafe { RegisterClipboardFormatW(name.as_ptr()) };
     let dib = crate::ui::png_rgba(image.png()).ok().map(|(w, h, rgba)| rgba_dib(w, h, &rgba));
-    with_clipboard(|| {
-        // SAFETY: the clipboard is open.
-        unsafe { EmptyClipboard() };
+    replace_clipboard(owner, || {
         if png != 0 {
             put(png, image.png());
         }
         if let Some(dib) = &dib {
             put(CF_DIBV5, dib);
         }
-        Some(())
     });
 }
 
 /// Puts `bytes` on the open clipboard in `format`, in movable global memory, which the system
 /// owns once it takes it.
-fn put(format: u32, bytes: &[u8]) {
+fn put(format: u32, bytes: &[u8]) -> bool {
     // SAFETY: the clipboard is open; the memory is written within its size, and freed here if the
     // system does not take it.
     unsafe {
         let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
         if memory.is_null() {
-            return;
+            return false;
         }
         let data = GlobalLock(memory).cast::<u8>();
         if data.is_null() {
             GlobalFree(memory);
-            return;
+            return false;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
         GlobalUnlock(memory);
         if SetClipboardData(format, memory).is_null() {
             GlobalFree(memory);
+            return false;
         }
+        true
     }
 }
 
@@ -272,7 +285,7 @@ pub(crate) fn image() -> Option<ClipboardImage> {
         Png(ClipboardImage),
         Pixels(u32, u32, Vec<u8>),
     }
-    let read = with_clipboard(|| {
+    let read = with_clipboard(std::ptr::null_mut(), || {
         let file = (png != 0).then(|| data(png)).flatten();
         if let Some(image) = file.and_then(ClipboardImage::from_png) {
             return Some(Read::Png(image));

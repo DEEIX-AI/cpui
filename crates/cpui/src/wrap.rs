@@ -462,7 +462,7 @@ pub(crate) fn break_lines(
     lines: &mut Vec<(usize, usize)>,
 ) -> bool {
     let max = clamp.map_or(usize::MAX, |(limit, _)| limit);
-    wrap_lines(text, 0, width, &mut width_of, true, max, lines);
+    wrap_lines(text, 0..text.len(), width, &mut width_of, true, max, lines);
     let (Some((_, room)), Some((start, end))) = (clamp, lines.last_mut()) else {
         return false;
     };
@@ -478,12 +478,12 @@ pub(crate) fn break_lines(
 /// An editable line keeps trailing spaces so the caret and selection can reach them.
 fn break_editable_lines(
     text: &str,
-    from: usize,
+    range: Range<usize>,
     width: f32,
     width_of: &mut impl Measure,
     lines: &mut Vec<(usize, usize)>,
 ) {
-    wrap_lines(text, from, width, width_of, false, usize::MAX, lines);
+    wrap_lines(text, range, width, width_of, false, usize::MAX, lines);
 }
 
 /// Wraps one tracked paragraph by measuring candidates as they will be drawn.
@@ -540,10 +540,10 @@ fn wrap_tracked(
     false
 }
 
-/// Replaces the output with at most `max` lines, starting at paragraph boundary `from`.
+/// Replaces the output with at most `max` lines, over whole paragraphs.
 fn wrap_lines(
     text: &str,
-    from: usize,
+    range: Range<usize>,
     width: f32,
     width_of: &mut impl Measure,
     trim: bool,
@@ -560,14 +560,21 @@ fn wrap_lines(
     // ligatures and joining scripts would leave lines short.
     let whole = width_of.whole_line() || width_of.anywhere();
     let mut ends = Vec::new();
-    let mut base = from;
-    for paragraph in text[from..].split('\n') {
+    let mut base = range.start;
+    for paragraph in text[range].split('\n') {
+        // CRLF is one line break. Keep both bytes in the offset of the next paragraph.
+        let next = base + paragraph.len() + 1;
+        let paragraph = if !trim && next <= text.len() {
+            paragraph.strip_suffix('\r').unwrap_or(paragraph)
+        } else {
+            paragraph
+        };
         let end = base + paragraph.len();
         if whole {
             if wrap_tracked(text, base..end, width, width_of, &mut ends, &mut emit) {
                 return;
             }
-            base = end + 1;
+            base = next;
             continue;
         }
         // `ink`: the line has visible text. `prev`: its last unit.
@@ -639,7 +646,7 @@ fn wrap_lines(
         if emit(start..end) {
             return;
         }
-        base = end + 1;
+        base = next;
     }
 }
 
@@ -675,7 +682,7 @@ impl Wrapped {
         let key = Some((width.to_bits(), measure.0, measure.1, whole, anywhere));
         let changed = self.text != text;
         if self.key != key || lines.is_empty() || self.measured == self.widths.is_empty() {
-            break_editable_lines(text, 0, width, &mut width_of, lines);
+            break_editable_lines(text, 0..text.len(), width, &mut width_of, lines);
             self.widths.clear();
             if self.measured {
                 let widths = lines.iter().map(|&(a, b)| width_of.width(text, a..b));
@@ -700,8 +707,8 @@ impl Wrapped {
             let from = lines.partition_point(|&(a, _)| a < start);
             let to = lines.partition_point(|&(a, _)| a <= old_end);
             let redone = &mut self.redone;
-            // Cut after the last paragraph only: offsets stay those of the whole text.
-            break_editable_lines(&text[..end], start, width, &mut width_of, redone);
+            // Keep the following LF in sight to recognize a CRLF at the end of the range.
+            break_editable_lines(text, start..end, width, &mut width_of, redone);
             for line in &mut lines[to..] {
                 line.0 = line.0 + text.len() - old.len();
                 line.1 = line.1 + text.len() - old.len();
