@@ -18,7 +18,6 @@ use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IAdviseSink, IDataObject,
     IDataObject_Impl, IEnumFORMATETC, IEnumSTATDATA, STGMEDIUM, STGMEDIUM_0, TYMED_HGLOBAL,
 };
-use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::System::Ole::{
     CF_HDROP, CF_UNICODETEXT, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, DoDragDrop,
     IDropSource, IDropSource_Impl,
@@ -74,7 +73,7 @@ impl Files {
 }
 
 /// `paths` as a `DROPFILES` header and each as UTF-16 ended by a NUL, with one more at the end.
-pub(super) fn drop_files(paths: &[PathBuf]) -> Vec<u8> {
+fn drop_files(paths: &[PathBuf]) -> Vec<u8> {
     const HEADER: u32 = 20;
     // `pFiles`, `pt` (two coordinates), `fNC` and `fWide`: wide characters.
     let mut bytes: Vec<u8> = [HEADER, 0, 0, 0, 1].into_iter().flat_map(u32::to_le_bytes).collect();
@@ -105,21 +104,21 @@ fn wait() {
     }
 }
 
-impl Data {
-    fn new(out: &DragOut) -> Data {
-        let text = out.text.as_deref().filter(|t| !t.is_empty()).map(|text| {
-            let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
-            let units = text.encode_utf16().chain([0]);
-            units.flat_map(u16::to_le_bytes).collect()
-        });
-        let files = Files {
-            now: out.files.clone(),
-            later: out.later.clone(),
-            bytes: OnceLock::new(),
-        };
-        Data { text, files }
-    }
+pub(super) fn data_object(out: &DragOut) -> IDataObject {
+    let text = out
+        .text
+        .as_deref()
+        .filter(|t| !t.is_empty())
+        .and_then(crate::platform::windows_text);
+    let files = Files {
+        now: out.files.clone(),
+        later: out.later.clone(),
+        bytes: OnceLock::new(),
+    };
+    Data { text, files }.into()
+}
 
+impl Data {
     /// The bytes of a clipboard format.
     fn bytes(&self, format: u16) -> Option<&[u8]> {
         match format {
@@ -158,22 +157,15 @@ impl IDataObject_Impl for Data_Impl {
         if format.tymed & TYMED_HGLOBAL.0 as u32 == 0 {
             return Err(DV_E_TYMED.into());
         }
-        // SAFETY: the memory is sized for `bytes`, which are copied in while it is locked; the
-        // receiver owns and frees it, as `TYMED_HGLOBAL` says.
-        unsafe {
-            let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
-            let ptr = GlobalLock(global);
-            if ptr.is_null() {
-                return Err(E_OUTOFMEMORY.into());
-            }
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr.cast::<u8>(), bytes.len());
-            let _ = GlobalUnlock(global);
-            Ok(STGMEDIUM {
-                tymed: TYMED_HGLOBAL.0 as u32,
-                u: STGMEDIUM_0 { hGlobal: global },
-                pUnkForRelease: ManuallyDrop::new(None),
-            })
-        }
+        let mut global = super::global_bytes(bytes).ok_or(E_OUTOFMEMORY)?;
+        // The receiver now owns the block and releases it through `ReleaseStgMedium`.
+        Ok(STGMEDIUM {
+            tymed: TYMED_HGLOBAL.0 as u32,
+            u: STGMEDIUM_0 {
+                hGlobal: std::mem::take(&mut *global),
+            },
+            pUnkForRelease: ManuallyDrop::new(None),
+        })
     }
 
     fn GetDataHere(&self, _: *const FORMATETC, _: *mut STGMEDIUM) -> windows::core::Result<()> {
@@ -392,7 +384,7 @@ fn run(out: &DragOut, image: Option<&DragImage>) -> DragEnd {
     if !super::drop::init_ole() {
         return DragEnd::Cancelled;
     }
-    let inner: IDataObject = Data::new(out).into();
+    let inner = data_object(out);
     // The shell's data object around ours takes the extra formats the drag helper stores in it.
     // SAFETY: `inner` is a valid data object; no items are given.
     let wrapped = unsafe { SHCreateDataObject(None, None, &inner) }

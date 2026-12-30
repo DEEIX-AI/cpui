@@ -107,9 +107,14 @@ pub(crate) fn unix_newlines(text: String) -> String {
     }
 }
 
+/// `CF_UNICODETEXT` for both clipboard and drag. An embedded NUL would silently truncate a cut.
 #[cfg(any(windows, test))]
-fn windows_newlines(text: &str) -> String {
-    unix_newlines(text.to_owned()).replace('\n', "\r\n")
+fn windows_text(text: &str) -> Option<Vec<u8>> {
+    if text.contains('\0') {
+        return None;
+    }
+    let text = unix_newlines(text.to_owned()).replace('\n', "\r\n");
+    Some(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())
 }
 
 /// The clipboard's image as PNG, on Windows, Apple platforms and Linux.
