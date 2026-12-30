@@ -694,6 +694,11 @@ impl<'v> Editor<'v, '_> {
         ]
     }
 
+    fn cut(&mut self, ctx: &mut Context) -> bool {
+        let range = self.cursor.selection();
+        ctx.cut_text(&self.value[range.clone()]) && self.delete(ctx, range, Join::Never)
+    }
+
     /// Runs a command of the edit menu, which only does what [`Self::commands`] allows.
     pub(super) fn command(
         &mut self,
@@ -704,11 +709,13 @@ impl<'v> Editor<'v, '_> {
         if !self.commands()[command as usize] {
             return;
         }
-        if matches!(command, EditCommand::Copy | EditCommand::Cut) {
-            ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
-        }
         let edited = match command {
-            EditCommand::Cut => self.delete(ctx, self.cursor.selection(), Join::Never),
+            EditCommand::Cut => {
+                if !self.cut(ctx) {
+                    return;
+                }
+                true
+            }
             EditCommand::Paste => {
                 let text = crate::platform::clipboard_text().unwrap_or_default();
                 self.insert(ctx, &flatten(&text, self.multiline), Join::Never)
@@ -718,7 +725,10 @@ impl<'v> Editor<'v, '_> {
                 self.goal = None;
                 false
             }
-            EditCommand::Copy => false,
+            EditCommand::Copy => {
+                ctx.copy_text(self.value[self.cursor.selection()].to_owned());
+                false
+            }
         };
         if command != EditCommand::SelectAll {
             ctx.touch.owner = None;
@@ -769,10 +779,7 @@ impl<'v> Editor<'v, '_> {
                         edit::deletion(self.value, self.cursor, key == Key::Backspace, i - start);
                     self.delete(ctx, range, Join::Deleting)
                 }
-                Key::Cut if self.cursor.has_selection() && !password => {
-                    ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
-                    self.delete(ctx, self.cursor.selection(), Join::Never)
-                }
+                Key::Cut if self.cursor.has_selection() && !password => self.cut(ctx),
                 Key::Enter if multiline => self.insert(ctx, "\n", Join::Typing),
                 Key::Undo | Key::Redo => {
                     let (value, cursor) = (&mut *self.value, &mut self.cursor);
@@ -875,7 +882,7 @@ impl<'v> Editor<'v, '_> {
             Key::Down => self.cursor.move_to(value.len(), shift),
             Key::SelectAll => self.cursor = Cursor::all(value),
             Key::Copy if self.cursor.has_selection() && !password => {
-                ctx.clipboard = Some(value[self.cursor.selection()].to_owned());
+                ctx.copy_text(value[self.cursor.selection()].to_owned());
             }
             // A multiline Enter that could not insert a newline submits nothing.
             Key::Enter => response.submitted |= !self.multiline,

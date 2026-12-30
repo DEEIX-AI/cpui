@@ -887,7 +887,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn copy_text(&mut self, text: impl Display) {
-        (self.ctx.clipboard, self.ctx.clipboard_image) = (Some(text.to_string()), None);
+        self.ctx.copy_text(text.to_string());
     }
 
     /// Writes `image` to the clipboard after this frame, as PNG and in the form the system keeps

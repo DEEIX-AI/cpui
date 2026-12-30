@@ -74,7 +74,7 @@ impl Files {
 }
 
 /// `paths` as a `DROPFILES` header and each as UTF-16 ended by a NUL, with one more at the end.
-fn drop_files(paths: &[PathBuf]) -> Vec<u8> {
+pub(super) fn drop_files(paths: &[PathBuf]) -> Vec<u8> {
     const HEADER: u32 = 20;
     // `pFiles`, `pt` (two coordinates), `fNC` and `fWide`: wide characters.
     let mut bytes: Vec<u8> = [HEADER, 0, 0, 0, 1].into_iter().flat_map(u32::to_le_bytes).collect();

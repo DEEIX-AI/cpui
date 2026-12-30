@@ -87,11 +87,15 @@ pub(crate) fn clipboard_text() -> Option<String> {
 }
 
 /// Writes `\r\n` newlines on Windows.
-pub(crate) fn set_clipboard_text(text: &str) {
-    if cfg!(windows) {
-        set_system_text(&windows_newlines(text));
-    } else {
+pub(crate) fn set_clipboard_text(_window: &Window, text: &str) -> bool {
+    #[cfg(windows)]
+    return set_system_text(_window, &windows_newlines(text));
+    #[cfg(target_vendor = "apple")]
+    return set_system_text(text);
+    #[cfg(not(any(windows, target_vendor = "apple")))]
+    {
         set_system_text(text);
+        true
     }
 }
 
@@ -103,6 +107,7 @@ pub(crate) fn unix_newlines(text: String) -> String {
     }
 }
 
+#[cfg(any(windows, test))]
 fn windows_newlines(text: &str) -> String {
     unix_newlines(text.to_owned()).replace('\n', "\r\n")
 }
@@ -125,9 +130,9 @@ pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
     any(target_os = "android", target_arch = "wasm32"),
     allow(unused_variables)
 )]
-pub(crate) fn set_clipboard_image(image: &ClipboardImage) {
+pub(crate) fn set_clipboard_image(_window: &Window, image: &ClipboardImage) {
     #[cfg(windows)]
-    windows::set_image(image);
+    windows::set_image(_window, image);
     #[cfg(target_vendor = "apple")]
     apple::set_clipboard_image(image.png());
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
