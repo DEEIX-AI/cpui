@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::fmt::Display;
 use std::ops::{Range, RangeInclusive};
 
-use cpui_render::Rect;
+use cpui_render::{Color, Rect};
 
 use super::list::{RowHeight, Rows};
 use super::scroll::{ScrollSetup, Scrollbar};
@@ -448,6 +448,7 @@ pub struct Table<'u, 'a> {
     columns: &'u [TableColumn<'u>],
     rows: usize,
     row_height: f32,
+    stripes: Option<[Color; 2]>,
     /// `None` fits the rows, up to [`MAX_HEIGHT`].
     height: Option<Sizing>,
     selected: Option<&'u mut Option<usize>>,
@@ -491,6 +492,7 @@ impl<'a> Ui<'a> {
             columns,
             rows,
             row_height,
+            stripes: None,
             height: None,
             selected: None,
             selection: None,
@@ -520,6 +522,45 @@ impl<'u, 'a> Table<'u, 'a> {
     /// ```
     pub fn row_height(mut self, row_height: impl Length) -> Self {
         self.row_height = self.ui.ctx.theme.taller(row_height.px().max(1.0));
+        self
+    }
+
+    /// Tints every other body row with the theme's muted color, starting with the second.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name")];
+    /// ui.table(&columns, 100).striped().show(|row, i| {
+    ///     row.text(format_args!("File {i}"));
+    /// });
+    /// # });
+    /// ```
+    pub fn striped(self) -> Self {
+        let muted = self.ui.ctx.theme.muted;
+        self.stripe_colors(muted.alpha(0.0), muted.alpha(muted.a * 0.5))
+    }
+
+    /// Alternates `first` and `second` by row index, excluding the header.
+    /// Hover and selection colors take precedence.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui::TableColumn;
+    /// # cpui::doctest::show(move |ui| {
+    /// let columns = [TableColumn::new("Name")];
+    /// let t = ui.theme();
+    /// let tint = t.surface.mix(t.accent, 0.05);
+    /// ui.table(&columns, 100).stripe_colors(t.surface, tint).show(|row, i| {
+    ///     row.text(format_args!("File {i}"));
+    /// });
+    /// # });
+    /// ```
+    pub fn stripe_colors(mut self, first: Color, second: Color) -> Self {
+        self.stripes = Some([first, second]);
         self
     }
 
@@ -813,6 +854,7 @@ impl<'u, 'a> Table<'u, 'a> {
             columns,
             rows,
             row_height,
+            stripes,
             height,
             selected: bound,
             mut selection,
@@ -1016,6 +1058,8 @@ impl<'u, 'a> Table<'u, 'a> {
                 };
                 let background = if on {
                     theme.accent.alpha(0.14)
+                } else if let Some(colors) = stripes {
+                    colors[index % 2].mix(theme.muted, hover)
                 } else {
                     theme.muted.alpha(hover)
                 };
