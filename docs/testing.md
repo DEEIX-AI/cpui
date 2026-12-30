@@ -241,7 +241,8 @@ up, however fast the machine is. Two clicks in one place with no time between th
 click, as they are from a user: let time pass between them for two single clicks.
 
 Transitions are off unless `Setup::new().motion(true)` keeps them, to test how something moves.
-With them on, what an action starts is not there when it returns, since no time has passed: a
+Spinners and indeterminate progress indicators also stay still by default.
+With motion on, what an action starts is not there when it returns, since no time has passed: a
 popover that fades in shows once `advance` or `settle` has run. `settle` fails when the interface
 still asks for the next frame after 10 seconds, as it does with a skeleton on screen, which pulses
 without end. Use `advance` there. A spinner is drawn again on a timer, so `settle` does not wait

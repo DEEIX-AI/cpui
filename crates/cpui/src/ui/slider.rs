@@ -89,6 +89,7 @@ impl<'a> Ui<'a> {
     /// A ring showing how far work has gone, from 0 to 1, or `None` while its length is
     /// unknown: for a place too small for a [bar](Ui::progress).
     ///
+    /// With motion off, the arc for unknown progress stays still.
     /// Text in its middle is a stack around it.
     ///
     /// # Examples
@@ -116,7 +117,7 @@ impl<'a> Ui<'a> {
     ///
     /// `None` is for work whose length is not known yet, such as a download before its size
     /// arrives: a part of the bar moves along it, redrawing continuously, until there is a
-    /// fraction to fill it to.
+    /// fraction to fill it to. With motion off, the segment stays in the middle.
     ///
     /// # Examples
     ///
@@ -363,6 +364,10 @@ fn eased(ui: &mut Ui<'_>, fraction: Option<f64>) -> f32 {
 
 /// How far round the moving part of work of unknown length is, from 0 to 1.
 fn turn(ui: &mut Ui<'_>) -> f32 {
+    if ui.theme().motion <= 0.0 {
+        // Halfway through the sweep the segment is centered on the bar.
+        return 0.5;
+    }
     ui.ctx.repaint = true;
     let elapsed = ui.ctx.now().saturating_duration_since(ui.ctx.epoch);
     (elapsed.as_secs_f64() / f64::from(SWEEP_SECONDS)).fract() as f32

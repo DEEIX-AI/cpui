@@ -273,3 +273,38 @@ fn turning_off_feedback_motion_settles_controls_and_stops_repainting() {
     harness.ctx.set_theme(Theme::light());
     assert!(harness.leave().repaint, "hover fades out again");
 }
+
+struct Loading {
+    busy: bool,
+}
+
+impl App for Loading {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        if self.busy {
+            ui.spinner();
+            ui.progress(None).w(120);
+            ui.progress_ring(None);
+        }
+        ui.button("Save").loading(self.busy);
+    }
+}
+
+#[test]
+fn loading_indicators_stay_still_without_motion_and_resume_with_it() {
+    let mut h = sized(Loading { busy: true }, 240.0, 180.0);
+    let still = h.snapshot().pixels.clone();
+    let frame = h.advance(Duration::from_millis(250));
+    assert!(!frame.repaint);
+    assert!(frame.wake.is_none());
+    assert_eq!(h.snapshot().pixels, still);
+
+    h.ctx.set_theme(Theme::light());
+    let moving = h.frame();
+    assert!(moving.repaint);
+    assert!(moving.wake.is_some());
+    assert!(h.snapshot().pixels != still);
+
+    h.app.busy = false;
+    h.settle();
+    assert!(h.output().wake.is_none());
+}
