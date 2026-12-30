@@ -57,8 +57,15 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Spinners, loading buttons and indeterminate progress bars and rings stay still and stop scheduling redraws when `Theme::motion` is zero. (#749)
+- When a length limit blocks an entire replacement, the text input keeps the original text and selection. (#767)
+- On macOS and Windows, Cut leaves the selection intact if the clipboard rejects the write. (#767)
+- Forward Delete and Backspace now join lines separated by CRLF without leaving a stray carriage return. (#767)
+- Clicking between password dots keeps the caret at the edge of a whole emoji or accented character. (#767)
+- Resizing a text input keeps a previously visible caret and active composition in view on the first frame. (#767)
+- Large selection borders no longer force a repaint of the entire rectangle, and scrolling a partially visible area redraws its exposed edges. (#762)
 - Selectable rich text offers Copy and Select All on right-click, and context menu items stay clickable when another overlay disappears. (#728)
+- Windows destroyed by their native host leave the open window list, and detached layers on Apple platforms release their last frame. (#766)
+- Spinners, loading buttons and indeterminate progress bars and rings stay still and stop scheduling redraws when `Theme::motion` is zero. (#749)
 - Multiline text inputs no longer scroll or show a vertical scrollbar when all their lines fit. (#698)
 - Clicks and text drops land at the pointer even when a scrolled input's text shrinks in the same frame. (#698)
 - A combobox handles a pointer move before an arrow key or Enter in the same frame and avoids choosing a replacement when the highlighted option disappears. (#697)

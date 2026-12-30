@@ -6,62 +6,52 @@ fn r(x: i32, y: i32, w: i32, h: i32) -> IRect {
     IRect::new(x, y, w, h)
 }
 
-#[test]
-fn keeps_up_to_three_separate_rects() {
+/// Every changed pixel must be drawn once, even when rectangles overlap or the slots fill.
+fn damage(inputs: &[IRect]) -> Region {
     let mut region = Region::EMPTY;
-    region.add(r(0, 0, 10, 10));
-    region.add(r(100, 0, 10, 10));
-    region.add(r(0, 100, 10, 10));
-    assert_eq!(region.iter().count(), 3);
+    for &rect in inputs {
+        region.add(rect);
+    }
+    for &rect in inputs {
+        let covered: i64 = region.iter().map(|&r| area(rect.intersect(r))).sum();
+        assert_eq!(covered, area(rect));
+    }
+    region
 }
 
 #[test]
-fn fourth_rect_merges_where_area_grows_least() {
-    let mut region = Region::EMPTY;
-    region.add(r(0, 0, 10, 10));
-    region.add(r(500, 0, 10, 10));
-    region.add(r(0, 500, 10, 10));
-    region.add(r(12, 0, 10, 10));
-    let rects: Vec<_> = region.iter().copied().collect();
-    assert!(rects.contains(&r(0, 0, 22, 10)), "{rects:?}");
-    assert_eq!(rects.len(), 3);
+fn overlapping_edges_only_repaint_the_border() {
+    let region = damage(&[
+        r(0, 0, 4096, 2),
+        r(0, 0, 2, 2304),
+        r(0, 2302, 4096, 2),
+        r(4094, 0, 2, 2304),
+    ]);
+    assert_eq!(region.area(), 4096 * 2304 - 4092 * 2300);
 }
 
 #[test]
-fn overlapping_rects_merge_so_no_pixel_is_painted_twice() {
-    let mut region = Region::EMPTY;
-    region.add(r(0, 0, 10, 10));
-    region.add(r(100, 0, 10, 10));
-    region.add(r(5, 5, 100, 2));
-    let rects: Vec<_> = region.iter().copied().collect();
-    assert_eq!(rects, vec![r(0, 0, 110, 10)]);
-}
-
-#[test]
-fn contained_rects_do_not_take_a_slot() {
-    let mut region = Region::EMPTY;
-    region.add(r(0, 0, 100, 100));
-    region.add(r(10, 10, 5, 5));
-    region.add(r(0, 0, 0, 5));
-    assert_eq!(region.iter().count(), 1);
-}
-
-#[test]
-fn rects_sharing_a_whole_edge_merge_into_one() {
-    let mut region = Region::EMPTY;
-    region.add(r(0, 0, 10, 4));
-    region.add(r(0, 4, 10, 4));
-    region.add(r(0, 8, 10, 4));
+fn compacting_accounts_for_a_tall_strip_between_two_squares() {
+    // The first two squares are closest, but their bounds would swallow the strip.
+    let mut inputs = vec![r(0, 0, 100, 100), r(300, 0, 100, 100), r(150, 0, 100, 2048)];
+    for i in 3..=MAX {
+        inputs.push(r(800 + (i as i32 - 3) * 500, 0, 100, 100));
+    }
+    let region = damage(&inputs);
     assert_eq!(
-        region.iter().copied().collect::<Vec<_>>(),
-        vec![r(0, 0, 10, 12)]
+        region.area(),
+        100 * 2048 + MAX as i64 * 100 * 100 + 400 * 100
     );
 }
 
 #[test]
-fn rects_sharing_only_part_of_an_edge_stay_apart() {
-    let mut region = Region::EMPTY;
-    region.add(r(0, 0, 10, 10));
-    region.add(r(0, 10, 4, 10));
-    assert_eq!(region.iter().count(), 2);
+fn nearby_changes_can_share_a_pass_without_covering_the_whole_scene() {
+    let region = damage(&[
+        r(0, 0, 10, 10),
+        r(500, 0, 10, 10),
+        r(0, 500, 10, 10),
+        r(12, 0, 10, 10),
+    ]);
+    assert_eq!(region.iter().count(), 3);
+    assert_eq!(region.area(), 420);
 }

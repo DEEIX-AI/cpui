@@ -795,7 +795,7 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-`target.snapshot()` 返回最近一帧的像素，用于截图对比。通过纹理显示这些像素的宿主只需上传 `FrameOutput::damaged_rects`：可能与上一帧不同的区域，以物理像素表示，最多三块。`ctx.accessibility()` 返回无障碍树，可在其中按角色和名称查找组件。
+`target.snapshot()` 返回最近一帧的像素，用于截图对比。通过纹理显示这些像素的宿主只需上传 `FrameOutput::damaged_rects`：可能与上一帧不同的区域，以物理像素表示，最多十六块。`ctx.accessibility()` 返回无障碍树，可在其中按角色和名称查找组件。
 
 `Offscreen::new_transparent` 创建不画窗口背景、保留逐像素透明度的目标，供自行合成界面的宿主使用，例如叠加在游戏画面上的纹理。它的快照是预乘透明度的像素；与上一帧画出内容相同的帧不会重画，其 `FrameOutput::damaged` 为 0，宿主无需重新上传。
 

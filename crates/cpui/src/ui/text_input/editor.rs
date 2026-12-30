@@ -357,10 +357,24 @@ impl Layout<'_> {
         (x, y): (f32, f32),
     ) -> (usize, Affinity) {
         if self.password {
-            let dot = masked(text, |dots| {
-                self.fonts.index_at(self.face, dots, crate::wrap::paragraph_dir(dots, 0), x)
-            }) / DOT.len();
-            let pos = text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
+            let pos = masked(text, |dots| {
+                let dir = crate::wrap::paragraph_dir(dots, 0);
+                let at = self.fonts.index_at(self.face, dots, dir, x);
+                let mut remaining = at / DOT.len();
+                // Several dots can represent one grapheme. At the middle dot boundary,
+                // use the pointer's actual side of it, before rounding to a dot.
+                for (start, grapheme) in text.grapheme_indices(true) {
+                    let count = grapheme.chars().count();
+                    if remaining < count {
+                        let left = remaining * 2 < count
+                            || remaining * 2 == count
+                                && x < self.fonts.caret_x(self.face, dots, dir, at);
+                        return if left { start } else { start + grapheme.len() };
+                    }
+                    remaining -= count;
+                }
+                text.len()
+            });
             return (pos, Affinity::Before);
         }
         let i = ((y / self.line_box.advance).floor().max(0.0) as usize).min(lines.len() - 1);
@@ -475,6 +489,15 @@ impl<'v> Editor<'v, '_> {
             self.lines.push((0, self.value.len()));
             return;
         };
+        // An edit or a new value from the app can join CR and LF around a caret.
+        // Put it where the row ends, leaving explicit byte selections untouched.
+        let at = self.cursor.caret;
+        if !self.cursor.has_selection()
+            && at > 0
+            && self.value.as_bytes().get(at - 1..=at) == Some(b"\r\n")
+        {
+            self.cursor = Cursor::at(at - 1);
+        }
         let layout = &self.layout;
         // The size, which is positive, with the font in its sign.
         let face = layout.face.size.to_bits() | u32::from(layout.face.kind == FontKind::Mono) << 31;
@@ -528,27 +551,32 @@ impl<'v> Editor<'v, '_> {
         history.replace(self.value, &mut self.cursor, range, insert, join, now);
     }
 
-    /// Replaces the selection with what of `text` fits the length limit. Returns whether the
-    /// text changed; pasting nothing keeps the selection.
+    /// The prefix that fits after replacing `range`. Rejecting all of a nonempty value
+    /// must not turn a replacement into a deletion.
+    fn fitting<'a>(&self, range: &Range<usize>, text: &'a str) -> Option<&'a str> {
+        let Some(limit) = self.max_length else {
+            return Some(text);
+        };
+        let kept =
+            self.value[..range.start].chars().count() + self.value[range.end..].chars().count();
+        match text.char_indices().nth(limit.saturating_sub(kept)) {
+            Some((0, _)) => None,
+            Some((end, _)) => Some(&text[..end]),
+            None => Some(text),
+        }
+    }
+
+    /// Pasting nothing keeps the selection.
     fn insert(&mut self, ctx: &mut Context, text: &str, join: Join) -> bool {
         if text.is_empty() {
             return false;
         }
         let selection = self.cursor.selection();
-        let end = match self.max_length {
-            Some(limit) => {
-                let kept =
-                    self.value.chars().count() - self.value[selection.clone()].chars().count();
-                let room = limit.saturating_sub(kept);
-                text.char_indices().nth(room).map_or(text.len(), |(i, _)| i)
-            }
-            None => text.len(),
+        let Some(text) = self.fitting(&selection, text) else {
+            return false;
         };
-        let fits = end > 0 || !selection.is_empty();
-        if fits {
-            self.replace(ctx, selection, &text[..end], join);
-        }
-        fits
+        self.replace(ctx, selection, text, join);
+        true
     }
 
     /// Deletes `range`. Returns whether it held any text.
@@ -571,21 +599,18 @@ impl<'v> Editor<'v, '_> {
 
     /// Replaces the text with one set by assistive technology, within the limits of typing and
     /// pasting. Returns whether the text changed.
-    pub(super) fn set(&mut self, ctx: &mut Context, mut text: String) -> bool {
-        if text.contains('\r') {
-            text = text.replace("\r\n", "\n").replace('\r', "\n");
+    pub(super) fn set(&mut self, ctx: &mut Context, text: String) -> bool {
+        let text = crate::platform::unix_newlines(text);
+        let text = flatten(&text, self.multiline);
+        let all = 0..self.value.len();
+        let Some(text) = self.fitting(&all, &text) else {
+            return false;
+        };
+        if self.value.as_str() == text {
+            return false;
         }
-        if !self.multiline {
-            text = text.replace('\n', " ");
-        }
-        if let Some((end, _)) = self.max_length.and_then(|limit| text.char_indices().nth(limit)) {
-            text.truncate(end);
-        }
-        let changed = *self.value != text;
-        if changed {
-            self.replace(ctx, 0..self.value.len(), &text, Join::Never);
-        }
-        changed
+        self.replace(ctx, all, text, Join::Never);
+        true
     }
 
     /// A press or drop may arrive as the value shrinks, before layout updates the scroll
@@ -692,6 +717,11 @@ impl<'v> Editor<'v, '_> {
         ]
     }
 
+    fn cut(&mut self, ctx: &mut Context) -> bool {
+        let range = self.cursor.selection();
+        ctx.cut_text(&self.value[range.clone()]) && self.delete(ctx, range, Join::Never)
+    }
+
     /// Runs a command of the edit menu, which only does what [`Self::commands`] allows.
     pub(super) fn command(
         &mut self,
@@ -702,11 +732,13 @@ impl<'v> Editor<'v, '_> {
         if !self.commands()[command as usize] {
             return;
         }
-        if matches!(command, EditCommand::Copy | EditCommand::Cut) {
-            ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
-        }
         let edited = match command {
-            EditCommand::Cut => self.delete(ctx, self.cursor.selection(), Join::Never),
+            EditCommand::Cut => {
+                if !self.cut(ctx) {
+                    return;
+                }
+                true
+            }
             EditCommand::Paste => {
                 let text = crate::platform::clipboard_text().unwrap_or_default();
                 self.insert(ctx, &flatten(&text, self.multiline), Join::Never)
@@ -716,7 +748,10 @@ impl<'v> Editor<'v, '_> {
                 self.goal = None;
                 false
             }
-            EditCommand::Copy => false,
+            EditCommand::Copy => {
+                ctx.copy_text(self.value[self.cursor.selection()].to_owned());
+                false
+            }
         };
         if command != EditCommand::SelectAll {
             ctx.touch.owner = None;
@@ -767,10 +802,7 @@ impl<'v> Editor<'v, '_> {
                         edit::deletion(self.value, self.cursor, key == Key::Backspace, i - start);
                     self.delete(ctx, range, Join::Deleting)
                 }
-                Key::Cut if self.cursor.has_selection() && !password => {
-                    ctx.clipboard = Some(self.value[self.cursor.selection()].to_owned());
-                    self.delete(ctx, self.cursor.selection(), Join::Never)
-                }
+                Key::Cut if self.cursor.has_selection() && !password => self.cut(ctx),
                 Key::Enter if multiline => self.insert(ctx, "\n", Join::Typing),
                 Key::Undo | Key::Redo => {
                     let (value, cursor) = (&mut *self.value, &mut self.cursor);
@@ -873,7 +905,7 @@ impl<'v> Editor<'v, '_> {
             Key::Down => self.cursor.move_to(value.len(), shift),
             Key::SelectAll => self.cursor = Cursor::all(value),
             Key::Copy if self.cursor.has_selection() && !password => {
-                ctx.clipboard = Some(value[self.cursor.selection()].to_owned());
+                ctx.copy_text(value[self.cursor.selection()].to_owned());
             }
             // A multiline Enter that could not insert a newline submits nothing.
             Key::Enter => response.submitted |= !self.multiline,

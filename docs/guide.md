@@ -1058,7 +1058,7 @@ fn main() -> Result<(), cpui::Error> {
 
 `target.snapshot()` returns the pixels of the latest frame, for screenshot comparison. A host
 that displays them through a texture can upload just the areas returned by
-`FrameOutput::damaged_rects`. These cover up to three rectangles in physical pixels.
+`FrameOutput::damaged_rects`. These cover up to sixteen rectangles in physical pixels.
 `ctx.accessibility()` returns the accessibility tree, in which widgets can be found by role and
 name.
 

@@ -13,6 +13,8 @@ struct Form {
     value: String,
     multiline: bool,
     password: bool,
+    width: Option<f32>,
+    across: bool,
     read_only: bool,
     max_length: Option<usize>,
     search: bool,
@@ -38,6 +40,8 @@ impl App for Form {
                 ui.take_key(key);
             }
             let input = ui.text_input(&mut self.value);
+            let input = input.when_some(self.width, |i, w| i.w(w));
+            let input = input.when(self.across, |i| i.no_wrap());
             let input = input.when(self.password, |i| i.password());
             let input = input.when(self.read_only, |i| i.read_only());
             let input = input.when_some(self.max_length, |i, n| i.max_length(n));
@@ -294,6 +298,31 @@ fn long_text_scrolls_to_keep_the_caret_visible() {
 }
 
 #[test]
+fn end_and_delete_join_crlf_lines_in_one_step() {
+    let mut h = form("abc\r\ndef", true);
+    h.focus();
+    h.keys(&[Key::Home, Key::End]);
+    assert_eq!(h.app.selection.unwrap().caret, 3);
+    h.keys(&[Key::Delete]);
+    assert_eq!(h.app.value, "abcdef");
+    h.keys(&[Key::Undo]);
+    assert_eq!(h.app.value, "abc\r\ndef");
+    h.keys(&[Key::Home]);
+    h.type_text("茶");
+    h.keys(&[Key::End]);
+    assert_eq!(h.app.selection.unwrap().caret, "茶abc".len());
+    h.keys(&[Key::Right, Key::Backspace]);
+    assert_eq!(h.app.value, "茶abcdef");
+
+    // Deleting the character between CR and LF creates a line break around the caret.
+    h.app.value = "abc\rX\ndef".into();
+    h.keys(&[Key::Up, Key::End, Key::Left, Key::Delete]);
+    assert_eq!(h.app.selection.unwrap().caret, 3);
+    h.key(Key::Delete);
+    assert_eq!(h.app.value, "abcdef");
+}
+
+#[test]
 fn multiline_inputs_insert_newlines_and_move_between_lines() {
     let mut harness = form("", true);
     assert!(
@@ -420,6 +449,28 @@ fn dragging_selects_text() {
     harness.release();
     harness.type_text("x");
     assert_eq!(harness.app.value, "x");
+}
+
+#[test]
+fn clicking_password_dots_keeps_graphemes_whole() {
+    for first in ["e\u{301}", "👩‍💻"] {
+        let value = format!("{first}Z");
+        let mut h = form(&value, false);
+        h.app.password = true;
+        h.focus();
+        h.keys(&[Key::Home]);
+        let start = h.app.selection.unwrap().caret_rect;
+        h.keys(&[Key::Right]);
+        let end = h.app.selection.unwrap();
+        assert_eq!(end.caret, first.len());
+        let width = end.caret_rect.x - start.x;
+        for (fraction, expected) in [(0.4, 0), (0.6, first.len())] {
+            h.single_click((start.x + fraction * width, start.y + start.h / 2.0));
+            assert_eq!(h.app.selection.unwrap().caret, expected);
+        }
+        h.key(Key::Backspace);
+        assert_eq!(h.app.value, "Z");
+    }
 }
 
 #[test]
@@ -551,6 +602,28 @@ fn only_an_editable_input_asks_for_the_input_method() {
     harness.keys(&[Key::SelectAll]);
     let copied = harness.keys(&[Key::Copy]).clipboard;
     assert_eq!(copied.as_deref(), Some("ab"), "it can still be copied");
+}
+
+#[test]
+fn a_rejected_replacement_keeps_the_selection_over_the_limit() {
+    let mut h = form("abcd茶", false);
+    h.app.max_length = Some(4);
+    h.focus();
+    h.keys(&[Key::End]);
+    h.shift_keys(&[Key::Left]);
+    let before = h.app.selection.unwrap();
+    assert_eq!(before.range(), 4..7);
+    h.type_text("树");
+    assert_eq!(h.app.value, "abcd茶");
+    h.ctx.input.text.push_str("xyz");
+    h.shortcut(Shortcut::command('v'));
+    assert_eq!(h.app.pasted, 1);
+    let after = h.app.selection.unwrap();
+    assert_eq!(h.app.value, "abcd茶");
+    assert_eq!((after.anchor, after.caret), (before.anchor, before.caret));
+    assert_eq!(h.app.changed, 0);
+    h.keys(&[Key::Undo]);
+    assert_eq!(h.app.changed, 0);
 }
 
 /// The limit counts characters; replacing a selection frees room.
@@ -722,6 +795,11 @@ fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
     // The same value again is not a change.
     set_by_assistive_technology(&mut harness, "a b c");
     assert_eq!(harness.app.changed, 1);
+    harness.app.max_length = Some(0);
+    set_by_assistive_technology(&mut harness, "x");
+    assert_eq!(harness.app.value, "a b c");
+    set_by_assistive_technology(&mut harness, "");
+    assert!(harness.app.value.is_empty());
 
     let mut harness = form("", true);
     set_by_assistive_technology(&mut harness, "a\r\nb");
@@ -941,6 +1019,13 @@ fn a_multiline_input_scrolls_by_wheel_and_back_to_the_caret_when_it_moves() {
         );
     }
 
+    harness.scroll_at(at, 0.0, -80.0);
+    let away = harness.app.scroll.unwrap().offset;
+    assert!(away < harness.app.scroll.unwrap().max_offset());
+    harness.app.width = Some(180.0);
+    harness.frame();
+    assert_eq!(harness.app.scroll.unwrap().offset, away);
+
     // A drop at the top as the text shrinks to fit must not use the old scroll offset.
     harness.app.value = "ne\ntwo\nthree".into();
     harness.ctx.input.dropped_text = Some("o".into());
@@ -1002,6 +1087,7 @@ fn highlights_paint_behind_their_bytes_but_not_behind_a_passwords_dots() {
 struct Message {
     text: String,
     scroll: Option<ScrollMetrics>,
+    caret: Rect,
 }
 
 impl App for Message {
@@ -1011,6 +1097,7 @@ impl App for Message {
             let area = ui.textarea(&mut self.text).multiline(1).max_rows(3);
             let area = area.aria_label("信息").response();
             self.scroll = ui.scroll_metrics(&area);
+            self.caret = ui.text_selection(&area).unwrap().caret_rect;
         });
     }
 }
@@ -1042,6 +1129,13 @@ fn a_multiline_input_grows_with_its_text_up_to_its_limit() {
     harness.compose(&"zhongwen shurufa ".repeat(8));
     harness.frame();
     assert!(area(&harness).h > one && area(&harness).bottom() <= 300.0);
+
+    // Wrapping an unchanged composition can grow the input past the page edge too.
+    harness.compose("zhongwen shurufa zhongwen shurufa");
+    assert_eq!(area(&harness).h, one);
+    let ime = harness.resize(90, 300).ime_area.unwrap();
+    assert!(area(&harness).h > one && area(&harness).bottom() <= 300.0);
+    assert!(ime.bottom() <= 300.0 && harness.app.caret.bottom() <= 300.0);
 }
 
 /// A notepad: a text area between a header and a status line, with a limit on its growing that
@@ -1163,6 +1257,43 @@ fn narrow() -> cpui_test::Harness<Narrow> {
     let mut harness = crate::common::window(app);
     harness.frame();
     harness
+}
+
+#[test]
+fn resizing_keeps_a_visible_caret_and_composition_in_view() {
+    use cpui_test::Role;
+
+    let text = "alpha beta gamma delta epsilon zeta eta theta";
+    for (multiline, across) in [(false, false), (true, false), (true, true)] {
+        let mut h = form(text, multiline);
+        h.app.across = across;
+        h.key(Key::Tab);
+        h.key(Key::End);
+        h.compose("pinyin");
+        if !multiline {
+            h.app.width = Some(0.0);
+            h.frame();
+        }
+        // With no previous vertical overflow, narrowing can require a new wrap before
+        // the first draw. The IME need not send any further events.
+        h.app.width = Some(90.0);
+        let ime = h.frame().ime_area.unwrap();
+        let role = if multiline {
+            Role::MultilineTextInput
+        } else {
+            Role::TextInput
+        };
+        let input = h.only(role).rect();
+        let selection = h.app.selection.unwrap();
+        assert_eq!(selection.caret, text.len());
+        assert_eq!(h.app.value, text);
+        for r in [selection.caret_rect, ime] {
+            assert!(
+                input.contains(r.x, r.y) && r.bottom() <= input.bottom(),
+                "{input:?} {r:?}"
+            );
+        }
+    }
 }
 
 #[test]
