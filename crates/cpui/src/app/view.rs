@@ -240,7 +240,7 @@ pub(super) struct View {
     /// window gains focus or the IME starts, as the input method may have moved it.
     pub(super) ime_area: Option<(Rect, f64)>,
     /// IME target of the previous frame.
-    pub(super) ime_target: Option<Id>,
+    pub(super) ime_target: Option<(Id, accesskit::Role)>,
     /// Whether the platform handled the IME on the previous frame (iOS, Android, and CPUI's XIM
     /// client on X11); false means winit does.
     ime_handled: bool,
@@ -1174,20 +1174,15 @@ impl View {
         // Focus moved between targets, or a click dropped the composition: reset the IME so
         // preedit does not carry over.
         let reset = std::mem::take(&mut self.ctx.ime_reset);
-        let target = self.ctx.ime.map(|target| target.id);
+        let target = self.ctx.ime.map(|target| (target.id, target.role));
         let switched = output.ime && !changed && (reset || target != self.ime_target);
         self.ime_target = target;
-        if switched && !self.ctx.input.preedit.is_empty() {
-            self.ctx.input.preedit.clear();
-            self.redraw();
+        if switched || !output.ime {
+            if switched && !self.ctx.input.preedit.is_empty() {
+                self.redraw();
+            }
+            self.ctx.input.clear_preedit();
         }
-        // Android: tapping the focused input reopens a keyboard closed by the back key.
-        #[cfg(target_os = "android")]
-        if tapped && output.ime && !changed {
-            platform::android::show_keyboard();
-        }
-        #[cfg(not(target_os = "android"))]
-        let _ = tapped;
         if changed {
             if trace {
                 eprintln!("cpui: ime allowed={}", output.ime);
@@ -1199,9 +1194,6 @@ impl View {
             }
             self.ime_area = None;
         }
-        if !output.ime {
-            self.ctx.input.preedit.clear();
-        }
         // Dropped by a click, or as the focus moved: the input method would go on with it.
         if composing && self.ctx.input.preedit.is_empty() {
             platform::discard_composition(&window);
@@ -1210,7 +1202,17 @@ impl View {
         let ime_area = output
             .ime_area
             .map(|a| Rect::new(a.x * zoom, a.y * zoom, a.w * zoom, a.h * zoom));
-        let handled = platform::sync_text_field(&window, output.ime, ime_area, switched);
+        #[cfg(target_os = "android")]
+        let handled = platform::android::sync_text_input(
+            target.map(|(_, role)| role),
+            changed || switched,
+            tapped,
+        );
+        #[cfg(not(target_os = "android"))]
+        let handled = {
+            let _ = tapped;
+            platform::sync_text_field(&window, output.ime, ime_area, switched)
+        };
         // The platform stopped handling the IME (for example, CPUI's XIM connection failed):
         // winit may still have it disabled, so sync it again.
         let resumed = std::mem::replace(&mut self.ime_handled, handled) && !handled;
@@ -1366,17 +1368,14 @@ impl View {
 
     /// Adds the text of the system control or the input method since the last frame to the input.
     pub(super) fn read_text(&mut self, trace: bool) {
-        for event in platform::take_text(self.window().map(|window| &**window)) {
-            if trace {
-                eprintln!("cpui: text {event:?}");
-            }
+        let events = platform::take_text(self.window().map(|window| &**window));
+        if trace && !events.is_empty() {
+            eprintln!("cpui: {} text events", events.len());
+        }
+        for event in events {
             let input = &mut self.ctx.input;
             match event {
-                TextEvent::Commit(text) => {
-                    input.preedit.clear();
-                    input.preedit_cursor = None;
-                    input.text.push_str(&text);
-                }
+                TextEvent::Commit(text) => input.commit_text(&text),
                 TextEvent::Preedit(text, cursor) => {
                     (input.preedit, input.preedit_cursor) = (text, cursor);
                 }
@@ -1690,11 +1689,10 @@ impl View {
                         (self.ctx.input.preedit, self.ctx.input.preedit_cursor) = (text, cursor);
                     }
                     Ime::Commit(text) => {
-                        self.ctx.input.preedit.clear();
-                        self.ctx.input.text.push_str(&text);
+                        self.ctx.input.commit_text(&text);
                         self.touched = true;
                     }
-                    Ime::Disabled => self.ctx.input.preedit.clear(),
+                    Ime::Disabled => self.ctx.input.clear_preedit(),
                     // The IME starts, for a composition or on focus: place the candidates again,
                     // as another window may have moved them.
                     Ime::Enabled => self.ime_area = None,

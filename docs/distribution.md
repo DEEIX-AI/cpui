@@ -461,8 +461,10 @@ Differences from the desktop:
 - Text input goes through the system keyboard and its input methods only if the manifest names
   `dev.cpui.CpuiActivity`. With the plain `NativeActivity`, key events still arrive, but composed
   text such as pinyin does not.
-- The back button or gesture closes the open dialog, menu or other popup, as Escape does, only if
-  the manifest names `dev.cpui.CpuiActivity`. Otherwise it leaves the app.
+- With `dev.cpui.CpuiActivity`, Back closes an open dialog, menu or other popup as Escape does.
+  At the root of the task it otherwise moves the app to the background. Keep a single CPUI
+  activity per process. `singleTop` reuses it when it is already on top. After `finish()`,
+  winit cannot start a second event loop in the same process.
 - Suggestions and autocorrect on letter keyboards are disabled, as on iOS.
 - `ui.show_file_dialog` has no result yet.
 
@@ -567,7 +569,7 @@ The runtime is about 2 MB and unused by apps without Kotlin.
   <application android:label="Notes" android:icon="@mipmap/ic_launcher"
       android:extractNativeLibs="false">
     <activity android:name="dev.cpui.CpuiActivity" android:exported="true"
-        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+        android:launchMode="singleTop" android:configChanges="allKnown"
         android:windowSoftInputMode="adjustResize">
       <meta-data android:name="android.app.lib_name" android:value="notes"/>
       <intent-filter>
@@ -580,8 +582,10 @@ The runtime is about 2 MB and unused by apps without Kotlin.
 ```
 
 - `android.app.lib_name` is the library name without the `lib` prefix and the `.so` suffix.
-- `configChanges` keeps the activity alive when the device rotates, the keyboard appears or dark
-  mode changes. CPUI handles these changes itself.
+- For a CPUI window, `configChanges="allKnown"` keeps the activity and its native event loop
+  alive through configuration changes, including resource overlays during startup. Build and
+  target SDK 36 or later as above. If you add native Android views, update their resources
+  in `onConfigurationChanged`.
 - `extractNativeLibs="false"` lets the system map the library directly from the package. Gradle
   stores it uncompressed and aligned to the 16 KB memory pages of recent devices, as Google Play
   requires. NDK r28 and newer build the library with this alignment.

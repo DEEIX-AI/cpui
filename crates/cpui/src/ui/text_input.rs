@@ -1189,11 +1189,6 @@ impl Widget for TextInput<'_> {
             ui.ctx.tree.close();
             ui.ctx.tree.close();
         }
-        // Only an editable input asks for the IME and soft keyboard; read-only text is still
-        // selected and copied through keys and touch.
-        if focused && !read_only {
-            ui.ctx.ime = Some(ImeTarget { id, node, caret });
-        }
         // Sets the first baseline so the text aligns with labels in a row.
         ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
         if grouped {
@@ -1249,6 +1244,16 @@ impl Widget for TextInput<'_> {
         } else {
             accesskit::Role::TextInput
         };
+        // Only an editable input asks for the IME and soft keyboard; read-only text is still
+        // selected and copied through keys and touch.
+        if focused && !read_only {
+            ui.ctx.ime = Some(ImeTarget {
+                id,
+                role,
+                node,
+                caret,
+            });
+        }
         let access = ui.describe(id, node, role);
         if placeholder_shown {
             access.placeholder = text;

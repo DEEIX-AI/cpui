@@ -872,6 +872,16 @@ impl FocusInputPhase {
 }
 
 impl Input {
+    pub(crate) fn clear_preedit(&mut self) {
+        self.preedit.clear();
+        self.preedit_cursor = None;
+    }
+
+    pub(crate) fn commit_text(&mut self, text: &str) {
+        self.clear_preedit();
+        self.text.push_str(text);
+    }
+
     /// Adds an editing key pressed after the text typed so far.
     ///
     /// Keys and text apply in the order they arrived: Backspace and then `x` replace the

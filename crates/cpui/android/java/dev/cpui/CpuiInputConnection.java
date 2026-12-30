@@ -24,18 +24,11 @@ final class CpuiInputConnection extends BaseInputConnection {
     private String preedit = "";
 
     /** Hands a text input event to CPUI, which registers it when it loads. */
-    private static native void textEvent(int kind, String text);
+    private static native void textEvent(int editor, int kind, String text);
 
     CpuiInputConnection(CpuiInputView view) {
         super(view, true);
         this.view = view;
-    }
-
-    /** Clears the buffer and the composition without telling CPUI. */
-    void reset() {
-        getEditable().clear();
-        preedit = "";
-        batch = 0;
     }
 
     @Override
@@ -193,6 +186,9 @@ final class CpuiInputConnection extends BaseInputConnection {
      * being composed as the preedit text, and tells the input method the new state.
      */
     private void sync() {
+        if (view.connection != this) {
+            return;
+        }
         Editable text = getEditable();
         int start = getComposingSpanStart(text);
         int end = getComposingSpanEnd(text);
@@ -221,8 +217,8 @@ final class CpuiInputConnection extends BaseInputConnection {
     }
 
     private void send(int kind, String text) {
-        if (view.active) {
-            textEvent(kind, text);
+        if (view.connection == this) {
+            textEvent(view.editor, kind, text);
         }
     }
 }

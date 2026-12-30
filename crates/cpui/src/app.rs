@@ -1499,6 +1499,8 @@ pub use winit::platform::android::activity::AndroidApp;
 /// Runs `app` on Android until the activity ends.
 ///
 /// `android` comes from `android_main`. Suspending releases the window but keeps interface state.
+/// Call once per process. Use `CpuiActivity` with `configChanges="allKnown"` to keep the event
+/// loop through configuration changes. See the Android distribution guide.
 ///
 /// # Errors
 ///
@@ -1525,12 +1527,14 @@ pub use winit::platform::android::activity::AndroidApp;
 #[cfg(target_os = "android")]
 pub fn run(android: AndroidApp, options: Options, app: impl App) -> Result<(), Error> {
     use winit::platform::android::EventLoopBuilderExtAndroid;
-    crate::platform::android::set_app(&android);
     let event_loop = EventLoop::<runner::Event>::with_user_event()
-        .with_android_app(android)
+        .with_android_app(android.clone())
         .build()
         .map_err(|e| Error(e.to_string()))?;
-    drive(event_loop, options, app)
+    crate::platform::android::set_app(android);
+    let result = drive(event_loop, options, app);
+    crate::platform::android::clear_app();
+    result
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -73,6 +73,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Windows redraws the entire window after a restore without focus, even at the previous size.
 - Assistive hit tests no longer reach controls scrolled behind a toolbar.
 - On macOS, the layout follows the zoom animation when double-clicking an integrated title bar.
+- Android keyboards can distinguish passwords, single-line fields and multiline editors.
+- Android releases the native event loop when its activity is destroyed. The gallery handles resource changes at startup without restarting the activity.
 - Fading a panel no longer shows its solid border color through the background. (#768)
 - Spinners and indeterminate progress bars and rings stop animating and requesting frames when `Theme::motion` is zero. (#768)
 - Zooming a canvas with Ctrl or Command and the wheel updates it in the same frame. (#768)

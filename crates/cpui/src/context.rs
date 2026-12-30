@@ -80,6 +80,7 @@ const MAX_PASSES: u32 = 4;
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct ImeTarget {
     pub(crate) id: Id,
+    pub(crate) role: accesskit::Role,
     pub(crate) node: u32,
     pub(crate) caret: Rect,
 }

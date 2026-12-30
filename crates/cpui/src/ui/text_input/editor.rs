@@ -644,8 +644,7 @@ impl<'v> Editor<'v, '_> {
         }
         // A composition would jump to the new caret. Tell the input method to abandon it.
         if placed && !ctx.input.preedit.is_empty() {
-            ctx.input.preedit.clear();
-            ctx.input.preedit_cursor = None;
+            ctx.input.clear_preedit();
             ctx.ime_reset = true;
         }
         if press || response.secondary_clicked || dropped {

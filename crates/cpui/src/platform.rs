@@ -1081,9 +1081,9 @@ pub(crate) enum TextEvent {
     Returned(KeyEvent, ModifiersState),
 }
 
-/// Syncs the system text control and returns true, where one handles input (iOS, `CpuiActivity`
-/// on Android, and CPUI's XIM client on X11). It shows or hides the keyboard by focus and resets
-/// when focus switches inputs. On false the caller toggles the IME through winit.
+/// Syncs the system text control and returns true where one handles input (iOS and X11).
+/// It resets when focus switches inputs. On false the caller toggles the IME through winit.
+#[cfg(not(target_os = "android"))]
 #[cfg_attr(not(target_os = "ios"), allow(unused_variables))]
 pub(crate) fn sync_text_field(
     window: &Arc<Window>,
@@ -1096,19 +1096,11 @@ pub(crate) fn sync_text_field(
         apple::focus_text_field(window, focused, area, switched);
         true
     }
-    #[cfg(target_os = "android")]
-    {
-        android::sync_text_input(focused, switched)
-    }
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
         linux::ime_sync(window, focused, area, switched)
     }
-    #[cfg(not(any(
-        target_os = "ios",
-        target_os = "android",
-        all(unix, not(any(target_vendor = "apple", target_os = "android")))
-    )))]
+    #[cfg(not(any(target_os = "ios", all(unix, not(target_vendor = "apple")))))]
     {
         false
     }
