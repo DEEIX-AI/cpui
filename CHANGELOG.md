@@ -68,6 +68,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Windows, apps that use a low-level keyboard hook alongside CPUI keep receiving keys while a CPUI window is focused. (#775)
 - Fading a panel no longer shows its solid border color through the background. (#768)
 - Spinners and indeterminate progress bars and rings stop animating and requesting frames when `Theme::motion` is zero. (#768)
 - Zooming a canvas with Ctrl or Command and the wheel updates it in the same frame. (#768)
