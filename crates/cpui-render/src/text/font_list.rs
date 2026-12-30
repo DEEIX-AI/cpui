@@ -10,7 +10,7 @@ use skrifa::font::attribute::Style;
 #[cfg(any(not(target_vendor = "apple"), test))]
 use skrifa::raw::types::NameId;
 
-use super::font::{glyph, load, select};
+use super::font::{glyph, load};
 use super::font_path::{FontFile, normalize};
 
 /// An installed font family.
@@ -195,7 +195,7 @@ fn file_is_monospace(file: &FontFile) -> bool {
     let Some(data) = load(&file.path) else {
         return false;
     };
-    select(&data, file.postscript.as_deref(), file.index)
+    super::font::select(&data, file.postscript.as_deref(), file.index)
         .is_some_and(|selected| is_monospace(&selected.font))
 }
 
@@ -224,16 +224,12 @@ fn scan<'a>(paths: impl Iterator<Item = &'a std::path::PathBuf>) -> Vec<FontFami
             continue;
         };
         let count = super::font::font_count(&data);
-        for (index, font) in super::font::fonts(&data) {
+        for (index, font) in super::font::drawable_fonts(&data) {
             let Some(name) = family_name(&font).filter(|n| !n.starts_with('.')) else {
                 continue;
             };
             let postscript = super::font::postscript_name(&font);
             let index = (count > 1).then_some(index);
-            let usable = select(&data, postscript.as_deref(), index).is_some();
-            if !usable {
-                continue;
-            }
             let rank = regular_rank(&font);
             let family = FontFamily {
                 aliases: aliases(&font, &name),

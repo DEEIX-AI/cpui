@@ -297,7 +297,7 @@ fn resolve_file_name(name: &str) -> Option<FontFile> {
 /// [`FontSpec::check`] to report.
 #[cfg(any(not(target_vendor = "apple"), test))]
 pub(super) fn by_file_name(index: &[(String, PathBuf)], name: &str) -> Option<FontFile> {
-    use super::font::{load, postscript_name, select};
+    use super::font::{load, postscript_name};
     use super::font_list::{family_name, regular_rank};
 
     let target = normalize(name);
@@ -312,7 +312,7 @@ pub(super) fn by_file_name(index: &[(String, PathBuf)], name: &str) -> Option<Fo
             continue;
         };
         let count = super::font::font_count(&data);
-        for (face, font) in super::font::fonts(&data) {
+        for (face, font) in super::font::drawable_fonts(&data) {
             // A file of one face is named by its path alone, as the platform candidates are.
             let file = match count {
                 1 => FontFile::first(path.clone()),
@@ -322,9 +322,6 @@ pub(super) fn by_file_name(index: &[(String, PathBuf)], name: &str) -> Option<Fo
                     index: Some(face),
                 },
             };
-            if select(&data, file.postscript.as_deref(), file.index).is_none() {
-                continue;
-            }
             let other_family = family_name(&font).is_none_or(|family| normalize(&family) != target);
             let rank = (other_family, regular_rank(&font));
             if best.as_ref().is_none_or(|(least, _)| rank < *least) {

@@ -57,6 +57,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- On Unix, measuring text in a writable font collection no longer loads the entire file. (#779)
 - On Apple platforms, Windows and Android, fonts look up the user's languages only when a regional fallback is needed. (#768)
 - Opaque panels with a uniform solid border skip painting the border color under the interior. (#768)
 - Text-heavy document previews render faster on Apple silicon. (#715)
