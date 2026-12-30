@@ -9,7 +9,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Resize an `Offscreen` target without reloading fonts. Use `new_physical` and `resize_physical` to match a texture exactly at fractional display scales. (#768)
 - Use `Options::pause_loading_when_unfocused(true)` to pause loading animations in an unfocused window while progress updates remain visible. (#768)
 - Set the width and color of each edge with `border_t`, `border_r`, `border_b` and `border_l` on styles and containers. (#746)
-- Use `truncate_middle()` to keep both ends of a long label visible on one line.
+- Use `truncate_middle()` to keep both ends of a long label visible on one line. (#769)
 - Use `multi_touch` on a canvas or custom area to track fingers independently while other controls keep their usual tap, scroll and pinch gestures. (#727)
 - On macOS and iOS, `Options::spare_surface_idle_timeout` sets how long each window keeps its spare buffer before the system may reclaim it. (#702)
 - `value_tooltip` shows the value of the thumb under the pointer or moved by the keyboard, including endpoints between steps. Range sliders show one value at a time. (#695)
