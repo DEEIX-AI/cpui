@@ -882,6 +882,9 @@ fn the_rest_of_a_gesture_is_dropped_when_its_pane_closes_or_is_covered() {
 #[derive(Default)]
 struct Zoomable {
     pinch: Option<cpui::Pinch>,
+    passes: usize,
+    pinches: usize,
+    menu_open: bool,
     page: f32,
 }
 
@@ -889,12 +892,25 @@ impl App for Zoomable {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         let mut canvas = None;
         let (_, page) = ui.scroll().w_fill().h(200).children_with_response(|ui| {
-            canvas = Some(ui.canvas(100, 100).paint(|_| {}));
+            let width = if self.pinches == 0 { 100 } else { 80 };
+            canvas = Some(ui.canvas(width, 100).paint(|p| {
+                let (w, h) = p.size();
+                p.rect(Rect::new(0.0, 0.0, w, h), p.theme().muted);
+            }));
             for i in 0..30 {
                 ui.text(format_args!("Line {i}"));
             }
         });
-        self.pinch = ui.pinch_on(&canvas.unwrap());
+        if self.menu_open {
+            ui.overlay(Place::Fill).style(Style::column()).children(|ui| {
+                ui.button("Close").w(120);
+            });
+        }
+        self.passes += 1;
+        if let Some(pinch) = ui.pinch_on(&canvas.unwrap()) {
+            self.pinch = Some(pinch);
+            self.pinches += 1;
+        }
         self.page = ui.scroll_offset(&page);
     }
 }
@@ -922,9 +938,31 @@ fn command_with_the_wheel_pinches_a_widget_taking_pinches_and_scrolls_elsewhere(
         pinch.factor
     );
     assert_eq!((pinch.center, harness.app.page), ((50.0, 40.0), 0.0));
+    // The canvas was built before the pinch. Its new width must already be on screen.
+    assert_eq!(harness.app.pinches, 1);
+    let zoomed = harness.snapshot().pixels.clone();
+    harness.frame();
+    assert!(harness.snapshot().pixels == zoomed);
     // Away from it, the page scrolls.
+    harness.app.pinch = None;
+    harness.app.passes = 0;
     wheel(&mut harness, (300.0, 40.0), 40.0);
+    assert_eq!(harness.app.passes, 1);
     assert_eq!((harness.app.pinch, harness.app.page), (None, 40.0));
+}
+
+#[test]
+fn a_plain_wheel_scrolls_once_and_a_menu_blocks_zoom_on_the_canvas_below() {
+    let mut h = large(Zoomable::default());
+    h.app.passes = 0;
+    h.scroll_at((50.0, 15.0), 0.0, 10.0);
+    assert_eq!((h.app.passes, h.app.pinches, h.app.page), (1, 0, 10.0));
+
+    h.app.menu_open = true;
+    h.frame();
+    h.ctx.input.command = true;
+    h.scroll_at((50.0, 15.0), 0.0, 40.0);
+    assert_eq!(h.app.pinches, 0);
 }
 
 #[derive(Default)]
