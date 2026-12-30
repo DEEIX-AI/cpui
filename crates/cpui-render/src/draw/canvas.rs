@@ -17,6 +17,17 @@ mod wide;
 pub(crate) use shade::{Ink, Shade};
 pub(crate) use wall::{Tinted, Wall};
 
+/// What shows through the inner edge of a rounded fill.
+#[derive(Clone, Copy)]
+pub(super) enum Backdrop<'a> {
+    Wallpaper(Tinted<'a>),
+    Border {
+        area: IRect,
+        radii: [f32; 4],
+        color: u32,
+    },
+}
+
 /// A rectangle in physical pixels, half-open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct IRect {
@@ -224,6 +235,20 @@ pub(crate) struct Shape {
 #[inline(always)]
 fn div255(x: u32) -> u32 {
     (x + 128 + ((x + 128) >> 8)) >> 8
+}
+
+/// Fills a solid run between corner arcs or across a square rectangle.
+#[inline(always)]
+fn fill_span(row: &mut [u32], x: i32, y: i32, color: u32, alpha: bool, tint: Option<Tinted<'_>>) {
+    if let Some(tint) = tint {
+        tint.write(y, x, row);
+    } else if color >> 24 == 0xff {
+        row.fill(color);
+    } else if alpha {
+        wide::mix_span_alpha(row, color, color >> 24);
+    } else {
+        wide::mix_span(row, color, color >> 24);
+    }
 }
 
 /// Blends straight `src` at coverage `cov` (0–255) over an opaque or premultiplied canvas.
@@ -664,37 +689,28 @@ impl Canvas<'_> {
 
                     for (a, b) in uncovered(v, covered, y) {
                         let row = &mut line[a as usize..b as usize];
-
-                        if let Some(tint) = tint {
-                            tint.write(y, a, row);
-                        } else if opaque {
-                            row.fill(color);
-                        } else if alpha {
-                            wide::mix_span_alpha(row, color, color >> 24);
-                        } else {
-                            wide::mix_span(row, color, color >> 24);
-                        }
+                        fill_span(row, a, y, color, alpha, tint);
                     }
                 }
             },
         );
     }
 
-    /// Draws an antialiased rounded rectangle, skipping `covered`; `tint` as in [`Self::rect`].
+    /// Draws an antialiased rounded rectangle, skipping `covered`.
     ///
     /// `radii` start top left, clockwise, each capped at half the short side.
-    pub(crate) fn rounded_rect(
+    pub(super) fn rounded_rect(
         &mut self,
         area: IRect,
         radii: [f32; 4],
         color: u32,
         clip: IRect,
         covered: Option<Covered>,
-        tint: Option<Tinted<'_>>,
+        backdrop: Option<Backdrop<'_>>,
     ) {
         match self.alpha {
-            true => self.rounded_rect_as::<true>(area, radii, color, clip, covered, tint),
-            false => self.rounded_rect_as::<false>(area, radii, color, clip, covered, tint),
+            true => self.rounded_rect_as::<true>(area, radii, color, clip, covered, backdrop),
+            false => self.rounded_rect_as::<false>(area, radii, color, clip, covered, backdrop),
         }
     }
 
@@ -706,8 +722,12 @@ impl Canvas<'_> {
         color: u32,
         clip: IRect,
         covered: Option<Covered>,
-        tint: Option<Tinted<'_>>,
+        backdrop: Option<Backdrop<'_>>,
     ) {
+        let tint = match backdrop {
+            Some(Backdrop::Wallpaper(tint)) => Some(tint),
+            _ => None,
+        };
         let limit = area.max_radius();
         let radii = radii.map(|r| r.clamp(0.0, limit));
 
@@ -737,31 +757,47 @@ impl Canvas<'_> {
             };
 
             for (a, b) in uncovered(v, covered, y) {
+                if a == b {
+                    continue;
+                }
+                let row = self.span(y, a, b);
+                if a >= solid0 && b <= solid1 {
+                    fill_span(row, a, y, color, alpha, tint);
+                    continue;
+                }
                 // Left corner, solid middle (possibly empty), right corner.
                 let mid0 = solid0.clamp(a, b);
                 let mid1 = solid1.clamp(mid0, b);
-                let row = self.span(y, a, b);
                 let (left, rest) = row.split_at_mut((mid0 - a) as usize);
                 let (mid, right) = rest.split_at_mut((mid1 - mid0) as usize);
-
-                if let Some(tint) = tint {
-                    tint.write(y, mid0, mid);
-                } else if opaque {
-                    mid.fill(color);
-                } else if alpha {
-                    wide::mix_span_alpha(mid, color, color >> 24);
-                } else {
-                    wide::mix_span(mid, color, color >> 24);
-                }
+                fill_span(mid, mid0, y, color, alpha, tint);
 
                 for (start, part) in [(a, left), (mid1, right)] {
                     for (i, p) in part.iter_mut().enumerate() {
                         let x = start + i as i32;
                         let px = x as f32 + 0.5;
-                        let r = corner_radius(radii, px < center.0, py < center.1);
+                        let (left, top) = (px < center.0, py < center.1);
+                        let r = corner_radius(radii, left, top);
                         let cov = rounded_coverage(area, r, x, y);
 
-                        if cov > 0 {
+                        if cov == 255 && opaque && tint.is_none() {
+                            *p = color;
+                        } else if cov < 255
+                            && let Some(Backdrop::Border {
+                                area,
+                                radii,
+                                color: border,
+                            }) = backdrop
+                        {
+                            // Fade both colors against the same pixel, then mix once at the arc.
+                            let r = corner_radius(radii, left, top);
+                            let edge = blend(*p, border, rounded_coverage(area, r, x, y), alpha);
+                            *p = if cov == 0 {
+                                edge
+                            } else {
+                                mix_premul(edge, blend(*p, color, 255, alpha), cov)
+                            };
+                        } else if cov > 0 {
                             let color = tint.map_or(color, |t| t.at(x, y));
                             *p = blend(*p, color, cov, alpha);
                         }
