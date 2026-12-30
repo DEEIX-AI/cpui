@@ -1006,6 +1006,11 @@ impl View {
                 || (cfg!(windows) && window.is_minimized() == Some(true))
         });
         if self.minimized {
+            // Windows discards the client pixels. Even a same-size restore needs a full frame.
+            #[cfg(windows)]
+            if let Some(surface) = &mut self.surface {
+                surface.renderer.invalidate();
+            }
             self.truncate_popups(0);
             self.pause_frames();
             return;

@@ -672,6 +672,9 @@ pub(crate) fn window_controls(window: &Window) -> Controls {
 pub(crate) fn title_bar_double_click(window: &Window) {
     #[cfg(target_os = "macos")]
     match apple::title_bar_double_click() {
+        apple::DoubleClick::Zoom if window.is_resizable() && !is_fullscreen(window) => {
+            return apple::schedule_zoom(window);
+        }
         apple::DoubleClick::Zoom => {}
         apple::DoubleClick::Minimize => return minimize(window),
         apple::DoubleClick::Nothing => return,
