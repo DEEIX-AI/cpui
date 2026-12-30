@@ -274,8 +274,10 @@ const WEIGHT_MIN: u16 = 100;
 const WEIGHT_MAX: u16 = 900;
 
 enum Slot {
-    /// Not mapped yet: the candidates and the weight shift.
-    Pending(Choices, i16),
+    /// A listed font or its possible italics, with their weight shift.
+    Pending(Vec<FontFile>, i16),
+    /// Index into the platform choices shared by all weights, and the weight shift.
+    Fallback(usize, i16),
     /// Not mapped yet: the configured fonts, of which the first color emoji font is taken, and
     /// the weight shift.
     Colored(Vec<FontFile>, i16),
@@ -381,6 +383,8 @@ pub(crate) struct Fonts {
     ascii: Vec<Ascii<(u8, u16)>>,
     /// Bold ASCII fast path by variant; `None` until resolved.
     ascii_bold: Vec<Ascii<(u8, u16, u8)>>,
+    /// The user's regional font, tried just before the platform fallbacks.
+    han: Option<candidates::HanFonts>,
     /// Candidates of the platform fallbacks, one slot each per weight.
     fallbacks: Vec<Choices>,
     /// The platform fallback slots opened so far, by weight shift.
@@ -466,6 +470,7 @@ impl Fonts {
             resolved_weighted: FastMap::default(),
             ascii: Vec::new(),
             ascii_bold: Vec::new(),
+            han: candidates.han,
             fallbacks: candidates.fallbacks,
             fallback_sets: Vec::new(),
             emoji_choice: candidates.emoji,
@@ -480,8 +485,10 @@ impl Fonts {
         }
         // The interface weight first: its set holds the emoji slot the others share.
         fonts.fallback_slots(shift);
-        if !configured.is_empty() && fonts.slots.len() < usize::from(u8::MAX) {
-            fonts.configured_emoji = Some(fonts.slots.len() as u8);
+        if !configured.is_empty()
+            && let Some(slot) = fonts.next_slot()
+        {
+            fonts.configured_emoji = Some(slot);
             fonts.slots.push(Slot::Colored(configured, shift));
         }
 
@@ -564,7 +571,7 @@ impl Fonts {
                 chain.push(slot);
             }
         }
-        chain.extend(self.fallback_slots(shift));
+        chain.extend_from_slice(self.fallback_slots(shift));
         for file in last {
             if let Some(slot) = self.slot_for(file, shift)
                 && !chain.contains(&slot)
@@ -596,6 +603,18 @@ impl Fonts {
         slot
     }
 
+    /// Until the user's language is known, each weight may need one more fallback.
+    /// Leave room for it without opening a font or taking a fine-weight slot.
+    fn next_slot(&self) -> Option<u8> {
+        let pending = if self.han.is_some() {
+            self.fallback_sets.len()
+        } else {
+            0
+        };
+        let next = self.slots.len();
+        (next + pending <= usize::from(u8::MAX)).then_some(next as u8)
+    }
+
     /// Returns the slot of `file` at weight `shift`, new and unmapped unless a chain named it
     /// before; `None` when slot numbers have run out.
     fn slot_for(&mut self, file: &FontFile, shift: i16) -> Option<u8> {
@@ -603,36 +622,35 @@ impl Fonts {
         if let Some(&(_, _, slot)) = known {
             return Some(slot);
         }
-        if self.slots.len() >= usize::from(u8::MAX) {
-            return None;
-        }
-        let slot = self.slots.len() as u8;
-        self.slots.push(Slot::Pending(Choices::files(vec![file.clone()]), shift));
+        let slot = self.next_slot()?;
+        self.slots.push(Slot::Pending(vec![file.clone()], shift));
         self.placed.push((file.clone(), shift, slot));
         Some(slot)
     }
 
     /// Returns the platform fallback slots at weight `shift`, where most CJK comes from, adding
     /// them on first use. Color emoji has no weight and keeps one slot.
-    fn fallback_slots(&mut self, shift: i16) -> Vec<u8> {
-        if let Some((_, slots)) = self.fallback_sets.iter().find(|(at, _)| *at == shift) {
-            return slots.clone();
+    fn fallback_slots(&mut self, shift: i16) -> &[u8] {
+        if let Some(set) = self.fallback_sets.iter().position(|(at, _)| *at == shift) {
+            return &self.fallback_sets[set].1;
         }
-        let first = self.fallback_sets.is_empty();
-        let mut slots = Vec::with_capacity(self.fallbacks.len());
-        for (i, choices) in self.fallbacks.clone().into_iter().enumerate() {
-            if i == self.emoji_choice && !first {
-                slots.push(self.emoji);
-            } else if self.slots.len() < usize::from(u8::MAX) {
-                slots.push(self.slots.len() as u8);
-                self.slots.push(Slot::Pending(choices, shift));
-            }
+        let set = self.fallback_sets.len();
+        self.fallback_sets.push((shift, Vec::with_capacity(self.fallbacks.len())));
+        for i in 0..self.fallbacks.len() {
+            let slot = if i == self.emoji_choice && set != 0 {
+                self.emoji
+            } else if let Some(slot) = self.next_slot() {
+                self.slots.push(Slot::Fallback(i, shift));
+                if i == self.emoji_choice {
+                    self.emoji = slot;
+                }
+                slot
+            } else {
+                continue;
+            };
+            self.fallback_sets[set].1.push(slot);
         }
-        if first {
-            self.emoji = slots.get(self.emoji_choice).copied().unwrap_or(UI);
-        }
-        self.fallback_sets.push((shift, slots.clone()));
-        slots
+        &self.fallback_sets[set].1
     }
 
     /// Returns the slot for the own italic of the font in `slot`, unmapped unless a family asked
@@ -645,12 +663,12 @@ impl Fonts {
             return None;
         };
         let (file, shift) = loaded.origin.clone()?;
+        let italic = self.next_slot()?;
         let candidates = italic_candidates(&file, &loaded.face);
-        if candidates.is_empty() || self.slots.len() >= usize::from(u8::MAX) {
+        if candidates.is_empty() {
             return None;
         }
-        let italic = self.slots.len() as u8;
-        self.slots.push(Slot::Pending(Choices::files(candidates), shift));
+        self.slots.push(Slot::Pending(candidates, shift));
         self.italics.push((italic, slot));
         Some(italic)
     }
@@ -811,38 +829,31 @@ impl Fonts {
         }
 
         let entry = &self.families[family];
-        let mut result = (entry.primary, 0);
+        let primary = entry.primary;
         let own = entry.italic.filter(|_| italic);
         // Earlier fonts often carry a monochrome glyph for the same emoji.
         let emoji = [self.configured_emoji, Some(self.emoji)];
         let emoji = emoji.into_iter().flatten().filter(|_| crate::text::emoji::presentation(c));
-        let chain = entry.chain.iter().copied();
-        let order: Vec<u8> = emoji.chain(own).chain(chain).collect();
         if self.resolved.len() >= RESOLVED_ENTRIES {
             self.resolved = FastMap::default();
         }
 
-        for slot in order {
-            self.ensure_loaded(slot);
-
-            if let Some(face) = self.face(slot) {
-                let glyph = face.glyph(c);
-
-                if glyph != 0 {
-                    result = (slot, glyph);
-                    break;
-                }
-            }
+        let mut result = emoji.chain(own).find_map(|slot| self.slot_glyph(slot, c));
+        // Reaching the first platform fallback can insert another face right after it.
+        let mut i = 0;
+        while result.is_none() && i < self.families[family].chain.len() {
+            result = self.slot_glyph(self.families[family].chain[i], c);
+            i += 1;
         }
-
-        if result.1 == 0
-            && let Some(found) = self.system_fallback(family, c)
-        {
-            result = found;
-        }
-
+        let result = result.or_else(|| self.system_fallback(family, c)).unwrap_or((primary, 0));
         self.resolved.insert((variant as u8, c), result);
         result
+    }
+
+    fn slot_glyph(&mut self, slot: u8, c: char) -> Option<(u8, u16)> {
+        self.ensure_loaded(slot);
+        let glyph = self.face(slot)?.glyph(c);
+        (glyph != 0).then_some((slot, glyph))
     }
 
     /// Asks the system for a font showing `c` (see [`font_for_char`]), at the weight of
@@ -883,9 +894,10 @@ impl Fonts {
         if let Some(&(_, _, slot)) = known {
             return self.face(slot).and_then(glyph_in).map(|glyph| (slot, glyph));
         }
-        if self.system.len() >= SYSTEM_FALLBACKS || self.slots.len() >= usize::from(u8::MAX) {
+        if self.system.len() >= SYSTEM_FALLBACKS {
             return None;
         }
+        let slot = self.next_slot()?;
         let Some(face) = Face::open_at(&file, shift) else {
             if self.unopenable.len() >= UNOPENABLE_FILES {
                 self.unopenable.clear();
@@ -895,23 +907,53 @@ impl Fonts {
         };
         let glyph = glyph_in(&face)?;
         self.slots.push(Slot::opened(face, file.clone(), shift));
-        let slot = self.slots.len() as u8 - 1;
         self.system.push((file, shift, slot));
         Some((slot, glyph))
     }
 
-    /// Maps a `Pending` slot, making it `Ready` or `Missing`.
+    /// The preferred face takes the first slot. Move the original fallback just behind
+    /// it at each weight, using the room left by [`Self::next_slot`].
+    fn prefer_han(&mut self, files: Vec<FontFile>) {
+        if files.is_empty() {
+            return;
+        }
+        let other = self.fallbacks.len();
+        let previous = std::mem::replace(&mut self.fallbacks[0], Choices::files(files));
+        self.fallbacks.push(previous);
+        for (shift, slots) in &mut self.fallback_sets {
+            let Some(&first) = slots.first().filter(|&&id| id != self.emoji) else {
+                continue;
+            };
+            let extra = self.slots.len() as u8;
+            self.slots.push(Slot::Fallback(other, *shift));
+            slots.insert(1, extra);
+            for family in &mut self.families {
+                if let Some(at) = family.chain.iter().position(|&id| id == first) {
+                    family.chain.insert(at + 1, extra);
+                }
+            }
+        }
+    }
+
+    /// Maps a font slot, making it `Ready` or `Missing`.
     fn ensure_loaded(&mut self, slot: u8) {
-        let Some(entry) = self.slots.get_mut(slot as usize) else {
+        let Some(entry) = self.slots.get(slot as usize) else {
             return;
         };
-
-        let (opened, shift) = match entry {
-            Slot::Pending(choices, shift) => (choices.open(*shift), *shift),
-            Slot::Colored(files, shift) => (first_color_emoji(files, *shift), *shift),
+        let (opened, shift) = match *entry {
+            Slot::Pending(ref files, shift) => (first_opened(files, shift), shift),
+            Slot::Fallback(i, shift) => {
+                if i == 0
+                    && let Some(han) = self.han.take()
+                {
+                    self.prefer_han(han.files());
+                }
+                (self.fallbacks[i].open(shift), shift)
+            }
+            Slot::Colored(ref files, shift) => (first_color_emoji(files, shift), shift),
             Slot::Ready(_) | Slot::Missing => return,
         };
-        *entry = match opened {
+        self.slots[slot as usize] = match opened {
             Some((face, file)) => Slot::opened(face, file, shift),
             None => Slot::Missing,
         };
@@ -998,7 +1040,6 @@ pub(crate) fn italic_candidates(file: &FontFile, face: &Face) -> Vec<FontFile> {
 }
 
 /// Candidates for a fallback slot: fontconfig results precede fixed files. Queried on first use.
-#[derive(Clone)]
 struct Choices {
     /// Such as `sans-serif:lang=zh-cn`.
     query: Option<String>,

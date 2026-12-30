@@ -22,6 +22,8 @@ pub(super) struct Candidates {
     pub(super) mono_rest: Vec<FontFile>,
     /// The same for the interface font.
     pub(super) ui_rest: Vec<FontFile>,
+    /// Regional preference to discover when the app language does not pick Han forms.
+    pub(super) han: Option<HanFonts>,
     /// One entry per fallback slot.
     pub(super) fallbacks: Vec<Choices>,
     /// Index of the color emoji font in `fallbacks`.
@@ -37,7 +39,7 @@ impl Candidates {
         language: Option<&str>,
     ) -> Candidates {
         // Linux asks fontconfig by language instead.
-        let han = || Han::preferred(language, user_languages());
+        let han = || language.and_then(Han::of);
         let mut found = match Platform::CURRENT {
             Platform::Web => web::defaults(),
             Platform::Apple => apple::defaults(han()),
@@ -50,13 +52,27 @@ impl Candidates {
         found
     }
 
-    /// Puts the first of `files` there is ahead of every fallback: the font with a language's
-    /// own glyph forms, before the ones that cover what it lacks.
-    fn prefer(&mut self, files: Vec<FontFile>) {
-        if !files.is_empty() {
-            self.fallbacks.insert(0, Choices::files(files));
-            self.emoji += 1;
+    /// Try regional glyph forms ahead of the other platform fallbacks.
+    fn prefer(&mut self, han: Option<Han>, select: fn(Han) -> Vec<FontFile>) {
+        if let Some(han) = han {
+            let files = select(han);
+            if !files.is_empty() {
+                self.fallbacks.insert(0, Choices::files(files));
+                self.emoji += 1;
+            }
+        } else {
+            self.han = Some(HanFonts(select));
         }
+    }
+}
+
+/// All weights share one choice of regional fonts.
+pub(super) struct HanFonts(fn(Han) -> Vec<FontFile>);
+
+impl HanFonts {
+    pub(super) fn files(self) -> Vec<FontFile> {
+        // Even creating the iterator can scan the executable's directory on macOS.
+        (self.0)(Han::preferred(user_languages()))
     }
 }
 
@@ -92,18 +108,17 @@ impl Han {
         }
     }
 
-    /// The forms of the app's language, else of the first of the user's that is written with Han
-    /// characters; simplified where neither is.
-    fn preferred(app: Option<&str>, user: impl IntoIterator<Item = String>) -> Han {
-        app.and_then(Han::of)
-            .or_else(|| user.into_iter().find_map(|tag| Han::of(&tag)))
-            .unwrap_or(Han::Simplified)
+    /// The first of the user's languages written with Han characters, else simplified.
+    fn preferred(user: impl IntoIterator<Item = String>) -> Han {
+        user.into_iter().find_map(|tag| Han::of(&tag)).unwrap_or(Han::Simplified)
     }
 }
 
 /// The user's languages, best first.
 #[cfg(any(windows, target_vendor = "apple", target_os = "android"))]
 fn user_languages() -> impl Iterator<Item = String> {
+    #[cfg(all(test, target_os = "macos"))]
+    tests::LANGUAGE_LOOKUPS.set(tests::LANGUAGE_LOOKUPS.get() + 1);
     sys_locale::get_locales()
 }
 
@@ -204,6 +219,9 @@ pub(crate) fn fallback_files() -> Vec<FontFile> {
     let found = Candidates::for_platform(&[], &[], None);
     let mut files = found.ui;
     files.extend(found.ui_rest);
+    if let Some(han) = found.han {
+        files.extend(han.files());
+    }
     files.extend(found.fallbacks.iter().flat_map(Choices::all));
     let mut unique: Vec<FontFile> = Vec::with_capacity(files.len());
     for file in files {

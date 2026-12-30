@@ -236,21 +236,21 @@ impl Fonts {
         }
         let slanted = loaded.slanted || self.italics.iter().any(|&(italic, _)| italic == slot);
         // Slot numbers are `u8`: none are derived once they run out.
-        let room = self.slots.len() <= usize::from(u8::MAX);
+        let next = self.next_slot();
         let units = i16::from(step) * 10;
         let toward = f32::from(units.signum());
         let face = (loaded.origin.as_ref())
-            .filter(|_| room && !self.is_emoji_slot(slot) && step != 0)
+            .filter(|_| next.is_some() && !self.is_emoji_slot(slot) && step != 0)
             .and_then(|(file, shift)| Face::open_at(file, shift.saturating_add(units)))
             .filter(|face| (face.gained - loaded.face.gained) * toward > 0.0);
-        let derived = face.map(|face| {
+        let derived = next.zip(face).map(|(slot, face)| {
             self.slots.push(Slot::Ready(Loaded {
                 face,
                 origin: None,
                 derived: Vec::new(),
                 slanted,
             }));
-            self.slots.len() as u8 - 1
+            slot
         });
         // Strokes are only widened, so a heavier face cannot make up a lighter weight: where the
         // family has none light enough, the one for the nearest hundred stands in.

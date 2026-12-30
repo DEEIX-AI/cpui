@@ -4,7 +4,7 @@ use super::{Candidates, Choices, Generics, Han};
 use crate::text::font_path::{FontFile, windows_fonts};
 
 /// Returns the fonts of Windows.
-pub(super) fn defaults(han: Han) -> Candidates {
+pub(super) fn defaults(han: Option<Han>) -> Candidates {
     let (mut mono, mut ui_paths): (Vec<FontFile>, Vec<FontFile>) = (Vec::new(), Vec::new());
     let fonts = windows_fonts();
     let system = |list: &[&str]| -> Vec<FontFile> {
@@ -23,6 +23,7 @@ pub(super) fn defaults(han: Han) -> Candidates {
         }],
         mono_rest: Vec::new(),
         ui_rest: Vec::new(),
+        han: None,
         fallbacks: vec![
             system(&["msyh.ttc", "simsun.ttc"]),
             // Arabic and Hebrew still use Segoe UI when the interface font is replaced.
@@ -36,14 +37,20 @@ pub(super) fn defaults(han: Han) -> Candidates {
         emoji: 3,
     };
     // Microsoft YaHei, above, draws simplified forms and what these lack.
-    found.prefer(system(match han {
-        Han::Simplified => &[],
+    found.prefer(han, preferred);
+    found
+}
+
+fn preferred(han: Han) -> Vec<FontFile> {
+    let names: &[&str] = match han {
+        Han::Simplified => return Vec::new(),
         Han::Traditional | Han::HongKong => &["msjh.ttc", "mingliu.ttc"],
         // The medium weight: the regular one of Yu Gothic is too thin at interface sizes.
         Han::Japanese => &["YuGothM.ttc", "meiryo.ttc", "msgothic.ttc"],
         Han::Korean => &["malgun.ttf"],
-    }));
-    found
+    };
+    let fonts = windows_fonts();
+    names.iter().map(|name| FontFile::first(fonts.join(name))).collect()
 }
 
 /// The fonts of each generic family, by priority.
