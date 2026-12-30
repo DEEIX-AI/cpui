@@ -405,6 +405,44 @@ impl<A: App> Twins<A> {
 }
 
 #[test]
+fn scrolling_discards_closed_overlays() {
+    #[derive(Clone, Copy)]
+    enum Cover {
+        Popup,
+        Sibling,
+        None,
+    }
+    impl App for Cover {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let ink = Color::hex(0xff0000);
+            ui.stack().size(160, 140).children(|ui| {
+                // Enough shadowed content for scroll copying to be worthwhile.
+                ui.scroll().fill().bg_surface().children(|ui| {
+                    for _ in 0..8 {
+                        ui.row().w_fill().h(32).bg_surface().shadow_sm();
+                    }
+                });
+                match self {
+                    Self::Popup => {
+                        ui.overlay(cpui::Place::At(49.0, 68.0)).size(52, 22).bg(ink);
+                    }
+                    Self::Sibling => {
+                        ui.row().absolute().left(49).top(68).size(52, 22).bg(ink);
+                    }
+                    _ => {}
+                }
+            });
+        }
+    }
+    for cover in [Cover::Popup, Cover::Sibling] {
+        let mut twins = Twins::new(|| cover, (220.0, 180.0), 1.5, 1);
+        twins.step(|_| {});
+        twins.each(|_, app| *app = Cover::None);
+        twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((21.0, 21.0)), 18.0));
+    }
+}
+
+#[test]
 fn a_moving_box_shadow_leaves_no_stale_pixels() {
     #[derive(Default)]
     struct Panel {
