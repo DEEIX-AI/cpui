@@ -95,7 +95,7 @@ pub(crate) fn set_clipboard_text(text: &str) {
     }
 }
 
-fn unix_newlines(text: String) -> String {
+pub(crate) fn unix_newlines(text: String) -> String {
     if text.contains('\r') {
         text.replace("\r\n", "\n").replace('\r', "\n")
     } else {

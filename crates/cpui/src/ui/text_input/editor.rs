@@ -528,27 +528,32 @@ impl<'v> Editor<'v, '_> {
         history.replace(self.value, &mut self.cursor, range, insert, join, now);
     }
 
-    /// Replaces the selection with what of `text` fits the length limit. Returns whether the
-    /// text changed; pasting nothing keeps the selection.
+    /// The prefix that fits after replacing `range`. Rejecting all of a nonempty value
+    /// must not turn a replacement into a deletion.
+    fn fitting<'a>(&self, range: &Range<usize>, text: &'a str) -> Option<&'a str> {
+        let Some(limit) = self.max_length else {
+            return Some(text);
+        };
+        let kept =
+            self.value[..range.start].chars().count() + self.value[range.end..].chars().count();
+        match text.char_indices().nth(limit.saturating_sub(kept)) {
+            Some((0, _)) => None,
+            Some((end, _)) => Some(&text[..end]),
+            None => Some(text),
+        }
+    }
+
+    /// Pasting nothing keeps the selection.
     fn insert(&mut self, ctx: &mut Context, text: &str, join: Join) -> bool {
         if text.is_empty() {
             return false;
         }
         let selection = self.cursor.selection();
-        let end = match self.max_length {
-            Some(limit) => {
-                let kept =
-                    self.value.chars().count() - self.value[selection.clone()].chars().count();
-                let room = limit.saturating_sub(kept);
-                text.char_indices().nth(room).map_or(text.len(), |(i, _)| i)
-            }
-            None => text.len(),
+        let Some(text) = self.fitting(&selection, text) else {
+            return false;
         };
-        let fits = end > 0 || !selection.is_empty();
-        if fits {
-            self.replace(ctx, selection, &text[..end], join);
-        }
-        fits
+        self.replace(ctx, selection, text, join);
+        true
     }
 
     /// Deletes `range`. Returns whether it held any text.
@@ -571,21 +576,18 @@ impl<'v> Editor<'v, '_> {
 
     /// Replaces the text with one set by assistive technology, within the limits of typing and
     /// pasting. Returns whether the text changed.
-    pub(super) fn set(&mut self, ctx: &mut Context, mut text: String) -> bool {
-        if text.contains('\r') {
-            text = text.replace("\r\n", "\n").replace('\r', "\n");
+    pub(super) fn set(&mut self, ctx: &mut Context, text: String) -> bool {
+        let text = crate::platform::unix_newlines(text);
+        let text = flatten(&text, self.multiline);
+        let all = 0..self.value.len();
+        let Some(text) = self.fitting(&all, &text) else {
+            return false;
+        };
+        if self.value.as_str() == text {
+            return false;
         }
-        if !self.multiline {
-            text = text.replace('\n', " ");
-        }
-        if let Some((end, _)) = self.max_length.and_then(|limit| text.char_indices().nth(limit)) {
-            text.truncate(end);
-        }
-        let changed = *self.value != text;
-        if changed {
-            self.replace(ctx, 0..self.value.len(), &text, Join::Never);
-        }
-        changed
+        self.replace(ctx, all, text, Join::Never);
+        true
     }
 
     /// A press or drop may arrive as the value shrinks, before layout updates the scroll

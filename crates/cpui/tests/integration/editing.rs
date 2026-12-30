@@ -553,6 +553,28 @@ fn only_an_editable_input_asks_for_the_input_method() {
     assert_eq!(copied.as_deref(), Some("ab"), "it can still be copied");
 }
 
+#[test]
+fn a_rejected_replacement_keeps_the_selection_over_the_limit() {
+    let mut h = form("abcd茶", false);
+    h.app.max_length = Some(4);
+    h.focus();
+    h.keys(&[Key::End]);
+    h.shift_keys(&[Key::Left]);
+    let before = h.app.selection.unwrap();
+    assert_eq!(before.range(), 4..7);
+    h.type_text("树");
+    assert_eq!(h.app.value, "abcd茶");
+    h.ctx.input.text.push_str("xyz");
+    h.shortcut(Shortcut::command('v'));
+    assert_eq!(h.app.pasted, 1);
+    let after = h.app.selection.unwrap();
+    assert_eq!(h.app.value, "abcd茶");
+    assert_eq!((after.anchor, after.caret), (before.anchor, before.caret));
+    assert_eq!(h.app.changed, 0);
+    h.keys(&[Key::Undo]);
+    assert_eq!(h.app.changed, 0);
+}
+
 /// The limit counts characters; replacing a selection frees room.
 #[test]
 fn max_length_stops_typing_and_pasting_at_the_limit() {
@@ -722,6 +744,11 @@ fn a_value_set_by_assistive_technology_obeys_the_input_limits() {
     // The same value again is not a change.
     set_by_assistive_technology(&mut harness, "a b c");
     assert_eq!(harness.app.changed, 1);
+    harness.app.max_length = Some(0);
+    set_by_assistive_technology(&mut harness, "x");
+    assert_eq!(harness.app.value, "a b c");
+    set_by_assistive_technology(&mut harness, "");
+    assert!(harness.app.value.is_empty());
 
     let mut harness = form("", true);
     set_by_assistive_technology(&mut harness, "a\r\nb");

@@ -550,7 +550,8 @@ impl Element<'_, '_, TextInput<'_>> {
 
     /// Limits typing and pasting to `length` characters.
     ///
-    /// Longer existing text is left as it is.
+    /// Longer existing text is left as it is. When replacing a selection, the prefix
+    /// that fits is inserted. If nothing fits, the selection is kept.
     ///
     /// # Examples
     ///
