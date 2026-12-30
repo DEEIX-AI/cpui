@@ -239,13 +239,12 @@ impl<A: App> Runner<A> {
         let mut closed = false;
         for window in requests.close {
             if let Some(index) = self.index(window) {
-                self.remove(index);
-                closed = true;
+                closed |= self.close(index, false);
             }
         }
         for window in requests.request_close {
             if let Some(index) = self.index(window) {
-                closed |= self.close_if_agreed(index);
+                closed |= self.close(index, true);
             }
         }
         if !requests.show.is_empty() {
@@ -623,30 +622,24 @@ impl<A: App> Runner<A> {
         event_loop.exit();
     }
 
-    /// Closes a window, and the windows over it, if `App::close_requested` agrees for each, those
-    /// asked first; returns whether they closed.
-    fn close_if_agreed(&mut self, index: usize) -> bool {
-        let closing = closing(&self.parents(), self.views[index].key);
-        if closing.into_iter().all(|window| self.app.close_requested(window)) {
-            self.remove(index);
-            return true;
-        }
-        self.views[index].redraw();
-        false
-    }
-
     /// Each window and the window it is over.
     fn parents(&self) -> Vec<(Window, Option<Window>)> {
         let parent = |view: &View| view.parent.as_ref().map(|(parent, _)| *parent);
         self.views.iter().map(|view| (view.key, parent(view))).collect()
     }
 
-    /// Closes a window and the windows over it, those first, freeing their windows and renderers.
-    fn remove(&mut self, index: usize) {
-        for window in closing(&self.parents(), self.views[index].key) {
-            if let Some(index) = self.views.iter().position(|v| v.key == window) {
-                if let Some(window) = self.views[index].window().cloned() {
-                    platform::ime_close(&window);
+    /// Close child windows first. A close request must be accepted by all of them
+    /// before any window is removed.
+    fn close(&mut self, index: usize, ask: bool) -> bool {
+        let closing = closing(&self.parents(), self.views[index].key);
+        if ask && !closing.iter().all(|&window| self.app.close_requested(window)) {
+            self.views[index].redraw();
+            return false;
+        }
+        for key in closing {
+            if let Some(index) = self.index(key) {
+                if let Some(window) = self.views[index].window() {
+                    platform::ime_close(window);
                 }
                 self.views.remove(index);
             }
@@ -656,6 +649,7 @@ impl<A: App> Runner<A> {
         }
         self.sync_windows();
         self.redraw_all();
+        true
     }
 }
 
@@ -886,9 +880,23 @@ impl<A: App> Runner<A> {
             }
         }
         match event {
+            WindowEvent::Destroyed => {
+                // The host has already closed this window. There is nothing left to veto.
+                self.close(index, false);
+                if event_loop.exiting() {
+                    return;
+                }
+                // Apple also sends Destroyed during system termination, before winit marks
+                // the loop as exiting. Only run app code if the loop continues.
+                if cfg!(target_vendor = "apple") {
+                    self.waker.wake();
+                } else {
+                    self.update(event_loop, false);
+                }
+            }
             WindowEvent::CloseRequested => {
                 // Then `App::update`, which by default exits if no window is left.
-                if self.close_if_agreed(index) {
+                if self.close(index, true) {
                     self.update(event_loop, false);
                 }
             }

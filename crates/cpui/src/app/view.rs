@@ -955,7 +955,7 @@ impl View {
         self.ctx.input.pointer = None;
         self.edge = None;
         self.ctx.set_window_focused(false);
-        self.popups.close();
+        self.truncate_popups(0);
         let Some(surface) = &mut self.surface else {
             return;
         };
@@ -1005,7 +1005,7 @@ impl View {
                 || (cfg!(windows) && window.is_minimized() == Some(true))
         });
         if self.minimized {
-            self.popups.close();
+            self.truncate_popups(0);
             self.pause_frames();
             return;
         }

@@ -59,6 +59,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 - Large selection borders no longer force a repaint of the entire rectangle, and scrolling a partially visible area redraws its exposed edges. (#762)
 - Selectable rich text offers Copy and Select All on right-click, and context menu items stay clickable when another overlay disappears. (#728)
+- Windows destroyed by their native host leave the open window list, and detached layers on Apple platforms release their last frame. (#766)
 - Multiline text inputs no longer scroll or show a vertical scrollbar when all their lines fit. (#698)
 - Clicks and text drops land at the pointer even when a scrolled input's text shrinks in the same frame. (#698)
 - A combobox handles a pointer move before an arrow key or Enter in the same frame and avoids choosing a replacement when the highlighted option disappears. (#697)
