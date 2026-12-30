@@ -205,6 +205,7 @@ fn canvas(ui: &mut Ui<'_>, zoom: f32, pan: (f32, f32), gain: &mut f32) {
 cpui = { version = "0.4.3", features = ["word-break"] }
 ```
 
+- `ui.text(name).truncate_middle()` 保留单行文字的两端，例如 `report…al.csv`。选区跨过省略号时，复制的内容也包含被省略的文字。
 - `ui.text(…).truncate()` 使文字保持单行，放不下时以“…”截短。表格行和定高的 `ui.list` 行中的文字默认截短。
 - `ui.text(…).line_clamp(3)` 使文字最多换成 3 行，文字未完时最后一行以“…”结尾，适合消息预览。`rich_text` 同样可以设置。与 `truncate` 不同，文字最窄仍不小于其中最长的词。
 - `ui.text(…).text_align(Align::Center)` 使每一行在文字组件内居中或右对齐。只有组件宽于文字时才有可见效果。

@@ -365,6 +365,7 @@ impl Ui<'_> {
             color,
             wrap,
             line_clamp: None,
+            middle: false,
             shrink: false,
             line_height: None,
             align: Align::Start,

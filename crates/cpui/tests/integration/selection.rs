@@ -137,3 +137,73 @@ fn double_click_in_a_text_input_keeps_the_whole_word() {
     }
     assert_eq!(copied(&mut harness).as_deref(), Some("alpha"));
 }
+
+struct Filename {
+    name: &'static str,
+    middle: bool,
+    width: f32,
+}
+
+impl App for Filename {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        let label = ui.text(self.name).mono().text_size(16).w(self.width).selectable();
+        if self.middle {
+            label.truncate_middle();
+        } else {
+            label.truncate();
+        }
+    }
+}
+
+#[test]
+fn middle_truncation_preserves_the_full_label_and_copies_across_the_gap() {
+    use cpui_test::Role;
+    let name = "report-2026-final.csv";
+    let mut h = window(Filename {
+        name,
+        middle: true,
+        width: 94.0,
+    });
+    let r = h.get(Role::Label, name).rect();
+    let middle = h.snapshot().pixels.clone();
+    h.app.middle = false;
+    h.frame();
+    assert!(h.snapshot().pixels != middle);
+    h.app.middle = true;
+    h.frame();
+    assert!(h.snapshot().pixels == middle);
+    h.press_at((r.x + 0.1, r.y + 5.0));
+    h.move_to((r.right() + 5.0, r.y + 5.0));
+    h.release();
+    assert_eq!(h.key(Key::Copy).clipboard.as_deref(), Some(name));
+
+    h.app.width = 360.0;
+    h.frame();
+    let full = h.snapshot().pixels.clone();
+    h.app.middle = false;
+    h.frame();
+    assert!(h.snapshot().pixels == full);
+}
+
+#[test]
+fn middle_truncation_shows_the_extension_and_maps_rtl_selection() {
+    use cpui_test::Role;
+    let mut h = window(Filename {
+        name: "report-2026-final.csv",
+        middle: true,
+        width: 94.0,
+    });
+    let csv = h.snapshot().pixels.clone();
+    h.app.name = "report-2026-final.pdf";
+    h.frame();
+    assert!(h.snapshot().pixels != csv);
+
+    let name = "שלום עולם שלום עולם שלום";
+    h.app.name = name;
+    h.frame();
+    let r = h.get(Role::Label, name).rect();
+    h.press_at((r.right() - 0.1, r.y + 5.0));
+    h.move_to((r.x - 5.0, r.y + 5.0));
+    h.release();
+    assert_eq!(h.key(Key::Copy).clipboard.as_deref(), Some(name));
+}

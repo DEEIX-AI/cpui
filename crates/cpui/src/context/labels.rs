@@ -58,6 +58,7 @@ pub(super) enum Fit {
     Wrap(Option<u32>),
     /// Cut to one line.
     Cut,
+    Middle,
 }
 
 struct Lines {
@@ -118,6 +119,13 @@ impl Labels {
             return true;
         }
         let (lines, cut) = self.lines(source, (width, fit), |lines| match fit {
+            Fit::Middle => {
+                let dir = wrap::paragraph_dir(text, 0);
+                lines.push(wrap::middle_cut(text, available, |line| {
+                    fonts.measure_line(source.font, line, dir)
+                }));
+                true
+            }
             Fit::Cut => {
                 lines.push((0, truncate(measure())));
                 true

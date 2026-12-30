@@ -26,6 +26,9 @@ pub(crate) enum Content {
         lines: Range<u32>,
         /// Its last line ends with an ellipsis.
         ellipsis: bool,
+        cut_middle: bool,
+        /// The display line and its mapping to the full label, only on overflow.
+        middle: Option<crate::wrap::Middle>,
         metrics: LineBox,
         align: Align,
         /// Selected bytes of `text`; empty without a selection.

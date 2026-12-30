@@ -278,6 +278,56 @@ pub(crate) fn truncate(
     range.start + text[range.start..end].trim_end_matches(BLANK).len()
 }
 
+/// The shortened label lives in the frame string buffer. Offsets on either side of the
+/// ellipsis correspond to the two ends of the omitted range in the original label.
+#[derive(Debug, Clone)]
+pub(crate) struct Middle {
+    pub shown: Range<u32>,
+    pub hidden: Range<usize>,
+    pub dir: cpui_render::Direction,
+}
+
+impl Middle {
+    pub(crate) fn display(&self, byte: usize) -> usize {
+        if byte <= self.hidden.start {
+            byte
+        } else {
+            self.hidden.start + ELLIPSIS.len() + byte.saturating_sub(self.hidden.end)
+        }
+    }
+
+    pub(crate) fn original(&self, byte: usize) -> usize {
+        if byte <= self.hidden.start {
+            byte
+        } else {
+            self.hidden.end + byte.saturating_sub(self.hidden.start + ELLIPSIS.len())
+        }
+    }
+}
+
+/// Returns the byte range to replace. Measure the joined line so shaping and spacing at
+/// both seams count. This runs only on a label cache miss.
+pub(crate) fn middle_cut(
+    s: &str,
+    width: f32,
+    mut measure: impl FnMut(&str) -> f32,
+) -> (usize, usize) {
+    let mut edges: Vec<_> = s.grapheme_indices(true).map(|(i, _)| i).collect();
+    edges.push(s.len());
+    let last = edges.len() - 1;
+    let gap = |keep: usize| (edges[keep.div_ceil(2)], edges[last - keep / 2]);
+    let mut line = String::new();
+    let count = fit_boundary(last.saturating_sub(1), |keep| {
+        let (a, b) = gap(keep);
+        line.clear();
+        line.push_str(&s[..a]);
+        line.push_str(ELLIPSIS);
+        line.push_str(&s[b..]);
+        measure(&line) <= width
+    });
+    gap(count)
+}
+
 /// Finds a fitting prefix between ordered candidates. Probe outward first so a narrow line does
 /// not shape most of a long paragraph. Only a candidate actually measured to fit is returned.
 fn fit_boundary(limit: usize, mut fits: impl FnMut(usize) -> bool) -> usize {

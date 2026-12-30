@@ -352,6 +352,7 @@ impl App for Lines {
             0xfefefe
         });
         ui.row().flex_wrap().w_fill().bg(bg).children(|ui| {
+            ui.text("reports/2026/quarterly-summary.csv").truncate_middle().w(100);
             for i in 0..700 {
                 ui.text(format_args!("n{i}"));
             }

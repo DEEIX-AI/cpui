@@ -643,6 +643,7 @@ impl Context {
                 color,
                 lines,
                 ellipsis,
+                middle,
                 metrics,
                 align,
                 selection,
@@ -653,6 +654,9 @@ impl Context {
                 text(t).hash(&mut h);
                 hash_font(*font, &mut h);
                 metrics.hash(&mut h);
+                if let Some(m) = middle {
+                    m.hidden.hash(&mut h);
+                }
                 (ellipsis, *align as u8).hash(&mut h);
                 for &(a, b) in &self.lines[lines.start as usize..lines.end as usize] {
                     (a - t.start, b - t.start).hash(&mut h);

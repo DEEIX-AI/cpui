@@ -84,6 +84,7 @@ impl<'a> Ui<'a> {
             color: self.text_color.unwrap_or(theme.foreground),
             wrap: !self.single_line,
             line_clamp: None,
+            middle: false,
             shrink: true,
             line_height: None,
             align: Align::Start,
@@ -501,7 +502,21 @@ impl Element<'_, '_, Text> {
     /// # });
     /// ```
     pub fn truncate(self) -> Self {
-        self.with(|t| t.spec.wrap = false)
+        self.with(|t| (t.spec.wrap, t.spec.middle) = (false, false))
+    }
+
+    /// Keeps both ends of one line, replacing the middle with an ellipsis when it overflows.
+    /// Selection across the ellipsis includes the hidden text. Screen readers get the full label.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.text("quarterly-report-2026.csv").truncate_middle().w(100);
+    /// # });
+    /// ```
+    pub fn truncate_middle(self) -> Self {
+        self.with(|t| (t.spec.wrap, t.spec.middle) = (false, true))
     }
 
     /// Wraps to at most `lines` lines, the last ending with an ellipsis when the text goes on. The

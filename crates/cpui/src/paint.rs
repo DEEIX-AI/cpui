@@ -345,16 +345,21 @@ fn paint_node<A: App>(
             color,
             lines,
             ellipsis,
+            middle,
             metrics,
             align,
             selection,
             ..
         } => {
             let face = *font;
+            let text = middle.as_ref().map_or(text, |m| &m.shown);
             let whole = &ctx.strings[text.start as usize..text.end as usize];
             let mut paragraphs = crate::wrap::Paragraphs::new(whole);
             // Selection background of the line at byte `a` of `strings`, top left `(x, top)`.
-            let selected = (text.start + selection.start, text.start + selection.end);
+            let position = |byte: u32| {
+                text.start + middle.as_ref().map_or(byte, |m| m.display(byte as usize) as u32)
+            };
+            let selected = (position(selection.start), position(selection.end));
             let m = frame.metrics(face);
             let line = metrics.line;
             // Draws the line `(a, b)` of `strings` at `top` and `baseline`, ending with an
@@ -363,7 +368,9 @@ fn paint_node<A: App>(
                 let s = &ctx.strings[a as usize..b as usize];
                 let para = paragraphs.range((a - text.start) as usize);
                 let para = text.start as usize + para.start..text.start as usize + para.end;
-                let dir = paragraphs.dir((a - text.start) as usize);
+                let dir = middle
+                    .as_ref()
+                    .map_or_else(|| paragraphs.dir((a - text.start) as usize), |m| m.dir);
                 // The row as part of its paragraph, when it lies in one and that is short enough:
                 // it then keeps the order the rest of the paragraph gives its letters.
                 let within = para.start <= a as usize && b as usize <= para.end;

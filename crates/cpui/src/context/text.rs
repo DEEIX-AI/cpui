@@ -61,6 +61,7 @@ impl Context {
                 font,
                 wrap,
                 line_clamp,
+                cut_middle,
                 metrics,
                 ..
             } = &self.elements[i]
@@ -81,7 +82,13 @@ impl Context {
                 text: s,
                 runs: &[],
             };
-            let fit = if wrap { Fit::Wrap(clamp) } else { Fit::Cut };
+            let fit = if wrap {
+                Fit::Wrap(clamp)
+            } else if *cut_middle {
+                Fit::Middle
+            } else {
+                Fit::Cut
+            };
             let start = self.lines.len() as u32;
             let cut = self.labels.fit(
                 source,
@@ -91,6 +98,24 @@ impl Context {
                 range.start,
                 &mut self.lines,
             );
+            if fit == Fit::Middle {
+                // Keep the source range for accessibility and copying. Shape the visible
+                // parts together as one row in the original paragraph direction.
+                let (a, b) = self.lines.pop().unwrap();
+                let dir = crate::wrap::paragraph_dir(s, 0);
+                let base = self.strings.len() as u32;
+                self.strings.extend_from_within(range.start as usize..a as usize);
+                self.strings.push_str(crate::wrap::ELLIPSIS);
+                self.strings.extend_from_within(b as usize..range.end as usize);
+                if let Content::Text { middle, .. } = &mut self.elements[i] {
+                    *middle = Some(crate::wrap::Middle {
+                        shown: base..self.strings.len() as u32,
+                        hidden: (a - range.start) as usize..(b - range.start) as usize,
+                        dir,
+                    });
+                }
+                continue;
+            }
             let count = self.lines.len() - start as usize;
             if wrap {
                 self.tree.nodes[i].content.1 = metrics.height(count);
@@ -479,7 +504,7 @@ impl Context {
             laid.point(renderer.font_system(), pos, end)
         } else if let Some(rows) = self.text_rows(node) {
             let lines = rows.lines();
-            let at = rows.start + pos;
+            let at = rows.start + rows.middle.map_or(pos, |m| m.display(pos));
             let index = (lines.iter())
                 .position(|&(_, b)| {
                     if end {
@@ -514,7 +539,8 @@ impl Context {
         // Negative becomes 0: above the top is the first line.
         let last = rows.lines().len() - 1;
         let index = (((y - rows.top) / rows.advance).floor() as usize).min(last);
-        rows.row(renderer, index).offset(renderer.font_system(), x) - rows.start
+        let byte = rows.row(renderer, index).offset(renderer.font_system(), x) - rows.start;
+        rows.middle.map_or(byte, |m| m.original(byte))
     }
 
     /// `None` if not a text node.
@@ -526,6 +552,7 @@ impl Context {
             metrics,
             align,
             ellipsis,
+            middle,
             ..
         } = &self.elements[node as usize]
         else {
@@ -533,7 +560,9 @@ impl Context {
         };
         let face = *font;
         let n = &self.tree.nodes[node as usize];
+        let text = middle.as_ref().map_or(text, |m| &m.shown);
         Some(TextRows {
+            middle: middle.as_ref(),
             strings: &self.strings,
             start: text.start as usize,
             whole: (text.start, text.end),
@@ -552,6 +581,7 @@ impl Context {
 
 /// Laid-out lines of a text node, for mapping bytes and coordinates.
 struct TextRows<'c> {
+    middle: Option<&'c crate::wrap::Middle>,
     strings: &'c str,
     /// Start of the text in `strings`.
     start: usize,
@@ -588,7 +618,7 @@ impl TextRows<'_> {
         let text = &self.strings[self.start..whole_end];
         let mut paragraphs = crate::wrap::Paragraphs::new(text);
         let prose = paragraphs.range(a - self.start);
-        let dir = paragraphs.dir(a - self.start);
+        let dir = self.middle.map_or_else(|| paragraphs.dir(a - self.start), |m| m.dir);
         let prose = self.start + prose.start..self.start + prose.end;
         let fonts = renderer.font_system();
         let shaped =

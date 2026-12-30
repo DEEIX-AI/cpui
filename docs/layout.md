@@ -257,6 +257,8 @@ breaks their lines at word boundaries. It is off by default because its dictiona
 cpui = { version = "0.4.3", features = ["word-break"] }
 ```
 
+- `ui.text(name).truncate_middle()` keeps both ends of a single line, as in `report…al.csv`.
+  Selecting across the ellipsis copies the hidden text too.
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
   fit. Text in table rows truncates by default, and so does text in `ui.list` rows of one height.
 - `ui.text(…).line_clamp(3)` wraps the text to at most 3 lines, the last ending with "…" when the

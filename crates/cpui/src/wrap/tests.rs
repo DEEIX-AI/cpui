@@ -312,3 +312,13 @@ fn breaking_anywhere_fills_lines_and_keeps_characters_whole() {
         assert_eq!(shown, expected);
     }
 }
+
+#[test]
+fn middle_cut_measures_the_joined_line_and_keeps_graphemes() {
+    let text = "e\u{301}abcdef👩‍💻";
+    let (a, b) = middle_cut(text, 3.0, |line| line.graphemes(true).count() as f32);
+    assert_eq!((&text[..a], &text[b..]), ("e\u{301}", "👩‍💻"));
+    assert_eq!(middle_cut("abcdef", 10.0, w), (0, 6));
+    let (a, b) = middle_cut("abcdef", 30.0, |s| if s == "a…f" { 33.0 } else { w(s) });
+    assert_eq!((a, b), (1, 6));
+}

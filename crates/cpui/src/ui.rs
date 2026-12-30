@@ -267,6 +267,7 @@ pub(crate) struct TextSpec {
     line_clamp: Option<u32>,
     /// Unwrapped text may shrink and be truncated.
     shrink: bool,
+    middle: bool,
     /// Height of each line; `None` for the font's own.
     line_height: Option<f32>,
     align: Align,
@@ -2318,6 +2319,7 @@ impl<'a> Ui<'a> {
             color,
             wrap: false,
             line_clamp: None,
+            middle: false,
             shrink: false,
             line_height: None,
             align: Align::Start,
@@ -2373,6 +2375,8 @@ impl<'a> Ui<'a> {
             line_clamp: spec.line_clamp,
             lines: 0..0,
             ellipsis: false,
+            cut_middle: spec.middle && !wrap,
+            middle: None,
             metrics,
             align: spec.align,
             selection: 0..0,
