@@ -741,7 +741,6 @@ fn decorate(
     (inside, outer): (bool, bool),
 ) {
     let radius = style.radius;
-    let opaque = style.background.is_some_and(|c| c.a >= 1.0);
     let scale = frame.scale();
     let rect = boxed(style, rect, scale);
     let border = style.uniform_border().map(|(w, color)| (line_width(w, scale), color));
@@ -750,10 +749,8 @@ fn decorate(
     }
     let solid = border.filter(|_| style.border_style == BorderStyle::Solid);
     match (solid, style.background) {
-        // Opaque: fill with the border color, then inside, so the inner edge antialiases into it.
-        (Some((w, border)), Some(bg)) if opaque => {
-            frame.rect_clipped(rect, radius, border, clip);
-            frame.rect_clipped(rect.inset(w, w), radius.map(|r| (r - w).max(0.0)), bg, clip);
+        (Some((w, border)), Some(bg)) if bg.a >= 1.0 => {
+            frame.within(clip, |f| f.bordered_rect(rect, radius, w, border, bg));
         }
         (Some((w, border)), bg) => {
             if let Some(bg) = bg {

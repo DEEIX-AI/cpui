@@ -104,7 +104,7 @@ fn defaults() -> Fonts {
 /// Returns the platform fallback slots at the weight of `kind`.
 fn fallbacks(fonts: &mut Fonts, kind: FontKind) -> Vec<u8> {
     let shift = fonts.families[fonts.family(kind)].shift;
-    fonts.fallback_slots(shift)
+    fonts.fallback_slots(shift).to_vec()
 }
 
 #[test]
@@ -854,12 +854,12 @@ fn fine_weights_leave_slots_for_fallback_fonts() {
     const INTER: &[u8] = include_bytes!("../../../../../assets/fonts/Inter-Regular.ttf");
     const SEMIBOLD: &[u8] = include_bytes!("../../../../../assets/fonts/Inter-SemiBold.ttf");
     let specs = [FontSpec::Bytes(INTER), FontSpec::Bytes(SEMIBOLD)];
-    let mut fonts = fonts_with(&specs, &[], &[], (400, 400, 400));
-    let (regular, _) = fonts.resolve(FontKind::Ui, false, 'A');
-    while fonts.slots.len() < super::weight::FINE_WEIGHT_SLOTS {
-        fonts.slots.push(Slot::Pending(Choices::files(Vec::new()), 0));
+    for count in [super::weight::FINE_WEIGHT_SLOTS, usize::from(u8::MAX)] {
+        let mut fonts = fonts_with(&[], &specs, &[], (400, 400, 400));
+        let (regular, _) = fonts.resolve(FontKind::Ui, false, 'A');
+        fonts.slots.resize_with(count, || Slot::Missing);
+        // 750 is drawn as 800, in one slot, even when it is the last one.
+        assert_eq!(fonts.weighted(regular, 35), Some(count as u8));
+        assert_eq!(fonts.weighted(regular, 40), Some(count as u8));
     }
-    // 750 is drawn as 800, in the one slot.
-    let taken = fonts.weighted(regular, 35);
-    assert!(taken.is_some() && taken == fonts.weighted(regular, 40));
 }

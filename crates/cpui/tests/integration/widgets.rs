@@ -16,10 +16,6 @@ struct Controls {
     tab: usize,
     tabs: Rect,
     tab_changes: u32,
-    progress: f64,
-    /// The length of the work is not known: the bar has no fraction.
-    unknown: bool,
-    bar: Rect,
     bitmap: Option<Bitmap>,
 }
 
@@ -33,8 +29,6 @@ impl App for Controls {
             let r = ui.tabs(&mut self.tab, &tabs).response();
             self.tabs = r.rect();
             self.tab_changes += u32::from(r.changed());
-            let fraction = (!self.unknown).then_some(self.progress);
-            self.bar = ui.progress(fraction).response().rect();
             if let Some(bitmap) = &self.bitmap {
                 ui.image(bitmap).size(4, 2);
             }
@@ -102,47 +96,56 @@ fn tabs_apply_navigation_keys_in_order_within_one_frame() {
 }
 
 #[test]
-fn progress_fills_its_fraction() {
-    let harness = window(Controls {
-        progress: 0.5,
-        ..Controls::default()
-    });
-    let image = harness.snapshot();
-    let w = image.width as usize;
-    let y = (harness.app.bar.y + harness.app.bar.h / 2.0) as usize;
-    let px = |x: f32| image.pixels[y * w + x as usize];
-    let (start, end) = (
-        px(harness.app.bar.x + 10.0),
-        px(harness.app.bar.right() - 10.0),
-    );
-    assert_ne!(
-        start, end,
-        "left half is the accent color, right half the track color"
-    );
-    assert_eq!(px(harness.app.bar.x + harness.app.bar.w * 0.45), start);
-    assert_eq!(px(harness.app.bar.x + harness.app.bar.w * 0.55), end);
-}
+fn loading_indicators_follow_motion_and_resume_without_replaying_progress() {
+    struct Loading(Option<f64>);
+    impl App for Loading {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.progress(self.0).w(120);
+            ui.progress_ring(self.0);
+            if self.0.is_none() {
+                ui.button("Save").loading(true);
+                ui.skeleton();
+            }
+        }
+    }
 
-#[test]
-fn progress_of_unknown_length_moves_until_it_has_a_fraction() {
-    let mut harness = window(Controls {
-        unknown: true,
-        ..Controls::default()
-    });
-    let out = harness.advance(Duration::from_millis(300));
-    assert!(
-        out.damaged > 0.0 && out.repaint,
-        "a part of it keeps moving"
-    );
-    let value = harness.only(Role::ProgressIndicator).node.numeric_value();
-    assert_eq!(value, None, "and it tells no value");
+    let mut h = sized(Loading(None), 180.0, 140.0);
+    let off = h.advance(Duration::from_millis(250));
+    assert!(!off.repaint && off.wake.is_none() && off.damaged == 0.0);
+    let progress = |h: &Harness<Loading>, expected| {
+        let controls = h.all(Role::ProgressIndicator);
+        assert_eq!(controls.len(), 2);
+        for control in &controls {
+            assert_eq!(control.node.numeric_value(), expected);
+        }
+        controls[0].rect()
+    };
+    progress(&h, None);
 
-    harness.app.unknown = false;
-    harness.frame();
-    assert!(
-        !harness.frame().repaint,
-        "with a fraction, it comes to rest"
-    );
+    h.ctx.set_window_focused(false);
+    h.ctx.set_theme(Theme::light());
+    let moving = h.frame();
+    assert!(moving.repaint && moving.wake.is_some(), "active by default");
+    h.ctx.set_pause_loading_when_unfocused(true);
+    let paused = h.frame();
+    assert!(!paused.repaint && paused.wake.is_none());
+
+    h.ctx.set_window_focused(true);
+    let resumed = h.advance(Duration::from_millis(100));
+    assert!(resumed.repaint && resumed.wake.is_some() && resumed.damaged > 0.0);
+
+    h.ctx.set_window_focused(false);
+    h.app.0 = Some(0.75);
+    let update = h.frame();
+    assert!(update.damaged > 0.0 && !update.repaint && update.wake.is_none());
+    // The fill reaches the reported fraction even before the window has focus again.
+    let bar = progress(&h, Some(0.75));
+    let image = h.snapshot();
+    let row = (bar.y + bar.h / 2.0) as usize * image.width as usize;
+    let pixel = |fraction: f32| image.pixels[row + (bar.x + bar.w * fraction) as usize];
+    assert_ne!(pixel(0.7), pixel(0.8));
+    h.ctx.set_window_focused(true);
+    assert!(!h.frame().repaint, "the last update was already shown");
 }
 
 #[test]

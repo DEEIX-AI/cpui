@@ -240,12 +240,11 @@ So a tooltip shows once the pointer has rested for its delay, and a toast leaves
 up, however fast the machine is. Two clicks in one place with no time between them are a double
 click, as they are from a user: let time pass between them for two single clicks.
 
-Transitions are off unless `Setup::new().motion(true)` keeps them, to test how something moves.
-With them on, what an action starts is not there when it returns, since no time has passed: a
-popover that fades in shows once `advance` or `settle` has run. `settle` fails when the interface
-still asks for the next frame after 10 seconds, as it does with a skeleton on screen, which pulses
-without end. Use `advance` there. A spinner is drawn again on a timer, so `settle` does not wait
-for it.
+Transitions, spinners and indeterminate progress indicators stay still by default.
+Use `Setup::new().motion(true)` to test motion. Since actions take no time, a popover that
+fades in appears only after `advance` or `settle` runs. For continuous animation such as a
+pulsing skeleton, use `advance`. `settle` fails if the interface still asks for the next frame
+after 10 seconds. A spinner uses a timer, so `settle` does not wait for it.
 
 ```rust,test_harness
 use std::time::Duration;

@@ -460,8 +460,8 @@ pub struct Spinner {
 
 impl<'a> Ui<'a> {
     /// A spinner for work of unknown length. It is drawn again only when it turns a spoke, 8
-    /// times a second. To show a result as soon as it is ready, ask for that frame with a
-    /// [`Waker`](crate::Waker).
+    /// times a second, and stays still with motion off. To show a result as soon as it is ready,
+    /// ask for that frame with a [`Waker`](crate::Waker).
     ///
     /// # Examples
     ///
@@ -481,11 +481,24 @@ impl<'a> Ui<'a> {
         Element::new(self, Spinner { size })
     }
 
+    pub(super) fn loading_motion(&self) -> bool {
+        self.ctx.theme.motion > 0.0
+            && (!self.ctx.pause_loading_when_unfocused || self.window_focused())
+    }
+
     pub(super) fn spinner_leaf(&mut self, size: f32, color: Color) {
-        // It turns a spoke at a time, and between two the picture does not change.
-        let step = Duration::from_secs_f32(1.0 / (TURNS_PER_SECOND * SPOKES as f32));
-        let steps = u32::try_from(self.elapsed().as_nanos() / step.as_nanos()).unwrap_or(0);
-        let head = steps as usize % SPOKES;
+        let head = if self.loading_motion() {
+            // It turns a spoke at a time, and between two the picture does not change.
+            let step = Duration::from_secs_f32(1.0 / (TURNS_PER_SECOND * SPOKES as f32));
+            let steps = u32::try_from(self.elapsed().as_nanos() / step.as_nanos()).unwrap_or(0);
+            // A covered window is drawn again once it shows.
+            if !self.ctx.covered {
+                self.ctx.turn_at(self.ctx.epoch + step * steps.saturating_add(1));
+            }
+            steps as usize % SPOKES
+        } else {
+            0
+        };
         self.canvas(size, size).decoration().paint(|p| {
             let c = size / 2.0;
             for i in 0..SPOKES {
@@ -502,10 +515,6 @@ impl<'a> Ui<'a> {
                 );
             }
         });
-        // A covered window is drawn again once it shows.
-        if !self.ctx.covered {
-            self.ctx.turn_at(self.ctx.epoch + step * steps.saturating_add(1));
-        }
     }
 }
 

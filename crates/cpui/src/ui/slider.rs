@@ -89,6 +89,7 @@ impl<'a> Ui<'a> {
     /// A ring showing how far work has gone, from 0 to 1, or `None` while its length is
     /// unknown: for a place too small for a [bar](Ui::progress).
     ///
+    /// With motion off, the arc for unknown progress stays still.
     /// Text in its middle is a stack around it.
     ///
     /// # Examples
@@ -116,7 +117,7 @@ impl<'a> Ui<'a> {
     ///
     /// `None` is for work whose length is not known yet, such as a download before its size
     /// arrives: a part of the bar moves along it, redrawing continuously, until there is a
-    /// fraction to fill it to.
+    /// fraction to fill it to. With motion off, the segment stays in the middle.
     ///
     /// # Examples
     ///
@@ -322,12 +323,12 @@ impl Widget for Progress {
             width,
             tone,
         } = self;
-        let filled = eased(ui, fraction);
+        let position = progress_position(ui, fraction);
         // Where the moving part starts and ends, as shares of the bar.
         let (start, end) = match fraction {
-            Some(_) => (0.0, filled),
+            Some(_) => (0.0, position),
             None => {
-                let start = turn(ui) * (1.0 + SWEEP) - SWEEP;
+                let start = position * (1.0 + SWEEP) - SWEEP;
                 (start.max(0.0), (start + SWEEP).min(1.0))
             }
         };
@@ -355,17 +356,23 @@ fn clamped(fraction: Option<f64>) -> Option<f64> {
     })
 }
 
-/// Eases to a new value, from nothing once the length is known.
-fn eased(ui: &mut Ui<'_>, fraction: Option<f64>) -> f32 {
+/// The eased fraction, or the position of the sweep while the length is unknown.
+fn progress_position(ui: &mut Ui<'_>, fraction: Option<f64>) -> f32 {
     let id = ui.peek_id(Kind::Canvas);
-    ui.ctx.animate(id, 0, fraction.unwrap_or(0.0) as f32)
-}
-
-/// How far round the moving part of work of unknown length is, from 0 to 1.
-fn turn(ui: &mut Ui<'_>) -> f32 {
-    ui.ctx.repaint = true;
-    let elapsed = ui.ctx.now().saturating_duration_since(ui.ctx.epoch);
-    (elapsed.as_secs_f64() / f64::from(SWEEP_SECONDS)).fract() as f32
+    let moving = ui.loading_motion();
+    // Keep the starting value at zero until known. While paused, record updates immediately
+    // so focus returning does not replay them.
+    let target = fraction.unwrap_or(0.0) as f32;
+    let factor = f32::from(moving && fraction.is_some());
+    let filled = ui.ctx.animate_slower(id, 0, target, factor);
+    if fraction.is_some() {
+        filled
+    } else if moving {
+        ui.ctx.repaint = true;
+        (ui.elapsed().as_secs_f64() / f64::from(SWEEP_SECONDS)).fract() as f32
+    } else {
+        0.5
+    }
 }
 
 /// Describes the canvas just drawn as progress, with its value if the length is known.
@@ -429,10 +436,10 @@ impl Element<'_, '_, ProgressRing> {
 impl Widget for ProgressRing {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let fraction = self.fraction;
-        let filled = eased(ui, fraction);
+        let position = progress_position(ui, fraction);
         let (start, share) = match fraction {
-            Some(_) => (0.0, filled),
-            None => (turn(ui), SWEEP),
+            Some(_) => (0.0, position),
+            None => (position, SWEEP),
         };
         let size = self.size.unwrap_or(ui.ctx.theme.font_size + 2.0);
         let color = self.tone.solid(&ui.ctx.theme);

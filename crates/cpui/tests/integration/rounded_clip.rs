@@ -336,6 +336,44 @@ fn rounded_clips_and_scroll_areas_match_full_frames_on_partial_and_transparent()
 }
 
 #[test]
+fn fading_a_panel_blends_the_fill_and_border_with_the_same_backdrop() {
+    struct Panel(f32);
+    impl App for Panel {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let dark = Color::hex(0x202020);
+            let light = Color::hex(0xffffff);
+            ui.row().fill().bg(dark).children(|ui| {
+                ui.row().opacity(self.0).children(|ui| {
+                    // The right arc reaches the center column of an odd-width interior.
+                    ui.column().size(9, 20).rounded_tr(5).border(2, light).bg(dark);
+                    ui.column()
+                        .size(20, 20)
+                        .rounded_tl(2.5)
+                        .rounded_br(8)
+                        .border(2, dark.alpha(0.5))
+                        .bg(light);
+                });
+            });
+        }
+    }
+
+    let mut target = Offscreen::new(32.0, 20.0, 1.0).unwrap();
+    let mut ctx = Context::new(Theme::dark());
+    ctx.frame(&mut target, &mut Panel(0.5));
+    let paper = pixel(&target, 31, 10);
+    assert_eq!(pixel(&target, 4, 3), paper);
+    assert_eq!(pixel(&target, 4, 10), paper);
+    assert_eq!(pixel(&target, 10, 10), paper);
+    assert_ne!(pixel(&target, 19, 10), paper);
+
+    // The final step of the fade rounds to the same alpha, including along the arcs.
+    ctx.frame(&mut target, &mut Panel(0.99999));
+    let almost = target.snapshot().pixels.clone();
+    ctx.frame(&mut target, &mut Panel(1.0));
+    assert!(target.snapshot().pixels == almost);
+}
+
+#[test]
 fn translucent_rounded_borders_blend_each_pixel_once_at_any_position() {
     struct Scene;
 

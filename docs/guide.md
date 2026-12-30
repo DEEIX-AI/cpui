@@ -1067,6 +1067,19 @@ per-pixel alpha, for a host that composites the interface itself, such as a text
 scene. Its snapshot holds premultiplied pixels. A frame that paints what the last one did is not
 drawn again, and its `FrameOutput::damaged` is 0: the host has nothing new to upload.
 
+When the host changes size or display scale, call `target.resize(width, height, scale)` with
+logical dimensions. The target keeps its fonts, glyph cache and transparency. A change in
+physical size gives a blank snapshot. Draw the next frame before uploading it. A change in
+physical size or scale makes that frame cover the whole image.
+
+If the host already has a size in physical pixels, pass it directly to
+`Offscreen::new_physical` and `target.resize_physical`. At a fractional scale, converting a
+pixel size to logical units and back can lose a pixel. For example, a transparent overlay for
+a 901 × 600 texture at 175% scale can use
+`Offscreen::new_physical(901, 600, 1.75)?.transparent(true)`. Layout and pointer positions
+still use logical pixels. For an exact pixel size with embedded fonts, start with
+`Offscreen::with_fonts(0.0, 0.0, scale, &fonts)?` and call `resize_physical` before drawing.
+
 `Offscreen::new` draws with the platform's fonts. `Offscreen::with_fonts` takes others, such as
 the app's own embedded in the program, the same on every machine; a browser has no fonts of its
 own, so a target there is created this way, followed by `transparent(true)` to keep alpha. To

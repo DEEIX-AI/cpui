@@ -799,6 +799,10 @@ fn main() -> Result<(), cpui::Error> {
 
 `Offscreen::new_transparent` 创建不画窗口背景、保留逐像素透明度的目标，供自行合成界面的宿主使用，例如叠加在游戏画面上的纹理。它的快照是预乘透明度的像素；与上一帧画出内容相同的帧不会重画，其 `FrameOutput::damaged` 为 0，宿主无需重新上传。
 
+宿主尺寸或显示缩放系数变化时，调用 `target.resize(width, height, scale)`，宽高以逻辑像素表示。目标会保留字体、字形缓存和透明度设置。物理尺寸变化后快照为空白，先绘制下一帧再上传。物理尺寸或缩放系数变化都会让下一帧重绘整张图像。
+
+宿主已有物理像素尺寸时，直接把宽高传给 `Offscreen::new_physical` 和 `target.resize_physical`。在非整数缩放下，先换算成逻辑尺寸再转回物理像素可能会少一个像素。例如，在 175% 缩放下为 901 × 600 的纹理创建透明叠加层，可用 `Offscreen::new_physical(901, 600, 1.75)?.transparent(true)`。布局和指针坐标仍使用逻辑像素。需要同时指定嵌入字体和物理尺寸时，先用 `Offscreen::with_fonts(0.0, 0.0, scale, &fonts)?` 创建目标，再在首次绘制前调用 `resize_physical`。
+
 `Offscreen::new` 使用系统字体。`Offscreen::with_fonts` 使用指定的字体，例如嵌入程序、各台机器一致的字体；浏览器没有自带字体，那里的目标要用它创建，需要保留透明度时再接 `transparent(true)`。之后要换字体，新建一个目标即可，界面状态保存在 `Context` 里。
 
 ### 高频指针输入

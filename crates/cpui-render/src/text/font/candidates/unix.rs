@@ -85,6 +85,7 @@ pub(super) fn defaults(configured: (bool, bool), language: Option<&str>) -> Cand
         math,
         mono_rest,
         ui_rest,
+        han: None,
         fallbacks: vec![
             Choices {
                 query: Some(format!("sans-serif:lang={language}")),

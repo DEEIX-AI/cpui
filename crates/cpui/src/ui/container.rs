@@ -7,7 +7,6 @@ use super::text::InheritedFont;
 use super::{Kind, OverlayPlace, Response, Ui};
 use crate::element::Content;
 use crate::layout::{MAX_SCALE, MIN_SCALE, Place, Transform, sanitize_scale, sanitize_translate};
-use crate::motion::MotionEffect;
 use crate::style::{Align, BoxShadow, Edges, Gradient, Length, Look, Sizing, Style};
 use crate::theme::Theme;
 
@@ -1582,7 +1581,7 @@ impl<'a> Ui<'a> {
     pub fn skeleton(&mut self) -> Container<'_, 'a> {
         let t = self.ctx.theme;
         // Between full and half strength and back, every two seconds.
-        let strength = if t.motion_enabled(MotionEffect::Feedback) {
+        let strength = if self.loading_motion() && t.motion_effects.feedback {
             let elapsed = (self.elapsed().as_secs_f64() % 2.0) as f32;
             self.ctx.repaint = true;
             0.75 + 0.25 * (elapsed * std::f32::consts::PI).cos()
