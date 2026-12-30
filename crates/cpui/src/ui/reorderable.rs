@@ -486,9 +486,8 @@ impl<'a, T, H: Hash, K: Fn(&T) -> H> Reorderable<'_, 'a, T, K> {
             // surface color, so that the shadow does not show through it.
             let nodes = &mut ui.ctx.tree.nodes;
             let (first, end) = (node as usize + 1, nodes[node as usize].end as usize);
-            let drawn = |k: &usize| {
-                nodes[*k].style.background.is_some() || nodes[*k].style.border.is_some()
-            };
+            let drawn =
+                |k: &usize| nodes[*k].style.background.is_some() || nodes[*k].style.has_border();
             let surface = (first..end).find(drawn).or((first < end).then_some(first));
             let surface = surface.map(|k| nodes[k].style);
             let radius = surface.map_or(Corners::default(), |style| style.radius);

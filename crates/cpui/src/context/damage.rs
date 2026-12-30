@@ -9,7 +9,7 @@ use super::text::union;
 use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
-use crate::layout::NONE;
+use crate::layout::{NONE, Side};
 use crate::paint::{boxed, pixels, round_half_up};
 
 /// Maximum number of base rects.
@@ -131,13 +131,13 @@ impl Context {
             let has_content = !matches!(self.elements[i], Content::Box | Content::Rule);
             let empty = style.background.is_none_or(|c| c.a <= 0.0)
                 && style.gradient.is_none()
-                && style.border.is_none()
+                && !style.has_border()
                 && !style.has_outset()
                 && self.opacities[i] >= 1.0;
             let plain = style.background.is_some_and(|c| c.a >= 1.0)
                 && style.gradient.is_none()
                 && style.radius.max() == 0.0
-                && style.border.is_none()
+                && !style.has_border()
                 && !style.has_outset()
                 && self.opacities[i] >= 1.0;
             let parent_ok = node.parent == NONE || self.chain[node.parent as usize];
@@ -218,7 +218,7 @@ impl Context {
             .filter(|&i| {
                 self.opacities[i] >= 1.0
                     && self.tree.transform_of(i).is_identity()
-                    && !self.under_rounded_clip(i)
+                    && !self.masked_by_ancestor(i, None)
             })
             .map(|i| self.tree.nodes[i].rect.intersect(self.clips[i]).intersect(window))
             .max_by(|a, b| (a.w * a.h).total_cmp(&(b.w * b.h)));
@@ -338,7 +338,7 @@ impl Context {
         let plain = matches!(self.elements[start], Content::Box)
             && style.gradient.is_none()
             && style.radius.max() == 0.0
-            && style.border.is_none()
+            && !style.has_border()
             && !style.has_outset()
             && self.opacities[start] >= 1.0;
         let (w, h) = renderer.logical_size();
@@ -347,7 +347,8 @@ impl Context {
             before.offset.0 - now.offset.0,
             before.offset.1 - now.offset.1,
         );
-        if !plain || !visible(clip) || by_px == (0, 0) || self.under_rounded_clip(start) {
+        if !plain || !visible(clip) || by_px == (0, 0) || self.masked_by_ancestor(start, Some(clip))
+        {
             return None;
         }
         if !self.tree.transforms.is_empty()
@@ -379,7 +380,7 @@ impl Context {
                     && matches!(self.elements[k], Content::Box)
                     && node.style.gradient.is_none()
                     && node.style.radius.max() == 0.0
-                    && node.style.border.is_none()
+                    && !node.style.has_border()
                     && !node.style.has_outset()
             };
             if (0..start).any(|k| covers(k) && !behind(k)) {
@@ -591,7 +592,8 @@ impl Context {
             v.to_bits().hash(&mut h);
         }
         style.clip.hash(&mut h);
-        let encloses = style.clip && style.radius.max() > 0.0;
+        let sides = style.has_side_borders();
+        let encloses = sides || (style.clip && style.radius.max() > 0.0);
         if encloses {
             (node.end - i as u32).hash(&mut h);
         }
@@ -612,6 +614,9 @@ impl Context {
             (g.colors, g.at, g.via).hash(&mut h);
         }
         style.border_style.hash(&mut h);
+        if sides {
+            style.border_sides.hash_into(&mut h);
+        }
         for line in [style.border, style.ring] {
             // A border is not a ring of the same width and color.
             line.is_some().hash(&mut h);
@@ -776,12 +781,37 @@ impl Context {
         }
     }
 
-    /// Whether node `i` or any ancestor on the same layer clips to rounded corners.
-    fn under_rounded_clip(&self, mut i: usize) -> bool {
+    /// Rounded clips need the backdrop. A scroll copy must also leave fixed edges in place.
+    fn masked_by_ancestor(&self, mut i: usize, scroll: Option<Rect>) -> bool {
         loop {
             let node = &self.tree.nodes[i];
             if node.style.clip && node.style.radius.max() > 0.0 {
                 return true;
+            }
+            if let Some(clip) = scroll
+                && node.style.has_side_borders()
+            {
+                // The inset ring, like the sides, is painted over the children.
+                if crate::paint::ring_inside(self, i) {
+                    return true;
+                }
+                let r = node.rect;
+                let gaps = [
+                    clip.y - r.y,
+                    r.right() - clip.right(),
+                    r.bottom() - clip.bottom(),
+                    clip.x - r.x,
+                ];
+                if Side::ALL.into_iter().zip(gaps).any(|(side, gap)| {
+                    node.style.border_sides.get(side).is_some_and(|(w, _)| {
+                        w > 0.0
+                            && gap
+                                < crate::paint::line_width(w, self.scale)
+                                    .max(node.style.radius.max())
+                    })
+                }) {
+                    return true;
+                }
             }
             if node.parent == NONE || node.floating() {
                 return false;

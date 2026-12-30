@@ -372,6 +372,38 @@ fn translucent_rounded_borders_blend_each_pixel_once_at_any_position() {
     }
 }
 
+#[test]
+fn side_borders_snap_over_children_and_meet_without_double_blending() {
+    struct Toolbar;
+    impl App for Toolbar {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let black = Color::hex(0).alpha(0.5);
+            ui.row()
+                .size(80.48, 32)
+                .border(1, black)
+                .border_t(2, Color::hex(0xff0000))
+                .border_l(0, black)
+                .border_r(1, black)
+                .rounded_t(6)
+                .overflow_hidden()
+                .children(|ui| {
+                    ui.row().fill().bg(Color::hex(0xffffff));
+                });
+        }
+    }
+    let mut target = Offscreen::new(100.0, 40.0, 1.5).unwrap();
+    Context::new(Theme::light()).frame(&mut target, &mut Toolbar);
+    // The right edge rounds to 121. A 1 px border stays one physical pixel at 1.5x.
+    let at = |x, y| pixel(&target, x, y) & 0xffffff;
+    assert_eq!(at(60, 2), 0xff0000);
+    assert_eq!(at(60, 3), 0xffffff);
+    assert_eq!(at(0, 24), 0xffffff);
+    assert_eq!(at(119, 24), 0xffffff);
+    assert!((126..=128).contains(&(at(120, 24) & 0xff)));
+    assert_eq!(at(120, 47), at(120, 24));
+    assert_eq!(at(60, 47), at(120, 24));
+}
+
 /// A fractional rounded-clip border draws the same width under a subtree scale as at the same
 /// display scale.
 #[test]

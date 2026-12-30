@@ -72,6 +72,10 @@ pub enum Side {
     Left,
 }
 
+impl Side {
+    pub(crate) const ALL: [Self; 4] = [Self::Top, Self::Right, Self::Bottom, Self::Left];
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Pin {
     /// Distances from the parent's right and top.

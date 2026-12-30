@@ -196,7 +196,8 @@ macro_rules! t {
 }
 pub use offscreen::Offscreen;
 pub use style::{
-    Align, BorderStyle, BoxShadow, Direction, Edges, Gradient, Inset, Length, Shadow, Sizing, Style,
+    Align, BorderSides, BorderStyle, BoxShadow, Direction, Edges, Gradient, Inset, Length, Shadow,
+    Sizing, Style,
 };
 pub use theme::{BaseColor, Theme};
 pub use ui::ImageError;
