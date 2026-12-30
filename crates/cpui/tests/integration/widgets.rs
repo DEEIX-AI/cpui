@@ -125,10 +125,13 @@ fn progress_fills_its_fraction() {
 
 #[test]
 fn progress_of_unknown_length_moves_until_it_has_a_fraction() {
-    let mut harness = window(Controls {
-        unknown: true,
-        ..Controls::default()
-    });
+    let mut harness = Harness::with(
+        Setup::new().size(400, 300).motion(true),
+        Controls {
+            unknown: true,
+            ..Controls::default()
+        },
+    );
     let out = harness.advance(Duration::from_millis(300));
     assert!(
         out.damaged > 0.0 && out.repaint,
@@ -139,6 +142,7 @@ fn progress_of_unknown_length_moves_until_it_has_a_fraction() {
 
     harness.app.unknown = false;
     harness.frame();
+    harness.settle();
     assert!(
         !harness.frame().repaint,
         "with a fraction, it comes to rest"
