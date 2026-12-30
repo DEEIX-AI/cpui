@@ -371,6 +371,45 @@ fn assistive_actions_click_set_values_and_step_sliders() {
 }
 
 #[test]
+fn a_scrolled_button_can_take_focus_without_covering_the_toolbar() {
+    use accesskit_consumer::{Tree, common_filter};
+    use cpui::accesskit::Point;
+
+    struct Page;
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().children(|ui| {
+                ui.row().w_fill().h(40).children(|ui| {
+                    ui.button("Close");
+                });
+                ui.scroll().w_fill().h(100).children(|ui| {
+                    ui.button("Copy");
+                    ui.column().h(400).children(|_| {});
+                });
+            });
+        }
+    }
+    let mut h = sized(Page, 200.0, 140.0);
+    h.settle();
+    let (x, y) = h.get(Role::Button, "Close").center();
+    h.scroll_at((100.0, 90.0), 0.0, 40.0);
+    h.settle();
+    assert_eq!(h.get(Role::Button, "Copy").rect().h, 0.0);
+    let tree = Tree::new(h.ctx.accessibility(), true);
+    let hit = tree
+        .state()
+        .root()
+        .node_at_point(Point::new(x.into(), y.into()), &common_filter);
+    assert_eq!(hit.and_then(|n| n.label()).as_deref(), Some("Close"));
+
+    request(&mut h.ctx, "Copy", Action::Focus, None);
+    h.settle();
+    let copy = h.get(Role::Button, "Copy");
+    assert_eq!(h.focused().unwrap().id, copy.id);
+    assert!(copy.center().1 > 40.0);
+}
+
+#[test]
 fn trees_are_valid_for_the_platform_adapters() {
     // `accesskit_consumer`, used by platform adapters, fails on incomplete trees.
     let mut harness = form(Form {

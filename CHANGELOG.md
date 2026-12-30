@@ -69,6 +69,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - Windows redraws the entire window after a restore without focus, even at the previous size.
+- Assistive hit tests no longer reach controls scrolled behind a toolbar.
 - On macOS, the layout follows the zoom animation when double-clicking an integrated title bar.
 - Fading a panel no longer shows its solid border color through the background. (#768)
 - Spinners and indeterminate progress bars and rings stop animating and requesting frames when `Theme::motion` is zero. (#768)

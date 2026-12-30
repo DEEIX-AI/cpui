@@ -305,13 +305,13 @@ impl App for Chat {
     }
 }
 
-/// The built messages: number, node, top and bottom.
+/// The visible messages: number, node, top and bottom.
 fn messages(harness: &Harness<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
     let texts = harness.all(Role::Label).into_iter();
     let message = texts.filter_map(|text| {
         let number = text.name()?.lines().next()?.parse().ok()?;
         let bounds = text.node.bounds()?;
-        Some((number, text.id, bounds.y0, bounds.y1))
+        (!bounds.is_empty()).then_some((number, text.id, bounds.y0, bounds.y1))
     });
     message.collect()
 }
@@ -338,7 +338,8 @@ fn rows_of_their_own_heights_scroll_as_far_as_asked() {
 
     // Up over rows never measured: what is in view moves by just as much.
     for step in 0..20 {
-        let seen = messages(&harness).into_iter().find(|m| m.2 >= 0.0).unwrap();
+        // Track a top edge that isn't clipped by the viewport.
+        let seen = messages(&harness).into_iter().find(|m| m.2 > 0.0).unwrap();
         harness.scroll_at((50.0, 100.0), 0.0, -15.0);
         let top = message(&harness, seen.0).unwrap().1;
         assert!((top - seen.2 - 15.0).abs() < 0.5, "step {step}: {top}");
