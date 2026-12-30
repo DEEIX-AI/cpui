@@ -1,11 +1,12 @@
 //! Gallery shared by the `gallery` example, the documentation site and snapshot tests.
 
+use std::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
 
 use cpui::{
-    Align, App, Color, Date, Frame, IconName, Locale, Rect, Shortcut, Sizing, Sort, SortDirection,
-    Style, TableColumn, Ui,
+    Align, App, Color, Date, Edges, Frame, IconName, Locale, Rect, Shortcut, Sizing, Sort,
+    SortDirection, Style, TableColumn, ToastStyle, Ui,
 };
 // The standard clock is not available in a browser.
 #[cfg(target_arch = "wasm32")]
@@ -157,7 +158,7 @@ const KINDS: [(&str, &str); 6] = [
     ("photo", "png"),
     ("draft", "txt"),
     ("scan", "pdf"),
-    ("backup", "zip"),
+    ("workspace-backup-before-migration", "zip"),
     ("sketch", "svg"),
 ];
 const FILES: usize = 120;
@@ -203,7 +204,12 @@ fn labelled(ui: &mut Ui<'_>, label: &str, control: impl FnOnce(&mut Ui<'_>)) {
 
 impl App for Gallery {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.set_tooltip_delay(Duration::from_millis(500));
         if !self.in_page {
+            ui.set_toast_margin(Edges {
+                bottom: 24.0,
+                ..Edges::all(16)
+            });
             self.menus(ui);
         }
         // A page keeps a little room for the focus rings at the edges.
@@ -393,11 +399,34 @@ impl Gallery {
 
     fn preferences(&mut self, ui: &mut Ui<'_>) {
         block(ui, "Preferences", "ui.switch", |ui| {
-            ui.switch(&mut self.notify, "Notify when a build finishes");
-            ui.switch(&mut self.motion, "Reduce motion");
+            for (on, label) in [
+                (&mut self.notify, "Notify when a build finishes"),
+                (&mut self.motion, "Reduce motion"),
+            ] {
+                ui.switch(on, label)
+                    .when(self.density == 0, |s| s.small())
+                    .min_h(if self.density == 2 { 40 } else { 24 });
+            }
             ui.column().w_fill().gap(10).children(|ui| {
                 labelled(ui, "Volume", |ui| {
-                    ui.text(format_args!("{:.0}", self.volume)).text_sm().muted();
+                    ui.row().gap(4).children(|ui| {
+                        ui.text(format_args!("{:.0}%", self.volume)).text_sm().muted();
+                        for (label, icon, step) in [
+                            ("Lower volume", IconName::Minus, -1.0),
+                            ("Raise volume", IconName::Plus, 1.0),
+                        ] {
+                            let next = (self.volume + step).clamp(0.0, 100.0);
+                            let button = ui.button(label).ghost().small().icon(icon).icon_only();
+                            if button
+                                .tooltip(label)
+                                .repeat_on_hold()
+                                .disabled(next == self.volume)
+                                .clicked()
+                            {
+                                self.volume = next;
+                            }
+                        }
+                    });
                 });
                 ui.slider(&mut self.volume, 0.0..=100.0).step(1.0).aria_label("Volume");
             });
@@ -429,11 +458,13 @@ impl Gallery {
                 TableColumn::new("Name").sortable(),
                 TableColumn::new("Size").w(88).align(Align::End).sortable(),
             ];
-            let table = ui.table(&columns, shown.len()).h(204).selected(&mut self.row);
+            let table = ui.table(&columns, shown.len()).striped().h(204).selected(&mut self.row);
             let table = table.sort(&mut self.sort).show(|row, i| {
                 let file = shown[i];
-                row.text(file_name(file));
+                let name = file_name(file);
+                row.text(&name).truncate_middle();
                 row.text(size_text(file_size(file))).muted();
+                row.tooltip(name);
             });
             if table.sort_changed() {
                 self.row = None;
@@ -544,7 +575,7 @@ impl Gallery {
                 ui.button("Outline").outline();
             });
             ui.flow().gap(8).children(|ui| {
-                ui.button("New").icon(IconName::Plus).small();
+                ui.button("New").small().icon(IconName::Plus).icon_gap(4);
                 ui.button("Ghost").icon_end(IconName::ChevronRight).ghost().small();
                 ui.button("Disabled").small().disabled(true);
                 let refresh = ui.button("Refresh").icon(IconName::Refresh).outline().small();
@@ -570,18 +601,34 @@ impl Gallery {
     fn overlays(&mut self, ui: &mut Ui<'_>) {
         block(ui, "Overlays", "ui.popover", |ui| {
             ui.flow().gap(8).children(|ui| {
-                let more = ui.button("Popover").outline().tooltip("Opens a popover").response();
-                self.more = more.rect();
-                ui.popover(&more).children(|ui| {
-                    ui.text("Popover").font_semibold();
-                    ui.text("Click outside or press Esc to close.").text_sm().muted();
-                });
-                let menu = ui.button("Menu").icon_end(IconName::ChevronDown).outline().response();
-                ui.dropdown_menu(&menu).children(|ui| {
-                    ui.menu_item("Duplicate").icon(IconName::Copy);
-                    ui.menu_item("Download").icon(IconName::Download);
-                    ui.menu_separator();
-                    ui.menu_item("Delete").icon(IconName::Trash).danger();
+                ui.row().gap(4).children(|ui| {
+                    let more = ui.button("Popover").outline().tooltip("Opens a popover").response();
+                    self.more = more.rect();
+                    ui.popover(&more).children(|ui| {
+                        ui.text("Popover").font_semibold();
+                        ui.text("Click outside or press Esc to close.").text_sm().muted();
+                    });
+                    let menu = ui
+                        .button("More actions")
+                        .icon(IconName::ChevronDown)
+                        .icon_only()
+                        .outline()
+                        .tooltip("More actions")
+                        .response();
+                    ui.dropdown_menu(&menu).anchor(&more).children(|ui| {
+                        for (label, icon) in [
+                            ("Duplicate", IconName::Copy),
+                            ("Download", IconName::Download),
+                        ] {
+                            ui.menu_item(label).icon(icon).icon_size(14).icon_gap(6);
+                        }
+                        ui.menu_separator();
+                        ui.menu_item("Delete")
+                            .icon(IconName::Trash)
+                            .icon_size(14)
+                            .icon_gap(6)
+                            .danger();
+                    });
                 });
                 if !self.in_page && ui.button("Dialog").outline().clicked() {
                     self.dialog_open = true;
@@ -691,7 +738,7 @@ impl Gallery {
                     return;
                 }
                 if ui.button("Save").outline().small().clicked() {
-                    ui.toast("Saved").success();
+                    ui.toast("Saved").success().style(ToastStyle::Alert).icon_size(16);
                 }
                 if ui.button("Delete").outline().small().clicked() {
                     self.deleted += 3;

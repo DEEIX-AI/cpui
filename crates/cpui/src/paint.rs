@@ -344,13 +344,16 @@ fn paint_node<A: App>(
             font,
             color,
             lines,
-            ellipsis,
+            cut,
             metrics,
             align,
             selection,
             ..
         } => {
             let face = *font;
+            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
+            let (text, direction) = cut.display(text, lines);
+            let ellipsis = *cut == crate::wrap::Cut::End;
             let whole = &ctx.strings[text.start as usize..text.end as usize];
             let mut paragraphs = crate::wrap::Paragraphs::new(whole);
             // Selection background of the line at byte `a` of `strings`, top left `(x, top)`.
@@ -363,7 +366,7 @@ fn paint_node<A: App>(
                 let s = &ctx.strings[a as usize..b as usize];
                 let para = paragraphs.range((a - text.start) as usize);
                 let para = text.start as usize + para.start..text.start as usize + para.end;
-                let dir = paragraphs.dir((a - text.start) as usize);
+                let dir = direction.unwrap_or_else(|| paragraphs.dir((a - text.start) as usize));
                 // The row as part of its paragraph, when it lies in one and that is short enough:
                 // it then keeps the order the rest of the paragraph gives its letters.
                 let within = para.start <= a as usize && b as usize <= para.end;
@@ -423,12 +426,11 @@ fn paint_node<A: App>(
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
             };
-            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
             if lines.len() <= 1 {
                 let top = inner.y + (inner.h - line) / 2.0;
                 let baseline = baseline_of(frame, top, &m, line);
                 let first = lines.first().copied().unwrap_or((text.start, text.end));
-                draw(frame, first, top, baseline, *ellipsis);
+                draw(frame, first, top, baseline, ellipsis);
             } else {
                 let advance = metrics.advance;
                 let mut baseline = baseline_of(frame, inner.y, &m, line);
@@ -443,7 +445,7 @@ fn paint_node<A: App>(
                             bytes,
                             top,
                             baseline,
-                            *ellipsis && i + 1 == lines.len(),
+                            ellipsis && i + 1 == lines.len(),
                         );
                     }
                     baseline += advance;
@@ -1141,11 +1143,22 @@ fn switch(
     let track = off.mix(theme.accent.mix(theme.accent_hover, hover), on);
     frame.rect_clipped(rect, rect.h / 2.0, track, clip);
     // Held, the knob stretches along its way, as if about to move.
-    let d = rect.h - 4.0;
-    let w = d + 4.0 * press;
-    let knob = Rect::new(rect.x + 2.0 + on * (rect.w - 4.0 - w), rect.y + 2.0, w, d);
+    let inset = rect.h * 0.1;
+    let d = rect.h - 2.0 * inset;
+    let travel = rect.w - rect.h;
+    let stretch = (2.0 * inset).min(travel) * press;
+    let x = rect.x + inset + on * (travel - stretch);
+    let knob = Rect::new(x, rect.y + inset, d + stretch, d);
+    let blur = inset.min(2.0);
     frame.within(clip, |f| {
-        f.shadow(knob, d / 2.0, 2.0, 1.0, Color::hex(0).alpha(0.18), None)
+        f.shadow(
+            knob,
+            d / 2.0,
+            blur,
+            blur / 2.0,
+            Color::hex(0).alpha(0.18),
+            None,
+        )
     });
     frame.rect_clipped(knob, d / 2.0, thumb, clip);
 }

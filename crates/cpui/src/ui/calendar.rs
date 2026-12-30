@@ -1230,7 +1230,12 @@ fn picker(
     } else {
         ui.push_text(ui.ctx.locale.pick_date)
     };
-    let (px, gap, font, icon) = (t.spacing * 1.5, 8.0, t.font_size, t.font_size + 2.0);
+    let (px, gap, font, icon) = (
+        t.spacing * 1.5,
+        8.0,
+        t.font_size,
+        super::icon::default_size(t.font_size),
+    );
     let width = width.unwrap_or_else(|| {
         let longest = match ranged {
             true => "0000-00-00 – 0000-00-00",

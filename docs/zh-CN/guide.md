@@ -184,7 +184,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 选择框、标签页 | `select(&mut V, &[(值, 文字)])`（没有匹配项时显示 `placeholder`）、输入时筛选的 `combobox(&mut V, &[(值, 文字)])`、支持多选的 `multi_combobox(&mut Vec<V>, &[(值, 文字)])`、`String` combobox 上用 `free_text` 接受任意文字、两者都可用 `creatable(&mut Option<String>)` 让用户输入新选项、用 `groups(&[(值, 标题)])` 分组（标题位于该值的选项之前）、用 `clearable` 显示清除按钮、`tabs(&mut V, &[(值, 文字)])`，`icons` 在名称前加图标，`tab_min_w` 设置每个标签的最小宽度，打开的文件可用 `closable`，放不下时横向滚动 |
 | 日期和时间 | `calendar(&mut Option<Date>)`、`date_picker(&mut Option<Date>)`；选择日期范围用 `calendar_range(&mut Option<(Date, Date)>)`、`date_range_picker(&mut Option<(Date, Date)>)`，都可用 `week_numbers` 显示 ISO 8601 周数（`Date::iso_week`），单日的两种可用 `today_button` 加「今天」按钮；时间用 `time_input(&mut Option<Time>)`，支持 `min`、`max`、以分钟计的 `step` 及 `no_steppers` 隐藏 − / + 按钮，语言使用 12 小时制时按 12 小时输入。`"2026-03-09".parse::<Date>()` 和 `"09:05".parse::<Time>()` 可读回它们显示出的文本 |
 | 导航 | `sidebar_item(&mut V, 值, …)`、`sidebar_label` |
-| 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明；`empty` 设置没有行时显示的文字 |
+| 表格 | `table(&columns, 行数)`，在 `show` 中逐行声明；`empty` 设置没有行时显示的文字。`striped()` 为隔行添加底色，`stripe_colors(first, second)` 设置交替使用的两种颜色。选中和悬停样式优先 |
 | 分页 | `pagination(&mut page, 页数)`，`siblings(n)` 设置当前页两侧显示几页，`simple()` 只显示当前页和总数 |
 | 步骤条 | `steps(current).children(…)` 里用 `item("账户")` 声明每一步，可设置 `description`、`icon`、`failed`；`current` 之前的步骤显示对勾，`vertical()` 让步骤竖排 |
 | 面包屑 | `breadcrumb().children(…)` 里用 `item("主页")` 声明返回上级的链接（用 `.clicked()` 读取点击），用 `current("收件箱")` 声明当前页面，放在最后 |
@@ -204,7 +204,11 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | 自定义绘制 | `canvas`、`custom_area` |
 | 容器 | `row`、`column`、`flow`、`grid`、`scroll`、`container`、`overlay`、`list` |
 
-用 `switch` 的 `min_w` 和 `min_h` 扩大开关的布局和命中范围，不改变轨道尺寸。没有可见标签时，用 `aria_label` 为开关提供无障碍名称。
+显示文件名时，`ui.text(name).truncate_middle()` 在一行里保留首尾。选区跨过省略号时，复制内容包含省略的原文。已有选区且没有其他控件获得焦点时，按 Ctrl+A 或 Command+A 选中整段文字。标签的右键菜单打开时，编辑快捷键只作用于该标签。辅助技术仍能读到完整文件名。要从末尾截断，沿用 `.truncate()`。
+
+按钮和菜单项可用 `.icon_size(14).icon_gap(4)` 分别调整图标尺寸和图文间距，单位为逻辑像素。菜单按最宽的图标和带图标行的最大间距对齐各行。同一组图标使用相同尺寸，笔画粗细也会保持一致。纯图标按钮需要提示文字，不留图文间距。对于放大一类连续操作，`ui.button("放大").repeat_on_hold().clicked()` 在鼠标按下时触发一次，按住 400 毫秒后每 80 毫秒重复一次，移出按钮时暂停。禁用按钮、进入加载状态或焦点移走后，需要重新按下才会连发。触摸仍在松开时触发，便于从按钮上开始滚动。
+
+开关的 `.small()` 将轨道从 36 × 20 缩小到 28 × 16，也可用 `.track_size(32, 18)` 直接设置宽高。用 `min_w` 和 `min_h` 扩大开关的布局和命中范围，不改变轨道尺寸。没有可见标签时，用 `aria_label` 为开关提供无障碍名称。
 
 在设置列表中，对 `checkbox` 或 `switch` 使用 `.label_left().w_fill()`，标签在左侧，控件靠右对齐。
 
@@ -424,6 +428,8 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `alert_dialog(key, 标题)` | `open_dialog(key)` | 按下任一按钮、Esc |
 | `popconfirm(&trigger, 标题)`，在按钮旁确认 | 点击触发组件 | 按下任一按钮、Esc、在外部按下 |
 
+分体按钮可用 `ui.dropdown_menu(&arrow).anchor(&main).align(Align::Start)` 将菜单与主按钮对齐。箭头按钮负责开关菜单，按 Esc 后焦点回到箭头。`popover` 同样支持 `anchor`，省略时面板跟随触发控件。
+
 对话框和确认对话框可用 `.w(320)` 调窄或调宽，也可用 `.panel(|s| …)` 以任意 `Style` 设置改变面板样式。`.panel(|s| s.w(800).h(520).p(0).gap(0))` 可做出侧栏直达边缘的设置窗口。
 
 在菜单或弹出框中，`ui.submenu("Export").children(|ui| …)` 声明一行，在它旁边打开下一级菜单：悬停、点击，或按 →、回车、空格时打开。按 ← 或 Esc 关闭它，选中一项会关闭它所在的每一级菜单。指针经过其他行移向已打开的子菜单时，子菜单保持打开；在某一行上停留片刻，才会换成那一行。
@@ -450,7 +456,7 @@ fn tools(ui: &mut Ui<'_>, open: &mut bool) {
 }
 ```
 
-弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。它默认显示在组件下方，指针停留 100 毫秒后出现；`ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))` 可以改到其他方位，并让它等得更久。在后面接 `.children(|ui| …)` 可以用自己声明的内容代替文字，例如标题下面加一行说明；文字仍然是辅助技术读到的内容。
+弹出层绘制在浮层中，位于界面其他内容之上，因此不会被所在容器裁剪。`ui.is_dialog_open(key)` 返回对话框是否打开，`ui.dialog_dismissed(key)` 返回用户是否在这一帧关闭了它（按 Esc、点击遮罩或点取消），区别于应用自己调用的 `close_dialog`。提示文字是每个组件都有的设置：`.tooltip("…")`。指针停留在组件上或键盘焦点在组件上时显示，按 Esc 关闭。它默认显示在组件下方，指针停留 100 毫秒后出现。`ui.set_tooltip_delay(Duration::from_millis(500))` 设置窗口内首次显示的等待时间，紧接着移到另一条提示时仍能快速显示。`ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))` 可以改到其他方位，并为这一条提示的每次显示单独设置等待时间。在后面接 `.children(|ui| …)` 可以用自己声明的内容代替文字，例如标题下面加一行说明；文字仍然是辅助技术读到的内容。
 
 用 `tooltip_with(&label, text).focus_trigger(&control)` 让提示文字在控件获得键盘焦点时仍显示在标签旁。悬停仍由标签触发；除非控件已有显式说明，辅助技术会把提示文字读作该控件的说明。
 
@@ -480,7 +486,9 @@ fn delete(ui: &mut Ui<'_>, items: &mut Vec<String>, trash: &mut Vec<String>) {
 
 如需提示消息持续显示到某项工作结束，添加 `.persistent()` 并指定 `.key(…)`，工作结束时调用 `ui.close_toast(key)` 关闭。
 
-提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个，`ui.set_toast_width(240)` 调整它们的宽度。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。
+提示消息显示在右下角，最新一条在最前，其后露出前两条。指针悬停在堆叠上时，堆叠展开并完整显示每一条。`ui.set_toast_position(ToastPosition::TopCenter)` 将提示消息移到六个位置中的另一个，`ui.set_toast_width(240)` 调整它们的宽度。提示消息会自动避开安全区和集成标题栏；如果应用自己绘制了边栏，例如无边框窗口中的标题栏，用 `ui.set_toast_insets(edges)` 让提示消息也避开它，`edges` 表示它从窗口各边向内延伸多远。`ui.set_toast_margin(edges)` 设置避让后额外留出的距离，默认四边各 16 个逻辑像素。
+
+用 `ui.set_toast_style(ToastStyle::Alert)` 设置整个窗口的提示消息样式，或用 `ui.toast("已保存").success().style(ToastStyle::Alert)` 只设置一条。背景、文字和图标沿用对应色调的提醒样式。可用 `.panel(|s| s.px(12).py(10).rounded(6))` 调整面板，用 `.icon_size(16)` 设置图标大小。即使外边距为零，内容区也会为关闭按钮留出空间。
 
 弹出层默认留在窗口内，通过翻转和平移来放下。如果窗口太小放不下，例如钉在屏幕上的截图或悬浮工具条，用 `Options::popups_outside(true)` 允许菜单、右键菜单、气泡框、下拉选择框、组合框、选择器、工具提示以及贴着锚点的浮层超出窗口：它们改为限制在屏幕范围内，窗口里放不下的会显示在独立的弹出窗口中，该窗口不会抢走键盘焦点。声明弹出层的代码不变。对话框、抽屉和提示消息仍留在窗口内；超出窗口的弹出层会在窗口失去键盘焦点时关闭；Wayland 上弹出层仍在窗口内。
 

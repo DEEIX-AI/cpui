@@ -47,6 +47,25 @@ fn dragging_across_a_selectable_label_selects_its_text() {
 }
 
 #[test]
+fn a_label_menu_takes_editing_keys_from_the_focused_input() {
+    use cpui_test::Role;
+
+    let mut h = page();
+    let label = "hello world 你好";
+    h.click_at(h.only(Role::TextInput).center());
+    // Both keys can arrive in the frame that opens the menu.
+    h.ctx.input.push_key(Key::SelectAll);
+    h.ctx.input.push_key(Key::Cut);
+    h.secondary_click(Role::Label, label);
+    assert_eq!(h.app.name, "alpha beta");
+    assert_eq!(h.key(Key::Copy).clipboard.as_deref(), Some(label));
+
+    h.key(Key::Down);
+    h.key(Key::SelectAll);
+    assert_eq!(h.key(Key::Copy).clipboard.as_deref(), Some(label));
+}
+
+#[test]
 fn tracked_labels_wrap_and_copy_from_the_visible_line() {
     use cpui::{Align, Font};
     use cpui_test::Role;
@@ -102,6 +121,45 @@ fn tracked_labels_wrap_and_copy_from_the_visible_line() {
     harness.release();
     assert_eq!(harness.key(Key::Copy).clipboard.as_deref(), Some("A"));
 }
+
+#[test]
+fn a_selection_across_a_middle_ellipsis_copies_the_omitted_text() {
+    use cpui::{Font, TextDirection};
+    use cpui_test::Role;
+
+    const NAME: &str = "Ae\u{301}report-2026-final👩‍💻Z";
+    const SHOWN: &str = "Ae\u{301}…👩‍💻Z";
+
+    struct Name([f32; 2]);
+    impl App for Name {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let font = Font::ui(18.0);
+            let fonts = ui.font_system();
+            let width = fonts.measure(font, SHOWN).ceil() + 1.0;
+            self.0 = ["Ae\u{301}".len(), SHOWN.len() - 1]
+                .map(|i| fonts.caret_x(font, SHOWN, TextDirection::Ltr, i));
+            ui.text(NAME).text_size(18).w(width).truncate_middle().selectable();
+            ui.text("another file").selectable();
+        }
+    }
+
+    let mut h = window(Name([0.0; 2]));
+    let label = h.get(Role::Label, NAME).rect();
+    let [start, end] = h.app.0.map(|x| (label.x + x, label.y + label.h / 2.0));
+    h.drag_at(start, end);
+    // Both commands arrive before the next frame. Copy takes the selection as it was.
+    h.ctx.input.push_key(Key::Copy);
+    assert_eq!(
+        h.key(Key::SelectAll).clipboard.as_deref(),
+        Some("report-2026-final👩‍💻")
+    );
+    assert_eq!(h.key(Key::Copy).clipboard.as_deref(), Some(NAME));
+
+    h.secondary_click(Role::Label, "another file");
+    h.ctx.input.push_key(Key::SelectAll);
+    assert_eq!(h.key(Key::Copy).clipboard.as_deref(), Some("another file"));
+}
+
 #[test]
 fn double_click_selects_a_word_and_triple_click_everything() {
     let mut harness = page();

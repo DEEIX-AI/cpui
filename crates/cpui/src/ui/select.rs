@@ -4,7 +4,6 @@ use std::fmt::{self, Display, Write as _};
 use std::hash::Hasher;
 use std::ops::Range;
 
-use super::button::field_icon_size;
 use super::menu::MenuRow;
 use super::{Element, Kind, Response, Size, Ui, Widget};
 use crate::element::Content;
@@ -68,7 +67,7 @@ impl<'v, V, T: Display> ChoiceField<'v, V, T> {
         let width = self.width.unwrap_or_else(|| {
             let labels = self.options.iter().map(|(_, label)| label);
             let text = widest(ui, id, labels, font).max(ui.measure(self.placeholder.clone(), font));
-            let cross = self.clear.map_or(0.0, |_| field_icon_size(font) + FIELD_GAP);
+            let cross = self.clear.map_or(0.0, |_| super::icon::default_size(font) + FIELD_GAP);
             // The input has a caret where the button has a gap beside its spacer.
             let extra = if editable { 2.0 } else { FIELD_GAP };
             Sizing::Fixed(text + cross + 2.0 * px + FIELD_GAP + CHEVRON.0 + 2.0 + extra)
@@ -463,7 +462,7 @@ pub(super) fn widest<'l, T: Display + 'l>(
 
 /// The clear button and arrow of a choice field. Only the clear button takes its own clicks.
 pub(super) fn field_end(ui: &mut Ui<'_>, clear: Id, font: f32, clearable: bool) -> bool {
-    let cleared = clearable && ui.clear_button(clear, field_icon_size(font), 0..0);
+    let cleared = clearable && ui.clear_button(clear, super::icon::default_size(font), 0..0);
     let (w, h) = CHEVRON;
     ui.canvas(w, h).paint(|p| {
         let c = p.theme().muted_foreground;

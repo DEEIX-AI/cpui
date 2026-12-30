@@ -91,10 +91,11 @@ struct Pair;
 
 impl App for Pair {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.set_tooltip_delay(ms(500));
         ui.container(Style::column().p(20)).children(|ui| {
             ui.row().gap(8).children(|ui| {
-                let first = ui.button("保存").response();
-                ui.tooltip(&first, "保存到磁盘");
+                let first = ui.text("保存").response();
+                ui.tooltip_with(&first, "保存到磁盘");
                 let second = ui.button("关闭").response();
                 ui.tooltip_with(&second, "关闭窗口").delay(Duration::from_millis(600));
             });
@@ -295,12 +296,11 @@ fn a_tooltip_shows_declared_content_and_keeps_its_text_for_assistive_technology(
 #[test]
 fn a_tooltip_waits_for_its_own_delay_even_after_another_tooltip() {
     let mut harness = large(Pair);
-    harness.hover(Role::Button, "保存");
+    harness.hover(Role::Label, "保存");
     harness.advance(ms(400));
-    assert!(
-        tip_rect(&harness).is_some(),
-        "the default one shows after its wait"
-    );
+    assert!(tip_rect(&harness).is_none(), "wait for the window delay");
+    harness.advance(ms(100));
+    assert!(tip_rect(&harness).is_some());
     harness.hover(Role::Button, "关闭");
     let hover_at = harness.now();
     let out = harness.advance(ms(300));
@@ -310,10 +310,15 @@ fn a_tooltip_waits_for_its_own_delay_even_after_another_tooltip() {
     );
     assert_eq!(out.wake, Some(hover_at + ms(600)), "wakes when due");
     harness.advance(ms(350));
-    assert!(
-        tip_rect(&harness).is_some(),
-        "shown once its delay has passed"
-    );
+    assert!(tip_rect(&harness).is_some());
+    // No frames while the second tooltip remains on screen. The next pointer move wakes it.
+    harness.ctx.input.pointer = Some(harness.get(Role::Label, "保存").center());
+    harness.advance(ms(2_000));
+    assert!(tip_rect(&harness).is_some(), "immediate on the way back");
+    harness.leave();
+    harness.advance(ms(600));
+    harness.hover(Role::Label, "保存");
+    assert!(tip_rect(&harness).is_none(), "cold again after leaving");
 }
 
 #[test]
@@ -848,6 +853,45 @@ fn a_popover_is_aligned_along_its_side() {
     // The panel's padding and border are the same on both sides.
     let inset = start.x - button.x;
     assert!((button.right() - end.right() - inset).abs() < 1.0);
+}
+
+#[test]
+fn a_split_buttons_popup_follows_the_anchor_but_returns_focus_to_the_trigger() {
+    struct Split {
+        menu: bool,
+        shift: f32,
+    }
+    impl App for Split {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.row().p(20).children(|ui| {
+                // The default action may be unavailable while alternatives remain open.
+                let group = ui.row().disabled(true).offset(self.shift, 0);
+                let (add, group) =
+                    group.children_with_response(|ui| ui.button("Add file").w(120).response());
+                let more = ui.button("More").response();
+                let items = |ui: &mut Ui<'_>| {
+                    ui.menu_item("Folder");
+                };
+                if self.menu {
+                    ui.dropdown_menu(&more).anchor(&add).children(items);
+                } else {
+                    ui.popover(&more).anchor(&group).children(items);
+                }
+            });
+        }
+    }
+    for menu in [false, true] {
+        let mut h = large(Split { menu, shift: 0.0 });
+        h.click(Role::Button, "More");
+        let left = h.get(Role::MenuItem, "Folder").rect().x;
+        assert!(left < h.get(Role::Button, "More").rect().x);
+        h.app.shift = 24.0;
+        h.frame();
+        assert_eq!(h.get(Role::MenuItem, "Folder").rect().x, left + 24.0);
+        h.key(Key::Escape);
+        assert!(h.all(Role::MenuItem).is_empty());
+        assert_eq!(h.focused(), Some(h.get(Role::Button, "More")));
+    }
 }
 
 #[derive(Default)]

@@ -8,7 +8,7 @@ use cpui_render::{Font, FontSystem};
 
 use crate::id::{Id, IdMap};
 use crate::rich::{Run, RunKind, RunWidths};
-use crate::wrap::{self, Measure};
+use crate::wrap::{self, Cut, Fit, Measure};
 
 /// Labels by what their lines depend on: those that read the same share one.
 #[derive(Default)]
@@ -51,26 +51,16 @@ struct Label {
     seen: u64,
 }
 
-/// How text is fitted to a width.
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Fit {
-    /// Broken into lines, at most so many.
-    Wrap(Option<u32>),
-    /// Cut to one line.
-    Cut,
-}
-
 struct Lines {
     /// The width's bits, and the fit.
     at: (u32, Fit),
     ranges: Vec<(usize, usize)>,
-    /// The last line is cut, to end with an ellipsis.
-    cut: bool,
+    cut: Cut,
     seen: u64,
 }
 
-/// The longest text whose cut is kept, in bytes. Cutting reads only what fits, while finding a
-/// kept cut reads all of the text.
+/// The longest text whose end cut is kept, in bytes. An end cut reads only what fits, while
+/// finding a kept cut reads all of the text.
 const CUT_LIMIT: usize = 1024;
 
 impl Labels {
@@ -97,8 +87,8 @@ impl Labels {
         *self.label(source).widths.get_or_insert_with(measure)
     }
 
-    /// Appends fitted lines in frame string coordinates, returning whether the
-    /// last line is cut. Construct the measurer only on a cache miss.
+    /// Appends fitted rows in frame string coordinates. For a middle cut the caller assembles
+    /// the single displayed row from the cached cut points.
     pub(super) fn fit<M: Measure>(
         &mut self,
         source: Source<'_>,
@@ -107,7 +97,7 @@ impl Labels {
         measure: impl FnOnce() -> M,
         base: u32,
         out: &mut Vec<(u32, u32)>,
-    ) -> bool {
+    ) -> Cut {
         let text = source.text;
         let room = || fonts.measure(source.font, wrap::ELLIPSIS);
         let available = width + 0.5;
@@ -115,30 +105,43 @@ impl Labels {
             |mut widths: M| wrap::truncate(text, 0..text.len(), available - room(), &mut widths);
         if fit == Fit::Cut && text.len() > CUT_LIMIT {
             out.push((base, base + truncate(measure()) as u32));
-            return true;
+            return Cut::End;
         }
         let (lines, cut) = self.lines(source, (width, fit), |lines| match fit {
             Fit::Cut => {
                 lines.push((0, truncate(measure())));
-                true
+                Cut::End
             }
+            // Intrinsic widths round up. The original may still fit by a fraction.
+            Fit::Middle if fonts.measure(source.font, text) <= available => Cut::None,
+            Fit::Middle if room() > available => {
+                // A fixed width can be narrower than the ellipsis itself.
+                lines.push((0, 0));
+                Cut::None
+            }
+            Fit::Middle => wrap::truncate_middle(text, available, |line, dir| {
+                fonts.measure_line(source.font, line, dir)
+            }),
             Fit::Wrap(clamp) => {
                 let limit = clamp.map(|max| (max as usize, room()));
-                wrap::break_lines(text, available, limit, measure(), lines)
+                if wrap::break_lines(text, available, limit, measure(), lines) {
+                    Cut::End
+                } else {
+                    Cut::None
+                }
             }
         });
         out.extend(lines.iter().map(|&(a, b)| (base + a as u32, base + b as u32)));
         cut
     }
 
-    /// The lines of `source` fitted to `width` by `fit`, and whether the last is cut. `wrap` finds
-    /// them when not kept, and returns whether it cut the last.
+    /// The lines and cut of `source` at this width and fit, computed on a cache miss.
     fn lines(
         &mut self,
         source: Source<'_>,
         (width, fit): (f32, Fit),
-        wrap: impl FnOnce(&mut Vec<(usize, usize)>) -> bool,
-    ) -> (&[(usize, usize)], bool) {
+        wrap: impl FnOnce(&mut Vec<(usize, usize)>) -> Cut,
+    ) -> (&[(usize, usize)], Cut) {
         let (at, pass) = ((width.to_bits(), fit), self.pass);
         let label = self.label(source);
         let index = match label.lines.iter().position(|lines| lines.at == at) {

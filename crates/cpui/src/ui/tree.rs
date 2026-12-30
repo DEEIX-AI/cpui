@@ -926,7 +926,11 @@ impl<'a, T: PartialEq + Hash> TreeItem<'_, '_, 'a, T> {
                     ui.leaf(Style::default().w(ARROW), (0.0, 0.0), Content::Box);
                 }
                 if let Some(icon) = icon {
-                    ui.icon_slot(&icon, t.font_size + 2.0, t.muted_foreground);
+                    ui.icon_slot(
+                        &icon,
+                        super::icon::default_size(t.font_size),
+                        t.muted_foreground,
+                    );
                     ui.leaf(Style::default().w(6), (0.0, 0.0), Content::Box);
                 }
                 ui.text_from(label.clone()).truncate();

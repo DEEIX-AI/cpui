@@ -435,7 +435,7 @@ fn tab(
     let mut label = |ui: &mut Ui<'_>| {
         if let Some(icon) = icon {
             ui.open(Style::row().gap(ICON_GAP), Content::Box);
-            ui.icon_leaf(icon, t.font_size + 2.0, color);
+            ui.icon_leaf(icon, super::icon::default_size(t.font_size), color);
         }
         ui.text_leaf_range(text.clone(), t.font_size, color, false);
         if icon.is_some() {

@@ -2,17 +2,11 @@
 
 use std::fmt::{self, Display};
 use std::ops::{Range, RangeInclusive};
-use std::time::Duration;
 
 use super::{Element, Kind, Response, Size, Ui, Widget};
 use crate::IconName;
 use crate::input::Key;
-use crate::platform::Instant;
 use crate::style::{Sizing, Style};
-
-/// How long a stepper is held before it repeats, and how often it then steps.
-const REPEAT_AFTER: Duration = Duration::from_millis(400);
-const REPEAT_EVERY: Duration = Duration::from_millis(80);
 
 mod sealed {
     pub trait Sealed: Sized + 'static + std::fmt::LowerExp {
@@ -572,8 +566,7 @@ impl<N: Num> Widget for NumberInput<'_, N> {
                 // Off at the end it steps toward; also past it, where a step would jump back.
                 let at_end = if up { value >= hi } else { value <= lo };
                 let button = ui.button(label).icon(icon).icon_only().tooltip(label);
-                let button = button.control_size(size).disabled(at_end).response();
-                if stepper_steps(ui, &button) {
+                if button.control_size(size).disabled(at_end).repeat_on_hold().clicked() {
                     value = value.offset(step, up).clamp_to(lo, hi);
                     text.clear();
                     value.write_to(decimals, &mut text);
@@ -606,36 +599,6 @@ impl<N: Num> Widget for NumberInput<'_, N> {
         }
         response
     }
-}
-
-/// Whether the stepper `button` steps this frame: as a press starts, then again and again while
-/// it is held, as the system's steppers do; and on a click from the keyboard. A finger steps as it
-/// lifts, as it may be starting a scroll.
-pub(super) fn stepper_steps(ui: &mut Ui<'_>, button: &Response) -> bool {
-    if ui.ctx.input.touch {
-        return button.clicked;
-    }
-    let key = (button.id, "next");
-    // When it next steps, while held.
-    let next = ui.local(key, || None::<Instant>);
-    let now = ui.ctx.now();
-    let (steps, next) = match (button.pressed, next) {
-        (true, None) => (true, Some(now + REPEAT_AFTER)),
-        (true, Some(at)) if button.hovered && now >= at => {
-            // On the beat, or from now on if it fell behind: no burst to catch up.
-            let on_beat = Some(at + REPEAT_EVERY).filter(|&at| at > now);
-            (true, on_beat.or(Some(now + REPEAT_EVERY)))
-        }
-        // Not due yet, or held off it, waiting for the pointer to come back.
-        (true, Some(_)) => (false, next),
-        // The click that ends a press it stepped on is that press.
-        (false, _) => (button.clicked && next.is_none(), None),
-    };
-    if let Some(at) = next.filter(|_| button.hovered) {
-        ui.ctx.wake_at(at);
-    }
-    ui.local_mut(key, || None, |kept| *kept = next);
-    steps
 }
 
 /// A number written with a set count of decimal places.

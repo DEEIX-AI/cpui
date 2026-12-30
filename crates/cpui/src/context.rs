@@ -502,7 +502,11 @@ pub struct Context {
     /// The installed translations' revision this context last followed.
     #[cfg(feature = "i18n")]
     translations_seen: u64,
-    /// When a tooltip was last showing: the next one soon after needs no wait.
+    /// How long the first tooltip in the window waits on hover.
+    pub(crate) tooltip_delay: Duration,
+    /// A tooltip stays visible between passes, even while the window is idle.
+    pub(crate) tooltip_open: bool,
+    /// Last time a tooltip was still visible before a pass.
     pub(crate) tooltip_at: Option<Instant>,
     /// Whether the hovered widget was pressed: its tooltip stays hidden until the pointer
     /// leaves it, so that it does not cover the popup the press opened.
@@ -614,8 +618,8 @@ pub struct Context {
     /// Those of them that only show something, such as images and icons, whose presses go to a
     /// widget they are in.
     pub(crate) decorations: Vec<(Id, u32)>,
-    /// Labels registered for tooltip hover only, not for pointer presses.
-    pub(crate) tooltip_labels: Vec<(Id, u32)>,
+    /// Bounds of anchors outside the hit list, and whether they observe tooltip hover.
+    pub(crate) passive_anchors: Vec<(Id, u32, bool)>,
     /// Those of them the pointer passes through: laid out, but never hit.
     pub(crate) passive: IdSet<Id>,
     /// By the last layout: the widget each decoration's presses go to.
@@ -781,6 +785,8 @@ pub struct Context {
     /// A canvas or custom area under the pointer that asks for a frame on every move in it.
     pub(crate) pointer_tracked: bool,
     pub(crate) active: Option<Id>,
+    /// A button already clicked on this press. Its next repeat is due at this time.
+    pub(crate) repeat_at: Option<Instant>,
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
@@ -898,6 +904,9 @@ pub struct Context {
     pub(crate) window_controls: crate::ui::window_buttons::Controls,
     pub(crate) toasts: Vec<crate::ui::toast::Entry>,
     pub(crate) toast_position: crate::ui::toast::ToastPosition,
+    pub(crate) toast_style: crate::ui::toast::ToastStyle,
+    /// Space beyond the safe area and bars at each edge.
+    pub(crate) toast_margin: crate::style::Edges,
     /// See [`Ui::set_toast_width`].
     pub(crate) toast_width: Option<f32>,
     /// How far the app's own bars reach in from each edge; see [`Ui::set_toast_insets`].
@@ -989,6 +998,8 @@ impl Context {
             translations_seen: 0,
             tooltip_pressed: false,
             tooltip_hidden: None,
+            tooltip_delay: Duration::from_millis(100),
+            tooltip_open: false,
             tooltip_at: None,
             wake: None,
             turn: None,
@@ -1057,7 +1068,7 @@ impl Context {
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
             decorations: Vec::new(),
-            tooltip_labels: Vec::new(),
+            passive_anchors: Vec::new(),
             passive: IdSet::default(),
             pressed_through: IdMap::default(),
             node_widgets: Vec::new(),
@@ -1143,6 +1154,7 @@ impl Context {
             pointer_outside: false,
             pointer_tracked: false,
             active: None,
+            repeat_at: None,
             touched: None,
             clicked: None,
             press_started: None,
@@ -1199,6 +1211,8 @@ impl Context {
             window_controls: Default::default(),
             toasts: Vec::new(),
             toast_position: Default::default(),
+            toast_style: Default::default(),
+            toast_margin: crate::style::Edges::all(16),
             toast_width: None,
             toast_insets: crate::style::Edges::default(),
             frames: 0,
@@ -1511,6 +1525,9 @@ impl Context {
 
     /// Forgets what the pass before reported: every pass finds these anew.
     fn reset_pass(&mut self) {
+        if std::mem::take(&mut self.tooltip_open) {
+            self.tooltip_at = self.last_time;
+        }
         (self.wake, self.turn) = (None, None);
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
@@ -1566,6 +1583,19 @@ impl Context {
         self.reset_pass();
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.touch_begin();
+        // An input can be built before the label right-clicked in the same frame as a key.
+        // Let that menu open first. A link and its paragraph share the same node.
+        if let Some(hit) = self.secondary
+            && self.focus.is_some()
+            && (self.input.keyboard_origin() || !self.input.text.is_empty())
+            && let Some(&(_, node)) = self.widgets.iter().find(|&&(id, _)| id == hit)
+            && self
+                .selectables
+                .iter()
+                .any(|&(id, n)| n == node && !self.context_menu_targets.contains(&id))
+        {
+            self.input.hold_for_focus(KeySet::default());
+        }
         self.repaint = false;
         self.relayout = false;
         self.fade_theme();
@@ -1614,6 +1644,7 @@ impl Context {
             // A press that stops a fling is not a click.
             let caught = self.catch_fling();
             self.active = self.hot.filter(|_| !caught);
+            self.repeat_at = None;
             self.press_started = self.active.filter(|_| !self.input.touch);
         }
         if self.input.cancel {
@@ -1679,7 +1710,7 @@ impl Context {
         self.widgets.clear();
         self.overlay_anchors.clear();
         self.decorations.clear();
-        self.tooltip_labels.clear();
+        self.passive_anchors.clear();
         self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
@@ -1990,8 +2021,9 @@ impl Context {
                 self.relayout = true;
             }
         }
+        self.measure_toasts();
         self.press_through_decorations();
-        for &(id, node) in &self.tooltip_labels {
+        for &(id, node, _) in &self.passive_anchors {
             let i = node as usize;
             let full = self.tree.window_rect(i);
             let visible = self.clips[i].intersect(full);

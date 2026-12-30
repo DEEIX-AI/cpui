@@ -214,8 +214,8 @@ pub use ui::{
     Segmented, SegmentedItem, SegmentedUi, Select, Sheet, SidebarItem, Slider, Sort, SortDirection,
     Spinner, Statistic, StepItem, Steps, StepsUi, Submenu, Switch, Table, TableColumn,
     TableResponse, TableRow, Tabs, Text, TextInput, TextRun, TextSelection, TimeInput, Timeline,
-    TimelineItem, TimelineUi, Toast, ToastPosition, Toggle, ToggleGroup, ToggleGroupUi, ToggleItem,
-    Tone, Tooltip, Tree, TreeItem, TreeUi, Ui, Widget,
+    TimelineItem, TimelineUi, Toast, ToastPosition, ToastStyle, Toggle, ToggleGroup, ToggleGroupUi,
+    ToggleItem, Tone, Tooltip, Tree, TreeItem, TreeUi, Ui, Widget,
 };
 pub use window::{Attention, Monitor, TitleBarInsets, Window};
 pub use winit::raw_window_handle;

@@ -9,6 +9,7 @@
 use std::iter::Peekable;
 use std::ops::Range;
 
+use cpui_render::Direction;
 use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation};
 
 mod breaks;
@@ -67,6 +68,67 @@ impl std::hash::Hash for LineBox {
 }
 
 pub(crate) const ELLIPSIS: &str = "…";
+
+/// How a label fits its width.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Fit {
+    Wrap(Option<u32>),
+    Cut,
+    Middle,
+}
+
+/// The ellipsis actually drawn. A middle cut replaces source bytes `left..right`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Cut {
+    None,
+    End,
+    Middle {
+        left: u32,
+        right: u32,
+        dir: Direction,
+    },
+}
+
+impl Cut {
+    /// Bytes of the displayed label in the frame and any direction set by omitted text.
+    pub(crate) fn display(
+        self,
+        text: &Range<u32>,
+        lines: &[(u32, u32)],
+    ) -> (Range<u32>, Option<Direction>) {
+        match self {
+            Self::Middle { dir, .. } => (lines[0].0..lines[0].1, Some(dir)),
+            _ => (text.clone(), None),
+        }
+    }
+
+    /// Maps a caret on the displayed line back to the unabridged label.
+    pub(crate) fn source_offset(self, at: usize) -> usize {
+        match self {
+            Self::Middle { left, right, .. } if at >= left as usize + ELLIPSIS.len() => {
+                right as usize + (at - left as usize - ELLIPSIS.len())
+            }
+            _ => at,
+        }
+    }
+
+    /// A selection touching the hidden range highlights its marker.
+    pub(crate) fn display_offset(self, at: usize, end: bool) -> usize {
+        match self {
+            Self::Middle { left, right, .. } if at > left as usize => {
+                let marker = left as usize + ELLIPSIS.len();
+                if at >= right as usize {
+                    marker + (at - right as usize)
+                } else if end {
+                    marker
+                } else {
+                    left as usize
+                }
+            }
+            _ => at,
+        }
+    }
+}
 
 /// Direction of the paragraph containing byte `at`.
 pub(crate) fn paragraph_dir(text: &str, at: usize) -> cpui_render::Direction {
@@ -276,6 +338,47 @@ pub(crate) fn truncate(
         prev = Some(here);
     }
     range.start + text[range.start..end].trim_end_matches(BLANK).len()
+}
+
+/// Fits both ends as a single line. Probe by grapheme count, so even a very long label only
+/// needs the boundaries near its ends. Shaping the joined text includes tracking and kerning.
+pub(crate) fn truncate_middle(
+    text: &str,
+    width: f32,
+    mut measure: impl FnMut(&str, Direction) -> f32,
+) -> Cut {
+    let dir = paragraph_dir(text, 0);
+    let mut line = String::new();
+    let (mut left, mut right) = (0, text.len());
+    let mut fits = |prefix, suffix| {
+        let Some((a, _)) = text.grapheme_indices(true).nth(prefix) else {
+            return false;
+        };
+        let Some((b, g)) = text.grapheme_indices(true).nth_back(suffix) else {
+            return false;
+        };
+        if a > b {
+            return false;
+        }
+        line.clear();
+        line.push_str(&text[..a]);
+        line.push_str(ELLIPSIS);
+        line.push_str(&text[b + g.len()..]);
+        if measure(&line, dir) > width {
+            return false;
+        }
+        (left, right) = (a, b + g.len());
+        true
+    };
+    fit_boundary(text.len(), |n| {
+        let (long, short) = (n.div_ceil(2), n / 2);
+        fits(long, short) || long != short && fits(short, long)
+    });
+    Cut::Middle {
+        left: left as u32,
+        right: right as u32,
+        dir,
+    }
 }
 
 /// Finds a fitting prefix between ordered candidates. Probe outward first so a narrow line does
