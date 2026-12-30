@@ -541,20 +541,74 @@ impl Frame<'_> {
     /// frame.pixels((10.0, 10.0), 2, 2, &rgba, clip);
     /// # });
     /// ```
-    pub fn pixels(&mut self, (x, y): (f32, f32), width: u32, height: u32, rgba: &[u8], clip: Rect) {
+    pub fn pixels(&mut self, at: (f32, f32), width: u32, height: u32, rgba: &[u8], clip: Rect) {
+        let Some(stride) = (width as usize).checked_mul(4) else {
+            return;
+        };
+        self.unscaled::<false>(at, (width, height), stride, rgba, clip);
+    }
+
+    /// Draws an opaque BGRA8 image without scaling. The top left is logical, rounded to a
+    /// physical pixel. Width and height are physical pixels. The source alpha byte is ignored.
+    ///
+    /// `stride` is the distance in bytes between rows, at least `width * 4`. The last row
+    /// needs no padding. An invalid layout or short buffer draws nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // Red over blue, with four padding bytes after the first pixel.
+    /// let pixels = [0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 0, 0];
+    /// frame.bgra_opaque((10.0, 10.0), 1, 2, 8, &pixels, frame.bounds());
+    /// # });
+    /// ```
+    pub fn bgra_opaque(
+        &mut self,
+        at: (f32, f32),
+        width: u32,
+        height: u32,
+        stride: usize,
+        pixels: &[u8],
+        clip: Rect,
+    ) {
+        self.unscaled::<true>(at, (width, height), stride, pixels, clip);
+    }
+
+    fn unscaled<const BGRA: bool>(
+        &mut self,
+        (x, y): (f32, f32),
+        (width, height): (u32, u32),
+        stride: usize,
+        pixels: &[u8],
+        clip: Rect,
+    ) {
         let opacity = self.pixel_opacity();
-        if opacity == 0 || rgba.len() < (width as usize) * (height as usize) * 4 {
+        let Some(row) = (width as usize).checked_mul(4) else {
+            return;
+        };
+        let Some(last) = height.checked_sub(1) else {
+            return;
+        };
+        let needed = (last as usize).checked_mul(stride).and_then(|n| n.checked_add(row));
+        if opacity == 0
+            || row == 0
+            || stride < row
+            || needed.is_none_or(|n| n > pixels.len())
+            || width > i32::MAX as u32
+            || height > i32::MAX as u32
+        {
             return;
         }
         let area = IRect::new(
-            pixel_round(x * self.scale) + self.shift.0,
-            pixel_round(y * self.scale) + self.shift.1,
+            pixel_round(x * self.scale).saturating_add(self.shift.0),
+            pixel_round(y * self.scale).saturating_add(self.shift.1),
             width as i32,
             height as i32,
         );
         let clip = self.clip(clip);
         self.settle(area.intersect(clip));
-        self.canvas.rgba(area, rgba, opacity, clip);
+        self.canvas.image_rows::<BGRA>(area, stride, pixels, opacity, clip);
     }
 
     /// Draws a non-premultiplied RGBA image scaled to `rect` (logical pixels), unfiltered.

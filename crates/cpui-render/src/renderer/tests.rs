@@ -576,6 +576,39 @@ fn scaled_pixels_take_the_nearest_source_pixel() {
     assert_eq!((at(1, 2), at(10, 2), at(5, 9)), (0, 0, 0));
 }
 
+#[test]
+fn padded_bgra_ignores_source_alpha_and_never_writes_a_short_image() {
+    // The last row has no trailing padding. The left column lies outside the clip.
+    let src = [
+        0, 0, 255, 0, 0, 255, 0, 1, 7, 8, 9, 255, 0, 0, 0, 60, 30, 15, 0,
+    ];
+    let mut renderer = Renderer::offscreen(3.0, 2.0, 1.0, Color::hex(0x102030)).unwrap();
+    let draw = |renderer: &mut Renderer, bgra, opacity| {
+        renderer.draw(|frame| {
+            let clip = Rect::new(1.0, 0.0, 1.0, 2.0);
+            frame.with_opacity(opacity, |frame| {
+                if bgra {
+                    frame.bgra_opaque((0.0, 0.0), 2, 2, 11, &src, clip);
+                } else {
+                    frame.pixels((1.0, 0.0), 1, 2, &[0, 255, 0, 255, 15, 30, 60, 255], clip);
+                }
+            });
+            if bgra {
+                for stride in [7, 11, usize::MAX] {
+                    frame.bgra_opaque((0.0, 0.0), 2, 2, stride, &src[..18], frame.bounds());
+                }
+            }
+        });
+        renderer.snapshot().unwrap().pixels.clone()
+    };
+    for opacity in [1.0, 0.5] {
+        assert_eq!(
+            draw(&mut renderer, true, opacity),
+            draw(&mut renderer, false, opacity)
+        );
+    }
+}
+
 /// Boundaries stay exact when scaling tens of thousands of pixels wide.
 #[test]
 fn scaled_pixels_stay_aligned_far_from_the_left_edge() {

@@ -700,6 +700,9 @@ object and pass an empty slice for an unchanged area. Change the revision for a 
 In `paint`, `frame.damage_rect()` gives the active clip in physical frame pixels, which can
 include changes an older buffer missed. Draw all content intersecting it.
 
+For unscaled opaque BGRA capture buffers, `frame.bgra_opaque` accepts a byte stride,
+ignores the alpha byte and requires no padding after the last row.
+
 For art that moves on its own, such as a waveform or a meter, declare the area `animated()`
 instead of calling `ui.request_repaint()`. While it shows, `App::paint` draws it again on every
 refresh and `ui` does not run, which costs far less CPU. `paint` reads what changes itself, such
