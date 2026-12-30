@@ -58,12 +58,6 @@ impl Popups {
     pub(super) fn index_of(&self, id: WindowId) -> Option<usize> {
         self.windows.iter().position(|popup| popup.window.id() == id)
     }
-
-    /// Closes every popup window, as the window is hidden or minimized.
-    pub(super) fn close(&mut self) {
-        self.windows.clear();
-        self.pointer = None;
-    }
 }
 
 impl View {
@@ -107,15 +101,19 @@ impl View {
         self.ctx.set_screen(screen, shadows);
     }
 
+    /// Keep the indices of surviving popups and drop presses that can no longer end.
+    pub(super) fn truncate_popups(&mut self, count: usize) {
+        if count < self.popups.windows.len() {
+            self.other_buttons.retain(|&(_, popup)| popup.is_none_or(|index| index < count));
+            self.popups.windows.truncate(count);
+            self.popups.pointer = self.popups.pointer.filter(|&at| at < count);
+        }
+    }
+
     /// Gives each popup of the frame just drawn its window, and draws it.
     pub(super) fn draw_popups<A: App>(&mut self, event_loop: &ActiveEventLoop, app: &mut A) {
         let count = self.ctx.detached().len();
-        // A removed popup can no longer deliver the matching button release.
-        if count < self.popups.windows.len() {
-            self.other_buttons.retain(|&(_, popup)| popup.is_none_or(|index| index < count));
-        }
-        self.popups.windows.truncate(count);
-        self.popups.pointer = self.popups.pointer.filter(|&at| at < count);
+        self.truncate_popups(count);
         if count == 0 || !self.shown {
             return;
         }
@@ -205,6 +203,16 @@ impl View {
 
     /// Input and events of popup window `index`, which are those of the window at other places.
     pub(super) fn popup_event(&mut self, index: usize, event: WindowEvent, trace: bool) {
+        if matches!(event, WindowEvent::Destroyed) {
+            // The next frame recreates any still-open popup at its original index.
+            if self.popups.pointer.is_some_and(|at| at >= index) {
+                self.ctx.cancel_pointer();
+                self.ctx.pointer_left();
+            }
+            self.truncate_popups(index);
+            self.redraw();
+            return;
+        }
         // From the popup window's corner to the window's content.
         let Some(&(x, y, ..)) = self.ctx.detached().get(index).map(|popup| &popup.pixels) else {
             return;

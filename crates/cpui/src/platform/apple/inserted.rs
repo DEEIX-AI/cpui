@@ -2,7 +2,6 @@
 //! from the emoji picker.
 
 use std::cell::{Cell, RefCell};
-use std::ffi::{CStr, c_char};
 use std::sync::OnceLock;
 
 use objc2::encode::{Encode, Encoding};
@@ -13,7 +12,7 @@ use winit::event::{ElementState, KeyEvent};
 use winit::keyboard::Key;
 use winit::window::Window;
 
-use super::ns_view;
+use super::{ns_view, try_rust_string};
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -104,10 +103,7 @@ extern "C-unwind" fn insert_text(
             } else {
                 (text as *const AnyObject).cast_mut()
             };
-            string.as_ref().and_then(|s| {
-                let utf8: *const c_char = msg_send![s, UTF8String];
-                (!utf8.is_null()).then(|| CStr::from_ptr(utf8).to_string_lossy().into_owned())
-            })
+            try_rust_string(string)
         });
         (marked.as_bool(), inserted)
     };

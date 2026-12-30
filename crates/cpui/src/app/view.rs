@@ -868,13 +868,13 @@ impl View {
         }
         self.sync_ime(&output, tapped, composing, trace);
         if let Some(text) = &output.clipboard {
-            platform::set_clipboard_text(text);
-            if trace {
+            let written = platform::set_clipboard_text(&window, text);
+            if trace && written {
                 eprintln!("cpui: clipboard set, {} chars", text.chars().count());
             }
         }
         if let (Some(image), Some(write)) = (&output.clipboard_image, self.ctx.write_image) {
-            write(image);
+            write(&window, image);
             if trace {
                 let (width, height) = image.size();
                 eprintln!("cpui: clipboard set, {width} x {height} image");
@@ -955,7 +955,7 @@ impl View {
         self.ctx.input.pointer = None;
         self.edge = None;
         self.ctx.set_window_focused(false);
-        self.popups.close();
+        self.truncate_popups(0);
         let Some(surface) = &mut self.surface else {
             return;
         };
@@ -1005,7 +1005,7 @@ impl View {
                 || (cfg!(windows) && window.is_minimized() == Some(true))
         });
         if self.minimized {
-            self.popups.close();
+            self.truncate_popups(0);
             self.pause_frames();
             return;
         }

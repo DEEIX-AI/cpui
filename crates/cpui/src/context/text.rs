@@ -23,6 +23,29 @@ pub(crate) enum EditCommand {
 }
 
 impl Context {
+    pub(crate) fn copy_text(&mut self, text: String) {
+        (self.clipboard, self.clipboard_image) = (Some(text), None);
+    }
+
+    /// A window that can acknowledge a cut writes it before the input removes the text.
+    /// Other hosts receive the request with the frame as they do for Copy.
+    pub(crate) fn cut_text(&mut self, text: &str) -> bool {
+        let written = self
+            .native
+            .as_deref()
+            .filter(|_| cfg!(any(windows, target_os = "macos")))
+            .map(|window| crate::platform::set_clipboard_text(window, text));
+        #[cfg(test)]
+        let written = written.or_else(|| self.write_cut.map(|write| write(text)));
+        match written {
+            Some(false) => return false,
+            // An earlier copy in this frame must not overwrite the cut.
+            Some(true) => (self.clipboard, self.clipboard_image) = (None, None),
+            None => self.copy_text(text.to_owned()),
+        }
+        true
+    }
+
     /// Wraps text to its laid-out width, up to its line clamp, or ellipsizes unwrapped overflow, and
     /// writes back heights.
     pub(super) fn wrap_texts(&mut self, renderer: &Renderer) {
@@ -412,8 +435,7 @@ impl Context {
         if self.edit_command.take_if(|c| *c == (id, EditCommand::Copy)).is_some()
             && cursor.has_selection()
         {
-            let text = &self.text_of_node(node)[cursor.selection()];
-            self.clipboard = Some(text.to_owned());
+            self.copy_text(self.text_of_node(node)[cursor.selection()].to_owned());
             self.touch.owner = None;
         }
         if self.input.keys.contains(&Key::Escape) {
@@ -424,7 +446,7 @@ impl Context {
             self.claim_keys(KeySet::of(&[Key::Escape, Key::Copy]));
         }
         if self.input.keys.contains(&Key::Copy) && self.focus.is_none() && !range.is_empty() {
-            self.clipboard = Some(self.text_of_node(node)[range.clone()].to_owned());
+            self.copy_text(self.text_of_node(node)[range.clone()].to_owned());
         }
         if self.touch.owner == Some(id) && !range.is_empty() {
             let ends = [(range.start, false), (range.end, true)]

@@ -88,3 +88,20 @@ fn other_frames_do_not_restart_retries_for_a_busy_surface() {
     assert!(presenter.surfaces[0].purgeable);
     assert_eq!(presenter.purgeable_at(), None);
 }
+
+#[test]
+fn a_detached_layer_does_not_keep_the_last_frame() {
+    let root = CALayer::new();
+    let layer = CALayer::new();
+    root.addSublayer(&layer);
+    let mut presenter = Presenter::with_layer(layer.clone());
+    presenter.resize(4, 4, 1.0);
+    assert!(presenter.frame(|_, _| None));
+    // SAFETY: The layer and its contents are read on the thread that created them.
+    assert!(unsafe { layer.contents() }.is_some());
+
+    drop(presenter);
+    assert!(layer.superlayer().is_none());
+    // SAFETY: We still own the layer on the same thread.
+    assert!(unsafe { layer.contents() }.is_none());
+}

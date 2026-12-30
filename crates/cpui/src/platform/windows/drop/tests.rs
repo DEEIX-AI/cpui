@@ -4,15 +4,18 @@ use std::rc::Rc;
 
 use windows::Win32::Foundation::POINTL;
 use windows::Win32::System::Ole::{
-    DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget, OleGetClipboard,
+    CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget,
+    OleGetClipboard,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
+use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
 
+use super::super::{drag::drop_files, put, replace_clipboard, write_text};
 use super::{DropState, Shared, Target};
 
 /// A window without a frame, whose client area starts where it does.
-fn window() -> windows_sys::Win32::Foundation::HWND {
+fn window() -> HWND {
     let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
     // SAFETY: a plain window of a system class, destroyed by the caller.
     unsafe {
@@ -33,40 +36,6 @@ fn window() -> windows_sys::Win32::Foundation::HWND {
     }
 }
 
-/// Puts the files on the clipboard, as a file manager does for a drag.
-fn put_files(paths: &[&str]) {
-    use windows_sys::Win32::System::DataExchange::{
-        CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData,
-    };
-    use windows_sys::Win32::System::Memory::{
-        GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock,
-    };
-    use windows_sys::Win32::UI::Shell::DROPFILES;
-
-    let list: Vec<u16> =
-        paths.iter().flat_map(|p| p.encode_utf16().chain([0])).chain([0]).collect();
-    let header = std::mem::size_of::<DROPFILES>();
-    // SAFETY: the memory is sized for the header and the list, filled before the clipboard takes
-    // it over, and the clipboard is closed again.
-    unsafe {
-        let global = GlobalAlloc(GMEM_MOVEABLE, header + list.len() * 2);
-        let ptr = GlobalLock(global).cast::<u8>();
-        let files = DROPFILES {
-            pFiles: header as u32,
-            pt: std::mem::zeroed(),
-            fNC: 0,
-            fWide: 1,
-        };
-        ptr.cast::<DROPFILES>().write_unaligned(files);
-        std::ptr::copy_nonoverlapping(list.as_ptr().cast::<u8>(), ptr.add(header), list.len() * 2);
-        GlobalUnlock(global);
-        assert!(OpenClipboard(std::ptr::null_mut()) != 0);
-        EmptyClipboard();
-        SetClipboardData(15, global);
-        CloseClipboard();
-    }
-}
-
 #[test]
 fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
     let handle = window();
@@ -81,7 +50,8 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
         kinds: Cell::default(),
     });
     let target: IDropTarget = Target(Rc::clone(&shared)).into();
-    crate::platform::windows::set_text("a link\r\nsecond line");
+    assert!(write_text(handle, "a link\r\nsecond line"));
+    assert!(!write_text(handle, "partial\0text"));
     // SAFETY: the clipboard holds the text just put there.
     let data = unsafe { OleGetClipboard() }.expect("the clipboard as a data object");
     let keys = MODIFIERKEYS_FLAGS(0);
@@ -108,7 +78,15 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
     assert_eq!(drops.at, Some((10.0, 10.0)));
 
     // Files come as paths.
-    put_files(&["C:\\Temp\\a.txt", "C:\\Temp\\b.txt"]);
+    let paths = [
+        PathBuf::from(r"C:\Temp\a.txt"),
+        PathBuf::from(r"C:\Temp\b.txt"),
+    ];
+    let bytes = drop_files(&paths);
+    assert_eq!(
+        replace_clipboard(handle, || put(u32::from(CF_HDROP.0), &bytes)),
+        Some(true)
+    );
     // SAFETY: as above.
     let files = unsafe { OleGetClipboard() }.expect("the clipboard as a data object");
     let mut effect = DROPEFFECT_COPY;
@@ -120,14 +98,7 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
     );
     // SAFETY: as above.
     unsafe { target.Drop(&files, keys, at, &mut effect) }.unwrap();
-    let paths = shared.state.take().unwrap().files;
-    assert_eq!(
-        paths,
-        [
-            PathBuf::from("C:\\Temp\\a.txt"),
-            PathBuf::from("C:\\Temp\\b.txt")
-        ]
-    );
+    assert_eq!(shared.state.take().unwrap().files, paths);
 
     // A source that does not allow a copy gets none.
     let mut effect: DROPEFFECT = DROPEFFECT_MOVE;

@@ -464,10 +464,12 @@ impl Presenter {
 }
 
 impl Drop for Presenter {
-    /// Takes the sublayer off the window, which outlives it when a renderer is made anew.
+    /// Release the last image even if Core Animation keeps the detached layer alive.
     fn drop(&mut self) {
         CATransaction::begin();
         CATransaction::setDisableActions(true);
+        // SAFETY: This is our own layer on its creating thread. Nil clears its contents.
+        unsafe { self.layer.setContents(None) };
         self.layer.removeFromSuperlayer();
         CATransaction::commit();
     }

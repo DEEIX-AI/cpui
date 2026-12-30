@@ -314,7 +314,8 @@ pub struct FrameOutput {
     pub wake: Option<Instant>,
     /// Pointer shape.
     pub cursor: CursorIcon,
-    /// Copied or cut text for the system clipboard.
+    /// Copied or cut text for the system clipboard. Hosts that receive a cut here have no
+    /// acknowledgement step. The selection has already been removed and can be undone.
     pub clipboard: Option<String>,
     /// A copied image for the system clipboard, instead of text.
     pub clipboard_image: Option<crate::ClipboardImage>,
@@ -556,10 +557,13 @@ pub struct Context {
     last_press: Option<(Instant, (f32, f32))>,
     /// Text or an image copied this frame; copying one drops the other.
     pub(crate) clipboard: Option<String>,
+    /// Simulates a synchronous clipboard write without changing the system clipboard.
+    #[cfg(test)]
+    pub(crate) write_cut: Option<fn(&str) -> bool>,
     pub(crate) clipboard_image: Option<crate::ClipboardImage>,
     /// Writes an image to the system clipboard. Set once an image is copied, so that apps that
     /// copy none link none of it, nor the PNG decoder Windows needs.
-    pub(crate) write_image: Option<fn(&crate::ClipboardImage)>,
+    pub(crate) write_image: Option<fn(&winit::window::Window, &crate::ClipboardImage)>,
     pub(crate) title: Shown,
     pub(crate) quit: bool,
     pub(crate) fullscreen: Option<bool>,
@@ -1011,6 +1015,8 @@ impl Context {
             clicks: 0,
             last_press: None,
             clipboard: None,
+            #[cfg(test)]
+            write_cut: None,
             clipboard_image: None,
             write_image: None,
             title: Shown::default(),
@@ -2114,6 +2120,13 @@ impl Context {
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
                 != (viewport, extent, n.rect.w, n.rect.h)
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
+            // A multiline field wraps at the previous width. A focused field also
+            // reports its caret in window coordinates, even when a parent scrolled.
+            if state.frame != n.rect
+                && let Content::Input { focused, .. } = self.elements[node as usize]
+            {
+                self.relayout |= focused || !horizontal && state.frame.w != n.rect.w;
+            }
             // What was built for an overflow that is gone, as its bar, goes with another pass.
             let overflowed = state.overflows();
             let viewport_reader = state.viewport_query.take();

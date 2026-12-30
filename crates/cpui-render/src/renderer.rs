@@ -1,6 +1,7 @@
 //! The renderer and frame drawing.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,9 +58,8 @@ pub struct Renderer {
     damage: Option<Region>,
     /// Pixels declared to move next frame; see [`Self::scroll_next_frame`].
     moved: Option<Move>,
-    /// Changes of recent frames, `[0]` the last; `None` means everything. Buffers rotate, so a
-    /// redraw must catch up on them.
-    history: [Option<Change>; HISTORY],
+    /// Recent partial frames, newest first. A full frame invalidates all older changes.
+    history: VecDeque<Change>,
     /// See [`Self::changed_rects`].
     changed: Region,
     /// The next frame must be redrawn whole.
@@ -546,7 +546,6 @@ const HISTORY: usize = 4;
 type Move = (IRect, (i32, i32));
 
 /// What a drawn frame changed: the pixels it moved, then the areas it redrew.
-#[derive(Clone, Copy)]
 struct Change {
     damage: Region,
     moved: Option<Move>,
@@ -559,32 +558,29 @@ struct Change {
 /// what an earlier frame redrew inside it moves along with the later frames. Otherwise, and with
 /// a wallpaper, which stays in place behind the content, the moved rectangles are redrawn.
 fn plan(
-    damage: Region,
+    damage: &Region,
     moved: Option<Move>,
     age: Option<u32>,
     wall: bool,
-    all: IRect,
-    history: &[Option<Change>; HISTORY],
+    history: &VecDeque<Change>,
 ) -> Option<(Region, Option<Move>)> {
-    let missed = history.get(..age?.checked_sub(1)? as usize)?;
-    if missed.iter().any(Option::is_none) {
+    if age == Some(1) && moved.is_none() {
+        return Some((*damage, None));
+    }
+    let missed = age?.checked_sub(1)? as usize;
+    if missed > history.len() {
         return None;
     }
-    let changes = || missed.iter().flatten();
-    let mut region = damage;
-    let mut moves = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
-    let shared = match moves.next() {
-        Some(&(first, _)) if !wall && moves.all(|&(rect, _)| rect == first) => {
-            Some(first.intersect(all))
-        }
-        Some(_) => {
-            let moved = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
-            moved.for_each(|&(rect, _)| region.add(rect));
-            None
-        }
-        None => None,
-    };
-    let Some(rect) = shared.filter(|rect| !rect.is_empty()) else {
+    let changes = || history.iter().take(missed);
+    let mut region = *damage;
+    let mut moves = moved
+        .iter()
+        .chain(changes().filter_map(|c| c.moved.as_ref()))
+        .map(|&(rect, _)| rect);
+    let first = moves.next();
+    let shared = first.filter(|&rect| !wall && moves.clone().all(|other| other == rect));
+    let Some(rect) = shared else {
+        first.into_iter().chain(moves).for_each(|rect| region.add(rect));
         changes().for_each(|c| region.merge(&c.damage));
         return Some((region, None));
     };
@@ -606,33 +602,6 @@ fn plan(
         return Some((region, None));
     }
     Some((region, (by != (0, 0)).then_some((rect, by))))
-}
-
-/// The parts of `rect` that moving its pixels by `(dx, dy)` leaves behind.
-fn left_behind(rect: IRect, (dx, dy): (i32, i32)) -> [IRect; 2] {
-    let rows = if dy > 0 {
-        IRect {
-            y1: rect.y0 + dy,
-            ..rect
-        }
-    } else {
-        IRect {
-            y0: rect.y1 + dy,
-            ..rect
-        }
-    };
-    let columns = if dx > 0 {
-        IRect {
-            x1: rect.x0 + dx,
-            ..rect
-        }
-    } else {
-        IRect {
-            x0: rect.x1 + dx,
-            ..rect
-        }
-    };
-    [rows, columns]
 }
 
 /// Damage reaching this many tenths of the window redraws it whole.
@@ -689,6 +658,16 @@ pub struct Snapshot {
     pub width: u32,
     /// The height in physical pixels.
     pub height: u32,
+}
+
+impl Snapshot {
+    fn blank(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            pixels: vec![0; width as usize * height as usize],
+        }
+    }
 }
 
 /// Coverage tables for dark ink (`[0]`, light surfaces) and light ink (`[1]`, dark surfaces).
@@ -895,11 +874,7 @@ impl Renderer {
     fn image_target(width: f32, height: f32, scale: f32) -> Target {
         let (w, h) = ((width * scale) as u32, (height * scale) as u32);
         Target::Image(Images {
-            images: vec![Snapshot {
-                pixels: vec![0; (w * h) as usize],
-                width: w,
-                height: h,
-            }],
+            images: vec![Snapshot::blank(w, h)],
             last: 0,
             drawn: vec![0],
             serial: 0,
@@ -931,7 +906,7 @@ impl Renderer {
             threads: 0,
             damage: None,
             moved: None,
-            history: [None; HISTORY],
+            history: VecDeque::new(),
             changed: Region::EMPTY,
             stale: true,
             wallpaper: None,
@@ -948,17 +923,13 @@ impl Renderer {
     #[must_use]
     pub fn with_buffers(mut self, buffers: usize) -> Renderer {
         if let Target::Image(images) = &mut self.target {
-            let first = &images.images[0];
-            let blank = Snapshot {
-                pixels: vec![0; first.pixels.len()],
-                width: first.width,
-                height: first.height,
-            };
-            images.images.resize_with(buffers.max(1), || Snapshot {
-                pixels: blank.pixels.clone(),
-                ..blank
-            });
+            // Preserve the last completed frame even when its slot is being removed.
+            images.images.swap(0, images.last);
+            images.last = 0;
+            let (w, h) = (images.images[0].width, images.images[0].height);
+            images.images.resize_with(buffers.max(1), || Snapshot::blank(w, h));
             images.drawn = vec![0; images.images.len()];
+            self.history.clear();
         }
         self
     }
@@ -1277,13 +1248,19 @@ impl Renderer {
         }
     }
 
-    /// Returns the size of the window or offscreen image in logical pixels.
-    pub fn logical_size(&self) -> (f32, f32) {
+    // Damage and scroll copies use the same physical bounds. A resize invalidates both.
+    fn pixel_bounds(&self) -> IRect {
         let (w, h) = match &self.target {
             Target::Window(_, presenter) => presenter.size(),
             Target::Image(images) => (images.images[0].width, images.images[0].height),
         };
-        (w as f32 / self.scale, h as f32 / self.scale)
+        IRect::new(0, 0, w as i32, h as i32)
+    }
+
+    /// Returns the size of the window or offscreen image in logical pixels.
+    pub fn logical_size(&self) -> (f32, f32) {
+        let bounds = self.pixel_bounds();
+        (bounds.x1 as f32 / self.scale, bounds.y1 as f32 / self.scale)
     }
 
     /// Declares that the next [`Self::draw`] covers `rect` with opaque content, so the background
@@ -1309,7 +1286,7 @@ impl Renderer {
     /// # Examples
     ///
     /// ```
-    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 3);
+    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 16);
     /// ```
     pub const MAX_CHANGED_RECTS: usize = crate::region::MAX;
 
@@ -1346,7 +1323,7 @@ impl Renderer {
     /// Without a declaration the whole frame is redrawn. With one, only these areas and those the
     /// current buffer missed are redrawn.
     pub fn damage_next_frame(&mut self, rect: Rect) {
-        let area = rect.to_pixels_outer(self.scale);
+        let area = rect.to_pixels_outer(self.scale).intersect(self.pixel_bounds());
         self.damage.get_or_insert(Region::EMPTY).add(area);
     }
 
@@ -1384,45 +1361,30 @@ impl Renderer {
             true => pixel_round(v * scale),
             false => pixel(inward(v * scale)),
         };
+        // Only visible pixels can be copied. Clip before finding the exposed edges.
+        let bounds = self.pixel_bounds();
+        let outer = area.to_pixels_outer(scale).intersect(bounds);
         let inner = IRect {
             x0: edge(area.x, f32::ceil),
             y0: edge(area.y, f32::ceil),
             x1: edge(area.right(), f32::floor),
             y1: edge(area.bottom(), f32::floor),
-        };
+        }
+        .intersect(bounds);
         let by = ((dx * scale).round() as i32, (dy * scale).round() as i32);
         let copied = self.moved.is_none()
             && whole(dx)
             && whole(dy)
             && by.0.unsigned_abs() < inner.width() as u32
             && by.1.unsigned_abs() < inner.height() as u32;
+        let damage = self.damage.get_or_insert(Region::EMPTY);
         if !copied {
-            self.damage_next_frame(area);
+            damage.add(outer);
             return;
         }
         self.moved = Some((inner, by));
-        let outer = area.to_pixels_outer(scale);
-        let damage = self.damage.get_or_insert(Region::EMPTY);
-        let part = [
-            IRect {
-                y1: inner.y0,
-                ..outer
-            },
-            IRect {
-                y0: inner.y1,
-                ..outer
-            },
-            IRect {
-                x1: inner.x0,
-                ..outer
-            },
-            IRect {
-                x0: inner.x1,
-                ..outer
-            },
-        ];
-        let strips = left_behind(inner, by).into_iter().chain(part);
-        strips.filter(|strip| !strip.is_empty()).for_each(|strip| damage.add(strip));
+        // Redraw both the newly exposed pixels and the partially covered fringe.
+        damage.add_except(outer, inner.copy_destination(by));
     }
 
     /// Draws a frame and presents it (offscreen, only into the image).
@@ -1461,9 +1423,9 @@ impl Renderer {
             self.gamma = gammas_for(contrast);
             self.stale = true;
         }
-        self.changed = Region::EMPTY;
+        self.changed.clear();
         if !self.stale
-            && self.damage.as_ref().is_some_and(|r| r.area() == 0)
+            && self.damage.as_ref().is_some_and(Region::is_empty)
             && match &self.target {
                 Target::Window(_, presenter) => presenter.retains(
                     #[cfg(windows)]
@@ -1496,8 +1458,8 @@ impl Renderer {
             Covered::new(area, [0.0; 4])
         });
         let declared = self.damage.take();
+        let requested = declared.as_ref().filter(|_| !self.stale);
         let moved = self.moved.take().filter(|_| !self.stale);
-        let requested = declared.filter(|_| !self.stale);
         let history = &self.history;
         let based: &[(IRect, u32)] = if transparent { &[] } else { &self.base };
         let (pending, threads) = (&mut self.pending, self.threads);
@@ -1559,22 +1521,19 @@ impl Renderer {
             };
             // An `age`-frames-old buffer needs the later changes; unknown or too old redraws all.
             let total = i64::from(all.x1) * i64::from(all.y1);
-            let plan = requested
-                .and_then(|damage| plan(damage, moved, age, wall.is_some(), all, history))
-                .filter(|(r, _)| r.area() * 10 < total * PARTIAL_LIMIT);
-            if let Some((region, moved)) = plan {
-                let mut painted = Region::EMPTY;
+            if let Some(damage) = requested
+                && let Some((mut region, moved)) = plan(damage, moved, age, wall.is_some(), history)
+                && region.area() * 10 < total * PARTIAL_LIMIT
+            {
                 if let Some((rect, by)) = moved {
                     canvas.threads = threads_for(rect.pixels());
                     canvas.move_rect(rect, by, seam);
-                    painted.add(rect);
                 }
                 for &rect in region.iter() {
                     let rect = rect.intersect(all);
                     if rect.is_empty() {
                         continue;
                     }
-                    painted.add(rect);
                     let mut canvas = canvas.limited(rect);
                     canvas.threads = threads_for(rect.pixels());
                     if transparent {
@@ -1589,7 +1548,11 @@ impl Renderer {
                     }
                     draw(canvas);
                 }
-                return Some(painted);
+                // Report copied pixels to the presenter without painting them again.
+                if let Some((rect, _)) = moved {
+                    region.add(rect);
+                }
+                return Some(region);
             }
 
             canvas.threads = threads_for(all.pixels());
@@ -1638,13 +1601,25 @@ impl Renderer {
         self.base.clear();
         if drawn && let Some(image) = image {
             // Against the last frame, not what a rotating buffer had to catch up on.
-            match requested {
-                Some(damage) => (damage.iter().chain(moved.iter().map(|(rect, _)| rect)))
-                    .for_each(|rect| self.changed.add(rect.intersect(image))),
-                None => self.changed.add(image),
+            if let Some(damage) = requested {
+                self.changed.merge(damage);
+                if let Some((rect, _)) = moved {
+                    self.changed.add(rect);
+                }
+                // A single offscreen buffer is always current. Only rotating buffers need history.
+                if !matches!(&self.target, Target::Image(images) if images.images.len() == 1) {
+                    if self.history.len() == HISTORY {
+                        self.history.pop_back();
+                    }
+                    self.history.push_front(Change {
+                        damage: *damage,
+                        moved,
+                    });
+                }
+            } else {
+                self.changed.add(image);
+                self.history.clear();
             }
-            self.history.rotate_right(1);
-            self.history[0] = requested.map(|damage| Change { damage, moved });
             self.stale = false;
         } else if drawn {
             // Nothing of this frame reached a buffer: the next one draws everything.
@@ -1680,18 +1655,18 @@ impl Renderer {
         height: f32,
         mut paint: impl FnMut(&mut Frame<'_>),
     ) -> Snapshot {
-        let (w, h) = (
-            (width * self.scale).round().max(0.0) as usize,
-            (height * self.scale).round().max(0.0) as usize,
-        );
         // Clear, and drawn once: the canvas keeps alpha.
-        let mut pixels = vec![0; w * h];
+        let mut image = Snapshot::blank(
+            (width * self.scale).round() as u32,
+            (height * self.scale).round() as u32,
+        );
+        let (w, h) = (image.width as usize, image.height as usize);
         let mut glyphs = self.fonts.0.borrow_mut();
         glyphs.note_scale(self.scale);
         glyphs.new_frame();
         let bounds = Rect::new(0.0, 0.0, width, height);
         {
-            let mut canvas = Canvas::new(&mut pixels, w, h, w);
+            let mut canvas = Canvas::new(&mut image.pixels, w, h, w);
             canvas.alpha = true;
             canvas.threads = thread_count(self.threads, w * h);
             let mut frame = Frame {
@@ -1718,11 +1693,7 @@ impl Renderer {
             paint(&mut frame);
             frame.flush();
         }
-        Snapshot {
-            pixels,
-            width: w as u32,
-            height: h as u32,
-        }
+        image
     }
 }
 

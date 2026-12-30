@@ -211,7 +211,7 @@ pub(super) fn list() -> Vec<FontFamily> {
 
 /// Returns the families in `paths`, each with its face nearest regular. Skips non-fonts and fonts
 /// without drawable glyphs.
-#[cfg(any(not(target_vendor = "apple"), all(test, target_os = "macos")))]
+#[cfg(any(not(target_vendor = "apple"), test))]
 fn scan<'a>(paths: impl Iterator<Item = &'a std::path::PathBuf>) -> Vec<FontFamily> {
     use std::collections::HashMap;
 

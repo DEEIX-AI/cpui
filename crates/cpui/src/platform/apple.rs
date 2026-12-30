@@ -46,7 +46,9 @@ pub(crate) use title_bar::{
     keep_window_drags, title_bar_insets,
 };
 
-use std::ffi::{CStr, c_char};
+#[cfg(target_os = "macos")]
+use std::ffi::CStr;
+use std::ffi::c_char;
 #[cfg(target_os = "macos")]
 use std::sync::Once;
 
@@ -328,24 +330,34 @@ pub(crate) fn remove_from_parent(window: &Window) {
     }
 }
 
+/// `NSUTF8StringEncoding`.
+const UTF8: usize = 4;
+
 /// Copies an `NSString`; null is empty.
 ///
 /// # Safety
 ///
 /// `string` is null or points to a valid `NSString`.
 pub(crate) unsafe fn rust_string(string: *mut AnyObject) -> String {
-    // SAFETY: guaranteed by the caller; `UTF8String` lives until the string is freed and is copied
-    // at once after the null check.
+    // SAFETY: same requirements as this function.
+    unsafe { try_rust_string(string) }.unwrap_or_default()
+}
+
+/// # Safety
+///
+/// `string` is null or points to a valid `NSString`.
+unsafe fn try_rust_string(string: *mut AnyObject) -> Option<String> {
+    // SAFETY: the caller supplies an NSString. Copy its UTF-8 bytes within the same
+    // autorelease pool, using their exact length so an embedded NUL keeps its suffix.
     unsafe {
-        let Some(string) = string.as_ref() else {
-            return String::new();
-        };
+        let string = string.as_ref()?;
+        let len: usize = msg_send![string, lengthOfBytesUsingEncoding: UTF8];
         let utf8: *const c_char = msg_send![string, UTF8String];
         if utf8.is_null() {
-            String::new()
-        } else {
-            CStr::from_ptr(utf8).to_string_lossy().into_owned()
+            return None;
         }
+        let bytes = std::slice::from_raw_parts(utf8.cast::<u8>(), len);
+        Some(String::from_utf8_lossy(bytes).into_owned())
     }
 }
 
