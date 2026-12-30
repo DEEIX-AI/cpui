@@ -357,10 +357,24 @@ impl Layout<'_> {
         (x, y): (f32, f32),
     ) -> (usize, Affinity) {
         if self.password {
-            let dot = masked(text, |dots| {
-                self.fonts.index_at(self.face, dots, crate::wrap::paragraph_dir(dots, 0), x)
-            }) / DOT.len();
-            let pos = text.char_indices().nth(dot).map_or(text.len(), |(i, _)| i);
+            let pos = masked(text, |dots| {
+                let dir = crate::wrap::paragraph_dir(dots, 0);
+                let at = self.fonts.index_at(self.face, dots, dir, x);
+                let mut remaining = at / DOT.len();
+                // Several dots can represent one grapheme. At the middle dot boundary,
+                // use the pointer's actual side of it, before rounding to a dot.
+                for (start, grapheme) in text.grapheme_indices(true) {
+                    let count = grapheme.chars().count();
+                    if remaining < count {
+                        let left = remaining * 2 < count
+                            || remaining * 2 == count
+                                && x < self.fonts.caret_x(self.face, dots, dir, at);
+                        return if left { start } else { start + grapheme.len() };
+                    }
+                    remaining -= count;
+                }
+                text.len()
+            });
             return (pos, Affinity::Before);
         }
         let i = ((y / self.line_box.advance).floor().max(0.0) as usize).min(lines.len() - 1);
