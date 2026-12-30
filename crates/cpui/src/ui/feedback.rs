@@ -477,7 +477,7 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn spinner(&mut self) -> Element<'_, 'a, Spinner> {
-        let size = self.ctx.theme.font_size + 2.0;
+        let size = super::icon::default_size(self.ctx.theme.font_size);
         Element::new(self, Spinner { size })
     }
 

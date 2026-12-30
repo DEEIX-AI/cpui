@@ -328,6 +328,47 @@ fn page_keys_and_a_selection_set_by_the_app_keep_the_row_visible() {
     );
 }
 
+#[test]
+fn a_repeating_button_stops_until_a_new_press_after_loading_or_losing_focus() {
+    struct Zoom(u32, bool);
+    impl App for Zoom {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.text(self.0);
+            if ui.button("Zoom in").repeat_on_hold().loading(self.1).clicked() {
+                self.0 += 1;
+            }
+            ui.button("Reset");
+        }
+    }
+
+    let mut h = window(Zoom(0, false));
+    let at = h.get(Role::Button, "Zoom in").center();
+    h.press_at(at);
+    h.advance(Duration::from_millis(400));
+    h.get(Role::Label, "2"); // A timer step updates even the text before the button.
+    h.app.1 = true;
+    h.frame();
+    h.app.1 = false;
+    h.advance(Duration::from_secs(1));
+    h.release();
+    assert_eq!(h.app.0, 2);
+
+    h.press_at(at);
+    h.key(Key::Tab);
+    h.key(Key::Tab); // Returning focus must not restart a cancelled hold.
+    h.advance(Duration::from_secs(1));
+    h.release();
+    assert_eq!(h.app.0, 3);
+
+    h.press_at(at);
+    h.ctx.set_window_focused(false);
+    h.frame();
+    h.ctx.set_window_focused(true);
+    h.advance(Duration::from_secs(1));
+    h.release();
+    assert_eq!(h.app.0, 4);
+}
+
 /// `off` disables the group; one more checkbox is disabled by itself.
 #[derive(Default)]
 struct Locked {

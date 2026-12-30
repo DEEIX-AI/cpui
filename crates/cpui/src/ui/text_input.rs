@@ -5,7 +5,6 @@ use std::ops::Range;
 
 use cpui_render::{Color, Font, Rect};
 
-use super::button::field_icon_size;
 use super::scroll::{Scrollbar, thumb_id};
 use super::{Element, IconName, IconSource, Kind, Response, Size, TextMenu, Ui, Widget};
 use crate::context::{Caret, ImeTarget, across, scroll_px};
@@ -1108,7 +1107,7 @@ impl Widget for TextInput<'_> {
             editor.element(ui, (placeholder, highlights), shown, caret_point, scroll);
         ui.ctx.composed = composed;
         let muted = theme.muted_foreground;
-        let glyph = field_icon_size(size);
+        let glyph = super::icon::default_size(size);
         if grouped {
             let outer = ui.open(framed(Style::row().gap(gap)), Content::Box);
             if !disabled {

@@ -2,7 +2,6 @@
 
 use cpui_render::Rect;
 
-use super::number::stepper_steps;
 use super::{Element, IconName, Kind, Response, Size, Ui, Widget};
 use crate::context::ImeTarget;
 use crate::date::Time;
@@ -558,9 +557,10 @@ impl Widget for TimeInput<'_> {
                     let at_end = (shown.zip(limit))
                         .is_some_and(|(time, end)| if up { time >= end } else { time <= end });
                     let button = ui.button(label).icon(icon).icon_only().tooltip(label);
-                    let button = button.control_size(size).disabled(at_end).response();
+                    let button =
+                        button.control_size(size).disabled(at_end).repeat_on_hold().response();
                     stepping |= button.focused();
-                    if stepper_steps(ui, &button) {
+                    if button.clicked {
                         (entry.first, edited) = (None, true);
                         entry.step(entry.current, up, step, twelve);
                         ui.ctx.relayout = true;

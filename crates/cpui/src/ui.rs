@@ -322,8 +322,6 @@ pub struct Ui<'a> {
     chosen: bool,
     /// The group the avatars being declared are in.
     avatars: Option<avatar::Grouped>,
-    /// In a menu: whether its items keep room for an icon, and whether one has had an icon.
-    menu_icons: (bool, bool),
     pub(crate) in_modal: bool,
     /// Inside a closing panel, including any layers declared by its content.
     inert: bool,
@@ -356,7 +354,6 @@ impl<'a> Ui<'a> {
             tooltip_pending: false,
             chosen: false,
             avatars: None,
-            menu_icons: (false, false),
             in_modal: false,
             inert: false,
             entry_target: None,

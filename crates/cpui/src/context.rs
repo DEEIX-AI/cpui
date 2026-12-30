@@ -781,6 +781,8 @@ pub struct Context {
     /// A canvas or custom area under the pointer that asks for a frame on every move in it.
     pub(crate) pointer_tracked: bool,
     pub(crate) active: Option<Id>,
+    /// A button already clicked on this press. Its next repeat is due at this time.
+    pub(crate) repeat_at: Option<Instant>,
     /// A finger rests on it, or tapped it a moment ago: it looks pressed.
     pub(crate) touched: Option<Id>,
     pub(crate) clicked: Option<Id>,
@@ -1143,6 +1145,7 @@ impl Context {
             pointer_outside: false,
             pointer_tracked: false,
             active: None,
+            repeat_at: None,
             touched: None,
             clicked: None,
             press_started: None,
@@ -1614,6 +1617,7 @@ impl Context {
             // A press that stops a fling is not a click.
             let caught = self.catch_fling();
             self.active = self.hot.filter(|_| !caught);
+            self.repeat_at = None;
             self.press_started = self.active.filter(|_| !self.input.touch);
         }
         if self.input.cancel {

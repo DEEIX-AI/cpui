@@ -517,7 +517,8 @@ impl Context {
 
     /// Releasing on the pressed widget clicks it.
     pub(super) fn release(&mut self) {
-        self.clicked = self.active.filter(|&a| self.hot == Some(a));
+        let repeated = self.repeat_at.take().is_some();
+        self.clicked = self.active.filter(|&a| !repeated && self.hot == Some(a));
         self.released = self.active.take().or(self.released);
     }
 
