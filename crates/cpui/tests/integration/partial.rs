@@ -405,6 +405,84 @@ impl<A: App> Twins<A> {
 }
 
 #[test]
+fn moving_a_cell_out_from_under_a_border_repaints_it() {
+    struct Panel(bool);
+    impl App for Panel {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let cell = |ui: &mut Ui<'_>| {
+                ui.row().size(60, 60).bg_surface();
+            };
+            let hidden = |ui: &mut Ui<'_>, y| {
+                ui.row().absolute().top(y).size(5, 5);
+            };
+            ui.stack().size(60, 60).overflow_hidden().children(|ui| {
+                ui.stack()
+                    .fill()
+                    .border_b(3, Color::hex(0xff0000))
+                    .children(|ui| if self.0 { hidden(ui, 100) } else { cell(ui) });
+                // Same cell, same bounds, but now above the border. Both tails end offscreen.
+                if self.0 {
+                    cell(ui);
+                }
+                hidden(ui, if self.0 { 120 } else { 100 });
+            });
+        }
+    }
+    let mut twins = Twins::new(|| Panel(false), (100.0, 100.0), 1.5, 1);
+    twins.step(|_| {});
+    twins.each(|_, app| app.0 = true);
+    twins.step(|_| {});
+}
+
+#[test]
+fn scrolling_keeps_fixed_edges_and_discards_closed_overlays() {
+    #[derive(Clone, Copy)]
+    enum Cover {
+        Edge,
+        Ring,
+        Popup,
+        Sibling,
+        None,
+    }
+    impl App for Cover {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let ink = Color::hex(0xff0000);
+            ui.stack()
+                .size(160, 140)
+                .when(matches!(self, Self::Edge), |s| s.border_b(2, ink))
+                .when(matches!(self, Self::Ring), |s| {
+                    s.pb(2).border_b(2, ink).ring(4, ink)
+                })
+                .children(|ui| {
+                    // Enough shadowed content for scroll copying to be worthwhile.
+                    ui.scroll().fill().bg_surface().children(|ui| {
+                        for _ in 0..8 {
+                            ui.row().w_fill().h(32).bg_surface().shadow_sm();
+                        }
+                    });
+                    match self {
+                        Self::Popup => {
+                            ui.overlay(cpui::Place::At(49.0, 68.0)).size(52, 22).bg(ink);
+                        }
+                        Self::Sibling => {
+                            ui.row().absolute().left(49).top(68).size(52, 22).bg(ink);
+                        }
+                        _ => {}
+                    }
+                });
+        }
+    }
+    for cover in [Cover::Edge, Cover::Ring, Cover::Popup, Cover::Sibling] {
+        let mut twins = Twins::new(|| cover, (220.0, 180.0), 1.5, 1);
+        twins.step(|_| {});
+        if matches!(cover, Cover::Popup | Cover::Sibling) {
+            twins.each(|_, app| *app = Cover::None);
+        }
+        twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((21.0, 21.0)), 18.0));
+    }
+}
+
+#[test]
 fn a_moving_box_shadow_leaves_no_stale_pixels() {
     #[derive(Default)]
     struct Panel {

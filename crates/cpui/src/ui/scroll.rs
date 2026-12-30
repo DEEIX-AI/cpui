@@ -500,7 +500,7 @@ impl<'a> Ui<'a> {
     pub(super) fn pan(&mut self, node: u32) {
         let nodes = &self.ctx.tree.nodes;
         let (mut at, mut held) = (node as usize, false);
-        while !held && nodes[at].float.is_none() && nodes[at].parent != NONE {
+        while !held && !nodes[at].floating() && nodes[at].parent != NONE {
             at = nodes[at].parent as usize;
             held = (self.ctx.scrollers.iter()).any(|&(_, n, across)| across && n as usize == at);
             let style = &nodes[at].style;

@@ -34,7 +34,7 @@ impl Context {
             let window = self.tree.nodes[0].rect.inset(-0.5, -0.5);
             let floor = self.modal_floor();
             for (i, node) in self.tree.nodes.iter().enumerate() {
-                let Some(place) = node.float else {
+                let Some(place) = self.tree.place_of(node) else {
                     continue;
                 };
                 let layer = self.layers[i];
