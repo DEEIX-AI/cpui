@@ -1594,7 +1594,6 @@ impl Context {
             || input.drag_ended.is_some()
             || input.file_dialog.is_some()
             || input.file_dialog_unavailable.is_some()
-            || input.pinch.is_some()
             || self.contacts.has_events();
         self.pointer_before = self.last_pointer;
         self.last_pointer = input.pointer;
@@ -1637,6 +1636,8 @@ impl Context {
         }
         self.settle |= self.apply_access_request();
         self.route_pinch(top);
+        // Routing can turn a modified wheel event into a pinch.
+        self.settle |= self.input.pinch.is_some();
         self.route_scroll(top, now);
         let scroll_motion = self.theme.motion_enabled(MotionEffect::Scroll);
         for inertia in &mut self.inertia {
