@@ -1,14 +1,17 @@
-//! The damaged region: up to three rectangles in physical pixels, without allocating.
-//!
-//! Overlapping rectangles merge, and extra ones join where area grows least. Nothing is lost, but
-//! the region may exceed the true union.
+//! Disjoint damage rectangles in physical pixels. Split overlaps so a pixel is never drawn
+//! twice. Keep a small number of paint calls unless joining would waste a large area.
 
 use crate::draw::canvas::IRect;
 
-/// Most rectangles a region holds.
-pub(crate) const MAX: usize = 3;
+/// Keep the usual three paint passes for nearby changes. Reserve extra slots for
+/// sparse changes such as the edges of a selection.
+const TARGET: usize = 3;
+/// Upper bound on extra pixels worth filling to save one traversal of the scene.
+/// Only a full region may exceed it.
+const MERGE_PIXELS: i64 = 32 * 1024;
+pub(crate) const MAX: usize = 16;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub(crate) struct Region {
     rects: [IRect; MAX],
     count: usize,
@@ -25,30 +28,124 @@ impl Region {
         count: 0,
     };
 
+    fn push(&mut self, rect: IRect) {
+        self.rects[self.count] = rect;
+        self.count += 1;
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.count = 0;
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.count == 0
+    }
+
+    /// Add the parts of `rect` outside a nonempty `cut` contained in it.
+    pub(crate) fn add_except(&mut self, rect: IRect, cut: IRect) {
+        // Keep the sides between the top and bottom strips. Recheck each strip
+        // against the region since adding the previous one may have merged pieces.
+        let band = IRect {
+            y0: cut.y0,
+            y1: cut.y1,
+            ..rect
+        };
+        self.add(IRect { y1: cut.y0, ..rect });
+        self.add(IRect { y0: cut.y1, ..rect });
+        self.add(IRect { x1: cut.x0, ..band });
+        self.add(IRect { x0: cut.x1, ..band });
+    }
+
     pub(crate) fn add(&mut self, rect: IRect) {
         if rect.is_empty() {
             return;
         }
-        // Merge until disjoint, so no pixel is drawn twice, and until no two share a full edge:
-        // touching rectangles cost a slot and a damage call each while their union costs one.
-        let mut merged = rect;
-        while let Some(i) = (0..self.count).find(|&i| joins(self.rects[i], merged)) {
-            merged = self.rects[i].union(merged);
-            self.remove(i);
+        for i in 0..self.count {
+            let old = self.rects[i];
+            let cut = rect.intersect(old);
+            // Strict gaps only. Touching rectangles may share a complete edge.
+            if cut.x0 > cut.x1 || cut.y0 > cut.y1 {
+                continue;
+            }
+            if cut == rect {
+                return;
+            }
+            // A shared edge costs nothing. For dense overlaps, keep one pass if the
+            // box spends no more pixels on gaps than the two rectangles share.
+            let bounds = old.union(rect);
+            let gaps = area(bounds) - area(old) - area(rect) + area(cut);
+            if gaps <= area(cut).min(MERGE_PIXELS) {
+                self.remove(i);
+                self.add(bounds);
+                return;
+            }
+            if !cut.is_empty() {
+                self.add_except(rect, cut);
+                return;
+            }
         }
-        if self.count < MAX {
-            self.rects[self.count] = merged;
-            self.count += 1;
+        if self.count >= TARGET && self.compact(rect) {
             return;
         }
-        let grow = |r: IRect| area(r.union(merged)) - area(r);
-        let best = (0..self.count).min_by_key(|&i| grow(self.rects[i])).unwrap_or(0);
-        let combined = self.rects[best].union(merged);
-        self.remove(best);
-        self.add(combined);
+        self.push(rect);
+    }
+
+    /// Merge the pair that adds the fewest pixels, including any other rectangles
+    /// swallowed as its bounds grow. All inputs are disjoint.
+    fn compact(&mut self, extra: IRect) -> bool {
+        let mut pieces = [extra; MAX + 1];
+        pieces[..self.count].copy_from_slice(&self.rects[..self.count]);
+        let pieces = &pieces[..=self.count];
+        let total = self.area() + area(extra);
+        let mut cost_limit = if self.count == MAX {
+            i64::MAX
+        } else {
+            MERGE_PIXELS
+        };
+        let mut best = None;
+        for (i, &a) in pieces.iter().enumerate() {
+            for &b in &pieces[..i] {
+                let mut bounds = a.union(b);
+                // Even absorbing every piece leaves at least bounds minus total to paint.
+                while area(bounds) - total < cost_limit {
+                    let before = bounds;
+                    let mut covered = 0;
+                    for &r in pieces {
+                        if !r.intersect(bounds).is_empty() {
+                            bounds = bounds.union(r);
+                            covered += area(r);
+                        }
+                    }
+                    if bounds == before {
+                        let cost = area(bounds) - covered;
+                        if cost < cost_limit {
+                            cost_limit = cost;
+                            best = Some(bounds);
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+
+        let Some(bounds) = best else { return false };
+        self.clear();
+        for &r in pieces {
+            if r.intersect(bounds).is_empty() {
+                self.push(r);
+            }
+        }
+        self.add(bounds);
+        true
     }
 
     pub(crate) fn merge(&mut self, other: &Region) {
+        if self.is_empty() {
+            // The source is already disjoint. Copy only the occupied slots.
+            self.count = other.count;
+            self.rects[..self.count].copy_from_slice(&other.rects[..self.count]);
+            return;
+        }
         for &r in other.iter() {
             self.add(r);
         }
@@ -72,15 +169,6 @@ impl Region {
 
 fn area(r: IRect) -> i64 {
     r.pixels() as i64
-}
-
-/// Whether `a` and `b` overlap, or abut along a full edge so their union is a rectangle.
-fn joins(a: IRect, b: IRect) -> bool {
-    if !a.intersect(b).is_empty() {
-        return true;
-    }
-    (a.x0 == b.x0 && a.x1 == b.x1 && (a.y0 == b.y1 || a.y1 == b.y0))
-        || (a.y0 == b.y0 && a.y1 == b.y1 && (a.x0 == b.x1 || a.x1 == b.x0))
 }
 
 #[cfg(test)]
