@@ -73,6 +73,64 @@ fn zooming_and_back_restores_the_scale_exactly() {
 }
 
 #[test]
+fn physical_offscreen_sizes_skip_the_lossy_logical_round_trip() {
+    let mut renderer = Renderer::offscreen_physical(901, 62, 1.75, Color::hex(0)).unwrap();
+    let image = renderer.snapshot().unwrap();
+    assert_eq!((image.width, image.height), (901, 62));
+    let (w, h) = renderer.logical_size();
+    assert_eq!((w, h), (901.0 / 1.75, 62.0 / 1.75));
+
+    // Both dimensions round down on the way back. Logical sizes still truncate.
+    renderer.resize_offscreen(w, h, 1.75);
+    let image = renderer.snapshot().unwrap();
+    assert_eq!((image.width, image.height), (900, 61));
+    let fonts = renderer.font_system().clone();
+    renderer.resize_offscreen_physical(901, 62, 1.75);
+    let image = renderer.snapshot().unwrap();
+    assert_eq!((image.width, image.height), (901, 62));
+    assert_eq!(image.pixels.len(), 901 * 62);
+    assert!(Rc::ptr_eq(&fonts.0, &renderer.fonts.0));
+}
+
+#[test]
+fn physical_offscreen_sizes_share_image_limits_and_scale_defaults() {
+    let mut r = Renderer::offscreen_physical(31, 62, f32::NAN, Color::hex(0)).unwrap();
+    assert_eq!(r.logical_size(), (31.0, 62.0));
+    r.resize_offscreen_physical(62, 31, 0.0);
+    assert_eq!(r.logical_size(), (62.0, 31.0));
+    for (w, h) in [(u32::MAX, 1), (65536, 65536)] {
+        r.resize_offscreen_physical(w, h, 1.75);
+        assert!(r.snapshot().unwrap().pixels.is_empty());
+        assert_eq!(r.logical_size(), (0.0, 0.0));
+    }
+}
+
+#[test]
+fn physical_offscreen_scale_changes_keep_the_buffer_and_zoom() {
+    let mut set = FontSet::default();
+    let kind = set.add(crate::FontStack::monospaced(Vec::new()));
+    let mut renderer =
+        Renderer::offscreen_physical_with(901, 62, 1.75, Color::hex(0), &set).unwrap();
+    assert!(renderer.fonts.0.borrow().fonts.monospaced(kind));
+    renderer.set_zoom(1.5);
+    renderer.draw(|_| {});
+    let image = renderer.snapshot().unwrap();
+    assert_eq!((image.width, image.height), (901, 62));
+    let buffer = image.pixels.as_ptr();
+    renderer.resize_offscreen_physical(901, 62, 1.25);
+    assert!(renderer.is_invalidated());
+    assert_eq!(renderer.scale(), 1.875);
+    assert_eq!(renderer.logical_size(), (901.0 / 1.875, 62.0 / 1.875));
+    assert_eq!(renderer.snapshot().unwrap().pixels.as_ptr(), buffer);
+    renderer.draw(|_| {});
+    renderer.resize_offscreen_physical(901, 62, 1.25);
+    assert!(!renderer.is_invalidated());
+    assert_eq!(renderer.snapshot().unwrap().pixels.as_ptr(), buffer);
+    renderer.set_zoom(1.0);
+    assert_eq!(renderer.scale(), 1.25);
+}
+
+#[test]
 fn offscreen_resizes_keep_the_glyph_cache_and_renderer_settings() {
     let mut renderer = Renderer::offscreen(60.0, 24.0, 1.0, Color::hex(0))
         .unwrap()

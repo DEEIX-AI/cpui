@@ -873,9 +873,71 @@ impl Renderer {
         background: Color,
         fonts: &FontSet,
     ) -> Result<Renderer, Error> {
-        let target = Self::image_target(width, height, scale);
+        let size = Self::pixels_from_logical(width, height, scale);
         let fonts = FontSystem::new(fonts)?;
-        Ok(Self::with_target(target, fonts, scale, background))
+        Ok(Self::with_image(size, scale, background, fonts))
+    }
+
+    /// Creates an offscreen renderer with the given physical pixel dimensions.
+    ///
+    /// Use the pixel size of the host's texture directly, even at fractional display scales.
+    /// The logical bounds are the pixel dimensions divided by `scale`. A nonpositive or
+    /// nonfinite scale uses 1. Sizes too large to represent give an empty image.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let renderer = Renderer::offscreen_physical(901, 600, 1.75, Color::hex(0xffffff))?;
+    /// assert_eq!(renderer.logical_size(), (901.0 / 1.75, 600.0 / 1.75));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn offscreen_physical(
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        background: Color,
+    ) -> Result<Renderer, Error> {
+        Self::offscreen_physical_with(width_px, height_px, scale, background, &FontSet::default())
+    }
+
+    /// Creates a renderer like [`Self::offscreen_physical`] with the fonts and weights in `fonts`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, FontSet, FontSpec, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut fonts = FontSet::default();
+    /// fonts.ui.push(FontSpec::Name("Georgia".into()));
+    /// let r = Renderer::offscreen_physical_with(901, 600, 1.75, Color::hex(0), &fonts)?;
+    /// assert_eq!(r.snapshot().unwrap().width, 901);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn offscreen_physical_with(
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        background: Color,
+        fonts: &FontSet,
+    ) -> Result<Renderer, Error> {
+        let size = Self::image_size(width_px, height_px);
+        let scale = Self::image_scale(scale);
+        let fonts = FontSystem::new(fonts)?;
+        Ok(Self::with_image(size, scale, background, fonts))
     }
 
     /// Like [`Self::offscreen_with`], with fonts loaded ahead by [`FontPreload`].
@@ -888,12 +950,24 @@ impl Renderer {
         background: Color,
         fonts: FontPreload,
     ) -> Renderer {
-        let target = Self::image_target(width, height, scale);
-        Self::with_target(target, FontSystem::from_preload(fonts), scale, background)
+        let size = Self::pixels_from_logical(width, height, scale);
+        Self::with_image(size, scale, background, FontSystem::from_preload(fonts))
     }
 
-    fn image_size(width: f32, height: f32, scale: f32) -> (u32, u32) {
-        let (w, h) = ((width * scale) as u32, (height * scale) as u32);
+    fn image_scale(scale: f32) -> f32 {
+        if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        }
+    }
+
+    // Only logical inputs go through the truncating conversion.
+    fn pixels_from_logical(width: f32, height: f32, scale: f32) -> (u32, u32) {
+        Self::image_size((width * scale) as u32, (height * scale) as u32)
+    }
+
+    fn image_size(w: u32, h: u32) -> (u32, u32) {
         // Canvas coordinates are signed, and the pixel count must fit in one buffer.
         let fits = w.checked_mul(h).is_some_and(|n| n as usize <= isize::MAX as usize / 4);
         if w > i32::MAX as u32 || h > i32::MAX as u32 || !fits {
@@ -902,9 +976,13 @@ impl Renderer {
         (w, h)
     }
 
-    fn image_target(width: f32, height: f32, scale: f32) -> Target {
-        let (w, h) = Self::image_size(width, height, scale);
-        Target::Image(Images {
+    fn with_image(
+        (w, h): (u32, u32),
+        scale: f32,
+        background: Color,
+        fonts: FontSystem,
+    ) -> Renderer {
+        let target = Target::Image(Images {
             images: vec![Snapshot {
                 pixels: vec![0; (w * h) as usize],
                 width: w,
@@ -913,7 +991,8 @@ impl Renderer {
             last: 0,
             drawn: vec![0],
             serial: 0,
-        })
+        });
+        Self::with_target(target, fonts, scale, background)
     }
 
     fn with_target(target: Target, fonts: FontSystem, scale: f32, background: Color) -> Renderer {
@@ -1210,15 +1289,38 @@ impl Renderer {
     /// # }
     /// ```
     pub fn resize_offscreen(&mut self, width: f32, height: f32, scale: f32) {
+        let scale = Self::image_scale(scale);
+        self.resize_image(Self::pixels_from_logical(width, height, scale), scale);
+    }
+
+    /// Resizes an offscreen image in physical pixels, keeping its fonts, zoom and drawing settings.
+    ///
+    /// A change in scale alone keeps the buffers and redraws the whole next frame.
+    /// A nonpositive or nonfinite scale uses 1. Sizes too large to represent give an empty image.
+    /// Does nothing for a window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut r = Renderer::offscreen(320.0, 180.0, 1.0, Color::hex(0))?;
+    /// r.resize_offscreen_physical(915, 908, 1.75);
+    /// let image = r.snapshot().unwrap();
+    /// assert_eq!((image.width, image.height), (915, 908));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize_offscreen_physical(&mut self, width_px: u32, height_px: u32, scale: f32) {
+        let size = Self::image_size(width_px, height_px);
+        self.resize_image(size, Self::image_scale(scale));
+    }
+
+    fn resize_image(&mut self, (w, h): (u32, u32), scale: f32) {
         let Target::Image(images) = &mut self.target else {
             return;
         };
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
-        let (w, h) = Self::image_size(width, height, scale);
         let first = &images.images[0];
         if (w, h) != (first.width, first.height) {
             let len = (w * h) as usize;

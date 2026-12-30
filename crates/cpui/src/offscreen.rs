@@ -4,7 +4,7 @@ use cpui_render::{Color, FontSet, Renderer, Snapshot};
 
 use crate::app::Error;
 
-/// An in-memory target of `width` × `height` logical pixels at `scale`.
+/// An in-memory target sized in logical or physical pixels at a display scale.
 ///
 /// Draw with [`Context::frame`](crate::Context::frame), read with [`Offscreen::snapshot`].
 ///
@@ -57,6 +57,33 @@ impl Offscreen {
     pub fn new(width: f32, height: f32, scale: f32) -> Result<Offscreen, Error> {
         let renderer = Renderer::offscreen(width, height, scale, Color::hex(0xffffff));
         renderer
+            .map(|renderer| Offscreen { renderer })
+            .map_err(|e| Error(e.to_string()))
+    }
+
+    /// Creates a target with the host's physical pixel dimensions and the default fonts.
+    ///
+    /// Pass a window or texture size directly. The scale sets the logical viewport size.
+    /// A nonpositive or nonfinite scale uses 1. Sizes too large to represent give an empty image.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Offscreen;
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// let target = Offscreen::new_physical(901, 600, 1.75)?.transparent(true);
+    /// let image = target.snapshot();
+    /// assert_eq!((image.width, image.height), (901, 600));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn new_physical(width_px: u32, height_px: u32, scale: f32) -> Result<Offscreen, Error> {
+        Renderer::offscreen_physical(width_px, height_px, scale, Color::hex(0xffffff))
             .map(|renderer| Offscreen { renderer })
             .map_err(|e| Error(e.to_string()))
     }
@@ -141,8 +168,7 @@ impl Offscreen {
         Offscreen::new(width, height, scale).map(|target| target.transparent(true))
     }
 
-    /// Sets whether the target keeps per-pixel alpha, as one from [`Self::new_transparent`] does,
-    /// for one [with fonts of its own](Self::with_fonts).
+    /// Sets whether the target keeps per-pixel alpha, as one from [`Self::new_transparent`] does.
     ///
     /// # Examples
     ///
@@ -183,6 +209,27 @@ impl Offscreen {
     /// ```
     pub fn resize(&mut self, width: f32, height: f32, scale: f32) {
         self.renderer.resize_offscreen(width, height, scale);
+    }
+
+    /// Resizes the target like [`Self::resize`], taking the width and height in physical pixels.
+    ///
+    /// As with [`Self::new_physical`], sizes too large to represent give an empty image.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui::Offscreen;
+    ///
+    /// # fn main() -> Result<(), cpui::Error> {
+    /// let mut target = Offscreen::new_physical(901, 600, 1.75)?;
+    /// target.resize_physical(915, 908, 1.75);
+    /// let image = target.snapshot();
+    /// assert_eq!((image.width, image.height), (915, 908));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize_physical(&mut self, width_px: u32, height_px: u32, scale: f32) {
+        self.renderer.resize_offscreen_physical(width_px, height_px, scale);
     }
 
     /// Returns the most recently completed frame, or a blank image after a change in pixel size.
@@ -301,6 +348,75 @@ mod tests {
         };
         let first = draw();
         assert_eq!(draw(), first);
+    }
+
+    #[test]
+    fn physical_targets_keep_odd_and_even_pixel_sizes_at_fractional_scales() {
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let mut target = Offscreen::new_physical(901, 600, scale).unwrap().transparent(true);
+            let mut ctx = Context::new(Theme::dark());
+            let sizes = [(901, 600), (908, 915), (915, 908)];
+            for (i, (width, height)) in sizes.into_iter().enumerate() {
+                if i > 0 {
+                    target.resize_physical(width, height, scale);
+                }
+                let size = (width, height);
+                assert_eq!((target.snapshot().width, target.snapshot().height), size);
+                let output = ctx.frame(&mut target, &mut Card);
+                let [rect] = output.damaged_rects() else {
+                    panic!("expected one full upload");
+                };
+                assert_eq!(
+                    (rect.x, rect.y, rect.width, rect.height),
+                    (0, 0, width, height)
+                );
+                let image = target.snapshot();
+                assert_eq!((image.width, image.height), size);
+                assert_eq!(image.pixels.len(), (width * height) as usize);
+                assert_eq!(image.pixels[0], 0);
+                assert!(image.pixels.iter().any(|&p| p >> 24 != 0));
+                target.resize_physical(width, height, scale);
+                assert!(ctx.frame(&mut target, &mut Card).damaged_rects().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn the_last_physical_pixel_can_be_painted_and_hit_at_zoom() {
+        use crate::{Color, Rect, Sizing};
+
+        struct Panel(bool);
+        impl App for Panel {
+            fn ui(&mut self, ui: &mut Ui<'_>) {
+                let response = ui.canvas(Sizing::FILL, Sizing::FILL).paint(|p| {
+                    let (w, h) = p.size();
+                    p.rect(Rect::new(0.0, 0.0, w, h), Color::hex(0x2165b2));
+                });
+                self.0 = response.hovered();
+            }
+        }
+        let mut target = Offscreen::new_physical(901, 62, 1.75).unwrap().transparent(true);
+        let mut ctx = Context::new(Theme::dark());
+        let mut panel = Panel(false);
+        ctx.set_zoom(1.5);
+        let scale = 1.75 * 1.5;
+        ctx.input.pointer = Some((900.5 / scale, 61.5 / scale));
+        ctx.frame(&mut target, &mut panel);
+        assert!(panel.0);
+        assert_eq!(target.snapshot().pixels.last(), Some(&0xff21_65b2));
+        ctx.input.pointer = Some((901.0 / scale, 61.5 / scale));
+        ctx.frame(&mut target, &mut panel);
+        assert!(!panel.0);
+    }
+
+    #[test]
+    fn physical_sizes_do_not_pass_through_floats_even_for_empty_images() {
+        let width = (1 << 24) + 1;
+        let mut target = Offscreen::new_physical(width, 0, 1.75).unwrap();
+        assert_eq!(target.snapshot().width, width);
+        target.resize_physical(0, width, 1.75);
+        assert_eq!(target.snapshot().height, width);
+        assert!(target.snapshot().pixels.is_empty());
     }
 
     #[test]
