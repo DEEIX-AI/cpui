@@ -1141,11 +1141,22 @@ fn switch(
     let track = off.mix(theme.accent.mix(theme.accent_hover, hover), on);
     frame.rect_clipped(rect, rect.h / 2.0, track, clip);
     // Held, the knob stretches along its way, as if about to move.
-    let d = rect.h - 4.0;
-    let w = d + 4.0 * press;
-    let knob = Rect::new(rect.x + 2.0 + on * (rect.w - 4.0 - w), rect.y + 2.0, w, d);
+    let inset = rect.h * 0.1;
+    let d = rect.h - 2.0 * inset;
+    let travel = rect.w - rect.h;
+    let stretch = (2.0 * inset).min(travel) * press;
+    let x = rect.x + inset + on * (travel - stretch);
+    let knob = Rect::new(x, rect.y + inset, d + stretch, d);
+    let blur = inset.min(2.0);
     frame.within(clip, |f| {
-        f.shadow(knob, d / 2.0, 2.0, 1.0, Color::hex(0).alpha(0.18), None)
+        f.shadow(
+            knob,
+            d / 2.0,
+            blur,
+            blur / 2.0,
+            Color::hex(0).alpha(0.18),
+            None,
+        )
     });
     frame.rect_clipped(knob, d / 2.0, thumb, clip);
 }

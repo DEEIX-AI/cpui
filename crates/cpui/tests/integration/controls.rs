@@ -13,7 +13,7 @@ fn switch_owns_its_enlarged_target_without_stretching_the_track() {
     #[derive(Default)]
     struct Settings {
         on: bool,
-        large: bool,
+        enlarged: bool,
         disabled: bool,
         changes: u32,
         row_clicks: u32,
@@ -22,8 +22,8 @@ fn switch_owns_its_enlarged_target_without_stretching_the_track() {
         fn ui(&mut self, ui: &mut Ui<'_>) {
             let (_, row) = ui.row().w(120).h(64).center().children_with_response(|ui| {
                 let switch = ui.switch(&mut self.on, "").aria_label("Sync").disabled(self.disabled);
-                let switch = if self.large {
-                    switch.min_w(72).min_h(40)
+                let switch = if self.enlarged {
+                    switch.small().min_w(72).min_h(40)
                 } else {
                     switch
                 };
@@ -34,14 +34,14 @@ fn switch_owns_its_enlarged_target_without_stretching_the_track() {
     }
 
     let mut h = Harness::with(Setup::new().size(160, 100).scale(2.0), Settings::default());
-    let compact = h.only(Role::Switch);
-    assert_eq!((compact.rect().w, compact.rect().h), (44.0, 20.0));
-    h.app.large = true;
+    let original = h.only(Role::Switch);
+    assert_eq!((original.rect().w, original.rect().h), (44.0, 20.0));
+    h.app.enlarged = true;
     h.frame();
     let switch = h.only(Role::Switch);
     let r = switch.rect();
     assert_eq!((r.w, r.h), (72.0, 40.0));
-    assert_eq!(switch.id, compact.id);
+    assert_eq!(switch.id, original.id);
     assert_eq!(switch.name(), Some("Sync"));
     let (x, y) = switch.center();
 
@@ -51,12 +51,12 @@ fn switch_owns_its_enlarged_target_without_stretching_the_track() {
         image.pixels[(y * image.width + x) as usize]
     };
     let background = image.pixels[0];
-    for (inside, outside) in [(y - 9.5, y - 11.0), (y + 9.5, y + 11.0)] {
+    for (inside, outside) in [(y - 7.5, y - 9.0), (y + 7.5, y + 9.0)] {
         assert_ne!(pixel(x, inside), background, "at the centered track edge");
         assert_eq!(pixel(x, outside), background, "outside the track edge");
     }
-    assert_ne!(pixel(x + 17.5, y), background);
-    assert_eq!(pixel(x + 19.0, y), background);
+    assert_ne!(pixel(x + 13.5, y), background);
+    assert_eq!(pixel(x + 15.0, y), background);
 
     let side = (r.x + 2.0, y);
     let top = (x, r.y + 2.0);
