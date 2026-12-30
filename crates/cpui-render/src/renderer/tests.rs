@@ -73,6 +73,38 @@ fn zooming_and_back_restores_the_scale_exactly() {
 }
 
 #[test]
+fn offscreen_resize_keeps_fonts_and_zoom_but_discards_old_paint_hints() {
+    let mut r = Renderer::offscreen(80.0, 48.0, 1.0, Color::hex(0xffffff))
+        .unwrap()
+        .with_buffers(2);
+    r.set_zoom(1.5);
+    r.draw(|frame| {
+        let all = frame.bounds();
+        frame.text(Font::ui(14.0), (2.0, 18.0), "Ab", Color::hex(0), all);
+    });
+    let fonts = r.font_system().clone();
+    let cached = fonts.0.borrow().cached();
+    let all = Rect::new(0.0, 0.0, 80.0, 48.0);
+    r.base_next_frame(&[(all, Color::hex(0xff0000))]);
+    r.resize_offscreen(20.0, 12.0, 2.0);
+    assert!(r.changed_rects().next().is_none());
+    assert_eq!(r.scale(), 3.0);
+    assert!(Rc::ptr_eq(&fonts.0, &r.fonts.0));
+    assert!(cached > 0 && fonts.0.borrow().cached() == cached);
+
+    let patch = Rect::new(0.0, 0.0, 1.0, 1.0);
+    for i in 0..3 {
+        r.damage_next_frame(patch);
+        r.draw(|frame| frame.rect(patch, Color::hex(0)));
+        let size = if i == 0 { (40, 24) } else { (3, 3) };
+        assert!(r.changed_rects().map(|r| (r.width, r.height)).eq([size]));
+        let image = r.snapshot().unwrap();
+        assert_eq!((image.width, image.height), (40, 24));
+        assert_eq!(image.pixels.last(), Some(&0xffff_ffff));
+    }
+}
+
+#[test]
 fn opacity_fades_everything_drawn_inside_it() {
     let mut renderer = Renderer::offscreen(20.0, 10.0, 1.0, Color::hex(0x000000)).unwrap();
     renderer.draw(|frame| {
