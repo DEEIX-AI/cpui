@@ -46,6 +46,11 @@ impl IRect {
         }
     }
 
+    /// The part of the rectangle filled by copying its own pixels by `by`.
+    pub(crate) fn copy_destination(self, by: (i32, i32)) -> IRect {
+        self.intersect(self.translate(by))
+    }
+
     /// May return an empty rectangle.
     pub(crate) fn intersect(self, other: IRect) -> IRect {
         IRect {
@@ -139,13 +144,7 @@ impl<'a> Canvas<'a> {
     /// it leaves behind keep their old values for the caller to redraw.
     pub(crate) fn move_rect(&mut self, rect: IRect, (dx, dy): (i32, i32), seam: &mut Vec<u32>) {
         let rect = rect.intersect(IRect::new(0, 0, self.width as i32, self.height as i32));
-        // Where the pixels land within `rect`.
-        let to = IRect {
-            x0: rect.x0 + dx.max(0),
-            y0: rect.y0 + dy.max(0),
-            x1: rect.x1 + dx.min(0),
-            y1: rect.y1 + dy.min(0),
-        };
+        let to = rect.copy_destination((dx, dy));
         if to.is_empty() || (dx, dy) == (0, 0) {
             return;
         }

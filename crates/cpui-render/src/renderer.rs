@@ -608,33 +608,6 @@ fn plan(
     Some((region, (by != (0, 0)).then_some((rect, by))))
 }
 
-/// The parts of `rect` that moving its pixels by `(dx, dy)` leaves behind.
-fn left_behind(rect: IRect, (dx, dy): (i32, i32)) -> [IRect; 2] {
-    let rows = if dy > 0 {
-        IRect {
-            y1: rect.y0 + dy,
-            ..rect
-        }
-    } else {
-        IRect {
-            y0: rect.y1 + dy,
-            ..rect
-        }
-    };
-    let columns = if dx > 0 {
-        IRect {
-            x1: rect.x0 + dx,
-            ..rect
-        }
-    } else {
-        IRect {
-            x0: rect.x1 + dx,
-            ..rect
-        }
-    };
-    [rows, columns]
-}
-
 /// Damage reaching this many tenths of the window redraws it whole.
 const PARTIAL_LIMIT: i64 = 6;
 
@@ -1277,13 +1250,19 @@ impl Renderer {
         }
     }
 
-    /// Returns the size of the window or offscreen image in logical pixels.
-    pub fn logical_size(&self) -> (f32, f32) {
+    // Damage and scroll copies use the same physical bounds. A resize invalidates both.
+    fn pixel_bounds(&self) -> IRect {
         let (w, h) = match &self.target {
             Target::Window(_, presenter) => presenter.size(),
             Target::Image(images) => (images.images[0].width, images.images[0].height),
         };
-        (w as f32 / self.scale, h as f32 / self.scale)
+        IRect::new(0, 0, w as i32, h as i32)
+    }
+
+    /// Returns the size of the window or offscreen image in logical pixels.
+    pub fn logical_size(&self) -> (f32, f32) {
+        let bounds = self.pixel_bounds();
+        (bounds.x1 as f32 / self.scale, bounds.y1 as f32 / self.scale)
     }
 
     /// Declares that the next [`Self::draw`] covers `rect` with opaque content, so the background
@@ -1346,7 +1325,7 @@ impl Renderer {
     /// Without a declaration the whole frame is redrawn. With one, only these areas and those the
     /// current buffer missed are redrawn.
     pub fn damage_next_frame(&mut self, rect: Rect) {
-        let area = rect.to_pixels_outer(self.scale);
+        let area = rect.to_pixels_outer(self.scale).intersect(self.pixel_bounds());
         self.damage.get_or_insert(Region::EMPTY).add(area);
     }
 
@@ -1384,45 +1363,30 @@ impl Renderer {
             true => pixel_round(v * scale),
             false => pixel(inward(v * scale)),
         };
+        // Only visible pixels can be copied. Clip before finding the exposed edges.
+        let bounds = self.pixel_bounds();
+        let outer = area.to_pixels_outer(scale).intersect(bounds);
         let inner = IRect {
             x0: edge(area.x, f32::ceil),
             y0: edge(area.y, f32::ceil),
             x1: edge(area.right(), f32::floor),
             y1: edge(area.bottom(), f32::floor),
-        };
+        }
+        .intersect(bounds);
         let by = ((dx * scale).round() as i32, (dy * scale).round() as i32);
         let copied = self.moved.is_none()
             && whole(dx)
             && whole(dy)
             && by.0.unsigned_abs() < inner.width() as u32
             && by.1.unsigned_abs() < inner.height() as u32;
+        let damage = self.damage.get_or_insert(Region::EMPTY);
         if !copied {
-            self.damage_next_frame(area);
+            damage.add(outer);
             return;
         }
         self.moved = Some((inner, by));
-        let outer = area.to_pixels_outer(scale);
-        let damage = self.damage.get_or_insert(Region::EMPTY);
-        let part = [
-            IRect {
-                y1: inner.y0,
-                ..outer
-            },
-            IRect {
-                y0: inner.y1,
-                ..outer
-            },
-            IRect {
-                x1: inner.x0,
-                ..outer
-            },
-            IRect {
-                x0: inner.x1,
-                ..outer
-            },
-        ];
-        let strips = left_behind(inner, by).into_iter().chain(part);
-        strips.filter(|strip| !strip.is_empty()).for_each(|strip| damage.add(strip));
+        // Redraw both the newly exposed pixels and the partially covered fringe.
+        damage.add_except(outer, inner.copy_destination(by));
     }
 
     /// Draws a frame and presents it (offscreen, only into the image).

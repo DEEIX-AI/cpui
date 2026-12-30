@@ -1189,6 +1189,20 @@ fn cell_text_stays_in_its_cells() {
 }
 
 #[test]
+fn scrolling_from_outside_the_image_repaints_the_exposed_edge() {
+    let mut renderer = Renderer::offscreen(12.0, 8.0, 1.0, Color::hex(0)).unwrap();
+    let block = |x| Rect::new(x, 0.0, 6.0, 4.0);
+    let white = Color::hex(0xffffff);
+    renderer.draw(|frame| frame.rect(block(0.0), white));
+
+    renderer.scroll_next_frame(Rect::new(-4.0, 0.0, 16.0, 4.0), 2.0, 0.0);
+    renderer.draw(|frame| frame.rect(block(2.0), white));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    assert_eq!(&pixels[..2], &[0xff000000; 2]);
+    assert_eq!(&pixels[2..8], &[0xffffffff; 6]);
+}
+
+#[test]
 fn moves_missed_by_a_buffer_add_up_to_one() {
     let all = IRect::new(0, 0, 200, 400);
     let list = IRect::new(0, 40, 200, 360);
