@@ -223,7 +223,7 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Select, tabs | `select(&mut V, &[(value, text)])` with a `placeholder` while nothing matches, `combobox(&mut V, &[(value, text)])` that filters as you type, `multi_combobox(&mut Vec<V>, &[(value, text)])` for multiple selection, `free_text` on a `String` combobox to take any text, `creatable(&mut Option<String>)` on both for options the user types, `groups(&[(value, title)])` on both for headings, each over the options from that value on, and `clearable` for a clear button, `tabs(&mut V, &[(value, text)])`, `icons` before the names, `tab_min_w`, `closable` for open files, scrolling across where they do not fit |
 | Dates and times | `calendar(&mut Option<Date>)`, `date_picker(&mut Option<Date>)`; for a range of days, `calendar_range(&mut Option<(Date, Date)>)`, `date_range_picker(&mut Option<(Date, Date)>)`, all with `week_numbers` for ISO 8601 weeks (`Date::iso_week`), and the single ones with `today_button`; `time_input(&mut Option<Time>)`, with `min`, `max`, `step` in minutes, and `no_steppers` to omit the − and + buttons, on the 12-hour clock where the locale uses it. `"2026-03-09".parse::<Date>()` and `"09:05".parse::<Time>()` read the text they display |
 | Navigation | `sidebar_item(&mut V, value, …)`, `sidebar_label` |
-| Table | `table(&columns, rows)`, with each row declared in `show`; `empty` shows a text while there are none |
+| Table | `table(&columns, rows)` declares each row in `show`. `empty` sets the message when there are no rows. `striped()` tints alternate rows, and `stripe_colors(first, second)` sets both colors. Selection and hover take precedence. |
 | Pagination | `pagination(&mut page, pages)`, with `siblings(n)` for the pages either side and `simple()` for just the page and count |
 | Steps | `steps(current).children(…)` declares each `item("Account")`, with `description`, `icon` and `failed`; those before `current` show a check mark, and `vertical()` stacks them |
 | Breadcrumb | `breadcrumb().children(…)` declares `item("Home")`, a link back up the path whose `.clicked()` is reported, and `current("Inbox")`, the page itself, last |
@@ -243,8 +243,24 @@ fn settings(ui: &mut Ui<'_>, volume: &mut f32, muted: &mut bool, look: &mut Appe
 | Custom drawing | `canvas`, `custom_area` |
 | Containers | `row`, `column`, `flow`, `grid`, `scroll`, `container`, `overlay`, `list` |
 
-Use `min_w` and `min_h` on a `switch` to enlarge its layout and pointer target without changing the
-track. If the switch has no visible label, give it a name with `aria_label`.
+For a filename, `ui.text(name).truncate_middle()` keeps both ends visible on one line. A selection
+across the ellipsis includes the hidden text when copied. With text selected and no other control
+focused, Ctrl+A or Command+A selects the entire label. While the label's context menu is open,
+editing shortcuts apply to that label. Assistive technology gets the full name.
+Use `.truncate()` to shorten the end as before.
+
+Buttons and menu items take `.icon_size(14).icon_gap(4)` to change the icon and its distance
+from the label in logical pixels. Menu rows share the widest icon column and the largest gap
+among rows with icons. Use the same size for icons in a group to keep stroke widths consistent.
+An icon-only button needs a tooltip and has no label gap.
+For a step such as zooming in, `ui.button("Zoom in").repeat_on_hold().clicked()` fires on mouse
+press, then repeats after 400 ms at 80 ms intervals. Moving off the button pauses the repeat.
+Disabling the button, loading or moving focus away cancels it until the next press.
+Touch still activates on release so the user can start scrolling on the button.
+
+On a `switch`, `.small()` changes the track from 36 × 20 to 28 × 16, and `.track_size(32, 18)`
+sets both dimensions directly. Use `min_w` and `min_h` for a larger pointer target without
+changing the track. If the switch has no visible label, give it a name with `aria_label`.
 
 In a list of settings, `.label_left().w_fill()` on a `checkbox` or a `switch` puts its label on the
 left and the control at the right edge.
@@ -492,6 +508,10 @@ fn clear(ui: &mut Ui<'_>, items: &mut Vec<String>) {
 | `alert_dialog(key, title)` | `open_dialog(key)` | Either button, Escape |
 | `popconfirm(&trigger, title)`, a question beside the button | A click on the trigger | Either button, Escape, a press outside |
 
+For a split button, `ui.dropdown_menu(&arrow).anchor(&main).align(Align::Start)` lines the
+menu up with the main button. The arrow opens and closes it and gets focus back on Escape.
+The same `anchor` setting works on `popover`. Without it the panel follows the trigger.
+
 Dialogs and alert dialogs take `.w(320)` for a narrower or wider panel, and `.panel(|s| …)` to
 restyle it with any `Style` setting. `.panel(|s| s.w(800).h(520).p(0).gap(0))` makes a settings
 window whose sidebar reaches the edges.
@@ -535,9 +555,10 @@ whether the user closed it this frame, with Escape, a click on the scrim or a ca
 the app's own `close_dialog`. A tooltip is a setting available
 on every widget: `.tooltip("…")`. It shows while the pointer rests on the widget or the keyboard
 focus is on it, and Escape closes it. By default it appears below the widget once the pointer has
-rested on it for a tenth of a second;
+rested on it for a tenth of a second. Set `ui.set_tooltip_delay(Duration::from_millis(500))`
+to change the initial wait for the window. Moving straight to another tooltip is still quick.
 `ui.tooltip_with(&response, "…").side(Side::Top).align(Align::Center).delay(Duration::from_millis(600))`
-places it elsewhere and has it wait longer. Ending that with `.children(|ui| …)` shows content of
+places one tooltip elsewhere and overrides the wait each time it appears. Ending that with `.children(|ui| …)` shows content of
 its own in place of the text, such as a title over a line that explains it; the text is still
 what assistive technology reads.
 
@@ -584,7 +605,14 @@ behind it. When the pointer is over the stack, the stack expands to show each to
 `ui.set_toast_width(240)` makes them narrower or wider.
 Toasts keep clear of the safe area and of an integrated title bar. For a bar the app draws itself,
 such as a title bar in a window without decorations, `ui.set_toast_insets(edges)` keeps them clear
-of it too, `edges` saying how far it reaches in from its edge.
+of it too, `edges` saying how far it reaches in from its edge. `ui.set_toast_margin(edges)`
+sets the extra space inside those limits, 16 logical pixels on each side by default.
+
+Use `ui.set_toast_style(ToastStyle::Alert)` for the window or
+`ui.toast("Saved").success().style(ToastStyle::Alert)` for one message. The background,
+text and icon follow the alert tone. Use `.panel(|s| s.px(12).py(10).rounded(6))` for the
+panel and `.icon_size(16)` for the icon. The content leaves room for the close button,
+even when the outer margin is zero.
 
 A popup stays inside its window, flipping and shifting to fit. In a window too small for that,
 such as a pinned screenshot or a floating toolbar, `Options::popups_outside(true)` lets menus,

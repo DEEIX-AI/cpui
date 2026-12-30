@@ -6,6 +6,13 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Keep both ends of a filename visible with `text(name).truncate_middle()`. Selecting across the ellipsis copies the omitted text too.
+- Use `striped()` on a table for alternating row backgrounds or `stripe_colors(first, second)` for custom colors.
+- Buttons can `repeat_on_hold()` like number steppers. Buttons and menu items take `icon_size` and `icon_gap`.
+- Switches take `small()` or `track_size(width, height)` to resize the track independently of the pointer target.
+- Position a popover or dropdown menu beside another widget with `anchor(&response)`, keeping focus and activation on the trigger.
+- Use `set_tooltip_delay` to change the initial wait in a window while keeping quick switches between tooltips.
+- Toasts take `ToastStyle::Alert`, `panel` and `icon_size`. Use `set_toast_margin` to adjust the space inside the safe area and title bar.
 - Resize an `Offscreen` target without reloading fonts. Use `new_physical` and `resize_physical` to match a texture exactly at fractional display scales. (#768)
 - Use `Options::pause_loading_when_unfocused(true)` to pause loading animations in an unfocused window while progress updates remain visible. (#768)
 - Set the width and color of each edge with `border_t`, `border_r`, `border_b` and `border_l` on styles and containers. (#746)
