@@ -77,6 +77,36 @@ fn copy_text_reaches_the_frame_output() {
 }
 
 #[test]
+fn only_the_copy_that_reaches_the_host_gets_its_reply_once() {
+    use cpui::CopyOutcome;
+
+    #[derive(Default)]
+    struct Page(Vec<CopyOutcome>);
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if ui.shortcut_pressed(Shortcut::command('k')) {
+                ui.copy_text_with_id("first", "a");
+                ui.copy_text_with_id("last", "b");
+            }
+            assert_eq!(ui.take_copy_result("first"), None);
+            if let Some(result) = ui.take_copy_result("last") {
+                self.0.push(result);
+                assert_eq!(ui.take_copy_result("last"), None);
+            }
+        }
+    }
+
+    let mut h = sized(Page::default(), 100.0, 100.0);
+    let out = h.shortcut(Shortcut::command('k'));
+    assert_eq!(out.clipboard.as_deref(), Some("b"));
+    assert!(h.app.0.is_empty());
+    h.ctx.input.copy_result = Some((out.copy_id.unwrap(), CopyOutcome::Failed));
+    h.settle();
+    h.frame();
+    assert_eq!(h.app.0, [CopyOutcome::Failed]);
+}
+
+#[test]
 fn a_timed_redraw_waits_for_the_earliest_request() {
     struct Clock;
     impl App for Clock {
@@ -101,7 +131,7 @@ fn the_clipboard_returns_what_was_copied_earlier_in_the_frame() {
     }
     impl App for Copy {
         fn ui(&mut self, ui: &mut Ui<'_>) {
-            ui.copy_text("first\nsecond");
+            ui.copy_text_with_id("text", "first\nsecond");
             if let Some(image) = self.image.clone() {
                 ui.copy_image(image);
             }
@@ -123,6 +153,7 @@ fn the_clipboard_returns_what_was_copied_earlier_in_the_frame() {
     harness.app.image = Some(image.clone());
     let output = harness.frame();
     assert_eq!(harness.app.read, (None, Some(image.clone())));
+    assert_eq!(output.copy_id, None);
     assert_eq!(
         (output.clipboard, output.clipboard_image),
         (None, Some(image))

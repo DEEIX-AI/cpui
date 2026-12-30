@@ -6,6 +6,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Use `copy_text_with_id` and `take_copy_result` to check clipboard writes, with copy buttons showing success only after confirmation. (#776)
+- Single-line text inputs can `reject_multiline_paste` and report `paste_rejected` without replacing the selection. (#776)
 - Keep both ends of a filename visible with `text(name).truncate_middle()`. Selecting across the ellipsis copies the omitted text too. (#770)
 - Use `striped()` on a table for alternating row backgrounds or `stripe_colors(first, second)` for custom colors. (#770)
 - Buttons can `repeat_on_hold()` like number steppers. Buttons and menu items take `icon_size` and `icon_gap`. (#770)
@@ -68,6 +70,11 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Windows redraws the entire window after a restore without focus, even at the previous size. (#776)
+- Assistive hit tests no longer reach controls scrolled behind a toolbar. (#776)
+- On macOS, the layout follows the zoom animation when double-clicking an integrated title bar. (#776)
+- Android keyboards can distinguish passwords, single-line fields and multiline editors. (#776)
+- Android releases the event loop when the activity is destroyed and the Gallery stays responsive during startup resource changes. (#776)
 - Fading a panel no longer shows its solid border color through the background. (#768)
 - Spinners and indeterminate progress bars and rings stop animating and requesting frames when `Theme::motion` is zero. (#768)
 - Zooming a canvas with Ctrl or Command and the wheel updates it in the same frame. (#768)

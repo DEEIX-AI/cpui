@@ -503,9 +503,9 @@ fn keyboard_focus_and_scrolling_work_inside_transformed_subtree() {
     assert_eq!(harness.app.clicked, Some(7));
 
     // Wheel over the scaled scroll area scrolls it.
-    let before = harness.get(Role::Button, "Item 0").rect().y;
-    harness.scroll_at((sr.x + sr.w / 2.0, sr.y + sr.h / 2.0), 0.0, -80.0);
-    let after = harness.get(Role::Button, "Item 0").rect().y;
+    let before = harness.get(Role::Button, "Item 6").rect().y;
+    harness.scroll_at((sr.x + sr.w / 2.0, sr.y + sr.h / 2.0), 0.0, -12.0);
+    let after = harness.get(Role::Button, "Item 6").rect().y;
     assert!(
         after > before,
         "scrolling up should move items down: before={before}, after={after}"

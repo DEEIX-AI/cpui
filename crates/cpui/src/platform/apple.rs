@@ -43,7 +43,7 @@ pub(crate) use text_field::{focus as focus_text_field, take_events as take_text_
 #[cfg(target_os = "macos")]
 pub(crate) use title_bar::{
     DoubleClick, double_click as title_bar_double_click, is_fullscreen, is_zoomed,
-    keep_window_drags, title_bar_insets,
+    keep_window_drags, schedule_zoom, title_bar_insets,
 };
 
 #[cfg(target_os = "macos")]

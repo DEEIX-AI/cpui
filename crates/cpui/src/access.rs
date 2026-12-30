@@ -177,6 +177,8 @@ impl Context {
     }
 
     /// Returns this frame's accessibility tree as a full AccessKit tree update.
+    /// Bounds cover the visible part of each node. A scrolled-out widget keeps its actions
+    /// with empty bounds so assistive technology can focus it and bring it back into view.
     ///
     /// # Examples
     ///
@@ -298,8 +300,14 @@ impl Context {
                 continue;
             }
             let mut node = Node::new(a.role);
-            let r = self.tree.window_rect(a.node as usize);
-            let r = (self.rects_of(a.id).map(|(_, full)| full)).filter(|_| a.own_rect).unwrap_or(r);
+            let at = a.node as usize;
+            let r = if a.own_rect
+                && let Some((visible, _)) = self.rects_of(a.id)
+            {
+                visible
+            } else {
+                self.clips[at].intersect(self.tree.window_rect(at))
+            };
             node.set_bounds(Rect {
                 x0: f64::from(r.x),
                 y0: f64::from(r.y),

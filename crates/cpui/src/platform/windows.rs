@@ -35,7 +35,9 @@ pub(crate) use touchpad::Touchpad;
 #[cfg(test)]
 pub(crate) use touchpad::Tracker;
 
-use windows_sys::Win32::Foundation::{GlobalFree, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::HGLOBAL;
+use windows::core::Owned;
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, OpenClipboard, RegisterClipboardFormatW,
     SetClipboardData,
@@ -208,26 +210,63 @@ pub(crate) fn text() -> Option<String> {
     })
 }
 
-/// Emptying the clipboard makes the window passed to `OpenClipboard` its owner.
-/// Without a window, `SetClipboardData` can fail even after the clipboard was cleared.
-fn replace_clipboard<R>(owner: HWND, write: impl FnOnce() -> R) -> Option<R> {
+/// Both OLE and the clipboard take ownership of movable global memory.
+fn global_bytes(bytes: &[u8]) -> Option<Owned<HGLOBAL>> {
+    // SAFETY: the allocation belongs to the guard until ownership transfers. It is locked for
+    // the copy, within its size, and freed on any failure, including a failed lock.
+    unsafe {
+        let memory = Owned::new(HGLOBAL(GlobalAlloc(GMEM_MOVEABLE, bytes.len())));
+        if memory.is_invalid() {
+            return None;
+        }
+        let data = GlobalLock(memory.0).cast::<u8>();
+        if data.is_null() {
+            return None;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
+        GlobalUnlock(memory.0);
+        Some(memory)
+    }
+}
+
+/// Prepare all representations before opening the clipboard. A failed allocation must not
+/// erase the previous contents. Emptying the clipboard makes `owner` its owner.
+fn replace_clipboard<const N: usize>(owner: HWND, formats: [(u32, &[u8]); N]) -> bool {
+    let prepared = formats.map(|(format, bytes)| {
+        if format == 0 || bytes.is_empty() {
+            return None;
+        }
+        Some((format, global_bytes(bytes)?))
+    });
+    if prepared.iter().all(Option::is_none) {
+        return false;
+    }
     with_clipboard(owner, || {
         // SAFETY: the clipboard is open for this window.
-        (unsafe { EmptyClipboard() } != 0).then(write)
+        if unsafe { EmptyClipboard() } == 0 {
+            return None;
+        }
+        let mut written = false;
+        for (format, memory) in prepared.into_iter().flatten() {
+            // SAFETY: the unlocked block belongs to us until the system accepts it.
+            if !unsafe { SetClipboardData(format, memory.0) }.is_null() {
+                std::mem::forget(memory);
+                written = true;
+            }
+        }
+        Some(written)
     })
+    .unwrap_or(false)
 }
 
 pub(crate) fn set_text(window: &winit::window::Window, text: &str) -> bool {
-    hwnd(window).is_some_and(|owner| write_text(owner, text))
-}
-
-fn write_text(owner: HWND, text: &str) -> bool {
-    // CF_UNICODETEXT ends at the first NUL. A truncated write cannot complete a cut.
-    if text.contains('\0') {
+    let Some(owner) = hwnd(window) else {
         return false;
-    }
-    let bytes: Vec<_> = text.encode_utf16().chain([0]).flat_map(u16::to_ne_bytes).collect();
-    replace_clipboard(owner, || put(CF_UNICODETEXT, &bytes)).unwrap_or(false)
+    };
+    let Some(bytes) = super::windows_text(text) else {
+        return false;
+    };
+    replace_clipboard(owner, [(CF_UNICODETEXT, &bytes)])
 }
 
 /// Copies an image: as the PNG that browsers and other programs read first, and as a bitmap with
@@ -240,39 +279,13 @@ pub(crate) fn set_image(window: &winit::window::Window, image: &ClipboardImage) 
     // SAFETY: a NUL-terminated name, copied by the call; registering a known name returns its id.
     let png = unsafe { RegisterClipboardFormatW(name.as_ptr()) };
     let dib = crate::ui::png_rgba(image.png()).ok().map(|(w, h, rgba)| rgba_dib(w, h, &rgba));
-    replace_clipboard(owner, || {
-        if png != 0 {
-            put(png, image.png());
-        }
-        if let Some(dib) = &dib {
-            put(CF_DIBV5, dib);
-        }
-    });
-}
-
-/// Puts `bytes` on the open clipboard in `format`, in movable global memory, which the system
-/// owns once it takes it.
-fn put(format: u32, bytes: &[u8]) -> bool {
-    // SAFETY: the clipboard is open; the memory is written within its size, and freed here if the
-    // system does not take it.
-    unsafe {
-        let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len());
-        if memory.is_null() {
-            return false;
-        }
-        let data = GlobalLock(memory).cast::<u8>();
-        if data.is_null() {
-            GlobalFree(memory);
-            return false;
-        }
-        std::ptr::copy_nonoverlapping(bytes.as_ptr(), data, bytes.len());
-        GlobalUnlock(memory);
-        if SetClipboardData(format, memory).is_null() {
-            GlobalFree(memory);
-            return false;
-        }
-        true
-    }
+    replace_clipboard(
+        owner,
+        [
+            (png, image.png()),
+            (CF_DIBV5, dib.as_deref().unwrap_or_default()),
+        ],
+    );
 }
 
 /// The clipboard's image: the PNG that browsers and other programs add, else the bitmap the

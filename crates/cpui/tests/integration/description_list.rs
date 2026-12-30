@@ -192,8 +192,8 @@ fn a_nearly_closed_panel_clips_pixels_and_pointer_hits() {
 
     let button = harness.get(Role::Button, "Ada Lovelace").rect();
     let (_, y) = rect_center(button);
-    assert!(button.right() > panel && y < 640.0);
-    harness.click_at(((panel + button.right()) * 0.5, y));
+    assert_eq!(button.right(), panel);
+    harness.click_at((panel + 1.0, y));
     assert!(!harness.app.opened);
     harness.click_at((panel * 0.5, y));
     assert!(harness.app.opened);

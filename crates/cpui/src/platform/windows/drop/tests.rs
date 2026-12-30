@@ -4,15 +4,15 @@ use std::rc::Rc;
 
 use windows::Win32::Foundation::POINTL;
 use windows::Win32::System::Ole::{
-    CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget,
-    OleGetClipboard,
+    DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_MOVE, DROPEFFECT_NONE, IDropTarget,
 };
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_POPUP};
 
-use super::super::{drag::drop_files, put, replace_clipboard, write_text};
+use super::super::drag::data_object;
 use super::{DropState, Shared, Target};
+use crate::DragOut;
 
 /// A window without a frame, whose client area starts where it does.
 fn window() -> HWND {
@@ -50,10 +50,7 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
         kinds: Cell::default(),
     });
     let target: IDropTarget = Target(Rc::clone(&shared)).into();
-    assert!(write_text(handle, "a link\r\nsecond line"));
-    assert!(!write_text(handle, "partial\0text"));
-    // SAFETY: the clipboard holds the text just put there.
-    let data = unsafe { OleGetClipboard() }.expect("the clipboard as a data object");
+    let data = data_object(&DragOut::text("a link\r\nsecond line"));
     let keys = MODIFIERKEYS_FLAGS(0);
     // The window's client area starts at (100, 50): a point 20 pixels in is 10 logical pixels.
     let at = POINTL { x: 120, y: 70 };
@@ -82,13 +79,7 @@ fn what_is_dragged_over_a_window_is_reported_where_it_is_and_taken_on_a_drop() {
         PathBuf::from(r"C:\Temp\a.txt"),
         PathBuf::from(r"C:\Temp\b.txt"),
     ];
-    let bytes = drop_files(&paths);
-    assert_eq!(
-        replace_clipboard(handle, || put(u32::from(CF_HDROP.0), &bytes)),
-        Some(true)
-    );
-    // SAFETY: as above.
-    let files = unsafe { OleGetClipboard() }.expect("the clipboard as a data object");
+    let files = data_object(&DragOut::files(&paths));
     let mut effect = DROPEFFECT_COPY;
     // SAFETY: as above.
     unsafe { target.DragEnter(&files, keys, at, &mut effect) }.unwrap();

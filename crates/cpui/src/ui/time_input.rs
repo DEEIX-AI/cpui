@@ -519,6 +519,7 @@ impl Widget for TimeInput<'_> {
                     let caret = Rect::new(0.0, 0.0, 1.0, font);
                     ui.ctx.ime = Some(ImeTarget {
                         id: sid,
+                        role: accesskit::Role::SpinButton,
                         node: cell,
                         caret,
                     });

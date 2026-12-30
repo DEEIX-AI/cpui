@@ -9,7 +9,7 @@
         <activity
             android:name="dev.cpui.CpuiActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+            android:launchMode="singleTop" android:configChanges="allKnown"
             android:windowSoftInputMode="adjustResize">
             <!-- The library to load, without its `lib` prefix and `.so` suffix. -->
             <meta-data android:name="android.app.lib_name" android:value="cpui_gallery" />

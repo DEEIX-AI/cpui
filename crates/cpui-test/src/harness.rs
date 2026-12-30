@@ -758,12 +758,13 @@ impl<A: App> Harness<A> {
     /// Where the pointer goes to act on the widget of `role` named `name`.
     #[track_caller]
     fn point(&self, role: Role, name: &str) -> (f32, f32) {
-        let (x, y) = self.get(role, name).center();
+        let element = self.get(role, name);
+        let rect = element.rect();
+        let (x, y) = element.center();
         let (width, height) = self.size;
         assert!(
-            (0.0..width).contains(&x) && (0.0..height).contains(&y),
-            "the {role:?} named {name:?} is outside the window, at ({x}, {y}): scroll it into \
-             view first"
+            rect.w > 0.0 && rect.h > 0.0 && (0.0..width).contains(&x) && (0.0..height).contains(&y),
+            "the {role:?} named {name:?} is out of view at ({x}, {y}). Scroll it into view first"
         );
         (x, y)
     }
@@ -780,8 +781,8 @@ impl<A: App> Harness<A> {
     ///
     /// # Panics
     ///
-    /// Panics when there is no such widget or several, and when its middle is outside the
-    /// window.
+    /// Panics when there is no such widget or several, when it is fully clipped, or when
+    /// the middle of its visible part is outside the window.
     ///
     /// # Examples
     ///
@@ -1178,9 +1179,9 @@ impl<A: App> Harness<A> {
     /// #     }
     /// # }
     /// let mut harness = Harness::new(List);
-    /// let before = harness.get(Role::Label, "Row 0").rect().y;
-    /// harness.scroll_at((400.0, 100.0), 0.0, 120.0);
-    /// assert_eq!(harness.get(Role::Label, "Row 0").rect().y, before - 120.0);
+    /// let before = harness.get(Role::Label, "Row 4").rect().y;
+    /// harness.scroll_at((400.0, 100.0), 0.0, 32.0);
+    /// assert_eq!(harness.get(Role::Label, "Row 4").rect().y, before - 32.0);
     /// ```
     pub fn scroll_at(&mut self, at: (f32, f32), dx: f32, dy: f32) -> FrameOutput {
         let input = &mut self.ctx.input;

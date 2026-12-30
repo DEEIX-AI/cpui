@@ -58,7 +58,7 @@ impl Element {
         self.node.label().or(words.flatten())
     }
 
-    /// Where it is in the window, in logical pixels.
+    /// Its visible part in the window, in logical pixels. Empty when scrolled out of view.
     ///
     /// # Examples
     ///

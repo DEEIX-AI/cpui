@@ -143,6 +143,10 @@ use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
 use crate::wrap::{Cut, Fit, LineBox};
 
+fn copy_id(key: impl Hash) -> Id {
+    Id::ROOT.with(("copy", key))
+}
+
 /// A locale's pattern with `value` in its `hole`, or after it where the pattern has none.
 struct Pattern<T> {
     pattern: &'static str,
@@ -882,7 +886,48 @@ impl<'a> Ui<'a> {
     /// # });
     /// ```
     pub fn copy_text(&mut self, text: impl Display) {
-        self.ctx.copy_text(text.to_string());
+        self.ctx.copy_text(text.to_string(), None);
+    }
+
+    /// Like [`copy_text`](Self::copy_text), asking the host for a result under `key`.
+    /// Only the last copy of a frame runs. If another copy replaces it, this one gets no reply.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.button("Copy path").clicked() {
+    ///     ui.copy_text_with_id("path", "/var/log/app.log");
+    /// }
+    /// match ui.take_copy_result("path") {
+    ///     Some(cpui::CopyOutcome::Copied) => { ui.toast("Copied").success(); }
+    ///     Some(cpui::CopyOutcome::Failed) => { ui.toast("Copy failed").danger(); }
+    ///     _ => {}
+    /// }
+    /// # });
+    /// ```
+    pub fn copy_text_with_id(&mut self, key: impl Hash, text: impl Display) {
+        self.ctx.copy_text(text.to_string(), Some(copy_id(key)));
+    }
+
+    /// Takes the reply to [`copy_text_with_id`](Self::copy_text_with_id) once, in the next
+    /// frame. A host that cannot confirm the write reports [`Unknown`](crate::CopyOutcome::Unknown).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// if ui.take_copy_result("link") == Some(cpui::CopyOutcome::Failed) {
+    ///     ui.toast("Could not copy the link").danger();
+    /// }
+    /// # });
+    /// ```
+    pub fn take_copy_result(&mut self, key: impl Hash) -> Option<crate::CopyOutcome> {
+        self.ctx
+            .input
+            .copy_result
+            .take_if(|(id, _)| *id == copy_id(key))
+            .map(|(_, outcome)| outcome)
     }
 
     /// Writes `image` to the clipboard after this frame, as PNG and in the form the system keeps
@@ -928,7 +973,7 @@ impl<'a> Ui<'a> {
     /// ```
     pub fn clipboard_text(&self) -> Option<String> {
         match (&self.ctx.clipboard, &self.ctx.clipboard_image) {
-            (Some(text), _) => Some(text.clone()),
+            (Some((text, _)), _) => Some(text.clone()),
             (None, Some(_)) => None,
             (None, None) => crate::platform::clipboard_text(),
         }
@@ -2264,6 +2309,7 @@ impl<'a> Ui<'a> {
             changed: false,
             submitted: false,
             pasted: false,
+            paste_rejected: false,
             closed: false,
         }
     }

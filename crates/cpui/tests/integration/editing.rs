@@ -22,6 +22,8 @@ struct Form {
     changed: u32,
     submitted: u32,
     pasted: u32,
+    reject_multiline: bool,
+    rejected: u32,
     /// Keys taken before the input every pass.
     take: Vec<Key>,
     /// Asked of the input once, in this order.
@@ -43,6 +45,7 @@ impl App for Form {
             let input = input.when_some(self.width, |i, w| i.w(w));
             let input = input.when(self.across, |i| i.no_wrap());
             let input = input.when(self.password, |i| i.password());
+            let input = input.when(self.reject_multiline, |i| i.reject_multiline_paste());
             let input = input.when(self.read_only, |i| i.read_only());
             let input = input.when_some(self.max_length, |i, n| i.max_length(n));
             let input = input.when(self.search, |i| i.icon(cpui::IconName::Search).clearable());
@@ -51,6 +54,7 @@ impl App for Form {
             self.changed += u32::from(r.changed());
             self.submitted += u32::from(r.submitted());
             self.pasted += u32::from(r.pasted());
+            self.rejected += u32::from(r.paste_rejected());
             if let Some((range, text)) = self.replace.take() {
                 ui.replace_text(&r, range, &text);
             }
@@ -539,6 +543,34 @@ fn pastes_are_reported_with_or_without_text() {
     harness.app.read_only = true;
     harness.shortcut(Shortcut::command('v'));
     assert_eq!(harness.app.pasted, 2);
+}
+
+#[test]
+fn rejecting_a_paste_keeps_the_selection_and_undo_step_even_after_a_key() {
+    let mut h = form("old", false);
+    h.app.reject_multiline = true;
+    h.app.password = true;
+    h.focus();
+    h.keys(&[Key::End]);
+    h.type_text("!");
+    h.ctx.input.push_key(Key::SelectAll);
+    for text in ["a\r", "b\n", "c\r\nd"] {
+        h.ctx.input.push_paste(text);
+        h.shortcut(Shortcut::command('v'));
+        assert_eq!(h.app.value, "old!");
+        assert_eq!(h.app.selection.unwrap().range(), 0..4);
+    }
+    assert_eq!((h.app.pasted, h.app.rejected, h.app.changed), (3, 3, 1));
+    h.keys(&[Key::Undo]);
+    assert_eq!(h.app.value, "old");
+
+    // Other text in the same frame isn't part of the rejected paste.
+    h.keys(&[Key::SelectAll]);
+    h.ctx.input.text.push(' ');
+    h.ctx.input.push_paste("bad\n");
+    h.ctx.input.push_paste(" ok ");
+    h.frame();
+    assert_eq!(h.app.value, "  ok ");
 }
 
 /// Focus, selection and copy work; nothing changes the text.

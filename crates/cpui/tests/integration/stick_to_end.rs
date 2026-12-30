@@ -74,10 +74,9 @@ fn line(harness: &Harness<Log>, line: usize) -> Option<cpui::accesskit::Rect> {
         .find_map(|shown| shown.node.bounds())
 }
 
-/// Whether line `line` is wholly inside the area.
+/// Offscreen lines may still be built and listed, with empty bounds.
 fn in_view(harness: &Harness<Log>, number: usize) -> bool {
-    line(harness, number)
-        .is_some_and(|r| r.x0 >= 0.0 && r.x1 <= 200.5 && r.y0 >= 0.0 && r.y1 <= 100.5)
+    line(harness, number).is_some_and(|r| !r.is_empty())
 }
 
 /// Scrolls with the wheel over the area.
@@ -107,11 +106,12 @@ fn scrolling_away_stops_following_and_scrolling_back_follows_again() {
     let mut harness = log(20, true);
     wheel(&mut harness, -60.0);
     assert!(!harness.app.at_end);
-    let before = line(&harness, 10);
+    let before = line(&harness, 14).unwrap();
+    assert!(!before.is_empty());
     harness.app.lines = 25;
     harness.frame();
     assert_eq!(
-        line(&harness, 10),
+        line(&harness, 14).unwrap(),
         before,
         "what the user reads stays in place"
     );
@@ -253,18 +253,19 @@ fn the_offset_reads_how_far_an_area_is_scrolled_and_sets_it_in_the_same_frame() 
         });
         harness.frame();
         let start = line(&harness, 0).unwrap().y0;
+        let step = line(&harness, 1).unwrap().y0 - start;
         assert_eq!(harness.app.offset, 0.0);
         wheel(&mut harness, 30.0);
         assert_eq!(harness.app.offset, 30.0, "list: {list}");
-        // The first line moves up by 2000; a list, which builds only rows near the view, puts
-        // row 100 of its 20 high rows where the first was.
-        harness.app.set = Some(2000.0);
+        // In both the list and the scroll area, row 100 takes the first row's place.
+        let offset = 100.0 * step as f32;
+        harness.app.set = Some(offset);
         harness.frame();
-        assert_eq!(harness.app.offset, 2000.0);
+        assert_eq!(harness.app.offset, offset);
         assert!(!harness.frame().repaint, "asked again, it idles");
-        let (row, moved) = if list { (100, 0.0) } else { (0, 2000.0) };
-        let at = line(&harness, row).map(|r| r.y0 + moved);
-        assert_eq!(at, Some(start), "list: {list}");
+        let row = line(&harness, 100).unwrap();
+        assert!(!row.is_empty());
+        assert_eq!(row.y0, start, "list: {list}");
         // Past the end, as far as the content allows.
         harness.app.set = Some(1.0e9);
         harness.frame();

@@ -46,6 +46,7 @@ pub struct Response {
     pub(crate) changed: bool,
     pub(crate) submitted: bool,
     pub(crate) pasted: bool,
+    pub(crate) paste_rejected: bool,
     /// The close button of an alert or a badge was pressed.
     pub(crate) closed: bool,
 }
@@ -322,8 +323,8 @@ impl Response {
         self.submitted
     }
 
-    /// The user pasted into the text input this frame, with the keyboard or the touch menu,
-    /// whether or not the clipboard held text. Read an image it held with
+    /// The user tried to paste into the text input with the keyboard or the edit menu,
+    /// even if the paste was rejected or held no text. Read an image it held with
     /// [`Ui::clipboard_image`](crate::Ui::clipboard_image).
     ///
     /// # Examples
@@ -342,6 +343,12 @@ impl Response {
     /// ```
     pub fn pasted(&self) -> bool {
         self.pasted
+    }
+
+    /// A paste was refused by [`reject_multiline_paste`](Element::reject_multiline_paste).
+    /// See that method for an example.
+    pub fn paste_rejected(&self) -> bool {
+        self.paste_rejected
     }
 
     /// Whether the [close button](Element::closable) of an alert or a badge was pressed, which is

@@ -384,7 +384,7 @@ CPUI 仓库中的 `tools/mobile-gallery/android` 就是这样的工程，用于�
 - 窗口始终占满屏幕。`Options::size`、`position`、`min_size`、`max_size`、`always_on_top` 和 `icon` 不生效，内容会避开系统栏、刘海和键盘。
 - 应用进入后台时，窗口和渲染器会被释放。界面状态会保留，回到前台时重建窗口。
 - 只有清单中的 Activity 为 `dev.cpui.CpuiActivity` 时，文字输入才通过系统键盘及其输入法。使用原生 `NativeActivity` 时仍能收到按键事件，但无法输入拼音等需要组字的文字。
-- 只有清单中的 Activity 为 `dev.cpui.CpuiActivity` 时，返回键或返回手势才会像 Escape 一样关闭打开的对话框、菜单等弹层，否则直接退出应用。
+- 使用 `dev.cpui.CpuiActivity` 时，返回键或返回手势先像 Escape 一样关闭对话框、菜单等弹层。没有弹层时，根 Activity 将任务移到后台。每个进程只运行一个 CPUI Activity。`singleTop` 会复用栈顶的实例。显式调用 `finish()` 后，winit 无法在同一进程内再创建一个事件循环。
 - 字母键盘的联想和自动更正已关闭，与 iOS 相同。
 - `ui.show_file_dialog` 暂时没有结果。
 
@@ -478,7 +478,7 @@ android {
   <application android:label="Notes" android:icon="@mipmap/ic_launcher"
       android:extractNativeLibs="false">
     <activity android:name="dev.cpui.CpuiActivity" android:exported="true"
-        android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density"
+        android:launchMode="singleTop" android:configChanges="allKnown"
         android:windowSoftInputMode="adjustResize">
       <meta-data android:name="android.app.lib_name" android:value="notes"/>
       <intent-filter>
@@ -491,7 +491,7 @@ android {
 ```
 
 - `android.app.lib_name` 是去掉前缀 `lib` 和后缀 `.so` 的库名。
-- `configChanges` 使 Activity 在屏幕旋转、键盘弹出或深浅色模式切换时不被重建。这些变化由 CPUI 自行处理。
+- CPUI 窗口使用 `configChanges="allKnown"`，让 Activity 和原生事件循环在配置变化时继续运行，包括启动期间系统更新资源路径。按上文使用 36 或更高版本的编译和目标 SDK。若同时使用 Android 原生视图，请在 `onConfigurationChanged` 中更新它们的资源。
 - `extractNativeLibs="false"` 使系统直接从安装包映射库文件。Gradle 以不压缩的方式存放该库，并按新设备的 16 KB 内存页对齐，这是 Google Play 的要求。NDK r28 及更新版本构建的库已满足该对齐要求。
 
 ### 图标

@@ -77,7 +77,7 @@ use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
 use winit::monitor::MonitorHandle;
 use winit::window::{Window, WindowAttributes, WindowButtons};
 
-use crate::clipboard::ClipboardImage;
+use crate::clipboard::{ClipboardImage, CopyOutcome};
 use crate::file_dialog::FileDialog;
 use crate::window::{Attention, Monitor};
 
@@ -86,16 +86,30 @@ pub(crate) fn clipboard_text() -> Option<String> {
     system_text().map(unix_newlines)
 }
 
-/// Writes `\r\n` newlines on Windows.
-pub(crate) fn set_clipboard_text(_window: &Window, text: &str) -> bool {
-    #[cfg(windows)]
-    return set_system_text(_window, &windows_newlines(text));
-    #[cfg(target_vendor = "apple")]
-    return set_system_text(text);
-    #[cfg(not(any(windows, target_vendor = "apple")))]
+/// Only tracked writes wait for the X server to confirm clipboard ownership.
+pub(crate) fn set_clipboard_text(_window: &Window, text: &str, _confirm: bool) -> CopyOutcome {
+    #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
-        set_system_text(text);
-        true
+        set_system_text(text, _confirm)
+    }
+    #[cfg(any(
+        windows,
+        target_vendor = "apple",
+        target_os = "android",
+        target_arch = "wasm32"
+    ))]
+    {
+        #[cfg(windows)]
+        let sent = set_system_text(_window, text);
+        #[cfg(not(windows))]
+        let sent = set_system_text(text);
+        if !sent {
+            CopyOutcome::Failed
+        } else if cfg!(any(windows, target_os = "macos")) {
+            CopyOutcome::Copied
+        } else {
+            CopyOutcome::Unknown
+        }
     }
 }
 
@@ -107,9 +121,14 @@ pub(crate) fn unix_newlines(text: String) -> String {
     }
 }
 
+/// `CF_UNICODETEXT` for both clipboard and drag. An embedded NUL would silently truncate a cut.
 #[cfg(any(windows, test))]
-fn windows_newlines(text: &str) -> String {
-    unix_newlines(text.to_owned()).replace('\n', "\r\n")
+fn windows_text(text: &str) -> Option<Vec<u8>> {
+    if text.contains('\0') {
+        return None;
+    }
+    let text = unix_newlines(text.to_owned()).replace('\n', "\r\n");
+    Some(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())
 }
 
 /// The clipboard's image as PNG, on Windows, Apple platforms and Linux.
@@ -672,6 +691,9 @@ pub(crate) fn window_controls(window: &Window) -> Controls {
 pub(crate) fn title_bar_double_click(window: &Window) {
     #[cfg(target_os = "macos")]
     match apple::title_bar_double_click() {
+        apple::DoubleClick::Zoom if window.is_resizable() && !is_fullscreen(window) => {
+            return apple::schedule_zoom(window);
+        }
         apple::DoubleClick::Zoom => {}
         apple::DoubleClick::Minimize => return minimize(window),
         apple::DoubleClick::Nothing => return,
@@ -1059,9 +1081,9 @@ pub(crate) enum TextEvent {
     Returned(KeyEvent, ModifiersState),
 }
 
-/// Syncs the system text control and returns true, where one handles input (iOS, `CpuiActivity`
-/// on Android, and CPUI's XIM client on X11). It shows or hides the keyboard by focus and resets
-/// when focus switches inputs. On false the caller toggles the IME through winit.
+/// Syncs the system text control and returns true where one handles input (iOS and X11).
+/// It resets when focus switches inputs. On false the caller toggles the IME through winit.
+#[cfg(not(target_os = "android"))]
 #[cfg_attr(not(target_os = "ios"), allow(unused_variables))]
 pub(crate) fn sync_text_field(
     window: &Arc<Window>,
@@ -1074,19 +1096,11 @@ pub(crate) fn sync_text_field(
         apple::focus_text_field(window, focused, area, switched);
         true
     }
-    #[cfg(target_os = "android")]
-    {
-        android::sync_text_input(focused, switched)
-    }
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {
         linux::ime_sync(window, focused, area, switched)
     }
-    #[cfg(not(any(
-        target_os = "ios",
-        target_os = "android",
-        all(unix, not(any(target_vendor = "apple", target_os = "android")))
-    )))]
+    #[cfg(not(any(target_os = "ios", all(unix, not(target_vendor = "apple")))))]
     {
         false
     }

@@ -48,6 +48,7 @@ pub struct TextInput<'v> {
     unframed: bool,
     password: bool,
     revealable: bool,
+    reject_multiline_paste: bool,
     read_only: bool,
     max_length: Option<usize>,
     counter: bool,
@@ -230,6 +231,7 @@ impl<'a> Ui<'a> {
             unframed: false,
             password: false,
             revealable: false,
+            reject_multiline_paste: false,
             read_only: false,
             max_length: None,
             counter: false,
@@ -500,6 +502,24 @@ impl Element<'_, '_, TextInput<'_>> {
         self.with(|i| i.unframed = true)
     }
 
+    /// Rejects a whole paste containing `\r` or `\n` instead of turning line breaks into
+    /// spaces. Leaves the value, selection and undo history intact. Ignored on multiline inputs.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut token = String::new();
+    /// # cpui::doctest::show(move |ui| {
+    /// let field = ui.text_input(&mut token).password().reject_multiline_paste().response();
+    /// if field.paste_rejected() {
+    ///     ui.toast("Paste a single line").danger();
+    /// }
+    /// # });
+    /// ```
+    pub fn reject_multiline_paste(self) -> Self {
+        self.with(|i| i.reject_multiline_paste = true)
+    }
+
     /// Draws every character as a dot.
     ///
     /// Copy and cut are blocked, assistive technology gets dots, and it is always single-line.
@@ -709,6 +729,7 @@ impl Widget for TextInput<'_> {
             unframed,
             password,
             revealable,
+            reject_multiline_paste,
             read_only,
             max_length,
             counter,
@@ -838,6 +859,7 @@ impl Widget for TextInput<'_> {
             }),
             multiline,
             across: !multiline || no_wrap,
+            reject_multiline_paste: reject_multiline_paste && !multiline,
             read_only,
             max_length,
         };
@@ -890,7 +912,9 @@ impl Widget for TextInput<'_> {
         {
             editor.touch(end, in_view(at), scroll, view);
         }
-        if let Some((_, command)) = ctx.edit_command.take_if(|(target, _)| *target == id) {
+        if let Some((_, command)) = ctx.edit_command.take_if(|(target, _)| *target == id)
+            && !disabled
+        {
             editor.command(ctx, command, &mut response);
         }
         if focused {
@@ -1165,11 +1189,6 @@ impl Widget for TextInput<'_> {
             ui.ctx.tree.close();
             ui.ctx.tree.close();
         }
-        // Only an editable input asks for the IME and soft keyboard; read-only text is still
-        // selected and copied through keys and touch.
-        if focused && !read_only {
-            ui.ctx.ime = Some(ImeTarget { id, node, caret });
-        }
         // Sets the first baseline so the text aligns with labels in a row.
         ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));
         if grouped {
@@ -1225,6 +1244,16 @@ impl Widget for TextInput<'_> {
         } else {
             accesskit::Role::TextInput
         };
+        // Only an editable input asks for the IME and soft keyboard; read-only text is still
+        // selected and copied through keys and touch.
+        if focused && !read_only {
+            ui.ctx.ime = Some(ImeTarget {
+                id,
+                role,
+                node,
+                caret,
+            });
+        }
         let access = ui.describe(id, node, role);
         if placeholder_shown {
             access.placeholder = text;

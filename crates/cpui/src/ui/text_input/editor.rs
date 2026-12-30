@@ -436,6 +436,7 @@ pub(super) struct Editor<'v, 'r> {
     /// The width lines wrap at, for a multiline input.
     pub(super) wrap: Option<f32>,
     pub(super) multiline: bool,
+    pub(super) reject_multiline_paste: bool,
     /// Scrolls across: a single line, or lines that are not wrapped.
     pub(super) across: bool,
     pub(super) read_only: bool,
@@ -643,8 +644,7 @@ impl<'v> Editor<'v, '_> {
         }
         // A composition would jump to the new caret. Tell the input method to abandon it.
         if placed && !ctx.input.preedit.is_empty() {
-            ctx.input.preedit.clear();
-            ctx.input.preedit_cursor = None;
+            ctx.input.clear_preedit();
             ctx.ime_reset = true;
         }
         if press || response.secondary_clicked || dropped {
@@ -722,6 +722,15 @@ impl<'v> Editor<'v, '_> {
         ctx.cut_text(&self.value[range.clone()]) && self.delete(ctx, range, Join::Never)
     }
 
+    fn paste(&mut self, ctx: &mut Context, text: &str, response: &mut Response) -> bool {
+        response.pasted = true;
+        if self.reject_multiline_paste && text.contains(['\r', '\n']) {
+            response.paste_rejected = true;
+            return false;
+        }
+        self.insert(ctx, &flatten(text, self.multiline), Join::Never)
+    }
+
     /// Runs a command of the edit menu, which only does what [`Self::commands`] allows.
     pub(super) fn command(
         &mut self,
@@ -741,7 +750,7 @@ impl<'v> Editor<'v, '_> {
             }
             EditCommand::Paste => {
                 let text = crate::platform::clipboard_text().unwrap_or_default();
-                self.insert(ctx, &flatten(&text, self.multiline), Join::Never)
+                self.paste(ctx, &text, response)
             }
             EditCommand::SelectAll => {
                 self.cursor = Cursor::all(self.value);
@@ -749,7 +758,7 @@ impl<'v> Editor<'v, '_> {
                 false
             }
             EditCommand::Copy => {
-                ctx.copy_text(self.value[self.cursor.selection()].to_owned());
+                ctx.copy_text(self.value[self.cursor.selection()].to_owned(), None);
                 false
             }
         };
@@ -760,7 +769,6 @@ impl<'v> Editor<'v, '_> {
             self.relayout();
         }
         response.changed |= edited;
-        response.pasted |= command == EditCommand::Paste;
     }
 
     /// Applies what was typed and the keys pressed this frame, and records a change or a
@@ -769,15 +777,20 @@ impl<'v> Editor<'v, '_> {
         let (multiline, read_only, password) =
             (self.multiline, self.read_only, self.layout.password);
         let mut changed = false;
-        // Reported apart from the text, which an image on the clipboard leaves empty.
-        let pasted = ctx.input.widget_pasted();
-        response.pasted |= !read_only && pasted;
         if !read_only {
-            // A paste is an undo step of its own; typed text joins the typing before it.
-            let join = if pasted { Join::Never } else { Join::Typing };
             let text = std::mem::take(ctx.input.widget_text_mut());
-            if self.insert(ctx, &flatten(&text, multiline), join) {
-                changed = true;
+            let mut start = 0;
+            for i in 0..ctx.input.widget_pastes().len() {
+                let range = ctx.input.widget_pastes()[i].clone();
+                let typed = &text[start..range.start];
+                changed |= self.insert(ctx, &flatten(typed, multiline), Join::Typing);
+                start = range.end;
+                changed |= self.paste(ctx, &text[range], response);
+            }
+            if start < text.len() {
+                changed |= self.insert(ctx, &flatten(&text[start..], multiline), Join::Typing);
+            }
+            if changed {
                 self.relayout();
             }
             *ctx.input.widget_text_mut() = text;
@@ -905,7 +918,7 @@ impl<'v> Editor<'v, '_> {
             Key::Down => self.cursor.move_to(value.len(), shift),
             Key::SelectAll => self.cursor = Cursor::all(value),
             Key::Copy if self.cursor.has_selection() && !password => {
-                ctx.copy_text(value[self.cursor.selection()].to_owned());
+                ctx.copy_text(value[self.cursor.selection()].to_owned(), None);
             }
             // A multiline Enter that could not insert a newline submits nothing.
             Key::Enter => response.submitted |= !self.multiline,

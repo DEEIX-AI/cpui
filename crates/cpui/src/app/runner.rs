@@ -740,6 +740,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             }
             // Android takes the surface away. Keep the interface for its replacement.
             view.surface = None;
+            view.ctx.input.clear_preedit();
             (view.shown, view.ime, view.ime_area, view.ime_target) = (false, None, None, None);
             view.cursor = CursorIcon::Default;
         }
@@ -807,6 +808,11 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "android")]
+        if self.views.iter().all(|view| view.surface.is_none()) && platform::android::destroyed() {
+            event_loop.exit();
+            return;
+        }
         #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
         if let Some((window, cursor)) = self.x11_cursor.take() {
             self.dispatch_window_event(event_loop, window, cursor);

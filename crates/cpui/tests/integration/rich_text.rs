@@ -424,13 +424,16 @@ fn tab_scrolls_each_link_of_a_tall_paragraph_into_view() {
         if i == WORDS.len() {
             // Wrap from the last link to the first, even though the first has scrolled away.
             let (_, y0, _, y1) = bounds(&harness.get(Role::Link, word).node);
-            assert!(y0 < 0.0 && y1 <= 0.0);
+            assert_eq!(y1, y0);
         }
         harness.key(Key::Tab);
         let link = harness.focused().expect("a link has focus").node;
         assert_eq!(link.label(), Some(word));
         let (_, y0, _, y1) = bounds(&link);
-        assert!(y0 >= 0.0 && y1 <= 60.5, "{word} at {y0}–{y1}, in view");
+        assert!(
+            y0 >= 0.0 && y1 > y0 && y1 <= 60.5,
+            "{word} at {y0}–{y1}, in view"
+        );
     }
 }
 

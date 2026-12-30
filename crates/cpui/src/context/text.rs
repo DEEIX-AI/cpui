@@ -23,25 +23,24 @@ pub(crate) enum EditCommand {
 }
 
 impl Context {
-    pub(crate) fn copy_text(&mut self, text: String) {
-        (self.clipboard, self.clipboard_image) = (Some(text), None);
+    pub(crate) fn copy_text(&mut self, text: String, id: Option<Id>) {
+        (self.clipboard, self.clipboard_image) = (Some((text, id)), None);
     }
 
     /// A window that can acknowledge a cut writes it before the input removes the text.
     /// Other hosts receive the request with the frame as they do for Copy.
     pub(crate) fn cut_text(&mut self, text: &str) -> bool {
-        let written = self
-            .native
-            .as_deref()
-            .filter(|_| cfg!(any(windows, target_os = "macos")))
-            .map(|window| crate::platform::set_clipboard_text(window, text));
+        let native = self.native.as_deref().filter(|_| cfg!(any(windows, target_os = "macos")));
+        let written = native.map(|window| {
+            crate::platform::set_clipboard_text(window, text, true) == crate::CopyOutcome::Copied
+        });
         #[cfg(test)]
         let written = written.or_else(|| self.write_cut.map(|write| write(text)));
         match written {
             Some(false) => return false,
             // An earlier copy in this frame must not overwrite the cut.
             Some(true) => (self.clipboard, self.clipboard_image) = (None, None),
-            None => self.copy_text(text.to_owned()),
+            None => self.copy_text(text.to_owned(), None),
         }
         true
     }
@@ -471,7 +470,7 @@ impl Context {
             }
         }
         if let Some(range) = copy {
-            self.copy_text(self.text_of_node(node)[range].to_owned());
+            self.copy_text(self.text_of_node(node)[range].to_owned(), None);
         }
         let range = cursor.selection();
         if self.touch.owner == Some(id) && !range.is_empty() {

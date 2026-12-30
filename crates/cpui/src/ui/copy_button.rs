@@ -26,8 +26,8 @@ pub struct CopyButton {
 }
 
 impl<'a> Ui<'a> {
-    /// An icon button that writes `text` to the clipboard, and then shows a check mark for two
-    /// seconds.
+    /// An icon button that writes `text` to the clipboard. When the host confirms the write,
+    /// a check mark shows for two seconds.
     ///
     /// # Examples
     ///
@@ -82,7 +82,17 @@ impl Widget for CopyButton {
     fn show(self, ui: &mut Ui<'_>) -> Response {
         let key = (ui.peek_id(Kind::Button), "copied");
         let now = ui.ctx.now();
-        let until = ui.local(key, || None::<Instant>).filter(|&at| now < at);
+        let result = ui.take_copy_result(key);
+        let until = ui.local_mut(
+            key,
+            || None::<Instant>,
+            |until| {
+                if let Some(result) = result {
+                    *until = (result == crate::CopyOutcome::Copied).then(|| now + SHOWN);
+                }
+                until.filter(|&at| now < at)
+            },
+        );
         let locale = ui.ctx.locale;
         let (label, icon) = match until {
             Some(at) => {
@@ -95,10 +105,11 @@ impl Widget for CopyButton {
         let response = button.control_size(self.size).tooltip(label).response();
         if response.clicked {
             let text = &ui.ctx.strings[self.text.start as usize..self.text.end as usize];
-            ui.copy_text(text.to_owned());
-            ui.local_mut(key, || None, |kept| *kept = Some(now + SHOWN));
-            // Built again at once, to show the check mark.
-            ui.ctx.relayout = true;
+            ui.ctx.copy_text(text.to_owned(), Some(super::copy_id(key)));
+            if until.is_some() {
+                ui.local_mut(key, || None::<Instant>, |kept| *kept = None);
+                ui.ctx.relayout = true;
+            }
         }
         response
     }
