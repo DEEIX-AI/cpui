@@ -2309,6 +2309,7 @@ impl<'a> Ui<'a> {
             changed: false,
             submitted: false,
             pasted: false,
+            paste_rejected: false,
             closed: false,
         }
     }

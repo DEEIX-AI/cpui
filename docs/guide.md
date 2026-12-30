@@ -822,7 +822,9 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   reads an image, such as a screenshot, as PNG with its size, and `ui.copy_image(image)` writes
   one, made with `ClipboardImage::from_png` or `ClipboardImage::from_bitmap`;
   `response.pasted()` tells when the user pastes into a text input, even when the clipboard holds
-  an image and no text.
+  an image and no text. Add `.reject_multiline_paste()` to a single-line input to refuse an
+  entire paste containing CR or LF. `response.paste_rejected()` reports it once. Ordinary spaces
+  are preserved. By default line breaks become spaces.
 - For confirmation use `ui.copy_text_with_id(key, text)` and call `ui.take_copy_result(key)` each
   frame. Only the last copy runs. Its reply is `CopyOutcome::Copied`, `Failed` or `Unknown`.
   Windows and macOS confirm writes, and X11 checks clipboard ownership. A custom host returns

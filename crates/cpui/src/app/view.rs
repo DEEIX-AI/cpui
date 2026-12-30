@@ -1807,9 +1807,7 @@ impl View {
             };
             input.push_shortcut(shortcut);
             if shortcut.pastes() {
-                if let Some(text) = platform::clipboard_text() {
-                    input.text.push_str(&text);
-                }
+                input.push_paste(&platform::clipboard_text().unwrap_or_default());
                 return;
             }
             if shortcut.editing().is_some() {

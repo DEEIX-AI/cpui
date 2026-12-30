@@ -1,5 +1,7 @@
 //! Pointer, wheel, key, text and input method input of one frame.
 
+use std::ops::Range;
+
 /// A named key or editing action.
 ///
 /// # Examples
@@ -836,6 +838,9 @@ pub struct Input {
     pub(crate) wheel_control: bool,
     /// The keys added with [`push_key`](Input::push_key), each with the length `text` had then.
     key_text: Vec<(Key, usize)>,
+    /// Byte ranges of individual pastes among typed characters.
+    pastes: Vec<Range<usize>>,
+    held_pastes: Vec<Range<usize>>,
     /// Text and keys held back for a later pass, as in `text` and `key_text`.
     held_text: String,
     held_keys: Vec<(Key, usize)>,
@@ -847,7 +852,7 @@ pub struct Input {
 struct HeldFocusInput {
     text: String,
     keys: Vec<Key>,
-    paste: bool,
+    pastes: Vec<Range<usize>>,
     phase: FocusInputPhase,
 }
 
@@ -921,9 +926,35 @@ impl Input {
         }
     }
 
+    /// Appends the clipboard text of a paste shortcut, keeping it apart from adjacent typing.
+    /// A host that fills [`text`](Self::text) directly with a paste shortcut treats the whole
+    /// text as one paste.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # let mut input = cpui::Input::default();
+    /// input.push_shortcut(cpui::Shortcut::command('v'));
+    /// input.push_paste("line 1\nline 2");
+    /// ```
+    pub fn push_paste(&mut self, text: &str) {
+        let start = self.text.len();
+        self.text.push_str(text);
+        self.pastes.push(start..self.text.len());
+    }
+
     /// Holds back what arrived after the first key that later input has to follow: a key with
     /// text after it, or Tab with anything after it. Space is not one, as its text comes with it.
     pub(crate) fn hold_later(&mut self) {
+        // A host may have edited the public text buffer between pastes.
+        let mut end = 0;
+        self.pastes.retain(|r| {
+            let valid = r.start >= end && self.text.get(r.clone()).is_some();
+            if valid {
+                end = r.end;
+            }
+            valid
+        });
         let (text, recorded) = (&self.text, &self.key_text);
         let split = recorded.iter().enumerate().position(|(n, &(key, at))| {
             if key == Key::Space {
@@ -933,6 +964,12 @@ impl Input {
             let next = (later.iter().find(|&&(k, _)| k != Key::Space)).map_or(text.len(), |k| k.1);
             next > at || (key == Key::Tab && (!later.is_empty() || at < text.len()))
         });
+        // Older hosts pass a paste shortcut and its text without explicit ranges. Even a
+        // clipboard image with no text is a paste.
+        if self.pastes.is_empty() && self.shortcuts.iter().any(|s| s.pastes()) {
+            let start = split.map_or(0, |n| self.key_text[n].1);
+            self.pastes.push(start..self.text.len());
+        }
         let Some(n) = split else {
             return;
         };
@@ -948,6 +985,14 @@ impl Input {
         }
         self.held_keys.extend(later.iter().map(|&(key, from)| (key, from - at)));
         self.key_text.truncate(n + 1);
+        // A paste following Tab or a selection key belongs to the same pass as its text.
+        let split = self.pastes.partition_point(|range| range.start < at);
+        for range in self.pastes.drain(split..) {
+            self.held_pastes.push(range.start - at..range.end - at);
+        }
+        if self.pastes.is_empty() && !self.held_pastes.is_empty() {
+            self.shortcuts.retain(|s| !s.pastes());
+        }
         self.held_text.push_str(&self.text[at..]);
         self.text.truncate(at);
     }
@@ -958,8 +1003,7 @@ impl Input {
         if self.held_focus.phase != FocusInputPhase::Ready {
             return false;
         }
-        let paste = self.shortcuts.iter().any(|shortcut| shortcut.pastes());
-        let has_text = !self.text.is_empty() || paste;
+        let has_text = !self.text.is_empty() || !self.pastes.is_empty();
         // Do not replay input that an earlier widget in this build already took.
         if (!has_text && self.keys.is_empty())
             || (has_text && claimed.claims_text())
@@ -971,7 +1015,7 @@ impl Input {
         std::mem::swap(&mut self.keys, &mut self.held_focus.keys);
         self.key_text.clear();
         self.shortcuts.retain(|shortcut| !shortcut.pastes());
-        self.held_focus.paste = paste;
+        std::mem::swap(&mut self.pastes, &mut self.held_focus.pastes);
         self.held_focus.phase = FocusInputPhase::Held;
         true
     }
@@ -1001,19 +1045,20 @@ impl Input {
         self.held_focus.phase.for_widget(&mut self.text, &mut self.held_focus.text)
     }
 
+    pub(crate) fn widget_pastes(&self) -> &[Range<usize>] {
+        self.held_focus.phase.for_widget(&self.pastes, &self.held_focus.pastes)
+    }
+
     pub(crate) fn widget_pasted(&self) -> bool {
-        if self.held_focus.phase == FocusInputPhase::Replaying {
-            self.held_focus.paste
-        } else {
-            self.shortcuts.iter().any(|shortcut| shortcut.pastes())
-        }
+        !self.widget_pastes().is_empty()
     }
 
     pub(crate) fn keyboard_origin(&self) -> bool {
         !self.shortcuts.is_empty()
             || !self.keys.is_empty()
             || !self.held_focus.keys.is_empty()
-            || self.held_focus.paste
+            || !self.held_focus.pastes.is_empty()
+            || !self.pastes.is_empty()
     }
 
     /// Restores the input held back by [`hold_later`](Self::hold_later), after
@@ -1028,6 +1073,7 @@ impl Input {
         }
         std::mem::swap(&mut self.text, &mut self.held_text);
         std::mem::swap(&mut self.key_text, &mut self.held_keys);
+        std::mem::swap(&mut self.pastes, &mut self.held_pastes);
         self.keys.extend(self.key_text.iter().map(|&(key, _)| key));
         true
     }
@@ -1038,7 +1084,7 @@ impl Input {
             self.held_focus.phase = FocusInputPhase::Spent;
             self.held_focus.text.clear();
             self.held_focus.keys.clear();
-            self.held_focus.paste = false;
+            self.held_focus.pastes.clear();
         }
         (self.pressed, self.released, self.cancel) = (false, false, false);
         self.blurred = false;
@@ -1061,6 +1107,7 @@ impl Input {
         (self.file_dialog, self.file_dialog_unavailable) = (None, None);
         self.drag_ended = None;
         self.shortcuts.clear();
+        self.pastes.clear();
         self.text.clear();
     }
 

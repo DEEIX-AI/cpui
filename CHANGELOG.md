@@ -14,6 +14,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Use `set_tooltip_delay` to change the initial wait in a window while keeping quick switches between tooltips. (#770)
 - Toasts take `ToastStyle::Alert`, `panel` and `icon_size`. Use `set_toast_margin` to adjust the space inside the safe area and title bar. (#770)
 - Use `copy_text_with_id` and `take_copy_result` to check whether the host wrote text to the clipboard. Copy buttons show a check mark only after confirmation.
+- Single-line text inputs can `reject_multiline_paste` and report `paste_rejected` without replacing the selection.
 - Resize an `Offscreen` target without reloading fonts. Use `new_physical` and `resize_physical` to match a texture exactly at fractional display scales. (#768)
 - Use `Options::pause_loading_when_unfocused(true)` to pause loading animations in an unfocused window while progress updates remain visible. (#768)
 - Set the width and color of each edge with `border_t`, `border_r`, `border_b` and `border_l` on styles and containers. (#746)
