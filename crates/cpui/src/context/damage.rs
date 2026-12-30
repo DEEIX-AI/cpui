@@ -642,7 +642,7 @@ impl Context {
                 font,
                 color,
                 lines,
-                ellipsis,
+                cut,
                 metrics,
                 align,
                 selection,
@@ -650,12 +650,14 @@ impl Context {
             } => {
                 1u8.hash(&mut h);
                 selection.hash(&mut h);
-                text(t).hash(&mut h);
+                let lines = &self.lines[lines.start as usize..lines.end as usize];
+                let (shown, _) = cut.display(t, lines);
+                text(&shown).hash(&mut h);
                 hash_font(*font, &mut h);
                 metrics.hash(&mut h);
-                (ellipsis, *align as u8).hash(&mut h);
-                for &(a, b) in &self.lines[lines.start as usize..lines.end as usize] {
-                    (a - t.start, b - t.start).hash(&mut h);
+                (cut, *align as u8).hash(&mut h);
+                for &(a, b) in lines {
+                    (a - shown.start, b - shown.start).hash(&mut h);
                 }
                 hash_color(Some(*color), &mut h);
             }

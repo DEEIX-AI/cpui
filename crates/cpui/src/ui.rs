@@ -141,7 +141,7 @@ use crate::motion::{Motion, Spring};
 use crate::paint::Ink;
 use crate::style::{Align, Sizing, Style};
 use crate::theme::Theme;
-use crate::wrap::LineBox;
+use crate::wrap::{Cut, Fit, LineBox};
 
 /// A locale's pattern with `value` in its `hole`, or after it where the pattern has none.
 struct Pattern<T> {
@@ -262,9 +262,7 @@ pub(crate) struct TextSpec {
     text: Range<u32>,
     font: Font,
     color: Color,
-    wrap: bool,
-    /// Wraps to at most this many lines.
-    line_clamp: Option<u32>,
+    fit: Fit,
     /// Unwrapped text may shrink and be truncated.
     shrink: bool,
     /// Height of each line; `None` for the font's own.
@@ -2313,8 +2311,7 @@ impl<'a> Ui<'a> {
                 false => Font::ui(size),
             },
             color,
-            wrap: false,
-            line_clamp: None,
+            fit: Fit::Cut,
             shrink: false,
             line_height: None,
             align: Align::Start,
@@ -2326,7 +2323,7 @@ impl<'a> Ui<'a> {
         let TextSpec {
             ref text,
             font: face,
-            wrap,
+            fit,
             shrink,
             ..
         } = spec;
@@ -2336,7 +2333,7 @@ impl<'a> Ui<'a> {
         let m = self.renderer.font_system().metrics(face);
         let metrics = LineBox::new(&m, face.size, spec.line_height);
         // Minimum width: the widest unbreakable unit when wrapping, the ellipsis when truncating.
-        let (content, min) = if wrap {
+        let (content, min) = if matches!(fit, Fit::Wrap(_)) {
             let source = Source {
                 font: face,
                 text: s,
@@ -2366,10 +2363,9 @@ impl<'a> Ui<'a> {
             text: spec.text,
             font: face,
             color: spec.color,
-            wrap,
-            line_clamp: spec.line_clamp,
+            fit,
             lines: 0..0,
-            ellipsis: false,
+            cut: Cut::None,
             metrics,
             align: spec.align,
             selection: 0..0,

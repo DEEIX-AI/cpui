@@ -1569,6 +1569,19 @@ impl Context {
         self.reset_pass();
         self.secondary = self.hot.filter(|_| self.input.secondary);
         self.touch_begin();
+        // An input can be built before the label right-clicked in the same frame as a key.
+        // Let that menu open first. A link and its paragraph share the same node.
+        if let Some(hit) = self.secondary
+            && self.focus.is_some()
+            && (self.input.keyboard_origin() || !self.input.text.is_empty())
+            && let Some(&(_, node)) = self.widgets.iter().find(|&&(id, _)| id == hit)
+            && self
+                .selectables
+                .iter()
+                .any(|&(id, n)| n == node && !self.context_menu_targets.contains(&id))
+        {
+            self.input.hold_for_focus(KeySet::default());
+        }
         self.repaint = false;
         self.relayout = false;
         self.fade_theme();

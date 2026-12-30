@@ -344,13 +344,16 @@ fn paint_node<A: App>(
             font,
             color,
             lines,
-            ellipsis,
+            cut,
             metrics,
             align,
             selection,
             ..
         } => {
             let face = *font;
+            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
+            let (text, direction) = cut.display(text, lines);
+            let ellipsis = *cut == crate::wrap::Cut::End;
             let whole = &ctx.strings[text.start as usize..text.end as usize];
             let mut paragraphs = crate::wrap::Paragraphs::new(whole);
             // Selection background of the line at byte `a` of `strings`, top left `(x, top)`.
@@ -363,7 +366,7 @@ fn paint_node<A: App>(
                 let s = &ctx.strings[a as usize..b as usize];
                 let para = paragraphs.range((a - text.start) as usize);
                 let para = text.start as usize + para.start..text.start as usize + para.end;
-                let dir = paragraphs.dir((a - text.start) as usize);
+                let dir = direction.unwrap_or_else(|| paragraphs.dir((a - text.start) as usize));
                 // The row as part of its paragraph, when it lies in one and that is short enough:
                 // it then keeps the order the rest of the paragraph gives its letters.
                 let within = para.start <= a as usize && b as usize <= para.end;
@@ -423,12 +426,11 @@ fn paint_node<A: App>(
                     frame.text(face, (end, baseline), ell, *color, clip);
                 }
             };
-            let lines = &ctx.lines[lines.start as usize..lines.end as usize];
             if lines.len() <= 1 {
                 let top = inner.y + (inner.h - line) / 2.0;
                 let baseline = baseline_of(frame, top, &m, line);
                 let first = lines.first().copied().unwrap_or((text.start, text.end));
-                draw(frame, first, top, baseline, *ellipsis);
+                draw(frame, first, top, baseline, ellipsis);
             } else {
                 let advance = metrics.advance;
                 let mut baseline = baseline_of(frame, inner.y, &m, line);
@@ -443,7 +445,7 @@ fn paint_node<A: App>(
                             bytes,
                             top,
                             baseline,
-                            *ellipsis && i + 1 == lines.len(),
+                            ellipsis && i + 1 == lines.len(),
                         );
                     }
                     baseline += advance;

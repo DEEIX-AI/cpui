@@ -3,14 +3,14 @@
 use cpui_render::{Direction, Font, FontSystem, Rect, Renderer};
 
 use super::Context;
-use super::labels::{Fit, Source};
+use super::labels::Source;
 use super::touch::{End, move_end};
 use crate::edit::Cursor;
 use crate::element::Content;
 use crate::id::Id;
 use crate::input::{CursorIcon, Key, KeySet};
 use crate::rich::{Laid, Line};
-use crate::wrap::LineBox;
+use crate::wrap::{Cut, Fit, LineBox};
 
 /// A command of the edit menu of a text input or selectable text, which touch or a right click
 /// shows, in the menu's order.
@@ -59,47 +59,50 @@ impl Context {
             let Content::Text {
                 text,
                 font,
-                wrap,
-                line_clamp,
+                fit,
                 metrics,
+                lines,
+                cut,
                 ..
-            } = &self.elements[i]
+            } = &mut self.elements[i]
             else {
                 continue;
             };
-            let (range, face, wrap, clamp) = (text.clone(), *font, *wrap, *line_clamp);
-            let metrics = *metrics;
+            let wrap = matches!(fit, Fit::Wrap(_));
             let node = &self.tree.nodes[i];
             let width = node.rect.w - node.style.padding.left - node.style.padding.right;
             if !wrap && node.content.0 <= width + 0.5 {
                 continue;
             }
             let fonts = renderer.font_system();
-            let s = &self.strings[range.start as usize..range.end as usize];
+            let s = &self.strings[text.start as usize..text.end as usize];
             let source = Source {
-                font: face,
+                font: *font,
                 text: s,
                 runs: &[],
             };
-            let fit = if wrap { Fit::Wrap(clamp) } else { Fit::Cut };
             let start = self.lines.len() as u32;
-            let cut = self.labels.fit(
+            *cut = self.labels.fit(
                 source,
-                (width, fit),
+                (width, *fit),
                 fonts,
-                || crate::wrap::LabelMeasure::new(fonts, face, s),
-                range.start,
+                || crate::wrap::LabelMeasure::new(fonts, *font, s),
+                text.start,
                 &mut self.lines,
             );
-            let count = self.lines.len() - start as usize;
-            if wrap {
-                self.tree.nodes[i].content.1 = metrics.height(count);
+            if let Cut::Middle { left, right, .. } = *cut {
+                // Keep the original bytes for copying and accessibility.
+                let from = self.strings.len() as u32;
+                self.strings
+                    .extend_from_within(text.start as usize..(text.start + left) as usize);
+                self.strings.push_str(crate::wrap::ELLIPSIS);
+                self.strings
+                    .extend_from_within((text.start + right) as usize..text.end as usize);
+                self.lines.push((from, self.strings.len() as u32));
             }
-            if let Content::Text {
-                lines, ellipsis, ..
-            } = &mut self.elements[i]
-            {
-                (*lines, *ellipsis) = (start..self.lines.len() as u32, cut);
+            *lines = start..self.lines.len() as u32;
+            if wrap {
+                self.tree.nodes[i].content.1 = metrics.height(lines.len());
             }
         }
     }
@@ -146,7 +149,7 @@ impl Context {
                 range.start,
                 &mut self.lines,
             );
-            cut.then(|| fonts.measure(face, crate::wrap::ELLIPSIS))
+            (cut == Cut::End).then(|| fonts.measure(face, crate::wrap::ELLIPSIS))
         };
         let layout = Line {
             fonts,
@@ -411,6 +414,16 @@ impl Context {
             self.text_selection = Some((id, Cursor::all(self.text_of_node(node))));
             self.edit_command = None;
         }
+        // A right click can open another label's menu without selecting a word.
+        // Until Select All, a Copy must not pick up the previous label's selection.
+        let menu = self.label_menu_target();
+        if let Some(id) = menu
+            && self.input.widget_keys().contains(&Key::SelectAll)
+            && self.text_selection.is_none_or(|(selected, _)| selected != id)
+            && node_of(id).is_some()
+        {
+            self.text_selection = Some((id, Cursor::at(0)));
+        }
         let Some((id, mut cursor)) = self.text_selection else {
             return;
         };
@@ -432,22 +445,35 @@ impl Context {
         {
             cursor = move_end(cursor, end, self.text_offset(renderer, node, at));
         }
+        let mut copy = None;
         if self.edit_command.take_if(|c| *c == (id, EditCommand::Copy)).is_some()
             && cursor.has_selection()
         {
-            self.copy_text(self.text_of_node(node)[cursor.selection()].to_owned());
+            copy = Some(cursor.selection());
             self.touch.owner = None;
         }
-        if self.input.keys.contains(&Key::Escape) {
-            cursor = Cursor::at(cursor.caret);
+        let keyboard = match menu {
+            Some(target) => target == id,
+            None => self.focus.is_none() && cursor.has_selection(),
+        };
+        if cursor.has_selection() {
+            self.claim_keys(KeySet::of(&[Key::Escape]));
+            if keyboard && menu.is_none() {
+                self.claim_keys(KeySet::of(&[Key::Copy, Key::SelectAll]));
+            }
+        }
+        for &key in self.input.widget_keys() {
+            match key {
+                Key::Escape => cursor = Cursor::at(cursor.caret),
+                Key::SelectAll if keyboard => cursor = Cursor::all(self.text_of_node(node)),
+                Key::Copy if keyboard && cursor.has_selection() => copy = Some(cursor.selection()),
+                _ => {}
+            }
+        }
+        if let Some(range) = copy {
+            self.copy_text(self.text_of_node(node)[range].to_owned());
         }
         let range = cursor.selection();
-        if !range.is_empty() {
-            self.claim_keys(KeySet::of(&[Key::Escape, Key::Copy]));
-        }
-        if self.input.keys.contains(&Key::Copy) && self.focus.is_none() && !range.is_empty() {
-            self.copy_text(self.text_of_node(node)[range.clone()].to_owned());
-        }
         if self.touch.owner == Some(id) && !range.is_empty() {
             let ends = [(range.start, false), (range.end, true)]
                 .map(|(pos, end)| Some(self.text_point(renderer, node, pos, end)));
@@ -455,10 +481,17 @@ impl Context {
             self.touch.write(theme, false, ends, false);
         }
         self.text_selection = Some((id, cursor));
-        if let Content::Text { selection, .. } | Content::Rich { selection, .. } =
-            &mut self.elements[node as usize]
-        {
-            *selection = range.start as u32..range.end as u32;
+        if !range.is_empty() {
+            match &mut self.elements[node as usize] {
+                Content::Text { selection, cut, .. } => {
+                    *selection = cut.display_offset(range.start, false) as u32
+                        ..cut.display_offset(range.end, true) as u32;
+                }
+                Content::Rich { selection, .. } => {
+                    *selection = range.start as u32..range.end as u32
+                }
+                _ => {}
+            }
         }
     }
 
@@ -479,7 +512,7 @@ impl Context {
             laid.point(renderer.font_system(), pos, end)
         } else if let Some(rows) = self.text_rows(node) {
             let lines = rows.lines();
-            let at = rows.start + pos;
+            let at = rows.start + rows.cut.display_offset(pos, end);
             let index = (lines.iter())
                 .position(|&(_, b)| {
                     if end {
@@ -514,7 +547,8 @@ impl Context {
         // Negative becomes 0: above the top is the first line.
         let last = rows.lines().len() - 1;
         let index = (((y - rows.top) / rows.advance).floor() as usize).min(last);
-        rows.row(renderer, index).offset(renderer.font_system(), x) - rows.start
+        let at = rows.row(renderer, index).offset(renderer.font_system(), x) - rows.start;
+        rows.cut.source_offset(at)
     }
 
     /// `None` if not a text node.
@@ -525,7 +559,7 @@ impl Context {
             lines,
             metrics,
             align,
-            ellipsis,
+            cut,
             ..
         } = &self.elements[node as usize]
         else {
@@ -533,14 +567,17 @@ impl Context {
         };
         let face = *font;
         let n = &self.tree.nodes[node as usize];
+        let lines = &self.lines[lines.start as usize..lines.end as usize];
+        let (text, direction) = cut.display(text, lines);
         Some(TextRows {
             strings: &self.strings,
             start: text.start as usize,
             whole: (text.start, text.end),
-            lines: &self.lines[lines.start as usize..lines.end as usize],
+            lines,
             face,
             align: *align,
-            ellipsis: *ellipsis,
+            cut: *cut,
+            direction,
             left: n.rect.x + n.style.padding.left,
             top: n.rect.y + n.style.padding.top,
             inner: n.rect.w - n.style.padding.left - n.style.padding.right,
@@ -561,7 +598,8 @@ struct TextRows<'c> {
     lines: &'c [(u32, u32)],
     face: Font,
     align: crate::style::Align,
-    ellipsis: bool,
+    cut: Cut,
+    direction: Option<Direction>,
     /// Content top left and width, in window coordinates.
     left: f32,
     top: f32,
@@ -588,12 +626,12 @@ impl TextRows<'_> {
         let text = &self.strings[self.start..whole_end];
         let mut paragraphs = crate::wrap::Paragraphs::new(text);
         let prose = paragraphs.range(a - self.start);
-        let dir = paragraphs.dir(a - self.start);
+        let dir = self.direction.unwrap_or_else(|| paragraphs.dir(a - self.start));
         let prose = self.start + prose.start..self.start + prose.end;
         let fonts = renderer.font_system();
         let shaped =
             a >= prose.start && b <= prose.end && prose.len() <= crate::wrap::PARAGRAPH_LIMIT;
-        let marker = match self.ellipsis && row + 1 == self.lines().len() {
+        let marker = match self.cut == Cut::End && row + 1 == self.lines().len() {
             true => fonts.measure(self.face, crate::wrap::ELLIPSIS),
             false => 0.0,
         };

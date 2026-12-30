@@ -150,7 +150,7 @@ impl App for Everything {
             ];
             let table = ui.table(&columns, 50).h(100).sort(&mut self.sort);
             table.show(|row, i| {
-                row.text(format_args!("文件 {i}"));
+                row.text(format_args!("工作区备份文件-{i}.zip")).truncate_middle();
                 row.text(i * 3);
             });
         });

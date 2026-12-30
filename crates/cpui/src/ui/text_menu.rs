@@ -1,9 +1,9 @@
 //! The edit menu a right click opens on a text input or selectable text.
 
 use super::Ui;
-use crate::context::EditCommand;
+use crate::context::{Context, EditCommand};
 use crate::id::Id;
-use crate::input::{Key, Shortcut};
+use crate::input::{Key, KeySet, Shortcut};
 use crate::theme::Theme;
 
 /// The open edit menu: the text it is for, whether that is an input, which of cut, copy, paste
@@ -17,6 +17,10 @@ pub(crate) struct TextMenu {
 }
 
 impl TextMenu {
+    fn id(&self) -> Id {
+        self.target.with("text menu")
+    }
+
     /// The menu of a text input, which the input brings up to date as it is built.
     pub(crate) fn input(target: Id, commands: [bool; 4], theme: Theme) -> TextMenu {
         TextMenu {
@@ -35,6 +39,14 @@ impl TextMenu {
             commands: [false, false, false, true],
             theme,
         }
+    }
+}
+
+impl Context {
+    /// The label owns editing keys until its menu closes, including during arrow navigation.
+    pub(crate) fn label_menu_target(&self) -> Option<Id> {
+        let menu = self.text_menu.as_ref()?;
+        (!menu.editable && self.menus.contains_key(&menu.id())).then_some(menu.target)
     }
 }
 
@@ -58,7 +70,7 @@ impl Ui<'_> {
                 .text_selection
                 .is_some_and(|(id, cursor)| id == menu.target && cursor.has_selection());
         }
-        let id = menu.target.with("text menu");
+        let id = menu.id();
         let escape = ctx.input.keys.contains(&Key::Escape) && ctx.menus.contains_key(&id);
         let target = self.respond(menu.target);
         let l = self.ctx.locale;
@@ -89,6 +101,9 @@ impl Ui<'_> {
         let ctx = &mut *self.ctx;
         // On the opening frame no time may have elapsed for the fade yet.
         let open = ctx.menus.contains_key(&id);
+        if open && !menu.editable {
+            ctx.claim_keys(KeySet::EDITING);
+        }
         if !shown && !open {
             ctx.text_menu = None;
         }

@@ -882,7 +882,8 @@ impl Widget for TextInput<'_> {
                 editor.pointer(ctx, &mut response, in_view(at), scroll, view);
             }
         }
-        let focused = ctx.focus == Some(id) && !disabled;
+        // Suspend editing without committing a field merely because a label menu opened.
+        let focused = ctx.focus == Some(id) && !disabled && ctx.label_menu_target().is_none();
         if focused
             && ctx.touch.owner == Some(id)
             && let Some((end, at)) = ctx.touch.drag
