@@ -611,7 +611,7 @@ fn ring_inside(ctx: &Context, i: usize) -> bool {
     // A floating node escapes its parent's clip, to the window or, for a popup that may leave
     // it, to the screen.
     let bounds = ctx.outer_clip(i);
-    let shown = if node.float.is_some() {
+    let shown = if node.floating() {
         bounds
     } else {
         window.intersect(bounds)

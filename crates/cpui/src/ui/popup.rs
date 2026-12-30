@@ -346,7 +346,7 @@ impl<'a> Ui<'a> {
     /// Draws the float at `node` over every float, also one declared later.
     fn float_on_top(&mut self, node: u32) {
         let nodes = &self.ctx.tree.nodes;
-        let floats = (node..nodes.len() as u32).filter(|&i| nodes[i as usize].float.is_some());
+        let floats = (node..nodes.len() as u32).filter(|&i| nodes[i as usize].floating());
         self.ctx.on_top.extend(floats);
     }
 

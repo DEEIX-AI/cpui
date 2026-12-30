@@ -730,7 +730,7 @@ impl Context {
             look,
             hash: h.finish(),
             parent: node.parent,
-            pinned: node.pin.is_some(),
+            pinned: node.pinned(),
         }
     }
 
@@ -741,7 +741,7 @@ impl Context {
             if node.style.clip && node.style.radius.max() > 0.0 {
                 return true;
             }
-            if node.parent == NONE || node.float.is_some() {
+            if node.parent == NONE || node.floating() {
                 return false;
             }
             i = node.parent as usize;

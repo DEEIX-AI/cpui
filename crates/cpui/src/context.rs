@@ -1828,7 +1828,7 @@ impl Context {
         self.on_top.sort_unstable();
         self.on_top.dedup();
         // Layers follow the order floats are declared in, with those on top after the rest.
-        let floats = self.tree.nodes.iter().filter(|node| node.float.is_some()).count();
+        let floats = self.tree.floats.len();
         self.layer_parents.clear();
         self.layer_parents.resize(floats + 1, 0);
         self.top_layer = floats as u16;
@@ -1839,7 +1839,7 @@ impl Context {
             let (parent, parent_px, layer) = if node.parent == NONE {
                 let all = Rect::new(0.0, 0.0, f32::MAX, f32::MAX);
                 (all, (0, 0, i32::MAX, i32::MAX), 0)
-            } else if node.float.is_some() {
+            } else if let Some(place) = self.tree.place_of(node) {
                 let on_top = self.on_top.contains(&(i as u32));
                 let last = if on_top { &mut above } else { &mut below };
                 *last += 1;
@@ -1847,9 +1847,7 @@ impl Context {
                 let opener = self.layers[self.float_opener(i)];
                 self.layer_parents[usize::from(layer)] = opener;
                 let (window, screen) = (self.tree.nodes[0].rect, self.tree.screen);
-                let bounds = node.float.map_or(window, |place| {
-                    float_bounds(place, node.at_pointer, window, screen)
-                });
+                let bounds = float_bounds(place, node.at_pointer, window, screen);
                 (bounds, clip_pixels(bounds, scale), layer)
             } else {
                 let p = node.parent as usize;

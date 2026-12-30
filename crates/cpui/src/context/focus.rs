@@ -303,9 +303,9 @@ impl Context {
                 return None;
             }
             let parent = child.parent;
-            if parent == NONE || child.float.is_some() {
+            if parent == NONE || child.floating() {
                 let window = nodes[0].rect;
-                let shown = child.float.map_or(window, |place| {
+                let shown = self.tree.place_of(child).map_or(window, |place| {
                     float_bounds(place, child.at_pointer, window, self.tree.screen)
                 });
                 let visible = rect.intersect(shown);
@@ -314,7 +314,7 @@ impl Context {
             node = parent;
             rect = self.tree.child_to_parent(parent as usize, rect);
             // A pinned child stays put when its parent scrolls.
-            if child.pin.is_some() {
+            if child.pinned() {
                 continue;
             }
             let area = &nodes[parent as usize];
