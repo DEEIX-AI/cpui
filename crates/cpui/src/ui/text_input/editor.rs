@@ -475,6 +475,15 @@ impl<'v> Editor<'v, '_> {
             self.lines.push((0, self.value.len()));
             return;
         };
+        // An edit or a new value from the app can join CR and LF around a caret.
+        // Put it where the row ends, leaving explicit byte selections untouched.
+        let at = self.cursor.caret;
+        if !self.cursor.has_selection()
+            && at > 0
+            && self.value.as_bytes().get(at - 1..=at) == Some(b"\r\n")
+        {
+            self.cursor = Cursor::at(at - 1);
+        }
         let layout = &self.layout;
         // The size, which is positive, with the font in its sign.
         let face = layout.face.size.to_bits() | u32::from(layout.face.kind == FontKind::Mono) << 31;
