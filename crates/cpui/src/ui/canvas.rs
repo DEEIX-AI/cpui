@@ -417,7 +417,7 @@ impl Widget for CustomArea {
             // Until `Ui::set_ime_caret`, candidates open at the area.
             let size = ui.ctx.local_rect_of(id).map_or((0.0, 0.0), |r| (r.w, r.h));
             let caret = Rect::new(0.0, 0.0, size.0, size.1);
-            ui.ctx.ime = Some(ImeTarget { id, node, caret });
+            ui.ctx.ime = Some(ImeTarget::new(id, node, caret));
         }
         if self.opaque {
             ui.ctx.opaque.push(node);
@@ -794,7 +794,7 @@ impl Canvas<'_, '_> {
         if ime {
             // Without a caret, candidates open at the canvas.
             let caret = caret.unwrap_or(Rect::new(0.0, 0.0, size.0, size.1));
-            ui.ctx.ime = Some(ImeTarget { id, node, caret });
+            ui.ctx.ime = Some(ImeTarget::new(id, node, caret));
         }
         let described = self.role.is_some()
             || self.label.is_some()

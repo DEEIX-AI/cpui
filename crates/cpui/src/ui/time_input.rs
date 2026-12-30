@@ -518,11 +518,7 @@ impl Widget for TimeInput<'_> {
                 if focused {
                     // Typed digits come as text, which also brings up a phone's keyboard.
                     let caret = Rect::new(0.0, 0.0, 1.0, font);
-                    ui.ctx.ime = Some(ImeTarget {
-                        id: sid,
-                        node: cell,
-                        caret,
-                    });
+                    ui.ctx.ime = Some(ImeTarget::new(sid, cell, caret));
                 }
                 let (name, least, most) = match segment {
                     Segment::Hour if twelve => (locale.hour, 1, 12),

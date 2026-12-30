@@ -740,7 +740,7 @@ impl<A: App> ApplicationHandler<Event> for Runner<A> {
             }
             // Android takes the surface away. Keep the interface for its replacement.
             view.surface = None;
-            (view.shown, view.ime, view.ime_area, view.ime_target) = (false, None, None, None);
+            (view.shown, view.ime, view.ime_area) = (false, None, None);
             view.cursor = CursorIcon::Default;
         }
     }

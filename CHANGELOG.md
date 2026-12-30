@@ -61,6 +61,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- Android keyboards recognize password fields and show Return for multiline inputs. (#735)
 - Fading a panel no longer shows its solid border color through the background. (#768)
 - Spinners and indeterminate progress bars and rings stop animating and requesting frames when `Theme::motion` is zero. (#768)
 - Zooming a canvas with Ctrl or Command and the wheel updates it in the same frame. (#768)

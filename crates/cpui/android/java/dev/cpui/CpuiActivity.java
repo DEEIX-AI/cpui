@@ -47,14 +47,14 @@ public class CpuiActivity extends NativeActivity {
         }
     }
 
-    /** Starts text input and shows the keyboard, or stops it; called from native code. */
-    public void setTextInput(boolean on) {
-        runOnUiThread(() -> input.setActive(on));
+    /** Starts, switches or ends text input; called from native code. */
+    public void setTextInput(boolean on, boolean password, boolean multiline) {
+        runOnUiThread(() -> input.setActive(on, password, multiline));
     }
 
-    /** Restarts text input when focus moves to another text input; called from native code. */
-    public void restartTextInput() {
-        runOnUiThread(() -> input.restart());
+    /** Reopens the keyboard for the current text input; called from native code. */
+    public void showKeyboard() {
+        runOnUiThread(input::showKeyboard);
     }
 
     /** Light themes get dark system bar icons. Requires Android 11 (API 30). */

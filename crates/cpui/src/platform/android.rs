@@ -15,6 +15,7 @@ use jni::sys::jint;
 use jni::{Env, JValue, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
 use super::TextEvent;
+use crate::context::ImeKind;
 use crate::input::Key;
 use winit::platform::android::activity::AndroidApp;
 
@@ -204,28 +205,30 @@ pub(crate) fn take_text_events() -> Vec<TextEvent> {
 
 /// With `CpuiActivity`, starts or ends text input by focus (restarting if `switched`) and returns
 /// true.
-pub(crate) fn sync_text_input(focused: bool, switched: bool) -> bool {
+pub(crate) fn sync_text_input(kind: Option<ImeKind>, switched: bool) -> bool {
     if !cpui_activity() {
         return false;
     }
-    if TEXT_ACTIVE.swap(focused, Ordering::Relaxed) != focused {
-        if !focused {
+    let focused = kind.is_some();
+    if TEXT_ACTIVE.swap(focused, Ordering::Relaxed) != focused || switched {
+        if !focused || switched {
             take_text_events();
         }
-        set_text_input(focused);
-    } else if switched {
-        take_text_events();
         with_activity(|env, activity| {
-            env.call_method(activity, jni_str!("restartTextInput"), jni_sig!("()V"), &[])?;
+            env.call_method(
+                activity,
+                jni_str!("setTextInput"),
+                jni_sig!("(ZZZ)V"),
+                &[
+                    JValue::Bool(focused),
+                    JValue::Bool(kind == Some(ImeKind::Password)),
+                    JValue::Bool(kind == Some(ImeKind::Multiline)),
+                ],
+            )?;
             Ok(())
         });
     }
     true
-}
-
-/// Starts input and shows the keyboard, or ends and hides it.
-fn set_text_input(on: bool) {
-    call_activity_flag(jni_str!("setTextInput"), on);
 }
 
 /// Calls a `CpuiActivity` method that takes a boolean.
@@ -259,7 +262,10 @@ pub(crate) fn font_scale() -> f32 {
 
 pub(crate) fn show_keyboard() {
     if cpui_activity() {
-        set_text_input(true);
+        with_activity(|env, activity| {
+            env.call_method(activity, jni_str!("showKeyboard"), jni_sig!("()V"), &[])?;
+            Ok(())
+        });
     } else if let Some(app) = APP.get() {
         app.show_soft_input(false);
     }

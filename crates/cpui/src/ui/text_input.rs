@@ -8,7 +8,7 @@ use cpui_render::{Color, Font, Rect};
 use super::button::field_icon_size;
 use super::scroll::{Scrollbar, thumb_id};
 use super::{Element, IconName, IconSource, Kind, Response, Size, TextMenu, Ui, Widget};
-use crate::context::{Caret, ImeTarget, across, scroll_px};
+use crate::context::{Caret, ImeKind, ImeTarget, across, scroll_px};
 use crate::edit::{Cursor, Join};
 use crate::element::Content;
 use crate::id::Id;
@@ -18,6 +18,8 @@ use crate::style::{Sizing, Style};
 use crate::wrap::LineBox;
 
 mod editor;
+#[cfg(test)]
+mod tests;
 
 use editor::{CARET, Editor, Layout, masked};
 
@@ -1168,7 +1170,19 @@ impl Widget for TextInput<'_> {
         // Only an editable input asks for the IME and soft keyboard; read-only text is still
         // selected and copied through keys and touch.
         if focused && !read_only {
-            ui.ctx.ime = Some(ImeTarget { id, node, caret });
+            let kind = if password {
+                ImeKind::Password
+            } else if multiline {
+                ImeKind::Multiline
+            } else {
+                ImeKind::Text
+            };
+            ui.ctx.ime = Some(ImeTarget {
+                id,
+                node,
+                caret,
+                kind,
+            });
         }
         // Sets the first baseline so the text aligns with labels in a row.
         ui.ctx.tree.set_baseline(node, crate::paint::baseline_in(&metrics, line));

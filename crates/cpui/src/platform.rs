@@ -1065,10 +1065,11 @@ pub(crate) enum TextEvent {
 #[cfg_attr(not(target_os = "ios"), allow(unused_variables))]
 pub(crate) fn sync_text_field(
     window: &Arc<Window>,
-    focused: bool,
+    kind: Option<crate::context::ImeKind>,
     area: Option<Rect>,
     switched: bool,
 ) -> bool {
+    let focused = kind.is_some();
     #[cfg(target_os = "ios")]
     {
         apple::focus_text_field(window, focused, area, switched);
@@ -1076,7 +1077,7 @@ pub(crate) fn sync_text_field(
     }
     #[cfg(target_os = "android")]
     {
-        android::sync_text_input(focused, switched)
+        android::sync_text_input(kind, switched)
     }
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     {

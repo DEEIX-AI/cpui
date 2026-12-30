@@ -20,7 +20,7 @@ use super::popup::Popups;
 use super::runner::Event;
 use super::touch::Touch;
 use super::{App, Appearance, Options, TextScale, Waker};
-use crate::context::{Context, FrameOutput, MOMENTUM_HANDOFF};
+use crate::context::{Context, FrameOutput, ImeKind, MOMENTUM_HANDOFF};
 #[cfg(any(windows, target_os = "macos"))]
 use crate::drag_out::drag_image;
 use crate::drag_out::{DragEnd, DragOut};
@@ -239,8 +239,8 @@ pub(super) struct View {
     /// pixels at once, so a new scale must send it again. Forgotten when the IME is switched, the
     /// window gains focus or the IME starts, as the input method may have moved it.
     pub(super) ime_area: Option<(Rect, f64)>,
-    /// IME target of the previous frame.
-    pub(super) ime_target: Option<Id>,
+    /// The editor behind the input connection, which survives an Android surface replacement.
+    ime_target: Option<(Id, ImeKind)>,
     /// Whether the platform handled the IME on the previous frame (iOS, Android, and CPUI's XIM
     /// client on X11); false means winit does.
     ime_handled: bool,
@@ -1159,23 +1159,20 @@ impl View {
             return;
         };
         let changed = self.ime != Some(output.ime);
-        // Focus moved between targets, or a click dropped the composition: reset the IME so
-        // preedit does not carry over.
+        // Android also needs a fresh EditorInfo when the same widget changes keyboard.
         let reset = std::mem::take(&mut self.ctx.ime_reset);
-        let target = self.ctx.ime.map(|target| target.id);
-        let switched = output.ime && !changed && (reset || target != self.ime_target);
+        let target = self.ctx.ime.map(|target| (target.id, target.kind));
+        let switched = match (self.ime_target, target) {
+            (Some((old, before)), Some((id, kind))) => {
+                reset || old != id || (cfg!(target_os = "android") && before != kind)
+            }
+            _ => false,
+        };
         self.ime_target = target;
         if switched && !self.ctx.input.preedit.is_empty() {
             self.ctx.input.preedit.clear();
             self.redraw();
         }
-        // Android: tapping the focused input reopens a keyboard closed by the back key.
-        #[cfg(target_os = "android")]
-        if tapped && output.ime && !changed {
-            platform::android::show_keyboard();
-        }
-        #[cfg(not(target_os = "android"))]
-        let _ = tapped;
         if changed {
             if trace {
                 eprintln!("cpui: ime allowed={}", output.ime);
@@ -1198,7 +1195,15 @@ impl View {
         let ime_area = output
             .ime_area
             .map(|a| Rect::new(a.x * zoom, a.y * zoom, a.w * zoom, a.h * zoom));
-        let handled = platform::sync_text_field(&window, output.ime, ime_area, switched);
+        let kind = target.map(|(_, kind)| kind);
+        let handled = platform::sync_text_field(&window, kind, ime_area, switched);
+        // Reopen a keyboard dismissed with Back after installing the tapped field's options.
+        #[cfg(target_os = "android")]
+        if tapped && output.ime && !changed {
+            platform::android::show_keyboard();
+        }
+        #[cfg(not(target_os = "android"))]
+        let _ = tapped;
         // The platform stopped handling the IME (for example, CPUI's XIM connection failed):
         // winit may still have it disabled, so sync it again.
         let resumed = std::mem::replace(&mut self.ime_handled, handled) && !handled;

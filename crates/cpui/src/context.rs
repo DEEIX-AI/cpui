@@ -75,6 +75,14 @@ pub(crate) struct ThemeScope {
 /// Maximum build passes per frame.
 const MAX_PASSES: u32 = 4;
 
+/// The keyboard a focused editor asks the input method for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ImeKind {
+    Text,
+    Password,
+    Multiline,
+}
+
 /// The focused widget that takes input method text. The candidate window opens at `caret`, relative
 /// to the content box of `node`.
 #[derive(Debug, Clone, Copy)]
@@ -82,6 +90,18 @@ pub(crate) struct ImeTarget {
     pub(crate) id: Id,
     pub(crate) node: u32,
     pub(crate) caret: Rect,
+    pub(crate) kind: ImeKind,
+}
+
+impl ImeTarget {
+    pub(crate) fn new(id: Id, node: u32, caret: Rect) -> Self {
+        Self {
+            id,
+            node,
+            caret,
+            kind: ImeKind::Text,
+        }
+    }
 }
 
 /// The focused text input whose caret blinks, and when its shown half began.
