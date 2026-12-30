@@ -142,7 +142,7 @@ impl Context {
         };
         let edges = scrollers.map(|area| area.filter(|&id| self.on_scrollbar_edge(id)));
         let (widget, decoration) = self.press_target(hit);
-        let tooltip = if self.input.touch || self.tooltip_labels.is_empty() {
+        let tooltip = if self.input.touch || self.passive_anchors.is_empty() {
             None
         } else {
             self.input
@@ -154,11 +154,13 @@ impl Context {
 
     /// Labels observe hover in layout order, without taking part in press or touch routing.
     fn tooltip_at_pointer(&self, (x, y): (f32, f32), hit: Option<Id>) -> Option<Id> {
-        let &(id, node) = self
-            .tooltip_labels
+        let &(id, node, _) = self
+            .passive_anchors
             .iter()
-            .filter(|&&(id, _)| self.rects_of(id).is_some_and(|(rect, _)| rect.contains(x, y)))
-            .max_by_key(|&&(_, node)| (self.layers[node as usize], node))?;
+            .filter(|&&(id, _, hover)| {
+                hover && self.rects_of(id).is_some_and(|(rect, _)| rect.contains(x, y))
+            })
+            .max_by_key(|&&(_, node, _)| (self.layers[node as usize], node))?;
         let layer = self.layers[node as usize];
         let above = hit.and_then(|hit| self.widgets.iter().rev().find(|&&(id, _)| id == hit));
         above

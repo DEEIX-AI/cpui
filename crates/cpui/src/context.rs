@@ -502,7 +502,11 @@ pub struct Context {
     /// The installed translations' revision this context last followed.
     #[cfg(feature = "i18n")]
     translations_seen: u64,
-    /// When a tooltip was last showing: the next one soon after needs no wait.
+    /// How long the first tooltip in the window waits on hover.
+    pub(crate) tooltip_delay: Duration,
+    /// A tooltip stays visible between passes, even while the window is idle.
+    pub(crate) tooltip_open: bool,
+    /// Last time a tooltip was still visible before a pass.
     pub(crate) tooltip_at: Option<Instant>,
     /// Whether the hovered widget was pressed: its tooltip stays hidden until the pointer
     /// leaves it, so that it does not cover the popup the press opened.
@@ -614,8 +618,8 @@ pub struct Context {
     /// Those of them that only show something, such as images and icons, whose presses go to a
     /// widget they are in.
     pub(crate) decorations: Vec<(Id, u32)>,
-    /// Labels registered for tooltip hover only, not for pointer presses.
-    pub(crate) tooltip_labels: Vec<(Id, u32)>,
+    /// Bounds of anchors outside the hit list, and whether they observe tooltip hover.
+    pub(crate) passive_anchors: Vec<(Id, u32, bool)>,
     /// Those of them the pointer passes through: laid out, but never hit.
     pub(crate) passive: IdSet<Id>,
     /// By the last layout: the widget each decoration's presses go to.
@@ -991,6 +995,8 @@ impl Context {
             translations_seen: 0,
             tooltip_pressed: false,
             tooltip_hidden: None,
+            tooltip_delay: Duration::from_millis(100),
+            tooltip_open: false,
             tooltip_at: None,
             wake: None,
             turn: None,
@@ -1059,7 +1065,7 @@ impl Context {
             waker: Waker::new(|| {}),
             widgets: Vec::new(),
             decorations: Vec::new(),
-            tooltip_labels: Vec::new(),
+            passive_anchors: Vec::new(),
             passive: IdSet::default(),
             pressed_through: IdMap::default(),
             node_widgets: Vec::new(),
@@ -1514,6 +1520,9 @@ impl Context {
 
     /// Forgets what the pass before reported: every pass finds these anew.
     fn reset_pass(&mut self) {
+        if std::mem::take(&mut self.tooltip_open) {
+            self.tooltip_at = self.last_time;
+        }
         (self.wake, self.turn) = (None, None);
         self.cursor = CursorIcon::Default;
         (self.clicked, self.released) = (None, None);
@@ -1696,7 +1705,7 @@ impl Context {
         self.widgets.clear();
         self.overlay_anchors.clear();
         self.decorations.clear();
-        self.tooltip_labels.clear();
+        self.passive_anchors.clear();
         self.passive.clear();
         self.selectables.clear();
         self.editables.clear();
@@ -2007,8 +2016,9 @@ impl Context {
                 self.relayout = true;
             }
         }
+        self.measure_toasts();
         self.press_through_decorations();
-        for &(id, node) in &self.tooltip_labels {
+        for &(id, node, _) in &self.passive_anchors {
             let i = node as usize;
             let full = self.tree.window_rect(i);
             let visible = self.clips[i].intersect(full);

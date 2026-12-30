@@ -12,7 +12,7 @@ use cpui_render::Rect;
 use super::collapsible::REVEAL;
 use super::menu::MENU_MIN_WIDTH;
 use super::scroll::with_body_viewport;
-use super::{Kind, Response, Size, Ui};
+use super::{Kind, OverlayPlace, Response, Size, Ui};
 use crate::context::{DialogFocus, DialogState};
 use crate::id::Id;
 use crate::input::{Key, KeySet, Shortcut};
@@ -22,8 +22,6 @@ use crate::platform::Instant;
 use crate::style::{Align, Edges, Sizing, Style};
 use crate::theme::Theme;
 
-/// How long the pointer rests on a widget before its tooltip shows.
-const TOOLTIP_DELAY: Duration = Duration::from_millis(100);
 /// The widest a tooltip grows before its text wraps.
 const TOOLTIP_WIDTH: f32 = 320.0;
 /// After a tooltip, how long the next one shows without that wait: moving along a toolbar
@@ -131,9 +129,8 @@ impl<'u, 'a> Tooltip<'u, 'a> {
         self
     }
 
-    /// How long the pointer rests on the widget before the tooltip shows, 100 ms by default.
-    /// A set delay applies to every showing; only the default keeps the quicker repeat after
-    /// another tooltip.
+    /// Overrides the [window delay](Ui::set_tooltip_delay) for this tooltip.
+    /// The pointer must wait this long even just after another tooltip.
     ///
     /// # Examples
     ///
@@ -240,6 +237,23 @@ fn tooltip_style(style: Style, t: &Theme) -> Style {
 }
 
 impl<'a> Ui<'a> {
+    /// Sets how long the pointer rests before the first tooltip in this window, 100 ms by
+    /// default. Moving straight to another tooltip still shows it immediately. A tooltip's
+    /// own [delay](Tooltip::delay) takes precedence. Keyboard focus never waits.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use std::time::Duration;
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.set_tooltip_delay(Duration::from_millis(500));
+    /// ui.button("Copy").tooltip("Copy the result");
+    /// # });
+    /// ```
+    pub fn set_tooltip_delay(&mut self, delay: Duration) {
+        self.ctx.tooltip_delay = delay;
+    }
+
     pub(super) fn tooltip_range(
         &mut self,
         target: &Response,
@@ -260,23 +274,27 @@ impl<'a> Ui<'a> {
         style: Style,
         f: impl FnOnce(&mut Ui<'a>) -> R,
     ) -> Option<R> {
-        if self.inert && focus_trigger.is_some() {
+        if self.inert {
             return None;
         }
         let control = focus_trigger.unwrap_or(target);
-        if focus_trigger.is_some()
-            && !self.disabled
-            && !self.ctx.widgets.iter().any(|&(id, _)| id == target.id)
-            && let Some(label) = self.ctx.access.iter().rev().find(|a| {
-                a.id == target.id
-                    && matches!(a.role, accesskit::Role::Label | accesskit::Role::Heading)
-            })
-        {
-            self.ctx.tooltip_labels.push((target.id, label.node));
-        }
         let ctx = &mut *self.ctx;
-        if let Some(access) = ctx.access.iter_mut().rev().find(|a| a.is_of(control.id)) {
-            access.tooltip = text;
+        let described = ctx.access.iter().rposition(|a| a.is_of(control.id));
+        if let Some(i) = described {
+            ctx.access[i].tooltip = text;
+        }
+        // Plain labels have no hit of their own. Observe hover without intercepting a press.
+        let anchor = if focus_trigger.is_some() {
+            ctx.access.iter().rev().find(|a| a.id == target.id)
+        } else {
+            described.map(|i| &ctx.access[i])
+        };
+        if !self.disabled
+            && let Some(a) = anchor
+            && matches!(a.role, accesskit::Role::Label | accesskit::Role::Heading)
+            && ctx.widgets.last().is_none_or(|&(id, _)| id != target.id)
+        {
+            ctx.passive_anchors.push((target.id, a.node, true));
         }
         let now = ctx.now();
         let closer = match focus_trigger {
@@ -299,7 +317,7 @@ impl<'a> Ui<'a> {
         // That is not recorded as hidden, which holds one tooltip: the one last dismissed.
         let hidden = ctx.popups.contains_key(&control.id) || ctx.tooltip_hidden == Some(closer);
         let resting = hovered && !ctx.input.down && !ctx.tooltip_pressed;
-        let wait = delay.unwrap_or(TOOLTIP_DELAY);
+        let wait = delay.unwrap_or(ctx.tooltip_delay);
         let rested = resting
             && ctx.hot_since.is_some_and(|since| {
                 // A delay too long for the clock never comes due.
@@ -320,7 +338,7 @@ impl<'a> Ui<'a> {
         };
         let open = !hidden && anchor.is_some() && (keyboard || rested);
         if open {
-            ctx.tooltip_at = Some(now);
+            ctx.tooltip_open = true;
         }
         let shown = self.float_shown(closer, open);
         if shown <= 0.0 {
@@ -386,6 +404,31 @@ impl<'a> Ui<'a> {
         }
     }
 
+    /// The trigger owns input and focus even when another widget supplies the bounds.
+    fn popup_place(
+        &mut self,
+        trigger: &Response,
+        target: Option<Id>,
+        side: Side,
+        align: Align,
+    ) -> OverlayPlace {
+        let (id, anchor) = if let Some(id) = target {
+            // A disabled button or plain text may only have an accessibility record.
+            if let Some(a) = self.ctx.access.iter().rev().find(|a| a.id == id) {
+                self.ctx.passive_anchors.push((id, a.node, false));
+            }
+            (id, self.ctx.full_rect_of(id).unwrap_or_default())
+        } else {
+            (trigger.id, trigger.last_rect)
+        };
+        Place::Anchored {
+            anchor,
+            side,
+            align,
+        }
+        .following(id)
+    }
+
     /// A popover below `trigger`, toggled by clicking it. [`side`](Popover::side) and
     /// [`align`](Popover::align) place it elsewhere around the trigger.
     ///
@@ -410,6 +453,7 @@ impl<'a> Ui<'a> {
         Popover {
             ui: self,
             trigger: *trigger,
+            anchor: None,
             side: Side::Bottom,
             align: Align::Start,
             width: None,
@@ -528,6 +572,7 @@ impl<'a> Ui<'a> {
         DropdownMenu {
             ui: self,
             trigger: *trigger,
+            anchor: None,
             side: Side::Bottom,
             align: Align::Start,
         }
@@ -1199,13 +1244,35 @@ fn scrim_id(id: Id) -> Id {
 pub struct Popover<'u, 'a> {
     ui: &'u mut Ui<'a>,
     trigger: Response,
+    anchor: Option<Id>,
     side: Side,
     align: Align,
     width: Option<Sizing>,
 }
 
 impl<'u, 'a> Popover<'u, 'a> {
-    /// The side of the trigger to appear on, below it by default. Without room there, it
+    /// Positions the panel beside `target`, which defaults to the trigger. The trigger
+    /// still toggles the panel and receives focus when Escape closes it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().children(|ui| {
+    ///     let add = ui.button("Add file").response();
+    ///     let more = ui.button("More").response();
+    ///     ui.popover(&more).anchor(&add).children(|ui| {
+    ///         ui.text("More options");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn anchor(mut self, target: &Response) -> Self {
+        self.anchor = Some(target.id);
+        self
+    }
+
+    /// The side of the anchor to appear on, below it by default. Without room there, it
     /// appears on the opposite side.
     ///
     /// # Examples
@@ -1224,8 +1291,8 @@ impl<'u, 'a> Popover<'u, 'a> {
         self
     }
 
-    /// Where along that side: [`Align::Start`] lines it up with the start of the trigger, the
-    /// default, [`Align::Center`] centers it on the trigger and [`Align::End`] lines up the ends.
+    /// Where along that side: [`Align::Start`] lines it up with the start of the anchor, the
+    /// default, [`Align::Center`] centers it on the anchor and [`Align::End`] lines up the ends.
     ///
     /// # Examples
     ///
@@ -1326,12 +1393,7 @@ impl<'u, 'a> Popover<'u, 'a> {
             style = style.w(width);
         }
         let outer = (ui.popover.replace(id), std::mem::take(&mut ui.chosen));
-        let place = Place::Anchored {
-            anchor: self.trigger.last_rect,
-            side: self.side,
-            align: self.align,
-        }
-        .following(self.trigger.id);
+        let place = ui.popup_place(&self.trigger, self.anchor, self.side, self.align);
         // Menu items in it can open submenus.
         let panel = ui.peek_id(Kind::Overlay);
         let ((result, panel, node), _) = ui.inert_unless(open, |ui| {
@@ -1818,12 +1880,7 @@ impl<'a> HoverCard<'_, 'a> {
         if let Some(width) = self.width {
             style = style.w(width);
         }
-        let place = Place::Anchored {
-            anchor: trigger.last_rect,
-            side: self.side,
-            align: self.align,
-        }
-        .following(trigger.id);
+        let place = ui.popup_place(&trigger, None, self.side, self.align);
         let widgets = ui.ctx.widgets.len();
         let (result, panel, node) =
             ui.inert_unless(open, |ui| ui.panel_layer(place, style, FLOAT_GAP, f));
@@ -1974,12 +2031,34 @@ impl<'a> ContextMenu<'_, 'a> {
 pub struct DropdownMenu<'u, 'a> {
     ui: &'u mut Ui<'a>,
     trigger: Response,
+    anchor: Option<Id>,
     side: Side,
     align: Align,
 }
 
 impl<'a> DropdownMenu<'_, 'a> {
-    /// The side of the trigger to appear on, below it by default. Without room there, it
+    /// Positions the panel beside `target`, which defaults to the trigger. The trigger
+    /// still toggles the panel and receives focus when Escape closes it.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui::doctest::show(move |ui| {
+    /// ui.row().children(|ui| {
+    ///     let add = ui.button("Add file").response();
+    ///     let more = ui.button("More").response();
+    ///     ui.dropdown_menu(&more).anchor(&add).children(|ui| {
+    ///         ui.menu_item("Add folder");
+    ///     });
+    /// });
+    /// # });
+    /// ```
+    pub fn anchor(mut self, target: &Response) -> Self {
+        self.anchor = Some(target.id);
+        self
+    }
+
+    /// The side of the anchor to appear on, below it by default. Without room there, it
     /// appears on the opposite side.
     ///
     /// # Examples
@@ -1998,8 +2077,8 @@ impl<'a> DropdownMenu<'_, 'a> {
         self
     }
 
-    /// Where along that side: [`Align::Start`] lines it up with the start of the trigger, the
-    /// default, [`Align::Center`] centers it on the trigger and [`Align::End`] lines up the ends.
+    /// Where along that side: [`Align::Start`] lines it up with the start of the anchor, the
+    /// default, [`Align::Center`] centers it on the anchor and [`Align::End`] lines up the ends.
     ///
     /// # Examples
     ///
@@ -2035,23 +2114,18 @@ impl<'a> DropdownMenu<'_, 'a> {
     /// ```
     pub fn children<R>(self, f: impl FnOnce(&mut Ui<'a>) -> R) -> Option<R> {
         let ui = self.ui;
-        let (id, anchor) = (self.trigger.id, self.trigger.last_rect);
+        let id = self.trigger.id;
         let toggle = ui.menu_toggle(&self.trigger, false);
         let mut open = ui.popup_toggle(id, toggle).0;
         if open {
             (ui.ctx).claim_keys(KeySet::of(&[Key::Up, Key::Down]));
-            open = toggle || !ui.popup_dismissed(id, anchor);
+            open = toggle || !ui.popup_dismissed(id, self.trigger.last_rect);
         }
         let shown = ui.float_shown(id.with("dropdown menu"), open);
         if shown <= 0.0 {
             return None;
         }
-        let place = Place::Anchored {
-            anchor,
-            side: self.side,
-            align: self.align,
-        }
-        .following(id);
+        let place = ui.popup_place(&self.trigger, self.anchor, self.side, self.align);
         let style = |s: Style| s.min_w(MENU_MIN_WIDTH).opacity(shown);
         let (result, outcome) = ui.inert_unless(open, |ui| {
             ui.menu_panel(place, style, accesskit::Role::Menu, f)

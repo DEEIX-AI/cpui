@@ -1302,6 +1302,9 @@ impl<'u, 'a> Container<'u, 'a> {
                 let interactive = respond || states || self.drag_window;
                 if interactive && !disabled {
                     ui.ctx.widgets.push((id, node));
+                } else if respond {
+                    // A disabled group can still anchor a popup without taking its children's hits.
+                    ui.ctx.passive_anchors.push((id, node, false));
                 }
                 let result = ui.nested(id, f);
                 ui.subtree_scale = outer_scale;
