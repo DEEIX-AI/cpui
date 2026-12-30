@@ -1478,12 +1478,7 @@ impl Renderer {
     /// # }
     /// ```
     pub fn changed_rects(&self) -> impl Iterator<Item = PixelRect> + '_ {
-        self.changed.iter().map(|rect| PixelRect {
-            x: rect.x0 as u32,
-            y: rect.y0 as u32,
-            width: rect.width() as u32,
-            height: rect.height() as u32,
-        })
+        self.changed.iter().copied().map(PixelRect::from)
     }
 
     /// Declares that only `rect` (logical pixels) changes next frame; calls accumulate.

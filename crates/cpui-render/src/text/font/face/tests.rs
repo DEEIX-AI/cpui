@@ -83,8 +83,7 @@ fn hvgl_only_fonts_get_outlines_from_the_system() {
     let Some(system) = &face.system else {
         // PingFang with more than `hvgl` is read here (`glyf` before macOS 15, `CFF ` on 27).
         let data = load(&file.path).unwrap();
-        let drawable = GLYPH_TABLES.map(|tag| (0..4).any(|index| has_table(&data, index, tag)));
-        assert!(drawable.contains(&true));
+        assert!((0..4).any(|index| system_outlines(&data, index) == Some(false)));
         return;
     };
     // CoreText adds the same `trak` tracking to every glyph, so the difference from the font's
@@ -215,6 +214,52 @@ fn bold_files_next_to_the_regular_one_are_used() {
         let heavy = Face::open_at(&FontFile::first(regular), BOLD_STEP as i16).unwrap();
         assert_eq!((heavy.gained, heavy.embolden), (BOLD_STEP, 0.0));
     }
+}
+
+/// A face keeps its loaded tables even if the original collection is truncated.
+#[cfg(unix)]
+#[test]
+fn writable_collection_faces_survive_replacement_and_truncation() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let path = std::env::temp_dir().join(format!("cpui-collection-{}.ttc", std::process::id()));
+    let bytes = crate::text::test_font::collection(&[
+        ("Sample", "Regular", 400, false),
+        ("Sample", "Bold", 700, false),
+    ]);
+    std::fs::write(&path, &bytes).unwrap();
+    // Force the writable path even in containers running as root.
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o660)).unwrap();
+    let mut file = FontFile::first(&path);
+    file.postscript = Some("Sample-Bold".into());
+    let face = Face::open(&file).unwrap();
+    // Replace with the same length and mtime while the old face is open. Each descriptor
+    // must still read its own weight, including tables first requested after the rename.
+    let replacement = path.with_extension("new");
+    let updated = crate::text::test_font::collection(&[
+        ("Sample", "Regular", 400, false),
+        ("Sample", "Bold", 800, false),
+    ]);
+    assert_eq!(bytes.len(), updated.len());
+    std::fs::write(&replacement, updated).unwrap();
+    let original = std::fs::metadata(&path).unwrap();
+    std::fs::set_permissions(&replacement, original.permissions()).unwrap();
+    File::open(&replacement)
+        .unwrap()
+        .set_modified(original.modified().unwrap())
+        .unwrap();
+    std::fs::rename(replacement, &path).unwrap();
+    let current = Face::open(&file).unwrap();
+    assert_eq!(face.font().default_attributes().weight.value(), 700.0);
+    assert_eq!(current.font().default_attributes().weight.value(), 800.0);
+    std::fs::write(&path, []).unwrap();
+    assert_eq!(
+        postscript_name(current.font()).as_deref(),
+        Some("Sample-Bold")
+    );
+    assert!(current.font().tables().glyf().is_err());
+    assert!(Face::open(&file).is_none());
+    std::fs::remove_file(path).unwrap();
 }
 
 /// Fonts the current user can modify are read into memory; root's are mapped.

@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{
-    BLEND_COST, Backdrop, Canvas, Covered, IRect, Ink, Scratch, Shade, Stroke, Tinted, Wall,
-    corner_tiles, stroke_area,
+    BLEND_COST, Backdrop, Canvas, Covered, IRect, Ink, Pixels, Scratch, Shade, Stroke, Tinted,
+    Wall, byte_len, corner_tiles, stroke_area,
 };
 use crate::geometry::{Corners, pixel, pixel_round, round_half_up};
 use crate::gradient::{self, ColorStop, Fine, GradientShape, Layout};
@@ -20,7 +20,7 @@ use crate::text::line::{Direction, LineGlyph, ShapedLine, needs_line};
 use crate::text::punctuation::PunctuationContext;
 use crate::text::{FontStyle, Metrics};
 use crate::vector::{Paint, push_rounded_rect, raster_bounds, rasterize_to_canvas, with_dots};
-use crate::{Color, FillRule, Font, FontKind, Path, Rect, StrokeStyle, TextAntialias};
+use crate::{Color, FillRule, Font, FontKind, Path, PixelRect, Rect, StrokeStyle, TextAntialias};
 
 mod cells;
 mod effects;
@@ -195,6 +195,21 @@ impl Frame<'_> {
             return IRect::new(0, 0, 0, 0);
         }
         clip.to_pixels_outer(self.scale).translate(self.shift).intersect(self.limit)
+    }
+
+    /// Returns the part of the current repaint pass inside the active clip, in physical
+    /// pixels from the top left of the frame. Use it to skip tiles that cannot be seen.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui_render::doctest::frame(|frame| {
+    /// let dirty = frame.damage_rect();
+    /// assert!(dirty.width > 0 && dirty.height > 0);
+    /// # });
+    /// ```
+    pub fn damage_rect(&self) -> PixelRect {
+        self.canvas.region.intersect(self.limit).into()
     }
 
     /// Whether drawing `rect` could reach any pixel being redrawn: a partial redraw draws each
@@ -526,20 +541,74 @@ impl Frame<'_> {
     /// frame.pixels((10.0, 10.0), 2, 2, &rgba, clip);
     /// # });
     /// ```
-    pub fn pixels(&mut self, (x, y): (f32, f32), width: u32, height: u32, rgba: &[u8], clip: Rect) {
+    pub fn pixels(&mut self, at: (f32, f32), width: u32, height: u32, rgba: &[u8], clip: Rect) {
+        let Some(stride) = (width as usize).checked_mul(4) else {
+            return;
+        };
+        self.unscaled::<false>(at, (width, height), stride, rgba, clip);
+    }
+
+    /// Draws an opaque BGRA8 image without scaling. The top left is logical, rounded to a
+    /// physical pixel. Width and height are physical pixels. The source alpha byte is ignored.
+    ///
+    /// `stride` is the distance in bytes between rows, at least `width * 4`. The last row
+    /// needs no padding. An invalid layout or short buffer draws nothing.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # cpui_render::doctest::frame(|frame| {
+    /// // Red over blue, with four padding bytes after the first pixel.
+    /// let pixels = [0, 0, 255, 0, 0, 0, 0, 0, 255, 0, 0, 0];
+    /// frame.bgra_opaque((10.0, 10.0), 1, 2, 8, &pixels, frame.bounds());
+    /// # });
+    /// ```
+    pub fn bgra_opaque(
+        &mut self,
+        at: (f32, f32),
+        width: u32,
+        height: u32,
+        stride: usize,
+        pixels: &[u8],
+        clip: Rect,
+    ) {
+        self.unscaled::<true>(at, (width, height), stride, pixels, clip);
+    }
+
+    fn unscaled<const BGRA: bool>(
+        &mut self,
+        (x, y): (f32, f32),
+        (width, height): (u32, u32),
+        stride: usize,
+        pixels: &[u8],
+        clip: Rect,
+    ) {
         let opacity = self.pixel_opacity();
-        if opacity == 0 || rgba.len() < (width as usize) * (height as usize) * 4 {
+        let Some(row) = (width as usize).checked_mul(4) else {
+            return;
+        };
+        let Some(last) = height.checked_sub(1) else {
+            return;
+        };
+        let needed = (last as usize).checked_mul(stride).and_then(|n| n.checked_add(row));
+        if opacity == 0
+            || row == 0
+            || stride < row
+            || needed.is_none_or(|n| n > pixels.len())
+            || width > i32::MAX as u32
+            || height > i32::MAX as u32
+        {
             return;
         }
         let area = IRect::new(
-            pixel_round(x * self.scale) + self.shift.0,
-            pixel_round(y * self.scale) + self.shift.1,
+            pixel_round(x * self.scale).saturating_add(self.shift.0),
+            pixel_round(y * self.scale).saturating_add(self.shift.1),
             width as i32,
             height as i32,
         );
         let clip = self.clip(clip);
         self.settle(area.intersect(clip));
-        self.canvas.rgba(area, rgba, opacity, clip);
+        self.canvas.image_rows::<BGRA>(area, stride, pixels, opacity, clip);
     }
 
     /// Draws a non-premultiplied RGBA image scaled to `rect` (logical pixels), unfiltered.
@@ -559,15 +628,37 @@ impl Frame<'_> {
     /// # });
     /// ```
     pub fn pixels_scaled(&mut self, rect: Rect, width: u32, height: u32, rgba: &[u8], clip: Rect) {
+        if byte_len(width, height).is_none_or(|n| n > rgba.len()) {
+            return;
+        }
+        self.draw_scaled(rect, (width, height), Pixels::Rgba(rgba), clip);
+    }
+
+    /// Draws a prepared [bitmap](crate::Bitmap) with the same nearest-neighbor sampling and
+    /// clipping as [`pixels_scaled`](Self::pixels_scaled).
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # use cpui_render::{Bitmap, Rect};
+    /// let tile = Bitmap::from_rgba(2, 2, &[255; 16]).unwrap();
+    /// # cpui_render::doctest::frame(|frame| {
+    /// frame.bitmap_scaled(Rect::new(0.0, 0.0, 20.0, 20.0), &tile, frame.bounds());
+    /// # });
+    /// ```
+    pub fn bitmap_scaled(&mut self, rect: Rect, bitmap: &crate::Bitmap, clip: Rect) {
+        self.draw_scaled(rect, bitmap.size(), Pixels::Prepared(bitmap), clip);
+    }
+
+    fn draw_scaled(&mut self, rect: Rect, (w, h): (u32, u32), source: Pixels<'_>, clip: Rect) {
         let opacity = self.pixel_opacity();
-        let size = (width as usize, height as usize);
-        if opacity == 0 || rgba.len() < size.0 * size.1 * 4 {
+        if opacity == 0 || w == 0 || h == 0 {
             return;
         }
         let area = self.area(rect);
         let clip = self.clip(clip);
         self.settle(area.intersect(clip));
-        self.canvas.rgba_scaled(area, size, rgba, opacity, clip);
+        self.canvas.scaled(area, (w as usize, h as usize), source, opacity, clip);
     }
 
     /// Draws the base layer: the opaque rectangles `rects` that lie directly on the background,

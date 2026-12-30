@@ -694,6 +694,18 @@ example.
 It is called only while some of the area is redrawn, possibly more than once in a frame, so keep
 it to drawing.
 
+For a small edit to a large area, keep its `revision` and pass `.damage(&rects)` each frame.
+The rectangles use logical pixels from the area's top left. Include both bounds of a moving
+object and pass an empty slice for an unchanged area. Change the revision for a full update.
+In `paint`, `frame.damage_rect()` gives the active clip in physical frame pixels, which can
+include changes an older buffer missed. Draw all content intersecting it.
+
+Use `frame.pixels_scaled` for one-off RGBA data. For repeated draws, create an image with
+`cpui_render::Bitmap::from_rgba` and pass it to `frame.bitmap_scaled`. The first draw caches
+which rows are opaque or transparent. Both methods sample the
+nearest source pixel. For unscaled opaque BGRA capture buffers, `frame.bgra_opaque` accepts
+a byte stride, ignores the alpha byte and requires no padding after the last row.
+
 For art that moves on its own, such as a waveform or a meter, declare the area `animated()`
 instead of calling `ui.request_repaint()`. While it shows, `App::paint` draws it again on every
 refresh and `ui` does not run, which costs far less CPU. `paint` reads what changes itself, such

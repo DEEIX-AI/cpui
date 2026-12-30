@@ -9,6 +9,9 @@ use crate::parallel;
 use crate::text::glyphs::GlyphFormat;
 use crate::vector::{VectorScratch, draw_strokes_direct};
 
+mod bitmap;
+pub use bitmap::Bitmap;
+pub(crate) use bitmap::{Pixels, byte_len};
 mod layer;
 mod shade;
 mod wall;
@@ -1057,21 +1060,28 @@ impl Canvas<'_> {
     /// Panics if `data` is shorter than 4 bytes per pixel of `area` and the visible part reaches
     /// past it.
     pub(crate) fn rgba(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
-        match self.alpha {
-            true => self.rgba_as::<true>(area, data, opacity, clip),
-            false => self.rgba_as::<false>(area, data, opacity, clip),
-        }
+        self.image_rows::<false>(area, area.width() * 4, data, opacity, clip);
     }
 
-    /// [`Self::rgba`] with the canvas mode fixed, so that its loops do not branch on it.
-    fn rgba_as<const ALPHA: bool>(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
+    /// Writes validated RGBA or opaque BGRA, including rows padded by a capture source.
+    pub(crate) fn image_rows<const BGRA: bool>(
+        &mut self,
+        area: IRect,
+        pitch: usize,
+        data: &[u8],
+        opacity: u32,
+        clip: IRect,
+    ) {
         let Some(v) = self.visible(area, clip) else {
             return;
         };
-        let (w, cols) = (area.width(), v.width());
-        let (stride, threads) = (self.stride, self.threads);
-        let work = v.pixels() * BLEND_COST;
-
+        let (stride, threads, alpha) = (self.stride, self.threads, self.alpha);
+        let work = v.pixels()
+            * if BGRA && opacity == 255 {
+                1
+            } else {
+                BLEND_COST
+            };
         parallel::bands(
             self.lines(v.y0, v.y1),
             stride,
@@ -1080,76 +1090,20 @@ impl Canvas<'_> {
             |first, band| {
                 for (i, line) in band.chunks_mut(stride).enumerate() {
                     let y = v.y0 + (first + i) as i32;
-                    let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 4;
-                    let pixels = data[src..src + cols * 4].as_chunks::<4>().0;
+                    let start = (y - area.y0) as usize * pitch + (v.x0 - area.x0) as usize * 4;
+                    let pixels = data[start..start + v.width() * 4].as_chunks::<4>().0;
                     let row = &mut line[v.x0 as usize..v.x1 as usize];
-
-                    match ALPHA {
-                        true => wide::mix_rgba_alpha(row, pixels, opacity),
-                        false => wide::mix_rgba(row, pixels, opacity),
+                    if BGRA {
+                        if opacity == 255 {
+                            for (dst, &src) in row.iter_mut().zip(pixels) {
+                                *dst = u32::from_le_bytes(src) | 0xff00_0000;
+                            }
+                        } else {
+                            wide::mix_bgra_opaque(row, pixels, opacity, alpha);
+                        }
+                    } else {
+                        wide::write_rgba(row, pixels, opacity, alpha);
                     }
-                }
-            },
-        );
-    }
-
-    /// Scales a non-premultiplied RGBA bitmap of `size` into `area` by nearest neighbor.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `data` is shorter than 4 bytes per pixel of `size`.
-    pub(crate) fn rgba_scaled(
-        &mut self,
-        area: IRect,
-        (width, height): (usize, usize),
-        data: &[u8],
-        opacity: u32,
-        clip: IRect,
-    ) {
-        match self.alpha {
-            true => self.rgba_scaled_as::<true>(area, (width, height), data, opacity, clip),
-            false => self.rgba_scaled_as::<false>(area, (width, height), data, opacity, clip),
-        }
-    }
-
-    /// [`Self::rgba_scaled`] with the canvas mode fixed, so that its loops do not branch on it.
-    fn rgba_scaled_as<const ALPHA: bool>(
-        &mut self,
-        area: IRect,
-        (width, height): (usize, usize),
-        data: &[u8],
-        opacity: u32,
-        clip: IRect,
-    ) {
-        let Some(v) = self.visible(area, clip) else {
-            return;
-        };
-        if width == 0 || height == 0 {
-            return;
-        }
-        let (w, h) = (area.width(), area.height());
-        if (w, h) == (width, height) {
-            return self.rgba_as::<ALPHA>(area, data, opacity, clip);
-        }
-        // 32-bit fraction fixed point. The step must round up, or pixels on a source boundary
-        // take the previous pixel, unlike the vertical integer division.
-        let step = ((width as u64) << 32).div_ceil(w as u64);
-        let first = (v.x0 - area.x0) as u64 * step;
-        let (stride, threads) = (self.stride, self.threads);
-        let work = v.pixels() * BLEND_COST;
-        parallel::bands(
-            self.lines(v.y0, v.y1),
-            stride,
-            threads,
-            work,
-            |start, band| {
-                for (i, out) in band.chunks_mut(stride).enumerate() {
-                    let y = v.y0 + (start + i) as i32;
-                    let row = ((y - area.y0) as usize * height / h).min(height - 1);
-                    let pixels = &data[row * width * 4..(row + 1) * width * 4];
-                    let pixels = pixels.as_chunks::<4>().0;
-                    let out = &mut out[v.x0 as usize..v.x1 as usize];
-                    scale_row::<ALPHA>(out, pixels, (first, step), opacity);
                 }
             },
         );
@@ -1246,25 +1200,6 @@ impl Canvas<'_> {
     fn span(&mut self, y: i32, x0: i32, x1: i32) -> &mut [u32] {
         let start = (y as usize - self.top) * self.stride;
         &mut self.px[start + x0 as usize..start + x1 as usize]
-    }
-}
-
-/// Blends into `row` the non-premultiplied RGBA `pixels` at `at` and every `step` after it, both
-/// with a 32-bit fraction.
-fn scale_row<const ALPHA: bool>(
-    row: &mut [u32],
-    pixels: &[[u8; 4]],
-    (mut at, step): (u64, u64),
-    opacity: u32,
-) {
-    let Some(last) = pixels.len().checked_sub(1) else {
-        return;
-    };
-    for p in row {
-        let [r, g, b, a] = pixels[((at >> 32) as usize).min(last)];
-        let color = u32::from_le_bytes([b, g, r, a]);
-        *p = blend(*p, color, opacity, ALPHA);
-        at += step;
     }
 }
 

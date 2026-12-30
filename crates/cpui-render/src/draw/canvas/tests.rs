@@ -14,6 +14,37 @@ fn canvas(px: &mut [u32], w: usize, h: usize) -> Canvas<'_> {
 }
 
 #[test]
+fn raw_and_prepared_rows_match_clipped_pixel_blending() {
+    let mut rgba = Vec::new();
+    for a in [255, 0, 101] {
+        for x in 0..7 {
+            rgba.extend_from_slice(&[11 * x, 99, 255 - x, a]);
+        }
+    }
+    let bitmap = Bitmap::from_rgba(7, 3, &rgba).unwrap();
+    let area = IRect::new(-8, -1, 530, 8);
+    let clip = IRect::new(3, 0, 515, 7);
+    for (alpha, opacity) in [(true, 127), (false, 255)] {
+        let bg = if alpha { 0x4012_3421 } else { 0xff12_3421 };
+        let mut expected = vec![bg; 520 * 7];
+        for y in 0..7 {
+            for x in 3..518 {
+                let i = (y + 1) * 3 / 8 * 7 + (x + 8) * 7 / 530;
+                let [r, g, b, a] = rgba.as_chunks::<4>().0[i];
+                expected[y * 520 + x] = blend(bg, u32::from_le_bytes([b, g, r, a]), opacity, alpha);
+            }
+        }
+        for source in [Pixels::Rgba(&rgba), Pixels::Prepared(&bitmap)] {
+            let mut actual = vec![bg; expected.len()];
+            let mut canvas = canvas(&mut actual, 520, 7);
+            canvas.alpha = alpha;
+            canvas.scaled(area, (7, 3), source, opacity, clip);
+            assert_eq!(actual, expected);
+        }
+    }
+}
+
+#[test]
 fn blend_endpoints() {
     assert_eq!(blend(0xff00_0000, 0xffff_ffff, 255, false), 0xffff_ffff);
     assert_eq!(blend(0xff12_3456, 0xffff_ffff, 0, false), 0xff12_3456);

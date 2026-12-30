@@ -216,6 +216,24 @@ wide! {
 }
 
 wide! {
+    /// Blends an opaque capture row, ignoring each source alpha byte.
+    fn mix_bgra_opaque(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32, alpha: bool) {
+        for (p, &src) in row.iter_mut().zip(pixels) {
+            let color = u32::from_le_bytes(src);
+            *p = if alpha { mix_alpha(*p, color, opacity) } else { mix(*p, color, opacity) };
+        }
+    }
+}
+
+pub(super) fn write_rgba(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32, alpha: bool) {
+    if alpha {
+        mix_rgba_alpha(row, pixels, opacity);
+    } else {
+        mix_rgba(row, pixels, opacity);
+    }
+}
+
+wide! {
     /// [`mix`]es the non-premultiplied RGBA `pixels` into `row` at `opacity`.
     fn mix_rgba(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32) {
         for (p, &[r, g, b, a]) in row.iter_mut().zip(pixels) {

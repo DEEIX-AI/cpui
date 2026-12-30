@@ -9,7 +9,7 @@ use super::text::union;
 use super::{Context, exact_scale};
 use crate::element::{Cmd, Content};
 use crate::id::{FxHasher, Id};
-use crate::layout::{NONE, Side};
+use crate::layout::{NONE, Side, Transform};
 use crate::paint::{boxed, pixels, round_half_up};
 
 /// Maximum number of base rects.
@@ -277,17 +277,33 @@ impl Context {
             }
             return w * h;
         }
-        if let Some(moved) = self.moved_area(renderer) {
-            return self.declare_moved(renderer, &moved);
-        }
-
+        let moved = self.moved_area(renderer);
         let mut area = 0.0;
-        changed_ink(&self.paints, &self.painted, None, |rect| {
+        if let Some(m) = &moved {
+            renderer.scroll_next_frame(m.clip, m.by.0, m.by.1);
+            area = m.by.0.abs() * m.clip.h + m.by.1.abs() * m.clip.w;
+        }
+        let mut add = |rect: Rect| {
             if visible(rect) {
                 renderer.damage_next_frame(rect);
                 area += rect.w * rect.h;
             }
-        });
+        };
+        // Custom changes refer to the final layout, after any scroll copy.
+        for &(id, local) in &self.custom_damage {
+            if let Some((clip, full)) = self.rects_of(id) {
+                let origin = Transform {
+                    x: full.x,
+                    y: full.y,
+                    scale: self.widget_transform(id).scale,
+                };
+                add(origin.rect(local).intersect(clip));
+            }
+        }
+        match moved {
+            Some(m) => self.changed_after_move(&m, add),
+            None => changed_ink(&self.paints, &self.painted, None, add),
+        }
         if area == 0.0 {
             // Nothing changed: declare an empty area so only buffer rotation misses are redrawn.
             renderer.damage_next_frame(Rect::new(0.0, 0.0, 0.0, 0.0));
@@ -388,13 +404,16 @@ impl Context {
             }
         }
         let area = |r: Rect| r.w * r.h;
-        let shadowed: f32 = (start + 1..end)
-            .filter_map(|i| {
-                self.shadow_ink(i)
-                    .map(|r| area(r.intersect(self.outer_clip(i)).intersect(clip)))
-            })
-            .sum();
-        if shadowed * SHADOW_COST < area(clip) {
+        // Once copying pays, the rest of a long list need not be inspected for shadows.
+        let mut shadowed = 0.0;
+        let worth_copying = (start + 1..end).any(|i| {
+            let Some(r) = self.shadow_ink(i) else {
+                return false;
+            };
+            shadowed += area(r.intersect(self.outer_clip(i)).intersect(clip));
+            shadowed * SHADOW_COST >= area(clip)
+        });
+        if !worth_copying {
             return None;
         }
         let by = (by_px.0 as f32 / self.scale, by_px.1 as f32 / self.scale);
@@ -408,25 +427,11 @@ impl Context {
         })
     }
 
-    /// Declares the move of `moved` and what changed around it and within it, and returns the
-    /// declared area.
-    fn declare_moved(&self, renderer: &mut Renderer, moved: &Moved) -> f32 {
+    /// Reports changes around a scroll copy and within its destination.
+    fn changed_after_move(&self, moved: &Moved, mut add: impl FnMut(Rect)) {
         let Moved {
-            now,
-            before,
-            clip,
-            by,
-            by_px,
+            now, before, by_px, ..
         } = moved;
-        renderer.scroll_next_frame(*clip, by.0, by.1);
-        // What comes into view.
-        let mut area = by.0.abs() * clip.h + by.1.abs() * clip.w;
-        let mut add = |rect: Rect| {
-            if visible(rect) {
-                renderer.damage_next_frame(rect);
-                area += rect.w * rect.h;
-            }
-        };
 
         // Compare the siblings before and after the scroll area independently.
         for (new, old) in [
@@ -498,7 +503,6 @@ impl Context {
                 add(moved.shifted(self.painted[j].ink));
             }
         }
-        area
     }
 
     /// Antialiasing reaches 2 pixels past text; other content stays within its rect.

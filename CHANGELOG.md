@@ -6,6 +6,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Mark local changes with `custom_area(...).damage(&rects)` and skip untouched tiles with `Frame::damage_rect`. (#779)
+- Draw opaque BGRA8 capture buffers with padded rows directly using `Frame::bgra_opaque`. (#779)
+- Draw reusable images with `cpui_render::Bitmap` and `Frame::bitmap_scaled`. (#779)
 - Use `copy_text_with_id` and `take_copy_result` to check clipboard writes, with copy buttons showing success only after confirmation. (#776)
 - Single-line text inputs can `reject_multiline_paste` and report `paste_rejected` without replacing the selection. (#776)
 - Keep both ends of a filename visible with `text(name).truncate_middle()`. Selecting across the ellipsis copies the omitted text too. (#770)
@@ -57,6 +60,8 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- On Unix, measuring text in a writable font collection no longer loads the entire file. (#779)
+- Scaled images reuse repeated rows and skip transparent rows. Bitmap clones share the original RGBA pixels and row information. (#779)
 - On Apple platforms, Windows and Android, fonts look up the user's languages only when a regional fallback is needed. (#768)
 - Opaque panels with a uniform solid border skip painting the border color under the interior. (#768)
 - Text-heavy document previews render faster on Apple silicon. (#715)
