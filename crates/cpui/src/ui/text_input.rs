@@ -781,11 +781,6 @@ impl Widget for TextInput<'_> {
         let transform = ui.ctx.widget_transform(id);
         let last = ui.ctx.local_rect_of(id).unwrap_or(response.last_rect);
         let mut view = (last.w - 2.0 * inset, last.h - 2.0 * pad.1);
-        // Without a width, a multiline input cannot wrap, nor a focused one show its caret;
-        // rebuild after layout.
-        if (multiline || autofocus) && last.w <= 0.0 {
-            ui.ctx.relayout = true;
-        }
 
         // Its text scrolls as a scroll area does, down a multiline input, across another, and both
         // ways where lines are kept whole, following the caret when it moves.
@@ -980,9 +975,14 @@ impl Widget for TextInput<'_> {
         });
         let pressing = ctx.input.pressed || ctx.input.down || ctx.input.released;
         let pressed = pressing || ctx.input.secondary;
-        let followed = focused && last.w > 0.0 && ctx.followed.update(id, shown, pressed);
+        // Reflow may move the caret without changing its byte position. Respect a user who
+        // scrolled away from it before the resize.
+        let previous = ctx.followed.visible_in.filter(|_| ctx.followed.input == Some(id));
+        let resized = focused && previous.is_some_and(|old| old != view);
+        let usable = view.0 > 0.0 && view.1 > 0.0;
+        let followed = focused && usable && ctx.followed.update(id, shown, pressed);
         let moved = response.changed || steered || followed || kept.is_some() && cursor != before;
-        if moved {
+        if moved || resized {
             scroll = editor.scroll_to(caret_point, scroll, view, extent);
             let offset = if multiline { scroll.1 } else { scroll.0 };
             ctx.scroll.entry(id).or_default().offset = offset;
@@ -996,12 +996,24 @@ impl Widget for TextInput<'_> {
             CARET,
             line,
         );
+        let caret_rect = transform.rect(local_caret_rect);
+        if focused {
+            let visible = if usable {
+                let viewport = Rect::new(scroll.0, scroll.1, view.0, view.1);
+                viewport.contains(caret_point.0, caret_point.1)
+                    && state.clip.contains(caret_rect.x, caret_rect.y)
+            } else {
+                // A temporarily collapsed field has no viewport to scroll away in.
+                previous.is_some()
+            };
+            ctx.followed.visible_in = visible.then_some(view);
+        }
         let goal = editor.goal.filter(|_| focused && ctx.focus == Some(id)).map(|x| (cursor, x));
         ctx.carets.insert(
             id,
             Caret {
                 cursor,
-                rect: transform.rect(local_caret_rect),
+                rect: caret_rect,
                 goal,
                 seen: ctx.frames,
             },
@@ -1009,7 +1021,7 @@ impl Widget for TextInput<'_> {
         // Growing, it may take the caret out of view in the area around it, which follows.
         let keyed = !ctx.input.widget_keys().is_empty() && cursor != before;
         let composed_on = followed && composition.is_some();
-        if max_rows.is_some() && (response.changed || keyed || composed_on) {
+        if max_rows.is_some() && (response.changed || keyed || composed_on || resized) {
             ctx.reveal_caret = Some((id, local_caret_rect));
         }
         // Report the selection's ends for touch handles, omitting an end scrolled out of view. A
@@ -1228,6 +1240,8 @@ impl Widget for TextInput<'_> {
 #[derive(Default)]
 pub(crate) struct Followed {
     pub(crate) input: Option<Id>,
+    /// Viewport of the last focused input, while its caret was visible.
+    visible_in: Option<(f32, f32)>,
     preedit: String,
     /// Where the caret was in the text while composing.
     at: usize,

@@ -2119,6 +2119,13 @@ impl Context {
             let resized = (state.viewport, state.extent, state.frame.w, state.frame.h)
                 != (viewport, extent, n.rect.w, n.rect.h)
                 || (self.active == Some(id.with("thumb")) && state.frame != n.rect);
+            // A multiline field wraps at the previous width. A focused field also
+            // reports its caret in window coordinates, even when a parent scrolled.
+            if state.frame != n.rect
+                && let Content::Input { focused, .. } = self.elements[node as usize]
+            {
+                self.relayout |= focused || !horizontal && state.frame.w != n.rect.w;
+            }
             // What was built for an overflow that is gone, as its bar, goes with another pass.
             let overflowed = state.overflows();
             let viewport_reader = state.viewport_query.take();
