@@ -805,7 +805,8 @@ pub struct Input {
     pub shift: bool,
     /// Command (macOS) or Control held, which toggles rows in a multiple selection.
     pub command: bool,
-    /// Key presses, including those also in `keys` and `text`.
+    /// Key presses in arrival order, including those also in `keys` and `text`.
+    /// A paste shortcut held for a later pass stays here and is not repeated with its text.
     pub shortcuts: Vec<Shortcut>,
     /// Typed or committed text.
     pub text: String,
@@ -1002,9 +1003,6 @@ impl Input {
         for range in self.pastes.drain(split..) {
             self.held_pastes.push(range.start - at..range.end - at);
         }
-        if self.pastes.is_empty() && !self.held_pastes.is_empty() {
-            self.shortcuts.retain(|s| !s.pastes());
-        }
         self.held_text.push_str(&self.text[at..]);
         self.text.truncate(at);
     }
@@ -1065,8 +1063,13 @@ impl Input {
         !self.widget_pastes().is_empty()
     }
 
+    // Keep the raw shortcut order for custom editors without triggering a command early.
+    pub(crate) fn shortcut_deferred(&self, shortcut: Shortcut) -> bool {
+        !self.held_pastes.is_empty() && self.pastes.is_empty() && shortcut.pastes()
+    }
+
     pub(crate) fn keyboard_origin(&self) -> bool {
-        !self.shortcuts.is_empty()
+        self.shortcuts.iter().any(|&s| !self.shortcut_deferred(s))
             || !self.keys.is_empty()
             || !self.held_focus.keys.is_empty()
             || !self.held_focus.pastes.is_empty()

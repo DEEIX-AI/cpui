@@ -19,7 +19,7 @@ impl Context {
     }
 
     pub(crate) fn shortcut_claimed(&self, shortcut: Shortcut) -> bool {
-        self.handled.union(self.handling).covers(shortcut)
+        self.input.shortcut_deferred(shortcut) || self.handled.union(self.handling).covers(shortcut)
     }
 
     /// Focuses a widget and builds again to apply it this frame. Key-driven focus shows the ring.

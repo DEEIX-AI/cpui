@@ -3,7 +3,7 @@
 
 use crate::common::window;
 use cpui::accesskit::Role;
-use cpui::{App, Frame, Key, Rect, Style, Ui};
+use cpui::{App, Frame, Key, Rect, Shortcut, Style, Ui};
 use cpui_test::Harness;
 
 /// The tag of the area drawn in `App::paint`.
@@ -173,6 +173,57 @@ fn a_canvas_sees_keys_and_text_in_the_order_they_arrived() {
     harness.ctx.input.push_key(Key::Backspace);
     harness.type_text("c");
     assert_eq!(harness.app.note, "ac");
+}
+
+#[test]
+fn a_canvas_sees_shortcuts_in_order_when_paste_follows_enter() {
+    #[derive(Default)]
+    struct Editor {
+        passes: Vec<Vec<Shortcut>>,
+        pastes: Vec<String>,
+    }
+
+    impl App for Editor {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let editor = ui.canvas(140, 64).ime().aria_label("Editor").paint(|_| {});
+            let Some(ime) = ui.ime_on(&editor) else {
+                return;
+            };
+            self.passes.push(ui.input().shortcuts.clone());
+            if ime.pasted() {
+                assert!(self.passes.len() > 1, "the text arrives after Enter");
+                assert_eq!(ime.text(), "hello");
+                self.pastes.push(ime.text().to_owned());
+            } else {
+                assert!(ime.text().is_empty());
+            }
+        }
+    }
+
+    let mut h = window(Editor::default());
+    h.click(Role::Image, "Editor");
+    let enter = Shortcut::new(Key::Enter);
+    let paste = Shortcut::command('v');
+    let clear = Shortcut::new('u').ctrl();
+    for order in [[enter, paste, clear], [enter, clear, paste]] {
+        for explicit in [true, false] {
+            h.app = Editor::default();
+            for key in order {
+                h.ctx.input.push_shortcut(key);
+                if key == paste {
+                    if explicit {
+                        h.ctx.input.push_paste("hello");
+                    } else {
+                        h.ctx.input.text.push_str("hello");
+                    }
+                }
+            }
+            h.frame();
+            assert_eq!(h.app.passes[0], order);
+            assert!(h.app.passes[1..].iter().all(Vec::is_empty));
+            assert_eq!(h.app.pastes, ["hello"]);
+        }
+    }
 }
 
 #[test]
