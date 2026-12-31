@@ -6,7 +6,7 @@ The icons are plain geometry, so they work with any renderer, not only CPUI. The
 
 ```toml
 [dependencies]
-cpui-icons = "0.4.3"
+cpui-icons = "0.5.0"
 ```
 
 ## Geometry

@@ -392,7 +392,7 @@ CPUI 仓库中的 `tools/mobile-gallery/android` 就是这样的工程，用于�
 
 Gallery 的 **System** 菜单可直接体验这些功能。参照示例的 `build.gradle.kts`，将所用 crate 的 `android/java` 加入 Java 源目录。无需通用存储权限或 AndroidX。
 
-添加 `cpui-documents = "0.4.3"`，保存 `cpui_documents::Request::show(dialog, ui.waker())` 返回的请求。配置可用 `FileDialog::open_file()`、`open_files()`、`open_folder()` 或 `save_file().file_name("Note.txt")`。起始位置和标题由系统决定。扩展名映射为 MIME 类型，若有未知扩展名则允许所有类型。每帧调用 `request.take()`，可取得 `Outcome::Chosen(files)`、`Cancelled` 或 `Unavailable`。同时只能打开一个选择器。
+添加 `cpui-documents = "0.5.0"`，保存 `cpui_documents::Request::show(dialog, ui.waker())` 返回的请求。配置可用 `FileDialog::open_file()`、`open_files()`、`open_folder()` 或 `save_file().file_name("Note.txt")`。起始位置和标题由系统决定。扩展名映射为 MIME 类型，若有未知扩展名则允许所有类型。每帧调用 `request.take()`，可取得 `Outcome::Chosen(files)`、`Cancelled` 或 `Unavailable`。同时只能打开一个选择器。
 
 `Document` 持有用户临时授权的内容 URI。`display_name()` 读取显示名，`read(|stream| …)` 读取，`write(|stream| …)` 清空原内容并写入。请在回调中用 `?` 传递错误，方便提供方识别中断的传输。文件夹的 `create_file("Note.txt", "text/plain")` 创建并返回新文档。内容可能位于云端，读写请放在工作线程，重启后应重新取得授权。
 

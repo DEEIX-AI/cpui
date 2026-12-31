@@ -2,7 +2,9 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
-## [Unreleased]
+## [0.5.0] - 2026-12-31
+
+CPUI 0.5.0 adds widgets and multi-touch input, brings document pickers and notifications to Android, and reduces the work needed to draw text, images and custom views.
 
 ### Added
 
@@ -59,9 +61,12 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - `Ui::copy_button` copies a text and shows that it has. (#656)
 - `tab_min_w` on tabs gives every tab a least width. (#661)
 - `free_text` lets a combobox over a `String` take any text beside its options. (#661)
-- `Options::integrated_title_bar` works on Windows and Linux too: CPUI draws the window buttons, in the order a Linux desktop asks for, and `Ui::title_bar_insets` reports the room they take. `Locale` has their names. A sheet that would be under the buttons, on macOS too, opens below them. (#662)
 
 ### Changed
+
+- **Breaking:** `Options::integrated_title_bar(true)` now draws content under the window buttons on Windows and Linux too. Reserve space with `Ui::title_bar_insets`, or use `.integrated_title_bar(cfg!(target_os = "macos"))` to keep the system title bar elsewhere. CPUI follows the Linux desktop's button order and uses the names in `Locale`. Sheets open below the buttons on all three desktop platforms. (#662)
+- **Breaking:** Spinners now schedule the next frame through `FrameOutput::wake` and no longer set `FrameOutput::repaint`. Hosts driving a `Context` must honor that deadline. Spinners advance eight times a second and pause while covered. Use a `Waker` to show a result as soon as it arrives. In `cpui-test`, `Harness::settle` no longer waits for a spinner. (#667)
+- **Breaking:** `DragOut::files_later` now runs `prepare` on a worker thread so the window can keep painting and handling input. Read any window-thread state before starting the drag and move the data into the closure. Use a `Waker` to report progress. (#662)
 
 - Images with transparent margins or opaque regions draw faster when those areas share a row with translucent pixels. (#785)
 - On Unix, measuring text in a writable font collection no longer loads the entire file. (#779)
@@ -71,8 +76,6 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 - Text-heavy document previews render faster on Apple silicon. (#715)
 - CPUI windows redraw hover changes at the display refresh rate while drags still request an immediate redraw. (#697)
 - Font weights are drawn to the nearest 10, not the nearest 100, so `FontWeight(450)` lies between regular and medium. A family without a weight axis widens its heaviest face not past a heavier weight: 480 is now a widened regular, not the medium face. (#687)
-- A spinner is drawn again only when it turns a spoke, 8 times a second, instead of on every refresh, and not while its window is covered. It no longer sets `FrameOutput::repaint`: a host that drives a `Context` itself draws again at `FrameOutput::wake`, and `Harness::settle` in `cpui-test` no longer waits for it. An app that checks for a result in `ui` while a spinner shows now checks 8 times a second; send the result with a `Waker` to show it at once. (#667)
-- `DragOut::files_later` runs `prepare` on a thread of its own, and the window goes on painting and taking input while the files are made, so an app can show progress and offer to cancel. (#662)
 - Large images are drawn on several threads, and gradients, images and subpixel text take about half the time or less. (#666)
 - A right click outside a menu or popover closes it. (#666)
 - Number inputs show a value the app sets while they have the focus. (#666)
@@ -796,6 +799,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[0.5.0]: https://github.com/DEEIX-AI/cpui/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/DEEIX-AI/cpui/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/DEEIX-AI/cpui/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/DEEIX-AI/cpui/compare/v0.4.0...v0.4.1

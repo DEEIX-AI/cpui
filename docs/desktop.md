@@ -38,8 +38,8 @@ that waits in the tray for a key or a click.
 
 ```toml
 [dependencies]
-cpui = "0.4.3"
-cpui-desktop = "0.4.3"
+cpui = "0.5.0"
+cpui-desktop = "0.5.0"
 ```
 
 ## 2. One instance

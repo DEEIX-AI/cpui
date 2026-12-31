@@ -10,7 +10,7 @@ CPUI 需要 Rust 1.89 或更高版本。在项目的依赖中加入 CPUI：
 
 ```toml
 [dependencies]
-cpui = "0.4.3"
+cpui = "0.5.0"
 ```
 
 可选功能提供并非每个应用都需要的能力：
@@ -25,7 +25,7 @@ cpui = "0.4.3"
 
 ```toml
 [dependencies]
-cpui = { version = "0.4.3", features = ["jpeg", "i18n"] }
+cpui = { version = "0.5.0", features = ["jpeg", "i18n"] }
 ```
 
 调试构建中，Cargo 默认不优化依赖。CPUI 在 CPU 上绘制，这时一帧要多花几十倍时间，动画和滚动远达不到屏幕刷新率。请在工作区根目录的 `Cargo.toml` 中加入下面的设置：它只优化依赖（依赖编译一次即可），你自己的代码仍然重新编译得快、便于调试。
