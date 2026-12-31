@@ -999,6 +999,13 @@ impl Input {
         self.key_text.truncate(n + 1);
         // A paste following Tab or a selection key belongs to the same pass as its text.
         let split = self.pastes.partition_point(|range| range.start < at);
+        // A range inferred for an older host can span another editing key on replay.
+        if let Some(range) = self.pastes[..split].last_mut()
+            && range.end > at
+        {
+            self.held_pastes.push(0..range.end - at);
+            range.end = at;
+        }
         for range in self.pastes.drain(split..) {
             self.held_pastes.push(range.start - at..range.end - at);
         }

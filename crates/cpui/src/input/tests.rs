@@ -17,6 +17,31 @@ fn text_after_a_key_waits_for_a_later_pass() {
 }
 
 #[test]
+fn legacy_paste_ranges_follow_the_text_across_two_splits() {
+    let mut input = Input::default();
+    // Older hosts append clipboard text directly, without calling push_paste.
+    input.push_key(Key::Backspace);
+    input.push_shortcut(Shortcut::command('v'));
+    input.text.push('猫');
+    input.push_key(Key::Left);
+    input.push_shortcut(Shortcut::command('v'));
+    input.text.push('é');
+    input.hold_later();
+    assert!(input.widget_text().is_empty());
+    assert!(!input.widget_pasted());
+    for expected in ["猫", "é"] {
+        input.end_frame();
+        assert!(input.release_held());
+        input.hold_later();
+        assert_eq!(input.widget_text(), expected);
+        assert_eq!(
+            input.widget_pastes(),
+            std::slice::from_ref(&(0..expected.len()))
+        );
+    }
+}
+
+#[test]
 fn keys_after_tab_wait_and_keep_their_place() {
     let mut input = Input::default();
     input.keys.push(Key::Left);
