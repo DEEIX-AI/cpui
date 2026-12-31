@@ -11,6 +11,7 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.window.OnBackInvokedDispatcher;
 
+import java.util.ArrayDeque;
 import java.util.function.BiConsumer;
 
 /**
@@ -39,6 +40,9 @@ public class CpuiActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
+        if (state == null) {
+            notificationIntent(getIntent());
+        }
         input = new CpuiInputView(this);
         addContentView(input, new ViewGroup.LayoutParams(1, 1));
         if (Build.VERSION.SDK_INT >= 33) {
@@ -47,8 +51,14 @@ public class CpuiActivity extends NativeActivity {
         }
     }
 
+    // Optional crates install these callbacks on the UI thread.
     static final int DOCUMENTS = 0x4350;
+    static final int NOTIFICATIONS = 0x4351;
+    static final String NOTIFICATION_TARGET = "dev.cpui.NotificationTarget";
     BiConsumer<Integer, Intent> documents;
+    ArrayDeque<String> notificationKeys;
+    Runnable notificationPermission;
+    Runnable notificationResume;
 
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
@@ -62,10 +72,53 @@ public class CpuiActivity extends NativeActivity {
     }
 
     @Override
+    public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+        super.onRequestPermissionsResult(request, names, results);
+        if (request == NOTIFICATIONS && notificationPermission != null) {
+            notificationPermission.run();
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        notificationIntent(intent);
+    }
+
+    // A cold launch may precede the Rust notification center. Keep only the keys from
+    // our private alias, in arrival order, and never replay the task's launch intent.
+    private void notificationIntent(Intent intent) {
+        if (intent == null || intent.getComponent() == null
+                || !NOTIFICATION_TARGET.equals(intent.getComponent().getClassName())
+                || (intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
+                || intent.getData() == null) {
+            return;
+        }
+        String key = intent.getData().getQueryParameter("key");
+        if (key != null) {
+            if (notificationKeys == null) {
+                notificationKeys = new ArrayDeque<>();
+            }
+            notificationKeys.add(key);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (notificationResume != null) {
+            notificationResume.run();
+        }
+    }
+
+    @Override
     protected void onDestroy() {
         if (documents != null) {
             documents.accept(RESULT_FIRST_USER, null);
             documents = null;
+        }
+        if (notificationPermission != null) {
+            notificationPermission.run();
         }
         super.onDestroy();
     }

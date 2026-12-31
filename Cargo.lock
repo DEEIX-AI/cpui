@@ -672,6 +672,7 @@ dependencies = [
  "block2 0.6.2",
  "cpui",
  "futures-lite",
+ "jni",
  "objc2 0.6.5",
  "windows",
  "zbus",

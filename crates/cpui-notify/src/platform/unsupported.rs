@@ -1,4 +1,4 @@
-//! Platforms without a supported notification service: Android and the web.
+//! Platforms without a supported notification service: the web.
 
 use std::sync::Arc;
 
