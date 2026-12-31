@@ -202,15 +202,16 @@ fn labelled(ui: &mut Ui<'_>, label: &str, control: impl FnOnce(&mut Ui<'_>)) {
     });
 }
 
-impl App for Gallery {
-    fn ui(&mut self, ui: &mut Ui<'_>) {
+impl Gallery {
+    /// Mobile apps can add a menu for their system integration.
+    pub fn ui_with_menus(&mut self, ui: &mut Ui<'_>, extra: impl FnOnce(&mut Ui<'_>)) {
         ui.set_tooltip_delay(Duration::from_millis(500));
         if !self.in_page {
             ui.set_toast_margin(Edges {
                 bottom: 24.0,
                 ..Edges::all(16)
             });
-            self.menus(ui);
+            self.menus(ui, extra);
         }
         // A page keeps a little room for the focus rings at the edges.
         let pad = if self.in_page { 6.0 } else { 40.0 };
@@ -242,6 +243,12 @@ impl App for Gallery {
         if !self.masonry.placed && !self.masonry.place() {
             ui.request_repaint();
         }
+    }
+}
+
+impl App for Gallery {
+    fn ui(&mut self, ui: &mut Ui<'_>) {
+        self.ui_with_menus(ui, |_| {});
     }
 
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
@@ -285,7 +292,7 @@ impl Gallery {
         }
     }
 
-    fn menus(&mut self, ui: &mut Ui<'_>) {
+    fn menus(&mut self, ui: &mut Ui<'_>, extra: impl FnOnce(&mut Ui<'_>)) {
         ui.menu_bar().children(|ui| {
             ui.menu("File").children(|ui| {
                 ui.menu_item("New").icon(IconName::Plus);
@@ -317,6 +324,7 @@ impl Gallery {
                     ui.set_locale(Locale::en());
                 }
             });
+            extra(ui);
         });
     }
 

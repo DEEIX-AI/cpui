@@ -386,7 +386,23 @@ CPUI 仓库中的 `tools/mobile-gallery/android` 就是这样的工程，用于�
 - 只有清单中的 Activity 为 `dev.cpui.CpuiActivity` 时，文字输入才通过系统键盘及其输入法。使用原生 `NativeActivity` 时仍能收到按键事件，但无法输入拼音等需要组字的文字。
 - 使用 `dev.cpui.CpuiActivity` 时，返回键或返回手势先像 Escape 一样关闭对话框、菜单等弹层。没有弹层时，根 Activity 将任务移到后台。每个进程只运行一个 CPUI Activity。`singleTop` 会复用栈顶的实例。显式调用 `finish()` 后，winit 无法在同一进程内再创建一个事件循环。
 - 字母键盘的联想和自动更正已关闭，与 iOS 相同。
-- `ui.show_file_dialog` 暂时没有结果。
+- `ui.show_file_dialog` 返回桌面路径。Android 文档选择使用可选的 [`cpui-documents`](https://github.com/DEEIX-AI/cpui/tree/dev/crates/cpui-documents) 和 `CpuiActivity`。系统通知见[通知指南](notifications.md)。
+
+### 文档与图片
+
+Gallery 的 **System** 菜单可直接体验这些功能。参照示例的 `build.gradle.kts`，将所用 crate 的 `android/java` 加入 Java 源目录。无需通用存储权限或 AndroidX。
+
+添加 `cpui-documents = "0.4.3"`，保存 `cpui_documents::Request::show(dialog, ui.waker())` 返回的请求。配置可用 `FileDialog::open_file()`、`open_files()`、`open_folder()` 或 `save_file().file_name("Note.txt")`。起始位置和标题由系统决定。扩展名映射为 MIME 类型，若有未知扩展名则允许所有类型。每帧调用 `request.take()`，可取得 `Outcome::Chosen(files)`、`Cancelled` 或 `Unavailable`。同时只能打开一个选择器。
+
+`Document` 持有用户临时授权的内容 URI。`display_name()` 读取显示名，`read(|stream| …)` 读取，`write(|stream| …)` 清空原内容并写入。请在回调中用 `?` 传递错误，方便提供方识别中断的传输。文件夹的 `create_file("Note.txt", "text/plain")` 创建并返回新文档。内容可能位于云端，读写请放在工作线程，重启后应重新取得授权。
+
+要用 `ui.copy_image`，在 `<application>` 内加入下列提供器。每次复制使用应用缓存里的新文件，Android 只授予对应图片的读取权限。用户粘贴时，`ui.clipboard_image()` 读取内容 URI 并返回 PNG。Android 读取上限为 16 MiB 和 16,777,216 像素，无法访问时返回 `None`。
+
+```xml
+<provider android:name="dev.cpui.CpuiClipboard"
+    android:authorities="${applicationId}.cpui.clipboard"
+    android:exported="false" android:grantUriPermissions="true" />
+```
 
 ### 工具
 
@@ -466,7 +482,7 @@ android {
 该文件还执行两项 CPUI 应用特有的步骤：
 
 - **最先构建 Rust 库**。一个任务运行 `cargo ndk --target arm64-v8a --platform 26 --output-dir … build --release`，产物随后打入安装包。要构建的 ABI 列在 `gradle.properties` 的 `cpui.abis` 中。
-- **编译 CPUI 的 Java 类**，即 `CpuiActivity` 及其输入视图。它们以源码形式随 `cpui` crate 提供，位于 `android/java/` 下。工程通过 `cargo metadata` 查找该 crate 的位置，并将该目录加入源码。
+- **编译 Java 源码**。工程通过 `cargo metadata` 定位 `cpui` 和可选的 `cpui-documents`、`cpui-notify`，将各个 crate 的 `android/java/` 目录加入源码。
 
 `gradle.properties` 关闭了 Android 插件默认打包的 Kotlin 运行库。该库约 2 MB，不使用 Kotlin 的应用并不需要。
 

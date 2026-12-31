@@ -11,15 +11,17 @@ val rustPackage = "cpui-mobile-gallery"
 val abis = providers.gradleProperty("cpui.abis").get().split(',').map(String::trim)
 val minimumSdk = 26
 
-// CPUI's activity and input view come as Java source in the cpui crate, wherever Cargo keeps it.
+// Find the Java sources shipped by CPUI and whichever optional crates the app uses.
 val cpuiJava = providers.exec {
     workingDir = workspace
     commandLine("cargo", "metadata", "--format-version", "1")
 }.standardOutput.asText.get().let { metadata ->
     @Suppress("UNCHECKED_CAST")
-    val packages = (JsonSlurper().parseText(metadata) as Map<String, Any>)["packages"] as List<Map<String, Any>>
-    val manifest = packages.first { it["name"] == "cpui" }["manifest_path"] as String
-    File(manifest).resolveSibling("android/java")
+    val packages = (JsonSlurper().parseText(metadata) as Map<String, Any>)["packages"]
+        as List<Map<String, Any>>
+    val bridges = setOf("cpui", "cpui-notify", "cpui-documents")
+    packages.filter { it["name"] in bridges }
+        .map { File(it["manifest_path"] as String).resolveSibling("android/java") }
 }
 
 val rustLibraries = layout.buildDirectory.dir("rust").get().asFile
@@ -53,8 +55,8 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDir(cpuiJava)
-            jniLibs.srcDir(rustLibraries)
+            java.directories.addAll(cpuiJava.map { it.path })
+            jniLibs.directories.add(rustLibraries.path)
         }
     }
 
@@ -71,7 +73,7 @@ android {
 
     buildTypes {
         release {
-            // Nothing to shrink: the app is one native library and CPUI's three classes.
+            // JNI looks up the activity and the optional integration classes by name.
             isMinifyEnabled = false
             signingConfig = signingConfigs.findByName("release")
         }

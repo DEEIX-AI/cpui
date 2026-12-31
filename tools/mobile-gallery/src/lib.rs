@@ -5,6 +5,9 @@
 #[path = "../../../crates/cpui/examples/common/gallery.rs"]
 mod gallery;
 
+#[cfg(target_os = "android")]
+mod android;
+
 use cpui::Options;
 
 fn options() -> Options {
@@ -16,7 +19,7 @@ fn options() -> Options {
 #[allow(unsafe_code)] // The entry point is exported by name.
 #[unsafe(no_mangle)]
 fn android_main(android: cpui::AndroidApp) {
-    if let Err(error) = cpui::run(android, options(), gallery::Gallery::new()) {
+    if let Err(error) = cpui::run(android, options(), android::Mobile::new()) {
         eprintln!("cpui: {error}");
     }
 }

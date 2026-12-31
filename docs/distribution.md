@@ -466,7 +466,39 @@ Differences from the desktop:
   activity per process. `singleTop` reuses it when it is already on top. After `finish()`,
   winit cannot start a second event loop in the same process.
 - Suggestions and autocorrect on letter keyboards are disabled, as on iOS.
-- `ui.show_file_dialog` has no result yet.
+- `ui.show_file_dialog` returns desktop paths. For Android use the optional
+  [`cpui-documents`](https://github.com/DEEIX-AI/cpui/tree/dev/crates/cpui-documents) crate with
+  `CpuiActivity`. For system notifications see [Notifications](notifications.md).
+
+### Documents and images
+
+The gallery's **System** menu exercises the integrations. Include the `android/java` sources of
+the crates your app uses, as the gallery's `build.gradle.kts` does. No general storage permission
+or AndroidX dependency is needed.
+
+Add `cpui-documents = "0.4.3"` and keep the request from
+`cpui_documents::Request::show(dialog, ui.waker())`. Pass `FileDialog::open_file()`,
+`open_files()`, `open_folder()` or `save_file().file_name("Note.txt")`. Android chooses the
+starting location and title. Filters use MIME types, allowing any type if an extension is
+unknown. Check `request.take()` on each frame for `Outcome::Chosen(files)`, `Cancelled` or
+`Unavailable`. Only one picker can be open at a time.
+
+Each `Document` holds the user's temporary content URI grant. Call `display_name()` for the
+label, `read(|stream| …)` to read or `write(|stream| …)` to truncate and write. Propagate errors
+from the callback so the provider can distinguish incomplete transfers. A folder's
+`create_file("Note.txt", "text/plain")` returns a new document. Perform I/O on a worker thread.
+The provider may be remote. The app must not rely on a grant surviving a restart.
+
+For `ui.copy_image` add this provider inside `<application>`. Android grants read access to
+the selected image only. Each copy uses a fresh file in the app cache. `ui.clipboard_image()`
+reads a content URI when the user pastes, returning PNG. The Android reader limits input to
+16 MiB and 16,777,216 pixels. An inaccessible image returns `None`.
+
+```xml
+<provider android:name="dev.cpui.CpuiClipboard"
+    android:authorities="${applicationId}.cpui.clipboard"
+    android:exported="false" android:grantUriPermissions="true" />
+```
 
 ### Tools
 
@@ -554,9 +586,9 @@ The same file performs two steps specific to CPUI apps:
 - **It builds the Rust library** before any other task. A task runs
   `cargo ndk --target arm64-v8a --platform 26 --output-dir … build --release`, and the output is
   packaged. `cpui.abis` in `gradle.properties` lists the ABIs to build.
-- **It compiles CPUI's Java classes**, `CpuiActivity` and its input view, which ship as source in
-  the `cpui` crate under `android/java/`. The project locates the crate with `cargo metadata`
-  and adds that directory to its sources.
+- **It compiles the Java sources** shipped with `cpui` and the optional `cpui-documents` and
+  `cpui-notify` crates. The project uses `cargo metadata` to locate each crate and adds its
+  `android/java/` directory to the source set.
 
 `gradle.properties` disables the Kotlin runtime that the Android plugin would otherwise package.
 The runtime is about 2 MB and unused by apps without Kotlin.

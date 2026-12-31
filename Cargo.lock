@@ -662,6 +662,8 @@ name = "cpui-mobile-gallery"
 version = "0.4.3"
 dependencies = [
  "cpui",
+ "cpui-documents",
+ "cpui-notify",
 ]
 
 [[package]]
