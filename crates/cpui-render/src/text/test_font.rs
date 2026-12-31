@@ -500,7 +500,7 @@ fn pack(mut tables: Vec<(&[u8; 4], Vec<u8>)>) -> Vec<u8> {
     let mut body = Vec::new();
     for (tag, data) in &tables {
         out.extend_from_slice(*tag);
-        be32(&mut out, checksum(data));
+        be32(&mut out, skrifa::raw::tables::compute_checksum(data));
         be32(&mut out, offset);
         be32(&mut out, data.len() as u32);
         body.extend_from_slice(data);
@@ -614,17 +614,6 @@ pub(crate) fn collection(faces: &[(&str, &str, u16, bool)]) -> Vec<u8> {
         out.extend_from_slice(font);
     }
     out
-}
-
-/// Sums big-endian 4-byte words, zero-padding the tail.
-fn checksum(data: &[u8]) -> u32 {
-    let mut sum = 0u32;
-    for chunk in data.chunks(4) {
-        let mut word = [0u8; 4];
-        word[..chunk.len()].copy_from_slice(chunk);
-        sum = sum.wrapping_add(u32::from_be_bytes(word));
-    }
-    sum
 }
 
 fn be16(out: &mut Vec<u8>, value: u16) {

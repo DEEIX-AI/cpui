@@ -63,6 +63,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Changed
 
+- Images with transparent margins or opaque regions draw faster when those areas share a row with translucent pixels. (#785)
 - On Unix, measuring text in a writable font collection no longer loads the entire file. (#779)
 - Scaled images reuse repeated rows and skip transparent rows. Bitmap clones share the original RGBA pixels and row information. (#779)
 - On Apple platforms, Windows and Android, fonts look up the user's languages only when a regional fallback is needed. (#768)
@@ -78,6 +79,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
+- On Unix, text keeps its glyphs when only the timestamp of a writable font collection changes between layout and painting. (#785)
 - Time inputs start a new number after losing focus and show the same time as the app and screen readers when an edit hits a limit. (#780)
 - On Windows, a focused CPUI window no longer interferes with low-level keyboard hooks in the same app. (#780)
 - Windows redraws the entire window after a restore without focus, even at the previous size. (#776)

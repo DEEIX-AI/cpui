@@ -15,21 +15,32 @@ fn canvas(px: &mut [u32], w: usize, h: usize) -> Canvas<'_> {
 
 #[test]
 fn raw_and_prepared_rows_match_clipped_pixel_blending() {
+    // A clipped row spans clear, opaque and mixed groups and has a short tail.
     let mut rgba = Vec::new();
-    for a in [255, 0, 101] {
-        for x in 0..7 {
-            rgba.extend_from_slice(&[11 * x, 99, 255 - x, a]);
+    for row in 0..3 {
+        for x in 0..39u8 {
+            let a = match (row, x) {
+                (0, _) | (2, 16..=23) => 255,
+                (1, _) | (2, 0..=15) => 0,
+                _ => 5 * x,
+            };
+            rgba.extend_from_slice(&[x, 99, 255 - x, a]);
         }
     }
-    let bitmap = Bitmap::from_rgba(7, 3, &rgba).unwrap();
-    let area = IRect::new(-8, -1, 530, 8);
+    let bitmap = Bitmap::from_rgba(39, 3, &rgba).unwrap();
     let clip = IRect::new(3, 0, 515, 7);
-    for (alpha, opacity) in [(true, 127), (false, 255)] {
+    for (w, h, alpha, opacity) in [
+        (39, 3, true, 255),
+        (39, 3, false, 255),
+        (530, 8, true, 127),
+        (530, 8, false, 255),
+    ] {
+        let area = IRect::new(-5, 0, w, h);
         let bg = if alpha { 0x4012_3421 } else { 0xff12_3421 };
         let mut expected = vec![bg; 520 * 7];
-        for y in 0..7 {
-            for x in 3..518 {
-                let i = (y + 1) * 3 / 8 * 7 + (x + 8) * 7 / 530;
+        for y in 0..7.min(area.height()) {
+            for x in 3..518.min(area.x1 as usize) {
+                let i = y * 3 / area.height() * 39 + (x + 5) * 39 / area.width();
                 let [r, g, b, a] = rgba.as_chunks::<4>().0[i];
                 expected[y * 520 + x] = blend(bg, u32::from_le_bytes([b, g, r, a]), opacity, alpha);
             }
@@ -38,7 +49,7 @@ fn raw_and_prepared_rows_match_clipped_pixel_blending() {
             let mut actual = vec![bg; expected.len()];
             let mut canvas = canvas(&mut actual, 520, 7);
             canvas.alpha = alpha;
-            canvas.scaled(area, (7, 3), source, opacity, clip);
+            canvas.scaled(area, (39, 3), source, opacity, clip);
             assert_eq!(actual, expected);
         }
     }

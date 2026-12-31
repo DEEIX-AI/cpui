@@ -225,31 +225,80 @@ wide! {
     }
 }
 
-pub(super) fn write_rgba(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32, alpha: bool) {
-    if alpha {
-        mix_rgba_alpha(row, pixels, opacity);
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Coverage {
+    Clear,
+    Opaque,
+    Mixed,
+}
+
+/// Reduce whole words to let the compiler vectorize the scan, then inspect the alpha lane.
+#[inline]
+pub(super) fn coverage(pixels: &[[u8; 4]]) -> Coverage {
+    let (mut all, mut any) = (u32::MAX, 0);
+    for p in pixels {
+        let word = u32::from_le_bytes(*p);
+        all &= word;
+        any |= word;
+    }
+    if all >> 24 == 255 {
+        Coverage::Opaque
+    } else if any >> 24 == 0 {
+        Coverage::Clear
     } else {
-        mix_rgba(row, pixels, opacity);
+        Coverage::Mixed
+    }
+}
+
+/// Fuse RGBA to BGRA conversion with the store.
+#[inline]
+pub(super) fn copy_rgba(row: &mut [u32], pixels: &[[u8; 4]]) {
+    for (p, &src) in row.iter_mut().zip(pixels) {
+        *p = u32::from_le_bytes(src).swap_bytes().rotate_right(8);
     }
 }
 
 wide! {
-    /// [`mix`]es the non-premultiplied RGBA `pixels` into `row` at `opacity`.
-    fn mix_rgba(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32) {
-        for (p, &[r, g, b, a]) in row.iter_mut().zip(pixels) {
-            let color = u32::from_le_bytes([b, g, r, a]);
-            *p = mix(*p, color, div255(u32::from(a) * opacity));
+    /// Draws a straight RGBA span, including rows with transparent margins.
+    fn write_rgba(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32, alpha: bool) {
+        if alpha {
+            rgba_span::<true>(row, pixels, opacity);
+        } else {
+            rgba_span::<false>(row, pixels, opacity);
         }
     }
 }
 
-wide! {
-    /// [`mix_alpha`]s the non-premultiplied RGBA `pixels` into `row` at `opacity`.
-    fn mix_rgba_alpha(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32) {
-        for (p, &[r, g, b, a]) in row.iter_mut().zip(pixels) {
-            let color = u32::from_le_bytes([b, g, r, a]);
-            *p = mix_alpha(*p, color, div255(u32::from(a) * opacity));
+#[inline(always)]
+fn rgba_span<const ALPHA: bool>(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32) {
+    // Classify fixed-size groups so a single translucent pixel doesn't force a
+    // read and blend of the entire row. Keep the mixed loop branch-free.
+    let (dst, tail) = row.as_chunks_mut::<8>();
+    let (src, rest) = pixels.as_chunks::<8>();
+    for (out, block) in dst.iter_mut().zip(src) {
+        match coverage(block) {
+            Coverage::Clear => {}
+            Coverage::Opaque if opacity == 255 => copy_rgba(out, block),
+            _ => mix_rgba::<ALPHA>(out, block, opacity),
         }
+    }
+    mix_rgba::<ALPHA>(tail, rest, opacity);
+}
+
+#[inline(always)]
+fn mix_rgba<const ALPHA: bool>(row: &mut [u32], pixels: &[[u8; 4]], opacity: u32) {
+    for (p, &[r, g, b, a]) in row.iter_mut().zip(pixels) {
+        let color = u32::from_le_bytes([b, g, r, a]);
+        let a = if opacity == 255 {
+            u32::from(a)
+        } else {
+            div255(u32::from(a) * opacity)
+        };
+        *p = if ALPHA {
+            mix_alpha(*p, color, a)
+        } else {
+            mix(*p, color, a)
+        };
     }
 }
 

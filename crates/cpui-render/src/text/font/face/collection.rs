@@ -4,13 +4,13 @@
 use std::fs::{File, Metadata};
 use std::os::unix::fs::FileExt;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
-use std::time::SystemTime;
 
-use skrifa::Font;
 use skrifa::font::{Blob, TableFunction};
+use skrifa::raw::tables::compute_checksum;
 use skrifa::raw::{FontRef, TableRecord};
+use skrifa::{Font, Tag};
 
-use super::FontData;
+use super::{FileTimes, FontData};
 use crate::cache::FastMap;
 
 type Tables = FastMap<(u32, u32), Weak<Vec<u8>>>;
@@ -19,7 +19,7 @@ pub(crate) struct Collection {
     pub(super) header: Vec<u8>,
     file: File,
     len: u64,
-    modified: Option<SystemTime>,
+    times: FileTimes,
     tables: Mutex<Tables>,
 }
 
@@ -42,7 +42,7 @@ impl Collection {
             header,
             file,
             len,
-            modified: metadata.modified().ok(),
+            times: FileTimes::of(metadata),
             tables: Mutex::default(),
         })))
     }
@@ -58,7 +58,7 @@ impl Collection {
         self.file.read_exact_at(&mut head, offset).ok()?;
         let tables = u16::from_be_bytes([head[4], head[5]]);
         let bytes = read_bytes(&self.file, self.len, offset, 12 + 16 * u64::from(tables))?;
-        if !self.unchanged() {
+        if self.was_modified()? {
             return None;
         }
         let font = FontRef::new(&bytes).ok()?;
@@ -71,12 +71,11 @@ impl Collection {
         Some(records.to_vec())
     }
 
-    // An atomic replacement leaves this descriptor pointing to the right file. Reject
-    // in-place changes before publishing any new directory or table.
-    fn unchanged(&self) -> bool {
-        self.file
-            .metadata()
-            .is_ok_and(|m| self.len == m.len() && self.modified == m.modified().ok())
+    // An atomic replacement leaves this descriptor on the original file. Never use
+    // offsets from a collection whose length has changed.
+    fn was_modified(&self) -> Option<bool> {
+        let metadata = self.file.metadata().ok()?;
+        (metadata.len() == self.len).then(|| FileTimes::of(&metadata) != self.times)
     }
 
     fn table(&self, r: &TableRecord) -> Option<Blob> {
@@ -88,7 +87,9 @@ impl Collection {
             return Some(Blob::Shared(held));
         }
         let bytes = read_bytes(&self.file, self.len, u64::from(key.0), u64::from(key.1))?;
-        if !self.unchanged() {
+        // Touching a font between layout and painting must not lose its outlines.
+        // Only after a change, check the bytes against the face's original directory.
+        if self.was_modified()? && !matches_record(r, &bytes) {
             return None;
         }
         let bytes = Arc::new(bytes);
@@ -109,6 +110,19 @@ impl Collection {
         }));
         Font::new(source, index)
     }
+}
+
+fn matches_record(record: &TableRecord, bytes: &[u8]) -> bool {
+    let sum = compute_checksum(bytes);
+    if sum == record.checksum() {
+        return true;
+    }
+    // OpenType sums `head` with checkSumAdjustment zeroed. Some collections
+    // (including Menlo) include the adjustment in the checksum instead.
+    record.tag() == Tag::new(b"head")
+        && bytes.as_chunks::<4>().0.get(2).is_some_and(|&adjustment| {
+            sum.wrapping_sub(u32::from_be_bytes(adjustment)) == record.checksum()
+        })
 }
 
 /// Reject out-of-file ranges and lengths unrepresentable by a Vec on this target.

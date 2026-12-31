@@ -5,6 +5,8 @@
 //! [`weight::system_instance`]); what the font cannot reach is made up by widening strokes.
 
 use std::fs::{File, Metadata};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::SystemTime;
@@ -498,7 +500,26 @@ pub(super) struct Source {
     #[cfg(unix)]
     identity: (u64, u64),
     len: u64,
+    times: FileTimes,
+}
+
+// A writer can restore mtime after overwriting a file in place. Use the same
+// stamp for cache lookups and for lazy table reads from an open collection.
+#[derive(PartialEq)]
+struct FileTimes {
     modified: Option<SystemTime>,
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+impl FileTimes {
+    fn of(metadata: &Metadata) -> Self {
+        Self {
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
 }
 
 /// Font file contents in use, shared across weights, sizes and windows. Weak; dead entries go on
@@ -519,12 +540,9 @@ pub(crate) fn load(path: &Path) -> Option<Arc<FontData>> {
     let source = Source {
         path: path.to_owned(),
         #[cfg(unix)]
-        identity: {
-            use std::os::unix::fs::MetadataExt;
-            (metadata.dev(), metadata.ino())
-        },
+        identity: (metadata.dev(), metadata.ino()),
         len: metadata.len(),
-        modified: metadata.modified().ok(),
+        times: FileTimes::of(&metadata),
     };
     let lock = || LOADED.lock().unwrap_or_else(PoisonError::into_inner);
     let in_use = |loaded: &[(Source, Weak<FontData>)]| {
@@ -593,7 +611,6 @@ const WRITABLE_BY_OTHERS: u32 = 0o022;
 // `unsafe_code` is allowed only for `libc::geteuid`.
 #[allow(unsafe_code)]
 fn modifiable(metadata: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
     // SAFETY: `geteuid` takes no arguments, accesses no memory and always succeeds.
     let user = unsafe { libc::geteuid() };
     is_modifiable(metadata.uid(), metadata.mode(), user)
