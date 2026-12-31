@@ -931,8 +931,8 @@ impl<'a> Ui<'a> {
     }
 
     /// Writes `image` to the clipboard after this frame, as PNG and in the form the system keeps
-    /// images in, for pasting into other programs. Images are written on Windows, macOS, iOS and
-    /// Linux. Android and the web keep the clipboard as it is.
+    /// images in, for pasting into other programs. Android needs `CpuiActivity` and the
+    /// `CpuiClipboard` provider from the distribution guide. The web leaves it unchanged.
     ///
     /// # Examples
     ///
@@ -984,8 +984,8 @@ impl<'a> Ui<'a> {
     /// returned, and text copied then leaves none.
     ///
     /// Read it when the user pastes, as [`Response::pasted`] reports for a text input, or asks,
-    /// not every frame: the image may be converted to PNG first. Images are read on Windows,
-    /// macOS, iOS and Linux. Android and the web give `None`. iOS asks the user for permission
+    /// not every frame: the image may be converted to PNG first. Android reads accessible
+    /// content URIs. The web gives `None`. iOS asks the user for permission
     /// when the image comes from another app.
     ///
     /// # Examples

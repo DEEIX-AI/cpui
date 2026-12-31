@@ -196,6 +196,8 @@ pub(super) struct View {
     /// Appearance last sent to the window.
     pub(super) appearance: Appearance,
     pub(super) modifiers: ModifiersState,
+    #[cfg(target_os = "android")]
+    modifier_sides: [ModifiersState; 2],
     /// Shown on the screen: after the first frame, and again after each frame that ends being
     /// hidden.
     pub(super) shown: bool,
@@ -335,6 +337,8 @@ impl View {
             dialog_parent: Default::default(),
             appearance,
             modifiers: ModifiersState::empty(),
+            #[cfg(target_os = "android")]
+            modifier_sides: Default::default(),
             shown: false,
             hidden,
             visible: !hidden,
@@ -435,6 +439,13 @@ impl View {
     }
 
     fn reset_input(&mut self) {
+        #[cfg(target_os = "android")]
+        {
+            self.modifier_sides = Default::default();
+            self.modifiers = ModifiersState::empty();
+            self.ctx.input.command = false;
+            self.ctx.input.shift = false;
+        }
         self.other_buttons.clear();
         self.touch = Touch::default();
     }
@@ -1376,6 +1387,8 @@ impl View {
             let input = &mut self.ctx.input;
             match event {
                 TextEvent::Commit(text) => input.commit_text(&text),
+                #[cfg(target_os = "android")]
+                TextEvent::Paste => self.paste(),
                 TextEvent::Preedit(text, cursor) => {
                     (input.preedit, input.preedit_cursor) = (text, cursor);
                 }
@@ -1637,26 +1650,18 @@ impl View {
                 self.ctx.input.wheel_control |= platform::wheel_control();
                 self.redraw();
             }
-            WindowEvent::ModifiersChanged(modifiers) => {
-                self.modifiers = modifiers.state();
-                let command = match platform::apple_keys() {
-                    true => self.modifiers.super_key(),
-                    false => self.modifiers.control_key(),
-                };
-                let held = (self.modifiers.shift_key(), command);
-                // What is shown may follow them, such as a hint while Shift is held.
-                let input = &mut self.ctx.input;
-                if (input.shift, input.command) != held {
-                    (input.shift, input.command) = held;
-                    self.redraw();
-                }
-            }
+            WindowEvent::ModifiersChanged(modifiers) => self.set_modifiers(modifiers.state()),
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic,
                 ..
             } => {
                 let event = platform::key_event(event);
+                #[cfg(target_os = "android")]
+                if let Some(held) = platform::android::modifiers(&mut self.modifier_sides, &event) {
+                    self.set_modifiers(held);
+                    return;
+                }
                 // The input method CPUI owns (X11) sees the key first, and `read_text` gets it back
                 // if it is not used.
                 if !is_synthetic
@@ -1777,10 +1782,31 @@ impl View {
         }
     }
 
+    fn set_modifiers(&mut self, modifiers: ModifiersState) {
+        self.modifiers = modifiers;
+        let command = match platform::apple_keys() {
+            true => self.modifiers.super_key(),
+            false => self.modifiers.control_key(),
+        };
+        let held = (self.modifiers.shift_key(), command);
+        // What is shown may follow them, such as a hint while Shift is held.
+        let input = &mut self.ctx.input;
+        if (input.shift, input.command) != held {
+            (input.shift, input.command) = held;
+            self.redraw();
+        }
+    }
+
+    fn paste(&mut self) {
+        self.ctx.input.push_paste(&platform::clipboard_text().unwrap_or_default());
+    }
+
     /// Adds a key pressed with `modifiers` held to the input.
     fn key(&mut self, event: &winit::event::KeyEvent, modifiers: ModifiersState) {
         let input = &mut self.ctx.input;
         match event.logical_key {
+            #[cfg(target_os = "android")]
+            WinitKey::Named(NamedKey::Paste) => return self.paste(),
             WinitKey::Named(NamedKey::BrowserBack) => input.back = true,
             WinitKey::Named(NamedKey::BrowserForward) => input.forward = true,
             _ => {}
@@ -1805,7 +1831,7 @@ impl View {
             };
             input.push_shortcut(shortcut);
             if shortcut.pastes() {
-                input.push_paste(&platform::clipboard_text().unwrap_or_default());
+                self.paste();
                 return;
             }
             if shortcut.editing().is_some() {

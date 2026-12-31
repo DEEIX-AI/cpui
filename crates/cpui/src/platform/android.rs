@@ -8,15 +8,18 @@ mod frame_clock;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use jni::objects::{JClass, JObject, JString};
-use jni::refs::Reference;
+use jni::objects::{JByteArray, JClass, JObject, JObjectArray, JString};
+use jni::refs::{IntoAuto, Reference};
 use jni::strings::JNIStr;
 use jni::sys::jint;
 use jni::{Env, JValue, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 
+use winit::event::KeyEvent;
+use winit::keyboard::{Key as WinitKey, KeyLocation, ModifiersState, NamedKey};
+use winit::platform::android::activity::AndroidApp;
+
 use super::TextEvent;
 use crate::input::Key;
-use winit::platform::android::activity::AndroidApp;
 
 pub(crate) use frame_clock::FrameClock;
 
@@ -205,6 +208,7 @@ fn text_event<'local>(
             Some(key) => TextEvent::Key(key),
             None => return Ok(()),
         },
+        5 => TextEvent::Paste,
         _ => return Ok(()),
     };
     let mut input = text_input();
@@ -307,6 +311,24 @@ fn call_activity_flag(method: &JNIStr, on: bool) {
     });
 }
 
+/// winit on Android sends modifier key events without a `ModifiersChanged` event.
+/// Keep the two sides separate so releasing one Control does not end the other.
+pub(crate) fn modifiers(
+    sides: &mut [ModifiersState; 2],
+    event: &KeyEvent,
+) -> Option<ModifiersState> {
+    let flag = match event.logical_key {
+        WinitKey::Named(NamedKey::Control) => ModifiersState::CONTROL,
+        WinitKey::Named(NamedKey::Shift) => ModifiersState::SHIFT,
+        WinitKey::Named(NamedKey::Alt) => ModifiersState::ALT,
+        WinitKey::Named(NamedKey::Super) => ModifiersState::SUPER,
+        _ => return None,
+    };
+    let side = usize::from(event.location == KeyLocation::Right);
+    sides[side].set(flag, event.state.is_pressed());
+    Some(sides[0] | sides[1])
+}
+
 /// Night mode bits of `Configuration.uiMode`.
 const UI_MODE_NIGHT_MASK: i32 = 0x30;
 
@@ -326,6 +348,50 @@ pub(crate) fn font_scale() -> f32 {
         env.get_field(config, jni_str!("fontScale"), jni_sig!(jfloat))?.f()
     })
     .unwrap_or(1.0)
+}
+
+pub(crate) fn clipboard_image() -> Option<Vec<u8>> {
+    with_android_class("dev.cpui.CpuiClipboard", |env, activity, class| {
+        let image = env
+            .call_static_method(
+                class,
+                jni_str!("read"),
+                jni_sig!("(Landroid/content/Context;)[[B"),
+                &[JValue::Object(activity)],
+            )?
+            .l()?;
+        if image.is_null() {
+            return Ok(None);
+        }
+        let blocks = JObjectArray::<JByteArray>::cast_local(env, image)?;
+        let count = blocks.len(env)?;
+        if count == 0 {
+            return Ok(None);
+        }
+        let first = blocks.get_element(env, 0)?;
+        let mut png = env.convert_byte_array(first)?;
+        // A PNG is one block. For transcoded images all but the last block are full.
+        png.reserve_exact((count - 1) * png.len());
+        for i in 1..count {
+            let block = blocks.get_element(env, i)?.auto();
+            png.extend_from_slice(&env.convert_byte_array(&*block)?);
+        }
+        Ok(Some(png))
+    })
+    .flatten()
+}
+
+pub(crate) fn set_clipboard_image(png: &[u8]) {
+    with_android_class("dev.cpui.CpuiClipboard", |env, activity, class| {
+        let bytes = env.byte_array_from_slice(png)?;
+        env.call_static_method(
+            class,
+            jni_str!("copy"),
+            jni_sig!("(Landroid/content/Context;[B)V"),
+            &[JValue::Object(activity), JValue::Object(&bytes)],
+        )?;
+        Ok(())
+    });
 }
 
 pub(crate) fn clipboard_text() -> Option<String> {
@@ -352,14 +418,42 @@ pub(crate) fn clipboard_text() -> Option<String> {
             jni_sig!("(I)Landroid/content/ClipData$Item;"),
             &[JValue::Int(0)],
         )?;
-        let text = env
+        // coerceToText would insert an image's content URI into the user's text.
+        let item = item.l()?;
+        let description = env
             .call_method(
-                &item.l()?,
+                &clip,
+                jni_str!("getDescription"),
+                jni_sig!("()Landroid/content/ClipDescription;"),
+                &[],
+            )?
+            .l()?;
+        let image_type = env.new_string("image/*")?;
+        let image = env
+            .call_method(
+                &description,
+                jni_str!("hasMimeType"),
+                jni_sig!("(Ljava/lang/String;)Z"),
+                &[JValue::Object(&image_type)],
+            )?
+            .z()?;
+        let text = if image {
+            env.call_method(
+                &item,
+                jni_str!("getText"),
+                jni_sig!("()Ljava/lang/CharSequence;"),
+                &[],
+            )?
+            .l()?
+        } else {
+            env.call_method(
+                &item,
                 jni_str!("coerceToText"),
                 jni_sig!("(Landroid/content/Context;)Ljava/lang/CharSequence;"),
                 &[JValue::Object(activity)],
             )?
-            .l()?;
+            .l()?
+        };
         if text.is_null() {
             return Ok(None);
         }
