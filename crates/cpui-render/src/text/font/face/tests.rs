@@ -251,7 +251,27 @@ fn writable_collection_faces_survive_replacement_and_truncation() {
     std::fs::rename(replacement, &path).unwrap();
     let current = Face::open(&file).unwrap();
     assert_eq!(face.font().default_attributes().weight.value(), 700.0);
+    // A timestamp change after opening must not make a cold table disappear.
+    File::open(&path).unwrap().set_modified(SystemTime::UNIX_EPOCH).unwrap();
     assert_eq!(current.font().default_attributes().weight.value(), 800.0);
+
+    // Overwrite the same inode and preserve mtime. On filesystems with a coarse
+    // clock, keep the new mtime if ctime cannot distinguish the two writes.
+    let old = load(&path).unwrap();
+    let pending = open_font(&old, 1).unwrap();
+    let before = FileTimes::of(&std::fs::metadata(&path).unwrap());
+    std::fs::write(&path, bytes).unwrap();
+    let written = File::open(&path).unwrap();
+    if FileTimes::of(&written.metadata().unwrap()).changed != before.changed {
+        written.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+    }
+    let fresh = load(&path).unwrap();
+    assert!(!Arc::ptr_eq(&fresh, &old));
+    assert!(pending.tables().os2().is_err());
+    assert_eq!(
+        open_font(&fresh, 1).unwrap().default_attributes().weight.value(),
+        700.0
+    );
     std::fs::write(&path, []).unwrap();
     assert_eq!(
         postscript_name(current.font()).as_deref(),
