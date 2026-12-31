@@ -2,32 +2,9 @@
 
 use std::sync::{Arc, OnceLock};
 
+use super::wide::{Coverage, coverage};
 use super::{BLEND_COST, Canvas, IRect, wide};
 use crate::parallel;
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Coverage {
-    Clear,
-    Opaque,
-    Mixed,
-}
-
-/// Reduce whole words to let the compiler vectorize the scan, then inspect the alpha lane.
-fn coverage(pixels: &[[u8; 4]]) -> Coverage {
-    let (mut all, mut any) = (u32::MAX, 0);
-    for p in pixels {
-        let word = u32::from_le_bytes(*p);
-        all &= word;
-        any |= word;
-    }
-    if all >> 24 == 255 {
-        Coverage::Opaque
-    } else if any >> 24 == 0 {
-        Coverage::Clear
-    } else {
-        Coverage::Mixed
-    }
-}
 
 /// An RGBA image for repeated [drawing](crate::Frame::bitmap_scaled). The first draw
 /// caches which rows are transparent or opaque. The original pixels stay in RGBA order.
@@ -206,10 +183,7 @@ impl Canvas<'_> {
                         for dst in band.chunks_mut(stride) {
                             let out = &mut dst[offset..][..n];
                             if kind == Coverage::Opaque && opacity == 255 {
-                                // Fuse RGBA -> ABGR -> BGRA with the store. No second image.
-                                for (p, &src) in out.iter_mut().zip(sampled) {
-                                    *p = u32::from_le_bytes(src).swap_bytes().rotate_right(8);
-                                }
+                                wide::copy_rgba(out, sampled);
                             } else {
                                 wide::write_rgba(out, sampled, opacity, alpha);
                             }
