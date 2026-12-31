@@ -476,7 +476,7 @@ The gallery's **System** menu exercises the integrations. Include the `android/j
 the crates your app uses, as the gallery's `build.gradle.kts` does. No general storage permission
 or AndroidX dependency is needed.
 
-Add `cpui-documents = "0.4.3"` and keep the request from
+Add `cpui-documents = "0.5.0"` and keep the request from
 `cpui_documents::Request::show(dialog, ui.waker())`. Pass `FileDialog::open_file()`,
 `open_files()`, `open_folder()` or `save_file().file_name("Note.txt")`. Android chooses the
 starting location and title. Filters use MIME types, allowing any type if an extension is

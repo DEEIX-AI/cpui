@@ -13,7 +13,7 @@ CPUI requires Rust 1.89 or later. Add it to your project's dependencies:
 
 ```toml
 [dependencies]
-cpui = "0.4.3"
+cpui = "0.5.0"
 ```
 
 Optional features add capabilities that not every application needs:
@@ -28,7 +28,7 @@ Optional features add capabilities that not every application needs:
 
 ```toml
 [dependencies]
-cpui = { version = "0.4.3", features = ["jpeg", "i18n"] }
+cpui = { version = "0.5.0", features = ["jpeg", "i18n"] }
 ```
 
 Cargo builds dependencies without optimization in a debug build. CPUI draws on the CPU, so a
