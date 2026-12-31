@@ -411,6 +411,7 @@ impl Context {
     pub fn set_window_focused(&mut self, focused: bool) {
         self.window_focused = focused;
         if !focused {
+            self.input.lost_window_focus = true;
             self.cancel_pointer();
         }
     }
