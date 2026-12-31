@@ -1,6 +1,7 @@
 package dev.cpui;
 
 import android.app.NativeActivity;
+import android.content.Intent;
 import android.graphics.Insets;
 import android.os.Build;
 import android.os.Bundle;
@@ -9,6 +10,8 @@ import android.view.ViewGroup;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.window.OnBackInvokedDispatcher;
+
+import java.util.function.BiConsumer;
 
 /**
  * A {@link NativeActivity} that lets input methods compose text, such as pinyin, into CPUI text
@@ -42,6 +45,29 @@ public class CpuiActivity extends NativeActivity {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::onBackPressed);
         }
+    }
+
+    static final int DOCUMENTS = 0x4350;
+    BiConsumer<Integer, Intent> documents;
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        if (request == DOCUMENTS && documents != null) {
+            BiConsumer<Integer, Intent> receive = documents;
+            documents = null;
+            receive.accept(result, data);
+        } else {
+            super.onActivityResult(request, result, data);
+        }
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (documents != null) {
+            documents.accept(RESULT_FIRST_USER, null);
+            documents = null;
+        }
+        super.onDestroy();
     }
 
     /** Starts text input and shows the keyboard, or stops it; called from native code. */

@@ -646,6 +646,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpui-documents"
+version = "0.4.3"
+dependencies = [
+ "cpui",
+ "jni",
+]
+
+[[package]]
 name = "cpui-icons"
 version = "0.4.3"
 

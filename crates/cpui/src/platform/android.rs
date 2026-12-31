@@ -109,14 +109,7 @@ pub(crate) fn destroyed() -> bool {
 /// `CpuiActivity`, not the plain `NativeActivity` even if its classes are in the app.
 fn register_natives() -> bool {
     with_activity(|env, activity| {
-        let loader = env
-            .call_method(
-                activity,
-                jni_str!("getClassLoader"),
-                jni_sig!("()Ljava/lang/ClassLoader;"),
-                &[],
-            )?
-            .l()?;
+        let loader = class_loader(env, activity)?;
         let activity_class = load_class(env, &loader, "dev.cpui.CpuiActivity")?;
         if !env.is_instance_of(activity, &activity_class)? {
             return Ok(false);
@@ -131,6 +124,36 @@ fn register_natives() -> bool {
         Ok(true)
     })
     .unwrap_or(false)
+}
+
+/// Calls an optional integration shipped as Java source alongside its Rust crate.
+/// The application class loader also works on native threads attached by JNI.
+#[doc(hidden)]
+pub fn with_android_class<T>(
+    name: &str,
+    f: impl FnOnce(&mut Env<'_>, &JObject<'_>, &JClass<'_>) -> jni::errors::Result<T>,
+) -> Option<T> {
+    if !cpui_activity() {
+        return None;
+    }
+    with_activity(|env, activity| {
+        let loader = class_loader(env, activity)?;
+        let class = load_class(env, &loader, name)?;
+        f(env, activity, &class)
+    })
+}
+
+fn class_loader<'local>(
+    env: &mut Env<'local>,
+    activity: &JObject<'_>,
+) -> jni::errors::Result<JObject<'local>> {
+    env.call_method(
+        activity,
+        jni_str!("getClassLoader"),
+        jni_sig!("()Ljava/lang/ClassLoader;"),
+        &[],
+    )?
+    .l()
 }
 
 /// Finds a class of the app through the activity's class loader.
