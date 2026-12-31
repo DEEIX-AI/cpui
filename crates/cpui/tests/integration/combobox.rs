@@ -237,8 +237,7 @@ fn han_queries_match_contiguous_text_in_mixed_labels() {
     }
 
     let mut harness = window(Picker::default());
-    harness.click_at(harness.only(Role::ComboBox).center());
-    harness.frame();
+    open(&mut harness);
 
     let preedit = "gongju";
     assert!(harness.compose(preedit).ime);
@@ -286,9 +285,15 @@ fn arrows_move_through_the_matches_and_enter_chooses() {
         harness.app.fruit, 2,
         "the arrow that opens it does not move"
     );
+    // A move and Down in one frame start from Banana, not the previous choice.
+    let (x, y) = harness.get(Role::ListBoxOption, "Banana").center();
+    harness.ctx.input.pointer = Some((x, y));
     harness.key(Key::Down);
-    harness.key(Key::Enter);
-    assert_eq!(harness.app.fruit, 3);
+    // A little motion within Banana must not take the highlight back from Cherry.
+    harness.ctx.input.pointer = Some((x + 1.0, y));
+    harness.ctx.input.push_key(Key::Enter);
+    harness.key(Key::Tab);
+    assert_eq!((harness.app.fruit, harness.app.changes), (4, 2));
 }
 
 #[test]
@@ -420,30 +425,25 @@ fn several_options_are_chosen_and_removed() {
 #[test]
 fn typed_text_and_a_list_key_in_one_frame_act_in_order() {
     let mut harness = window(Many {
-        fruits: vec![1],
+        fruits: vec![3],
         changes: 0,
     });
-    harness.click_at(harness.only(Role::ComboBox).center());
-    harness.frame();
-    harness.ctx.input.text.push_str("Grape");
+    open(&mut harness);
+    // Grape remains in the matches, but typing resets the highlight to the first one.
+    harness.ctx.input.pointer = Some(harness.get(Role::ListBoxOption, "Grape").center());
+    harness.ctx.input.text.push('a');
     harness.ctx.input.push_key(Key::Enter);
     harness.frame();
-    assert_eq!(harness.app.fruits, [1, 5]);
+    assert_eq!(harness.app.fruits, [3, 1]);
 
     // The closed field opens on the text and Enter chooses from the filtered list.
-    let mut harness = window(Many {
-        fruits: vec![1],
-        changes: 0,
-    });
-    harness.click_at(harness.only(Role::ComboBox).center());
-    harness.frame();
     harness.key(Key::Escape);
     harness.frame();
     assert_eq!(harness.only(Role::ComboBox).node.is_expanded(), Some(false));
     harness.ctx.input.text.push_str("Grape");
     harness.ctx.input.push_key(Key::Enter);
     harness.frame();
-    assert_eq!(harness.app.fruits, [1, 5]);
+    assert_eq!(harness.app.fruits, [3, 1, 5]);
 }
 
 /// An input method's composition keeps the chosen options until it ends.
@@ -454,8 +454,7 @@ fn an_input_method_composition_leaves_the_chosen_options_alone() {
             fruits: vec![1],
             changes: 0,
         });
-        harness.click_at(harness.only(Role::ComboBox).center());
-        harness.frame();
+        open(&mut harness);
         assert_eq!(harness.only(Role::ComboBox).node.is_expanded(), Some(true));
         harness.compose("ni");
         harness.key(key);
@@ -485,6 +484,27 @@ impl App for Tags {
             self.made.push(name);
         }
     }
+}
+
+#[test]
+fn enter_does_not_choose_a_replacement_under_the_pointer() {
+    let mut harness = window(Tags {
+        known: ["Apple", "Apricot", "Grape"].map(|name| (name.into(), name.into())).into(),
+        ..Tags::default()
+    });
+    open(&mut harness);
+    harness.type_text("ap");
+    // Grape's old position now holds Create. The pointer landed on Grape.
+    harness.ctx.input.pointer = Some(harness.get(Role::ListBoxOption, "Grape").center());
+    harness.app.known[0].1 = "Pear".into();
+    harness.key(Key::Enter);
+    assert_eq!(harness.app.chosen, ["Grape"]);
+
+    // A different option at the same source index must not receive Enter either.
+    harness.move_to(harness.get(Role::ListBoxOption, "Apricot").center());
+    harness.app.known.remove(1);
+    harness.key(Key::Enter);
+    assert_eq!(harness.app.chosen, ["Grape"]);
 }
 
 #[test]
@@ -582,8 +602,7 @@ fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard
         })
         .collect();
     let mut harness = window(Thousand { value: 0, options });
-    harness.click_at(harness.only(Role::ComboBox).center());
-    harness.frame();
+    open(&mut harness);
     assert_eq!(harness.only(Role::ListBox).node.size_of_set(), Some(1000));
     for (_, label) in &harness.app.options {
         label.formats.set(0);
@@ -623,18 +642,6 @@ fn a_long_list_builds_and_formats_the_options_near_view_and_follows_the_keyboard
     assert_eq!(harness.only(Role::ListBox).node.size_of_set(), Some(0));
     harness.key(Key::Enter);
     assert_eq!(harness.app.value, 100);
-}
-
-#[test]
-fn the_highlight_follows_the_active_option() {
-    let mut harness = window(Page::default());
-    open(&mut harness);
-    let apple = harness.get(Role::ListBoxOption, "Apple").rect();
-    let apricot = harness.get(Role::ListBoxOption, "Apricot").rect();
-    let (x, top, bottom) = (apple.x + 5.0, apple.y - 2.0, apricot.bottom() + 2.0);
-    assert_eq!(highlight(&harness, x, top, bottom), row_span(apple));
-    harness.key(Key::Down);
-    assert_eq!(highlight(&harness, x, top, bottom), row_span(apricot));
 }
 
 #[test]
@@ -803,4 +810,57 @@ fn a_field_over_a_combobox_scrolled_out_of_view_takes_the_press() {
     harness.click_at(harness.only(Role::TextInput).center());
     harness.type_text("Kiwi");
     assert_eq!(harness.app.name, "Kiwi");
+}
+
+#[test]
+fn erasing_a_search_preserves_a_missing_choice_or_one_with_a_disabled_default() {
+    struct Owner(u8, bool);
+
+    impl App for Owner {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let options = [(0, "Unassigned"), (1, "Ada")];
+            let disabled: &[u8] = if self.1 { &[0] } else { &[] };
+            ui.combobox(&mut self.0, &options).clearable().disabled_options(disabled);
+        }
+    }
+
+    // The owner may be missing temporarily while options load.
+    for (owner, required, expected) in [(2, false, 2), (1, true, 1), (1, false, 0)] {
+        let mut harness = window(Owner(owner, required));
+        open(&mut harness);
+        harness.type_text("a");
+        harness.key(Key::Backspace);
+        assert_eq!(harness.app.0, expected);
+    }
+}
+
+#[test]
+fn clearing_a_filtered_selection_keeps_locked_values_and_cancels_enter() {
+    struct Basket(Vec<u8>);
+
+    impl App for Basket {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.multi_combobox(&mut self.0, &FRUITS)
+                .groups(&[(1, "Pome"), (3, "Other")])
+                .disabled_options(&[2])
+                .clearable()
+                .w(300);
+        }
+    }
+
+    let mut harness = window(Basket(vec![1, 2]));
+    open(&mut harness);
+    harness.type_text("gr");
+    harness.frame();
+    let buttons = harness.all(Role::Button);
+    let clear = buttons.iter().find(|b| b.node.description().is_none()).unwrap().center();
+    harness.press_at(clear);
+    harness.ctx.input.push_key(Key::Enter);
+    harness.release();
+    harness.frame();
+    assert_eq!(
+        harness.app.0,
+        [2],
+        "Enter must not add Grape back after Clear"
+    );
 }

@@ -305,13 +305,13 @@ impl App for Chat {
     }
 }
 
-/// The built messages: number, node, top and bottom.
+/// The visible messages: number, node, top and bottom.
 fn messages(harness: &Harness<Chat>) -> Vec<(u64, cpui::accesskit::NodeId, f64, f64)> {
     let texts = harness.all(Role::Label).into_iter();
     let message = texts.filter_map(|text| {
         let number = text.name()?.lines().next()?.parse().ok()?;
         let bounds = text.node.bounds()?;
-        Some((number, text.id, bounds.y0, bounds.y1))
+        (!bounds.is_empty()).then_some((number, text.id, bounds.y0, bounds.y1))
     });
     message.collect()
 }
@@ -338,7 +338,8 @@ fn rows_of_their_own_heights_scroll_as_far_as_asked() {
 
     // Up over rows never measured: what is in view moves by just as much.
     for step in 0..20 {
-        let seen = messages(&harness).into_iter().find(|m| m.2 >= 0.0).unwrap();
+        // Track a top edge that isn't clipped by the viewport.
+        let seen = messages(&harness).into_iter().find(|m| m.2 > 0.0).unwrap();
         harness.scroll_at((50.0, 100.0), 0.0, -15.0);
         let top = message(&harness, seen.0).unwrap().1;
         assert!((top - seen.2 - 15.0).abs() < 0.5, "step {step}: {top}");
@@ -889,12 +890,17 @@ impl App for Zoomable {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         let mut canvas = None;
         let (_, page) = ui.scroll().w_fill().h(200).children_with_response(|ui| {
-            canvas = Some(ui.canvas(100, 100).paint(|_| {}));
+            let width = self.pinch.map_or(100.0, |p| 100.0 * p.factor);
+            canvas = Some(ui.canvas(100, 100).paint(|p| {
+                p.rect(Rect::new(0.0, 0.0, width, 100.0), p.theme().muted);
+            }));
             for i in 0..30 {
                 ui.text(format_args!("Line {i}"));
             }
         });
-        self.pinch = ui.pinch_on(&canvas.unwrap());
+        if let Some(pinch) = ui.pinch_on(&canvas.unwrap()) {
+            assert!(self.pinch.replace(pinch).is_none(), "pinch delivered twice");
+        }
         self.page = ui.scroll_offset(&page);
     }
 }
@@ -914,8 +920,15 @@ fn command_with_the_wheel_pinches_a_widget_taking_pinches_and_scrolls_elsewhere(
     };
     // Down over the canvas zooms out about the pointer, from the canvas's top left, and does not
     // scroll.
+    let sample = |h: &Harness<Zoomable>| {
+        let image = h.snapshot();
+        image.pixels[40 * image.width as usize + 90]
+    };
+    let before = sample(&harness);
     wheel(&mut harness, (50.0, 40.0), 40.0);
-    let pinch = harness.app.pinch.unwrap();
+    // The canvas was declared before pinch_on. Its contents must shrink in this frame.
+    assert_ne!(sample(&harness), before);
+    let pinch = harness.app.pinch.take().unwrap();
     assert!(
         (pinch.factor - (-0.2f32).exp()).abs() < 1e-5,
         "{}",

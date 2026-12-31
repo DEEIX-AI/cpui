@@ -202,7 +202,8 @@ fn run(inbox: &Mailbox<Event>, ready: &Sender<u32>) {
 }
 
 /// The virtual key of `key`. A character is the key that types it, unshifted, on the keyboard
-/// layout of the calling thread.
+/// layout of the calling thread, or for a letter the layout does not have, the key of that letter,
+/// which such a layout keeps at its place on a US keyboard.
 fn virtual_key(key: Name) -> Result<u32, Error> {
     Ok(match key {
         Name::Char(c) => {
@@ -210,6 +211,9 @@ fn virtual_key(key: Name) -> Result<u32, Error> {
             let layout = unsafe { GetKeyboardLayout(0) };
             // SAFETY: takes a character and a layout, no pointers.
             let scan = unsafe { VkKeyScanExW(u16::from(c as u8), layout) };
+            if scan == -1 && c.is_ascii_alphabetic() {
+                return Ok(u32::from(c.to_ascii_uppercase() as u8));
+            }
             // -1 is a character no key types, and a high byte a modifier the key needs.
             if scan == -1 || scan >> 8 != 0 {
                 return Err(Error::Unsupported);

@@ -254,7 +254,7 @@ breaks their lines at word boundaries. It is off by default because its dictiona
 1.1 MB to the program. Without it, such text breaks between any two characters.
 
 ```toml
-cpui = { version = "0.4.3", features = ["word-break"] }
+cpui = { version = "0.5.0", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` keeps the text on one line and truncates it with "…" when it does not
@@ -527,6 +527,7 @@ Containers also set their own appearance:
 | `.rounded(radius)`, `.rounded_sm()`, `.rounded_md()`, `.rounded_lg()`, `.rounded_full()` | Rounded corners; the named sizes are the theme's radii |
 | `.rounded_t_md()`, `.rounded_t(radius)`, and the same for `r`, `b`, `l`, `tl`, `tr`, `br` and `bl` | The corners of one side (top, right, bottom, left) or one corner, with the sizes above (`_sm`, `_md`, `_lg`, `_full`) or a radius: `.rounded_t_md()` for a tab, `.rounded_lg().rounded_bl(0)` for a speech bubble |
 | `.border(width, color)`, `.bordered()` | Border; `.bordered()` is 1 pixel wide in the theme's border color |
+| `.border_t(width, color)`, `.border_r(…)`, `.border_b(…)`, `.border_l(…)` | Override the top, right, bottom or left edge. A width of zero removes the edge. |
 | `.border_dashed()`, `.border_dotted()`, `.border_solid()` | Draws the border in dashes or round dots, spaced evenly around the edges, for example around a drop zone, or as one line again |
 | `.shadow(blur, offset, color)`, `.shadow_sm()`, `.shadow_md()`, `.shadow_lg()` | Outer shadow with a vertical offset; named sizes use the theme's shadow color |
 | `.box_shadow(BoxShadow::new(blur, color).offset(x, y).spread(distance))` | One outer shadow, replacing any already set. Positive `x` moves it right, positive `y` down; positive `spread` grows the shape before blur, and negative `spread` shrinks it. The shadow does not affect layout, hit testing or scroll size. |
@@ -536,6 +537,12 @@ Containers also set their own appearance:
 | `.disabled(true)` | Disables every widget inside |
 | `.when(condition, \|c\| …)`, `.when_some(option, \|c, v\| …)` | Applies settings only when a condition holds |
 | `.hover(\|s\| …)`, `.active(\|s\| …)`, `.focus_within(\|s\| …)` | The appearance while hovered, while pressed, or while a control inside has focus; see below |
+
+Individual borders draw inside the box over its contents without taking up layout space.
+For example, `ui.row().border_b(1, t.border)` adds a line along the bottom of a toolbar.
+Use `.border(1, t.border).border_t(2, t.accent)` to highlight just the top edge.
+The other three edges keep their original drawing order relative to the children.
+A later `.border(…)` or `.bordered()` sets all four edges again.
 
 ### Interaction states
 

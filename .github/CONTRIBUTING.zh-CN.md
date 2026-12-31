@@ -49,6 +49,7 @@ scripts/check.sh
 - 改动影响指南中描述的行为时，同步更新指南。
 - 签署一次[贡献者许可协议](CLA.md)。首次提交 pull request 时，机器人会请你在 pull request 下留言签署；所有提交作者都签署后，“CLA”检查才会通过。
 - 没有关联 issue 的 pull request 会立即转为草稿；创建 30 分钟后仍有提交作者未签署 CLA 的，也会转为草稿。草稿不会被审核，两项都完成后会自动恢复为待审核。
+- 除仓库维护者外的贡献者同一时间最多保持 2 个开启的 pull request，且 24 小时内最多新建 3 个 pull request。超出限制的 pull request 会自动关闭，并留言说明何时可以重新打开或再次提交。
 - 项目外部贡献者的 pull request，构建要等维护者批准后才会运行。
 
 ## 约定
@@ -85,7 +86,7 @@ scripts/check.sh
 1. 在 `dev` 上修改 `Cargo.toml` 中 `[workspace.package]` 的 `version`，把 `CHANGELOG.md` 中的 `[Unreleased]` 改为该版本的章节，写上日期和一句话概述，并更新文末的链接。通过标题为 `chore: release <version>` 的 pull request 合并。
 2. 从 `dev` 向 `main` 提交 pull request。检查会确认它来自 `dev`，且该版本尚未发布。
 3. 合并后，提交被打上 `v<version>` 标签，并自动创建一个草稿 GitHub Release，说明取自改动记录中的对应章节。
-4. 发布草稿后，`cpui-icons`、`cpui-render`、`cpui`、`cpui-notify`、`cpui-desktop` 和 `cpui-test` 会按此顺序上传到 crates.io。新 crate 的第一个版本需要手动发布，因为 crates.io 只信任已存在的 crate 的发布工作流：工作流会跳过它并给出警告，维护者等它依赖的 crate 上传后运行 `cargo publish -p <crate>`，再在 crates.io 上该 crate 的设置里把本仓库和 `publish.yml` 设为受信任的发布者。
+4. 发布草稿后，`cpui-icons`、`cpui-render`、`cpui`、`cpui-notify`、`cpui-documents`、`cpui-desktop` 和 `cpui-test` 会按此顺序上传到 crates.io。新 crate 的第一个版本需要手动发布，因为 crates.io 只信任已存在的 crate 的发布工作流：工作流会跳过它并给出警告，维护者等它依赖的 crate 上传后运行 `cargo publish -p <crate>`，再在 crates.io 上该 crate 的设置里把本仓库和 `publish.yml` 设为受信任的发布者。
 
 ## 许可
 

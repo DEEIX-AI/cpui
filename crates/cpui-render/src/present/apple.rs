@@ -26,25 +26,34 @@ use crate::region::Region;
 /// `kCVPixelFormatType_32BGRA`, matching a little-endian `0xAARRGGBB`.
 const PIXEL_FORMAT_BGRA: u32 = u32::from_be_bytes(*b"BGRA");
 
+/// From `<mach/kern_return.h>`.
+const KERN_SUCCESS: i32 = 0;
+
 /// The compositor may hold the displayed and the queued surface; the third is drawn.
 const MAX_SURFACES: usize = 3;
 
 /// Longest wait for a free surface before skipping the frame.
 const SURFACE_WAIT: Duration = Duration::from_millis(4);
 
-/// Idle time before surfaces off screen become purgeable: they stop counting as process memory
-/// and may be reclaimed. Longer than a frame, shorter than the caret blink.
+/// Keep buffers across frames of an animation.
 const PURGEABLE_IDLE: Duration = Duration::from_millis(100);
 
-/// Idle time before the spare becomes purgeable; longer than the caret blink.
-const SPARE_IDLE: Duration = Duration::from_secs(2);
+/// Drawing buffers and, by default, the spare survive a caret blink.
+const DRAW_IDLE: Duration = Duration::from_secs(2);
+
+/// Stop waking the window if the compositor keeps a buffer.
+const RETRY_MS: [u64; 4] = [100, 200, 400, 800];
 
 struct Surface {
     surface: CFRetained<IOSurfaceRef>,
     /// Pixels per row; alignment may pad beyond the width.
     stride: usize,
     purgeable: bool,
-    /// Frame serial last drawn; 0 means never.
+    /// Next attempt to make this surface purgeable.
+    purge_at: Option<Instant>,
+    /// Presenting another surface must not restart this one's backoff.
+    retries: usize,
+    /// Frame serial last drawn, or 0 for a new or discarded buffer.
     drawn: u64,
 }
 
@@ -76,14 +85,16 @@ impl Surface {
             surface,
             stride,
             purgeable: false,
+            purge_at: None,
+            retries: 0,
             drawn: 0,
         })
     }
 
-    /// Returns whether the content was lost when becoming non-purgeable.
-    fn set_purgeable(&mut self, purgeable: bool) -> bool {
+    /// Returns whether the content was lost, or `None` if the system refused the change.
+    fn set_purgeable(&mut self, purgeable: bool) -> Option<bool> {
         if self.purgeable == purgeable {
-            return false;
+            return Some(false);
         }
         let state = if purgeable {
             IOSurfacePurgeabilityState::PurgeableVolatile
@@ -92,9 +103,18 @@ impl Surface {
         };
         let mut old = 0u32;
         // SAFETY: the surface is valid, and `old` points to a `u32` used only during the call.
-        unsafe { self.surface.set_purgeable(state.0, &mut old) };
+        if unsafe { self.surface.set_purgeable(state.0, &mut old) } != KERN_SUCCESS {
+            return None;
+        }
         self.purgeable = purgeable;
-        !purgeable && old == IOSurfacePurgeabilityState::PurgeableEmpty.0
+        Some(!purgeable && old == IOSurfacePurgeabilityState::PurgeableEmpty.0)
+    }
+
+    fn lock(&self) -> bool {
+        // SAFETY: the surface is valid and `seed` may be null. The presenter unlocks after paint.
+        let status =
+            unsafe { self.surface.lock(IOSurfaceLockOptions::empty(), std::ptr::null_mut()) };
+        status == KERN_SUCCESS
     }
 
     fn in_use(&self) -> bool {
@@ -114,8 +134,10 @@ pub(crate) struct Presenter {
     shown: Option<usize>,
     /// The previously displayed surface, preferred next.
     spare: Option<usize>,
-    /// Start of the idle period (last draw, or a postponed marking); `None` if nothing is pending.
-    idle_since: Option<Instant>,
+    /// How long to keep the spare after presenting a frame.
+    spare_idle: Duration,
+    /// Release drawing scratch space independently of the presentation buffers.
+    scratch_at: Option<Instant>,
     /// Frames drawn, for buffer ages.
     serial: u64,
     /// Surfaces whose content the system reclaimed, since [`Self::take_reclaimed`].
@@ -160,21 +182,26 @@ impl Presenter {
         layer.setOpaque(true);
         root.addSublayer(&layer);
 
-        let mut presenter = Self {
+        let mut presenter = Self::with_layer(layer);
+        let size = super::surface_size(window);
+        presenter.resize(size.width, size.height, window.scale_factor());
+        Ok(presenter)
+    }
+
+    fn with_layer(layer: Retained<CALayer>) -> Self {
+        Self {
             layer,
             surfaces: Vec::new(),
             next: 0,
             width: 0,
             height: 0,
             shown: None,
-            idle_since: None,
             spare: None,
+            spare_idle: DRAW_IDLE,
+            scratch_at: None,
             serial: 0,
             reclaimed: 0,
-        };
-        let size = super::surface_size(window);
-        presenter.resize(size.width, size.height, window.scale_factor());
-        Ok(presenter)
+        }
     }
 
     /// Matches the sublayer to the root; a new size discards the surfaces.
@@ -207,12 +234,22 @@ impl Presenter {
         (self.width, self.height)
     }
 
+    /// Make the pixels non-volatile before drawing or showing them again. A discarded
+    /// surface has no usable buffer age, even if a different surface is drawn next.
+    fn pin(&mut self, index: usize) -> Option<bool> {
+        let surface = &mut self.surfaces[index];
+        let lost = surface.set_purgeable(false)?;
+        if lost {
+            surface.drawn = 0;
+            self.reclaimed += 1;
+        }
+        Some(lost)
+    }
+
     /// Draws a free surface with `paint` and shows it.
     ///
-    /// The second argument of `paint` is the buffer's age, `None` if unknown; what it returns is
-    /// unused here. Returns `false`
-    /// without calling `paint` when no surface can be had (all busy, or allocation or locking
-    /// fails). Retry at the next refresh.
+    /// The second argument of `paint` is the buffer's age, `None` if unknown. Returns `false`
+    /// without calling `paint` when no surface is available. Retry at the next refresh.
     ///
     /// # Panics
     ///
@@ -224,19 +261,8 @@ impl Presenter {
         let Some(index) = self.acquire() else {
             return false;
         };
-        let lost = self.surfaces[index].set_purgeable(false);
-        self.reclaimed += u32::from(lost);
-        let drawn = self.surfaces[index].drawn;
-        let age = (!lost && drawn != 0).then(|| (self.serial + 1 - drawn) as u32);
-        let surface = &self.surfaces[index];
-        // SAFETY: the surface is valid and `seed` may be null. Until unlocked below, only the
-        // canvas given to `paint` writes it.
-        let locked =
-            unsafe { surface.surface.lock(IOSurfaceLockOptions::empty(), std::ptr::null_mut()) };
-        /// From `<mach/kern_return.h>`.
-        const KERN_SUCCESS: i32 = 0;
-        // The base address is unusable: drop this surface and skip the frame.
-        if locked != KERN_SUCCESS {
+        if self.pin(index).is_none() || !self.surfaces[index].lock() {
+            // Drop an unusable surface and skip the frame.
             self.surfaces.remove(index);
             let after = |at: Option<usize>| match at {
                 Some(k) if k == index => None,
@@ -248,6 +274,9 @@ impl Presenter {
             return false;
         }
 
+        let surface = &self.surfaces[index];
+        let drawn = surface.drawn;
+        let age = (drawn != 0).then(|| (self.serial + 1 - drawn) as u32);
         let len = surface.stride * self.height as usize;
         let base = surface.surface.base_address().as_ptr().cast::<u32>();
         assert!(
@@ -279,65 +308,101 @@ impl Presenter {
         // `surface` is alive here.
         unsafe {
             let contents: &AnyObject = &*CFRetained::as_ptr(surface).as_ptr().cast::<AnyObject>();
-            self.layer.setContents(None);
+            if self.shown == Some(index) {
+                self.layer.setContents(None);
+            }
             self.layer.setContents(Some(contents));
         }
         CATransaction::commit();
+        self.presented(index, Instant::now());
+        true
+    }
+
+    /// Keep the backoff of any buffer that the compositor still holds.
+    fn presented(&mut self, index: usize, now: Instant) {
         self.serial += 1;
         self.surfaces[index].drawn = self.serial;
-        self.spare = self.shown.filter(|&k| k != index);
-        self.shown = Some(index);
-        self.idle_since = Some(Instant::now());
-        true
+        self.surfaces[index].retries = 0;
+        // Repainting the same surface leaves the previous spare in place.
+        if self.shown != Some(index) {
+            self.spare = self.shown.replace(index);
+        }
+        self.scratch_at = Some(now + DRAW_IDLE);
+        for (k, surface) in self.surfaces.iter_mut().enumerate() {
+            if surface.retries != 0 {
+                continue;
+            }
+            surface.purge_at = if k == index || surface.purgeable {
+                None
+            } else if Some(k) == self.spare {
+                now.checked_add(self.spare_idle)
+            } else {
+                Some(now + PURGEABLE_IDLE)
+            };
+        }
     }
 
     /// Picks a surface, creating or waiting for one; `None` if none can be had.
     fn acquire(&mut self) -> Option<usize> {
-        if self.surfaces.iter().all(Surface::in_use) {
-            if self.surfaces.len() < MAX_SURFACES {
-                // If allocation fails, wait for an existing surface.
-                match Surface::new(self.width, self.height) {
-                    Some(surface) => self.surfaces.push(surface),
-                    None if self.surfaces.is_empty() => return None,
-                    None => self.wait_for_free(),
+        let index = if let Some(index) = self.free_surface() {
+            index
+        } else if self.surfaces.len() < MAX_SURFACES
+            && let Some(surface) = Surface::new(self.width, self.height)
+        {
+            self.surfaces.push(surface);
+            self.surfaces.len() - 1
+        } else if self.surfaces.is_empty() {
+            return None;
+        } else {
+            // Allocation can fail. Give the compositor a chance to release a buffer.
+            let deadline = Instant::now() + SURFACE_WAIT;
+            loop {
+                std::thread::sleep(Duration::from_micros(100));
+                if let Some(index) = self.free_surface() {
+                    break index;
                 }
-            } else {
-                self.wait_for_free();
+                if Instant::now() >= deadline {
+                    return None;
+                }
             }
-        }
-
-        let count = self.surfaces.len();
-        let spare = self.spare.filter(|&k| k < count && !self.surfaces[k].in_use());
-        let mut others = (0..count).map(|k| (self.next + k) % count);
-        let index = spare.or_else(|| others.find(|&k| !self.surfaces[k].in_use()))?;
-        self.next = (index + 1) % count;
+        };
+        self.next = (index + 1) % self.surfaces.len();
         Some(index)
     }
 
-    fn wait_for_free(&self) {
-        let deadline = Instant::now() + SURFACE_WAIT;
-        while self.surfaces.iter().all(Surface::in_use) && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_micros(100));
-        }
+    /// Try the spare first, querying each `IOSurface` at most once per pass.
+    fn free_surface(&self) -> Option<usize> {
+        let count = self.surfaces.len();
+        let others = (0..count).map(|k| (self.next + k) % count).filter(|&k| Some(k) != self.spare);
+        self.spare.into_iter().chain(others).find(|&k| !self.surfaces[k].in_use())
     }
 
     /// Going to the background marks idle surfaces purgeable at once.
     pub(crate) fn set_foreground(&mut self, foreground: bool) {
         if !foreground {
-            self.idle_since = None;
-            self.make_idle_purgeable();
+            self.purge_idle(Instant::now(), true);
         }
     }
 
-    /// While invisible, the displayed surface is purgeable too; redraw once visible. Returns
-    /// whether its content was lost.
-    pub(crate) fn set_occluded(&mut self, occluded: bool) -> bool {
+    /// While invisible, idle surfaces are purgeable, and the displayed one too once the window is
+    /// off screen; redraw once visible. Returns whether its content was lost.
+    pub(crate) fn set_occluded(&mut self, occluded: bool, window: &Window) -> bool {
         if occluded {
-            self.idle_since = None;
-            self.make_idle_purgeable();
+            // The renderer already released its scratch space.
+            self.scratch_at = None;
+            self.purge_idle(Instant::now(), true);
         }
-        let shown = self.shown.and_then(|k| self.surfaces.get_mut(k));
-        shown.is_some_and(|surface| surface.set_purgeable(occluded))
+        // A window that is covered or on another desktop, unlike a minimized or hidden one, is
+        // visible to macOS: Mission Control shows its layer as it is, without asking for a frame.
+        let Some(index) = self.shown else {
+            return false;
+        };
+        if occluded && !(cfg!(target_os = "macos") && window.is_visible() == Some(true)) {
+            let _ = self.surfaces[index].set_purgeable(true);
+            return false;
+        }
+        // An unsuccessful restore also requires a redraw.
+        self.pin(index).unwrap_or(true)
     }
 
     /// Returns and resets the count of surfaces whose content the system reclaimed.
@@ -360,46 +425,55 @@ impl Presenter {
         self.shown.is_some()
     }
 
-    /// When to mark idle surfaces purgeable; `None` once all are.
-    ///
-    /// Drawing may stop, so schedule a call to [`Self::make_idle_purgeable`] then.
-    pub(crate) fn purgeable_at(&self) -> Option<Instant> {
-        let pending = |k: usize| Some(k) != self.shown && !self.surfaces[k].purgeable;
-        let spare = self.spare.filter(|&k| k < self.surfaces.len() && pending(k));
-        let others = (0..self.surfaces.len()).any(|k| Some(k) != spare && pending(k));
-        let wait = match (others, spare) {
-            (true, _) => PURGEABLE_IDLE,
-            (false, Some(_)) => SPARE_IDLE,
-            (false, None) => return None,
-        };
-        Some(self.idle_since.map_or_else(Instant::now, |t| t + wait))
+    pub(crate) fn set_spare_surface_idle_timeout(&mut self, timeout: Option<Duration>) {
+        self.spare_idle = timeout.unwrap_or(DRAW_IDLE).max(PURGEABLE_IDLE);
     }
 
-    /// Marks idle surfaces purgeable: the spare after [`SPARE_IDLE`], others after
-    /// [`PURGEABLE_IDLE`], all at once without an idle start. Busy ones are retried.
-    pub(crate) fn make_idle_purgeable(&mut self) {
-        let now = Instant::now();
-        let idle = self.idle_since.map(|t| now.duration_since(t));
-        if idle.is_some_and(|idle| idle < PURGEABLE_IDLE) {
-            return;
-        }
-        let (mut retry, mut kept) = (false, false);
+    /// Earliest deadline, including any retries after the compositor kept a surface.
+    pub(crate) fn purgeable_at(&self) -> Option<Instant> {
+        self.surfaces.iter().filter_map(|s| s.purge_at).chain(self.scratch_at).min()
+    }
+
+    /// Returns whether the renderer's drawing buffers are also due for release.
+    pub(crate) fn make_idle_purgeable(&mut self, now: Instant) -> bool {
+        self.purge_idle(now, false);
+        self.scratch_at.take_if(|at| now >= *at).is_some()
+    }
+
+    /// Losing focus or leaving the screen skips the wait, never the compositor check.
+    fn purge_idle(&mut self, now: Instant, immediate: bool) {
         for (k, surface) in self.surfaces.iter_mut().enumerate() {
             if Some(k) == self.shown || surface.purgeable {
                 continue;
             }
-            if Some(k) == self.spare && idle.is_some_and(|idle| idle < SPARE_IDLE) {
-                kept = true;
-            } else if surface.in_use() {
-                retry = true;
-            } else {
-                surface.set_purgeable(true);
+            // Once retries run out, check again only on other idle work or a focus change.
+            if immediate {
+                surface.retries = 0;
+            } else if surface.purge_at.map_or(surface.retries == 0, |at| now < at) {
+                continue;
             }
-        }
-        if retry {
-            self.idle_since = Some(now);
-        } else if !kept {
-            self.idle_since = None;
+            surface.purge_at = None;
+            if !surface.in_use() && surface.set_purgeable(true).is_some() {
+                surface.retries = 0;
+            } else if let Some(&ms) = RETRY_MS.get(surface.retries) {
+                surface.purge_at = Some(now + Duration::from_millis(ms));
+                surface.retries += 1;
+            }
         }
     }
 }
+
+impl Drop for Presenter {
+    /// Release the last image even if Core Animation keeps the detached layer alive.
+    fn drop(&mut self) {
+        CATransaction::begin();
+        CATransaction::setDisableActions(true);
+        // SAFETY: This is our own layer on its creating thread. Nil clears its contents.
+        unsafe { self.layer.setContents(None) };
+        self.layer.removeFromSuperlayer();
+        CATransaction::commit();
+    }
+}
+
+#[cfg(test)]
+mod tests;

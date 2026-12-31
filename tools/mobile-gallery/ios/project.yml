@@ -30,6 +30,8 @@ targets:
         LSRequiresIPhoneOS: true
         # An empty launch screen: the app draws its first frame at once.
         UILaunchScreen: {}
+        # Lets an iPhone with a 120 Hz display animate above 60 Hz.
+        CADisableMinimumFrameDurationOnPhone: true
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
           - UIInterfaceOrientationLandscapeLeft

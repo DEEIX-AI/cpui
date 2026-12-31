@@ -248,3 +248,27 @@ fn an_area_that_wraps_its_rows_scrolls_down() {
     harness.frame();
     assert_eq!(harness.app.viewport, None);
 }
+
+#[test]
+fn a_filling_area_with_a_maximum_is_not_squeezed_out_of_a_scrolled_one() {
+    struct Page;
+    impl App for Page {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.scroll().w(300).h(200).children(|ui| {
+                for row in 0..20 {
+                    ui.text(row);
+                }
+                ui.scroll().w_fill().h_fill().max_h(100).children(|ui| {
+                    for row in 0..10 {
+                        ui.button(row);
+                    }
+                });
+                ui.button("Below");
+            });
+        }
+    }
+    let harness = window(Page);
+    let first = harness.get(Role::Button, "0").rect();
+    let below = harness.get(Role::Button, "Below").rect();
+    assert!(below.y - first.y >= 100.0, "{first:?} {below:?}");
+}

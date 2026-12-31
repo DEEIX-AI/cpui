@@ -12,6 +12,9 @@
 //! to it, and others only read it. An elevated instance's pipe is not written to by a process
 //! that is not elevated. It refuses clients on other machines.
 //!
+//! Another user can make a pipe of the same name first. A launch writes only to a pipe owned by
+//! its user or the Administrators group, and lets no server act in its name.
+//!
 //! Scope: this module. Every `unsafe` block has a `// SAFETY:` comment.
 #![allow(unsafe_code)] // Win32 calls
 
@@ -24,9 +27,15 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, LocalFree, WAIT_OBJECT_0};
+use windows::Win32::Security::Authorization::{GetSecurityInfo, SE_KERNEL_OBJECT};
+use windows::Win32::Security::{
+    EqualSid, GetTokenInformation, IsWellKnownSid, OWNER_SECURITY_INFORMATION,
+    PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser, WinBuiltinAdministratorsSid,
+};
 use windows::Win32::Storage::FileSystem::{
-    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile, WriteFile,
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX, ReadFile,
+    SECURITY_ANONYMOUS, WriteFile,
 };
 use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::{
@@ -34,7 +43,8 @@ use windows::Win32::System::Pipes::{
     PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows::Win32::System::Threading::{
-    CreateEventW, INFINITE, ResetEvent, SetEvent, WaitForMultipleObjects, WaitForSingleObject,
+    CreateEventW, GetCurrentProcess, INFINITE, OpenProcessToken, ResetEvent, SetEvent,
+    WaitForMultipleObjects, WaitForSingleObject,
 };
 use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
 use windows::core::PCWSTR;
@@ -186,6 +196,8 @@ pub(crate) fn forward(id: &str, message: &[u8]) -> Result<Sent, Error> {
             .read(true)
             .write(true)
             .custom_flags(FILE_FLAG_OVERLAPPED.0)
+            // Without this a server may impersonate its client.
+            .security_qos_flags(SECURITY_ANONYMOUS.0)
             .open(&name);
         match opened {
             Ok(file) => match Pipe::own(HANDLE(file.into_raw_handle())) {
@@ -206,6 +218,10 @@ pub(crate) fn forward(id: &str, message: &[u8]) -> Result<Sent, Error> {
             Err(error) => return Err(unavailable(&error)),
         }
     };
+    // Before anything is sent to the server, or allowed it.
+    if !owned_by_user(pipe.handle).unwrap_or(false) {
+        return Err(Error::Unreachable);
+    }
     // The window the instance brings forward may only come to the front for a process this
     // launch has allowed; this one has the user's last input, and the instance does not.
     let mut server = 0_u32;
@@ -224,6 +240,56 @@ pub(crate) fn forward(id: &str, message: &[u8]) -> Result<Sent, Error> {
         Ok(()) if answer[0] == ACK => Ok(Sent::Done),
         _ => Err(Error::Unreachable),
     }
+}
+
+/// Whether the owner of the object of `handle` is this process's user, or the Administrators
+/// group, which owns what an elevated process makes. Another user can give an object neither
+/// without being an administrator.
+pub(crate) fn owned_by_user(handle: HANDLE) -> windows::core::Result<bool> {
+    let mut token = HANDLE::default();
+    // SAFETY: the process's own pseudo-handle, and `token` is live.
+    unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &raw mut token) }?;
+    // Room for a `TOKEN_USER` and the longest SID after it, aligned as the former needs.
+    let mut user = [0_u64; 11];
+    let mut len = 0;
+    // SAFETY: `token` may be queried, and `user` is live and as long as is said.
+    let read = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            Some(user.as_mut_ptr().cast()),
+            size_of_val(&user) as u32,
+            &raw mut len,
+        )
+    };
+    // SAFETY: opened above, and used no more.
+    let _ = unsafe { CloseHandle(token) };
+    read?;
+    let mut owner = PSID::default();
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: `handle` is open, and the pointers are live.
+    unsafe {
+        GetSecurityInfo(
+            handle,
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            Some(&raw mut owner),
+            None,
+            None,
+            None,
+            Some(&raw mut descriptor),
+        )
+    }
+    .ok()?;
+    // SAFETY: `owner` points into `descriptor` and the user's SID into `user`, both live, and
+    // `user` begins with the `TOKEN_USER` the call above filled in.
+    let owned = unsafe {
+        IsWellKnownSid(owner, WinBuiltinAdministratorsSid).as_bool()
+            || EqualSid(owner, (*user.as_ptr().cast::<TOKEN_USER>()).User.Sid).is_ok()
+    };
+    // SAFETY: allocated by `GetSecurityInfo` for its caller to free, and `owner` is used no more.
+    let _ = unsafe { LocalFree(Some(HLOCAL(descriptor.0))) };
+    Ok(owned)
 }
 
 /// An instance of the pipe `name`, NUL-terminated; the first if `first`, which fails if the pipe

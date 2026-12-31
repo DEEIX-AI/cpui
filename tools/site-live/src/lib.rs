@@ -365,8 +365,17 @@ impl App for Live {
         }
     }
 
-    // Only catalog rows draw custom content.
+    // Only the gallery's waveform and catalog rows draw custom content.
     fn paint(&mut self, tag: u32, frame: &mut Frame<'_>, rect: Rect) {
-        self.catalog.paint(tag, frame, rect);
+        if tag != gallery::WAVE {
+            return self.catalog.paint(tag, frame, rect);
+        }
+        let gallery = self.tall.values_mut().find_map(|tall| match &mut tall.content {
+            Content::Gallery(gallery) => Some(gallery),
+            Content::Icons(_) => None,
+        });
+        if let Some(gallery) = gallery {
+            gallery.paint(tag, frame, rect);
+        }
     }
 }

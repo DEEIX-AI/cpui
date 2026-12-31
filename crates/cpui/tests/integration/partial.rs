@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use crate::common::rect_center;
 use cpui::{
     App, Bitmap, BoxShadow, Color, Context, Edges, Frame, FrameOutput, Gradient, IconName,
-    Offscreen, Rect, Sizing, Style, Theme, Ui,
+    Offscreen, Rect, Sizing, Snapshot, Style, Theme, Ui,
 };
 
 #[test]
@@ -100,6 +100,29 @@ impl App for Scene {
     }
 }
 
+/// A host's copy of a frame, updated from its damaged rectangles alone.
+#[derive(Default)]
+struct Host(Vec<u32>);
+
+impl Host {
+    fn upload(&mut self, out: &FrameOutput, frame: &Snapshot) {
+        // Starting from a value no frame holds, the first upload has to cover everything.
+        self.0.resize(frame.pixels.len(), 0x0001_0203);
+        let stride = frame.width as usize;
+        for rect in out.damaged_rects() {
+            let (x, width) = (rect.x as usize, rect.width as usize);
+            for y in rect.y..rect.y + rect.height {
+                let at = y as usize * stride + x;
+                self.0[at..at + width].copy_from_slice(&frame.pixels[at..at + width]);
+            }
+        }
+        assert!(
+            self.0 == frame.pixels,
+            "the damaged rectangles miss pixels that changed"
+        );
+    }
+}
+
 /// `partial` redraws parts of three rotating buffers; `full` redraws every frame.
 struct Pair {
     partial: (Offscreen, Context, Scene),
@@ -109,6 +132,7 @@ struct Pair {
     start: std::time::Instant,
     /// Whether the targets keep alpha, which the frame compared must show.
     transparent: bool,
+    host: Host,
 }
 
 impl Pair {
@@ -123,6 +147,7 @@ impl Pair {
             frame: 0,
             start: std::time::Instant::now(),
             transparent,
+            host: Host::default(),
         }
     }
 
@@ -141,6 +166,7 @@ impl Pair {
         fctx.frame(fr, fapp);
 
         let (a, b) = (r.snapshot(), fr.snapshot());
+        self.host.upload(&out, a);
         if self.transparent && self.frame == 1 {
             // Otherwise both sides could be opaque and still match: the run would prove nothing
             // about the path that keeps alpha.
@@ -200,6 +226,7 @@ fn exercise(p: &mut Pair) {
 
     let idle = p.step(|_| {});
     assert_eq!(idle.damaged, 0.0);
+    assert!(idle.damaged_rects().is_empty());
 
     let at = rect_center(p.scene().button);
     let hover = p.step(|c| c.input.pointer = Some(at));
@@ -309,6 +336,7 @@ struct Twins<A> {
     full: (Offscreen, Context, A),
     start: Instant,
     ms: u64,
+    host: Host,
 }
 
 impl<A: App> Twins<A> {
@@ -320,6 +348,7 @@ impl<A: App> Twins<A> {
             full: (offscreen(), context(), app()),
             start: Instant::now(),
             ms: 0,
+            host: Host::default(),
         }
     }
 
@@ -342,6 +371,7 @@ impl<A: App> Twins<A> {
         renderer.invalidate();
         ctx.frame(renderer, app);
         let (a, b) = (self.partial.0.snapshot(), self.full.0.snapshot());
+        self.host.upload(&out, a);
         let differ = a.pixels.iter().zip(&b.pixels).filter(|(x, y)| x != y).count();
         assert_eq!(differ, 0, "{differ} stale pixels at {} ms", self.ms);
         out
@@ -371,6 +401,84 @@ impl<A: App> Twins<A> {
         for _ in 0..6 {
             self.step(|c| c.input.pointer = None);
         }
+    }
+}
+
+#[test]
+fn moving_a_cell_out_from_under_a_border_repaints_it() {
+    struct Panel(bool);
+    impl App for Panel {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let cell = |ui: &mut Ui<'_>| {
+                ui.row().size(60, 60).bg_surface();
+            };
+            let hidden = |ui: &mut Ui<'_>, y| {
+                ui.row().absolute().top(y).size(5, 5);
+            };
+            ui.stack().size(60, 60).overflow_hidden().children(|ui| {
+                ui.stack()
+                    .fill()
+                    .border_b(3, Color::hex(0xff0000))
+                    .children(|ui| if self.0 { hidden(ui, 100) } else { cell(ui) });
+                // Same cell, same bounds, but now above the border. Both tails end offscreen.
+                if self.0 {
+                    cell(ui);
+                }
+                hidden(ui, if self.0 { 120 } else { 100 });
+            });
+        }
+    }
+    let mut twins = Twins::new(|| Panel(false), (100.0, 100.0), 1.5, 1);
+    twins.step(|_| {});
+    twins.each(|_, app| app.0 = true);
+    twins.step(|_| {});
+}
+
+#[test]
+fn scrolling_keeps_fixed_edges_and_discards_closed_overlays() {
+    #[derive(Clone, Copy)]
+    enum Cover {
+        Edge,
+        Ring,
+        Popup,
+        Sibling,
+        None,
+    }
+    impl App for Cover {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let ink = Color::hex(0xff0000);
+            ui.stack()
+                .size(160, 140)
+                .when(matches!(self, Self::Edge), |s| s.border_b(2, ink))
+                .when(matches!(self, Self::Ring), |s| {
+                    s.pb(2).border_b(2, ink).ring(4, ink)
+                })
+                .children(|ui| {
+                    // Enough shadowed content for scroll copying to be worthwhile.
+                    ui.scroll().fill().bg_surface().children(|ui| {
+                        for _ in 0..8 {
+                            ui.row().w_fill().h(32).bg_surface().shadow_sm();
+                        }
+                    });
+                    match self {
+                        Self::Popup => {
+                            ui.overlay(cpui::Place::At(49.0, 68.0)).size(52, 22).bg(ink);
+                        }
+                        Self::Sibling => {
+                            ui.row().absolute().left(49).top(68).size(52, 22).bg(ink);
+                        }
+                        _ => {}
+                    }
+                });
+        }
+    }
+    for cover in [Cover::Edge, Cover::Ring, Cover::Popup, Cover::Sibling] {
+        let mut twins = Twins::new(|| cover, (220.0, 180.0), 1.5, 1);
+        twins.step(|_| {});
+        if matches!(cover, Cover::Popup | Cover::Sibling) {
+            twins.each(|_, app| *app = Cover::None);
+        }
+        twins.step(|c| (c.input.pointer, c.input.scroll) = (Some((21.0, 21.0)), 18.0));
     }
 }
 
@@ -516,6 +624,67 @@ fn custom_paint_runs_only_for_what_is_redrawn() {
         t.each(|_, app| (app.square, app.revision, app.painted) = (square, revision, 0));
         t.step(|_| {});
         assert_eq!(t.partial.2.painted, painted, "{square:?} {revision}");
+    }
+}
+
+#[test]
+fn local_damage_follows_a_scrolled_custom_area_across_rotating_buffers() {
+    struct Tiles {
+        x: f32,
+        dirty: Vec<Rect>,
+        seen: Vec<(f32, cpui::PixelRect)>,
+    }
+    impl App for Tiles {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().fill().p(8).children(|ui| {
+                ui.scroll().fill().children(|ui| {
+                    // The shadow makes the renderer copy the scrolled pixels.
+                    ui.column().size(120, 180).shadow_sm().children(|ui| {
+                        ui.custom_area(0, 120, 180).damage(&self.dirty);
+                        self.dirty.clear();
+                    });
+                });
+            });
+        }
+
+        fn paint(&mut self, _: u32, frame: &mut Frame<'_>, rect: Rect) {
+            self.seen.push((rect.y, frame.damage_rect()));
+            frame.rect(rect, Color::hex(0x18181b));
+            frame.rect(
+                Rect::new(rect.x + self.x, rect.y + 30.0, 6.0, 8.0),
+                Color::hex(0x2563eb),
+            );
+        }
+    }
+    let mut t = Twins::new(
+        || Tiles {
+            x: 0.0,
+            dirty: Vec::new(),
+            seen: Vec::new(),
+        },
+        (160.0, 100.0),
+        2.0,
+        3,
+    );
+    t.step(|_| {});
+    for step in 1..=8 {
+        t.each(|_, app| {
+            app.seen.clear();
+            app.dirty.push(Rect::new(app.x, 30.0, 6.0, 8.0));
+            app.x += 12.0;
+            app.dirty.push(Rect::new(app.x, 30.0, 6.0, 8.0));
+        });
+        if step == 5 {
+            let moved = t.drag((40.0, 40.0), 12.0);
+            assert!(t.partial.2.seen.iter().any(|(y, _)| *y < 8.0));
+            assert!(moved.damaged < 120.0 * 84.0 / 2.0);
+        } else {
+            let out = t.step(|_| {});
+            if step == 4 {
+                assert!(out.damaged < 500.0);
+                assert!(t.partial.2.seen.iter().any(|(_, r)| r.y == 76 && r.height == 16));
+            }
+        }
     }
 }
 

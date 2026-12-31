@@ -1,8 +1,6 @@
 //! Filling with a gradient.
 
-use super::{
-    BLEND_COST, Canvas, Covered, IRect, blend, blend_alpha, corner_radius, rounded_coverage,
-};
+use super::{BLEND_COST, Canvas, Covered, IRect, blend, corner_radius, rounded_coverage};
 use crate::gradient::{Fine, Layout, dither};
 use crate::parallel;
 
@@ -35,6 +33,25 @@ impl Shade<'_> {
         );
         let color = self.ramp[self.layout.index(px, py)];
         dither(color, x - self.origin.0, y - self.origin.1)
+    }
+
+    /// Draws over `row`, the pixels of row `y` from column `x` on.
+    fn fill(self, row: &mut [u32], mut x: i32, y: i32, alpha: bool) {
+        // Where the colors of a few pixels are in the table, worked out together.
+        let mut at = [0; 64];
+        for part in row.chunks_mut(at.len()) {
+            let at = &mut at[..part.len()];
+            self.layout.indices(x - self.shift.0, y - self.shift.1, at);
+            for (p, &mut at) in part.iter_mut().zip(at) {
+                let color = self.ramp[usize::from(at)];
+                let color = dither(color, x - self.origin.0, y - self.origin.1);
+                *p = match color >> 24 {
+                    255 => color,
+                    _ => blend(*p, color, 255, alpha),
+                };
+                x += 1;
+            }
+        }
     }
 }
 
@@ -72,25 +89,27 @@ impl Canvas<'_> {
                     let py = y as f32 + 0.5;
                     // Away from the corners, every pixel is covered whole.
                     let (whole0, whole1) = inside.span(y);
-                    for x in v.x0..v.x1 {
-                        let cov = match round && (x < whole0 || x >= whole1) {
-                            true => {
-                                let px = x as f32 + 0.5;
-                                let r = corner_radius(radii, px < center.0, py < center.1);
-                                rounded_coverage(area, r, x, y)
-                            }
-                            false => 255,
-                        };
+                    let (whole0, whole1) = match round {
+                        true => (whole0.clamp(v.x0, v.x1), whole1.clamp(v.x0, v.x1)),
+                        false => (v.x0, v.x1),
+                    };
+                    let whole1 = whole1.max(whole0);
+                    for x in (v.x0..whole0).chain(whole1..v.x1) {
+                        let px = x as f32 + 0.5;
+                        let r = corner_radius(radii, px < center.0, py < center.1);
+                        let cov = rounded_coverage(area, r, x, y);
                         if cov > 0 {
                             let p = &mut line[x as usize];
                             let color = shade.at(x, y);
-                            *p = if alpha {
-                                blend_alpha(*p, color, cov)
-                            } else {
-                                blend(*p, color, cov)
-                            };
+                            *p = blend(*p, color, cov, alpha);
                         }
                     }
+                    shade.fill(
+                        &mut line[whole0 as usize..whole1 as usize],
+                        whole0,
+                        y,
+                        alpha,
+                    );
                 }
             },
         );
@@ -116,11 +135,7 @@ impl Canvas<'_> {
                 if m > 0 {
                     let color = shade.at(x, y);
                     let cov = u32::from(m);
-                    *p = if alpha {
-                        blend_alpha(*p, color, cov)
-                    } else {
-                        blend(*p, color, cov)
-                    };
+                    *p = blend(*p, color, cov, alpha);
                 }
             }
         }

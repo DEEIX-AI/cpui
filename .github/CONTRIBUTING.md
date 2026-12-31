@@ -49,6 +49,7 @@ The benchmark compares its results with the [performance budgets](../docs/perfor
 - Update the guides when behavior they describe changes.
 - Sign the [Contributor License Agreement](CLA.md) once. On your first pull request, a bot asks you to sign it by commenting on the pull request; the "CLA" check passes when every commit author has signed.
 - A pull request without a linked issue becomes a draft at once, as does one whose commit authors have not all signed the CLA 30 minutes after it is opened. Drafts are not reviewed. Once both are done, it is marked ready for review again.
+- Contributors other than repository maintainers may have at most 2 open pull requests at the same time and open at most 3 pull requests within a rolling 24-hour window. Additional pull requests are closed automatically with a note explaining when they can be reopened or resubmitted.
 - The builds of a pull request from outside the project run once a maintainer approves them.
 
 ## Conventions
@@ -85,7 +86,7 @@ Releases are made by the maintainers:
 1. On `dev`, raise `version` under `[workspace.package]` in `Cargo.toml`, and in `CHANGELOG.md` turn `[Unreleased]` into the version's section, with its date and a one-sentence summary, and update the links at the end. Do this in a pull request titled `chore: release <version>`.
 2. Open a pull request from `dev` into `main`. Its checks confirm that it comes from `dev` and that the version is not released yet.
 3. Merging it tags the commit `v<version>` and opens a draft GitHub release with the changelog section as its notes.
-4. Publishing the draft uploads `cpui-icons`, `cpui-render`, `cpui`, `cpui-notify`, `cpui-desktop` and `cpui-test` to crates.io, in that order. The first version of a new crate is published by hand, since crates.io trusts the workflow only for crates that exist: the workflow skips the crate with a warning, a maintainer runs `cargo publish -p <crate>` once the crates it depends on are up, and the crate's settings on crates.io then name this repository and `publish.yml` as its trusted publisher.
+4. Publishing the draft uploads `cpui-icons`, `cpui-render`, `cpui`, `cpui-notify`, `cpui-documents`, `cpui-desktop` and `cpui-test` to crates.io, in that order. The first version of a new crate is published by hand, since crates.io trusts the workflow only for crates that exist: the workflow skips the crate with a warning, a maintainer runs `cargo publish -p <crate>` once the crates it depends on are up, and the crate's settings on crates.io then name this repository and `publish.yml` as its trusted publisher.
 
 ## Licensing
 

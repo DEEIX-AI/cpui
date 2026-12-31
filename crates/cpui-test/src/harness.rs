@@ -242,7 +242,6 @@ pub struct Harness<A: App> {
     target: Offscreen,
     size: (f32, f32),
     scale: f32,
-    fonts: FontSet,
     now: Instant,
     /// What the last frame returned.
     output: FrameOutput,
@@ -289,7 +288,7 @@ impl<A: App> Harness<A> {
     /// let harness = Harness::with(Setup::new().size(480, 320), Hello);
     /// assert_eq!(harness.snapshot().width, 480);
     /// ```
-    pub fn with(setup: Setup, app: A) -> Harness<A> {
+    pub fn with(setup: Setup, mut app: A) -> Harness<A> {
         let Setup {
             size,
             scale,
@@ -303,7 +302,9 @@ impl<A: App> Harness<A> {
         let mut ctx = Context::new(theme);
         // The system's setting differs from one machine to another.
         ctx.set_text_antialias(TextAntialias::Grayscale);
-        let (mut app, mut target, now) = (app, target(size, scale, &fonts), Instant::now());
+        let mut target = Offscreen::with_fonts(size.0, size.1, scale, &fonts)
+            .unwrap_or_else(|problem| panic!("the harness has nothing to draw with: {problem}"));
+        let now = Instant::now();
         ctx.input.time = Some(now);
         let output = ctx.frame(&mut target, &mut app);
         Harness {
@@ -312,7 +313,6 @@ impl<A: App> Harness<A> {
             target,
             size,
             scale,
-            fonts,
             now,
             output,
         }
@@ -416,8 +416,7 @@ impl<A: App> Harness<A> {
     /// ```
     pub fn resize(&mut self, width: impl Length, height: impl Length) -> FrameOutput {
         self.size = (width.px(), height.px());
-        // The state of the interface is in the context: a target holds only pixels.
-        self.target = target(self.size, self.scale, &self.fonts);
+        self.target.resize(self.size.0, self.size.1, self.scale);
         self.frame()
     }
 
@@ -476,8 +475,9 @@ impl<A: App> Harness<A> {
     ///
     /// # Panics
     ///
-    /// Panics when the interface still asks after 10 seconds: something moves without end, such
-    /// as a spinner. Let a time pass with [`advance`](Harness::advance) instead.
+    /// Panics when the interface still asks for the next frame after 10 seconds: something moves
+    /// without end, such as a skeleton. Let a time pass with [`advance`](Harness::advance)
+    /// instead. A spinner is drawn again on a timer and is not waited for.
     ///
     /// # Examples
     ///
@@ -503,7 +503,7 @@ impl<A: App> Harness<A> {
             assert!(
                 self.now < end,
                 "the interface still asks for the next frame after {SETTLE_LIMIT:?}: something \
-                 moves without end, such as a spinner"
+                 moves without end, such as a skeleton"
             );
             self.now += REFRESH;
             output = self.frame();
@@ -576,14 +576,6 @@ impl<A: App> Harness<A> {
         if let Err(problem) = checked {
             panic!("snapshot {name:?}: {problem}");
         }
-    }
-}
-
-/// A target of `size` logical pixels at `scale`, drawing with `fonts`.
-fn target(size: (f32, f32), scale: f32, fonts: &FontSet) -> Offscreen {
-    match Offscreen::with_fonts(size.0, size.1, scale, fonts) {
-        Ok(target) => target,
-        Err(problem) => panic!("the harness has nothing to draw with: {problem}"),
     }
 }
 
@@ -766,12 +758,13 @@ impl<A: App> Harness<A> {
     /// Where the pointer goes to act on the widget of `role` named `name`.
     #[track_caller]
     fn point(&self, role: Role, name: &str) -> (f32, f32) {
-        let (x, y) = self.get(role, name).center();
+        let element = self.get(role, name);
+        let rect = element.rect();
+        let (x, y) = element.center();
         let (width, height) = self.size;
         assert!(
-            (0.0..width).contains(&x) && (0.0..height).contains(&y),
-            "the {role:?} named {name:?} is outside the window, at ({x}, {y}): scroll it into \
-             view first"
+            rect.w > 0.0 && rect.h > 0.0 && (0.0..width).contains(&x) && (0.0..height).contains(&y),
+            "the {role:?} named {name:?} is out of view at ({x}, {y}). Scroll it into view first"
         );
         (x, y)
     }
@@ -788,8 +781,8 @@ impl<A: App> Harness<A> {
     ///
     /// # Panics
     ///
-    /// Panics when there is no such widget or several, and when its middle is outside the
-    /// window.
+    /// Panics when there is no such widget or several, when it is fully clipped, or when
+    /// the middle of its visible part is outside the window.
     ///
     /// # Examples
     ///
@@ -1186,9 +1179,9 @@ impl<A: App> Harness<A> {
     /// #     }
     /// # }
     /// let mut harness = Harness::new(List);
-    /// let before = harness.get(Role::Label, "Row 0").rect().y;
-    /// harness.scroll_at((400.0, 100.0), 0.0, 120.0);
-    /// assert_eq!(harness.get(Role::Label, "Row 0").rect().y, before - 120.0);
+    /// let before = harness.get(Role::Label, "Row 4").rect().y;
+    /// harness.scroll_at((400.0, 100.0), 0.0, 32.0);
+    /// assert_eq!(harness.get(Role::Label, "Row 4").rect().y, before - 32.0);
     /// ```
     pub fn scroll_at(&mut self, at: (f32, f32), dx: f32, dy: f32) -> FrameOutput {
         let input = &mut self.ctx.input;

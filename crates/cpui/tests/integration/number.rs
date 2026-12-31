@@ -171,3 +171,20 @@ fn a_number_input_without_steppers_keeps_typing_and_arrow_stepping() {
     harness.key(Key::Down);
     assert_eq!(harness.app.0, 4);
 }
+
+#[test]
+fn decimal_steps_reach_the_end_without_rounding_errors() {
+    struct Tenths(f64);
+    impl App for Tenths {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.number_input(&mut self.0, 0.0..=1.0).step(0.1).decimals(1);
+        }
+    }
+    let mut harness = window(Tenths(0.0));
+    harness.click_at(harness.only(Role::SpinButton).center());
+    for _ in 0..10 {
+        harness.key(Key::Up);
+    }
+    assert_eq!(harness.app.0, 1.0);
+    assert!(harness.get(Role::Button, "Increase").node.is_disabled());
+}

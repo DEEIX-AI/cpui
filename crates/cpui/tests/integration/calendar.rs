@@ -371,6 +371,8 @@ fn two_clicks_choose_a_range_in_either_order() {
     assert_eq!((harness.app.range, harness.app.changes), (range(5, 5), 2));
 }
 
+/// The first day is of the next month, which must not turn into view under the held button.
+
 #[test]
 fn a_range_begun_follows_the_pointer_and_escape_gives_it_up() {
     let mut harness = window(Span::on(range(2, 2)));
@@ -493,18 +495,36 @@ fn dragging_from_one_day_to_another_chooses_the_range() {
 #[derive(Default)]
 struct Opening {
     time: Option<Time>,
+    disabled: bool,
     lost: u32,
 }
 
 impl App for Opening {
     fn ui(&mut self, ui: &mut Ui<'_>) {
         ui.field("开门").children(|ui| {
-            let time = ui.time_input(&mut self.time).step(15);
+            let time = ui.time_input(&mut self.time).step(15).disabled(self.disabled);
             let time = time.min(Time::new(9, 0).unwrap());
             let time = time.max(Time::new(18, 0).unwrap()).response();
             self.lost += u32::from(time.lost_focus());
         });
     }
+}
+
+fn opening(locale: Locale) -> Harness<Opening> {
+    let mut harness = window(Opening::default());
+    harness.ctx.set_locale(locale);
+    harness.frame();
+    harness
+}
+
+fn set_segment(harness: &mut Harness<Opening>, name: &str, value: &str) {
+    let request = ActionRequest {
+        action: Action::SetValue,
+        target_tree: TreeId::ROOT,
+        target_node: harness.get(Role::SpinButton, name).id,
+        data: Some(ActionData::Value(value.into())),
+    };
+    assert!(harness.ctx.accessibility_action(request));
 }
 
 fn typed<A: App>(harness: &mut Harness<A>, text: &str) {
@@ -514,10 +534,31 @@ fn typed<A: App>(harness: &mut Harness<A>, text: &str) {
 }
 
 #[test]
+fn leaving_an_incomplete_time_ends_the_digit_pair() {
+    let locale = Locale::zh_cn();
+    let mut harness = opening(locale);
+    harness.click(Role::SpinButton, locale.minute);
+    harness.type_text("1");
+    harness.click_at((390.0, 290.0));
+    let minute = harness.get(Role::SpinButton, locale.minute).node;
+    assert_eq!(minute.value(), Some("01"));
+    harness.click(Role::SpinButton, locale.minute);
+    harness.type_text("2");
+    let minute = harness.get(Role::SpinButton, locale.minute).node;
+    assert_eq!(minute.numeric_value(), Some(2.0));
+    // Both window focus events can arrive before a frame is drawn.
+    harness.ctx.set_window_focused(false);
+    harness.ctx.set_window_focused(true);
+    harness.type_text("5");
+    harness.click(Role::SpinButton, locale.hour);
+    typed(&mut harness, "12");
+    assert_eq!(harness.app.time, Time::new(12, 5));
+}
+
+#[test]
 fn a_time_is_typed_or_stepped_in_its_segments() {
-    let mut harness = window(Opening::default());
-    harness.ctx.set_locale(Locale::zh_cn());
-    harness.frame();
+    let locale = Locale::zh_cn();
+    let mut harness = opening(locale);
     // The field's label names the whole, and each segment has its own name.
     harness.get(Role::Group, "开门");
     harness.key(Key::Tab);
@@ -529,8 +570,23 @@ fn a_time_is_typed_or_stepped_in_its_segments() {
     harness.key(Key::Up);
     assert_eq!(harness.app.time, Time::new(9, 45));
     harness.key(Key::Left);
+    // The first digit hits the lower limit, but typing 12 must keep the original minutes.
+    harness.type_text("1");
+    assert_eq!(harness.app.time, Time::new(9, 0));
+    let hour = harness.get(Role::SpinButton, locale.hour).node;
+    assert_eq!(hour.value(), Some("09"));
+    harness.type_text("2");
+    assert_eq!(harness.app.time, Time::new(12, 45));
+    harness.key(Key::Left);
+    typed(&mut harness, "0830");
+    assert_eq!(harness.app.time, Time::new(9, 0));
+    harness.key(Key::Left);
     typed(&mut harness, "20");
     assert_eq!(harness.app.time, Time::new(18, 0), "kept within the limits");
+    let hour = harness.get(Role::SpinButton, locale.hour).node;
+    let minute = harness.get(Role::SpinButton, locale.minute).node;
+    assert_eq!(hour.numeric_value(), Some(18.0));
+    assert_eq!(minute.value(), Some("00"));
     assert_eq!(
         harness.app.lost, 0,
         "moving between segments stays in the field"
@@ -538,7 +594,7 @@ fn a_time_is_typed_or_stepped_in_its_segments() {
     harness.key(Key::Backspace);
     assert_eq!(harness.app.time, None);
     // Without the keyboard, the buttons step the segment last focused, the minute here.
-    harness.click(Role::Button, Locale::zh_cn().decrease);
+    harness.click(Role::Button, locale.decrease);
     harness.frame();
     assert_eq!(harness.app.time, Time::new(18, 0), "45, kept within");
 }
@@ -546,13 +602,11 @@ fn a_time_is_typed_or_stepped_in_its_segments() {
 #[test]
 fn a_locale_that_counts_to_12_adds_the_morning_or_afternoon() {
     // Written after the time in English, and before it in Traditional Chinese.
-    for (locale, keys) in [(Locale::en(), "930p"), (Locale::zh_tw(), "下930")] {
-        let mut harness = window(Opening::default());
-        harness.ctx.set_locale(locale);
-        harness.frame();
+    for (locale, keys) in [(Locale::en(), "９：３０ ＰＭ"), (Locale::zh_tw(), "下930")] {
+        let mut harness = opening(locale);
         harness.key(Key::Tab);
         for (n, c) in keys.chars().enumerate() {
-            typed(&mut harness, c.encode_utf8(&mut [0; 4]));
+            harness.type_text(c.encode_utf8(&mut [0; 4]));
             if n == 0 && locale.day_period_first {
                 harness.key(Key::Right);
             }
@@ -561,18 +615,28 @@ fn a_locale_that_counts_to_12_adds_the_morning_or_afternoon() {
         assert_eq!(harness.app.time, Time::new(18, 0), "{keys}");
         let period = harness.get(Role::SpinButton, locale.day_period).node;
         assert_eq!(period.value(), Some(locale.pm), "{keys}");
-        // Assistive technology sets the hour as the segment reads: of the afternoon here.
-        let request = ActionRequest {
-            action: Action::SetValue,
-            target_tree: TreeId::ROOT,
-            target_node: harness.get(Role::SpinButton, locale.hour).id,
-            data: Some(ActionData::Value("3".into())),
-        };
-        assert!(harness.ctx.accessibility_action(request));
+        // Changing only the hour keeps the displayed minute and afternoon.
+        set_segment(&mut harness, locale.hour, "3");
         harness.frame();
-        harness.frame();
-        assert_eq!(harness.app.time, Time::new(15, 30), "{keys}");
+        assert_eq!(harness.app.time, Time::new(15, 0), "{keys}");
     }
+}
+
+#[test]
+fn a_queued_time_edit_cannot_change_a_disabled_field() {
+    let locale = Locale::en();
+    let mut harness = opening(locale);
+    harness.key(Key::Tab);
+    harness.type_text("1030");
+    set_segment(&mut harness, locale.day_period, locale.pm);
+    harness.app.disabled = true;
+    harness.frame();
+    harness.app.disabled = false;
+    harness.frame();
+    assert_eq!(harness.app.time, Time::new(10, 30));
+    set_segment(&mut harness, locale.day_period, locale.pm);
+    harness.frame();
+    assert_eq!(harness.app.time, Time::new(18, 0));
 }
 
 #[test]
@@ -592,4 +656,20 @@ fn a_time_input_without_steppers_keeps_typing_and_arrow_stepping() {
     assert_eq!(harness.app.0, Time::new(9, 30));
     harness.key(Key::Up);
     assert_eq!(harness.app.0, Time::new(9, 45));
+}
+
+#[test]
+fn the_today_button_never_chooses_a_day_that_cannot_be() {
+    struct Later(Option<Date>);
+    impl App for Later {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let tomorrow = Date::today().add_days(1);
+            ui.calendar(&mut self.0).min(tomorrow).today_button();
+        }
+    }
+    let mut harness = sized(Later(None), 400.0, 400.0);
+    harness.click(Role::Button, "Today");
+    harness.click(Role::Button, "Previous month");
+    harness.settle();
+    assert_eq!(harness.app.0, None);
 }

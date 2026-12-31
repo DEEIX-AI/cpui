@@ -95,6 +95,42 @@ fn hover_and_press_change_the_look_and_reach_ancestors() {
 }
 
 #[test]
+fn hover_and_press_override_individual_edges_without_losing_the_other() {
+    struct Row;
+    impl App for Row {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.row()
+                .size(40, 20)
+                .bg(Color::hex(BASE))
+                .border(1, Color::hex(0))
+                .border_t(2, Color::hex(0))
+                .hover(|s| {
+                    s.border_t(0, Color::hex(0))
+                        .border_b(1, Color::hex(HOVER))
+                        .border_r(1, Color::hex(HOVER))
+                })
+                .active(|s| s.border_l(1, Color::hex(ACTIVE)).border_r(0, Color::hex(0)))
+                .children(|ui| {
+                    // Untouched sides of the uniform border stay behind the child.
+                    ui.row().fill().bg(Color::hex(BASE));
+                });
+        }
+    }
+    let mut h = sized(Row, 80.0, 40.0);
+    let edges = |h: &Harness<Row>| {
+        let s = h.snapshot();
+        let at = |x: u32, y: u32| s.pixels[(y * s.width + x) as usize] & 0xffffff;
+        (at(20, 19), at(0, 10), at(39, 10), at(20, 0))
+    };
+    h.move_to((12.0, 12.0));
+    assert_eq!(edges(&h), (HOVER, BASE, HOVER, BASE));
+    h.press();
+    assert_eq!(edges(&h), (HOVER, ACTIVE, BASE, BASE));
+    h.release();
+    assert_eq!(edges(&h), (HOVER, BASE, HOVER, BASE));
+}
+
+#[test]
 fn clicks_on_a_control_inside_belong_to_it_and_on_a_decoration_to_the_card() {
     let mut harness = card();
     harness.click_at(CORNER);
@@ -184,8 +220,7 @@ fn state_changes_ease_over_the_motion_duration() {
         midway != BASE && midway != HOVER,
         "mid transition: {midway:06x}"
     );
-    // The spinner in the card never rests, so the clock moves past the transition instead.
-    harness.advance(Duration::from_millis(200));
+    harness.settle();
     assert_eq!(color(&harness), HOVER);
 }
 

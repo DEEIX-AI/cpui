@@ -12,7 +12,8 @@
 //! | macOS, iOS | `UNUserNotificationCenter` | Needs an app bundle and the user's permission |
 //! | Windows | Toast notifications | Registers an application id for the current user |
 //! | Linux and BSD | `org.freedesktop.Notifications` | A session bus and a notification server |
-//! | Android, the web | None | [`Notifications::new`] returns [`Error::Unsupported`] |
+//! | Android | `NotificationManager` | Include the Java bridge and notification tap alias |
+//! | Web | None | [`Notifications::new`] returns [`Error::Unsupported`] |
 //!
 //! # Examples
 //!
@@ -74,7 +75,7 @@ mod guides {
 mod freedesktop;
 mod platform;
 // Unused where notifications are unsupported.
-#[cfg_attr(any(target_os = "android", not(any(unix, windows))), allow(dead_code))]
+#[cfg_attr(not(any(unix, windows)), allow(dead_code))]
 mod shared;
 /// Toast content.
 #[cfg(any(test, windows))]
@@ -118,13 +119,14 @@ impl Notifications {
     /// `AppUserModelID` if it set one before running, else by the executable's name, which this
     /// registers for the current user under `HKCU\Software\Classes\AppUserModelId`.
     ///
-    /// Create one per application: on macOS and iOS a second one takes over the clicks.
+    /// Create one per app. On Apple platforms and Android a second one takes over the clicks.
     ///
     /// # Errors
     ///
     /// [`Error::NotBundled`] on macOS when the program does not run from an app bundle,
     /// [`Error::Unavailable`] when the service cannot be reached, such as on Linux without a
-    /// session bus or notification server, and [`Error::Unsupported`] on Android and the web.
+    /// session bus or notification server, and [`Error::Unsupported`] on the web or without
+    /// the Android integration.
     ///
     /// # Examples
     ///
@@ -154,7 +156,7 @@ impl Notifications {
     /// characters, which the session bus does not carry, and is cut after 64 KiB. Once the
     /// connection to the session bus is lost, it returns [`Error::Unavailable`].
     ///
-    /// On macOS and iOS, the user is asked for permission the first time if
+    /// On Apple platforms and Android 13 or later, the user is asked for permission if
     /// [`Notifications::request_permission`] has not been called, and the notification is shown
     /// once allowed. While the application is in front, it is shown only with
     /// [`Notification::show_in_front`].
@@ -205,7 +207,8 @@ impl Notifications {
 
     /// Removes all notifications of the application.
     ///
-    /// On Linux, only those sent through this value are known and removed.
+    /// Android removes only notifications sent by `cpui-notify`. Linux removes only those
+    /// sent through this value.
     ///
     /// # Examples
     ///
@@ -226,7 +229,8 @@ impl Notifications {
     /// Returns the keys of the notifications clicked since the last call, oldest first.
     ///
     /// Call it every frame; the waker requests a frame after each click. Clicks reach the
-    /// application while it runs. A click after it quits starts it on macOS and iOS, but is not
+    /// application while it runs. Android can also deliver a click on launch. A click after the
+    /// application quits starts it on macOS and iOS, but is not
     /// reliably reported, and does nothing on Windows and Linux.
     ///
     /// # Examples
@@ -249,7 +253,8 @@ impl Notifications {
 
     /// Returns whether the application may show notifications.
     ///
-    /// macOS and iOS ask the user once; until then this is [`Permission::Undetermined`]. macOS
+    /// On Apple platforms and Android 13 or later, [`Permission::Undetermined`] means
+    /// the app has not yet asked the user. macOS
     /// reports [`Permission::Denied`] from the moment it asks until the user allows
     /// notifications. On Windows the user can turn notifications off for the application in the
     /// system settings, which reads as denied. Linux has no permission and is always
@@ -273,8 +278,8 @@ impl Notifications {
         self.shared.permission()
     }
 
-    /// Asks the user for permission to show notifications if they have not been asked, on macOS
-    /// and iOS. The answer arrives later: the waker requests a frame and
+    /// Asks the user for permission to show notifications if they have not been asked, on Apple
+    /// platforms and Android 13 or later. The waker requests a frame when the answer arrives and
     /// [`Notifications::permission`] returns it. Elsewhere it does nothing.
     ///
     /// # Examples
@@ -368,7 +373,7 @@ impl Notification {
     ///
     /// Off by default: the window in front already shows what the notification would say, so
     /// interrupting with a banner repeats it. macOS and iOS then do not show it at all, and
-    /// Windows does not post it while a window of the process is in the foreground. Linux
+    /// Windows and Android skip it while the app has foreground focus. Linux
     /// notification servers decide for themselves and usually show it.
     ///
     /// # Examples
@@ -423,7 +428,7 @@ pub enum Permission {
     Granted,
     /// The user or a policy turned notifications off; [`Notifications::send`] fails.
     Denied,
-    /// The user has not been asked yet (macOS and iOS).
+    /// The user has not been asked yet (Apple platforms and Android 13 or later).
     Undetermined,
 }
 
@@ -446,7 +451,7 @@ pub enum Permission {
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Error {
-    /// The platform has no supported notification service: Android and the web.
+    /// The platform or application package has no supported notification service.
     Unsupported,
     /// On macOS, the program does not run from an app bundle with a bundle identifier, which the
     /// system requires. Package it as described in the notifications guide.

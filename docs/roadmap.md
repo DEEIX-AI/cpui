@@ -39,8 +39,9 @@ These items are independent of each other and are scheduled as needed:
   times, redrawn areas, and theme tokens that can be changed while running;
 - unstyled base widgets that provide only focus, keyboard and accessibility behavior;
 - embedding GPU content such as video as a child layer;
-- native integration as optional crates: system menus, deep links, and file pickers on
-  phones. Notifications are available in `cpui-notify` (see [Notifications](notifications.md)),
+- native integration as optional crates: system menus, deep links and an iOS document picker.
+  Android document pickers are available in `cpui-documents` (see [Android](distribution.md#7-android)).
+  Notifications are available in `cpui-notify` (see [Notifications](notifications.md)),
   and keeping to a single instance, global shortcuts and tray icons in `cpui-desktop` (see
   [Desktop integration](desktop.md));
 - more widgets.

@@ -38,7 +38,7 @@ fn lean(font: &str, italic: bool, c: char) -> (f32, f32) {
         let text = c.to_string();
         frame.text(
             Font {
-                weight: FontWeight((400 + i16::from(style.step) * 100) as u16),
+                weight: FontWeight((400 + i16::from(style.step) * 10) as u16),
                 italic: style.italic,
                 ..Font::mono(30.0)
             },
@@ -70,6 +70,38 @@ fn zooming_and_back_restores_the_scale_exactly() {
     renderer.set_zoom(0.9);
     renderer.set_zoom(1.0);
     assert_eq!(renderer.scale(), 1.5);
+}
+
+#[test]
+fn offscreen_resize_keeps_fonts_and_zoom_but_discards_old_paint_hints() {
+    let mut r = Renderer::offscreen(80.0, 48.0, 1.0, Color::hex(0xffffff))
+        .unwrap()
+        .with_buffers(2);
+    r.set_zoom(1.5);
+    r.draw(|frame| {
+        let all = frame.bounds();
+        frame.text(Font::ui(14.0), (2.0, 18.0), "Ab", Color::hex(0), all);
+    });
+    let fonts = r.font_system().clone();
+    let cached = fonts.0.borrow().cached();
+    let all = Rect::new(0.0, 0.0, 80.0, 48.0);
+    r.base_next_frame(&[(all, Color::hex(0xff0000))]);
+    r.resize_offscreen(20.0, 12.0, 2.0);
+    assert!(r.changed_rects().next().is_none());
+    assert_eq!(r.scale(), 3.0);
+    assert!(Rc::ptr_eq(&fonts.0, &r.fonts.0));
+    assert!(cached > 0 && fonts.0.borrow().cached() == cached);
+
+    let patch = Rect::new(0.0, 0.0, 1.0, 1.0);
+    for i in 0..3 {
+        r.damage_next_frame(patch);
+        r.draw(|frame| frame.rect(patch, Color::hex(0)));
+        let size = if i == 0 { (40, 24) } else { (3, 3) };
+        assert!(r.changed_rects().map(|r| (r.width, r.height)).eq([size]));
+        let image = r.snapshot().unwrap();
+        assert_eq!((image.width, image.height), (40, 24));
+        assert_eq!(image.pixels.last(), Some(&0xffff_ffff));
+    }
 }
 
 #[test]
@@ -186,14 +218,14 @@ fn bold_is_heavier_and_not_narrower() {
             renderer.draw(|frame| {
                 let all = frame.bounds();
                 let style = FontStyle {
-                    step: if bold { 3 } else { 0 },
+                    step: if bold { 30 } else { 0 },
                     italic: false,
                     tabular: false,
                     spacing: 0,
                 };
                 advance = frame.advance(
                     Font {
-                        weight: FontWeight((400 + i16::from(style.step) * 100) as u16),
+                        weight: FontWeight((400 + i16::from(style.step) * 10) as u16),
                         italic: style.italic,
                         ..Font::ui(30.0)
                     },
@@ -202,7 +234,7 @@ fn bold_is_heavier_and_not_narrower() {
                 let text = c.to_string();
                 frame.text(
                     Font {
-                        weight: FontWeight((400 + i16::from(style.step) * 100) as u16),
+                        weight: FontWeight((400 + i16::from(style.step) * 10) as u16),
                         italic: style.italic,
                         ..Font::ui(30.0)
                     },
@@ -241,7 +273,7 @@ fn faux_bold_thickens_every_letter() {
                 renderer.draw(|frame| {
                     let all = frame.bounds();
                     let style = FontStyle {
-                        step: if bold { 3 } else { 0 },
+                        step: if bold { 30 } else { 0 },
                         italic: false,
                         tabular: false,
                         spacing: 0,
@@ -250,7 +282,7 @@ fn faux_bold_thickens_every_letter() {
                     let white = Color::hex(0xffffff);
                     frame.text(
                         Font {
-                            weight: FontWeight((400 + i16::from(style.step) * 100) as u16),
+                            weight: FontWeight((400 + i16::from(style.step) * 10) as u16),
                             italic: style.italic,
                             ..Font::ui(30.0)
                         },
@@ -415,18 +447,20 @@ fn nothing_is_drawn_outside_within() {
 #[cfg(target_os = "macos")]
 #[test]
 fn system_outline_glyphs_sit_on_the_baseline() {
+    use text::system_outline::Shape;
+
     // `中` spans about 0.82 em above to 0.11 em below the baseline, `一` 0.33 to 0.40 em above.
-    let file = FontSpec::Name("苹方-简".into()).resolve().unwrap();
+    let file = FontSpec::Name("PingFang SC".into()).resolve().unwrap();
     let face = text::font::Face::open(&file).unwrap();
     let Some(system) = &face.system else {
         return; // Older macOS PingFang is read here.
     };
-    let zhong = system.fill(face.glyph('中'), 100.0, 0.0, (0.0, 1.0), 0.0).unwrap();
+    let zhong = system.fill(face.glyph('中'), 100.0, 0.0, Shape::UPRIGHT, 0.0).unwrap();
     assert!((80..=84).contains(&zhong.top), "{}", zhong.top);
     assert!((92..=96).contains(&zhong.height), "{}", zhong.height);
-    let yi = system.fill(face.glyph('一'), 100.0, 0.0, (0.0, 1.0), 0.0).unwrap();
+    let yi = system.fill(face.glyph('一'), 100.0, 0.0, Shape::UPRIGHT, 0.0).unwrap();
     assert!((40..=41).contains(&yi.top), "{}", yi.top);
-    assert!(system.fill(face.glyph(' '), 100.0, 0.0, (0.0, 1.0), 0.0).is_none());
+    assert!(system.fill(face.glyph(' '), 100.0, 0.0, Shape::UPRIGHT, 0.0).is_none());
     // Stroke interiors are solid.
     assert!(zhong.data.iter().any(|&a| a > 250));
 }
@@ -435,7 +469,7 @@ fn system_outline_glyphs_sit_on_the_baseline() {
 #[test]
 fn pingfang_draws_as_the_ui_font() {
     // PingFang draws even though its glyphs are only in `hvgl`.
-    let ui = FontSpec::Name("苹方-简".into());
+    let ui = FontSpec::Name("PingFang SC".into());
     assert_eq!(ui.check(), Ok(()));
     let mut renderer = Renderer::offscreen_with(80.0, 40.0, 1.0, Color::hex(0), &fonts(&[ui], &[]))
         .expect("the test machine has system fonts");
@@ -540,6 +574,39 @@ fn scaled_pixels_take_the_nearest_source_pixel() {
     assert_eq!((at(2, 6), at(5, 8)), (0x0000ff, 0x0000ff));
     assert_eq!(at(9, 8), 0xffffff);
     assert_eq!((at(1, 2), at(10, 2), at(5, 9)), (0, 0, 0));
+}
+
+#[test]
+fn padded_bgra_ignores_source_alpha_and_never_writes_a_short_image() {
+    // The last row has no trailing padding. The left column lies outside the clip.
+    let src = [
+        0, 0, 255, 0, 0, 255, 0, 1, 7, 8, 9, 255, 0, 0, 0, 60, 30, 15, 0,
+    ];
+    let mut renderer = Renderer::offscreen(3.0, 2.0, 1.0, Color::hex(0x102030)).unwrap();
+    let draw = |renderer: &mut Renderer, bgra, opacity| {
+        renderer.draw(|frame| {
+            let clip = Rect::new(1.0, 0.0, 1.0, 2.0);
+            frame.with_opacity(opacity, |frame| {
+                if bgra {
+                    frame.bgra_opaque((0.0, 0.0), 2, 2, 11, &src, clip);
+                } else {
+                    frame.pixels((1.0, 0.0), 1, 2, &[0, 255, 0, 255, 15, 30, 60, 255], clip);
+                }
+            });
+            if bgra {
+                for stride in [7, 11, usize::MAX] {
+                    frame.bgra_opaque((0.0, 0.0), 2, 2, stride, &src[..18], frame.bounds());
+                }
+            }
+        });
+        renderer.snapshot().unwrap().pixels.clone()
+    };
+    for opacity in [1.0, 0.5] {
+        assert_eq!(
+            draw(&mut renderer, true, opacity),
+            draw(&mut renderer, false, opacity)
+        );
+    }
 }
 
 /// Boundaries stay exact when scaling tens of thousands of pixels wide.
@@ -763,7 +830,7 @@ fn hangul_shows_on_windows_in_text_and_outlines() {
         for kind in [crate::FontKind::Ui, crate::FontKind::Mono] {
             let regular = fonts.resolve(kind, false, c).1;
             // Bold is 3 hundreds above regular.
-            let bold = fonts.resolve_weighted(kind, 3, false, c).1;
+            let bold = fonts.resolve_weighted(kind, 30, false, c).1;
             assert!(regular != 0 && bold != 0, "{kind:?} {c}");
         }
     }
@@ -835,7 +902,7 @@ fn ink_of(fonts: &FontSet, kind: FontKind, style: FontStyle, c: char) -> (u32, f
         let white = Color::hex(0xffffff);
         advance = frame.text(
             Font {
-                weight: FontWeight((400 + i16::from(style.step) * 100) as u16),
+                weight: FontWeight((400 + i16::from(style.step) * 10) as u16),
                 italic: style.italic,
                 ..Font::new(kind, 30.0)
             },
@@ -858,7 +925,7 @@ fn faux_bold_is_heavier_and_wider() {
         &[],
     );
     let bold = FontStyle {
-        step: 3,
+        step: 30,
         italic: false,
         tabular: false,
         spacing: 0,
@@ -892,10 +959,12 @@ fn ink_grows_with_each_weight() {
             };
             ink_of(&set, FontKind::Ui, style, 'H').0
         };
-        let (regular, medium, bold, black) = (ink(0), ink(1), ink(3), ink(5));
-        assert!(regular < medium && medium < bold && bold < black, "{path}");
+        let (regular, between, medium) = (ink(0), ink(5), ink(10));
+        assert!(regular < between && between < medium, "{path}");
+        let (bold, black) = (ink(30), ink(50));
+        assert!(medium < bold && bold < black, "{path}");
         // Strokes are never thinned: a font without lighter weights stays as it is.
-        assert!(ink(-3) <= regular, "{path}");
+        assert!(ink(-30) <= regular, "{path}");
     }
 }
 
@@ -920,8 +989,13 @@ fn built_in_fonts_reach_other_weights() {
     );
     // Nothing is lighter than regular.
     assert_eq!(width(FontWeight::LIGHT), regular);
-    // Weights are rounded to a hundred.
-    assert_eq!(width(FontWeight(640)), semibold);
+    // Weights in between count too, to the nearest ten.
+    let between = width(FontWeight(450));
+    assert!(
+        regular < between && between < width(FontWeight::MEDIUM),
+        "{between}"
+    );
+    assert_eq!(width(FontWeight(604)), semibold);
 }
 
 /// Monospaced italics without an italic face slant the upright glyphs, fallback CJK included.
@@ -946,7 +1020,7 @@ fn monospaced_italics_slant_without_an_italic_face() {
             let at = (5.0, 32.0);
             frame.cell_char(
                 Font {
-                    weight: FontWeight((400 + i16::from(style.step) * 100) as u16),
+                    weight: FontWeight((400 + i16::from(style.step) * 10) as u16),
                     italic: style.italic,
                     ..Font::mono(30.0)
                 },
@@ -1180,27 +1254,50 @@ fn cell_text_stays_in_its_cells() {
 }
 
 #[test]
+fn scrolling_from_outside_the_image_repaints_the_exposed_edge() {
+    let mut renderer = Renderer::offscreen(12.0, 8.0, 1.0, Color::hex(0)).unwrap();
+    let block = |x| Rect::new(x, 0.0, 6.0, 4.0);
+    let white = Color::hex(0xffffff);
+    renderer.draw(|frame| frame.rect(block(0.0), white));
+
+    renderer.scroll_next_frame(Rect::new(-4.0, 0.0, 16.0, 4.0), 2.0, 0.0);
+    renderer.draw(|frame| frame.rect(block(2.0), white));
+    let pixels = &renderer.snapshot().unwrap().pixels;
+    assert_eq!(&pixels[..2], &[0xff000000; 2]);
+    assert_eq!(&pixels[2..8], &[0xffffffff; 6]);
+}
+
+#[test]
+fn reducing_buffers_keeps_the_last_frame() {
+    let mut renderer = Renderer::offscreen(1.0, 1.0, 1.0, Color::hex(0x123456))
+        .unwrap()
+        .with_buffers(3);
+    renderer.draw(|_| {});
+    let renderer = renderer.with_buffers(1);
+    assert_eq!(renderer.snapshot().unwrap().pixels, [0xff123456]);
+}
+
+#[test]
 fn moves_missed_by_a_buffer_add_up_to_one() {
-    let all = IRect::new(0, 0, 200, 400);
     let list = IRect::new(0, 40, 200, 360);
     let strip = |y, h| {
         let mut region = Region::EMPTY;
         region.add(IRect::new(0, y, 200, h));
         region
     };
-    let history = [
-        Some(Change {
+    let history = VecDeque::from([
+        Change {
             damage: strip(385, 15),
             moved: Some((list, (0, -15))),
-        }),
-        Some(Change {
+        },
+        Change {
             damage: strip(380, 20),
             moved: Some((list, (0, -20))),
-        }),
-        None,
-        None,
-    ];
-    let plan = |damage, moved, age| plan(damage, moved, Some(age), false, all, &history).unwrap();
+        },
+    ]);
+    // An older buffer is missing at least one change. Replaying just the known moves corrupts it.
+    assert!(plan(&Region::EMPTY, None, Some(4), false, &history).is_none());
+    let plan = |damage, moved, age| plan(&damage, moved, Some(age), false, &history).unwrap();
 
     // Three frames old: one move by 45 rows, and the 45 rows they brought into view.
     let (region, moved) = plan(strip(390, 10), Some((list, (0, -10))), 3);

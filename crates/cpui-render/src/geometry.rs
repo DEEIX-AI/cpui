@@ -144,7 +144,7 @@ impl Rect {
 }
 
 /// Limit on physical coordinates, leaving headroom against `i32` overflow.
-const PIXEL_LIMIT: f32 = (1 << 28) as f32;
+pub(crate) const PIXEL_LIMIT: f32 = (1 << 28) as f32;
 
 /// Converts a rounded coordinate, clamped to [`PIXEL_LIMIT`]; NaN gives 0.
 pub(crate) fn pixel(v: f32) -> i32 {
@@ -235,6 +235,44 @@ impl From<[f32; 4]> for Corners {
             top_right,
             bottom_right,
             bottom_left,
+        }
+    }
+}
+
+/// A rectangle of whole physical pixels, with the origin at the top left.
+///
+/// # Examples
+///
+/// ```
+/// use cpui_render::{Color, PixelRect, Renderer};
+///
+/// # fn main() -> Result<(), cpui_render::Error> {
+/// let mut renderer = Renderer::offscreen(100.0, 50.0, 2.0, Color::hex(0xffffff))?;
+/// renderer.draw(|_| {});
+/// let all = PixelRect { x: 0, y: 0, width: 200, height: 100 };
+/// assert!(renderer.changed_rects().eq([all]));
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub struct PixelRect {
+    /// Left edge.
+    pub x: u32,
+    /// Top edge.
+    pub y: u32,
+    /// Width.
+    pub width: u32,
+    /// Height.
+    pub height: u32,
+}
+
+impl From<IRect> for PixelRect {
+    fn from(rect: IRect) -> Self {
+        Self {
+            x: rect.x0 as u32,
+            y: rect.y0 as u32,
+            width: rect.width() as u32,
+            height: rect.height() as u32,
         }
     }
 }

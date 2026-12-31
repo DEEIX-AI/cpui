@@ -190,6 +190,20 @@ assert!(!rounded.is_dark());
 
 直接设置 `accent` 字段时，需同时设置 `accent_hover`、`accent_active`、`ring` 和 `selection`，否则悬停和焦点仍使用原来的颜色。`with_accent` 会更新所有这些值。
 
+如果工具界面需要比 `compact()` 更紧凑，直接设置高度和间距。只缩小字号达不到效果：`with_font_size` 的单位是像素，字号变小时控件高度不变，结果是小字配大框。
+
+```rust
+use cpui::Theme;
+
+let mut dense = Theme::light().with_font_size(13);
+(dense.control_height_sm, dense.control_height, dense.control_height_lg) = (18.0, 22.0, 28.0);
+(dense.row_height, dense.spacing) = (20.0, 4.0);
+(dense.radius_sm, dense.radius, dense.radius_lg) = (2.0, 3.0, 6.0);
+assert!(dense.control_height < Theme::light().compact().control_height);
+```
+
+浅色和深色主题使用相同的值。系统放大文字时，高度仍会随之增加。
+
 ### 5.3 运行时切换
 
 应用可以在运行时修改外观和主题。当前帧按新主题重新生成后再显示，颜色在 `motion` 两倍的时长内渐变（尺寸立即改变）。修改对应用的所有窗口生效。
@@ -439,7 +453,9 @@ let options = Options::new("Kiosk").text_scale(TextScale::Fixed(1.0));
 
 ## 7. 动效
 
-悬停、开关、复选框和焦点的变化在 `motion` 设定的时长内平滑过渡。过渡期间只重绘相应的组件。将 `motion` 设为 0 可关闭所有过渡。它是总开关：重新打开后会恢复下面各类动效各自的设置。
+悬停、开关、复选框和焦点的变化在 `motion` 设定的时长内平滑过渡。过渡期间只重绘相应的组件。将 `motion` 设为 0 可关闭所有过渡。重新打开后会恢复下面各类动效各自的设置。
+
+关闭动效后，加载圈（包括按钮内的加载圈）、进度条、进度环和骨架屏保持静止。设置 `Options::pause_loading_when_unfocused(true)` 可在窗口失去键盘焦点时只暂停这些动画。进度变化仍会在下一帧显示，窗口重新获得焦点后按主题设置恢复动画。
 
 在自定义组件中，`ui.animate(键, 目标)` 返回一个以相同节奏趋近目标的值：
 

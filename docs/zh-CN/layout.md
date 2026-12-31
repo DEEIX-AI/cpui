@@ -202,7 +202,7 @@ fn canvas(ui: &mut Ui<'_>, zoom: f32, pan: (f32, f32), gain: &mut f32) {
 泰文、老挝文、高棉文和缅甸文的词与词之间没有空格。`word-break` 功能使这些文字在词的边界处折行。该功能默认关闭，因为所需的词典会使程序增大约 1.1 MB。关闭时，这些文字在任意两个字符之间断开。
 
 ```toml
-cpui = { version = "0.4.3", features = ["word-break"] }
+cpui = { version = "0.5.0", features = ["word-break"] }
 ```
 
 - `ui.text(…).truncate()` 使文字保持单行，放不下时以“…”截短。表格行和定高的 `ui.list` 行中的文字默认截短。
@@ -397,6 +397,7 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | `.rounded(半径)`、`.rounded_sm()`、`.rounded_md()`、`.rounded_lg()`、`.rounded_full()` | 圆角；具名方法使用主题的圆角半径 |
 | `.rounded_t_md()`、`.rounded_t(半径)`，以及 `r`、`b`、`l`、`tl`、`tr`、`br`、`bl` 的同名方法 | 一侧（上、右、下、左）两个角或单个角，用上面的尺寸（`_sm`、`_md`、`_lg`、`_full`）或半径：标签页用 `.rounded_t_md()`，对话气泡用 `.rounded_lg().rounded_bl(0)` |
 | `.border(宽度, 颜色)`、`.bordered()` | 边框；`.bordered()` 为 1 像素宽、主题边框色 |
+| `.border_t(宽度, 颜色)`、`.border_r(…)`、`.border_b(…)`、`.border_l(…)` | 单独设置上、右、下、左边框。宽度为零时移除该边。 |
 | `.border_dashed()`、`.border_dotted()`、`.border_solid()` | 用虚线或圆点绘制边框，沿四边均匀分布，例如拖放区域的边框；或恢复为实线 |
 | `.shadow(模糊, 偏移, 颜色)`、`.shadow_sm()`、`.shadow_md()`、`.shadow_lg()` | 纵向偏移的外阴影；具名方法使用主题的阴影色 |
 | `.box_shadow(BoxShadow::new(模糊, 颜色).offset(x, y).spread(扩张量))` | 设置一层外阴影，替换之前的阴影。`x` 为正向右，`y` 为正向下；`spread` 为正时在模糊前扩大投影轮廓，为负时缩小。阴影不改变布局、命中区域或滚动范围。 |
@@ -406,6 +407,8 @@ fn hint(ui: &mut Ui<'_>, visible: bool) {
 | `.disabled(true)` | 停用其中的全部组件 |
 | `.when(条件, \|c\| …)`、`.when_some(可选值, \|c, v\| …)` | 满足条件时才应用设置 |
 | `.hover(\|s\| …)`、`.active(\|s\| …)`、`.focus_within(\|s\| …)` | 悬停、按下或其中的控件持有焦点时的外观；见下文 |
+
+单边边框在容器内侧绘制，覆盖子内容，不占布局空间。例如，`ui.row().border_b(1, t.border)` 在工具栏底部画一条线。用 `.border(1, t.border).border_t(2, t.accent)` 单独突出上边，其他三边与子内容的绘制顺序保持不变。之后调用 `.border(…)` 或 `.bordered()` 会重新设置四条边。
 
 ### 交互状态
 

@@ -145,12 +145,12 @@ fn focus_replay_delivers_input_without_repeating_app_events() {
                 ui.focus(&target);
             }
             let target = if self.paste {
-                ui.text_input(&mut self.text).response()
+                ui.text_input(&mut self.text).reject_multiline_paste().response()
             } else {
                 ui.canvas(32, 24).keys(&[Key::Escape]).paint(|_| {})
             };
             let received = if self.paste {
-                target.pasted()
+                target.pasted() && target.paste_rejected()
             } else {
                 ui.key_pressed_on(&target, Key::Escape)
             };
@@ -166,7 +166,9 @@ fn focus_replay_delivers_input_without_repeating_app_events() {
         });
         if paste {
             harness.ctx.input.push_shortcut(cpui::Shortcut::command('v'));
-            harness.ctx.input.text.push_str("abc");
+            harness.ctx.input.text.push('a');
+            harness.ctx.input.push_paste("rejected\r\n");
+            harness.ctx.input.push_paste("bc");
         } else {
             harness.ctx.input.push_key(Key::Escape);
         }

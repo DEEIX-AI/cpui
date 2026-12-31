@@ -418,7 +418,15 @@ fn multi_select_reaches_culled_rows_in_a_long_tree() {
         }
     }
 
-    let mut harness = window(LongMulti::default());
+    // A selected item outside the viewport must keep its name and receive Tab.
+    let mut harness = window(LongMulti {
+        picked: BTreeSet::from([(39, None)]),
+        ..LongMulti::default()
+    });
+    harness.frame();
+    harness.key(Key::Tab);
+    assert_eq!(harness.focused().unwrap().name(), Some("Folder 39"));
+    harness.key(Key::Home);
     harness.click(Role::TreeItem, "Folder 1");
     harness.hold_shift(true);
     harness.key(Key::End);

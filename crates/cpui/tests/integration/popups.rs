@@ -91,10 +91,11 @@ struct Pair;
 
 impl App for Pair {
     fn ui(&mut self, ui: &mut Ui<'_>) {
+        ui.set_tooltip_delay(ms(500));
         ui.container(Style::column().p(20)).children(|ui| {
             ui.row().gap(8).children(|ui| {
-                let first = ui.button("保存").response();
-                ui.tooltip(&first, "保存到磁盘");
+                let first = ui.text("保存").response();
+                ui.tooltip_with(&first, "保存到磁盘");
                 let second = ui.button("关闭").response();
                 ui.tooltip_with(&second, "关闭窗口").delay(Duration::from_millis(600));
             });
@@ -295,12 +296,11 @@ fn a_tooltip_shows_declared_content_and_keeps_its_text_for_assistive_technology(
 #[test]
 fn a_tooltip_waits_for_its_own_delay_even_after_another_tooltip() {
     let mut harness = large(Pair);
-    harness.hover(Role::Button, "保存");
+    harness.hover(Role::Label, "保存");
     harness.advance(ms(400));
-    assert!(
-        tip_rect(&harness).is_some(),
-        "the default one shows after its wait"
-    );
+    assert!(tip_rect(&harness).is_none(), "wait for the window delay");
+    harness.advance(ms(100));
+    assert!(tip_rect(&harness).is_some());
     harness.hover(Role::Button, "关闭");
     let hover_at = harness.now();
     let out = harness.advance(ms(300));
@@ -310,10 +310,15 @@ fn a_tooltip_waits_for_its_own_delay_even_after_another_tooltip() {
     );
     assert_eq!(out.wake, Some(hover_at + ms(600)), "wakes when due");
     harness.advance(ms(350));
-    assert!(
-        tip_rect(&harness).is_some(),
-        "shown once its delay has passed"
-    );
+    assert!(tip_rect(&harness).is_some());
+    // No frames while the second tooltip remains on screen. The next pointer move wakes it.
+    harness.ctx.input.pointer = Some(harness.get(Role::Label, "保存").center());
+    harness.advance(ms(2_000));
+    assert!(tip_rect(&harness).is_some(), "immediate on the way back");
+    harness.leave();
+    harness.advance(ms(600));
+    harness.hover(Role::Label, "保存");
+    assert!(tip_rect(&harness).is_none(), "cold again after leaving");
 }
 
 #[test]
@@ -850,6 +855,45 @@ fn a_popover_is_aligned_along_its_side() {
     assert!((button.right() - end.right() - inset).abs() < 1.0);
 }
 
+#[test]
+fn a_split_buttons_popup_follows_the_anchor_but_returns_focus_to_the_trigger() {
+    struct Split {
+        menu: bool,
+        shift: f32,
+    }
+    impl App for Split {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.row().p(20).children(|ui| {
+                // The default action may be unavailable while alternatives remain open.
+                let group = ui.row().disabled(true).offset(self.shift, 0);
+                let (add, group) =
+                    group.children_with_response(|ui| ui.button("Add file").w(120).response());
+                let more = ui.button("More").response();
+                let items = |ui: &mut Ui<'_>| {
+                    ui.menu_item("Folder");
+                };
+                if self.menu {
+                    ui.dropdown_menu(&more).anchor(&add).children(items);
+                } else {
+                    ui.popover(&more).anchor(&group).children(items);
+                }
+            });
+        }
+    }
+    for menu in [false, true] {
+        let mut h = large(Split { menu, shift: 0.0 });
+        h.click(Role::Button, "More");
+        let left = h.get(Role::MenuItem, "Folder").rect().x;
+        assert!(left < h.get(Role::Button, "More").rect().x);
+        h.app.shift = 24.0;
+        h.frame();
+        assert_eq!(h.get(Role::MenuItem, "Folder").rect().x, left + 24.0);
+        h.key(Key::Escape);
+        assert!(h.all(Role::MenuItem).is_empty());
+        assert_eq!(h.focused(), Some(h.get(Role::Button, "More")));
+    }
+}
+
 #[derive(Default)]
 struct FormPop {
     name: String,
@@ -918,6 +962,13 @@ fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
             let title = ui.text_input(&mut self.title).response();
             ui.context_menu(&title).children(|ui| ui.menu_item("Rename").clicked());
             ui.text("From a label").selectable();
+            for name in ["first", "second"] {
+                ui.rich_text::<()>(|t| {
+                    t.text("Run ");
+                    t.code(name);
+                })
+                .selectable();
+            }
         }
     }
 
@@ -945,12 +996,68 @@ fn a_right_click_on_text_opens_its_edit_menu_unless_the_app_gives_one() {
     assert_eq!(menu(&mut harness, &title), ["Rename"], "the app's own");
     harness.key(Key::Escape);
 
-    let label = harness.get(Role::Label, "From a label");
-    assert_eq!(menu(&mut harness, &label), ["Copy", "Select All"]);
-    choose(&mut harness, "Select All");
-    menu(&mut harness, &label);
-    assert_eq!(
-        choose(&mut harness, "Copy").as_deref(),
-        Some("From a label")
-    );
+    for text in ["From a label", "Run first"] {
+        let label = harness.get(Role::Label, text);
+        assert_eq!(menu(&mut harness, &label), ["Copy", "Select All"]);
+        choose(&mut harness, "Select All");
+        menu(&mut harness, &label);
+        assert_eq!(choose(&mut harness, "Copy").as_deref(), Some(text));
+    }
+}
+
+#[test]
+fn an_escape_closes_one_dialog_not_the_one_opened_in_its_place() {
+    struct Editor;
+    impl App for Editor {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            if ui.button("Open").clicked() {
+                ui.open_dialog("edit");
+            }
+            ui.dialog("edit").title("Edit").children(|_| {});
+            if ui.dialog_dismissed("edit") {
+                ui.open_dialog("discard");
+            }
+            ui.alert_dialog("discard", "Discard changes?").confirm("Discard").confirmed();
+        }
+    }
+    // Without transitions the editor is gone at once, and the confirmation takes its place.
+    let mut harness = large(Editor);
+    harness.click(Role::Button, "Open");
+    harness.key(Key::Escape);
+    harness.settle();
+    assert!(harness.find(Role::Button, "Discard").is_some());
+}
+
+#[test]
+fn a_restyled_dialog_keeps_its_bottom_button_in_reach() {
+    struct Settings(f32);
+    impl App for Settings {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.open_dialog("settings");
+            let height = self.0;
+            let panel = ui.dialog("settings").panel(|s| s.w_fill().h(height).p(0));
+            panel.children(|ui| {
+                for row in 0..30 {
+                    ui.text(row);
+                }
+                ui.spacer();
+                ui.button("Save");
+            });
+        }
+    }
+    // Less than the content, and more than the window.
+    for height in [200.0, 2000.0] {
+        let mut harness = large(Settings(height));
+        harness.settle();
+        let panel = harness.only(Role::Dialog).rect();
+        assert!(
+            panel.w > 500.0 && panel.w < 600.0 && panel.h < 400.0,
+            "{panel:?}"
+        );
+        harness.scroll_at((300.0, 200.0), 0.0, 5000.0);
+        harness.settle();
+        let save = harness.get(Role::Button, "Save").rect();
+        let gap = panel.y + panel.h - (save.y + save.h);
+        assert!((0.0..2.0).contains(&gap), "{height}: {panel:?} {save:?}");
+    }
 }

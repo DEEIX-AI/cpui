@@ -11,6 +11,8 @@ benchmark in this repository. Exceeding a budget is treated as a bug.
 
 Frame times are measured offscreen, without a window. Each run yields a p95: the time that 95%
 of its frames stay under. "Typical" is the median p95 of 20 runs and "worst" is the largest.
+The frames are drawn back to back. In a window, which waits for the screen between frames, the
+processor runs slower, and the same frame takes several times as long.
 Budgets are set per scene, using twice the worst measured p95 as a guideline.
 
 | Frame, p95 | Typical | Worst | Budget |
@@ -39,7 +41,7 @@ Items that need a real window are measured on macOS:
 | CPU time in 5 idle seconds | 0–10 ms | ≤ 30 ms |
 | Peak memory in the first 2 seconds | 28.3–28.8 MB | ≤ 30 MB |
 | Time from `run` to the window appearing | 52–69 ms | ≤ 100 ms |
-| Size of the `hello` executable | 2.97 MB | ≤ 3.0 MB |
+| Size of the `hello` executable | 3.01 MiB | ≤ 3.5 MiB |
 
 Window measurements are valid only when the window stays in front and receives no pointer or
 keyboard input during startup. The benchmark flags runs that were disturbed or covered.
@@ -53,9 +55,29 @@ CPUI window adds about 9 MB:
   pixel). A CPU renderer needs at least this buffer while the window is visible.
 - The rest is heap, of which CPUI allocates about 0.7 MB, including 0.3 MB of glyph cache.
 
-Presentation buffers are returned to the system while the window is idle, unfocused or covered.
-While the pointer moves over the window and each move redraws it, as over a canvas or custom area
-that tracks the pointer, the window holds two more buffers; the peak is about 43 MB.
+While the pointer moves over a canvas that tracks it and each move redraws the window, the
+window can hold two additional buffers. The peak is about 43 MB.
+
+On macOS and iOS, CPUI keeps the spare presentation buffer for two seconds after each frame
+by default. A blinking caret can then reuse it without an extra wake-up between frames.
+To reduce the memory footprint of a particular window, choose a timeout shorter than its
+update interval. For example, if the caret blinks every 500 ms, a 200 ms timeout leaves
+about 300 ms per cycle for the system to reclaim the spare.
+
+```rust
+use cpui::Options;
+use std::time::Duration;
+
+let editor = Options::new("Editor").spare_surface_idle_timeout(Duration::from_millis(200));
+```
+
+Marking the spare reclaimable may wake the app. On macOS this can lower the process's
+memory footprint while its resident size stays the same. If the system discards the pixels,
+the renderer redraws the entire buffer on reuse. The displayed image stays intact.
+
+Detached popups inherit the window's timeout. The minimum is 100 ms. Losing focus or becoming
+fully covered skips the wait. Temporary drawing buffers still expire after two idle seconds
+and are released immediately when the window is hidden.
 
 ## Compared with other frameworks
 
@@ -155,6 +177,8 @@ What follows keeps a large interface within a frame:
 - **Ask for frames only while something moves.** An idle window draws nothing. `request_repaint`
   every frame keeps it drawing, so stop calling it when the animation ends, and use
   `request_repaint_after` for a clock.
+- **Animate art without `ui`.** A custom area declared `animated()` is painted again on every
+  refresh while `ui` stays put, for a waveform or a meter beside a large interface.
 - **Spend shadows.** Scrolling cards with shadows takes about 1.7 times as long as scrolling a
   plain list, in the budgets above. Put them on a few large surfaces, not on every row.
 

@@ -5,6 +5,8 @@
 //! [`weight::system_instance`]); what the font cannot reach is made up by widening strokes.
 
 use std::fs::{File, Metadata};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::SystemTime;
@@ -16,12 +18,15 @@ use skrifa::raw::TableProvider as _;
 use skrifa::raw::types::{F2Dot14, NameId};
 use skrifa::{Font, Tag};
 
+#[cfg(unix)]
+mod collection;
+
 use super::weight;
 use crate::text::font_path::FontFile;
 use crate::text::system_outline::SystemOutlines;
 
 pub(crate) struct Face {
-    /// The font at [`Self::coords`]. Faces of the same file share its contents.
+    /// The font at [`Self::coords`]. Faces of the same file share their table data.
     font: Font,
     /// Normalized variation coordinates: those of a named instance, else `wght` pinned to 400
     /// plus the requested shift (some fonts default lower). Empty for static fonts, for system
@@ -206,6 +211,10 @@ fn coords(at: InstanceBuilder) -> Vec<i16> {
 
 /// Opens font `index` of `data`, a file or a collection.
 pub(crate) fn open_font(data: &Arc<FontData>, index: u32) -> Option<Font> {
+    #[cfg(unix)]
+    if let FontData::Collection(collection) = &**data {
+        return collection.font(data, index);
+    }
     let shared: Arc<dyn AsRef<[u8]> + Send + Sync> = data.clone();
     Font::new(shared, index)
 }
@@ -231,10 +240,31 @@ pub(crate) fn glyph(font: &Font, c: char) -> u16 {
     font.charmap().map_unicode(c).map_or(0, |glyph| glyph.to_u32() as u16)
 }
 
-/// Whether the font at `index` of `data` has the table `tag`.
-pub(super) fn has_table(data: &[u8], index: u32, tag: &[u8; 4]) -> bool {
-    let font = skrifa::raw::FontRef::from_index(data, index);
-    font.is_ok_and(|font| font.table_data(Tag::new(tag)).is_some())
+/// Whether the system has to supply outlines. `None` for a face with no drawable glyphs.
+/// Check the directory once without loading the outline or bitmap tables.
+fn system_outlines(data: &FontData, index: u32) -> Option<bool> {
+    fn check(has: impl Fn(&[u8; 4]) -> bool) -> Option<bool> {
+        if GLYPH_TABLES.iter().any(|tag| has(tag)) {
+            Some(false)
+        } else if cfg!(target_vendor = "apple") && has(SYSTEM_GLYPH_TABLE) {
+            Some(true)
+        } else {
+            None
+        }
+    }
+    #[cfg(unix)]
+    if let FontData::Collection(collection) = data {
+        let records = collection.directory(index)?;
+        return check(|tag| records.iter().any(|r| r.tag() == Tag::new(tag)));
+    }
+    let font = skrifa::raw::FontRef::from_index(data, index).ok()?;
+    check(|tag| font.table_data(Tag::new(tag)).is_some())
+}
+
+/// Enumerating an already indexed face must not search the collection again by name.
+#[cfg(any(not(target_vendor = "apple"), test))]
+pub(crate) fn drawable_fonts(data: &Arc<FontData>) -> impl Iterator<Item = (u32, Font)> + '_ {
+    fonts(data).filter(|(index, _)| system_outlines(data, *index).is_some())
 }
 
 /// The name `id` of `font`, in English where it has one.
@@ -265,9 +295,11 @@ pub(crate) fn family(font: &Font) -> Option<String> {
     name(font, NameId::TYPOGRAPHIC_FAMILY_NAME).or_else(|| name(font, NameId::FAMILY_NAME))
 }
 
+/// The limits of the `wght` axis, or `None` without one or when a damaged font reverses them.
 pub(super) fn weight_range(font: &Font) -> Option<(f32, f32)> {
     let axis = font.axes().get_by_tag(WGHT)?;
-    Some((axis.min_value(), axis.max_value()))
+    let (min, max) = (axis.min_value(), axis.max_value());
+    (min <= max).then_some((min, max))
 }
 
 /// Returns the widening that makes up the part of `wanted` the font did not reach.
@@ -341,12 +373,16 @@ pub(crate) struct Selected {
     pub system: bool,
 }
 
+/// Selects the requested face for metadata and coverage queries.
+fn probe(file: &FontFile) -> Option<Selected> {
+    let data = load(&file.path)?;
+    select(&data, file.postscript.as_deref(), file.index)
+}
+
 /// Returns whether the font `file` names opens and draws emoji in color: it has color glyphs
 /// (`COLR`, `CBDT` or `sbix`) and `😀` or, as a font of flags alone does, a regional indicator.
 pub(super) fn is_color_emoji(file: &FontFile) -> bool {
-    let data = load(&file.path);
-    let selected = data.and_then(|data| select(&data, file.postscript.as_deref(), file.index));
-    selected.is_some_and(|selected| {
+    probe(file).is_some_and(|selected| {
         let font = &selected.font;
         let tables = font.tables();
         (tables.colr().is_ok() || tables.cbdt().is_ok() || tables.sbix().is_ok())
@@ -356,9 +392,7 @@ pub(super) fn is_color_emoji(file: &FontFile) -> bool {
 
 /// Returns whether the font `file` names opens and has `c`.
 pub(crate) fn has_char(file: &FontFile, c: char) -> bool {
-    let data = load(&file.path);
-    let selected = data.and_then(|data| select(&data, file.postscript.as_deref(), file.index));
-    selected.is_some_and(|selected| glyph(&selected.font, c) != 0)
+    probe(file).is_some_and(|selected| glyph(&selected.font, c) != 0)
 }
 
 /// Returns the font in `data` with the PostScript name `postscript`, matching named instances of
@@ -378,14 +412,7 @@ pub(crate) fn select(
             None => (0, open_font(data, 0)?, None),
         },
     };
-    let has = |tag: &[u8; 4]| has_table(data, index, tag);
-    let system = if GLYPH_TABLES.iter().any(|tag| has(tag)) {
-        false
-    } else if cfg!(target_vendor = "apple") && has(SYSTEM_GLYPH_TABLE) {
-        true
-    } else {
-        return None;
-    };
+    let system = system_outlines(data, index)?;
     Some(Selected {
         font,
         instance,
@@ -417,8 +444,7 @@ pub(crate) fn postscript_name(font: &Font) -> Option<String> {
 /// Uses the OS/2 attributes, or for a named instance its `wght`, `ital` and `slnt` values: bold
 /// from 600, italic when nonzero.
 pub(crate) fn actual_style(file: &FontFile) -> Option<(bool, bool)> {
-    let data = load(&file.path)?;
-    let selected = select(&data, file.postscript.as_deref(), file.index)?;
+    let selected = probe(file)?;
     let attributes = selected.font.default_attributes();
     let mut bold = attributes.weight.value() >= 600.0;
     let mut italic = attributes.style != Style::Normal;
@@ -436,6 +462,9 @@ pub(crate) fn actual_style(file: &FontFile) -> Option<(bool, bool)> {
 
 pub(crate) enum FontData {
     Mapped(memmap2::Mmap),
+    /// Only the header is contiguous. Tables in writable collections are read by offset.
+    #[cfg(unix)]
+    Collection(Box<collection::Collection>),
     /// Unused on Windows, where others cannot modify mapped files.
     #[cfg_attr(not(unix), allow(dead_code))]
     Owned(Vec<u8>),
@@ -455,6 +484,8 @@ impl std::ops::Deref for FontData {
     fn deref(&self) -> &[u8] {
         match self {
             FontData::Mapped(map) => map,
+            #[cfg(unix)]
+            FontData::Collection(file) => &file.header,
             FontData::Owned(bytes) => bytes,
             FontData::BuiltIn(bytes) => bytes,
         }
@@ -465,8 +496,30 @@ impl std::ops::Deref for FontData {
 #[derive(PartialEq)]
 pub(super) struct Source {
     pub(super) path: PathBuf,
+    // An atomic replacement can preserve both size and modification time.
+    #[cfg(unix)]
+    identity: (u64, u64),
     len: u64,
+    times: FileTimes,
+}
+
+// A writer can restore mtime after overwriting a file in place. Use the same
+// stamp for cache lookups and for lazy table reads from an open collection.
+#[derive(PartialEq)]
+struct FileTimes {
     modified: Option<SystemTime>,
+    #[cfg(unix)]
+    changed: (i64, i64),
+}
+
+impl FileTimes {
+    fn of(metadata: &Metadata) -> Self {
+        Self {
+            modified: metadata.modified().ok(),
+            #[cfg(unix)]
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
 }
 
 /// Font file contents in use, shared across weights, sizes and windows. Weak; dead entries go on
@@ -486,8 +539,10 @@ pub(crate) fn load(path: &Path) -> Option<Arc<FontData>> {
     let metadata = file.metadata().ok()?;
     let source = Source {
         path: path.to_owned(),
+        #[cfg(unix)]
+        identity: (metadata.dev(), metadata.ino()),
         len: metadata.len(),
-        modified: metadata.modified().ok(),
+        times: FileTimes::of(&metadata),
     };
     let lock = || LOADED.lock().unwrap_or_else(PoisonError::into_inner);
     let in_use = |loaded: &[(Source, Weak<FontData>)]| {
@@ -498,7 +553,7 @@ pub(crate) fn load(path: &Path) -> Option<Arc<FontData>> {
         return Some(data);
     }
     // Read without holding the lock.
-    let data = Arc::new(read(&file, &metadata)?);
+    let data = Arc::new(read(file, &metadata)?);
     let mut loaded = lock();
     loaded.retain(|(_, data)| data.strong_count() > 0);
     // Another thread may have registered the same file.
@@ -528,16 +583,24 @@ pub(crate) fn built_in(bytes: &'static [u8]) -> FontFile {
     FontFile::first(path)
 }
 
-fn read(file: &File, metadata: &Metadata) -> Option<FontData> {
+fn read(file: File, metadata: &Metadata) -> Option<FontData> {
     #[cfg(unix)]
     if modifiable(metadata) {
+        use std::os::unix::fs::FileExt;
+        let mut magic = [0; 4];
+        if metadata.len() >= 4 {
+            file.read_exact_at(&mut magic, 0).ok()?;
+            if &magic == b"ttcf" {
+                return collection::Collection::read(file, metadata);
+            }
+        }
         let mut bytes = Vec::new();
-        std::io::Read::read_to_end(&mut &*file, &mut bytes).ok()?;
+        std::io::Read::read_to_end(&mut &file, &mut bytes).ok()?;
         return Some(FontData::Owned(bytes));
     }
     #[cfg(not(unix))]
     let _ = metadata;
-    map(file).map(FontData::Mapped)
+    map(&file).map(FontData::Mapped)
 }
 
 /// Group and other write bits (`S_IWGRP | S_IWOTH`).
@@ -548,7 +611,6 @@ const WRITABLE_BY_OTHERS: u32 = 0o022;
 // `unsafe_code` is allowed only for `libc::geteuid`.
 #[allow(unsafe_code)]
 fn modifiable(metadata: &Metadata) -> bool {
-    use std::os::unix::fs::MetadataExt;
     // SAFETY: `geteuid` takes no arguments, accesses no memory and always succeeds.
     let user = unsafe { libc::geteuid() };
     is_modifiable(metadata.uid(), metadata.mode(), user)

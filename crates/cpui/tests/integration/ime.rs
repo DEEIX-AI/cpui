@@ -258,7 +258,7 @@ fn clicking_same_input_while_composing_clears_preedit() {
     let mut harness = window(Compose::default());
     harness.click(Role::TextInput, "Name");
     harness.compose("ni");
-    assert!(!harness.frame().ime_area.is_none(), "IME active");
+    assert!(harness.frame().ime_area.is_some(), "IME active");
     // Click again inside the same input while preedit is active.
     harness.click(Role::TextInput, "Name");
     harness.frame();

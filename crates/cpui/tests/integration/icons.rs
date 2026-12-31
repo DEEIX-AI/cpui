@@ -24,7 +24,7 @@ impl App for Page {
             self.button = button.rect();
             self.clicks += u32::from(button.clicked());
             self.text_button = ui.button("文字").response().rect();
-            let square = ui.button("刷新").icon(IconName::Refresh).icon_only();
+            let square = ui.button("刷新").icon_end(IconName::Refresh).icon_size(13).icon_only();
             self.square = square.tooltip("刷新").response().rect();
         });
     }

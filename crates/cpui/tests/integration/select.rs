@@ -37,10 +37,12 @@ fn a_long_select_builds_the_options_near_view_and_its_ends() {
     harness.click_at(harness.only(Role::ComboBox).center());
     let listed = listed(&harness);
     assert!(listed.len() < 60, "built {} options", listed.len());
-    for kept in ["Option 0", "Option 1", "Option 500", "Option 999"] {
+    for kept in ["Option 0", "Option 500", "Option 501", "Option 999"] {
         assert!(listed.iter().any(|l| l == kept), "{kept} in {listed:?}");
     }
     // Up from the first option wraps to the last.
+    let mut harness = window(Thousand::new(0));
+    harness.click_at(harness.only(Role::ComboBox).center());
     harness.key(Key::Down);
     harness.key(Key::Up);
     harness.key(Key::Enter);
@@ -130,10 +132,11 @@ fn the_focused_option_keeps_its_place_when_scrolled_out_of_view() {
 
     harness.click_at(harness.only(Role::ComboBox).center());
     harness.key(Key::Down);
+    harness.key(Key::Down);
     scroll_list(&mut harness, 400.0);
     harness.key(Key::Enter);
     assert_eq!(
-        harness.app.selected, 0,
+        harness.app.selected, 3,
         "Enter chooses the focused option out of view"
     );
 }
@@ -189,4 +192,27 @@ fn disabled_choices_are_passed_over_and_kept() {
     harness.key(Key::Down);
     harness.key(Key::Enter);
     assert_eq!(harness.app.roles, [1, 2]);
+}
+
+#[test]
+fn the_first_arrow_crosses_a_run_of_disabled_options_out_of_view() {
+    struct Grouped(usize);
+
+    impl App for Grouped {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let options: [_; 128] = std::array::from_fn(|i| (i, i));
+            let disabled: [_; 65] = std::array::from_fn(|i| i + 32);
+            let field = ui.select(&mut self.0, &options).w(160);
+            field.disabled_options(&disabled).groups(&[(64, "Other")]);
+        }
+    }
+
+    // The current option, 64, is in the middle of the disabled rows 32 through 96.
+    for (key, expected) in [(Key::Down, 97), (Key::Up, 31)] {
+        let mut harness = window(Grouped(64));
+        harness.click_at(harness.only(Role::ComboBox).center());
+        harness.key(key);
+        harness.key(Key::Enter);
+        assert_eq!(harness.app.0, expected);
+    }
 }

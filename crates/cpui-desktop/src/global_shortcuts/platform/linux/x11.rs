@@ -266,12 +266,16 @@ impl Keymap {
         self.keysyms.get(usize::from(offset) * self.per_key).copied().unwrap_or(0)
     }
 
-    /// The key whose base is `keysym`.
+    /// The key whose base is `keysym`. A Latin letter that the first layout has on no key is
+    /// looked for in the second, whose base is the third keysym of a key.
     fn keycode(&self, keysym: u32) -> Option<u8> {
-        let count = self.keysyms.len() / self.per_key.max(1);
-        (0..count)
-            .map(|index| self.first + index as u8)
-            .find(|&keycode| self.keysym(keycode) == keysym)
+        let key = |column: usize| {
+            let mut keys = self.keysyms.chunks(self.per_key.max(1));
+            let index = keys.position(|keysyms| keysyms.get(column) == Some(&keysym))?;
+            Some(self.first + index as u8)
+        };
+        let letter = (u32::from('a')..=u32::from('z')).contains(&keysym);
+        key(0).or_else(|| key(2).filter(|_| letter))
     }
 }
 

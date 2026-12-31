@@ -184,6 +184,22 @@ For large content, or when you need bitmaps, polygons or clipping, use `ui.custo
 content is drawn in `App::paint`, directly through a `Frame`, and it takes focus, keys and text as
 a canvas does.
 
+For multi-touch controls such as two on-screen joysticks, call `.multi_touch()` on each canvas
+or custom area. Each finger stays with the area where it touched down, even outside its bounds,
+until release or cancellation. These touches do not trigger clicks or pinches. Touches that
+start elsewhere work as usual. Use `ui.key` to keep each area's identity stable if the controls
+can be reordered.
+
+Read `p.contacts()` in the canvas's `.paint(|p| …)` closure or `ui.contacts_on(&response)` for a
+custom area. Derive each stick's position from `active()` each frame, returning to center when
+no contacts remain. Losing window focus cancels touches. An area that disappears, stops accepting
+touches or falls behind a modal dialog loses its touches without a final event.
+
+For individual changes, `events()` yields `(TouchPhase, Contact)` in order during the first
+UI pass of a frame. Later passes still see the active fingers. Each contact keeps the
+same `id` from `Down` through `Move` to `Up` or `Cancel`. Both `position` (relative to the area) and
+`window_position` (relative to the window) are in logical pixels.
+
 ## 4. Where state lives
 
 | State | Where it is kept |

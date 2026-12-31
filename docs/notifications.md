@@ -13,14 +13,15 @@ review is requested. Clicking a notification brings the user back to the window.
 | iOS 16 and later | `UNUserNotificationCenter` | The user's permission |
 | Windows 10 and later | Toast notifications | None; an application id is registered for the user |
 | Linux and BSD | `org.freedesktop.Notifications` | A session bus and a notification server |
-| Android, the web | None | `Notifications::new` returns `Error::Unsupported` |
+| Android 8 and later | `NotificationManager` | The Java bridge, private activity alias and notification permission |
+| Web | None | `Notifications::new` returns `Error::Unsupported` |
 
 ## 1. Setup
 
 ```toml
 [dependencies]
-cpui = "0.4.3"
-cpui-notify = "0.4.3"
+cpui = "0.5.0"
+cpui-notify = "0.5.0"
 ```
 
 Create one `Notifications` with the waker from `ui.waker()` and keep it in the application. The
@@ -60,7 +61,8 @@ fn main() -> Result<(), cpui::Error> {
 ```
 
 The first argument of `Notifications::new` is the application's name, which Windows and Linux
-show on each notification. macOS and iOS show the bundle's name instead.
+show on each notification. macOS and iOS show the bundle's name. Android uses the name for
+its notification channels.
 
 `Notifications` can be shared between threads with `Arc`, so a background task can send its own
 notification when it starts waiting.
@@ -88,8 +90,8 @@ notifications.remove("review-7");
 - Keys are strings so that they can pass through the system, which stores them with the
   notification, and `clicked()` returns them exactly as sent. Keep them short: Windows replaces
   keys over 64 characters by a hash.
-- `notifications.clear()` removes all notifications of the application. On Linux, only those
-  sent through this `Notifications` are known.
+- `notifications.clear()` removes the application's notifications. Android clears only those
+  sent by `cpui-notify`. Linux clears only those sent through this `Notifications`.
 - Notifications stay after the application quits, until the user or the system removes them.
   Call `clear()` before quitting to take them back.
 - `Notification::silent(true)` shows a notification without the system's sound.
@@ -118,6 +120,7 @@ Clicks reach the application while it runs. After it quits:
 - On Windows, clicking does nothing: an application without a COM activator cannot be started
   by a notification.
 - On Linux, clicking does nothing.
+- Android opens the activity and delivers the key when the app creates `Notifications`.
 
 ## 4. Permission
 
@@ -132,6 +135,9 @@ Clicks reach the application while it runs. After it quits:
 - On Windows the user can turn the application's notifications off in Settings, which reads as
   denied. Windows does not ask.
 - Linux has no permission; the state is always granted.
+- Android refreshes permission when the activity resumes. On Android 13 and later call
+  `request_permission()` in response to user input or let the first notification ask. Dismissing
+  the prompt without answering allows another request.
 
 While notifications are denied, `send` returns `Error::Denied`, which the application can show
 with a hint to the system settings. Nothing panics.
@@ -163,6 +169,7 @@ shows what the notification would say, and a banner would interrupt the user to 
 - macOS and iOS ask the application each time; without `show_in_front` the notification is
   neither shown nor kept in the notification center.
 - On Windows, the notification is not sent while a window of the process is in the foreground.
+- Android skips the notification while the activity has focus.
 - Linux notification servers decide for themselves whether to show it.
 
 ## 6. Platforms
@@ -234,10 +241,25 @@ order. Text loses any NUL characters, which the bus does not carry, and is cut a
 Clicks count only when they come from the server that owns the notification service. Once the
 connection to the bus is lost, `send` returns `Error::Unavailable`.
 
-### Android and the web
+### Android
 
-`Notifications::new` returns `Error::Unsupported`. Apps for these platforms can leave the
-feature out.
+Use `dev.cpui.CpuiActivity` with `singleTop`, and add `cpui-notify/android/java` to the Java
+source set as in the [gallery project](distribution.md#7-android). Declare
+`<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />` under `<manifest>`.
+After the activity inside `<application>`, declare its private alias for notification taps.
+
+```xml
+<activity-alias android:name="dev.cpui.NotificationTarget"
+    android:targetActivity="dev.cpui.CpuiActivity" android:exported="false" />
+```
+
+While the permission prompt is open, sending the same key replaces the pending notification.
+Removing or clearing it also cancels pending delivery. System settings control the regular and
+silent channels independently.
+
+### Web
+
+`Notifications::new` returns `Error::Unsupported`.
 
 ## 7. The example
 

@@ -81,7 +81,10 @@ fn complex_char(c: char) -> bool {
         0..0x80 => false,
         // Combining marks and variation selectors, which shaping joins to the character before:
         // accents, the tone and voicing marks among CJK, and those picking a form of a Han one.
-        0x0300..0x0370 | 0x302A..0x3030 | 0x3099..0x309B | 0xE0100..0xE01F0 => true,
+        0x0300..0x0370 | 0x302A..0x3030 | 0x3099..0x309B => true,
+        0xFE00..0xFE0E | 0xE0100..0xE01F0 => true,
+        // The soft hyphen and the byte order mark.
+        0xAD | 0xFEFF => hidden(c),
         // Accented Latin, Greek, Cyrillic and other alphabets.
         0x80..0x590 => c.is_alphabetic(),
         // CJK, kana, Hangul syllables, full-width forms and emoji.
@@ -89,7 +92,8 @@ fn complex_char(c: char) -> bool {
         0x1F000..0x1FB00 | 0x20000..0x40000 => false,
         // Thai and Lao: vowel and tone marks sit on their base letter.
         0x0E00..0x0F00 => true,
-        0x2000..0x2070 => matches!(c as u32, 0x200E | 0x200F | 0x202A..0x202F | 0x2066..0x206A),
+        // Direction marks and the other invisible format characters.
+        0x2000..0x2070 => hidden(c),
         _ => {
             matches!(
                 unicode_bidi::bidi_class(c),
@@ -97,6 +101,21 @@ fn complex_char(c: char) -> bool {
             ) || unicode::is_complex(unicode::script(c))
         }
     }
+}
+
+/// Whether `c` is an invisible format character, which shaping hides.
+fn hidden(c: char) -> bool {
+    matches!(
+        c as u32,
+        0xAD | 0x200B..0x2010 | 0x202A..0x202F | 0x2060..0x2070 | 0xFEFF
+    )
+}
+
+/// The byte positions in `cluster` of the graphemes that share its width, which are all but the
+/// hidden ones.
+fn shown(cluster: &str) -> impl Iterator<Item = usize> + '_ {
+    let graphemes = cluster.grapheme_indices(true);
+    graphemes.filter(|(_, g)| !g.chars().all(hidden)).map(|(i, _)| i)
 }
 
 /// A glyph of a shaped line, in logical pixels.
@@ -183,8 +202,8 @@ pub(crate) struct ShapedLine {
     pub(crate) glyphs: Vec<LineGlyph>,
     /// Left to right.
     pub(crate) clusters: Vec<LineCluster>,
-    /// Indices of `clusters` in the order of their characters, as cuts find them by byte.
-    logical: Vec<u32>,
+    /// Visual indices in byte order. Empty when the clusters are already in byte order.
+    logical: Box<[u32]>,
     /// Whether any cluster lies in a right-to-left run.
     pub(crate) rtl: bool,
 }
@@ -241,16 +260,13 @@ impl LineCache {
     }
 }
 
-/// Returns the x of byte `index` in cluster `c`, dividing it evenly among its grapheme clusters.
+/// Returns the x of byte `index` in cluster `c`, dividing it evenly among its [`shown`] graphemes.
 fn edge(text: &str, c: &LineCluster, index: usize) -> f32 {
     let range = c.range.start as usize..c.range.end as usize;
     let cluster = &text[range.clone()];
-    let total = cluster.graphemes(true).count().max(1);
+    let total = shown(cluster).count().max(1);
     let clamped = index.clamp(range.start, range.end);
-    let before = cluster
-        .grapheme_indices(true)
-        .take_while(|&(i, _)| range.start + i < clamped)
-        .count();
+    let before = shown(cluster).take_while(|&i| range.start + i < clamped).count();
     let f = before as f32 / total as f32;
     if c.rtl {
         c.x + c.w * (1.0 - f)
@@ -309,29 +325,37 @@ impl ShapedLine {
         self.width += shift;
     }
 
+    /// A cluster belongs to the range containing its first byte. Reordered runs
+    /// need the two extreme visual indices of the matching logical slice.
+    fn cluster_bounds(&self, range: Range<usize>) -> (usize, usize) {
+        if self.logical.is_empty() {
+            let at = |byte| self.clusters.partition_point(|c| (c.range.start as usize) < byte);
+            let first = at(range.start);
+            return (first, at(range.end).max(first));
+        }
+        let at = |byte| {
+            self.logical
+                .partition_point(|&i| (self.clusters[i as usize].range.start as usize) < byte)
+        };
+        let from = at(range.start);
+        match self.logical.get(from..at(range.end)) {
+            Some([]) | None => {
+                let next = self.logical.get(from).map_or(self.clusters.len(), |&i| i as usize);
+                (next, next)
+            }
+            Some([first, rest @ ..]) => {
+                let (low, high) =
+                    rest.iter().fold((*first, *first), |(lo, hi), &i| (lo.min(i), hi.max(i)));
+                (low as usize, high as usize + 1)
+            }
+        }
+    }
+
     /// Returns the clusters starting in byte `range` of the line, so that the cuts of adjacent
     /// ranges meet. A cluster split by the range start, such as a ligature, belongs to the range
     /// before.
     pub(crate) fn cut(&self, range: Range<usize>) -> Cut {
-        // A cluster belongs to the range holding its first character. `logical` finds those by
-        // byte; their clusters are an unbroken stretch of the line, so its ends are where the
-        // first and the last of them lie.
-        let starts = |i: u32| self.clusters[i as usize].range.start as usize;
-        let from = self.logical.partition_point(|&i| starts(i) < range.start);
-        let to = self.logical.partition_point(|&i| starts(i) < range.end);
-        let (first, end) = match self.logical.get(from..to) {
-            Some([]) | None => {
-                // Nothing starts in the range: it lies where the next cluster does.
-                let at = self.logical.get(from).map_or(self.clusters.len(), |&i| i as usize);
-                (at, at)
-            }
-            Some(pick) => {
-                // Visual indices of the range's clusters, which are one stretch of the line.
-                let low = pick.iter().copied().min().unwrap_or(0) as usize;
-                let high = pick.iter().copied().max().unwrap_or(0) as usize + 1;
-                (low, high)
-            }
-        };
+        let (first, end) = self.cluster_bounds(range);
         let glyph = |i: usize| self.clusters.get(i).map_or(self.glyphs.len(), |c| c.glyph as usize);
         let pen = |i: usize| self.clusters.get(i).map_or(self.width, |c| c.pen);
         Cut {
@@ -354,7 +378,19 @@ impl ShapedLine {
         if let Some(c) = self.clusters.iter().find(start) {
             return edge(text, c, index);
         }
-        if self.dir.is_rtl() { self.width } else { 0.0 }
+        // Hidden characters with a font of their own have no cluster: the caret stays after the
+        // text before them.
+        let before = |c: &&LineCluster| c.range.end as usize <= index;
+        let previous = if self.logical.is_empty() {
+            self.clusters.iter().rfind(before)
+        } else {
+            self.logical.iter().map(|&i| &self.clusters[i as usize]).rfind(before)
+        };
+        match previous {
+            Some(c) => edge(text, c, index),
+            None if self.dir.is_rtl() => self.width,
+            None => 0.0,
+        }
     }
 
     /// Returns the caret byte position nearest to `x`.
@@ -372,11 +408,10 @@ impl ShapedLine {
             f = 1.0 - f;
         }
         let cluster = &text[range.clone()];
-        let k = (f * cluster.graphemes(true).count() as f32).round() as usize;
-        cluster
-            .grapheme_indices(true)
-            .nth(k)
-            .map_or(range.end, |(i, _)| range.start + i)
+        match (f * shown(cluster).count() as f32).round() as usize {
+            0 => range.start,
+            k => shown(cluster).nth(k).map_or(range.end, |i| range.start + i),
+        }
     }
 
     /// Passes the horizontal spans of byte `range` to `span`, left to right, merged if adjacent.
@@ -422,12 +457,12 @@ enum Segment {
     Emoji(Range<usize>),
 }
 
-/// A cluster with source and glyph ranges relative to the fragment.
+/// A cluster with a source range relative to the fragment.
 struct RawCluster {
     /// Bytes covered in the UTF-8 source.
     source: Range<u32>,
-    /// Glyphs in the fragment's shared buffer.
-    glyphs: Range<usize>,
+    /// Consecutive glyphs in the shared buffer, in placement order.
+    glyph_count: usize,
     /// First character, for drawing and squeezing.
     base: char,
     /// Last character, for squeezing against the next cluster.
@@ -437,9 +472,8 @@ struct RawCluster {
 }
 
 /// Shape data stored contiguously so placement needs no per-cluster allocations.
-#[derive(Default)]
 struct RawShape {
-    /// Clusters and their ranges in the source and glyph buffers.
+    /// Clusters in placement order, with ranges in the source.
     clusters: Vec<RawCluster>,
     /// Glyphs referenced by the clusters.
     glyphs: Vec<ShapedGlyph>,
@@ -526,23 +560,38 @@ fn shape_clusters(
     } else {
         size / face.units_per_em()
     };
-    let mut shape = RawShape::default();
+    // Most cached words need one of each per character, often just one for CJK.
+    let count = if text.len() <= MAX_CACHED_WORD_BYTES {
+        text.chars().count()
+    } else {
+        0
+    };
+    let mut shape = RawShape {
+        clusters: Vec::with_capacity(count),
+        glyphs: Vec::with_capacity(count),
+    };
     shaper.shape(
         &face.at(settings.optical),
         settings,
         extra,
         text,
         scale,
-        |source, glyphs| {
-            let start = shape.glyphs.len();
+        |mut source, glyphs| {
             shape.glyphs.extend_from_slice(glyphs);
-            let cluster = &text[source.start as usize..source.end as usize];
+            let mut cluster = &text[source.start as usize..source.end as usize];
+            let marked = cluster.chars().any(sequence::ignorable);
+            // Starts at its first shown character, so that a range from there holds it.
+            if cluster.starts_with(hidden) {
+                let skipped = shown(cluster).next().unwrap_or(0);
+                source.start += skipped as u32;
+                cluster = &cluster[skipped..];
+            }
             shape.clusters.push(RawCluster {
                 source,
-                glyphs: start..shape.glyphs.len(),
+                glyph_count: glyphs.len(),
                 base: cluster.chars().next().unwrap_or(' '),
                 last: cluster.chars().next_back().unwrap_or(' '),
-                marked: cluster.chars().any(sequence::ignorable),
+                marked,
             });
         },
     );
@@ -713,7 +762,10 @@ impl GlyphCache {
                 Rc::new(self.shape_line((kind, style, size), text, (context, start), dir, levels))
             }
         };
-        let entry = self.lines.generations[0].entry(text.into()).or_default();
+        // Most text has just one style and size. Grow only when another shape is needed.
+        let entry = self.lines.generations[0]
+            .entry(text.into())
+            .or_insert_with(|| Vec::with_capacity(1));
         entry.push((params, digest, line.clone()));
         self.lines.count += 1;
         line
@@ -730,19 +782,12 @@ impl GlyphCache {
         (context, start): (&str, usize),
     ) -> Option<Rc<ShapedLine>> {
         let whole = text.len() == context.len();
-        let mut index = 0;
-        loop {
-            let line = {
-                let (found, kept, line) =
-                    self.lines.generations[generation].get(text)?.get(index)?;
-                index += 1;
-                if *found != params || *kept != digest {
-                    continue;
-                }
-                line.clone()
-            };
+        for (found, kept, line) in self.lines.generations[generation].get(text)? {
+            if *found != params || *kept != digest {
+                continue;
+            }
             if line.context.is_empty() || (whole && line.own_context) {
-                return Some(line);
+                return Some(line.clone());
             }
             let (kind, style, ..) = params;
             let mut punctuation = PunctuationContext::new(context);
@@ -753,9 +798,10 @@ impl GlyphCache {
                 })
             });
             if same {
-                return Some(line);
+                return Some(line.clone());
             }
         }
+        None
     }
 
     fn shape_line(
@@ -833,13 +879,9 @@ impl GlyphCache {
         line.last = placement.prev;
         line.glyphs.shrink_to_fit();
         line.clusters.shrink_to_fit();
-        {
-            let ShapedLine {
-                clusters, logical, ..
-            } = &mut line;
-            logical.extend(0..clusters.len() as u32);
-            logical.sort_unstable_by_key(|&i| clusters[i as usize].range.start);
-            logical.shrink_to_fit();
+        if !line.clusters.is_sorted_by_key(|c| c.range.start) {
+            line.logical = (0..line.clusters.len() as u32).collect();
+            line.logical.sort_unstable_by_key(|&i| line.clusters[i as usize].range.start);
         }
         line
     }
@@ -1179,8 +1221,10 @@ impl GlyphCache {
             ..
         } = placement;
         let offset = offset as u32;
+        let mut remaining = fragment.glyphs.as_slice();
         for cluster in &fragment.clusters {
-            let glyphs = &fragment.glyphs[cluster.glyphs.clone()];
+            let (glyphs, rest) = remaining.split_at(cluster.glyph_count);
+            remaining = rest;
             let base = cluster.base;
             let source = cluster.source.start + offset..cluster.source.end + offset;
             let mut x = *pen;

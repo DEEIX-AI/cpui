@@ -215,6 +215,23 @@ assert!(!rounded.is_dark());
 If you set the `accent` field directly, also set `accent_hover`, `accent_active`, `ring` and
 `selection`; otherwise hover and focus keep the old color. `with_accent` updates all of them.
 
+For a tool denser than `compact()` makes it, set the heights and spacing themselves. A smaller
+font alone does not do it: `with_font_size` takes pixels, and controls stay as tall under smaller
+text, which leaves small text in large boxes.
+
+```rust
+use cpui::Theme;
+
+let mut dense = Theme::light().with_font_size(13);
+(dense.control_height_sm, dense.control_height, dense.control_height_lg) = (18.0, 22.0, 28.0);
+(dense.row_height, dense.spacing) = (20.0, 4.0);
+(dense.radius_sm, dense.radius, dense.radius_lg) = (2.0, 3.0, 6.0);
+assert!(dense.control_height < Theme::light().compact().control_height);
+```
+
+Use the same values for the light and the dark theme. A larger system text size still adds to the
+heights.
+
 ### 5.3 Switching at runtime
 
 An app can change the appearance and the theme at runtime. The current frame is rebuilt with the
@@ -531,7 +548,12 @@ multiply.
 
 Hover, switch, checkbox and focus changes transition over the `motion` duration. During a
 transition, only the affected widget is redrawn. Set `motion` to 0 to disable all transitions.
-It is the master switch: turning it back on restores the per-effect choices below.
+Turning it back on restores the per-effect choices below.
+
+With motion off, spinners (including those in buttons), progress bars and rings, and skeletons
+stay still. Use `Options::pause_loading_when_unfocused(true)` to pause just these animations
+while another window has the keyboard. Progress updates still appear on the next frame.
+The theme determines which animations resume when focus returns.
 
 In custom widgets, `ui.animate(key, target)` returns a value that moves toward the target at the
 same pace:

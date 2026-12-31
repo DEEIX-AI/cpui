@@ -1,15 +1,17 @@
 //! The renderer and frame drawing.
 
 use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Duration;
 
 use winit::window::Window;
 
 use crate::cache::StrokeCache;
 use crate::draw::canvas::{Canvas, IRect, Scratch, Wall};
 use crate::draw::frame::Pending;
-use crate::geometry::{pixel, pixel_round};
+use crate::geometry::{PIXEL_LIMIT, pixel, pixel_round};
 use crate::parallel;
 use crate::present::{self, Presenter};
 use crate::region::Region;
@@ -19,7 +21,8 @@ use crate::text::glyphs::GlyphCache;
 use crate::text::line::{Direction, TextCluster};
 use crate::wallpaper::{Map, Wallpaper};
 use crate::{
-    Color, Covered, DesktopTextSettings, Error, Font, FontSet, Frame, Rect, TextAntialias,
+    Color, Covered, DesktopTextSettings, Error, Font, FontSet, Frame, PixelRect, Rect,
+    TextAntialias,
 };
 
 /// Holds the fonts, glyph cache and presentation target, and draws whole frames.
@@ -55,9 +58,10 @@ pub struct Renderer {
     damage: Option<Region>,
     /// Pixels declared to move next frame; see [`Self::scroll_next_frame`].
     moved: Option<Move>,
-    /// Changes of recent frames, `[0]` the last; `None` means everything. Buffers rotate, so a
-    /// redraw must catch up on them.
-    history: [Option<Change>; HISTORY],
+    /// Recent partial frames, newest first. A full frame invalidates all older changes.
+    history: VecDeque<Change>,
+    /// See [`Self::changed_rects`].
+    changed: Region,
     /// The next frame must be redrawn whole.
     stale: bool,
     /// See [`Self::set_wallpaper`]; windows may share one.
@@ -542,7 +546,6 @@ const HISTORY: usize = 4;
 type Move = (IRect, (i32, i32));
 
 /// What a drawn frame changed: the pixels it moved, then the areas it redrew.
-#[derive(Clone, Copy)]
 struct Change {
     damage: Region,
     moved: Option<Move>,
@@ -555,32 +558,29 @@ struct Change {
 /// what an earlier frame redrew inside it moves along with the later frames. Otherwise, and with
 /// a wallpaper, which stays in place behind the content, the moved rectangles are redrawn.
 fn plan(
-    damage: Region,
+    damage: &Region,
     moved: Option<Move>,
     age: Option<u32>,
     wall: bool,
-    all: IRect,
-    history: &[Option<Change>; HISTORY],
+    history: &VecDeque<Change>,
 ) -> Option<(Region, Option<Move>)> {
-    let missed = history.get(..age?.checked_sub(1)? as usize)?;
-    if missed.iter().any(Option::is_none) {
+    if age == Some(1) && moved.is_none() {
+        return Some((*damage, None));
+    }
+    let missed = age?.checked_sub(1)? as usize;
+    if missed > history.len() {
         return None;
     }
-    let changes = || missed.iter().flatten();
-    let mut region = damage;
-    let mut moves = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
-    let shared = match moves.next() {
-        Some(&(first, _)) if !wall && moves.all(|&(rect, _)| rect == first) => {
-            Some(first.intersect(all))
-        }
-        Some(_) => {
-            let moved = moved.iter().chain(changes().filter_map(|c| c.moved.as_ref()));
-            moved.for_each(|&(rect, _)| region.add(rect));
-            None
-        }
-        None => None,
-    };
-    let Some(rect) = shared.filter(|rect| !rect.is_empty()) else {
+    let changes = || history.iter().take(missed);
+    let mut region = *damage;
+    let mut moves = moved
+        .iter()
+        .chain(changes().filter_map(|c| c.moved.as_ref()))
+        .map(|&(rect, _)| rect);
+    let first = moves.next();
+    let shared = first.filter(|&rect| !wall && moves.clone().all(|other| other == rect));
+    let Some(rect) = shared else {
+        first.into_iter().chain(moves).for_each(|rect| region.add(rect));
         changes().for_each(|c| region.merge(&c.damage));
         return Some((region, None));
     };
@@ -602,33 +602,6 @@ fn plan(
         return Some((region, None));
     }
     Some((region, (by != (0, 0)).then_some((rect, by))))
-}
-
-/// The parts of `rect` that moving its pixels by `(dx, dy)` leaves behind.
-fn left_behind(rect: IRect, (dx, dy): (i32, i32)) -> [IRect; 2] {
-    let rows = if dy > 0 {
-        IRect {
-            y1: rect.y0 + dy,
-            ..rect
-        }
-    } else {
-        IRect {
-            y0: rect.y1 + dy,
-            ..rect
-        }
-    };
-    let columns = if dx > 0 {
-        IRect {
-            x1: rect.x0 + dx,
-            ..rect
-        }
-    } else {
-        IRect {
-            x0: rect.x1 + dx,
-            ..rect
-        }
-    };
-    [rows, columns]
 }
 
 /// Damage reaching this many tenths of the window redraws it whole.
@@ -662,6 +635,28 @@ pub(crate) struct Images {
     pub(crate) serial: u64,
 }
 
+fn valid_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    }
+}
+
+/// Only logical inputs go through the truncating conversion.
+fn image_pixels(width: f32, height: f32, scale: f32) -> (u32, u32) {
+    ((width * scale) as u32, (height * scale) as u32)
+}
+
+fn image_size(w: u32, h: u32) -> (u32, u32) {
+    // Both edges must be drawable and a buffer must fit in the address space.
+    let fits = w.checked_mul(h).is_some_and(|n| n as usize <= isize::MAX as usize / 4);
+    if w.max(h) > PIXEL_LIMIT as u32 || !fits {
+        return (0, 0);
+    }
+    (w, h)
+}
+
 /// A frame rendered offscreen; each pixel is `0xAARRGGBB`.
 ///
 /// # Examples
@@ -685,6 +680,29 @@ pub struct Snapshot {
     pub width: u32,
     /// The height in physical pixels.
     pub height: u32,
+}
+
+impl Snapshot {
+    fn blank(width: u32, height: u32) -> Self {
+        Self {
+            width,
+            height,
+            pixels: vec![0; width as usize * height as usize],
+        }
+    }
+
+    fn resize(&mut self, width: u32, height: u32) {
+        let len = width as usize * height as usize;
+        // Reuse storage during a drag, but release a much larger canvas.
+        if len <= self.pixels.capacity() / 4 {
+            *self = Self::blank(width, height);
+        } else {
+            self.width = width;
+            self.height = height;
+            self.pixels.clear();
+            self.pixels.resize(len, 0);
+        }
+    }
 }
 
 /// Coverage tables for dark ink (`[0]`, light surfaces) and light ink (`[1]`, dark surfaces).
@@ -869,9 +887,76 @@ impl Renderer {
         background: Color,
         fonts: &FontSet,
     ) -> Result<Renderer, Error> {
-        let target = Self::image_target(width, height, scale);
+        let preload = FontPreload::new(fonts)?;
+        Ok(Self::offscreen_with_preload(
+            width, height, scale, background, preload,
+        ))
+    }
+
+    /// Creates an offscreen renderer with the given physical pixel dimensions.
+    ///
+    /// Use the pixel size of the host's texture directly, even at fractional display scales.
+    /// The logical bounds are the pixel dimensions divided by `scale`. A nonpositive or
+    /// nonfinite scale uses 1. Sizes too large to represent give an empty image.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let renderer = Renderer::offscreen_physical(901, 600, 1.75, Color::hex(0xffffff))?;
+    /// assert_eq!(renderer.logical_size(), (901.0 / 1.75, 600.0 / 1.75));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn offscreen_physical(
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        background: Color,
+    ) -> Result<Renderer, Error> {
+        Self::offscreen_physical_with(width_px, height_px, scale, background, &FontSet::default())
+    }
+
+    /// Creates a renderer like [`Self::offscreen_physical`] with the fonts and weights in `fonts`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when no usable font can be found.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, FontSet, FontSpec, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut fonts = FontSet::default();
+    /// fonts.ui.push(FontSpec::Name("Georgia".into()));
+    /// let r = Renderer::offscreen_physical_with(901, 600, 1.75, Color::hex(0), &fonts)?;
+    /// assert_eq!(r.snapshot().unwrap().width, 901);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn offscreen_physical_with(
+        width_px: u32,
+        height_px: u32,
+        scale: f32,
+        background: Color,
+        fonts: &FontSet,
+    ) -> Result<Renderer, Error> {
         let fonts = FontSystem::new(fonts)?;
-        Ok(Self::with_target(target, fonts, scale, background))
+        let target = Self::image_target((width_px, height_px));
+        Ok(Self::with_target(
+            target,
+            fonts,
+            valid_scale(scale),
+            background,
+        ))
     }
 
     /// Like [`Self::offscreen_with`], with fonts loaded ahead by [`FontPreload`].
@@ -884,18 +969,15 @@ impl Renderer {
         background: Color,
         fonts: FontPreload,
     ) -> Renderer {
-        let target = Self::image_target(width, height, scale);
+        let scale = valid_scale(scale);
+        let target = Self::image_target(image_pixels(width, height, scale));
         Self::with_target(target, FontSystem::from_preload(fonts), scale, background)
     }
 
-    fn image_target(width: f32, height: f32, scale: f32) -> Target {
-        let (w, h) = ((width * scale) as u32, (height * scale) as u32);
+    fn image_target((w, h): (u32, u32)) -> Target {
+        let (w, h) = image_size(w, h);
         Target::Image(Images {
-            images: vec![Snapshot {
-                pixels: vec![0; (w * h) as usize],
-                width: w,
-                height: h,
-            }],
+            images: vec![Snapshot::blank(w, h)],
             last: 0,
             drawn: vec![0],
             serial: 0,
@@ -927,7 +1009,8 @@ impl Renderer {
             threads: 0,
             damage: None,
             moved: None,
-            history: [None; HISTORY],
+            history: VecDeque::new(),
+            changed: Region::EMPTY,
             stale: true,
             wallpaper: None,
             wall_map: (Vec::new(), Vec::new()),
@@ -943,22 +1026,20 @@ impl Renderer {
     #[must_use]
     pub fn with_buffers(mut self, buffers: usize) -> Renderer {
         if let Target::Image(images) = &mut self.target {
-            let first = &images.images[0];
-            let blank = Snapshot {
-                pixels: vec![0; first.pixels.len()],
-                width: first.width,
-                height: first.height,
-            };
-            images.images.resize_with(buffers.max(1), || Snapshot {
-                pixels: blank.pixels.clone(),
-                ..blank
-            });
+            // Preserve the last completed frame even when its slot is being removed.
+            images.images.swap(0, images.last);
+            images.last = 0;
+            let (w, h) = (images.images[0].width, images.images[0].height);
+            images.images.resize_with(buffers.max(1), || Snapshot::blank(w, h));
             images.drawn = vec![0; images.images.len()];
+            self.history.clear();
         }
         self
     }
 
     /// Returns the last completed offscreen frame, or `None` for a window.
+    ///
+    /// Changing the image's physical size leaves a blank snapshot until the next draw.
     pub fn snapshot(&self) -> Option<&Snapshot> {
         match &self.target {
             Target::Window(..) => None,
@@ -1087,11 +1168,7 @@ impl Renderer {
     /// The window keeps its physical size, so its logical size shrinks or grows. Glyphs are
     /// rasterized at the new size and stay sharp.
     pub fn set_zoom(&mut self, zoom: f32) {
-        let zoom = if zoom.is_finite() && zoom > 0.0 {
-            zoom
-        } else {
-            1.0
-        };
+        let zoom = valid_scale(zoom);
         if zoom == self.zoom {
             return;
         }
@@ -1173,9 +1250,105 @@ impl Renderer {
         self.stale |= (presenter.size(), self.scale) != before;
     }
 
+    /// Resizes an offscreen image in logical pixels, keeping its fonts, zoom and drawing settings.
+    ///
+    /// The display scale determines the physical image size before zoom. A nonpositive or
+    /// nonfinite scale uses 1. Nonpositive dimensions give an empty image. Changing the physical
+    /// size or scale redraws the whole next frame. Does nothing for a window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(200.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.resize_offscreen(320.0, 180.0, 1.5);
+    /// assert_eq!(renderer.snapshot().unwrap().width, 480);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize_offscreen(&mut self, width: f32, height: f32, scale: f32) {
+        let scale = valid_scale(scale);
+        let (w, h) = image_pixels(width, height, scale);
+        self.resize_offscreen_physical(w, h, scale);
+    }
+
+    /// Resizes an offscreen image in physical pixels, keeping its fonts, zoom and drawing settings.
+    ///
+    /// A change in scale alone keeps the buffers and redraws the whole next frame.
+    /// A nonpositive or nonfinite scale uses 1. Sizes too large to represent give an empty image.
+    /// Does nothing for a window.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut r = Renderer::offscreen(320.0, 180.0, 1.0, Color::hex(0))?;
+    /// r.resize_offscreen_physical(915, 908, 1.75);
+    /// let image = r.snapshot().unwrap();
+    /// assert_eq!((image.width, image.height), (915, 908));
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn resize_offscreen_physical(&mut self, width_px: u32, height_px: u32, scale: f32) {
+        let Target::Image(images) = &mut self.target else {
+            return;
+        };
+        let scale = valid_scale(scale);
+        let (w, h) = image_size(width_px, height_px);
+        let first = &images.images[0];
+        if (w, h) != (first.width, first.height) {
+            for image in &mut images.images {
+                image.resize(w, h);
+            }
+            images.drawn.fill(0);
+        } else if scale == self.display {
+            return;
+        }
+        self.display = scale;
+        self.scale = scale * self.zoom;
+        // Hints and uploads for the old viewport no longer describe this image.
+        self.base.clear();
+        self.cover = None;
+        self.changed.clear();
+        self.stale = true;
+    }
+
+    /// Sets how long an Apple window keeps its spare `IOSurface` after each presentation.
+    ///
+    /// Applies from the next presented frame. `None` restores the two-second default. Durations
+    /// below 100 ms use 100 ms so an animation can reuse its buffers. The displayed surface
+    /// is unaffected. Does nothing offscreen or on other platforms.
+    ///
+    /// A short timeout can lower the memory footprint between frames at the cost of extra
+    /// wake-ups. Schedule idle work using [`Self::purgeable_at`] after each presentation
+    /// and each call to [`Self::make_idle_purgeable`].
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use std::time::Duration;
+    ///
+    /// # fn configure(renderer: &mut cpui_render::Renderer) {
+    /// renderer.set_spare_surface_idle_timeout(Some(Duration::from_millis(200)));
+    /// # }
+    /// ```
+    pub fn set_spare_surface_idle_timeout(&mut self, timeout: Option<Duration>) {
+        #[cfg(target_vendor = "apple")]
+        if let Target::Window(_, presenter) = &mut self.target {
+            presenter.set_spare_surface_idle_timeout(timeout);
+        }
+        #[cfg(not(target_vendor = "apple"))]
+        let _ = timeout;
+    }
+
     /// Returns when to call [`Self::make_idle_purgeable`], or `None` once done or offscreen.
     ///
-    /// Drawing may stop before then, so schedule a wake-up.
+    /// Drawing may stop before then, so schedule a wake-up. Check again after each call
+    /// to [`Self::make_idle_purgeable`], as another buffer may be due later.
     pub fn purgeable_at(&self) -> Option<crate::Instant> {
         match &self.target {
             Target::Window(_, presenter) => presenter.purgeable_at(),
@@ -1187,12 +1360,18 @@ impl Renderer {
     /// on Apple platforms, and elsewhere releases the window buffers (except Wayland) until the
     /// next frame.
     ///
-    /// Does nothing until enough time has passed since the last frame.
+    /// On Apple platforms, drawing buffers are released after two idle seconds even if the
+    /// [spare surface](Self::set_spare_surface_idle_timeout) has a different timeout.
     pub fn make_idle_purgeable(&mut self) {
-        self.release_scratch();
         if let Target::Window(_, presenter) = &mut self.target {
+            #[cfg(target_vendor = "apple")]
+            if !presenter.make_idle_purgeable(crate::Instant::now()) {
+                return;
+            }
+            #[cfg(not(target_vendor = "apple"))]
             presenter.make_idle_purgeable();
         }
+        self.release_scratch();
     }
 
     /// Releases the buffers a peak frame grew, which an idle or hidden renderer needs no longer.
@@ -1224,25 +1403,32 @@ impl Renderer {
 
     /// Sets whether the window is fully invisible (covered, minimized, or on another desktop).
     ///
-    /// The drawing buffers are released, and Apple platforms make the displayed buffer purgeable
-    /// too. Do not draw while invisible, and redraw as soon as it is visible, as the content may
-    /// be gone. Does nothing offscreen.
+    /// The drawing buffers are released. Apple platforms make the displayed buffer purgeable too,
+    /// except on macOS while the window is still on screen, only covered or on another desktop:
+    /// Mission Control shows what it holds. Do not draw while invisible, and redraw as soon as it
+    /// is visible, as the content may be gone. Does nothing offscreen.
     pub fn set_occluded(&mut self, occluded: bool) {
         if occluded {
             self.release_scratch();
         }
-        if let Target::Window(_, presenter) = &mut self.target {
-            self.stale |= presenter.set_occluded(occluded);
+        if let Target::Window(window, presenter) = &mut self.target {
+            self.stale |= presenter.set_occluded(occluded, window);
         }
     }
 
-    /// Returns the size of the window or offscreen image in logical pixels.
-    pub fn logical_size(&self) -> (f32, f32) {
+    // Damage and scroll copies use the same physical bounds. A resize invalidates both.
+    fn pixel_bounds(&self) -> IRect {
         let (w, h) = match &self.target {
             Target::Window(_, presenter) => presenter.size(),
             Target::Image(images) => (images.images[0].width, images.images[0].height),
         };
-        (w as f32 / self.scale, h as f32 / self.scale)
+        IRect::new(0, 0, w as i32, h as i32)
+    }
+
+    /// Returns the size of the window or offscreen image in logical pixels.
+    pub fn logical_size(&self) -> (f32, f32) {
+        let bounds = self.pixel_bounds();
+        (bounds.x1 as f32 / self.scale, bounds.y1 as f32 / self.scale)
     }
 
     /// Declares that the next [`Self::draw`] covers `rect` with opaque content, so the background
@@ -1263,12 +1449,44 @@ impl Renderer {
         }
     }
 
+    /// The most rectangles [`Self::changed_rects`] returns.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// assert_eq!(cpui_render::Renderer::MAX_CHANGED_RECTS, 16);
+    /// ```
+    pub const MAX_CHANGED_RECTS: usize = crate::region::MAX;
+
+    /// Returns where the last frame drawn may differ from the one before it: what to upload to
+    /// keep a copy of the image, such as a texture, up to date. None when it changed nothing;
+    /// the whole image when no damage was declared for it, as after a resize.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cpui_render::{Color, Rect, Renderer};
+    ///
+    /// # fn main() -> Result<(), cpui_render::Error> {
+    /// let mut renderer = Renderer::offscreen(100.0, 100.0, 1.0, Color::hex(0xffffff))?;
+    /// renderer.draw(|_| {});
+    /// renderer.damage_next_frame(Rect::new(10.0, 10.0, 20.0, 20.0));
+    /// renderer.draw(|_| {});
+    /// let areas: Vec<_> = renderer.changed_rects().map(|r| (r.width, r.height)).collect();
+    /// assert_eq!(areas, [(20, 20)]);
+    /// # Ok(())
+    /// # }
+    /// ```
+    pub fn changed_rects(&self) -> impl Iterator<Item = PixelRect> + '_ {
+        self.changed.iter().copied().map(PixelRect::from)
+    }
+
     /// Declares that only `rect` (logical pixels) changes next frame; calls accumulate.
     ///
     /// Without a declaration the whole frame is redrawn. With one, only these areas and those the
     /// current buffer missed are redrawn.
     pub fn damage_next_frame(&mut self, rect: Rect) {
-        let area = rect.to_pixels_outer(self.scale);
+        let area = rect.to_pixels_outer(self.scale).intersect(self.pixel_bounds());
         self.damage.get_or_insert(Region::EMPTY).add(area);
     }
 
@@ -1306,45 +1524,30 @@ impl Renderer {
             true => pixel_round(v * scale),
             false => pixel(inward(v * scale)),
         };
+        // Only visible pixels can be copied. Clip before finding the exposed edges.
+        let bounds = self.pixel_bounds();
+        let outer = area.to_pixels_outer(scale).intersect(bounds);
         let inner = IRect {
             x0: edge(area.x, f32::ceil),
             y0: edge(area.y, f32::ceil),
             x1: edge(area.right(), f32::floor),
             y1: edge(area.bottom(), f32::floor),
-        };
+        }
+        .intersect(bounds);
         let by = ((dx * scale).round() as i32, (dy * scale).round() as i32);
         let copied = self.moved.is_none()
             && whole(dx)
             && whole(dy)
             && by.0.unsigned_abs() < inner.width() as u32
             && by.1.unsigned_abs() < inner.height() as u32;
+        let damage = self.damage.get_or_insert(Region::EMPTY);
         if !copied {
-            self.damage_next_frame(area);
+            damage.add(outer);
             return;
         }
         self.moved = Some((inner, by));
-        let outer = area.to_pixels_outer(scale);
-        let damage = self.damage.get_or_insert(Region::EMPTY);
-        let part = [
-            IRect {
-                y1: inner.y0,
-                ..outer
-            },
-            IRect {
-                y0: inner.y1,
-                ..outer
-            },
-            IRect {
-                x1: inner.x0,
-                ..outer
-            },
-            IRect {
-                x0: inner.x1,
-                ..outer
-            },
-        ];
-        let strips = left_behind(inner, by).into_iter().chain(part);
-        strips.filter(|strip| !strip.is_empty()).for_each(|strip| damage.add(strip));
+        // Redraw both the newly exposed pixels and the partially covered fringe.
+        damage.add_except(outer, inner.copy_destination(by));
     }
 
     /// Draws a frame and presents it (offscreen, only into the image).
@@ -1383,8 +1586,9 @@ impl Renderer {
             self.gamma = gammas_for(contrast);
             self.stale = true;
         }
+        self.changed.clear();
         if !self.stale
-            && self.damage.as_ref().is_some_and(|r| r.area() == 0)
+            && self.damage.as_ref().is_some_and(Region::is_empty)
             && match &self.target {
                 Target::Window(_, presenter) => presenter.retains(
                     #[cfg(windows)]
@@ -1417,8 +1621,8 @@ impl Renderer {
             Covered::new(area, [0.0; 4])
         });
         let declared = self.damage.take();
+        let requested = declared.as_ref().filter(|_| !self.stale);
         let moved = self.moved.take().filter(|_| !self.stale);
-        let requested = declared.filter(|_| !self.stale);
         let history = &self.history;
         let based: &[(IRect, u32)] = if transparent { &[] } else { &self.base };
         let (pending, threads) = (&mut self.pending, self.threads);
@@ -1431,8 +1635,10 @@ impl Renderer {
         };
         let (wall_map, wall_span) = (&mut self.wall_map, &mut self.wall_span);
         let (wall_rects, row, seam) = (&mut self.wall_rects, &mut self.row, &mut self.seam);
+        let mut image = None;
         let mut paint = |mut canvas: Canvas<'_>, age: Option<u32>| {
             let all = IRect::new(0, 0, canvas.width as i32, canvas.height as i32);
+            image = Some(all);
             canvas.alpha = transparent;
             if let Some(wallpaper) = wallpaper {
                 let size = (canvas.width, canvas.height);
@@ -1465,7 +1671,9 @@ impl Renderer {
                     bounds,
                     limit: all,
                     shift: (0, 0),
+                    origin: (0, 0),
                     opacity: 1.0,
+                    row: None,
                     background,
                     based,
                     toward: None,
@@ -1476,22 +1684,19 @@ impl Renderer {
             };
             // An `age`-frames-old buffer needs the later changes; unknown or too old redraws all.
             let total = i64::from(all.x1) * i64::from(all.y1);
-            let plan = requested
-                .and_then(|damage| plan(damage, moved, age, wall.is_some(), all, history))
-                .filter(|(r, _)| r.area() * 10 < total * PARTIAL_LIMIT);
-            if let Some((region, moved)) = plan {
-                let mut painted = Region::EMPTY;
+            if let Some(damage) = requested
+                && let Some((mut region, moved)) = plan(damage, moved, age, wall.is_some(), history)
+                && region.area() * 10 < total * PARTIAL_LIMIT
+            {
                 if let Some((rect, by)) = moved {
                     canvas.threads = threads_for(rect.pixels());
                     canvas.move_rect(rect, by, seam);
-                    painted.add(rect);
                 }
                 for &rect in region.iter() {
                     let rect = rect.intersect(all);
                     if rect.is_empty() {
                         continue;
                     }
-                    painted.add(rect);
                     let mut canvas = canvas.limited(rect);
                     canvas.threads = threads_for(rect.pixels());
                     if transparent {
@@ -1506,7 +1711,11 @@ impl Renderer {
                     }
                     draw(canvas);
                 }
-                return Some(painted);
+                // Report copied pixels to the presenter without painting them again.
+                if let Some((rect, _)) = moved {
+                    region.add(rect);
+                }
+                return Some(region);
             }
 
             canvas.threads = threads_for(all.pixels());
@@ -1534,10 +1743,8 @@ impl Renderer {
         };
 
         // A presenter that finds no buffer returns without painting.
-        let mut ran = false;
         let drawn = match &mut self.target {
             Target::Window(window, presenter) => presenter.frame(|canvas, age| {
-                ran = true;
                 let painted = paint(canvas, age);
                 window.pre_present_notify();
                 painted
@@ -1548,7 +1755,6 @@ impl Renderer {
                 let age = (drawn != 0).then(|| (images.serial + 1 - drawn) as u32);
                 let image = &mut images.images[k];
                 let (w, h) = (image.width as usize, image.height as usize);
-                ran = true;
                 let _ = paint(Canvas::new(&mut image.pixels, w, h, w), age);
                 images.serial += 1;
                 (images.drawn[k], images.last) = (images.serial, k);
@@ -1556,9 +1762,27 @@ impl Renderer {
             }
         };
         self.base.clear();
-        if drawn && ran {
-            self.history.rotate_right(1);
-            self.history[0] = requested.map(|damage| Change { damage, moved });
+        if drawn && let Some(image) = image {
+            // Against the last frame, not what a rotating buffer had to catch up on.
+            if let Some(damage) = requested {
+                self.changed.merge(damage);
+                if let Some((rect, _)) = moved {
+                    self.changed.add(rect);
+                }
+                // A single offscreen buffer is always current. Only rotating buffers need history.
+                if !matches!(&self.target, Target::Image(images) if images.images.len() == 1) {
+                    if self.history.len() == HISTORY {
+                        self.history.pop_back();
+                    }
+                    self.history.push_front(Change {
+                        damage: *damage,
+                        moved,
+                    });
+                }
+            } else {
+                self.changed.add(image);
+                self.history.clear();
+            }
             self.stale = false;
         } else if drawn {
             // Nothing of this frame reached a buffer: the next one draws everything.
@@ -1594,18 +1818,18 @@ impl Renderer {
         height: f32,
         mut paint: impl FnMut(&mut Frame<'_>),
     ) -> Snapshot {
-        let (w, h) = (
-            (width * self.scale).round().max(0.0) as usize,
-            (height * self.scale).round().max(0.0) as usize,
-        );
         // Clear, and drawn once: the canvas keeps alpha.
-        let mut pixels = vec![0; w * h];
+        let mut image = Snapshot::blank(
+            (width * self.scale).round() as u32,
+            (height * self.scale).round() as u32,
+        );
+        let (w, h) = (image.width as usize, image.height as usize);
         let mut glyphs = self.fonts.0.borrow_mut();
         glyphs.note_scale(self.scale);
         glyphs.new_frame();
         let bounds = Rect::new(0.0, 0.0, width, height);
         {
-            let mut canvas = Canvas::new(&mut pixels, w, h, w);
+            let mut canvas = Canvas::new(&mut image.pixels, w, h, w);
             canvas.alpha = true;
             canvas.threads = thread_count(self.threads, w * h);
             let mut frame = Frame {
@@ -1621,7 +1845,9 @@ impl Renderer {
                 bounds,
                 limit: IRect::new(0, 0, w as i32, h as i32),
                 shift: (0, 0),
+                origin: (0, 0),
                 opacity: 1.0,
+                row: None,
                 background: 0,
                 based: &[],
                 toward: None,
@@ -1630,11 +1856,7 @@ impl Renderer {
             paint(&mut frame);
             frame.flush();
         }
-        Snapshot {
-            pixels,
-            width: w as u32,
-            height: h as u32,
-        }
+        image
     }
 }
 

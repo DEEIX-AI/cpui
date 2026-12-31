@@ -81,7 +81,8 @@ impl SingleInstance {
     /// [`Error::Unavailable`] when the system gives no place to keep the name, and
     /// [`Error::Unreachable`] when an instance holds it but does not take the arguments within
     /// a few seconds, as one that hangs, or that runs elevated on Windows when this process does
-    /// not. An application may run on regardless, losing the guarantee of one instance.
+    /// not, or on Windows when a user who is not an administrator took the name first, who is
+    /// sent nothing. An application may run on regardless, losing the guarantee of one instance.
     ///
     /// # Examples
     ///

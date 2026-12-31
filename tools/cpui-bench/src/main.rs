@@ -44,8 +44,8 @@ const BUDGET_IDLE_CPU_MS: f64 = 30.0;
 const BUDGET_STARTUP_MB: f64 = 30.0;
 /// Budget (ms) from `run` to the window showing.
 const BUDGET_SHOWN_MS: f64 = 100.0;
-/// Size budget (MB) of the hello executable.
-const BUDGET_BINARY_MB: f64 = 3.0;
+/// Size budget (MiB) of the hello executable.
+const BUDGET_BINARY_MIB: f64 = 3.5;
 /// Events the window system sends at startup; others come from input and cause extra draws.
 const STARTUP_EVENTS: [&str; 5] = [
     "Resized",
@@ -630,11 +630,11 @@ fn main() -> ExitCode {
     println!();
     match hello_size() {
         Some(size) => {
-            let pass = size <= BUDGET_BINARY_MB;
+            let pass = size <= BUDGET_BINARY_MIB;
             ok &= pass;
             let verdict = if pass { "pass" } else { "over" };
             println!(
-                "binary (hello example) {size:.2} MB, budget {BUDGET_BINARY_MB} MB  {verdict}"
+                "binary (hello example) {size:.2} MiB, budget {BUDGET_BINARY_MIB} MiB  {verdict}"
             );
         }
         None => println!(

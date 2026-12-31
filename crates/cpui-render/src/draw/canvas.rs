@@ -9,6 +9,9 @@ use crate::parallel;
 use crate::text::glyphs::GlyphFormat;
 use crate::vector::{VectorScratch, draw_strokes_direct};
 
+mod bitmap;
+pub use bitmap::Bitmap;
+pub(crate) use bitmap::{Pixels, byte_len};
 mod layer;
 mod shade;
 mod wall;
@@ -16,6 +19,17 @@ mod wide;
 
 pub(crate) use shade::{Ink, Shade};
 pub(crate) use wall::{Tinted, Wall};
+
+/// What shows through the inner edge of a rounded fill.
+#[derive(Clone, Copy)]
+pub(super) enum Backdrop<'a> {
+    Wallpaper(Tinted<'a>),
+    Border {
+        area: IRect,
+        radii: [f32; 4],
+        color: u32,
+    },
+}
 
 /// A rectangle in physical pixels, half-open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,6 +58,11 @@ impl IRect {
             x1: self.x1 + dx,
             y1: self.y1 + dy,
         }
+    }
+
+    /// The part of the rectangle filled by copying its own pixels by `by`.
+    pub(crate) fn copy_destination(self, by: (i32, i32)) -> IRect {
+        self.intersect(self.translate(by))
     }
 
     /// May return an empty rectangle.
@@ -139,13 +158,7 @@ impl<'a> Canvas<'a> {
     /// it leaves behind keep their old values for the caller to redraw.
     pub(crate) fn move_rect(&mut self, rect: IRect, (dx, dy): (i32, i32), seam: &mut Vec<u32>) {
         let rect = rect.intersect(IRect::new(0, 0, self.width as i32, self.height as i32));
-        // Where the pixels land within `rect`.
-        let to = IRect {
-            x0: rect.x0 + dx.max(0),
-            y0: rect.y0 + dy.max(0),
-            x1: rect.x1 + dx.min(0),
-            y1: rect.y1 + dy.min(0),
-        };
+        let to = rect.copy_destination((dx, dy));
         if to.is_empty() || (dx, dy) == (0, 0) {
             return;
         }
@@ -227,74 +240,66 @@ fn div255(x: u32) -> u32 {
     (x + 128 + ((x + 128) >> 8)) >> 8
 }
 
-/// Blends the non-premultiplied `src` over `dst` with coverage `cov` (0–255); opaque result.
+/// Fills a solid run between corner arcs or across a square rectangle.
 #[inline(always)]
-fn blend(dst: u32, src: u32, cov: u32) -> u32 {
-    let a = (src >> 24) & 0xff;
+fn fill_span(row: &mut [u32], x: i32, y: i32, color: u32, alpha: bool, tint: Option<Tinted<'_>>) {
+    if let Some(tint) = tint {
+        tint.write(y, x, row);
+    } else if color >> 24 == 0xff {
+        row.fill(color);
+    } else if alpha {
+        wide::mix_span_alpha(row, color, color >> 24);
+    } else {
+        wide::mix_span(row, color, color >> 24);
+    }
+}
 
+/// Blends straight `src` at coverage `cov` (0–255) over an opaque or premultiplied canvas.
+#[inline(always)]
+fn blend(dst: u32, src: u32, cov: u32, alpha: bool) -> u32 {
+    let a = src >> 24;
     if a == 0 || cov == 0 {
         return dst;
     }
 
     let sa = div255(a * cov);
-
     if sa >= 255 {
-        return src | 0xff00_0000;
+        src | 0xff00_0000
+    } else if alpha {
+        mix_alpha(dst, src, sa)
+    } else {
+        mix(dst, src, sa)
     }
-    mix(dst, src, sa)
+}
+
+/// Blends two channels in separate 16-bit lanes. Each weighted sum is at most
+/// 255², so rounding as in [`div255`] cannot carry into the next lane.
+#[inline(always)]
+fn mix_pair(dst: u32, src: u32, sa: u32) -> u32 {
+    const MASK: u32 = 0x00ff_00ff;
+    let pair = (src & MASK) * sa + (dst & MASK) * (255 - sa) + 0x0080_0080;
+    ((pair + ((pair >> 8) & MASK)) >> 8) & MASK
 }
 
 /// Blends the color of `src` over `dst` with alpha `sa` (0–255), ignoring its own alpha.
-///
-/// Red and blue share one multiplication in 16-bit lanes. A lane peaks at 65025 and cannot
-/// overflow with the carry, so results equal per-channel [`div255`].
 #[inline(always)]
 fn mix(dst: u32, src: u32, sa: u32) -> u32 {
-    let da = 255 - sa;
-    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
-    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
-    let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * da);
+    let rb = mix_pair(dst, src, sa);
+    let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * (255 - sa));
     0xff00_0000 | rb | (g << 8)
 }
 
-/// Blends the non-premultiplied `src` over `dst` with coverage `cov` (0–255), as src-over of
-/// premultiplied pixels: `dst` keeps its alpha, moved toward opaque by `cov`.
-#[inline(always)]
-fn blend_alpha(dst: u32, src: u32, cov: u32) -> u32 {
-    let a = (src >> 24) & 0xff;
-
-    if a == 0 || cov == 0 {
-        return dst;
-    }
-
-    let sa = div255(a * cov);
-
-    if sa >= 255 {
-        return src | 0xff00_0000;
-    }
-    mix_alpha(dst, src, sa)
-}
-
-/// [`mix`] over premultiplied pixels, which keep their alpha: the colors add up as their
-/// coverage does, and the alpha becomes `sa + dst_alpha * (255 - sa) / 255`.
+/// Interpolating toward opaque gives `sa + dst_alpha * (255 - sa) / 255`.
 #[inline(always)]
 fn mix_alpha(dst: u32, src: u32, sa: u32) -> u32 {
-    let da = 255 - sa;
-    let alpha = sa + div255((dst >> 24) * da);
-    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
-    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
-    let g = div255(((src >> 8) & 0xff) * sa + ((dst >> 8) & 0xff) * da);
-    (alpha << 24) | rb | (g << 8)
+    mix_premul(dst, src | 0xff00_0000, sa)
 }
 
 /// Linearly blends premultiplied `dst` toward premultiplied `src` by `sa` (0–255).
 #[inline(always)]
 fn mix_premul(dst: u32, src: u32, sa: u32) -> u32 {
-    let da = 255 - sa;
-    let rb = (src & 0x00ff_00ff) * sa + (dst & 0x00ff_00ff) * da + 0x0080_0080;
-    let rb = ((rb + ((rb >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
-    let ag = ((src >> 8) & 0x00ff_00ff) * sa + ((dst >> 8) & 0x00ff_00ff) * da + 0x0080_0080;
-    let ag = ((ag + ((ag >> 8) & 0x00ff_00ff)) >> 8) & 0x00ff_00ff;
+    let rb = mix_pair(dst, src, sa);
+    let ag = mix_pair(dst >> 8, src >> 8, sa);
     (ag << 8) | rb
 }
 
@@ -687,37 +692,28 @@ impl Canvas<'_> {
 
                     for (a, b) in uncovered(v, covered, y) {
                         let row = &mut line[a as usize..b as usize];
-
-                        if let Some(tint) = tint {
-                            tint.write(y, a, row);
-                        } else if opaque {
-                            row.fill(color);
-                        } else if alpha {
-                            wide::mix_span_alpha(row, color, color >> 24);
-                        } else {
-                            wide::mix_span(row, color, color >> 24);
-                        }
+                        fill_span(row, a, y, color, alpha, tint);
                     }
                 }
             },
         );
     }
 
-    /// Draws an antialiased rounded rectangle, skipping `covered`; `tint` as in [`Self::rect`].
+    /// Draws an antialiased rounded rectangle, skipping `covered`.
     ///
     /// `radii` start top left, clockwise, each capped at half the short side.
-    pub(crate) fn rounded_rect(
+    pub(super) fn rounded_rect(
         &mut self,
         area: IRect,
         radii: [f32; 4],
         color: u32,
         clip: IRect,
         covered: Option<Covered>,
-        tint: Option<Tinted<'_>>,
+        backdrop: Option<Backdrop<'_>>,
     ) {
         match self.alpha {
-            true => self.rounded_rect_as::<true>(area, radii, color, clip, covered, tint),
-            false => self.rounded_rect_as::<false>(area, radii, color, clip, covered, tint),
+            true => self.rounded_rect_as::<true>(area, radii, color, clip, covered, backdrop),
+            false => self.rounded_rect_as::<false>(area, radii, color, clip, covered, backdrop),
         }
     }
 
@@ -729,8 +725,12 @@ impl Canvas<'_> {
         color: u32,
         clip: IRect,
         covered: Option<Covered>,
-        tint: Option<Tinted<'_>>,
+        backdrop: Option<Backdrop<'_>>,
     ) {
+        let tint = match backdrop {
+            Some(Backdrop::Wallpaper(tint)) => Some(tint),
+            _ => None,
+        };
         let limit = area.max_radius();
         let radii = radii.map(|r| r.clamp(0.0, limit));
 
@@ -760,37 +760,49 @@ impl Canvas<'_> {
             };
 
             for (a, b) in uncovered(v, covered, y) {
+                if a == b {
+                    continue;
+                }
+                let row = self.span(y, a, b);
+                if a >= solid0 && b <= solid1 {
+                    fill_span(row, a, y, color, alpha, tint);
+                    continue;
+                }
                 // Left corner, solid middle (possibly empty), right corner.
                 let mid0 = solid0.clamp(a, b);
                 let mid1 = solid1.clamp(mid0, b);
-                let row = self.span(y, a, b);
                 let (left, rest) = row.split_at_mut((mid0 - a) as usize);
                 let (mid, right) = rest.split_at_mut((mid1 - mid0) as usize);
-
-                if let Some(tint) = tint {
-                    tint.write(y, mid0, mid);
-                } else if opaque {
-                    mid.fill(color);
-                } else if alpha {
-                    wide::mix_span_alpha(mid, color, color >> 24);
-                } else {
-                    wide::mix_span(mid, color, color >> 24);
-                }
+                fill_span(mid, mid0, y, color, alpha, tint);
 
                 for (start, part) in [(a, left), (mid1, right)] {
                     for (i, p) in part.iter_mut().enumerate() {
                         let x = start + i as i32;
                         let px = x as f32 + 0.5;
-                        let r = corner_radius(radii, px < center.0, py < center.1);
+                        let (left, top) = (px < center.0, py < center.1);
+                        let r = corner_radius(radii, left, top);
                         let cov = rounded_coverage(area, r, x, y);
 
-                        if cov > 0 {
-                            let color = tint.map_or(color, |t| t.at(x, y));
-                            *p = if alpha {
-                                blend_alpha(*p, color, cov)
+                        if cov == 255 && opaque && tint.is_none() {
+                            *p = color;
+                        } else if cov < 255
+                            && let Some(Backdrop::Border {
+                                area,
+                                radii,
+                                color: border,
+                            }) = backdrop
+                        {
+                            // Fade both colors against the same pixel, then mix once at the arc.
+                            let r = corner_radius(radii, left, top);
+                            let edge = blend(*p, border, rounded_coverage(area, r, x, y), alpha);
+                            *p = if cov == 0 {
+                                edge
                             } else {
-                                blend(*p, color, cov)
+                                mix_premul(edge, blend(*p, color, 255, alpha), cov)
                             };
+                        } else if cov > 0 {
+                            let color = tint.map_or(color, |t| t.at(x, y));
+                            *p = blend(*p, color, cov, alpha);
                         }
                     }
                 }
@@ -841,11 +853,7 @@ impl Canvas<'_> {
 
                     if cov > 0 {
                         let color = tint.map_or(color, |t| t.at(x, y));
-                        *p = if ALPHA {
-                            blend_alpha(*p, color, cov)
-                        } else {
-                            blend(*p, color, cov)
-                        };
+                        *p = blend(*p, color, cov, ALPHA);
                     }
                 }
             }
@@ -853,13 +861,14 @@ impl Canvas<'_> {
     }
 
     /// Puts the pixels `saved` from `tiles` back outside the corners of `area` rounded by `radii`,
-    /// blended with what is drawn there along the arcs.
+    /// or `inside` them, blended with what is drawn there along the arcs.
     pub(crate) fn restore_rounded_corners(
         &mut self,
         area: IRect,
         radii: [f32; 4],
         tiles: [IRect; 4],
         saved: &[u32],
+        inside: bool,
     ) {
         let alpha = self.alpha;
         let mut saved = saved.iter();
@@ -867,7 +876,8 @@ impl Canvas<'_> {
             for y in tile.y0..tile.y1 {
                 let row = self.span(y, tile.x0, tile.x1).iter_mut().zip(saved.by_ref());
                 for (x, (p, &backdrop)) in (tile.x0..).zip(row) {
-                    match rounded_coverage(area, r, x, y) {
+                    let cov = rounded_coverage(area, r, x, y);
+                    match if inside { 255 - cov } else { cov } {
                         0 => *p = backdrop,
                         255 => {}
                         cov if alpha => *p = mix_premul(backdrop, *p, cov),
@@ -889,6 +899,10 @@ impl Canvas<'_> {
         clip: IRect,
         covered: Option<Covered>,
     ) {
+        // Without a fade, the edge is antialiased as a fill's.
+        if blur < 0.5 {
+            return self.rounded_rect(area, radii, color, clip, covered, None);
+        }
         match self.alpha {
             true => self.shadow_as::<true>(area, radii, blur, color, clip, covered),
             false => self.shadow_as::<false>(area, radii, blur, color, clip, covered),
@@ -938,7 +952,7 @@ impl Canvas<'_> {
             for (start, end) in uncovered(v, covered, y) {
                 // Along a row, the opacity rises toward the middle of the shadow and falls after
                 // it: two binary searches find the part at its peak, which blends as one span.
-                let (first, last) = match end - start >= SHADOW_SPAN && blur > 0.0 {
+                let (first, last) = match end - start >= SHADOW_SPAN {
                     true => {
                         let center = middle.clamp(start, end - 1);
                         let peak = opacity(center);
@@ -988,38 +1002,16 @@ impl Canvas<'_> {
     ///
     /// Panics if `data` is shorter than the area of `area` and the visible part reaches past it.
     pub(crate) fn coverage(&mut self, area: IRect, data: &[u8], color: u32, clip: IRect) {
-        match self.alpha {
-            true => self.coverage_as::<true>(area, data, color, clip),
-            false => self.coverage_as::<false>(area, data, color, clip),
-        }
-    }
-
-    /// [`Self::coverage`] with the canvas mode fixed, so that its loops do not branch on it.
-    fn coverage_as<const ALPHA: bool>(
-        &mut self,
-        area: IRect,
-        data: &[u8],
-        color: u32,
-        clip: IRect,
-    ) {
-        let opacity = (color >> 24) & 0xff;
-        let Some(v) = self.visible(area, clip).filter(|_| opacity > 0) else {
+        let Some(v) = self.visible(area, clip).filter(|_| color >> 24 != 0) else {
             return;
         };
-        let (w, cols) = (area.width(), v.width());
-        let alpha = ALPHA;
-
+        let w = area.width();
+        let alpha = self.alpha;
         for y in v.y0..v.y1 {
             let src = (y - area.y0) as usize * w + (v.x0 - area.x0) as usize;
-            let mask = &data[src..src + cols];
             let row = self.row(y, v);
-
-            match (alpha, opacity == 255) {
-                (false, true) => wide::mix_mask(row, mask, color),
-                (true, true) => wide::mix_mask_alpha(row, mask, color),
-                (false, false) => wide::mix_mask_opacity(row, mask, color, opacity),
-                (true, false) => wide::mix_mask_opacity_alpha(row, mask, color, opacity),
-            }
+            let mask = &data[src..src + row.len()];
+            wide::mix_mask(row, mask, color, alpha);
         }
     }
 
@@ -1057,17 +1049,7 @@ impl Canvas<'_> {
         for y in v.y0..v.y1 {
             let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 3;
             let coverage = data[src..src + cols * 3].as_chunks::<3>().0;
-            for (p, &rgb) in self.row(y, v).iter_mut().zip(coverage) {
-                let rgb = match alpha {
-                    255 => rgb.map(u32::from),
-                    _ => rgb.map(|m| div255(alpha * u32::from(m))),
-                };
-                match rgb {
-                    [0, 0, 0] => {}
-                    [r, g, b] if r == g && g == b => *p = mix(*p, color, r),
-                    rgb => *p = mix_channels(*p, color, rgb),
-                }
-            }
+            wide::mix_subpixel(self.row(y, v), coverage, color, alpha);
         }
     }
 
@@ -1078,61 +1060,14 @@ impl Canvas<'_> {
     /// Panics if `data` is shorter than 4 bytes per pixel of `area` and the visible part reaches
     /// past it.
     pub(crate) fn rgba(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
-        match self.alpha {
-            true => self.rgba_as::<true>(area, data, opacity, clip),
-            false => self.rgba_as::<false>(area, data, opacity, clip),
-        }
+        self.image_rows::<false>(area, area.width() * 4, data, opacity, clip);
     }
 
-    /// [`Self::rgba`] with the canvas mode fixed, so that its loops do not branch on it.
-    fn rgba_as<const ALPHA: bool>(&mut self, area: IRect, data: &[u8], opacity: u32, clip: IRect) {
-        let Some(v) = self.visible(area, clip) else {
-            return;
-        };
-        let (w, cols) = (area.width(), v.width());
-        let alpha = ALPHA;
-
-        for y in v.y0..v.y1 {
-            let src = ((y - area.y0) as usize * w + (v.x0 - area.x0) as usize) * 4;
-
-            for (p, rgba) in
-                self.row(y, v).iter_mut().zip(data[src..src + cols * 4].as_chunks::<4>().0)
-            {
-                let [r, g, b, a] = rgba.map(u32::from);
-                let color = (a << 24) | (r << 16) | (g << 8) | b;
-                *p = if alpha {
-                    blend_alpha(*p, color, opacity)
-                } else {
-                    blend(*p, color, opacity)
-                };
-            }
-        }
-    }
-
-    /// Scales a non-premultiplied RGBA bitmap of `size` into `area` by nearest neighbor.
-    ///
-    /// # Panics
-    ///
-    /// Panics if `data` is shorter than 4 bytes per pixel of `size`.
-    pub(crate) fn rgba_scaled(
+    /// Writes validated RGBA or opaque BGRA, including rows padded by a capture source.
+    pub(crate) fn image_rows<const BGRA: bool>(
         &mut self,
         area: IRect,
-        (width, height): (usize, usize),
-        data: &[u8],
-        opacity: u32,
-        clip: IRect,
-    ) {
-        match self.alpha {
-            true => self.rgba_scaled_as::<true>(area, (width, height), data, opacity, clip),
-            false => self.rgba_scaled_as::<false>(area, (width, height), data, opacity, clip),
-        }
-    }
-
-    /// [`Self::rgba_scaled`] with the canvas mode fixed, so that its loops do not branch on it.
-    fn rgba_scaled_as<const ALPHA: bool>(
-        &mut self,
-        area: IRect,
-        (width, height): (usize, usize),
+        pitch: usize,
         data: &[u8],
         opacity: u32,
         clip: IRect,
@@ -1140,31 +1075,38 @@ impl Canvas<'_> {
         let Some(v) = self.visible(area, clip) else {
             return;
         };
-        if width == 0 || height == 0 {
-            return;
-        }
-        let (w, h) = (area.width(), area.height());
-        // 32-bit fraction fixed point. The step must round up, or pixels on a source boundary
-        // take the previous pixel, unlike the vertical integer division.
-        let step = ((width as u64) << 32).div_ceil(w as u64);
-        let first = (v.x0 - area.x0) as u64 * step;
-        let alpha = ALPHA;
-        for y in v.y0..v.y1 {
-            let row = ((y - area.y0) as usize * height / h).min(height - 1);
-            let line = &data[row * width * 4..(row + 1) * width * 4];
-            let mut at = first;
-            for p in self.row(y, v) {
-                let x = ((at >> 32) as usize).min(width - 1) * 4;
-                let [r, g, b, a] = [line[x], line[x + 1], line[x + 2], line[x + 3]].map(u32::from);
-                let color = (a << 24) | (r << 16) | (g << 8) | b;
-                *p = if alpha {
-                    blend_alpha(*p, color, opacity)
-                } else {
-                    blend(*p, color, opacity)
-                };
-                at += step;
-            }
-        }
+        let (stride, threads, alpha) = (self.stride, self.threads, self.alpha);
+        let work = v.pixels()
+            * if BGRA && opacity == 255 {
+                1
+            } else {
+                BLEND_COST
+            };
+        parallel::bands(
+            self.lines(v.y0, v.y1),
+            stride,
+            threads,
+            work,
+            |first, band| {
+                for (i, line) in band.chunks_mut(stride).enumerate() {
+                    let y = v.y0 + (first + i) as i32;
+                    let start = (y - area.y0) as usize * pitch + (v.x0 - area.x0) as usize * 4;
+                    let pixels = data[start..start + v.width() * 4].as_chunks::<4>().0;
+                    let row = &mut line[v.x0 as usize..v.x1 as usize];
+                    if BGRA {
+                        if opacity == 255 {
+                            for (dst, &src) in row.iter_mut().zip(pixels) {
+                                *dst = u32::from_le_bytes(src) | 0xff00_0000;
+                            }
+                        } else {
+                            wide::mix_bgra_opaque(row, pixels, opacity, alpha);
+                        }
+                    } else {
+                        wide::write_rgba(row, pixels, opacity, alpha);
+                    }
+                }
+            },
+        );
     }
 
     /// Fills an antialiased convex polygon (physical pixels, either winding), moved by `shift`
@@ -1240,19 +1182,14 @@ impl Canvas<'_> {
             for (p, &c) in self.row(y, v).iter_mut().zip(cover.iter()) {
                 let cov = (c.min(1.0) * 255.0).round() as u32;
                 if cov > 0 {
-                    *p = if alpha {
-                        blend_alpha(*p, color, cov)
-                    } else {
-                        blend(*p, color, cov)
-                    };
+                    *p = blend(*p, color, cov, alpha);
                 }
             }
         }
     }
 
     pub(crate) fn visible(&self, area: IRect, clip: IRect) -> Option<IRect> {
-        let canvas = IRect::new(0, 0, self.width as i32, self.height as i32);
-        let v = area.intersect(clip).intersect(canvas).intersect(self.region);
+        let v = area.intersect(clip).intersect(self.region);
         (!v.is_empty()).then_some(v)
     }
 
