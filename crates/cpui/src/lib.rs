@@ -164,6 +164,9 @@ pub use inspect::{FocusChange, FocusVia, FrameTiming};
 pub use layout::{Place, Side};
 pub use locale::{Locale, preferred_languages};
 pub use motion::{Easing, Motion, MotionEffect, MotionEffects, Spring};
+#[cfg(target_os = "android")]
+#[doc(hidden)]
+pub use platform::android::with_android_class;
 
 /// Looks up a message of the installed [translations](i18n::Translations) in the current
 /// language, with arguments as `name = value`. The result displays as the translated text, so

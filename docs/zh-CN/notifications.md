@@ -10,7 +10,8 @@
 | iOS 16 及以上 | `UNUserNotificationCenter` | 用户授权 |
 | Windows 10 及以上 | Toast 通知 | 无；会为当前用户注册应用 ID |
 | Linux 和 BSD | `org.freedesktop.Notifications` | 会话总线和通知服务 |
-| Android、网页 | 无 | `Notifications::new` 返回 `Error::Unsupported` |
+| Android 8 及以上 | `NotificationManager` | Java 桥接、私有 Activity 别名和通知权限 |
+| 网页 | 无 | `Notifications::new` 返回 `Error::Unsupported` |
 
 ## 1. 准备
 
@@ -54,7 +55,7 @@ fn main() -> Result<(), cpui::Error> {
 }
 ```
 
-`Notifications::new` 的第一个参数是应用名称，Windows 和 Linux 会在每条通知上显示它。macOS 和 iOS 显示的是应用包的名称。
+`Notifications::new` 的第一个参数是应用名称，Windows 和 Linux 会在每条通知上显示它。macOS 和 iOS 显示应用包的名称。Android 用传入的名称命名通知渠道。
 
 `Notifications` 可以用 `Arc` 在线程之间共享，后台任务开始等待时可以自己发送通知。
 
@@ -78,7 +79,7 @@ notifications.remove("review-7");
 ```
 
 - 键是字符串，因为它要经过系统、随通知一起保存，`clicked()` 会原样返回它。键要简短：Windows 会把超过 64 个字符的键换成哈希值。
-- `notifications.clear()` 移除应用的所有通知。在 Linux 上只能移除通过这个 `Notifications` 发送的通知。
+- `notifications.clear()` 移除应用的所有通知。Android 只清除 `cpui-notify` 发送的通知，Linux 只清除通过这个 `Notifications` 发送的通知。
 - 应用退出后通知仍会保留，直到用户或系统移除它们。需要收回时，在退出前调用 `clear()`。
 - `Notification::silent(true)` 让通知不播放系统提示音。
 
@@ -98,11 +99,12 @@ for key in notifications.clicked() {
 # });
 ```
 
-应用运行时才能收到点击。应用退出后：
+应用退出后，点击通知的行为因平台而异。
 
 - macOS 和 iOS 上，点击通知会启动应用，但不一定能报告这次点击。
 - Windows 上，点击没有效果：没有 COM 激活器的应用不能由通知启动。
 - Linux 上，点击没有效果。
+- Android 会打开应用，应用创建 `Notifications` 后即可获取这次点击的键。
 
 ## 4. 授权
 
@@ -111,6 +113,7 @@ for key in notifications.clicked() {
 - macOS 和 iOS 只询问用户一次。`notifications.request_permission()` 发起询问；答复稍后到达，届时唤醒器请求新的一帧，`permission()` 返回结果。如果没有调用它，第一次 `send` 会先询问，得到允许后再显示通知。在 macOS 上，询问一出现状态就显示为拒绝，直到用户在询问中或系统设置里允许通知。
 - Windows 上，用户可以在设置中关闭应用的通知，此时状态为拒绝。Windows 不会询问。
 - Linux 没有授权，状态总是允许。
+- Android 会在应用回到前台时重新读取授权状态。Android 13 及以上可在用户操作后调用 `request_permission()`，也可以让首次发送触发授权。直接关闭授权弹窗后仍可再次申请。
 
 通知被拒绝时，`send` 返回 `Error::Denied`，应用可以显示它，并提示用户到系统设置中开启。不会发生 panic。
 
@@ -138,6 +141,7 @@ match notifications.permission() {
 
 - macOS 和 iOS 每次都会询问应用；没有 `show_in_front` 时，通知既不显示，也不保留在通知中心。
 - Windows 上，进程的某个窗口在前台时不发送通知。
+- Android 上，应用的 Activity 有焦点时不发送通知。
 - Linux 的通知服务自行决定是否显示。
 
 ## 6. 各平台
@@ -188,9 +192,20 @@ Toast 通知需要 AppUserModelID，Windows 用这个 ID 把应用的窗口和�
 
 会话总线通过 `zbus` 访问；Linux 上的每个 CPUI 程序本来就为无障碍功能带有它。发送不会等待总线，由后台线程依次发出调用。文字中的 NUL 字符会被去掉（总线不允许），超过 64 KiB 的部分会被截断。只有来自通知服务当前所有者的点击才会被接受。与总线的连接断开后，`send` 返回 `Error::Unavailable`。
 
-### Android 和网页
+### Android
 
-`Notifications::new` 返回 `Error::Unsupported`。这两个平台的应用可以不使用这项功能。
+使用 `singleTop` 的 `dev.cpui.CpuiActivity`，参照 [Gallery 工程](distribution.md#7-android) 把 `cpui-notify/android/java` 加入 Java 源目录。在 `<manifest>` 下声明 `<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />`。在 `<application>` 中、Activity 声明之后，添加接收通知点击的私有别名。
+
+```xml
+<activity-alias android:name="dev.cpui.NotificationTarget"
+    android:targetActivity="dev.cpui.CpuiActivity" android:exported="false" />
+```
+
+等待授权时，相同键的新通知会替换待发通知，移除和清空同样对待发通知生效。用户可以在系统设置中分别管理普通和静音通知渠道。
+
+### 网页
+
+`Notifications::new` 返回 `Error::Unsupported`。
 
 ## 7. 示例
 

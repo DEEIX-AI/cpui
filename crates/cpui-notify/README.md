@@ -9,7 +9,8 @@ so that the window can come forward.
 | macOS, iOS | `UNUserNotificationCenter`; macOS needs an app bundle |
 | Windows | Toast notifications |
 | Linux and BSD | `org.freedesktop.Notifications` on the session bus |
-| Android, the web | Unsupported |
+| Android | `NotificationManager` with [Android integration](https://cpui.io/guides/notifications/) |
+| Web | Unsupported |
 
 ```rust,no_run
 use cpui::{App, Ui};

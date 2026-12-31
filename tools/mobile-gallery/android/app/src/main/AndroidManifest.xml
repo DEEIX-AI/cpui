@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:label="CPUI Gallery"
         android:extractNativeLibs="false">
@@ -18,5 +20,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity-alias
+            android:name="dev.cpui.NotificationTarget"
+            android:targetActivity="dev.cpui.CpuiActivity"
+            android:exported="false" />
+
+        <provider
+            android:name="dev.cpui.CpuiClipboard"
+            android:authorities="${applicationId}.cpui.clipboard"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

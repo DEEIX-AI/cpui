@@ -136,7 +136,7 @@ fn windows_text(text: &str) -> Option<Vec<u8>> {
     Some(text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect())
 }
 
-/// The clipboard's image as PNG, on Windows, Apple platforms and Linux.
+/// The clipboard's image as PNG.
 pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
     #[cfg(windows)]
     let image = windows::image();
@@ -144,21 +144,22 @@ pub(crate) fn clipboard_image() -> Option<ClipboardImage> {
     let image = apple::clipboard_image().and_then(ClipboardImage::from_png);
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     let image = linux::image().and_then(ClipboardImage::from_png);
-    #[cfg(any(target_os = "android", target_arch = "wasm32"))]
+    #[cfg(target_os = "android")]
+    let image = android::clipboard_image().and_then(ClipboardImage::from_png);
+    #[cfg(target_arch = "wasm32")]
     let image = None;
     image
 }
 
-/// Writes `image` to the clipboard, on Windows, Apple platforms and Linux.
-#[cfg_attr(
-    any(target_os = "android", target_arch = "wasm32"),
-    allow(unused_variables)
-)]
+/// Writes `image` to the clipboard.
+#[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
 pub(crate) fn set_clipboard_image(_window: &Window, image: &ClipboardImage) {
     #[cfg(windows)]
     windows::set_image(_window, image);
     #[cfg(target_vendor = "apple")]
     apple::set_clipboard_image(image.png());
+    #[cfg(target_os = "android")]
+    android::set_clipboard_image(image.png());
     #[cfg(all(unix, not(any(target_vendor = "apple", target_os = "android"))))]
     linux::set_image(image.png());
 }
@@ -1074,6 +1075,8 @@ pub(crate) fn key_event(event: KeyEvent) -> KeyEvent {
 )]
 pub(crate) enum TextEvent {
     Commit(String),
+    #[cfg(target_os = "android")]
+    Paste,
     /// Composing text and the input method's cursor in it (a byte range; `None` is the end);
     /// empty text ends composition.
     Preedit(String, Option<(usize, usize)>),

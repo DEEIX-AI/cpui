@@ -646,6 +646,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "cpui-documents"
+version = "0.4.3"
+dependencies = [
+ "cpui",
+ "jni",
+]
+
+[[package]]
 name = "cpui-icons"
 version = "0.4.3"
 
@@ -654,6 +662,8 @@ name = "cpui-mobile-gallery"
 version = "0.4.3"
 dependencies = [
  "cpui",
+ "cpui-documents",
+ "cpui-notify",
 ]
 
 [[package]]
@@ -664,6 +674,7 @@ dependencies = [
  "block2 0.6.2",
  "cpui",
  "futures-lite",
+ "jni",
  "objc2 0.6.5",
  "windows",
  "zbus",

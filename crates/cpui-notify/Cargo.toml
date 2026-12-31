@@ -17,6 +17,9 @@ categories = ["gui", "os"]
 # `Waker`, to request a frame when the user clicks a notification.
 cpui.workspace = true
 
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+
 # UserNotifications through the Objective-C runtime; its completion handlers are blocks.
 [target.'cfg(target_vendor = "apple")'.dependencies]
 objc2.workspace = true

@@ -18,6 +18,7 @@ final class CpuiInputConnection extends BaseInputConnection {
     private static final int ENTER = 3;
     /** The text is the name of a CPUI key, such as `left`. */
     private static final int KEY = 4;
+    private static final int PASTE = 5;
 
     private final CpuiInputView view;
     private int batch;
@@ -89,6 +90,16 @@ final class CpuiInputConnection extends BaseInputConnection {
     }
 
     @Override
+    public boolean performContextMenuAction(int id) {
+        if (id == android.R.id.paste || id == android.R.id.pasteAsPlainText) {
+            finishComposingText();
+            send(PASTE, "");
+            return true;
+        }
+        return super.performContextMenuAction(id);
+    }
+
+    @Override
     public boolean performEditorAction(int action) {
         sync();
         send(ENTER, "");
@@ -106,6 +117,10 @@ final class CpuiInputConnection extends BaseInputConnection {
     @Override
     public boolean sendKeyEvent(KeyEvent event) {
         int code = event.getKeyCode();
+        if (code == KeyEvent.KEYCODE_PASTE) {
+            return event.getAction() != KeyEvent.ACTION_DOWN
+                    || performContextMenuAction(android.R.id.paste);
+        }
         String name = keyName(code);
         int c = event.getUnicodeChar(event.getMetaState());
         boolean command = event.isCtrlPressed() || event.isMetaPressed();

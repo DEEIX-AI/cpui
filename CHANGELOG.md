@@ -6,6 +6,9 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Added
 
+- Choose documents and folders on Android and read or save files directly with `cpui-documents`. (#784)
+- Send and manage Android system notifications and handle taps with `cpui-notify`. (#784)
+- Copy and paste images on Android with `ui.copy_image` and `ui.clipboard_image`. (#784)
 - Mark local changes with `custom_area(...).damage(&rects)` and skip untouched tiles with `Frame::damage_rect`. (#779)
 - Draw opaque BGRA8 capture buffers with padded rows directly using `Frame::bgra_opaque`. (#779)
 - Draw reusable images with `cpui_render::Bitmap` and `Frame::bitmap_scaled`. (#779)

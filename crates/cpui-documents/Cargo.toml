@@ -1,0 +1,23 @@
+[package]
+name = "cpui-documents"
+description = "System document pickers for CPUI apps, with direct access to the chosen files."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+readme = "README.md"
+keywords = ["cpui", "documents", "file-picker", "android"]
+categories = ["gui", "filesystem"]
+
+[dependencies]
+cpui.workspace = true
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni.workspace = true
+
+[lints]
+workspace = true

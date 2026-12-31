@@ -45,7 +45,10 @@ impl Shared {
     }
 
     /// Records the permission, requesting a frame if it changed.
-    #[cfg_attr(not(any(target_vendor = "apple", windows, test)), allow(dead_code))]
+    #[cfg_attr(
+        not(any(target_vendor = "apple", target_os = "android", windows, test)),
+        allow(dead_code)
+    )]
     pub(crate) fn set_permission(&self, permission: Permission) {
         let old = self.permission.swap(encode(permission), Ordering::AcqRel);
         if old != encode(permission) {
