@@ -546,6 +546,21 @@ fn pastes_are_reported_with_or_without_text() {
 }
 
 #[test]
+fn a_legacy_host_can_paste_on_both_sides_of_an_arrow_key() {
+    let mut h = form("", false);
+    h.focus();
+    h.ctx.input.push_key(Key::Backspace);
+    h.ctx.input.push_shortcut(Shortcut::command('v'));
+    h.ctx.input.text.push('猫');
+    h.ctx.input.push_key(Key::Left);
+    h.ctx.input.push_shortcut(Shortcut::command('v'));
+    h.ctx.input.text.push('é');
+    h.frame();
+    assert_eq!(h.app.value, "é猫");
+    assert_eq!(h.app.pasted, 2);
+}
+
+#[test]
 fn rejecting_a_paste_keeps_the_selection_and_undo_step_even_after_a_key() {
     let mut h = form("old", false);
     h.app.reject_multiline = true;
