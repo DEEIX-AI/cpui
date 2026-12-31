@@ -76,6 +76,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 ### Fixed
 
 - Time inputs start a new number after losing focus and show the same time as the app and screen readers when an edit hits a limit. (#780)
+- On Windows, a focused CPUI window no longer interferes with low-level keyboard hooks in the same app. (#780)
 - Windows redraws the entire window after a restore without focus, even at the previous size. (#776)
 - Assistive hit tests no longer reach controls scrolled behind a toolbar. (#776)
 - On macOS, the layout follows the zoom animation when double-clicking an integrated title bar. (#776)

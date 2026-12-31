@@ -43,16 +43,21 @@ use windows::{set_text as set_system_text, text as system_text};
 #[cfg(windows)]
 pub(crate) use windows::raise_file_dialog;
 
-/// Prepares the event loop: on Windows, to distinguish mouse, wheel and touch input.
+/// Builds the event loop shared by windowed and background apps.
 #[cfg(not(target_os = "android"))]
-pub(crate) fn prepare_event_loop<T>(builder: &mut winit::event_loop::EventLoopBuilder<T>) {
+pub(crate) fn build_event_loop<T>() -> Result<winit::event_loop::EventLoop<T>, crate::Error> {
+    let mut builder = winit::event_loop::EventLoop::with_user_event();
     #[cfg(windows)]
     winit::platform::windows::EventLoopBuilderExtWindows::with_msg_hook(
-        builder,
+        &mut builder,
         windows::filter_input,
     );
-    #[cfg(not(windows))]
-    let _ = builder;
+    let event_loop = builder.build().map_err(|e| crate::Error(e.to_string()))?;
+    // CPUI uses window events. On Windows, winit's unused Raw Input registration
+    // interferes with low-level keyboard hooks in the same process.
+    #[cfg(windows)]
+    event_loop.listen_device_events(winit::event_loop::DeviceEvents::Never);
+    Ok(event_loop)
 }
 
 /// Whether the wheel event being handled came with Control held by its own account, as a
