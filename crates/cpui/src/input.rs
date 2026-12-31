@@ -768,6 +768,8 @@ pub struct Input {
     pub forward: bool,
     /// The press was cancelled (a touch became a drag). Its release is not a click.
     pub cancel: bool,
+    /// Focus left the window, even if it returned before the next frame.
+    pub(crate) lost_window_focus: bool,
     /// The window lost the keyboard with popups reaching past it, which close them.
     pub(crate) blurred: bool,
     /// Vertical scroll in logical pixels, positive downwards.
@@ -1097,6 +1099,7 @@ impl Input {
             self.held_focus.pastes.clear();
         }
         (self.pressed, self.released, self.cancel) = (false, false, false);
+        self.lost_window_focus = false;
         self.blurred = false;
         self.secondary = false;
         (self.middle_pressed, self.middle_released) = (false, false);
