@@ -818,6 +818,10 @@ fn open_button(ui: &mut Ui<'_>, files: &mut Vec<PathBuf>) {
   Backspace handling. For commands, prefer actions (below). `ui.take_key(Key::Enter)` takes a key
   before the widgets declared after it, the focused one among them: a menu of completions keeps
   Enter and the arrows while the text input under it keeps typing.
+- Custom editors can read the original key order from `ui.input().shortcuts`. A paste
+  shortcut stays in the first pass in the position where it arrived, ahead of shortcuts
+  pressed after it, and is not repeated when its text arrives. A canvas with `.ime()`
+  receives the pasted text and `ime.pasted()` on that later pass.
 - `ui.text_selection(&input)` reads a text input's caret, selection and the caret's place on the
   screen. `ui.replace_text(&input, range, text)` and `ui.select_text(&input, range)` edit it from
   the app, for a toolbar, a completion or an upload, each replacement an undo step of its own.

@@ -86,6 +86,49 @@ fn editor(app: Editor) -> Harness<Editor> {
     harness
 }
 
+#[test]
+fn a_deferred_paste_keeps_its_place_without_triggering_a_command() {
+    #[derive(Default)]
+    struct Listener {
+        passes: Vec<Vec<Shortcut>>,
+        pressed: u32,
+        triggered: u32,
+    }
+
+    impl App for Listener {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            let paste = Shortcut::command('v');
+            self.passes.push(ui.input().shortcuts.clone());
+            self.pressed += u32::from(ui.shortcut_pressed(paste));
+            self.triggered += u32::from(ui.action(Command::Save));
+        }
+    }
+
+    let mut harness = sized(Listener::default(), 180.0, 100.0);
+    harness.ctx.set_keymap(Keymap::new().bind("mod-v", Command::Save));
+    let enter = Shortcut::new(Key::Enter);
+    let paste = Shortcut::command('v');
+    for deferred in [true, false] {
+        harness.app = Listener::default();
+        if deferred {
+            harness.ctx.input.push_shortcut(enter);
+        }
+        harness.ctx.input.push_shortcut(paste);
+        harness.ctx.input.push_paste("hello");
+        harness.frame();
+        let app = &harness.app;
+        let first = if deferred {
+            vec![enter, paste]
+        } else {
+            vec![paste]
+        };
+        assert_eq!(app.passes.first(), Some(&first));
+        assert!(app.passes[1..].iter().all(Vec::is_empty));
+        assert_eq!(app.pressed, u32::from(!deferred));
+        assert_eq!(app.triggered, u32::from(!deferred));
+    }
+}
+
 /// Presses `shortcut`, then draws an idle frame.
 fn press(harness: &mut Harness<Editor>, shortcut: Shortcut) {
     harness.ctx.input.shortcuts.push(shortcut);
