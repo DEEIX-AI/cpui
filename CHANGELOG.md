@@ -2,6 +2,12 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Fixed
+
+- Backspace deletes the whole character even when an edit joins its parts at the caret. (#802)
+
 ## [0.5.0] - 2026-12-31
 
 CPUI 0.5.0 adds widgets and multi-touch input, brings document pickers and notifications to Android, and reduces the work needed to draw text, images and custom views.
@@ -799,6 +805,7 @@ The first release.
 
 - Guides in English and Chinese, published at [cpui.io](https://cpui.io), and a runnable example for every public item.
 
+[Unreleased]: https://github.com/DEEIX-AI/cpui/compare/v0.5.0...dev
 [0.5.0]: https://github.com/DEEIX-AI/cpui/compare/v0.4.3...v0.5.0
 [0.4.3]: https://github.com/DEEIX-AI/cpui/compare/v0.4.2...v0.4.3
 [0.4.2]: https://github.com/DEEIX-AI/cpui/compare/v0.4.1...v0.4.2
