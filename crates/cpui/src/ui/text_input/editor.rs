@@ -475,7 +475,8 @@ impl<'v> Editor<'v, '_> {
         self.value = shown;
         self.cursor = Cursor::at(start + to);
         self.goal = None;
-        self.relayout();
+        // The input method owns the cursor inside its unfinished composition.
+        self.layout_lines();
         Composition {
             range: start..start + preedit.len(),
             converting: start + from..start + to,
@@ -485,20 +486,21 @@ impl<'v> Editor<'v, '_> {
     /// Splits the text into lines again, after it changed. A multiline input wraps again only
     /// the paragraphs that changed since its last frame.
     pub(super) fn relayout(&mut self) {
+        if !self.cursor.has_selection() {
+            let at = edit::snap_caret(self.value, self.cursor.caret);
+            if at != self.cursor.caret {
+                self.cursor = Cursor::at(at);
+            }
+        }
+        self.layout_lines();
+    }
+
+    fn layout_lines(&mut self) {
         let Some(width) = self.wrap else {
             self.lines.clear();
             self.lines.push((0, self.value.len()));
             return;
         };
-        // An edit or a new value from the app can join CR and LF around a caret.
-        // Put it where the row ends, leaving explicit byte selections untouched.
-        let at = self.cursor.caret;
-        if !self.cursor.has_selection()
-            && at > 0
-            && self.value.as_bytes().get(at - 1..=at) == Some(b"\r\n")
-        {
-            self.cursor = Cursor::at(at - 1);
-        }
         let layout = &self.layout;
         // The size, which is positive, with the font in its sign.
         let face = layout.face.size.to_bits() | u32::from(layout.face.kind == FontKind::Mono) << 31;
@@ -805,14 +807,14 @@ impl<'v> Editor<'v, '_> {
                 }
                 Key::Enter if multiline && read_only => false,
                 Key::Backspace | Key::Delete => {
-                    // Consecutive deletes already share an undo step. Move the text
-                    // and lay it out once, stopping at any other key.
+                    // Batch consecutive deletes until one joins two graphemes.
                     let start = i - 1;
                     while ctx.input.widget_keys().get(i) == Some(&key) {
                         i += 1;
                     }
-                    let range =
+                    let (range, taken) =
                         edit::deletion(self.value, self.cursor, key == Key::Backspace, i - start);
+                    i = start + taken;
                     self.delete(ctx, range, Join::Deleting)
                 }
                 Key::Cut if self.cursor.has_selection() && !password => self.cut(ctx),

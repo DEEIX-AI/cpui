@@ -6,7 +6,7 @@ use std::hash::{Hash, Hasher};
 use std::ops::Range;
 use std::time::Duration;
 
-use unicode_segmentation::UnicodeSegmentation;
+use unicode_segmentation::{GraphemeCursor, GraphemeIncomplete, UnicodeSegmentation};
 
 use crate::id::FxHasher;
 use crate::platform::Instant;
@@ -111,18 +111,49 @@ impl Cursor {
     }
 }
 
-/// A run of Backspaces or Deletes consumes the selection first, then whole
-/// graphemes on the untouched side of the caret.
-pub(crate) fn deletion(text: &str, cursor: Cursor, backward: bool, count: usize) -> Range<usize> {
+/// An edit or a new value from the app can join the characters around the caret.
+/// Keep a line break on the next row's side of the caret, other graphemes on its left.
+pub(crate) fn snap_caret(text: &str, at: usize) -> usize {
+    let mut cursor = GraphemeCursor::new(at, text.len(), true);
+    if cursor.is_boundary(text, 0) != Ok(false) {
+        at
+    } else if text[at..].starts_with('\n') {
+        at - 1
+    } else {
+        cursor.next_boundary(text, 0).ok().flatten().unwrap_or(text.len())
+    }
+}
+
+/// Test the seam without copying the two halves of the edited text.
+fn joins(before: &str, after: &str) -> bool {
+    let at = before.len();
+    let mut cursor = GraphemeCursor::new(at, at + after.len(), true);
+    if let Err(GraphemeIncomplete::PreContext(_)) = cursor.is_boundary(after, at) {
+        cursor.provide_context(before, 0);
+    }
+    cursor.is_boundary(after, at) == Ok(false)
+}
+
+/// A run of Backspaces or Deletes consumes the selection first. Stop batching if the
+/// next key needs the caret repositioned in the edited text.
+pub(crate) fn deletion(
+    text: &str,
+    cursor: Cursor,
+    backward: bool,
+    count: usize,
+) -> (Range<usize>, usize) {
     let mut range = cursor.selection();
-    for _ in usize::from(cursor.has_selection())..count {
+    for taken in usize::from(cursor.has_selection())..count {
+        if taken > 0 && joins(&text[..range.start], &text[range.end..]) {
+            return (range, taken);
+        }
         if backward {
             range.start = prev_grapheme(text, range.start);
         } else {
             range.end = next_grapheme(text, range.end);
         }
     }
-    range
+    (range, count)
 }
 
 /// How an edit joins the undo step before it.

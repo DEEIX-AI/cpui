@@ -327,6 +327,51 @@ fn end_and_delete_join_crlf_lines_in_one_step() {
 }
 
 #[test]
+fn backspace_keeps_newly_joined_graphemes_whole() {
+    for (original, joined) in [
+        ("\u{1100}x\u{1161}", "\u{1100}\u{1161}"),
+        ("🇨x🇳", "🇨🇳"),
+        ("か\n\u{3099}", "か\u{3099}"),
+    ] {
+        let mut h = form(original, true);
+        h.focus();
+        h.keys(&[Key::Down, Key::End, Key::Left]);
+        h.key(Key::Backspace);
+        assert_eq!(h.app.value, joined);
+        h.key(Key::Backspace);
+        assert_eq!(h.app.value, "", "{original:?}");
+        h.key(Key::Undo);
+        assert_eq!(h.app.value, joined);
+        assert_eq!(h.app.selection.unwrap().caret, joined.len());
+        h.key(Key::Undo);
+        assert_eq!(h.app.value, original);
+        h.key(Key::Redo);
+        assert_eq!(h.app.value, joined);
+        assert_eq!(h.app.selection.unwrap().caret, joined.len());
+    }
+}
+
+#[test]
+fn backspaces_in_one_frame_observe_the_new_grapheme() {
+    let mut h = form("a🇨x🇳b", false);
+    h.focus();
+    h.keys(&[Key::End, Key::Left, Key::Left]);
+    h.keys(&[Key::Backspace, Key::Backspace]);
+    assert_eq!(h.app.value, "ab");
+}
+
+#[test]
+fn a_grapheme_extended_by_the_app_deletes_as_one() {
+    let mut h = form("か", false);
+    h.focus();
+    h.key(Key::End);
+    h.app.value.push('\u{3099}');
+    h.frame();
+    h.key(Key::Backspace);
+    assert_eq!(h.app.value, "");
+}
+
+#[test]
 fn multiline_inputs_insert_newlines_and_move_between_lines() {
     let mut harness = form("", true);
     assert!(
