@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Backspace no longer leaves part of a character behind when an edit joins its parts around the caret.
+- Backspace deletes the whole character even when an edit joins its parts at the caret. (#802)
 
 ## [0.5.0] - 2026-12-31
 
