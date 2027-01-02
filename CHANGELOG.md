@@ -2,6 +2,12 @@
 
 All notable changes to CPUI are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). The [versioning policy](https://cpui.io/guides/versioning/) defines breaking changes and how APIs are deprecated.
 
+## [Unreleased]
+
+### Fixed
+
+- Keep tab positions stable when their minimum widths fit without the full gaps. (#794)
+
 ## [0.5.0] - 2026-12-31
 
 CPUI 0.5.0 adds widgets and multi-touch input, brings document pickers and notifications to Android, and reduces the work needed to draw text, images and custom views.
