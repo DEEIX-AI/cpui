@@ -275,6 +275,69 @@ fn a_bitmap_icon_is_scaled_into_the_icon_square_without_stretching() {
     assert!(w == side && h.abs_diff(side / 2) <= 1, "{w}×{h} in {side}");
 }
 
+#[test]
+fn tab_geometry_is_independent_of_selection() {
+    struct Pages(usize);
+    impl App for Pages {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.tabs(&mut self.0, &[(0, "Import"), (1, "Result")]).line().tab_min_w(240);
+        }
+    }
+
+    let mut harness = sized(Pages(0), 480.0, 300.0);
+    harness.settle();
+    let geometry = |harness: &Harness<Pages>| {
+        ["Import", "Result"].map(|label| {
+            let rect = harness.get(Role::Tab, label).rect();
+            (rect.x, rect.w)
+        })
+    };
+    let before = geometry(&harness);
+    assert_eq!(before, [(0.0, 240.0), (240.0, 240.0)]);
+    harness.click(Role::Tab, "Result");
+    harness.settle();
+    assert_eq!(harness.app.0, 1);
+    assert_eq!(geometry(&harness), before);
+
+    // Spacing is restored when the strip has room for it.
+    harness.resize(484.0, 300.0);
+    harness.settle();
+    assert_eq!(geometry(&harness), [(0.0, 240.0), (244.0, 240.0)]);
+
+    // Too little room for the minimum widths still scrolls to the selected tab.
+    harness.resize(440.0, 300.0);
+    harness.settle();
+    let last = geometry(&harness)[1];
+    assert_eq!((last.0 + last.1, last.1), (440.0, 240.0));
+    harness.key(Key::Tab);
+    harness.key(Key::Home);
+    harness.settle();
+    assert_eq!(harness.app.0, 0);
+    assert_eq!(geometry(&harness)[0], (0.0, 240.0));
+}
+
+#[test]
+fn tabs_fit_the_container_not_the_window() {
+    struct Pages(usize);
+    impl App for Pages {
+        fn ui(&mut self, ui: &mut Ui<'_>) {
+            ui.column().w(480).children(|ui| {
+                ui.tabs(&mut self.0, &[(0, "Import"), (1, "Result")]).line().tab_min_w(240);
+            });
+        }
+    }
+
+    let mut harness = sized(Pages(0), 800.0, 300.0);
+    harness.settle();
+    let first = harness.get(Role::Tab, "Import").rect();
+    let last = harness.get(Role::Tab, "Result").rect();
+    assert_eq!((first.w, last.x, last.w), (240.0, 240.0, 240.0));
+    harness.click(Role::Tab, "Result");
+    harness.settle();
+    assert_eq!(harness.get(Role::Tab, "Import").rect(), first);
+    assert_eq!(harness.get(Role::Tab, "Result").rect(), last);
+}
+
 /// Open files in a window too narrow for their tabs.
 struct Files {
     open: Vec<u8>,

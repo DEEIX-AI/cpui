@@ -217,6 +217,14 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
         }
         // The tabs lie over one mark, which slides to the selected tab.
         let pad = if line { 0.0 } else { 3.0 };
+        let mut gap = 4.0f32;
+        if min_width > 0.0 && tabs.len() > 1 {
+            let room = ui.available_width() - 2.0 * pad - min_width * tabs.len() as f32;
+            // Give up spacing before scrolling when the tabs' minimum widths already fit.
+            if room >= 0.0 {
+                gap = gap.min(room / (tabs.len() - 1) as f32);
+            }
+        }
         let style = Style::stack().h(t.control_height);
         let style = if line {
             style.rounded(t.radius_sm)
@@ -268,7 +276,7 @@ impl<V: PartialEq + Clone, T: Display> Widget for Tabs<'_, V, T> {
                 let element = if line { Content::Rule } else { Content::Box };
                 ui.leaf(mark, (0.0, 0.0), element);
             }
-            ui.open(Style::row().h_fill().gap(4).items_stretch(), Content::Box);
+            ui.open(Style::row().h_fill().gap(gap).items_stretch(), Content::Box);
             for (i, (_, label)) in tabs.iter().enumerate() {
                 let text = ui.push_text(label);
                 let look = (Some(i) == current, line, slides);
