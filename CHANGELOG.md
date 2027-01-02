@@ -6,7 +6,7 @@ All notable changes to CPUI are recorded here. The format follows [Keep a Change
 
 ### Fixed
 
-- Keep tab positions stable when their minimum widths fit without the full gaps. (#794)
+- Keep tab positions stable when their minimum widths fit without the full gaps. (#808)
 
 ## [0.5.0] - 2026-12-31
 
